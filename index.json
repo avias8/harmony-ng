@@ -1,0 +1,32 @@
+{
+  "builds": [
+    {
+      "kind": "nightly",
+      "channel": "nightly",
+      "pr": null,
+      "branch": null,
+      "folder": "nightly",
+      "title": "main",
+      "version": "4.0.0.20",
+      "sha": "b9ab3f503fe5c054e7f31063692372b5a99867aa",
+      "run": 20,
+      "built_at": "2026-12-10T17:18:31Z",
+      "platform": "v4",
+      "size": 7372443
+    },
+    {
+      "kind": "pr",
+      "channel": "pr:367",
+      "pr": 367,
+      "branch": null,
+      "folder": "pr/367",
+      "title": "build: upgrade Bootlin toolchains to 2026.08-1 (uClibc-ng 1.0.59)",
+      "version": "4.0.0.22",
+      "sha": "73c2f2d1e9ced787db080bea485c83012a1a3c78",
+      "run": 22,
+      "built_at": "2026-12-10T20:46:51Z",
+      "platform": "v4-time64",
+      "size": 7420849
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "version": "4.0.0.20",
+  "ota_installable": true,
+  "platform": "v4",
+  "dev": {
+    "channel": "nightly",
+    "kind": "nightly",
+    "pr": null,
+    "branch": null,
+    "sha": "b9ab3f503fe5c054e7f31063692372b5a99867aa",
+    "run": 20,
+    "built_at": "2026-12-10T17:18:31Z"
+  },
+  "files": {
+    "hub_ota.tar.gz": {
+      "size": 1489894,
+      "md5": "bd1a90e3a6ac5fc8c5f6cb70d24e3292",
+      "sha256": "1482449e8b824120f397a2cffcdc05bfca6eb3c72fa8739c659544e17dbc9937"
+    },
+    "bin/arm/remote_ui.ota.gz": {
+      "size": 454762,
+      "md5": "ade0e84021eef6b17c5942e8f49ae517",
+      "sha256": "4f06e610461069a0c352267743bb24b3dfd8ee052d7d48f1704070edf09d5b5a"
+    },
+    "kernel6/harmony-hub-flash.uImage": {
+      "size": 1666054,
+      "md5": "e180f6555272dd60b198fe84bec2da91",
+      "sha256": "f6ff1c91ec62d462489cdd5df0a51a26fb269f6c8ca1b0b04f5d205779fc3914"
+    },
+    "kernel6/harmony-hub-rootfs.sqfs": {
+      "size": 3760128,
+      "md5": "db41e00b54b6a150dd7c96281857a6f8",
+      "sha256": "0c834f649982488e1360a35a0983b1a775a582d5be5086630b612a25d86b3ec5"
+    }
+  }
+}
