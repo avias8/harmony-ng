@@ -89,7 +89,7 @@ The library talks HID through the `hidapi` crate where the operating system expo
 ## 6. SSH, files and releases
 
 - **SSH client:** `russh` (pure Rust): Ed25519 keys, works with the Hub's and remote's Dropbear. Dropbear has no SFTP server, so files go over plain `exec` channels (`cat > file`, `sha256sum`, the way the Python tools already work with BusyBox), never `scp` from the system.
-- **Keys:** the app makes one Ed25519 key per installation, kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. Host keys are pinned per device (by unit id) on first contact; a change is shown, not ignored.
+- **Keys:** the app makes one Ed25519 key per installation, kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. *For now* (`hng_core::owner_key`, December 2026): while the backup and the install still run through the Python tools, the app and `hng` use the key those tools use, the newest Ed25519 `~/.ssh/harmony_owner_*.pub` (made as `harmony_owner_ed25519` when there is none, owner-only: mode 600, or on Windows no inherited permissions), so that one key opens the Hub for every tool. The key in the app's data folder comes when the last of those steps is ported. Host keys are pinned per device (by unit id) on first contact; a change is shown, not ignored.
 - **Releases:** the app downloads the release assets from GitHub (or a mirror, as the update source setting allows), and checks them before use: the SHA-256 list and the Ed25519 signature of the release manifest with the project's release key (the same key the Hub's own updater trusts). An offline bundle (a release zip on disk) works the same way, for Hubs without internet during the install.
 - **Archives:** `tar` and `flate2` crates for bundles and backups.
 
@@ -153,7 +153,7 @@ The look follows `docs/UI_DESIGN.md` (palette, type, components), so the tools a
 ```
 hng hub status [--usb | --ip <addr>]
 hng hub wifi --ssid <name>                  (asks the password)
-hng hub root [--no-firmware-check]
+hng hub root --yes [--pubkey FILE] [--ip ADDR] [--no-reboot]   # no firmware check: Logitech's update server is gone; --yes because rooting changes the Hub
 hng hub backup <ip>
 hng hub install <ip> [--release <ver> | --bundle <zip>] [--dry-run]
 hng hub rollback <ip> --backup <dir>
