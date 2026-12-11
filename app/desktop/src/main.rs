@@ -5,13 +5,17 @@
 //! The look follows `docs/UI_DESIGN.md`: its tokens (`theme.rs`), type sizes and the wizard of
 //! section 10.2 (a top bar with "Step n of m", a segmented progress bar, one question per step).
 //!
-//! Step 1 finds the Hub on USB and shows what it runs; step 2 gives it its Wi-Fi over USB. The
-//! install and the last step are placeholders that say what comes.
+//! The start screen asks what to do (`flows.rs`). The install: step 1 finds the Hub on USB and
+//! shows what it runs, step 2 gives it its Wi-Fi over USB, step 3 runs the install's phases
+//! (`install.rs`) and the last says what was installed. The update and the recovery of a Hub on
+//! the network ask which Hub, then what to do to it, and run their phases (`maintain.rs`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod detect;
+mod flows;
 mod install;
+mod maintain;
 mod text_field;
 mod theme;
 
@@ -20,15 +24,16 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     actions, div, ease_in_out, prelude::*, px, relative, size, Animation, AnimationExt as _,
-    AnyElement, App, Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight,
-    KeyBinding, Rgba, Role, SharedString, Task, TitlebarOptions, Toggled, Window, WindowBounds,
-    WindowOptions,
+    AnyElement, App, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable,
+    FontWeight, KeyBinding, Rgba, Role, SharedString, Task, TitlebarOptions, Toggled, Window,
+    WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use hng_core::hub::status::{HubStatus, System, Wifi};
 use hng_core::hub::wifi::{Credentials, Encryption, Outcome, WifiChange, WifiError};
 
 use detect::{Backend, Detection};
+use flows::{Flow, MaintainStep};
 use install::{OldSetup, Phase, PHASES};
 use text_field::TextField;
 
@@ -54,7 +59,9 @@ const LOOK_HELP_AFTER: Duration = Duration::from_secs(25);
 
 struct Setup {
     backend: Backend,
-    /// The step shown, from 0.
+    /// What the app does; `None`: the start screen asks.
+    flow: Option<Flow>,
+    /// The step of the flow shown, from 0.
     step: usize,
     /// The last look for a Hub.
     detection: Detection,
@@ -69,6 +76,8 @@ struct Setup {
     narrow: bool,
     /// What to do with the setup made in Logitech's app; asked before the install starts.
     old_setup: Option<OldSetup>,
+    /// The update and the recovery.
+    maintain: MaintainStep,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
     _work: Vec<Task<()>>,
@@ -108,7 +117,7 @@ impl Setup {
         let watch = cx.spawn(async move |this, cx| loop {
             // the first screen only: a look opens the Hub, which would get in the way of the
             // Wi-Fi write, and the later steps know the Hub already
-            let Ok(looking) = this.update(cx, |this, _| this.step == CONNECT) else {
+            let Ok(looking) = this.update(cx, |this, _| this.looks_on_usb()) else {
                 return;
             };
             if looking {
@@ -117,7 +126,7 @@ impl Setup {
                     .spawn(async move { backend.look() })
                     .await;
                 let still_open = this.update(cx, |this, cx| {
-                    if this.step != CONNECT {
+                    if !this.looks_on_usb() {
                         return;
                     }
                     let was_found = matches!(this.detection, Detection::Found(_));
@@ -140,6 +149,7 @@ impl Setup {
         });
         let mut setup = Self {
             backend,
+            flow: None,
             step: CONNECT,
             detection: Detection::Looking,
             found_count: 0,
@@ -157,6 +167,7 @@ impl Setup {
             install: InstallStep::default(),
             narrow: false,
             old_setup: None,
+            maintain: MaintainStep::new(cx),
             _watch: watch,
             _work: Vec::new(),
         };
@@ -171,6 +182,11 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if state == "start" || state.starts_with("update") || state.starts_with("recover") {
+            self.open_flow_demo(state, window, cx);
+            return;
+        }
+        self.flow = Some(Flow::Install);
         if state == "connect-none" {
             // as if it had looked for half a minute already
             self.looking_since = Instant::now().checked_sub(Duration::from_secs(30));
@@ -342,6 +358,11 @@ impl Setup {
         }
     }
 
+    /// The first step of the install looks for the Hub on USB; nothing else does.
+    fn looks_on_usb(&self) -> bool {
+        self.flow == Some(Flow::Install) && self.step == CONNECT
+    }
+
     fn found(&self) -> Option<&HubStatus> {
         match &self.detection {
             Detection::Found(status) => Some(status),
@@ -389,6 +410,12 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.flow, Some(Flow::Update | Flow::Recover)) {
+            if self.step == flows::HUB {
+                self.look_at_hub(cx);
+            }
+            return;
+        }
         if self.step == WIFI && self.wifi_form_shown() {
             self.connect(window, cx);
         }
@@ -501,11 +528,15 @@ impl Setup {
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
-        let body = match self.step {
-            CONNECT => self.connect_step(cx).into_any_element(),
-            WIFI => self.wifi_step(window, cx).into_any_element(),
-            INSTALL => self.install_step(cx).into_any_element(),
-            _ => self.done_step(cx).into_any_element(),
+        let body = match (self.flow, self.step) {
+            (None, _) => self.start_screen(cx).into_any_element(),
+            (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),
+            (Some(Flow::Install), WIFI) => self.wifi_step(window, cx).into_any_element(),
+            (Some(Flow::Install), INSTALL) => self.install_step(cx).into_any_element(),
+            (Some(Flow::Install), _) => self.done_step(cx).into_any_element(),
+            (Some(flow), flows::HUB) => self.hub_step(flow, cx).into_any_element(),
+            (Some(flow), flows::WORK) => self.work_step(flow, cx),
+            (Some(_), _) => self.finished_step(cx).into_any_element(),
         };
         div()
             .key_context("Setup")
@@ -519,7 +550,7 @@ impl Render for Setup {
             .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(15.0))
-            .child(top_bar(self.step))
+            .child(top_bar(self.flow, self.step))
             .child(body)
     }
 }
@@ -598,8 +629,11 @@ fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoEleme
         .child(forward)
 }
 
-/// "Set up your Harmony Hub", "Step n of m", and one segment per step.
-fn top_bar(step: usize) -> impl IntoElement {
+/// The flow's title, "Step n of m", and one segment per step; the app's name alone on the start
+/// screen.
+fn top_bar(flow: Option<Flow>, step: usize) -> impl IntoElement {
+    let title = flow.map_or("Harmony-NG Setup", Flow::title);
+    let steps: &[&str] = flow.map_or(&[], Flow::steps);
     div()
         .flex()
         .flex_col()
@@ -623,44 +657,48 @@ fn top_bar(step: usize) -> impl IntoElement {
                             div()
                                 .text_size(px(20.0))
                                 .font_weight(FontWeight::MEDIUM)
-                                .child("Set up your Harmony Hub"),
+                                .child(title),
                         ),
                 )
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .text_color(theme::text_variant())
-                        .child(format!("Step {} of {}", step + 1, STEPS.len())),
-                ),
+                .when(!steps.is_empty(), |row| {
+                    row.child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(theme::text_variant())
+                            .child(format!("Step {} of {}", step + 1, steps.len())),
+                    )
+                }),
         )
-        .child(
-            div()
-                .flex()
-                .gap_2()
-                .children(STEPS.iter().enumerate().map(|(i, name)| {
-                    let done = i <= step;
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().h(px(4.0)).rounded_full().bg(if done {
-                            theme::primary()
-                        } else {
-                            theme::key_raised()
-                        }))
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(if i == step {
-                                    theme::primary()
-                                } else {
-                                    theme::text_variant()
-                                })
-                                .child(*name),
-                        )
-                })),
-        )
+        .when(!steps.is_empty(), |bar| {
+            bar.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .children(steps.iter().enumerate().map(|(i, name)| {
+                        let done = i <= step;
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().h(px(4.0)).rounded_full().bg(if done {
+                                theme::primary()
+                            } else {
+                                theme::key_raised()
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(if i == step {
+                                        theme::primary()
+                                    } else {
+                                        theme::text_variant()
+                                    })
+                                    .child(*name),
+                            )
+                    })),
+            )
+        })
 }
 
 /// A small round mark in the accent colour: the app's identity until there is a real logo.
@@ -697,7 +735,10 @@ impl Setup {
              takes its power from this computer, so it does not need its own adapter.",
             self.detection_view(),
             footer(
-                None,
+                Some(
+                    secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
+                        .into_any_element(),
+                ),
                 primary_button("continue", "Continue", found, cx, |this, window, cx| {
                     this.go_to(WIFI, window, cx)
                 }),
@@ -945,6 +986,7 @@ impl Setup {
             .any(|p| matches!(p, PhaseState::Done(_)));
         let doing = Arc::new(Mutex::new(None));
         self.install = InstallStep {
+            list: &PHASES,
             phases: vec![PhaseState::Pending; PHASES.len()],
             running: true,
             stop: None,
@@ -1220,7 +1262,9 @@ impl Setup {
 
 #[derive(Default)]
 struct InstallStep {
-    /// One per phase of `install::PHASES`; empty before the first start.
+    /// The phases: the install's (`install::PHASES`, also when empty) or a job's of `maintain.rs`.
+    list: &'static [Phase],
+    /// One per phase of `list`; empty before the first start.
     phases: Vec<PhaseState>,
     running: bool,
     stop: Option<install::Stop>,
@@ -1239,28 +1283,43 @@ enum PhaseState {
     Failed,
 }
 
+impl InstallStep {
+    fn list(&self) -> &'static [Phase] {
+        if self.list.is_empty() {
+            &PHASES
+        } else {
+            self.list
+        }
+    }
+}
+
 /// The phases with their state; `reached_only` leaves out those that did not start.
 fn phase_list(install: &InstallStep, reached_only: bool) -> impl IntoElement {
-    let rows = PHASES.into_iter().enumerate().filter_map(|(i, phase)| {
-        let state = install
-            .phases
-            .get(i)
-            .cloned()
-            .unwrap_or(PhaseState::Pending);
-        if reached_only && matches!(state, PhaseState::Pending) {
-            return None;
-        }
-        let doing = matches!(state, PhaseState::Running)
-            .then(|| {
-                install
-                    .doing
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone()
-            })
-            .flatten();
-        Some(phase_row(phase, state, doing))
-    });
+    let rows = install
+        .list()
+        .iter()
+        .copied()
+        .enumerate()
+        .filter_map(|(i, phase)| {
+            let state = install
+                .phases
+                .get(i)
+                .cloned()
+                .unwrap_or(PhaseState::Pending);
+            if reached_only && matches!(state, PhaseState::Pending) {
+                return None;
+            }
+            let doing = matches!(state, PhaseState::Running)
+                .then(|| {
+                    install
+                        .doing
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone()
+                })
+                .flatten();
+            Some(phase_row(phase, state, doing))
+        });
     div()
         .flex()
         .flex_col()
@@ -1441,7 +1500,7 @@ fn old_setup_card(chosen: Option<OldSetup>, cx: &mut Context<Setup>) -> impl Int
             "My devices and activities come along.",
             chosen == Some(OldSetup::Keep),
             cx,
-            |this| this.old_setup = Some(OldSetup::Keep),
+            |this, _| this.old_setup = Some(OldSetup::Keep),
         ))
         .child(choice_row(
             "start-fresh",
@@ -1450,23 +1509,25 @@ fn old_setup_card(chosen: Option<OldSetup>, cx: &mut Context<Setup>) -> impl Int
              unused.",
             chosen == Some(OldSetup::StartFresh),
             cx,
-            |this| this.old_setup = Some(OldSetup::StartFresh),
+            |this, _| this.old_setup = Some(OldSetup::StartFresh),
         ))
 }
 
 /// One answer of a question: a radio mark, a title and a line under it.
 fn choice_row(
-    id: &'static str,
-    title: &'static str,
-    detail: &'static str,
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
     chosen: bool,
     cx: &mut Context<Setup>,
-    on_pick: impl Fn(&mut Setup) + 'static,
+    on_pick: impl Fn(&mut Setup, &mut Context<Setup>) + 'static,
 ) -> impl IntoElement {
+    let title: SharedString = title.into();
+    let detail: SharedString = detail.into();
     div()
         .id(id)
         .role(Role::RadioButton)
-        .aria_label(title)
+        .aria_label(title.clone())
         .aria_toggled(if chosen {
             Toggled::True
         } else {
@@ -1487,7 +1548,7 @@ fn choice_row(
         .cursor_pointer()
         .hover(|style| style.bg(theme::primary_container()))
         .on_click(cx.listener(move |this, _, _, cx| {
-            on_pick(this);
+            on_pick(this, cx);
             cx.notify();
         }))
         .child(
@@ -1517,13 +1578,15 @@ fn choice_row(
                 .flex_col()
                 .gap(px(2.0))
                 .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .line_height(px(20.0))
-                        .text_color(theme::text_variant())
-                        .child(detail),
-                ),
+                .when(!detail.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .text_size(px(13.0))
+                            .line_height(px(20.0))
+                            .text_color(theme::text_variant())
+                            .child(detail),
+                    )
+                }),
         )
 }
 

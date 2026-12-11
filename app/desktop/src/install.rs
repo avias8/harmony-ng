@@ -37,6 +37,14 @@ pub enum Phase {
     System,
     Deploy,
     Check,
+    // the update and the recovery (`maintain.rs`)
+    Reach,
+    SetupBackup,
+    SystemUpdate,
+    Update,
+    Restore,
+    Rollback,
+    StockRestore,
 }
 
 pub const PHASES: [Phase; 7] = [
@@ -59,6 +67,13 @@ impl Phase {
             Self::System => "Switch the Hub to its new system",
             Self::Deploy => "Install Harmony-NG",
             Self::Check => "Check that Harmony-NG answers",
+            Self::Reach => "Reach the Hub over your network",
+            Self::SetupBackup => "Back up the Hub's setup",
+            Self::SystemUpdate => "Update the Hub's system",
+            Self::Update => "Update Harmony-NG",
+            Self::Restore => "Put the setup back",
+            Self::Rollback => "Put back the Logitech firmware",
+            Self::StockRestore => "Put back the Logitech setup",
         }
     }
 
@@ -72,6 +87,13 @@ impl Phase {
             Self::System => "writing; the Hub restarts",
             Self::Deploy => "copying files",
             Self::Check => "asking Harmony-NG",
+            Self::Reach => "connecting over SSH",
+            Self::SetupBackup => "copying to this computer",
+            Self::SystemUpdate => "comparing with this release",
+            Self::Update => "copying what changed",
+            Self::Restore => "copying; Harmony-NG restarts",
+            Self::Rollback => "writing: keep the power on",
+            Self::StockRestore => "copying; the Hub restarts",
         }
     }
 }
@@ -114,7 +136,7 @@ pub struct Ran {
 }
 
 impl Ran {
-    fn done(summary: impl Into<String>) -> Self {
+    pub(crate) fn done(summary: impl Into<String>) -> Self {
         Self {
             summary: summary.into(),
             installed: None,
@@ -148,7 +170,7 @@ pub struct Stop {
 }
 
 impl Stop {
-    fn new(title: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(title: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
             title: title.into(),
             detail: detail.into(),
@@ -176,18 +198,30 @@ pub fn run(
             Phase::System => switch_system(target, progress),
             Phase::Deploy => deploy_harmony(target, progress),
             Phase::Check => check_installed(target),
+            other => Err(not_an_install_phase(other)),
         },
     }
 }
 
-/// What the SSH phases need: this computer's key, the host key file and the Harmony-NG folder.
-struct SshSetup {
-    key: PathBuf,
-    known_hosts: PathBuf,
-    folder: PathBuf,
+/// A phase of the update or the recovery given to the install: never, the lists are fixed.
+fn not_an_install_phase(phase: Phase) -> Stop {
+    Stop::new(
+        "This step is not part of the install",
+        format!(
+            "\"{}\" belongs to the update or the recovery.",
+            phase.title()
+        ),
+    )
 }
 
-fn ssh_setup() -> Result<SshSetup, Stop> {
+/// What the SSH phases need: this computer's key, the host key file and the Harmony-NG folder.
+pub(crate) struct SshSetup {
+    pub key: PathBuf,
+    pub known_hosts: PathBuf,
+    pub folder: PathBuf,
+}
+
+pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
     let key = owner_key::ssh_dir()
         .and_then(|dir| owner_key::find(&dir))
         .map_err(|e| Stop::new("This computer's key cannot be read", format!("{e}.")))?
@@ -579,7 +613,7 @@ fn left_out_list(folder: &Path, address: &str, warnings: &[String]) -> Option<Pa
         .map(|()| path)
 }
 
-fn deploy_stop(error: &DeployError) -> Stop {
+pub(crate) fn deploy_stop(error: &DeployError) -> Stop {
     let unchanged = " Nothing on the Hub was changed.";
     match error {
         DeployError::Ssh(ssh) => ssh_stop(ssh),
@@ -650,7 +684,7 @@ fn backup_stop(error: &BackupError) -> Stop {
     }
 }
 
-fn ssh_stop(error: &SshError) -> Stop {
+pub(crate) fn ssh_stop(error: &SshError) -> Stop {
     match error {
         SshError::Connect { .. } => Stop::new(
             "The Hub does not let this computer in",
@@ -700,7 +734,11 @@ fn usb_stop(error: &UsbError) -> Stop {
 }
 
 fn host(target: &Target) -> Result<Host, Stop> {
-    Host::parse(&target.address).map_err(|e| {
+    host_at(&target.address)
+}
+
+pub(crate) fn host_at(address: &str) -> Result<Host, Stop> {
+    Host::parse(address).map_err(|e| {
         Stop::new(
             "The Hub's address is not usable",
             format!("{e}. Go back to the Wi-Fi step and check that the Hub has an address."),
@@ -755,7 +793,12 @@ fn network_stop(target: &Target, e: &net::NetError) -> Stop {
 
 /// The end: Harmony-NG answers at the address, with its version and web UI.
 fn check_installed(target: &Target) -> Result<Ran, Stop> {
-    let found = status::over_network(&host(target)?).map_err(|e| {
+    check_at(&target.address)
+}
+
+/// Harmony-NG answers at `address`: its version and web UI.
+pub(crate) fn check_at(address: &str) -> Result<Ran, Stop> {
+    let found = status::over_network(&host_at(address)?).map_err(|e| {
         Stop::new(
             "Harmony-NG does not answer yet",
             format!("{e}. Give the Hub a minute after its restart, then try again."),
@@ -773,7 +816,7 @@ fn check_installed(target: &Target) -> Result<Ran, Stop> {
             .as_ref()
             .map_or_else(|| "answers".to_owned(), |v| format!("version {v}")),
         installed: Some(Installed {
-            address: target.address.clone(),
+            address: address.to_owned(),
             version: found.version,
             web_ui: found.web_ui,
         }),
@@ -797,6 +840,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
             .to_owned(),
         ),
         Phase::Check => (2, "version 4.0.0".to_owned()),
+        other => return Err(not_an_install_phase(other)),
     };
     if phase == Phase::Root {
         for percent in (0..=100).step_by(25) {
@@ -829,11 +873,9 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         }
     }
     std::thread::sleep(Duration::from_secs(seconds));
-    let installed = (phase == Phase::Check).then(|| Installed {
-        address: target.address.clone(),
-        version: Some("4.0.0".to_owned()),
-        web_ui: Some(format!("http://{}:8089/", target.address)),
-    });
+    let installed = (phase == Phase::Check)
+        .then(|| check_simulated(&target.address).installed)
+        .flatten();
     let setup = (phase == Phase::Deploy && target.old_setup == OldSetup::Keep).then(|| {
         SetupDone::BroughtIn {
             devices: 4,
@@ -849,6 +891,26 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         installed,
         setup,
     })
+}
+
+/// The simulated Hub's answer to the check at the end.
+pub(crate) fn check_simulated(address: &str) -> Ran {
+    let version = if std::env::var_os("HNG_DEMO")
+        .is_some_and(|d| d.to_string_lossy().starts_with("update"))
+    {
+        "4.0.1"
+    } else {
+        "4.0.0"
+    };
+    Ran {
+        summary: format!("version {version}"),
+        installed: Some(Installed {
+            address: address.to_owned(),
+            version: Some(version.to_owned()),
+            web_ui: Some(format!("http://{address}:8089/")),
+        }),
+        setup: None,
+    }
 }
 
 #[cfg(test)]
