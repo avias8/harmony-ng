@@ -215,6 +215,28 @@ impl From<crate::hub::ssh_key::KeyError> for Error {
     }
 }
 
+impl From<crate::hub::root::RootError> for Error {
+    fn from(error: crate::hub::root::RootError) -> Self {
+        use crate::hub::root::RootError;
+        match error {
+            RootError::HarmonyNg | RootError::Unknown | RootError::Refused { .. } => {
+                Self::PreconditionFailed {
+                    message: error.to_string(),
+                }
+            }
+            RootError::Usb(usb) => usb.into(),
+        }
+    }
+}
+
+impl From<crate::owner_key::KeyFileError> for Error {
+    fn from(error: crate::owner_key::KeyFileError) -> Self {
+        Self::InvalidArguments {
+            message: error.to_string(),
+        }
+    }
+}
+
 impl From<crate::hub::wifi::WifiError> for Error {
     fn from(error: crate::hub::wifi::WifiError) -> Self {
         use crate::hub::wifi::WifiError;

@@ -2,8 +2,8 @@
 //!
 //! The tool shares every device operation with the desktop app through
 //! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; from
-//! M2, `hub wifi` sets its Wi-Fi and `hub ssh-key` installs an SSH key over
-//! USB. The other device commands report
+//! M2, `hub wifi` sets its Wi-Fi, `hub ssh-key` installs an SSH key and
+//! `hub root` roots a stock Hub, all over USB. The other device commands report
 //! themselves as not implemented yet.
 
 use std::io::{self, Write};
@@ -95,6 +95,32 @@ enum HubCommand {
         /// The public key file, such as ~/.ssh/id_ed25519.pub.
         #[arg(value_name = "PUBKEY")]
         key: std::path::PathBuf,
+    },
+
+    /// Root a Hub on the stock firmware, over USB: it lets this computer in over SSH.
+    ///
+    /// Stages Dropbear (an SSH server) with your public key, arms the stock
+    /// system's boot trigger and restarts the Hub; the Hub then starts SSH on
+    /// port 22, for key logins only. Nothing of the stock firmware is replaced,
+    /// and `hng` asks nothing: pass --yes to go ahead.
+    Root {
+        /// The public key to let in (Ed25519). By default this computer's
+        /// harmony_owner key in ~/.ssh, made when there is none.
+        #[arg(long, value_name = "PUBKEY")]
+        pubkey: Option<std::path::PathBuf>,
+
+        /// The Hub's address, to wait for SSH after the restart; by default the
+        /// address the Hub reports on USB.
+        #[arg(long, value_name = "ADDR")]
+        ip: Option<String>,
+
+        /// Stage and arm only: SSH starts at the Hub's next restart.
+        #[arg(long)]
+        no_reboot: bool,
+
+        /// Go ahead: without it nothing is sent to the Hub.
+        #[arg(long)]
+        yes: bool,
     },
 
     /// Set the Wi-Fi network of a Hub on USB (2.4 GHz networks only).
@@ -248,6 +274,15 @@ fn run(cli: &Cli) -> Result<(), Error> {
         }
         Command::Hub {
             command:
+                HubCommand::Root {
+                    pubkey,
+                    ip,
+                    no_reboot,
+                    yes,
+                },
+        } => hub_root(pubkey.as_deref(), ip.as_deref(), *no_reboot, *yes, cli.json),
+        Command::Hub {
+            command:
                 HubCommand::Wifi {
                     ssid,
                     encryption,
@@ -290,6 +325,104 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 })
             }
         }
+    }
+}
+
+/// `hng hub root`: everything that can be checked here is, before USB is opened.
+fn hub_root(
+    pubkey: Option<&std::path::Path>,
+    ip: Option<&str>,
+    no_reboot: bool,
+    yes: bool,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::root::{self, SshWait, Stage};
+
+    let host = ip.map(hng_core::net::Host::parse).transpose()?;
+    if !yes {
+        return Err(Error::InvalidArguments {
+            message: "rooting changes the Hub (Dropbear staged, the boot trigger armed, a \
+                      restart): run again with --yes to go ahead"
+                .to_owned(),
+        });
+    }
+    let key = match pubkey {
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|error| Error::InvalidArguments {
+                message: format!("cannot read {}: {error}", path.display()),
+            })?;
+            PublicKey::parse(&text).map_err(|error| Error::InvalidArguments {
+                message: format!("{}: {error}", path.display()),
+            })?
+        }
+        None => {
+            let owner = hng_core::owner_key::find_or_create(&hng_core::owner_key::ssh_dir()?)?;
+            note(
+                json,
+                &format!(
+                    "{} the key {}",
+                    if owner.created { "Made" } else { "Using" },
+                    owner.public_path.display()
+                ),
+            );
+            owner.public
+        }
+    };
+
+    let mut last_tenth = None;
+    let mut rooted = root::root_over_usb(&key, !no_reboot, &mut |stage| match stage {
+        Stage::Staging { sent, total } => {
+            let tenth = sent * 10 / total.max(1);
+            if last_tenth != Some(tenth) {
+                last_tenth = Some(tenth);
+                note(json, &format!("Staging Dropbear: {}%", tenth * 10));
+            }
+        }
+        Stage::Arming => note(json, "Arming the boot trigger"),
+        Stage::Restarting => note(json, "Restarting the Hub"),
+    })?;
+
+    let wait_at = match (&host, rooted.address.as_deref()) {
+        (Some(host), _) => Some(host.clone()),
+        (None, Some(address)) => hng_core::net::Host::parse(address).ok(),
+        (None, None) => None,
+    };
+    if rooted.restarted {
+        if let Some(host) = wait_at {
+            note(json, "Waiting for SSH (up to about two minutes)");
+            let wait = root::wait_for_ssh(&host)?;
+            let host = host.as_str();
+            rooted.address = Some(host.to_owned());
+            rooted.ssh = Some(wait);
+            match wait {
+                SshWait::Up => {}
+                SshWait::NeverWentDown => {
+                    return Err(Error::VerificationFailed {
+                        message: format!(
+                            "port 22 at {host} stayed open: the Hub did not seem to restart. \
+                             Is that the Hub's address?"
+                        ),
+                    })
+                }
+                SshWait::NotUp => {
+                    return Err(Error::VerificationFailed {
+                        message: format!(
+                            "the Hub restarted but SSH did not answer at {host}: give it a \
+                             minute more and try `ssh root@{host}`; if it stays closed, the \
+                             stock system did not run the payload"
+                        ),
+                    })
+                }
+            }
+        }
+    }
+    print_result(&rooted, json)
+}
+
+/// Progress on stderr, in text mode only: stdout carries only the result.
+fn note(json: bool, line: &str) {
+    if !json {
+        let _ = writeln!(io::stderr().lock(), "{line}...");
     }
 }
 

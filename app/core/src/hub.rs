@@ -6,6 +6,7 @@
 //! `tools/rollback_kernel6.py` and `build/deploy_hub.py`
 //! (`docs/APP_TOOLS_DESIGN.md`, sections 3 and 4).
 
+pub mod root;
 pub mod ssh_key;
 pub mod status;
 pub mod wifi;

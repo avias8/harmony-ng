@@ -6,7 +6,8 @@ Rust workspace for the device tools of the Harmony-NG app: the library
 the error and output contract, the command-line skeleton) is done; M1 (USB)
 reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
 Wi-Fi over USB with `hng hub wifi`, and `hng hub ssh-key` installs an SSH key
-on a Harmony-NG Hub over USB; the first step of M3 checks a downloaded release
+on a Harmony-NG Hub over USB, and `hng hub root` roots a stock Hub over USB
+(SSH with this computer's key); the first step of M3 checks a downloaded release
 with `hng release verify`. The other device modules are still
 empty stubs until their port from the Python tools.
 
@@ -14,7 +15,7 @@ empty stubs until their port from the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`) and `hub::status`. Stub modules for `ssh`, `release`, `steps`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root` and `owner_key` (this computer's SSH key for its Hubs). Stub modules for `ssh`, `release`, `steps`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -72,6 +73,7 @@ hng hub status --usb
 hng hub status --ip 192.168.1.10
 hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
 hng hub ssh-key <file.pub>
+hng hub root --yes [--pubkey <file.pub>] [--ip <addr>] [--no-reboot]
 hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
 ```
 
@@ -140,6 +142,27 @@ Hub checks it (one `ssh-ed25519` line under 512 bytes, a valid key, not a
 private key: exit code 2 otherwise), and the tool reads back that the Hub
 reports a key afterwards (exit code 10 if not). `hng hub status --usb` shows
 whether a Harmony-NG Hub has a key (`"ssh_key": true`).
+
+`hng hub root --yes` roots a Hub on the stock firmware over USB, as
+`tools/root_hub_usb.py` does (its staging steps, the same bytes): it writes a
+self-extracting payload to `/sys/dropbear`, the bootstrap script with the
+public key followed by the static MIPS Dropbear of `tools/bin` (bundled in the
+binary and checked against the SHA-256 that `tools/bin/README.md` records),
+arms the stock system's boot trigger (`/tde/enable`) and restarts the Hub,
+which then runs SSH on port 22 for key logins only. Nothing of the stock
+firmware is replaced. Without `--yes` nothing is sent (exit code 2): the
+Python tool asks nothing, but a command that changes a Hub should not run by
+accident. The key is `--pubkey`, or by default this computer's
+`harmony_owner_*.pub` in `~/.ssh` as the Python tool picks it (the newest
+Ed25519 one), made as `harmony_owner_ed25519` when there is none, readable by
+its owner only. The status is read first: a Harmony-NG Hub, or a system not
+recognised, exits with code 9 and nothing written. After the restart the tool
+waits for SSH at `--ip`, or at the address the Hub reported over USB (exit
+code 10 if the port stays open, as if the Hub never restarted, or does not
+open in time). `--no-reboot` stages and arms only. Not ported: the Python
+tool's firmware update check (Logitech's update server is gone) and its stock
+backup over SSH, which needs the SSH client of the next step: run
+`python tools/root_hub_usb.py --backup-only --hub-ip <addr>` after rooting.
 
 `hng hub status --ip <addr>` asks the Hub at that address (an IP address or a
 host name, without a port) over the local network. It needs no token: it reads

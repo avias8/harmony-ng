@@ -457,3 +457,36 @@ mod output_failures {
         assert!(output.stderr.is_empty());
     }
 }
+
+// `hub root` tests never pass --yes: a Hub may be plugged in where they run, and rooting
+// changes it. Each checks a refusal that comes before USB is opened.
+#[test]
+fn hub_root_without_yes_sends_nothing() {
+    let assert = hng().args(["--json", "hub", "root"]).assert().code(2);
+    let output = assert.get_output();
+    assert!(output.stdout.is_empty());
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+    assert!(value["message"].as_str().unwrap().contains("--yes"));
+}
+
+#[test]
+fn hub_root_checks_the_address_before_anything_else() {
+    let assert = hng()
+        .args(["--json", "hub", "root", "--ip", "http://192.168.1.10"])
+        .assert()
+        .code(2);
+    let value: Value =
+        serde_json::from_slice(&assert.get_output().stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+}
+
+#[test]
+fn hub_root_is_documented_with_its_guard() {
+    hng()
+        .args(["hub", "root", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--yes"))
+        .stdout(predicate::str::contains("--no-reboot"));
+}
