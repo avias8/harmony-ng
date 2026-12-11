@@ -11,6 +11,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod detect;
+mod install;
 mod text_field;
 mod theme;
 
@@ -18,14 +19,15 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     actions, div, ease_in_out, prelude::*, px, size, Animation, AnimationExt as _, AnyElement, App,
-    Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, Rgba, Role,
-    SharedString, Task, TitlebarOptions, Toggled, Window, WindowBounds, WindowOptions,
+    Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, Rgba,
+    Role, SharedString, Task, TitlebarOptions, Toggled, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use hng_core::hub::status::{HubStatus, System, Wifi};
 use hng_core::hub::wifi::{Credentials, Encryption, Outcome, WifiChange, WifiError};
 
 use detect::{Backend, Detection};
+use install::{Phase, PHASES};
 use text_field::TextField;
 
 actions!(setup, [Submit, FocusNext, FocusPrevious]);
@@ -34,6 +36,8 @@ actions!(setup, [Submit, FocusNext, FocusPrevious]);
 const STEPS: [&str; 4] = ["Connect", "Wi-Fi", "Install", "Done"];
 const CONNECT: usize = 0;
 const WIFI: usize = 1;
+const INSTALL: usize = 2;
+const DONE: usize = 3;
 
 /// How often the first screen looks for the Hub.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -48,6 +52,7 @@ struct Setup {
     found_count: u64,
     focus: FocusHandle,
     wifi: WifiStep,
+    install: InstallStep,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
     _work: Vec<Task<()>>,
@@ -127,6 +132,7 @@ impl Setup {
                 form_error: None,
                 attempt: Attempt::None,
             },
+            install: InstallStep::default(),
             _watch: watch,
             _work: Vec::new(),
         };
@@ -141,7 +147,8 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let network = if state == "wifi-keep" {
+        let on_wifi = state == "wifi-keep" || state.starts_with("install") || state == "done";
+        let network = if on_wifi {
             Some("MyHomeWiFi".to_owned())
         } else {
             None
@@ -180,7 +187,45 @@ impl Setup {
                 self.go_to(WIFI, window, cx);
                 self.wifi_done(Ok(detect::simulated_change("MyHomeWiFi-5G")), cx);
             }
-            "install" => self.go_to(WIFI + 1, window, cx),
+            "install" => self.go_to(INSTALL, window, cx),
+            "install-run" => {
+                self.go_to(INSTALL, window, cx);
+                self.start_install(cx);
+            }
+            "install-running" => {
+                self.go_to(INSTALL, window, cx);
+                let mut phases = vec![PhaseState::Pending; PHASES.len()];
+                for (i, summary) in ["at 192.168.1.50", "made", "SSH open"].iter().enumerate() {
+                    phases[i] = PhaseState::Done((*summary).to_owned());
+                }
+                phases[3] = PhaseState::Running;
+                self.install = InstallStep {
+                    phases,
+                    running: true,
+                    ..InstallStep::default()
+                };
+            }
+            "install-stopped" => {
+                self.go_to(INSTALL, window, cx);
+                let mut phases = vec![PhaseState::Pending; PHASES.len()];
+                phases[0] = PhaseState::Done("at 192.168.1.50".to_owned());
+                phases[1] = PhaseState::NotInApp;
+                // what a real Hub shows today, after the network check
+                let target = self.install_target().expect("on Wi-Fi");
+                self.install = InstallStep {
+                    phases,
+                    stop: Some(install::not_in_app_yet(&target)),
+                    ..InstallStep::default()
+                };
+            }
+            "done" => {
+                self.install.installed = Some(install::Installed {
+                    address: "192.168.1.50".to_owned(),
+                    version: Some("4.0.0".to_owned()),
+                    web_ui: Some("http://192.168.1.50:8089/".to_owned()),
+                });
+                self.go_to(DONE, window, cx);
+            }
             _ => {}
         }
     }
@@ -338,7 +383,8 @@ impl Render for Setup {
         let body = match self.step {
             CONNECT => self.connect_step(cx).into_any_element(),
             WIFI => self.wifi_step(window, cx).into_any_element(),
-            _ => self.install_placeholder(cx).into_any_element(),
+            INSTALL => self.install_step(cx).into_any_element(),
+            _ => self.done_step(cx).into_any_element(),
         };
         div()
             .key_context("Setup")
@@ -561,7 +607,7 @@ impl Setup {
         };
         let to_install = |enabled: bool, cx: &mut Context<Self>| {
             primary_button("continue", "Continue", enabled, cx, |this, window, cx| {
-                this.go_to(WIFI + 1, window, cx)
+                this.go_to(INSTALL, window, cx)
             })
         };
 
@@ -703,35 +749,446 @@ impl Setup {
         form
     }
 
-    fn install_placeholder(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (title, line) = match self.found().map(|s| &s.system) {
-            Some(System::HarmonyNg) => (
-                "This Hub already runs Harmony-NG",
-                "Updating it from here is coming. For now its web UI does updates.",
-            ),
-            _ => (
-                "Next: install Harmony-NG",
-                "The install screen is being built now. Until then the command-line tools do \
-                 this step (docs/FIRST_INSTALL_HUB.md).",
-            ),
+    fn install_target(&self) -> Option<install::Target> {
+        self.hub_network()
+            .and_then(|wifi| wifi.address.clone())
+            .map(|address| install::Target { address })
+    }
+
+    /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
+    fn start_install(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.install_target() else {
+            return;
+        };
+        if self.install.running {
+            return;
+        }
+        self.install = InstallStep {
+            phases: vec![PhaseState::Pending; PHASES.len()],
+            running: true,
+            stop: None,
+            installed: None,
+        };
+        let backend = self.backend;
+        let task = cx.spawn(async move |this, cx| {
+            for (i, phase) in PHASES.into_iter().enumerate() {
+                let started = this.update(cx, |this, cx| {
+                    this.install.phases[i] = PhaseState::Running;
+                    cx.notify();
+                });
+                if started.is_err() {
+                    return;
+                }
+                let on = target.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { install::run(backend, phase, &on) })
+                    .await;
+                let go_on = this.update(cx, |this, cx| {
+                    cx.notify();
+                    match result {
+                        Ok(ran) => {
+                            this.install.phases[i] = PhaseState::Done(ran.summary);
+                            if ran.installed.is_some() {
+                                this.install.installed = ran.installed;
+                            }
+                            true
+                        }
+                        Err(stop) => {
+                            this.install.phases[i] = if stop.not_in_app {
+                                PhaseState::NotInApp
+                            } else {
+                                PhaseState::Failed
+                            };
+                            this.install.stop = Some(stop);
+                            this.install.running = false;
+                            false
+                        }
+                    }
+                });
+                if !matches!(go_on, Ok(true)) {
+                    return;
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.install.running = false;
+                this.step = DONE;
+                cx.notify();
+            })
+            .ok();
+        });
+        self._work = vec![task];
+        cx.notify();
+    }
+
+    fn install_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let back = |cx: &mut Context<Self>| {
+            Some(
+                secondary_button("back", "Back", cx, |this, window, cx| {
+                    this.go_to(WIFI, window, cx)
+                })
+                .into_any_element(),
+            )
+        };
+        if matches!(self.found().map(|s| &s.system), Some(System::HarmonyNg)) {
+            return step_layout(
+                hub_illustration(theme::live(), false),
+                "This Hub runs Harmony-NG already",
+                "There is nothing to install. Its web UI updates it.",
+                div(),
+                footer(back(cx), div()),
+            )
+            .into_any_element();
+        }
+        let target = self.install_target();
+
+        if self.install.running {
+            return step_layout(
+                hub_illustration(theme::primary(), true),
+                "Installing Harmony-NG",
+                "Keep the Hub plugged in and this window open. Each step is checked before the \
+                 next one starts.",
+                phase_list(&self.install, false),
+                footer(
+                    None,
+                    primary_button("continue", "Continue", false, cx, |_, _, _| {}),
+                ),
+            )
+            .into_any_element();
+        }
+
+        if let Some(stop) = &self.install.stop {
+            return step_layout(
+                hub_illustration(
+                    if stop.not_in_app {
+                        theme::primary()
+                    } else {
+                        theme::error()
+                    },
+                    false,
+                ),
+                "The install stopped",
+                if stop.not_in_app {
+                    "Nothing on the Hub was changed."
+                } else {
+                    "The steps after the one marked did not run."
+                },
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(stop_card(stop, cx))
+                    .child(phase_list(&self.install, true)),
+                footer(
+                    back(cx),
+                    primary_button(
+                        "try-again",
+                        "Try again",
+                        target.is_some(),
+                        cx,
+                        |this, _, cx| this.start_install(cx),
+                    ),
+                ),
+            )
+            .into_any_element();
+        }
+
+        let before = if target.is_some() {
+            notice_card(
+                theme::warning(),
+                "Keep the Hub's power steady",
+                "Plug it into a laptop running on battery, or a power bank. If power is lost \
+                 while its new system is written, the Hub may not start again.",
+            )
+            .into_any_element()
+        } else {
+            problem_card(
+                "Your Hub is not on Wi-Fi".to_owned(),
+                "The install reaches the Hub over your network. Go back and connect it.".to_owned(),
+            )
+            .into_any_element()
         };
         step_layout(
             hub_illustration(theme::primary(), false),
-            title,
-            line,
-            div(),
+            "Install Harmony-NG on your Hub?",
+            "About 10 minutes, with two restarts. Everything on the Hub is backed up to this \
+             computer before anything changes.",
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(before)
+                .child(phase_list(&self.install, false)),
             footer(
-                Some(
-                    secondary_button("back", "Back", cx, |this, window, cx| {
-                        this.go_to(WIFI, window, cx)
-                    })
-                    .into_any_element(),
+                back(cx),
+                primary_button(
+                    "start",
+                    "Start install",
+                    target.is_some(),
+                    cx,
+                    |this, _, cx| this.start_install(cx),
                 ),
-                div(),
+            ),
+        )
+        .into_any_element()
+    }
+
+    fn done_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let installed = self.install.installed.clone();
+        let web_ui = installed.as_ref().and_then(|i| i.web_ui.clone());
+        let rows = match &installed {
+            Some(i) => vec![
+                (
+                    "Version",
+                    i.version.clone().unwrap_or_else(|| "unknown".to_owned()),
+                ),
+                ("Address", i.address.clone()),
+                (
+                    "Web UI",
+                    i.web_ui
+                        .clone()
+                        .unwrap_or_else(|| "not reported".to_owned()),
+                ),
+            ],
+            None => Vec::new(),
+        };
+        step_layout(
+            hub_illustration(theme::live(), false),
+            "Your Hub runs Harmony-NG",
+            "Open its web UI to add your devices and activities. The backup of its old system \
+             stays on this computer.",
+            details_card(rows),
+            footer(
+                None,
+                primary_button(
+                    "open-web-ui",
+                    "Open the web UI",
+                    web_ui.is_some(),
+                    cx,
+                    move |_, _, cx| {
+                        if let Some(url) = &web_ui {
+                            cx.open_url(url);
+                        }
+                    },
+                ),
             ),
         )
     }
 }
+
+#[derive(Default)]
+struct InstallStep {
+    /// One per phase of `install::PHASES`; empty before the first start.
+    phases: Vec<PhaseState>,
+    running: bool,
+    stop: Option<install::Stop>,
+    installed: Option<install::Installed>,
+}
+
+#[derive(Debug, Clone)]
+enum PhaseState {
+    Pending,
+    Running,
+    Done(String),
+    Failed,
+    /// Did not run: still the command-line tools.
+    NotInApp,
+}
+
+/// The phases with their state; `reached_only` leaves out those that did not start.
+fn phase_list(install: &InstallStep, reached_only: bool) -> impl IntoElement {
+    let rows = PHASES.into_iter().enumerate().filter_map(|(i, phase)| {
+        let state = install
+            .phases
+            .get(i)
+            .cloned()
+            .unwrap_or(PhaseState::Pending);
+        if reached_only && matches!(state, PhaseState::Pending) {
+            return None;
+        }
+        Some(phase_row(phase, state))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .py(px(8.0))
+        .rounded(px(theme::RADIUS_CARD))
+        .bg(theme::card())
+        .children(rows)
+}
+
+fn phase_row(phase: Phase, state: PhaseState) -> impl IntoElement {
+    let mark = div()
+        .flex_none()
+        .size(px(18.0))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(12.0))
+        .font_weight(FontWeight::BOLD);
+    let (mark, title_colour, note): (AnyElement, Rgba, String) = match &state {
+        PhaseState::Pending => (
+            mark.border_2()
+                .border_color(theme::key_raised())
+                .into_any_element(),
+            theme::text_variant(),
+            String::new(),
+        ),
+        PhaseState::Running => (
+            mark.bg(theme::primary())
+                .with_animation(
+                    ("phase", phase as usize),
+                    Animation::new(Duration::from_millis(1200))
+                        .repeat()
+                        .with_easing(ease_in_out),
+                    |mark, delta| mark.opacity(0.35 + 0.65 * (1.0 - (2.0 * delta - 1.0).abs())),
+                )
+                .into_any_element(),
+            theme::text(),
+            format!("{}…", phase.doing()),
+        ),
+        PhaseState::Done(summary) => (
+            mark.bg(theme::live())
+                .text_color(theme::on_primary())
+                .child("✓")
+                .into_any_element(),
+            theme::text(),
+            summary.clone(),
+        ),
+        PhaseState::NotInApp => (
+            mark.bg(theme::key_raised())
+                .text_color(theme::text_variant())
+                .child("–")
+                .into_any_element(),
+            theme::text_variant(),
+            "not in this app yet".to_owned(),
+        ),
+        PhaseState::Failed => (
+            mark.bg(theme::error())
+                .text_color(theme::power_container())
+                .child("!")
+                .into_any_element(),
+            theme::error(),
+            "stopped".to_owned(),
+        ),
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .h(px(34.0))
+        .px(px(20.0))
+        .child(mark)
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(14.0))
+                .text_color(title_colour)
+                .child(phase.title()),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .text_color(theme::text_variant())
+                .child(note),
+        )
+}
+
+/// Why the install stopped, with the commands to go on, each with a Copy button.
+fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement {
+    let commands = stop.commands.iter().enumerate().map(|(i, command)| {
+        let copied = command.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .pl(px(12.0))
+            .pr(px(4.0))
+            .py(px(4.0))
+            .rounded(px(theme::RADIUS_FIELD))
+            .bg(theme::canvas())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .font_family(MONOSPACE)
+                    .text_size(px(12.0))
+                    .child(command.clone()),
+            )
+            .child(
+                div()
+                    .id(("copy", i))
+                    .role(Role::Button)
+                    .aria_label("Copy the command")
+                    .focusable()
+                    .tab_stop(true)
+                    .flex_none()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .rounded_full()
+                    .bg(theme::key_raised())
+                    .text_size(px(13.0))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme::primary_container()))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                    }))
+                    .child("Copy"),
+            )
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p(px(16.0))
+        .rounded(px(theme::RADIUS_SMALL_CARD))
+        .bg(theme::power_container())
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::error())
+                .child(stop.title.clone()),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .child(stop.detail.clone()),
+        )
+        .children(commands)
+}
+
+/// A note to read before going on: a coloured title and a line of text.
+fn notice_card(colour: Rgba, title: &'static str, detail: &'static str) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p(px(16.0))
+        .rounded(px(theme::RADIUS_SMALL_CARD))
+        .bg(theme::key())
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colour)
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .text_color(theme::text_variant())
+                .child(detail),
+        )
+}
+
+#[cfg(target_os = "windows")]
+const MONOSPACE: &str = "Consolas";
+#[cfg(target_os = "macos")]
+const MONOSPACE: &str = "Menlo";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const MONOSPACE: &str = "monospace";
 
 /// The Hub, drawn: a dark puck with its light, and a ring that pulses while the app waits.
 fn hub_illustration(light: Rgba, pulsing: bool) -> impl IntoElement {
@@ -1043,7 +1500,7 @@ fn main() {
             KeyBinding::new("tab", FocusNext, None),
             KeyBinding::new("shift-tab", FocusPrevious, None),
         ]);
-        let bounds = Bounds::centered(None, size(px(920.0), px(660.0)), cx);
+        let bounds = Bounds::centered(None, size(px(920.0), px(720.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
