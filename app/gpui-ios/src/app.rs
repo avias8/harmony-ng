@@ -1787,7 +1787,8 @@ impl HngApp {
         // The D-pad takes the room left between the rockers.
         let rocker_w = 64.;
         let dpad = (width - 32. - 2. * rocker_w - 24.).clamp(200., 264.);
-        let utility_h = 52.;
+        // Home leads the row under the D-pad; Back and Exit sit against it, one group.
+        let utility_h = 64.;
         let rocker_h = dpad + 12. + utility_h;
         let home = if self.keymap.binding(Key::Home).is_some() {
             Key::Home
@@ -1813,30 +1814,45 @@ impl HngApp {
                     ),
             );
 
-        let utility = div()
-            .w(px(dpad))
-            .flex()
-            .justify_between()
-            .child(self.round_key(Key::Back, "back", utility_h, cx))
-            .child(self.round_key(
-                home,
-                if home == Key::Home { "home" } else { "menu" },
-                utility_h,
-                cx,
-            ))
-            .child(if self.keymap.binding(Key::Exit).is_some() {
-                self.round_key(Key::Exit, "close", utility_h, cx)
-            } else {
-                self.round_key(Key::Play, "play", utility_h, cx)
-            })
-            .child(self.round_key(Key::Mute, "mute", utility_h, cx));
+        let side = 46.;
+        let home_key = {
+            let el = div()
+                .size(px(utility_h))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(theme::key_raised())
+                .child(ui::icon(
+                    if home == Key::Home { "home" } else { "menu" },
+                    28.,
+                    theme::text(),
+                ));
+            self.wire(el, home, |d| d.bg(theme::outline()), cx)
+        };
+        let utility = div().w(px(dpad)).flex().justify_center().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .p_1()
+                .rounded_full()
+                .bg(theme::key())
+                .child(self.round_key(Key::Back, "back", side, cx))
+                .child(home_key)
+                .child(if self.keymap.binding(Key::Exit).is_some() {
+                    self.round_key(Key::Exit, "close", side, cx)
+                } else {
+                    self.round_key(Key::Play, "play", side, cx)
+                }),
+        );
 
         let keypad = div()
             .flex()
             .items_center()
             .justify_between()
             .child(self.rocker(
-                "VOL",
+                Middle::Key(Key::Mute, "mute"),
                 Key::VolumeUp,
                 Key::VolumeDown,
                 rocker_w,
@@ -1853,7 +1869,7 @@ impl HngApp {
                     .child(utility),
             )
             .child(self.rocker(
-                "CH",
+                Middle::Label("CH"),
                 Key::ChannelUp,
                 Key::ChannelDown,
                 rocker_w,
@@ -2220,7 +2236,7 @@ impl HngApp {
 
     fn rocker(
         &self,
-        label: &'static str,
+        middle: Middle,
         up: Key,
         down: Key,
         w: f32,
@@ -2247,13 +2263,28 @@ impl HngApp {
             .rounded_full()
             .bg(theme::key())
             .child(half(up, "plus", cx))
-            .child(
-                div()
+            .child(match middle {
+                // A key of its own in the middle (Mute on the volume rocker), set off by a ring.
+                Middle::Key(key, icon) => {
+                    let el = div()
+                        .size(px(w - 12.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme::outline())
+                        .child(ui::icon(icon, 22., theme::text()));
+                    self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+                }
+                Middle::Label(label) => div()
                     .text_size(px(size::OVERLINE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::muted())
-                    .child(label),
-            )
+                    .child(label)
+                    .into_any_element(),
+            })
             .child(half(down, "minus", cx))
     }
 
@@ -3200,6 +3231,12 @@ fn key_base(id: impl Into<ElementId>) -> Stateful<Div> {
         .rounded(px(14.))
         .bg(theme::key())
         .active(|s| s.bg(theme::key_raised()))
+}
+
+/// What the middle of a rocker holds: a label, or a key of its own with its icon.
+enum Middle {
+    Label(&'static str),
+    Key(Key, &'static str),
 }
 
 fn key_id(key: Key) -> SharedString {
