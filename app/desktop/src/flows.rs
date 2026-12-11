@@ -19,6 +19,8 @@ pub enum Flow {
     Install,
     Update,
     Recover,
+    /// The plugin library (`plugins.rs`).
+    Plugins,
 }
 
 impl Flow {
@@ -27,6 +29,7 @@ impl Flow {
             Self::Install => "Set up your Harmony Hub",
             Self::Update => "Update your Hub",
             Self::Recover => "Recover your Hub",
+            Self::Plugins => "Plugins for your Hub",
         }
     }
 
@@ -35,6 +38,7 @@ impl Flow {
             Self::Install => &STEPS,
             Self::Update => &UPDATE_STEPS,
             Self::Recover => &RECOVER_STEPS,
+            Self::Plugins => &crate::plugins::PLUGIN_STEPS,
         }
     }
 }
@@ -135,7 +139,7 @@ impl MaintainStep {
                     Recovery::LogitechSetup => Job::RestoreStock { backup },
                 })
             }
-            Flow::Install => None,
+            Flow::Install | Flow::Plugins => None,
         }
     }
 }
@@ -145,6 +149,7 @@ impl Setup {
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
         self.flow = None;
         self.step = 0;
+        self.plugins.after_install = false;
         cx.notify();
     }
 
@@ -193,6 +198,14 @@ impl Setup {
                     "Put back a backup of its setup, or take it back to Logitech's firmware.",
                     cx,
                     |this, window, cx| this.begin(Flow::Recover, window, cx),
+                ))
+                .child(action_row(
+                    "start-plugins",
+                    "Add plugins to a Hub",
+                    "Such as the Matter bridge for Apple Home and Google Home. Install, update \
+                     or remove them; none is needed.",
+                    cx,
+                    |this, window, cx| this.begin(Flow::Plugins, window, cx),
                 )),
             footer(None, div()),
         )
@@ -202,6 +215,11 @@ impl Setup {
     pub fn hub_step(&self, flow: Flow, cx: &mut Context<Self>) -> impl IntoElement {
         let m = &self.maintain;
         let typed = m.address.read(cx).text().trim().to_owned();
+        let (looking, problem) = if flow == Flow::Plugins {
+            (self.plugins.busy.is_some(), self.plugins.problem.as_ref())
+        } else {
+            (m.looking, m.problem.as_ref())
+        };
         let mut content = div().flex().flex_col().gap_3();
         if !m.known.is_empty() {
             content = content.child(field_label("Hubs this computer knows"));
@@ -231,16 +249,16 @@ impl Setup {
                 "Or another Hub's address"
             }))
             .child(m.address.clone());
-        if m.looking {
+        if looking {
             content = content.child(status_chip(theme::primary(), "Looking at the Hub…", true));
-        } else if let Some(stop) = &m.problem {
+        } else if let Some(stop) = problem {
             content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
         step_layout(
             self.narrow,
-            hub_illustration(if m.looking {
+            hub_illustration(if looking {
                 HubLook::Searching
-            } else if m.problem.is_some() {
+            } else if problem.is_some() {
                 HubLook::Stopped
             } else if m.info.is_some() {
                 HubLook::Live
@@ -249,10 +267,15 @@ impl Setup {
             }),
             match flow {
                 Flow::Update => "Which Hub should be updated?",
+                Flow::Plugins => "Which Hub gets plugins?",
                 _ => "Which Hub needs help?",
             },
-            "It must be on the same network as this computer, and this computer must have \
-             installed Harmony-NG on it (or have its key).",
+            if flow == Flow::Plugins {
+                "A Hub that runs Harmony-NG, on the same network as this computer."
+            } else {
+                "It must be on the same network as this computer, and this computer must have \
+                 installed Harmony-NG on it (or have its key)."
+            },
             content,
             footer(
                 Some(
@@ -262,7 +285,7 @@ impl Setup {
                 primary_button(
                     "continue",
                     "Continue",
-                    !typed.is_empty() && !m.looking,
+                    !typed.is_empty() && !looking,
                     cx,
                     |this, _, cx| this.look_at_hub(cx),
                 ),
@@ -272,6 +295,10 @@ impl Setup {
 
     /// Looks at the Hub off the UI thread; then the next step, or why not.
     pub fn look_at_hub(&mut self, cx: &mut Context<Self>) {
+        if self.flow == Some(Flow::Plugins) {
+            self.look_for_plugins(cx);
+            return;
+        }
         let address = self.maintain.address.read(cx).text().trim().to_owned();
         if address.is_empty() || self.maintain.looking {
             return;
@@ -807,6 +834,10 @@ impl Setup {
 
     /// `HNG_DEMO` states of the start, update and recovery screens, with the simulated Hub.
     pub fn open_flow_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if state.starts_with("plugins") {
+            self.open_plugins_demo(state, window, cx);
+            return;
+        }
         if state == "start" {
             self.flow = None;
             return;
@@ -914,7 +945,7 @@ fn choice_group() -> gpui::Div {
 }
 
 /// A choice on the start screen: a title, a line under it and an arrow.
-fn action_row(
+pub(crate) fn action_row(
     id: &'static str,
     title: &'static str,
     detail: &'static str,

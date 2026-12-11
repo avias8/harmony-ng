@@ -19,6 +19,7 @@ mod install;
 #[cfg(target_os = "macos")]
 mod macos;
 mod maintain;
+mod plugins;
 mod text_field;
 mod theme;
 
@@ -82,6 +83,8 @@ struct Setup {
     old_setup: Option<OldSetup>,
     /// The update and the recovery.
     maintain: MaintainStep,
+    /// The plugin library.
+    plugins: plugins::PluginStep,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
     _work: Vec<Task<()>>,
@@ -172,6 +175,7 @@ impl Setup {
             narrow: false,
             old_setup: None,
             maintain: MaintainStep::new(cx),
+            plugins: plugins::PluginStep::new(cx),
             _watch: watch,
             _work: Vec::new(),
         };
@@ -186,7 +190,11 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if state == "start" || state.starts_with("update") || state.starts_with("recover") {
+        if state == "start"
+            || state.starts_with("update")
+            || state.starts_with("recover")
+            || state.starts_with("plugins")
+        {
             self.open_flow_demo(state, window, cx);
             return;
         }
@@ -414,9 +422,14 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.flow, Some(Flow::Update | Flow::Recover)) {
+        if matches!(
+            self.flow,
+            Some(Flow::Update | Flow::Recover | Flow::Plugins)
+        ) {
             if self.step == flows::HUB {
                 self.look_at_hub(cx);
+            } else if self.flow == Some(Flow::Plugins) && self.step == flows::WORK {
+                self.plugins_sign_in(cx);
             }
             return;
         }
@@ -539,6 +552,8 @@ impl Render for Setup {
             (Some(Flow::Install), INSTALL) => self.install_step(cx).into_any_element(),
             (Some(Flow::Install), _) => self.done_step(cx).into_any_element(),
             (Some(flow), flows::HUB) => self.hub_step(flow, cx).into_any_element(),
+            (Some(Flow::Plugins), flows::WORK) => self.plugins_step(cx),
+            (Some(Flow::Plugins), _) => self.plugins_done(cx).into_any_element(),
             (Some(flow), flows::WORK) => self.work_step(flow, cx),
             (Some(_), _) => self.finished_step(cx).into_any_element(),
         };
@@ -1232,6 +1247,19 @@ impl Setup {
             self.install.setup,
             Some(install::SetupDone::NotBroughtIn { .. })
         );
+        let address = installed.as_ref().map(|i| i.address.clone());
+        let mut content = div().flex().flex_col().gap_4().child(details_card(rows));
+        if let Some(address) = address {
+            // the optional step: the plugin library, for this Hub
+            content = content.child(flows::action_row(
+                "add-plugins",
+                "Add plugins? (optional)",
+                "Such as the Matter bridge for Apple Home and Google Home. You can also add them \
+                 later from this app's start screen.",
+                cx,
+                move |this, window, cx| this.plugins_for(&address, window, cx),
+            ));
+        }
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Live),
@@ -1246,7 +1274,7 @@ impl Setup {
                 "Its devices and activities from Logitech's app came along: open its web UI to \
                  check them. What could not come along is listed in the backups folder."
             },
-            details_card(rows),
+            content,
             footer(
                 None,
                 primary_button(

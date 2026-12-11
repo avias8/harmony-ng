@@ -350,7 +350,7 @@ pub fn run(
     }
 }
 
-fn connect(address: &str) -> Result<(ssh::Session, install::SshSetup), Stop> {
+pub(crate) fn connect(address: &str) -> Result<(ssh::Session, install::SshSetup), Stop> {
     let host = install::host_at(address)?;
     let setup = install::ssh_setup()?;
     let session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
