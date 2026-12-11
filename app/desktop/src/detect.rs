@@ -55,6 +55,10 @@ impl Backend {
     pub fn look(self) -> Detection {
         match self {
             Self::Usb => look_usb(),
+            // HNG_DEMO=connect-none: no Hub ever shows up, for the help that comes after a while
+            Self::Simulated if std::env::var("HNG_DEMO").is_ok_and(|d| d == "connect-none") => {
+                Detection::Looking
+            }
             Self::Simulated => Detection::Found(simulated_hub(None)),
         }
     }

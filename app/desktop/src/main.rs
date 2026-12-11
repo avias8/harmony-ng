@@ -42,6 +42,9 @@ const DONE: usize = 3;
 
 /// How often the first screen looks for the Hub.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// How long without a Hub before the screen offers help: a Hub starts up for about half a
+/// minute before it shows on USB.
+const LOOK_HELP_AFTER: Duration = Duration::from_secs(25);
 
 struct Setup {
     backend: Backend,
@@ -51,6 +54,8 @@ struct Setup {
     detection: Detection,
     /// Counts the Hubs found, so the "found" card animates in each time one appears.
     found_count: u64,
+    /// Since when no Hub has been found, for the help that comes after [`LOOK_HELP_AFTER`].
+    looking_since: Option<Instant>,
     focus: FocusHandle,
     wifi: WifiStep,
     install: InstallStep,
@@ -109,6 +114,11 @@ impl Setup {
                     if matches!(detection, Detection::Found(_)) && !was_found {
                         this.found_count += 1;
                     }
+                    match (&detection, this.looking_since) {
+                        (Detection::Looking, None) => this.looking_since = Some(Instant::now()),
+                        (Detection::Looking, Some(_)) => {}
+                        _ => this.looking_since = None,
+                    }
                     this.detection = detection;
                     cx.notify();
                 });
@@ -123,6 +133,7 @@ impl Setup {
             step: CONNECT,
             detection: Detection::Looking,
             found_count: 0,
+            looking_since: Some(Instant::now()),
             focus: cx.focus_handle(),
             wifi: WifiStep {
                 ssid: cx.new(|cx| TextField::new("Network name", "Your Wi-Fi's name", cx)),
@@ -148,6 +159,11 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if state == "connect-none" {
+            // as if it had looked for half a minute already
+            self.looking_since = Instant::now().checked_sub(Duration::from_secs(30));
+            return;
+        }
         let on_wifi = state == "wifi-keep" || state.starts_with("install") || state == "done";
         let network = if on_wifi {
             Some("MyHomeWiFi".to_owned())
@@ -599,7 +615,30 @@ impl Setup {
     fn detection_view(&self) -> AnyElement {
         match &self.detection {
             Detection::Looking => {
-                status_chip(theme::primary(), "Looking for your Hub…", true).into_any_element()
+                let chip = status_chip(theme::primary(), "Looking for your Hub…", true);
+                let waited = self
+                    .looking_since
+                    .is_some_and(|since| since.elapsed() >= LOOK_HELP_AFTER);
+                if !waited {
+                    return chip.into_any_element();
+                }
+                // what found the first Hub on 2026-12-10: patience, then the cable and the port
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(chip)
+                    .child(notice_card(
+                        theme::warning(),
+                        "No Hub yet? Try these, one at a time",
+                        "1. Wait half a minute: the Hub starts up before it shows here.\n\
+                         2. Use another cable, one that can sync a phone: many micro-USB \
+                         cables only charge, and the Hub lights up on those too.\n\
+                         3. Plug it straight into this computer, not into a USB hub, a \
+                         monitor or a keyboard.\n\
+                         4. Unplug it, wait five seconds and plug it in again.",
+                    ))
+                    .into_any_element()
             }
             Detection::Problem { title, detail } => {
                 problem_card(title.to_string(), detail.clone()).into_any_element()
