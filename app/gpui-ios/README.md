@@ -34,10 +34,6 @@ It has the shell's three screens, one Rust code base for both systems:
   The transport row is one pill like the Home group: Play a raised circle in the middle, Pause
   to its left, More muted at the end. Under the D-pad, Home leads, a large circle, with Back and Exit (Play when no device has Exit)
   against it as one group; Mute sits in the middle of the volume rocker.
-- **App switcher / TV button** (More, in an activity with a Bluetooth Apple TV): the Siri Remote's
-  TV button as Apple's own remote protocol sends it, consumer usage 0x40 (`bt_key` "0x40"); App
-  switcher sends it twice, 150 ms apart. The Hub's `Home` over Bluetooth is AC Home (0x223), and
-  a double press of it did not open the App Switcher: to be confirmed on the Apple TV.
 - **Double presses**: the Hub drops a second press of the same key within 90 ms (its duplicate
   filter), so the sender holds such a repeat until 130 ms after the first: a double press of Home
   reaches the Apple TV as two presses.

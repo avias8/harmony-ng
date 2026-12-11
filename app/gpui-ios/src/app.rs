@@ -709,37 +709,6 @@ impl HngApp {
         )
     }
 
-    /// The Siri Remote's TV button, as Apple's own remote protocol sends it: consumer usage 0x40
-    /// (`bt_key` takes a raw usage as "0x.."). The Hub's `Home` is AC Home (0x223), which tvOS
-    /// may not take for that button. `twice`: a double press, the App Switcher.
-    fn tv_button(&mut self, twice: bool, cx: &mut Context<Self>) {
-        let Some((_, name)) = self.bt_host() else {
-            return;
-        };
-        haptics::tap();
-        if !self.bt_key("0x40", cx) {
-            return;
-        }
-        self.last_sent = Some(if twice {
-            format!("App switcher → {name} · TV button twice").into()
-        } else {
-            format!("TV button → {name}").into()
-        });
-        if twice {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(150))
-                    .await;
-                this.update(cx, |this, cx| {
-                    this.bt_key("0x40", cx);
-                })
-                .ok();
-            })
-            .detach();
-        }
-        cx.notify();
-    }
-
     /// The field changed: send the TV the difference.
     fn tv_text_edited(&mut self, cx: &mut Context<Self>) {
         let Some((target, name)) = self.bt_host() else {
@@ -2457,34 +2426,6 @@ impl HngApp {
                 Some(d) => format!("{} keys", d.name),
                 None => "More keys".into(),
             }));
-        if let Some((_, host)) = self.bt_host() {
-            let half = ((width - 32. - 8.) / 2.).floor();
-            let tile = |id: &'static str, label: &'static str| {
-                div()
-                    .id(id)
-                    .w(px(half))
-                    .h(px(52.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(14.))
-                    .bg(theme::card())
-                    .text_size(px(size::SUBTITLE))
-                    .active(|s| s.bg(theme::key_raised()))
-                    .child(label)
-            };
-            body = body.child(ui::section_label(host)).child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(tile("tv-switcher", "App switcher").on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.tv_button(true, cx)),
-                    ))
-                    .child(tile("tv-button", "TV button").on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.tv_button(false, cx)),
-                    )),
-            );
-        }
         if let Some(device) = &page {
             let mut grid = div().flex().flex_wrap().gap_2();
             for (i, command) in device.command_names().into_iter().enumerate() {
