@@ -37,6 +37,7 @@ concept is accepted.
 | 17 | The connect screen browses again every 4 s, up to 8 rounds, while no Hub answered | A Hub that is booting, or the first browse after the Local Network prompt, appears a little later | `ConnectHub.svelte` `onMount` |
 | 18 | Installed Playwright's Chromium (`npx playwright install chromium`) | `app/ui` README asks for it for `npm run test:e2e` | Delete `~/Library/Caches/ms-playwright` |
 | 19 | iOS discovery asks **`NWBrowser`** first (Swift plugin `plugins/tauri-plugin-hng-bonjour`), then DNS-SD | Apple's recommended Bonjour API on iOS, and the one that reliably raises the Local Network prompt on a device. Resolves each service with a TCP `NWConnection` to learn its IPv4 address | Drop the plugin; DNS-SD alone still builds |
+| 20 | CI draft `.github/workflows/app-shell.yml`: macOS runner, fmt, clippy (macOS and iOS simulator), tests, macOS app, iOS simulator app; signs and uploads nothing | The shell has its own workspace, so `app-rust.yml` does not cover it. Not run yet: it runs only once pushed | Delete the file |
 | 15 | Installed `tauri-cli` 2.13 with `cargo install`, and Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-darwin` | Build tooling | `cargo uninstall tauri-cli`, `rustup target remove` |
 
 ## Results (2026-12-11, this Mac: Xcode 27.2, Rust 1.100.1, two Hubs on 4.0.0 with sign-in on)
@@ -44,6 +45,7 @@ concept is accepted.
 | Check | Result |
 |---|---|
 | macOS debug and release build | Both build. Release `Harmony-NG.app` is **7.2 MB** (4.3 MB zipped), arm64 only, ad-hoc signed. The DMG step failed: Tauri's script drives Finder through AppleEvents and timed out (probably on an Automation prompt nobody answered) |
+| macOS universal release | `--target universal-apple-darwin` builds: **13.4 MB**, x86_64 + arm64 |
 | macOS app runs | Launches; window and webview come up. Screen capture is not allowed for the session, so no screenshot. It asked macOS for Local Network access (left unanswered) |
 | iOS simulator build | Builds with `cargo tauri ios build --debug --target aarch64-sim` once the iOS 27.2 runtime was installed. Runs on the iPhone 17 Pro simulator (iOS 26.2) |
 | iOS: connect screen | Renders (screenshot `ios-connect.png` in the session report) |
