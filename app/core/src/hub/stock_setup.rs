@@ -23,7 +23,18 @@ use serde_json::{json, Map, Value};
 /// The Hub's RF remote slots (`payload/source/remote_slots.h` `REMOTE_SLOT_MAX`).
 pub const REMOTE_SLOT_MAX: usize = 6;
 const TRANSPORT_IR: i64 = 1;
+/// Sony's BD Remote over Bluetooth: the PS3.
+const TRANSPORT_PLAYSTATION: i64 = 8;
 const TRANSPORT_BT: i64 = 32;
+
+/// The BD Remote key codes the Hub sends to a host paired with the PS3 profile
+/// (payload/source/hub_btstack/bt_ps3.c).
+const PS3_KEY_CODES: [u8; 51] = [
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0E, 0x0F, 0x16, 0x1A, 0x28,
+    0x30, 0x31, 0x32, 0x33, 0x34, 0x38, 0x39, 0x40, 0x43, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56,
+    0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61, 0x63, 0x64, 0x65, 0x70, 0x80,
+    0x81, 0x82, 0x83,
+];
 const DEFAULT_INPUT_STEP_DELAY_MS: i64 = 300;
 const PRESS_MIN_REPEATS_MAX: i64 = 20;
 const STOCK_NUMPAD_GROUP: i64 = 2;
@@ -503,6 +514,9 @@ fn stock_devices(stock: &Value, warnings: &mut Vec<String>) -> Vec<Value> {
         let is_mqtt = display.contains("mqtt");
         let is_bt = if transport & (TRANSPORT_IR | TRANSPORT_BT) != 0 {
             transport & TRANSPORT_IR == 0
+        } else if transport & TRANSPORT_PLAYSTATION != 0 {
+            // a PS3: harmony-ng drives it over Bluetooth, as a host paired with the PS3 profile
+            true
         } else {
             let bt = display.contains("bluetooth");
             if !is_mqtt {
@@ -521,13 +535,17 @@ fn stock_devices(stock: &Value, warnings: &mut Vec<String>) -> Vec<Value> {
         } else {
             "IR"
         };
-        let cmd_transport = if is_bt { TRANSPORT_BT } else { TRANSPORT_IR };
+        let mut cmd_transport = if is_bt { TRANSPORT_BT } else { TRANSPORT_IR };
+        if is_bt && transport & TRANSPORT_PLAYSTATION != 0 {
+            cmd_transport |= TRANSPORT_PLAYSTATION;
+        }
         let control_port = int_or(get(d, "ControlPort"), 7, true);
         let power = feature(item, "PowerFeature");
 
         let mut commands = Vec::new();
         let (mut connect, mut disconnect) = (false, false);
         let mut skipped = Vec::new();
+        let mut not_one_key = Vec::new();
         for (idx, c) in array(get(item, "Commands")).iter().enumerate() {
             let cname = or(&[get(c, "Name"), &Value::from("")]);
             if !truthy(&cname) {
@@ -545,11 +563,25 @@ fn stock_devices(stock: &Value, warnings: &mut Vec<String>) -> Vec<Value> {
                 "disconnect" => disconnect = true,
                 _ => {}
             }
+            let mut key_code = convert_hid_code(&or(&[get(c, "KeyCode"), &Value::from("")]));
+            let mut raw = convert_hid_code(&or(&[get(c, "Raw"), &Value::from("")]));
+            if is_bt && key_code.starts_with("G:PlayStationBT") {
+                match playstation_key(&key_code) {
+                    Some(key) => {
+                        raw.clone_from(&key);
+                        key_code = key;
+                    }
+                    None => {
+                        not_one_key.push(py_str(&cname));
+                        continue;
+                    }
+                }
+            }
             let mut cmd = json!({
                 "name": cname,
                 "id": or(&[get(c, "Id"), get(c, "Id-"), &Value::from(idx)]),
-                "keyCode": convert_hid_code(&or(&[get(c, "KeyCode"), &Value::from("")])),
-                "raw": convert_hid_code(&or(&[get(c, "Raw"), &Value::from("")])),
+                "keyCode": key_code,
+                "raw": raw,
             });
             if !is_bt && !is_mqtt {
                 cmd["port"] = Value::from(control_port);
@@ -573,6 +605,15 @@ fn stock_devices(stock: &Value, warnings: &mut Vec<String>) -> Vec<Value> {
                 skipped.len(),
                 if is_bt { "IR" } else { "Bluetooth" },
                 skipped.join(", ")
+            ));
+        }
+        if !not_one_key.is_empty() {
+            warnings.push(format!(
+                "device '{}': {} PlayStation commands not migrated (a held key, a key sequence or \
+                 a key the Hub does not send): {}",
+                py_str(&name),
+                not_one_key.len(),
+                not_one_key.join(", ")
             ));
         }
 
@@ -1277,6 +1318,33 @@ fn map_identifier(ident: &str) -> Option<(String, &'static str, String)> {
 /// An on-screen button with its place: (function group, index in the menu, place in the map).
 type OnScreen = ((i64, i64, usize), Value);
 
+/// The Hub's `PS3:<hex>` for a stock PlayStation Bluetooth command that is one key press.
+///
+/// Stock sends the BD Remote's input report: `G:PlayStationBT 26 Bit:(0xa101 <3 bytes of gamepad
+/// keys> <key code> ...)()(<the release>):3`; the Hub builds the gamepad bytes from the key code.
+/// `None` for a key held for a time or a sequence of keys (the report list starts with a delay),
+/// and for a key code the Hub does not send.
+pub fn playstation_key(code: &str) -> Option<String> {
+    let rest = code.strip_prefix("G:PlayStationBT")?;
+    // Python's \b: no word character next
+    if rest
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let report = rest[rest.find('(')? + 1..].strip_prefix("0xa101")?;
+    let hex = report.get(..8)?;
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let key = u8::from_str_radix(&hex[6..], 16).ok()?;
+    PS3_KEY_CODES
+        .contains(&key)
+        .then(|| format!("PS3:{}", hex[6..].to_ascii_uppercase()))
+}
+
 /// One stock remote's maps as they are built.
 struct RemoteBuild {
     id: String,
@@ -1753,6 +1821,36 @@ mod tests {
         let cases: Vec<Value> =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         check_all(&cases);
+    }
+
+    #[test]
+    fn playstation_keys() {
+        let key = |mask: &str, code: &str| {
+            format!(
+                "G:PlayStationBT 26 Bit:(0xa101{mask}{code}ffffffffff0105)()\
+                 (0xa101000000ffffffffffff0005):3"
+            )
+        };
+        assert_eq!(
+            playstation_key(&key("001000", "5c")).as_deref(),
+            Some("PS3:5C")
+        );
+        assert_eq!(
+            playstation_key(&key("000000", "00")).as_deref(),
+            Some("PS3:00")
+        );
+        // a key the Hub does not send, a held key, another protocol
+        assert_eq!(playstation_key(&key("000000", "75")), None);
+        assert_eq!(
+            playstation_key(
+                "G:PlayStationBT 26 Bit:(0x000000000da10100000143ffffffffff010507d0000d\
+                 a101000000ffffffffffff0005)()():3"
+            ),
+            None
+        );
+        assert_eq!(playstation_key("G:PlayStationBTX (0xa10100000043)"), None);
+        assert_eq!(playstation_key("G:NEC:()(0x20DF10EF)():3"), None);
+        assert_eq!(playstation_key("G:PlayStationBT (0xa1"), None);
     }
 
     #[test]
