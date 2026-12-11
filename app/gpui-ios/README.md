@@ -21,7 +21,14 @@ It has the shell's three screens, one Rust code base for both systems:
   nothing has are dimmed. More keys starts with the activity's on-screen buttons (with their
   widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
   to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
-  activity's commands again, then asks about each device with only a power toggle. Holding VOL, CH or an arrow repeats it on
+  activity's commands again, then asks about each device with only a power toggle.
+- **Problems**: every error the app shows (a key the Hub refused, a lost live link, a failed
+  sign-in, connect or Help) is kept on the phone (`src/problems.rs`, the last 200, in Application
+  Support) with what was asked of the Hub and the underlying error. Each error message has Copy;
+  the Account sheet (and the Connect and Sign in screens, once there are any) has Copy report:
+  app and system, Hub, sign-in, live link, running activity, every problem kept, and the end of
+  the Hub's own log (`GET /api/logs`) when this login may read it. Nothing is sent anywhere; the
+  report goes to the clipboard to paste into an issue. Tokens and passwords never appear in it. Holding VOL, CH or an arrow repeats it on
   the Hub (press, hold every 250 ms, release), and a key fires on lift, not if the finger slides
   off. The Hub is followed over its WebSocket (`src/live.rs`), with polling only while that is down
   and a "Reconnecting" banner after 2 s. Failed keys show a snackbar. Icons are the app's own SVGs.

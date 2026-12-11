@@ -10,7 +10,7 @@ use crate::hub::StoredLogin;
 /// Keychain service of every Hub token.
 const SERVICE: &str = "com.harmony.hubcontrol.hub-token";
 
-fn data_dir() -> Option<PathBuf> {
+pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/Application Support/hng-gpui"))
 }
@@ -124,7 +124,7 @@ pub fn today() -> String {
 }
 
 /// Days since 1970-01-01 to a calendar date (Howard Hinnant's algorithm).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

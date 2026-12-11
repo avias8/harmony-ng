@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId, Entity, Focusable,
-    FontWeight, Hsla, SharedString, Stateful, Subscription, Task, TextContentType, Window, div,
-    ease_out_quint, prelude::*, px,
+    Animation, AnimationExt, AnyElement, ClickEvent, ClipboardItem, Context, Div, ElementId,
+    Entity, Focusable, FontWeight, Hsla, SharedString, Stateful, Subscription, Task,
+    TextContentType, Window, div, ease_out_quint, prelude::*, px,
 };
 
 use crate::discovery::{self, DiscoveredHub};
@@ -18,6 +18,7 @@ use crate::hub::{
 use crate::keypad::{Binding, Key, Keymap};
 use crate::live::{self, Event, Live};
 use crate::press::press;
+use crate::problems::{self, Problem, Problems};
 use crate::sender::Sender;
 use crate::setup::{self, Setup, Width};
 use crate::store;
@@ -75,6 +76,8 @@ struct Held {
 struct Snack {
     text: SharedString,
     error: bool,
+    /// The problem behind an error message, for its Copy button.
+    problem: Option<Problem>,
 }
 
 pub struct HngApp {
@@ -82,6 +85,10 @@ pub struct HngApp {
     hub: Option<Hub>,
     hub_name: SharedString,
     login: Option<StoredLogin>,
+    /// Problems met, kept on the phone to copy for debugging (`problems.rs`).
+    problems: Problems,
+    /// A report being put together (the Hub's log is being read).
+    reporting: bool,
 
     // Connect
     found: Vec<DiscoveredHub>,
@@ -163,6 +170,8 @@ impl HngApp {
             hub: None,
             hub_name: "".into(),
             login: None,
+            problems: Problems::load(),
+            reporting: false,
             found: Vec::new(),
             searching: false,
             search_error: None,
@@ -283,6 +292,10 @@ impl HngApp {
                         this.show_sign_in(cx);
                     }
                     Err(e) => {
+                        this.note_problem(
+                            &format!("Couldn't connect: {e}"),
+                            format!("GET {origin}/api/auth/me\n{e:?}"),
+                        );
                         this.connect_error = Some(format!("{e} at {origin}"));
                         this.show_connect(cx);
                     }
@@ -357,7 +370,13 @@ impl HngApp {
                     Err(HubError::Unauthorized) => {
                         this.sign_in_error = Some("Wrong user name or password.".into())
                     }
-                    Err(e) => this.sign_in_error = Some(e.to_string()),
+                    Err(e) => {
+                        this.note_problem(
+                            &format!("Couldn't sign in: {e}"),
+                            format!("POST /api/auth/token\n{e:?}"),
+                        );
+                        this.sign_in_error = Some(e.to_string())
+                    }
                 }
                 cx.notify();
             })
@@ -394,9 +413,12 @@ impl HngApp {
                     if failed.error == HubError::Unauthorized {
                         this.show_sign_in(cx);
                     } else {
-                        this.show_snack(
+                        this.problem(
                             format!("Couldn't send {}: {}", failed.command, failed.error),
-                            true,
+                            format!(
+                                "POST /api/ir-send device {} \"{}\" {:?}\n{:?}",
+                                failed.device_id, failed.command, failed.action, failed.error
+                            ),
                             cx,
                         );
                     }
@@ -481,7 +503,13 @@ impl HngApp {
                         this.refresh_keymap();
                     }
                     Err(HubError::Unauthorized) => this.show_sign_in(cx),
-                    Err(e) => this.remote_error = Some(e.to_string()),
+                    Err(e) => {
+                        this.note_problem(
+                            &format!("Couldn't load the Hub's activities and devices: {e}"),
+                            format!("GET /api/activities, /api/inventory\n{e:?}"),
+                        );
+                        this.remote_error = Some(e.to_string())
+                    }
                 }
                 cx.notify();
             })
@@ -501,7 +529,21 @@ impl HngApp {
                     cx.background_executor()
                         .timer(Duration::from_millis(2100))
                         .await;
-                    this.update(cx, |_, cx| cx.notify()).ok();
+                    this.update(cx, |this, cx| {
+                        // Still lost when the banner shows: worth keeping.
+                        if this.link == Link::Lost(since) {
+                            let origin = this.hub.as_ref().map(|h| h.origin.clone());
+                            this.note_problem(
+                                "Lost the Hub's live connection",
+                                format!(
+                                    "WebSocket {}/ws closed or timed out; reconnecting",
+                                    origin.unwrap_or_default()
+                                ),
+                            );
+                        }
+                        cx.notify()
+                    })
+                    .ok();
                 })
                 .detach();
             }
@@ -608,6 +650,7 @@ impl HngApp {
         self.snack = Some(Snack {
             text: text.into(),
             error,
+            problem: None,
         });
         // 4 s for information, 8 s for an error (docs/UI_DESIGN.md 8).
         let shown = Duration::from_secs(if error { 8 } else { 4 });
@@ -620,6 +663,139 @@ impl HngApp {
             .ok();
         }));
         cx.notify();
+    }
+
+    /// Keeps a problem and shows it as an error message with a Copy button.
+    fn problem(&mut self, what: String, detail: String, cx: &mut Context<Self>) {
+        let problem = self.problems.record(what.clone(), detail);
+        self.show_snack(what, true, cx);
+        if let Some(snack) = &mut self.snack {
+            snack.problem = Some(problem);
+        }
+    }
+
+    /// Keeps a problem shown elsewhere (an error under a form, a screen that could not load).
+    fn note_problem(&mut self, what: &str, detail: String) {
+        self.problems.record(what, detail);
+    }
+
+    /// Who and where, for a copied problem or report.
+    fn report_context(&self) -> Vec<(&'static str, String)> {
+        let running = self
+            .running_activity()
+            .map(|a| format!("{} ({})", a.name, a.id))
+            .unwrap_or_else(|| "nothing".into());
+        let build = if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        };
+        vec![
+            (
+                "App",
+                format!("hng-gpui {} ({build})", env!("CARGO_PKG_VERSION")),
+            ),
+            (
+                "System",
+                format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+            ),
+            (
+                "Hub",
+                self.hub
+                    .as_ref()
+                    .map(|h| h.origin.clone())
+                    .unwrap_or_else(|| "none".into()),
+            ),
+            (
+                "Signed in",
+                match &self.login {
+                    Some(l) => format!("{} ({})", l.username, l.role),
+                    None => "no sign-in".into(),
+                },
+            ),
+            (
+                "Live link",
+                match self.link {
+                    Link::Live => "live".into(),
+                    Link::Connecting => "connecting".into(),
+                    Link::Lost(at) => format!("lost {} s ago", at.elapsed().as_secs()),
+                },
+            ),
+            ("Running", running),
+            (
+                "Remote setup",
+                if self.remote_map.is_some() {
+                    "read from the Hub"
+                } else {
+                    "none (keys guessed)"
+                }
+                .into(),
+            ),
+        ]
+    }
+
+    /// Copies one problem, with the context lines, to the clipboard.
+    fn copy_problem(&mut self, problem: &Problem, cx: &mut Context<Self>) {
+        let mut text: String = self
+            .report_context()
+            .into_iter()
+            .map(|(k, v)| format!("{k}: {v}\n"))
+            .collect();
+        text.push('\n');
+        text.push_str(&problem.text());
+        text.push('\n');
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.show_snack("Copied the problem", false, cx);
+    }
+
+    /// Copies the whole report: context, every problem kept, and the end of the Hub's log when
+    /// this login may read it.
+    fn copy_report(&mut self, cx: &mut Context<Self>) {
+        if self.reporting {
+            return;
+        }
+        self.reporting = true;
+        cx.notify();
+        let hub = self.hub.clone();
+        cx.spawn(async move |this, cx| {
+            let log = match hub {
+                Some(hub) => cx
+                    .background_spawn(async move { hub.logs("daemon").ok() })
+                    .await
+                    .map(|l| problems::tail(&l, 80)),
+                None => None,
+            };
+            this.update(cx, |this, cx| {
+                this.reporting = false;
+                let report = this.problems.report(&this.report_context(), log.as_deref());
+                cx.write_to_clipboard(ClipboardItem::new_string(report));
+                this.show_snack(
+                    if log.is_some() {
+                        "Copied the report, with the end of the Hub's log"
+                    } else {
+                        "Copied the report"
+                    },
+                    false,
+                    cx,
+                );
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// An error under a form or on a screen, with Copy for the problem kept with it.
+    fn error_row(&self, text: String, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(ui::error_text(text)))
+            .when_some(self.problems.latest().cloned(), |d, p| {
+                d.child(copy_chip("copy-error").child("Copy").on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_problem(&p, cx)),
+                ))
+            })
     }
 
     // ---- Remote: doing things -------------------------------------------------------------------
@@ -656,7 +832,7 @@ impl HngApp {
                     if e == HubError::Unauthorized {
                         this.show_sign_in(cx);
                     } else {
-                        this.show_snack(format!("{what}: {e}"), true, cx);
+                        this.problem(format!("{what}: {e}"), format!("{e:?}"), cx);
                     }
                 })
                 .ok();
@@ -826,12 +1002,15 @@ impl HngApp {
             .child(ui::section_label("Or type its address"))
             .child(self.address.clone())
             .when_some(self.connect_error.clone(), |d, e| {
-                d.child(ui::error_text(e))
+                d.child(self.error_row(e, cx))
             })
             .child(
                 ui::button("connect", "Connect", Tone::Filled)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect_typed(cx))),
             )
+            .when(self.problems.len() > 0, |d| {
+                d.child(self.problems_row(cx).mt_4())
+            })
             .into_any_element()
     }
 
@@ -855,7 +1034,7 @@ impl HngApp {
             .child(self.username.clone())
             .child(self.password.clone())
             .when_some(self.sign_in_error.clone(), |d, e| {
-                d.child(ui::error_text(e))
+                d.child(self.error_row(e, cx))
             })
             .child(
                 ui::button(
@@ -875,6 +1054,9 @@ impl HngApp {
                     cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx)),
                 ),
             )
+            .when(self.problems.len() > 0, |d| {
+                d.child(self.problems_row(cx).mt_4())
+            })
             .into_any_element()
     }
 
@@ -888,7 +1070,7 @@ impl HngApp {
                         .flex()
                         .flex_col()
                         .gap_4()
-                        .child(ui::error_text(e))
+                        .child(self.error_row(e, cx))
                         .child(ui::button("retry", "Try again", Tone::Tonal).on_click(
                             cx.listener(|this, _: &ClickEvent, _, cx| this.reload(true, cx)),
                         ))
@@ -1743,7 +1925,13 @@ impl HngApp {
                     Err(HubError::Status(409, _)) => Help::Failed(
                         "The Hub is busy or nothing is running. Try again in a moment.".into(),
                     ),
-                    Err(e) => Help::Failed(e.to_string()),
+                    Err(e) => {
+                        this.note_problem(
+                            &format!("Help failed: {e}"),
+                            format!("POST /api/activity/help\n{e:?}"),
+                        );
+                        Help::Failed(e.to_string())
+                    }
                 });
                 cx.notify();
             })
@@ -1769,7 +1957,11 @@ impl HngApp {
                     if let Some(Help::Ask { answered, .. }) = &mut this.help {
                         answered.remove(&device_again);
                     }
-                    this.show_snack(format!("Couldn't answer: {e}"), true, cx)
+                    this.problem(
+                        format!("Couldn't answer: {e}"),
+                        format!("POST /api/activity/help/answer device {device_again}\n{e:?}"),
+                        cx,
+                    )
                 })
                 .ok();
             }
@@ -1796,7 +1988,10 @@ impl HngApp {
             None | Some(Help::Sending) => body.child(ui::subtitle(
                 "Sending the activity's inputs and settings again…",
             )),
-            Some(Help::Failed(e)) => body.child(ui::error_text(e.clone())).child(done(cx)),
+            Some(Help::Failed(e)) => {
+                let e = e.clone();
+                body.child(self.error_row(e, cx)).child(done(cx))
+            }
             Some(Help::Ask { devices, answered }) => {
                 let mut body = body.child(ui::subtitle(if devices.is_empty() {
                     "Sent the activity's inputs and settings again. Everything should be in step now."
@@ -1879,6 +2074,39 @@ impl HngApp {
         }
     }
 
+    /// "N problems kept on this phone", Copy report and Clear (Account sheet, sign-in screens).
+    fn problems_row(&self, cx: &mut Context<Self>) -> Div {
+        let n = self.problems.len();
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(ui::subtitle(match n {
+                0 => "No problems kept on this phone".to_string(),
+                1 => "1 problem kept on this phone".to_string(),
+                n => format!("{n} problems kept on this phone"),
+            })))
+            .child(
+                copy_chip("copy-report")
+                    .child(if self.reporting {
+                        "Copying…"
+                    } else {
+                        "Copy report"
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_report(cx))),
+            )
+            .when(n > 0, |d| {
+                d.child(
+                    copy_chip("clear-problems")
+                        .child("Clear")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.problems.clear();
+                            cx.notify();
+                        })),
+                )
+            })
+    }
+
     fn account_sheet(&mut self, cx: &mut Context<Self>) -> Div {
         let who: SharedString = match &self.login {
             Some(l) => format!("Signed in as {} ({})", l.username, l.role).into(),
@@ -1905,6 +2133,7 @@ impl HngApp {
                         Link::Lost(_) => "Reconnecting…",
                     })),
             )
+            .child(self.problems_row(cx))
             .when(self.login.is_some(), |d| {
                 d.child(
                     ui::button("sign-out", "Sign out", Tone::Tonal)
@@ -2146,7 +2375,22 @@ impl Render for HngApp {
                 .when(s.error, |d| {
                     d.child(ui::icon("alert", 20., theme::on_inverse()))
                 })
-                .child(div().flex_1().child(s.text.clone()))
+                .child(div().flex_1().min_w_0().child(s.text.clone()))
+                .when_some(s.problem.clone(), |d, p| {
+                    d.child(
+                        div()
+                            .id("snack-copy")
+                            .flex_none()
+                            .px_2()
+                            .py_1()
+                            .text_color(theme::accent_on_inverse())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Copy")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.copy_problem(&p, cx)
+                            })),
+                    )
+                })
                 .with_animation(
                     SharedString::from(format!("snack-{}", s.text)),
                     Animation::new(Duration::from_millis(150)),
@@ -2214,6 +2458,19 @@ fn row_text(title: impl Into<SharedString>, detail: impl Into<SharedString>) -> 
                 .truncate()
                 .child(detail.into()),
         )
+}
+
+/// A small pill button: Copy, Copy report, Clear.
+fn copy_chip(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .px_3()
+        .py_1p5()
+        .rounded_full()
+        .bg(theme::key())
+        .text_size(px(size::CAPTION))
+        .active(|s| s.bg(theme::key_raised()))
 }
 
 fn sheet_title(text: impl Into<SharedString>) -> Div {

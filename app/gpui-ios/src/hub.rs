@@ -225,6 +225,15 @@ impl Hub {
         }
     }
 
+    /// The end of one of the Hub's logs (`GET /api/logs`, docs/API.md 1.7), for a problem report.
+    pub fn logs(&self, source: &str) -> HubResult<String> {
+        let v = self.get(&format!("/api/logs?source={source}"))?;
+        v.get("logs")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| HubError::Bad("No log in the answer".into()))
+    }
+
     /// Help (docs/API.md 4.11): the Hub sends the running activity's commands again, except power
     /// toggles, and returns the devices with only a toggle, to ask whether each is on.
     pub fn help(&self) -> HubResult<Vec<ToggleDevice>> {

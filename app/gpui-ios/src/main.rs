@@ -9,6 +9,7 @@ mod hub;
 mod keypad;
 mod live;
 mod press;
+mod problems;
 mod sender;
 mod setup;
 mod store;

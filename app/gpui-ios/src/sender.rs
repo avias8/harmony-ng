@@ -14,7 +14,9 @@ pub struct Send {
 
 #[derive(Debug, Clone)]
 pub struct Failed {
+    pub device_id: String,
     pub command: String,
+    pub action: KeyAction,
     pub error: HubError,
 }
 
@@ -36,7 +38,9 @@ impl Sender {
                             continue;
                         }
                         let failed = Failed {
+                            device_id: send.device_id,
                             command: send.command,
+                            action: send.action,
                             error,
                         };
                         if fail_tx.send_blocking(failed).is_err() {
