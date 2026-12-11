@@ -34,6 +34,15 @@ sha2 = "0.10"
 hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 nusb = "0.2"
 
+# SSH to the Hub (docs/APP_TOOLS_DESIGN.md 6): russh, pure Rust, with ring for its crypto (the
+# default aws-lc-rs needs CMake and NASM to build on Windows) and no RSA: the Hub's Dropbear offers
+# Ed25519, curve25519 and chacha20-poly1305 only (tools/bin/README.md). 0.63 keeps the 1.85
+# minimum. tokio is the runtime russh needs, kept inside hng_core::ssh behind a blocking API.
+russh = { version = "0.63", default-features = false, features = ["ring"] }
+tokio = { version = "1", features = ["rt", "net", "time", "io-util"] }
+# Checks the backup archives (plain tar, as the Hub's BusyBox writes them).
+tar = { version = "0.4", default-features = false }
+
 # Asks the Wi-Fi password without echoing it.
 rpassword = "7.5"
 
