@@ -33,6 +33,7 @@ use gpui::{
     WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
+use hng_core::hub::plugins::text::{self, Device};
 use hng_core::hub::status::{HubStatus, System, Wifi};
 use hng_core::hub::wifi::{Credentials, Encryption, Outcome, WifiChange, WifiError};
 
@@ -1251,11 +1252,11 @@ impl Setup {
         let mut content = div().flex().flex_col().gap_4().child(details_card(rows));
         if let Some(address) = address {
             // the optional step: the plugin library, for this Hub
+            let offer = text::after_setup(Device::Computer);
             content = content.child(flows::action_row(
                 "add-plugins",
-                "Add plugins? (optional)",
-                "Such as the Matter bridge for Apple Home and Google Home. You can also add them \
-                 later from this app's start screen.",
+                offer.title,
+                offer.detail,
                 cx,
                 move |this, window, cx| this.plugins_for(&address, window, cx),
             ));
@@ -1639,7 +1640,12 @@ fn choice_row(
 }
 
 /// A note to read before going on: a coloured title and a line of text.
-fn notice_card(colour: Rgba, title: &'static str, detail: &'static str) -> impl IntoElement {
+fn notice_card(
+    colour: Rgba,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+) -> impl IntoElement {
+    let (title, detail): (SharedString, SharedString) = (title.into(), detail.into());
     div()
         .flex()
         .flex_col()

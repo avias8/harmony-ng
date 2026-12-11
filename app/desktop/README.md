@@ -53,12 +53,13 @@ over the network, with this computer's SSH key:
 | 3. Done | Done: what was done, from which backup, and the web UI when Harmony-NG answers |
 
 The plugin library (`src/plugins.rs` for the screens and the work, `hng_core::hub::plugins` for the
-Hub's REST API) works over the network, with the Hub's admin account; no SSH key is needed:
+Hub's REST API over the calls, checks, catalog and wording of `app/plugins`, the crate shared with
+the phone app: `docs/PLUGIN_LIBRARY.md`) works over the network, with the Hub's admin account; no SSH key is needed:
 
 | Step | Screen |
 |---|---|
 | 1. Hub | Done: as above; Continue reads the Hub's sign-in state (`GET /api/auth/me`) |
-| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`hng_core/src/hub/plugins.json`, the Matter bridge first, its release archive pinned by SHA-256), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
+| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, the Matter bridge first, its release archive pinned by SHA-256), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
 | 3. Done | Done: what was installed; for the Matter bridge, how to add it in Apple Home or Google Home, with its pairing code when this computer has the Hub's SSH key (read from the bridge's log) |
 
 None of these has run from the app on a real Hub yet. A Hub reset to its factory state needs the

@@ -29,7 +29,7 @@ impl Flow {
             Self::Install => "Set up your Harmony Hub",
             Self::Update => "Update your Hub",
             Self::Recover => "Recover your Hub",
-            Self::Plugins => "Plugins for your Hub",
+            Self::Plugins => text::FLOW_TITLE,
         }
     }
 
@@ -201,9 +201,8 @@ impl Setup {
                 ))
                 .child(action_row(
                     "start-plugins",
-                    "Add plugins to a Hub",
-                    "Such as the Matter bridge for Apple Home and Google Home. Install, update \
-                     or remove them; none is needed.",
+                    text::start_choice().title,
+                    text::start_choice().detail,
                     cx,
                     |this, window, cx| this.begin(Flow::Plugins, window, cx),
                 )),
@@ -266,15 +265,16 @@ impl Setup {
                 HubLook::Idle
             }),
             match flow {
-                Flow::Update => "Which Hub should be updated?",
-                Flow::Plugins => "Which Hub gets plugins?",
-                _ => "Which Hub needs help?",
+                Flow::Update => "Which Hub should be updated?".into(),
+                Flow::Plugins => text::which_hub(Device::Computer).title,
+                _ => "Which Hub needs help?".into(),
             },
             if flow == Flow::Plugins {
-                "A Hub that runs Harmony-NG, on the same network as this computer."
+                text::which_hub(Device::Computer).detail
             } else {
                 "It must be on the same network as this computer, and this computer must have \
                  installed Harmony-NG on it (or have its key)."
+                    .into()
             },
             content,
             footer(
@@ -947,15 +947,17 @@ fn choice_group() -> gpui::Div {
 /// A choice on the start screen: a title, a line under it and an arrow.
 pub(crate) fn action_row(
     id: &'static str,
-    title: &'static str,
-    detail: &'static str,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
     cx: &mut Context<Setup>,
     on_press: impl Fn(&mut Setup, &mut Window, &mut Context<Setup>) + 'static,
 ) -> impl IntoElement {
+    let title: SharedString = title.into();
+    let detail: SharedString = detail.into();
     div()
         .id(id)
         .role(Role::Button)
-        .aria_label(title)
+        .aria_label(title.clone())
         .focusable()
         .tab_stop(true)
         .flex()

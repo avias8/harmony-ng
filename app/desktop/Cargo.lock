@@ -2409,6 +2409,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-compact",
  "hidapi",
+ "hng-plugins",
  "md-5 0.10.6",
  "nusb",
  "russh",
@@ -2429,6 +2430,14 @@ dependencies = [
  "gpui_platform",
  "hng-core",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "hng-plugins"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

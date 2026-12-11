@@ -11,8 +11,9 @@
 
 use std::sync::Mutex as StdMutex;
 
+use hng_core::hub::plugins::text::{Doing, Message};
 use hng_core::hub::plugins::{
-    self, Auth, Entry, Offer, OnHub, Pairing, PluginError, Session, State,
+    self, shown_size, Auth, Entry, Offer, OnHub, Pairing, PluginError, Problem, Session, State,
 };
 use hng_core::net::Host;
 
@@ -21,7 +22,7 @@ use crate::flows::{FINISHED, HUB, WORK};
 use crate::install::Stop;
 
 /// The steps of the plugin library.
-pub const PLUGIN_STEPS: [&str; 3] = ["Hub", "Plugins", "Done"];
+pub const PLUGIN_STEPS: [&str; 3] = text::STEPS;
 
 /// What runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,9 +65,12 @@ pub struct PluginStep {
 impl PluginStep {
     pub fn new(cx: &mut Context<Setup>) -> Self {
         Self {
-            username: cx.new(|cx| TextField::new("User name", "For example admin", cx)),
-            password: cx.new(|cx| TextField::new("Password", "Its password", cx).password()),
-            confirm: cx.new(|cx| TextField::new("Password again", "The same", cx).password()),
+            username: cx.new(|cx| TextField::new(text::USER_NAME, text::USER_NAME_HINT, cx)),
+            password: cx
+                .new(|cx| TextField::new(text::PASSWORD, text::PASSWORD_HINT, cx).password()),
+            confirm: cx.new(|cx| {
+                TextField::new(text::PASSWORD_AGAIN, text::PASSWORD_AGAIN_HINT, cx).password()
+            }),
             host: None,
             auth: None,
             session: None,
@@ -90,61 +94,23 @@ impl PluginStep {
     }
 }
 
-/// Sizes as people read them: "1.8 MB", "640 KB".
-pub fn shown_size(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    } else {
-        format!("{} KB", bytes.div_ceil(1024))
-    }
+/// A shared message as a stop card.
+fn stop(message: Message) -> Stop {
+    Stop::new(message.title, message.detail)
 }
 
 /// What the screens say about a request that failed.
-fn stop_for(error: &PluginError, doing: &str) -> Stop {
-    match error {
-        PluginError::Net(e) => Stop::new(
-            "The Hub did not answer",
-            format!(
-                "{}. Check that it is on and on this network, then try again.",
-                sentence(&e.to_string()).trim_end_matches('.')
-            ),
-        ),
-        PluginError::SignInOff => Stop::new(
-            "The Hub's sign-in is off",
-            "It installs plugins only with sign-in on, because a plugin runs with full rights \
-             on the Hub. Go back and look at the Hub again to turn it on.",
-        ),
-        PluginError::SignInNeeded => Stop::new(
-            "Signed out",
-            "The Hub ended the session (after 24 hours, or a change of accounts). Sign in again.",
-        ),
-        PluginError::WrongPassword => Stop::new(
-            "Wrong user name or password",
-            "Use the account of the Hub's web UI, an admin. Letters are case-sensitive.",
-        ),
-        PluginError::Locked { seconds } => Stop::new(
-            "Too many wrong passwords",
-            format!(
-                "The Hub waits {seconds} seconds before it takes another try from this computer."
-            ),
-        ),
-        PluginError::Refused { message, .. } => {
-            Stop::new(format!("The Hub did not {doing}"), sentence(message))
-        }
-        PluginError::BadAnswer(detail) => Stop::new(
-            "The Hub's answer was not understood",
-            format!(
-                "{} Its Harmony-NG may be older than this app: update it first.",
-                sentence(detail)
-            ),
-        ),
-    }
+fn stop_for(error: &PluginError, doing: Doing) -> Stop {
+    stop(match error {
+        PluginError::Net(e) => text::no_answer(&e.to_string()),
+        PluginError::Hub(problem) => text::problem(problem, doing, Device::Computer),
+    })
 }
 
 /// What the Hub has and can get. The marketplace is optional: a Hub that cannot reach its
 /// repositories still has the plugins built into this app.
 fn lists(session: &Session) -> Result<(OnHub, Vec<Entry>), Stop> {
-    let on_hub = plugins::on_hub(session).map_err(|e| stop_for(&e, "list its plugins"))?;
+    let on_hub = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
     let market = plugins::marketplace(session).unwrap_or_default();
     let entries = plugins::library(plugins::built_in(), market, &on_hub);
     Ok((on_hub, entries))
@@ -160,11 +126,8 @@ fn look(backend: Backend, address: &str) -> Result<Looked, Stop> {
         return sim::look(host);
     }
     let auth = plugins::auth(&host).map_err(|e| match e {
-        PluginError::Refused { status: 404, .. } => Stop::new(
-            "This Hub's Harmony-NG has no plugins",
-            "It is older than the plugin support: update it first, from the start screen.",
-        ),
-        other => stop_for(&other, "answer"),
+        PluginError::Hub(Problem::Refused { status: 404, .. }) => stop(text::no_plugin_support()),
+        other => stop_for(&other, Doing::Answer),
     })?;
     let read = if auth.auth_enabled {
         None
@@ -188,9 +151,9 @@ fn sign_in(
         return sim::sign_in(host, turn_on);
     }
     let doing = if turn_on {
-        "turn its sign-in on"
+        Doing::TurnOnSignIn
     } else {
-        "sign you in"
+        Doing::SignIn
     };
     let session = if turn_on {
         plugins::turn_on_sign_in(&host, username, password)
@@ -213,7 +176,7 @@ fn install_offer(
         std::thread::sleep(Duration::from_secs(3));
         return sim::install(offer);
     }
-    plugins::install(session, offer).map_err(|e| stop_for(&e, "install it"))?;
+    plugins::install(session, offer).map_err(|e| stop_for(&e, Doing::Install))?;
     let (on_hub, entries) = lists(session)?;
     let code = match offer.pairing {
         Some(Pairing::Matter) => matter_code(session.host.as_str()),
@@ -250,7 +213,7 @@ fn remove_plugin(
         std::thread::sleep(Duration::from_secs(1));
         return sim::remove(id);
     }
-    plugins::remove(session, id).map_err(|e| stop_for(&e, "remove it"))?;
+    plugins::remove(session, id).map_err(|e| stop_for(&e, Doing::Remove))?;
     lists(session)
 }
 
@@ -327,28 +290,8 @@ impl Setup {
         let username = p.username.read(cx).text().trim().to_owned();
         let password = p.password.read(cx).text().to_owned();
         let confirm = p.confirm.read(cx).text().to_owned();
-        let problem = if username.is_empty() {
-            Some(("Type a user name", "The account's name, such as admin."))
-        } else if password.is_empty() {
-            Some((
-                "Type the password",
-                "The sign-in needs the account's password.",
-            ))
-        } else if turn_on && password.chars().count() < 8 {
-            Some((
-                "Use a longer password",
-                "At least 8 characters: the account can install software on the Hub.",
-            ))
-        } else if turn_on && password != confirm {
-            Some((
-                "The two passwords differ",
-                "Type the same password in both fields.",
-            ))
-        } else {
-            None
-        };
-        if let Some((title, detail)) = problem {
-            p.problem = Some(Stop::new(title, detail));
+        if let Err(message) = text::check_account(&username, &password, &confirm, turn_on) {
+            p.problem = Some(stop(message));
             cx.notify();
             return;
         }
@@ -401,15 +344,7 @@ impl Setup {
         }
         p.notice = None;
         if let Err(no_room) = plugins::fits(&offer, p.on_hub.as_ref().and_then(|h| h.storage)) {
-            p.problem = Some(Stop::new(
-                format!("Not enough room on the Hub for {}", offer.name),
-                format!(
-                    "It needs {} free and the Hub has {}. Remove a plugin you do not use, or the \
-                     custom icons you uploaded, then try again. Nothing was changed.",
-                    shown_size(no_room.need),
-                    shown_size(no_room.free)
-                ),
-            ));
+            p.problem = Some(stop(text::no_room(&offer.name, no_room)));
             cx.notify();
             return;
         }
@@ -477,9 +412,7 @@ impl Setup {
                     Ok((on_hub, entries)) => {
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
-                        p.notice = Some(format!(
-                            "{name} was removed. Its settings stay on the Hub, for a later install."
-                        ));
+                        p.notice = Some(text::removed(&name));
                     }
                     Err(stop) => p.problem = Some(stop),
                 }
@@ -496,7 +429,7 @@ impl Setup {
         let p = &self.plugins;
         let back = |cx: &mut Context<Self>| {
             Some(
-                secondary_button("back", "Back", cx, |this, window, cx| {
+                secondary_button("back", text::BACK, cx, |this, window, cx| {
                     this.step = HUB;
                     this.plugins.problem = None;
                     let field = this.maintain.address.read(cx).focus_handle(cx);
@@ -514,13 +447,13 @@ impl Setup {
         if let Some(free) = p.free_bytes() {
             content = content.child(details_card(vec![
                 (
-                    "Hub",
+                    text::HUB,
                     p.host
                         .as_ref()
                         .map(|h| h.as_str().to_owned())
                         .unwrap_or_default(),
                 ),
-                ("Free for plugins", shown_size(free)),
+                (text::FREE_FOR_PLUGINS, shown_size(free)),
             ]));
         }
         if let Some(stop) = &p.problem {
@@ -530,16 +463,22 @@ impl Setup {
             content = content.child(status_chip(theme::primary(), notice, false));
         }
         if p.entries.is_empty() {
+            let empty = text::nothing_to_show();
             content = content.child(notice_card(
                 theme::text_variant(),
-                "No plugins to show",
-                "The Hub lists none, and its repositories did not answer.",
+                empty.title,
+                empty.detail,
             ));
         }
         for (i, entry) in p.entries.iter().enumerate() {
             content = content.child(plugin_row(i, entry, p.busy.as_ref(), cx));
         }
-        let finish = if p.after_install { "Finish" } else { "Done" };
+        let finish = if p.after_install {
+            text::FINISH
+        } else {
+            text::DONE
+        };
+        let heading = text::library_heading();
         step_layout(
             self.narrow,
             hub_illustration(match &p.busy {
@@ -549,9 +488,8 @@ impl Setup {
                 None if p.problem.is_some() => HubLook::Stopped,
                 None => HubLook::Live,
             }),
-            "Add plugins to your Hub?",
-            "Plugins add to what the Hub does; none is needed. The Hub downloads each one itself \
-             and checks it against its published checksum before it installs it.",
+            heading.title,
+            heading.detail,
             content,
             footer(
                 back(cx),
@@ -569,32 +507,23 @@ impl Setup {
         let busy = p.busy.is_some();
         let mut content = div().flex().flex_col().gap_3();
         if turn_on {
-            content = content.child(notice_card(
-                theme::warning(),
-                "Sign-in is off on this Hub",
-                "Anyone on your network can change it, and a plugin runs with full rights on \
-                 it, so the Hub installs plugins only with sign-in on. Make its admin account \
-                 here: the web UI asks for it from then on.",
-            ));
+            let off = text::sign_in_off();
+            content = content.child(notice_card(theme::warning(), off.title, off.detail));
         }
         content = content
-            .child(field_label("User name"))
+            .child(field_label(text::USER_NAME))
             .child(p.username.clone())
-            .child(field_label("Password"))
+            .child(field_label(text::PASSWORD))
             .child(p.password.clone());
         if turn_on {
             content = content
-                .child(field_label("Password again"))
+                .child(field_label(text::PASSWORD_AGAIN))
                 .child(p.confirm.clone());
         }
         if busy {
             content = content.child(status_chip(
                 theme::primary(),
-                if turn_on {
-                    "Turning sign-in on…"
-                } else {
-                    "Signing in…"
-                },
+                text::signing_in(turn_on),
                 true,
             ));
         } else if let Some(stop) = &p.problem {
@@ -605,6 +534,7 @@ impl Setup {
             .as_ref()
             .map(|h| h.as_str().to_owned())
             .unwrap_or_default();
+        let heading = text::sign_in_heading(&address, turn_on);
         step_layout(
             self.narrow,
             hub_illustration(if busy {
@@ -614,22 +544,14 @@ impl Setup {
             } else {
                 HubLook::Idle
             }),
-            if turn_on {
-                "Turn on the Hub's sign-in"
-            } else {
-                "Sign in to your Hub"
-            },
-            if turn_on {
-                format!("The Hub at {address} has no admin account yet. Keep the password somewhere safe.")
-            } else {
-                format!("The Hub at {address} asks for an admin account: the one of its web UI.")
-            },
+            heading.title,
+            heading.detail,
             content,
             footer(
                 back,
                 primary_button(
                     "plugins-sign-in",
-                    if turn_on { "Turn on sign-in" } else { "Sign in" },
+                    text::sign_in_button(turn_on),
                     !busy,
                     cx,
                     |this, _, cx| this.plugins_sign_in(cx),
@@ -646,52 +568,29 @@ impl Setup {
             return div().into_any_element();
         };
         let mut content = div().flex().flex_col().gap_4().child(details_card(vec![
-            ("Plugin", done.name.clone()),
-            ("Version", done.version.clone()),
+            (text::PLUGIN, done.name.clone()),
+            (text::VERSION, done.version.clone()),
             (
-                "Hub",
+                text::HUB,
                 p.host
                     .as_ref()
                     .map(|h| h.as_str().to_owned())
                     .unwrap_or_default(),
             ),
         ]));
-        let (question, help) = match done.pairing {
-            Some(Pairing::Matter) => {
-                content = content.child(matter_steps(done.code.as_deref()));
-                (
-                    if done.updated {
-                        "The Matter bridge is updated"
-                    } else {
-                        "Pair the Matter bridge"
-                    },
-                    if done.updated {
-                        "It kept its pairings: Apple Home and Google Home find it again by \
-                         themselves within a minute."
-                    } else {
-                        "It runs on the Hub now. Add it in Apple Home or Google Home once: its \
-                         activities show as switches and the remote's keys as buttons."
-                    },
-                )
-            }
-            None => (
-                if done.updated {
-                    "The plugin is updated"
-                } else {
-                    "The plugin is installed"
-                },
-                "It runs on the Hub now. Its settings are on the web UI's Plugins page.",
-            ),
-        };
+        if done.pairing == Some(Pairing::Matter) {
+            content = content.child(matter_steps(done.code.as_deref()));
+        }
+        let heading = text::done(done.pairing, done.updated);
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Live),
-            question,
-            help,
+            heading.title,
+            heading.detail,
             content,
             footer(
                 Some(
-                    secondary_button("more-plugins", "More plugins", cx, |this, _, cx| {
+                    secondary_button("more-plugins", text::MORE_PLUGINS, cx, |this, _, cx| {
                         this.step = WORK;
                         cx.notify();
                     })
@@ -699,7 +598,11 @@ impl Setup {
                 ),
                 primary_button(
                     "plugins-finish",
-                    if p.after_install { "Finish" } else { "Done" },
+                    if p.after_install {
+                        text::FINISH
+                    } else {
+                        text::DONE
+                    },
                     true,
                     cx,
                     |this, _, cx| this.go_start(cx),
@@ -783,48 +686,15 @@ fn plugin_row(
     busy: Option<&Busy>,
     cx: &mut Context<Setup>,
 ) -> impl IntoElement {
-    let offered = entry.offer.as_ref().map(|o| o.version.clone());
-    let state = entry.state();
-    let line = match (&state, &offered) {
-        (State::Available, Some(v)) => format!("Version {v} · not installed"),
-        (State::Current, _) => format!(
-            "Installed, version {}",
-            entry
-                .installed
-                .as_ref()
-                .map(|i| i.version.as_str())
-                .unwrap_or_default()
-        ),
-        (State::UpdateAvailable { installed }, Some(v)) => {
-            format!("Installed, version {installed} · {v} is available")
-        }
-        (State::InstalledOnly, _) => format!(
-            "Installed, version {} · not offered by any catalog",
-            entry
-                .installed
-                .as_ref()
-                .map(|i| i.version.as_str())
-                .unwrap_or_default()
-        ),
-        _ => String::new(),
-    };
-    let incompatible = entry.offer.as_ref().filter(|o| !o.compatible).map(|o| {
-        o.incompatible_reason
-            .clone()
-            .unwrap_or_else(|| "This Hub cannot run it.".to_owned())
-    });
+    let line = text::row_line(entry);
+    let incompatible = text::incompatible(entry);
     let this_one = busy.and_then(|b| match b {
         Busy::Installing(id) | Busy::Removing(id) if id == entry.id() => Some(b.clone()),
         _ => None,
     });
     let free_hand = busy.is_none();
     let mut buttons = div().flex().gap_2().flex_none();
-    let install_label = match state {
-        State::Available => Some("Install"),
-        State::UpdateAvailable { .. } => Some("Update"),
-        _ => None,
-    };
-    if let Some(label) = install_label {
+    if let Some(label) = text::install_button(entry) {
         buttons = buttons.child(row_button(
             ("plugin-install", index),
             label,
@@ -837,7 +707,7 @@ fn plugin_row(
     if entry.installed.is_some() {
         buttons = buttons.child(row_button(
             ("plugin-remove", index),
-            "Remove",
+            text::REMOVE,
             false,
             free_hand,
             cx,
@@ -874,15 +744,15 @@ fn plugin_row(
             div()
                 .text_size(px(13.0))
                 .text_color(theme::error())
-                .child(sentence(&why)),
+                .child(why),
         );
     }
     if let Some(running) = this_one {
         text = text.child(status_chip(
             theme::primary(),
             match running {
-                Busy::Installing(_) => "The Hub downloads and installs it (up to two minutes)…",
-                _ => "Removing…",
+                Busy::Installing(_) => text::INSTALLING,
+                _ => text::REMOVING,
             },
             true,
         ));
@@ -966,6 +836,7 @@ fn matter_steps(code: Option<&str>) -> impl IntoElement {
                     .child(words),
             )
     };
+    let [first, second, third] = text::matter_steps(code, Device::Computer);
     let mut card = div()
         .flex()
         .flex_col()
@@ -973,23 +844,8 @@ fn matter_steps(code: Option<&str>) -> impl IntoElement {
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::key())
-        .child(step(
-            "1",
-            "Apple Home: + › Add Accessory › More options, and choose the Matter bridge. Google \
-             Home: Devices › Add › Matter-enabled device."
-                .to_owned(),
-        ))
-        .child(step(
-            "2",
-            match code {
-                Some(_) => "When it asks for the setup code, type this one:".to_owned(),
-                None => "When it asks for the setup code: the bridge writes it in its log on the \
-                         Hub when it starts, the line \"Manual pairing code\" of \
-                         /tmp/plugins/harmony-matter.log. This computer could not read it (it \
-                         needs the Hub's SSH key, which the install leaves here)."
-                    .to_owned(),
-            },
-        ));
+        .child(step("1", first))
+        .child(step("2", second));
     if let Some(code) = code {
         card = card.child(
             div()
@@ -1004,12 +860,7 @@ fn matter_steps(code: Option<&str>) -> impl IntoElement {
                 .child(code.to_owned()),
         );
     }
-    card.child(step(
-        "3",
-        "The bridge accepts a new pairing for 15 minutes after it starts. If that time has \
-         passed, restart it from the web UI's Plugins page and try again."
-            .to_owned(),
-    ))
+    card.child(step("3", third))
 }
 
 /// The simulated Hub's plugins, in memory.
@@ -1139,13 +990,6 @@ mod sim {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sizes_read_as_people_say_them() {
-        assert_eq!(shown_size(1_900_000), "1.8 MB");
-        assert_eq!(shown_size(640 * 1024), "640 KB");
-        assert_eq!(shown_size(1), "1 KB");
-    }
 
     #[test]
     fn the_simulated_hub_installs_and_removes() {

@@ -143,7 +143,7 @@ Built: the configuration backup put back (`hub::setup_restore`, `hng hub restore
 
 Optional, at the end of the install and from the start screen: the plugins a Hub can have, to install, update or remove. Over the LAN through the Hub's REST API (`docs/PLUGINS.md`), with its admin account: the Hub installs plugins only with its sign-in on, so a Hub with it off is offered to turn it on first. The library is the plugins built into the app (pinned archive URLs and SHA-256s), then the Hub's marketplace. The Hub downloads and checks each archive itself, so the app needs no TLS client; the app checks the free space first. After the Matter bridge, it shows how to pair it.
 
-Built: `hng_core::hub::plugins` and the app's plugin library. Not built: a plugin from a file on this computer (`archive_base64`, up to 1 MB), and the plugin's own pairing dialog (`/api/plugins/pair`).
+Built: `hng_core::hub::plugins` and the app's plugin library, over `app/plugins` (`hng-plugins`), the catalog, calls, checks and wording shared with the phone app (`docs/PLUGIN_LIBRARY.md`). Not built: a plugin from a file on this computer (`archive_base64`, up to 1 MB), and the plugin's own pairing dialog (`/api/plugins/pair`).
 
 ### 8.5 Remote (second step)
 
