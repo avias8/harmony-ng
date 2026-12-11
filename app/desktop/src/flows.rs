@@ -164,7 +164,7 @@ impl Setup {
     pub fn start_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         step_layout(
             self.narrow,
-            hub_illustration(theme::primary(), false),
+            hub_illustration(HubLook::Idle),
             "What would you like to do?",
             "This app installs Harmony-NG on a Logitech Harmony Hub, keeps it up to date and \
              puts things back when something went wrong. Everything is backed up to this \
@@ -238,7 +238,15 @@ impl Setup {
         }
         step_layout(
             self.narrow,
-            hub_illustration(theme::primary(), m.looking),
+            hub_illustration(if m.looking {
+                HubLook::Searching
+            } else if m.problem.is_some() {
+                HubLook::Stopped
+            } else if m.info.is_some() {
+                HubLook::Live
+            } else {
+                HubLook::Idle
+            }),
             match flow {
                 Flow::Update => "Which Hub should be updated?",
                 _ => "Which Hub needs help?",
@@ -451,7 +459,7 @@ impl Setup {
             let rollback = matches!(job, Some(Job::Rollback { .. }));
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::primary(), true),
+                hub_illustration(m.run.look()),
                 busy_title,
                 if rollback {
                     "This takes about 20 minutes. Keep the Hub plugged in and powered, and this \
@@ -472,7 +480,11 @@ impl Setup {
         if let Some(stop) = &m.run.stop {
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::error(), false),
+                hub_illustration(if stop.urgent {
+                    HubLook::Urgent
+                } else {
+                    HubLook::Stopped
+                }),
                 match flow {
                     Flow::Update => "The update stopped",
                     _ => "The recovery stopped",
@@ -554,7 +566,7 @@ impl Setup {
         };
         step_layout(
             self.narrow,
-            hub_illustration(theme::primary(), false),
+            hub_illustration(HubLook::Idle),
             format!("Update your Hub to Harmony-NG {release}?"),
             "A few minutes; one restart when its system changes. Its setup is backed up to this \
              computer first, and only what differs is written.",
@@ -677,7 +689,7 @@ impl Setup {
         };
         step_layout(
             self.narrow,
-            hub_illustration(theme::primary(), false),
+            hub_illustration(HubLook::Idle),
             "How should your Hub be recovered?",
             match &info.version {
                 Some(v) => format!(
@@ -767,7 +779,7 @@ impl Setup {
         };
         step_layout(
             self.narrow,
-            hub_illustration(theme::live(), false),
+            hub_illustration(HubLook::Live),
             question,
             help,
             details_card(rows),
@@ -824,7 +836,7 @@ impl Setup {
         self.hub_found(found, cx);
         match state {
             "recover-firmware" => self.maintain.recovery = Some(Recovery::LogitechFirmware),
-            "update-running" | "recover-running" => {
+            "update-running" | "update-restarting" | "update-stopped" | "recover-running" => {
                 if state == "recover-running" {
                     self.maintain.recovery = Some(Recovery::LogitechFirmware);
                 }
@@ -841,12 +853,28 @@ impl Setup {
                     phases[1] = PhaseState::Running;
                 }
                 self.maintain.job = Some(job);
+                if state == "update-stopped" {
+                    phases[2] = PhaseState::Failed;
+                    self.maintain.run = InstallStep {
+                        list,
+                        phases,
+                        stop: Some(install::Stop::new(
+                            "The Hub did not answer",
+                            "It did not come back within ten minutes of its restart. Nothing \
+                             else was changed.",
+                        )),
+                        ..InstallStep::default()
+                    };
+                    return;
+                }
                 self.maintain.run = InstallStep {
                     list,
                     phases,
                     running: true,
                     doing: Arc::new(Mutex::new(Some(
-                        if flow == Flow::Update {
+                        if state == "update-restarting" {
+                            "the Hub starts its new system, a few minutes"
+                        } else if flow == Flow::Update {
                             "writing the kernel: keep the power on"
                         } else {
                             "writing, about 15 minutes: keep the power on"

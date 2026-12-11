@@ -14,6 +14,7 @@
 
 mod detect;
 mod flows;
+mod hub_art;
 mod install;
 mod maintain;
 mod text_field;
@@ -34,6 +35,7 @@ use hng_core::hub::wifi::{Credentials, Encryption, Outcome, WifiChange, WifiErro
 
 use detect::{Backend, Detection};
 use flows::{Flow, MaintainStep};
+use hub_art::{hub as hub_illustration, HubLook};
 use install::{OldSetup, Phase, PHASES};
 use text_field::TextField;
 
@@ -718,14 +720,11 @@ impl Setup {
         let found = self.found().is_some();
         step_layout(
             self.narrow,
-            hub_illustration(
-                if found {
-                    theme::live()
-                } else {
-                    theme::primary()
-                },
-                !found,
-            ),
+            hub_illustration(if found {
+                HubLook::Live
+            } else {
+                HubLook::Searching
+            }),
             if found {
                 "Your Hub is connected"
             } else {
@@ -815,7 +814,7 @@ impl Setup {
             let seconds = started.elapsed().as_secs();
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::primary(), true),
+                hub_illustration(HubLook::Joining),
                 format!("Connecting your Hub to {}", shown_network(ssid)),
                 "The Hub tests the network before it switches to it. This takes up to 40 \
                  seconds; keep the Hub plugged in.",
@@ -832,7 +831,7 @@ impl Setup {
         if let Attempt::Joined { ssid, address } = &self.wifi.attempt {
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::live(), false),
+                hub_illustration(HubLook::Live),
                 format!("Your Hub is on {}", shown_network(ssid)),
                 "It keeps this network from now on, also after a restart.",
                 details_card(vec![
@@ -857,7 +856,7 @@ impl Setup {
             let address = wifi.and_then(|w| w.address).unwrap_or_default();
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::live(), false),
+                hub_illustration(HubLook::Live),
                 format!("Your Hub is on {network}"),
                 "Keep this network, or move the Hub to another one.",
                 div()
@@ -886,7 +885,7 @@ impl Setup {
         let can_connect = !self.wifi.ssid.read(cx).text().is_empty();
         step_layout(
             self.narrow,
-            hub_illustration(theme::primary(), false),
+            hub_illustration(HubLook::Idle),
             "Which Wi-Fi should your Hub use?",
             "The Hub only uses 2.4 GHz Wi-Fi. If your router has a separate 2.4 GHz network, \
              pick that one.",
@@ -1076,7 +1075,7 @@ impl Setup {
         if matches!(self.found().map(|s| &s.system), Some(System::HarmonyNg)) {
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::live(), false),
+                hub_illustration(HubLook::Live),
                 "This Hub runs Harmony-NG already",
                 "There is nothing to install. Its web UI updates it.",
                 div(),
@@ -1089,7 +1088,7 @@ impl Setup {
         if self.install.running {
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::primary(), true),
+                hub_illustration(self.install.look()),
                 "Installing Harmony-NG",
                 "Keep the Hub plugged in and this window open. Each step is checked before the \
                  next one starts.",
@@ -1105,7 +1104,11 @@ impl Setup {
         if let Some(stop) = &self.install.stop {
             return step_layout(
                 self.narrow,
-                hub_illustration(theme::error(), false),
+                hub_illustration(if stop.urgent {
+                    HubLook::Urgent
+                } else {
+                    HubLook::Stopped
+                }),
                 "The install stopped",
                 if stop.urgent {
                     "The new kernel may be half written. Keep the Hub plugged in and powered, \
@@ -1155,7 +1158,7 @@ impl Setup {
         };
         step_layout(
             self.narrow,
-            hub_illustration(theme::primary(), false),
+            hub_illustration(HubLook::Idle),
             "Install Harmony-NG on your Hub?",
             "About 10 minutes, with two restarts. Everything on the Hub is backed up to this \
              computer before anything changes.",
@@ -1229,7 +1232,7 @@ impl Setup {
         );
         step_layout(
             self.narrow,
-            hub_illustration(theme::live(), false),
+            hub_illustration(HubLook::Live),
             "Your Hub runs Harmony-NG",
             if self.old_setup == Some(OldSetup::StartFresh) {
                 "It starts with no devices or activities: open its web UI to add yours. The \
@@ -1284,6 +1287,21 @@ enum PhaseState {
 }
 
 impl InstallStep {
+    /// How the Hub is drawn while this runs: as its running phase, by what that is doing.
+    fn look(&self) -> HubLook {
+        let running = self
+            .phases
+            .iter()
+            .position(|p| matches!(p, PhaseState::Running));
+        match running.and_then(|i| self.list().get(i)) {
+            Some(&phase) => {
+                let doing = self.doing.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                HubLook::of_phase(phase, doing.as_deref())
+            }
+            None => HubLook::Working,
+        }
+    }
+
     fn list(&self) -> &'static [Phase] {
         if self.list.is_empty() {
             &PHASES
@@ -1622,54 +1640,6 @@ const MONOSPACE: &str = "Menlo";
 const MONOSPACE: &str = "monospace";
 
 /// The Hub, drawn: a dark puck with its light, and a ring that pulses while the app waits.
-fn hub_illustration(light: Rgba, pulsing: bool) -> impl IntoElement {
-    const BOX: f32 = 240.0;
-    const PUCK: f32 = 150.0;
-
-    let mut stage = div()
-        .relative()
-        .flex_none()
-        .size(px(BOX))
-        .flex()
-        .items_center()
-        .justify_center();
-    if pulsing {
-        stage = stage.child(
-            div()
-                .absolute()
-                .rounded_full()
-                .border_2()
-                .border_color(light)
-                .with_animation(
-                    "pulse",
-                    Animation::new(Duration::from_millis(1800))
-                        .repeat()
-                        .with_easing(ease_in_out),
-                    |ring, delta| {
-                        let d = PUCK + (BOX - PUCK) * delta;
-                        ring.size(px(d))
-                            .left(px((BOX - d) / 2.0))
-                            .top(px((BOX - d) / 2.0))
-                            .opacity(0.7 * (1.0 - delta))
-                    },
-                ),
-        );
-    }
-    stage.child(
-        div()
-            .size(px(PUCK))
-            .rounded_full()
-            .bg(theme::key())
-            .border_1()
-            .border_color(theme::divider())
-            .flex()
-            .items_end()
-            .justify_center()
-            .pb(px(28.0))
-            .child(div().w(px(18.0)).h(px(6.0)).rounded_full().bg(light)),
-    )
-}
-
 /// `HNG_SCREENSHOT=1`: screenshots for others show a made-up Wi-Fi name. Only what is drawn
 /// changes; nothing sent to the Hub does. The simulated Hub's names are made up already.
 fn screenshot_mode() -> bool {
