@@ -10,11 +10,13 @@
 //! - Hub discovery (`_harmony-ng._tcp`): through the system's DNS-SD API on macOS and iOS
 //!   (`bonjour.rs`; no multicast entitlement needed), over raw mDNS (`mdns-sd`) on Linux and
 //!   Windows. Android has none yet and takes the Hub's address by hand.
+//! - Sign-in tokens in the Keychain (`credentials.rs`), never the password.
 
 use serde::Serialize;
 
 #[cfg(target_vendor = "apple")]
 mod bonjour;
+mod credentials;
 
 /// The Bonjour service every Harmony-NG Hub advertises (payload/source mDNS responder).
 #[cfg_attr(any(target_vendor = "apple", target_os = "android"), allow(dead_code))]
@@ -207,7 +209,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             discover_hubs,
             shell_platform,
-            shell_hub_override
+            shell_hub_override,
+            credentials::credential_get,
+            credentials::credential_set,
+            credentials::credential_delete,
+            credentials::shell_device_name
         ]);
 
     #[cfg(desktop)]

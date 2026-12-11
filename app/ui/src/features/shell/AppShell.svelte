@@ -10,13 +10,19 @@
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
   import type { TabId } from '../../lib/router/routes';
+  import { getAuth, type AuthSession } from '../../lib/services/auth.svelte';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import SignInCard from './SignInCard.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
-  type ShellHub = Pick<HubStore, 'connection' | 'start' | 'dispose' | 'retry'>;
+  type ShellHub = Pick<HubStore, 'connection' | 'start' | 'dispose' | 'retry'> &
+    Partial<Pick<HubStore, 'snapshot'>>;
 
-  let { hub = getHub() }: { hub?: ShellHub } = $props();
+  let {
+    hub = getHub(),
+    auth = getAuth(),
+  }: { hub?: ShellHub; auth?: Pick<AuthSession, 'signIn'> | null } = $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
@@ -49,7 +55,8 @@
   }
 
   // One entry per connection state: a new state fails the type check until the shell says what
-  // it shows for it. Unauthorized gets a standing banner until the sign-in card arrives.
+  // it shows for it. Unauthorized shows the sign-in card instead of the screen; the banner is
+  // left for a page without a sign-in (no auth session configured).
   const connectionBanners: Record<HubConnectionState, ConnectionBanner | null> = {
     connecting: null,
     connected: null,
@@ -57,7 +64,8 @@
     unauthorized: { tone: 'warning', messageKey: 'errors.hub_sign_in', retry: false },
   };
 
-  const connectionBanner = $derived(connectionBanners[hub.connection]);
+  const showSignIn = $derived(hub.connection === 'unauthorized' && auth !== null);
+  const connectionBanner = $derived(showSignIn ? null : connectionBanners[hub.connection]);
 
   const expanded = $derived(windowSize.current === 'expanded');
   const compact = $derived(windowSize.current === 'compact');
@@ -152,7 +160,14 @@
         />
       {/if}
       <div class="shell__frame">
-        {@render screen()}
+        {#if showSignIn && auth}
+          <SignInCard
+            signIn={(username, password) => auth.signIn(username, password)}
+            hubName={hub.snapshot?.hub.hub_name}
+          />
+        {:else}
+          {@render screen()}
+        {/if}
       </div>
     </main>
   </div>

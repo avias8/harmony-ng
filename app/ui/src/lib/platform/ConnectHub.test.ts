@@ -11,6 +11,12 @@ function transport(overrides: Partial<ShellTransport> = {}): ShellTransport {
     discover: vi.fn(() => Promise.resolve([])),
     platform: vi.fn(() => Promise.resolve('ios')),
     hubOverride: vi.fn(() => Promise.resolve(null)),
+    credentials: {
+      load: vi.fn(() => Promise.resolve(null)),
+      save: vi.fn(() => Promise.resolve()),
+      remove: vi.fn(() => Promise.resolve()),
+    },
+    deviceName: vi.fn(() => Promise.resolve('Test Mac')),
     ...overrides,
   };
 }

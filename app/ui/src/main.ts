@@ -3,6 +3,9 @@ import './lib/design/tokens.css';
 import { initTheme } from './lib/design/theme.svelte';
 import { initLocale } from './lib/i18n/index.svelte';
 import { appHubHttp, configureAppHub } from './lib/services/app-hub';
+import { appTokenName, StorageCredentialStore } from './lib/services/auth';
+import { configureAuth } from './lib/services/auth.svelte';
+import { LocalStorageStore } from './lib/services/storage';
 import { isTauriShell, loadShellTransport, savedHubOrigin } from './lib/platform/shell';
 import App from './App.svelte';
 
@@ -15,6 +18,26 @@ const shellBuild = import.meta.env.VITE_HNG_SHELL === '1';
 const shell = shellBuild && isTauriShell() ? await loadShellTransport() : null;
 const hubOrigin = shell ? (savedHubOrigin() ?? (await shell.hubOverride())) : null;
 if (hubOrigin) appHubHttp.setBaseUrl(hubOrigin);
+
+// The kept login goes on the HTTP client before the Hub store opens its first connection. The
+// apps keep a personal access token per Hub in the keychain; the Hub's own page keeps its session.
+if (shell && hubOrigin) {
+  const device = await shell.deviceName().catch(() => '');
+  await configureAuth({
+    http: appHubHttp,
+    store: shell.credentials,
+    hubKey: hubOrigin,
+    kind: 'token',
+    tokenName: () => appTokenName(device),
+  }).restore();
+} else if (!shell) {
+  await configureAuth({
+    http: appHubHttp,
+    store: new StorageCredentialStore(new LocalStorageStore()),
+    hubKey: 'self',
+    kind: 'session',
+  }).restore();
+}
 
 // Before the shell mounts: its getHub() must find the store built on the app's HTTP client.
 if (!shell || hubOrigin) configureAppHub(shell ?? {});

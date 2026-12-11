@@ -1,4 +1,19 @@
+import {
+  parseStoredLogin,
+  StorageCredentialStore,
+  type CredentialStore,
+  type StoredLogin,
+} from '../services/auth';
 import type { HubFetch } from '../services/http';
+import { LocalStorageStore } from '../services/storage';
+
+export {
+  forgetHubOrigin,
+  isTauriShell,
+  saveHubOrigin,
+  savedHubOrigin,
+  SHELL_HUB_KEY,
+} from './shell-hub';
 import type { HubWebSocket } from '../services/wsTypes';
 
 /**
@@ -10,29 +25,6 @@ import type { HubWebSocket } from '../services/wsTypes';
  * `tauri-plugin-websocket`, which sends none. The plugins are loaded only inside the shell, so the
  * build the Hub serves never runs them.
  */
-
-/** localStorage key of the chosen Hub's origin; app/shell/src/lib.rs clears it ("Switch Hub…"). */
-export const SHELL_HUB_KEY = 'hng.shell.hub';
-
-export function isTauriShell(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-}
-
-export function savedHubOrigin(): string | null {
-  try {
-    return localStorage.getItem(SHELL_HUB_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function saveHubOrigin(origin: string): void {
-  localStorage.setItem(SHELL_HUB_KEY, origin);
-}
-
-export function forgetHubOrigin(): void {
-  localStorage.removeItem(SHELL_HUB_KEY);
-}
 
 /** `10.0.0.5`, `hub.local:8089` or `http://10.0.0.5:8089/` become `http://host:8089`. */
 export function normalizeHubOrigin(input: string): string | null {
@@ -66,6 +58,63 @@ export interface ShellTransport {
   platform(): Promise<string>;
   /** Debug builds of the shell: the Hub from the `HNG_HUB` environment variable, if set. */
   hubOverride(): Promise<string | null>;
+  /** Sign-in tokens in the system keychain (macOS, iOS); the UI's storage elsewhere. */
+  credentials: CredentialStore;
+  /** This device's name, for the access token's name on the Hub. */
+  deviceName(): Promise<string>;
+}
+
+type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+
+/**
+ * Keychain through the shell's `credential_*` commands. Where the shell has no store
+ * (`unsupported`: Linux, Windows, Android for now) the login goes to the UI's storage instead.
+ */
+export class KeychainCredentialStore implements CredentialStore {
+  private readonly fallback: CredentialStore;
+  private supported = true;
+
+  constructor(
+    private readonly invoke: Invoke,
+    fallback?: CredentialStore,
+  ) {
+    this.fallback = fallback ?? new StorageCredentialStore(new LocalStorageStore());
+  }
+
+  private async attempt<T>(run: () => Promise<T>, fallback: () => Promise<T>): Promise<T> {
+    if (!this.supported) return fallback();
+    try {
+      return await run();
+    } catch (error) {
+      if (String(error).includes('unsupported')) {
+        this.supported = false;
+        return fallback();
+      }
+      throw error;
+    }
+  }
+
+  load(hubKey: string): Promise<StoredLogin | null> {
+    return this.attempt(
+      async () =>
+        parseStoredLogin(await this.invoke<string | null>('credential_get', { account: hubKey })),
+      () => this.fallback.load(hubKey),
+    );
+  }
+
+  save(hubKey: string, login: StoredLogin): Promise<void> {
+    return this.attempt(
+      () => this.invoke<void>('credential_set', { account: hubKey, value: JSON.stringify(login) }),
+      () => this.fallback.save(hubKey, login),
+    );
+  }
+
+  remove(hubKey: string): Promise<void> {
+    return this.attempt(
+      () => this.invoke<void>('credential_delete', { account: hubKey }),
+      () => this.fallback.remove(hubKey),
+    );
+  }
 }
 
 export async function loadShellTransport(): Promise<ShellTransport> {
@@ -89,6 +138,8 @@ export async function loadShellTransport(): Promise<ShellTransport> {
     discover: (timeoutMs) => invoke<DiscoveredHub[]>('discover_hubs', { timeoutMs }),
     platform: () => invoke<string>('shell_platform'),
     hubOverride: () => invoke<string | null>('shell_hub_override'),
+    credentials: new KeychainCredentialStore(invoke),
+    deviceName: () => invoke<string>('shell_device_name'),
   };
 }
 

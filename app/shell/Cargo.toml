@@ -31,6 +31,8 @@ tauri-plugin-hng-bonjour = { path = "plugins/tauri-plugin-hng-bonjour" }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 libc = "0.2"
+# Keychain storage of the Hub sign-in token (src/credentials.rs).
+security-framework = { version = "3", default-features = false }
 
 [target.'cfg(not(any(target_vendor = "apple", target_os = "android")))'.dependencies]
 mdns-sd = "0.13"

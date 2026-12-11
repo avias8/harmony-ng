@@ -38,6 +38,12 @@ concept is accepted.
 | 18 | Installed Playwright's Chromium (`npx playwright install chromium`) | `app/ui` README asks for it for `npm run test:e2e` | Delete `~/Library/Caches/ms-playwright` |
 | 19 | iOS discovery asks **`NWBrowser`** first (Swift plugin `plugins/tauri-plugin-hng-bonjour`), then DNS-SD | Apple's recommended Bonjour API on iOS, and the one that reliably raises the Local Network prompt on a device. Resolves each service with a TCP `NWConnection` to learn its IPv4 address | Drop the plugin; DNS-SD alone still builds |
 | 20 | CI draft `.github/workflows/app-shell.yml`: macOS runner, fmt, clippy (macOS and iOS simulator), tests, macOS app, iOS simulator app; signs and uploads nothing | The shell has its own workspace, so `app-rust.yml` does not cover it. Not run yet: it runs only once pushed | Delete the file |
+| 21 | **Sign-in as the Android app does it** (`app/ui/src/lib/services/auth.ts`): the password is used once to log in, make a personal access token named `Harmony-NG app (<device>, <date>)` with the account's role, and end the session; only the token is kept. A Hub that lets only admins make tokens (`403`) keeps the 24 h session instead | An app should stay signed in; an admin can tell devices apart in the token list and delete one to lock a lost phone out (docs/API.md 11.3). The password is never stored | `kind: 'session'` in `main.ts` |
+| 22 | **Token in the Keychain** (`src/credentials.rs`, `security-framework`): generic password, service `com.harmony.hubcontrol.hub-token`, account = the Hub's origin. Other platforms answer `unsupported` and the UI keeps it in its own storage | The OS store is the safe place on macOS and iOS and needs no entitlement. Keyed by origin, so a Hub that gets a new address asks for the password again (the Hub id from mDNS would fix that) | `StorageCredentialStore` in `main.ts` |
+| 23 | The Hub's own page (web build) keeps its **session** token in `localStorage` (`harmony-ng.auth.self`) | The same as the legacy web UI (`harmony_auth_token`); a session ends after 24 h anyway | `kind`/store in `main.ts` |
+| 24 | **Sign-in card replaces the screen** while the Hub refuses the app (`features/shell/SignInCard.svelte`); a wrong password is an inline error, a lock-out says how long to wait | `docs/UI_DESIGN.md` 7.7 and 10.3. The banner stays for a page with no sign-in configured | Remove `showSignIn` in `AppShell.svelte` |
+| 25 | **A first Remote tab** (`features/remote/RemoteScreen.svelte`): activities in Display Order, start, Turn off, and the running activity's devices with their commands as keys (`POST /api/ir-send` with `live: true`); reloads when the Hub reports changed activities or devices | Without it the app does nothing after sign-in. It is a first slice of roadmap 5.4 (open, unclaimed on `main`), not the designed remote (key map, more keys, keyboard) | Restore the 6-line placeholder |
+| 26 | **Settings, Account**: the Hub in use with "Choose another Hub", and "Signed in as …" with Sign out (deletes the token on the Hub) | iOS has no menu bar, so the desktop menu's Switch Hub… had no counterpart on phones | Remove the section |
 | 15 | Installed `tauri-cli` 2.13 with `cargo install`, and Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-darwin` | Build tooling | `cargo uninstall tauri-cli`, `rustup target remove` |
 
 ## Results (2026-12-11, this Mac: Xcode 27.2, Rust 1.100.1, two Hubs on 4.0.0 with sign-in on)
@@ -54,6 +60,11 @@ concept is accepted.
 | Discovery, DNS-SD, process spawned in the iOS simulator | Finds both Hubs (`xcrun simctl spawn … examples/discover`) |
 | Discovery **inside the iOS simulator app**, DNS-SD and `NWBrowser` | **Open question.** Both return no service and no error, every round, while HTTP from the same app reaches the Hubs and DNS-SD from a process *spawned* in the same simulator finds both. Since both APIs fail only in the app's context, the likeliest cause is macOS Local Network privacy for the Simulator on this Mac (System Settings → Privacy & Security → Local Network). Settle it on a real iPhone, or by allowing the Simulator there |
 | Discovery, `mdns-sd` raw multicast, macOS process without Local Network access | Finds nothing (why choice 6) |
+| Sign-in against a real Hub (iOS simulator, Theatre Hub) | The sign-in card appears once the Hub refuses the socket; a made-up user and password get the Hub's `401`, shown inline as "Wrong user name or password." A real sign-in needs Avi's password |
+| Sign-in and Remote end to end (`tests/e2e/sign-in-remote.spec.ts`, fake Hub with sign-in on) | Wrong password, sign-in, activities in order, start, keys sent with `live: true`, still signed in after a reload, Turn off, Sign out. Passes with the rest of the e2e suite (28 tests) |
+| Keychain round trip (`cargo test -- --ignored keychain_round_trip`) | Write, overwrite, read, delete in the login keychain; nothing left behind |
+| UI gates after sign-in and Remote | 553 unit tests, check, lint, format, i18n (new texts machine translated and listed) pass. Hub build 59.1 KiB gzipped (46.8 before: sign-in, Remote, Settings and their texts); the shell-only code stays out of it |
+| Known issue | On iOS, after the keyboard closes the page can stay scrolled up a little (a WKWebView viewport quirk); not fixed yet |
 | Hub `/health` from inside the simulator | `200 OK` from both Hubs (`examples/probe`) |
 | UI gates | `check`, `lint`, `format:check`, `i18n:check`, `test` (533 tests), `build`, `size` (46.8 of 250 KiB for the Hub build) pass |
 | Shell gates | `cargo fmt --check`, `clippy -D warnings`, `cargo test` pass |
@@ -80,8 +91,9 @@ create certificates and profiles on the developer account.
 
 ## Not done: needs Avi
 
-- **Sign-in.** Both Hubs on this network report `auth=1`. The shell connects (`/health` needs no
-  token) but the API answers `401` until the sign-in screen and token storage (5.21) exist.
+- **First real sign-in.** Sign-in and token storage (5.21) are built and tested against a fake Hub
+  and the real Hub's `401`; a real sign-in, the Remote tab on real activities, and the token in
+  the Hub's list (Settings, Users) need Avi's password.
 - **Device build and signing.** Needs a team id in `tauri.conf.json` (`bundle.iOS.developmentTeam`)
   and the bundle id registered on the developer account. No account change was made.
 - Nothing was pushed, published or uploaded.

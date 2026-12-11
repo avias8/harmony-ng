@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { normalizeHubOrigin, ShellSocket } from './shell';
+import { StorageCredentialStore } from '../services/auth';
+import { KeychainCredentialStore, normalizeHubOrigin, ShellSocket } from './shell';
 
 describe('normalizeHubOrigin', () => {
   it.each([
@@ -87,5 +88,39 @@ describe('ShellSocket', () => {
     await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
     expect(conn.disconnect).toHaveBeenCalled();
     expect(onopen).not.toHaveBeenCalled();
+  });
+});
+
+describe('KeychainCredentialStore', () => {
+  const login = { token: 'pat_1', tokenId: 'tok_1', username: 'avi', role: 'admin' };
+
+  it('keeps logins in the keychain through the shell', async () => {
+    const kept = new Map<string, string>();
+    const invoke = vi.fn((command: string, args?: Record<string, unknown>) => {
+      const account = String(args?.account);
+      if (command === 'credential_set') kept.set(account, String(args?.value));
+      if (command === 'credential_delete') kept.delete(account);
+      return Promise.resolve(command === 'credential_get' ? (kept.get(account) ?? null) : null);
+    }) as unknown as ConstructorParameters<typeof KeychainCredentialStore>[0];
+    const store = new KeychainCredentialStore(invoke);
+    await store.save('http://hub:8089', login);
+    await expect(store.load('http://hub:8089')).resolves.toEqual(login);
+    await store.remove('http://hub:8089');
+    await expect(store.load('http://hub:8089')).resolves.toBeNull();
+  });
+
+  it('falls back to its own storage where the shell has no keychain', async () => {
+    const invoke = vi.fn(() =>
+      Promise.reject(new Error('unsupported')),
+    ) as unknown as ConstructorParameters<typeof KeychainCredentialStore>[0];
+    const fallback = new StorageCredentialStore({
+      get: () => JSON.stringify(login),
+      set: vi.fn(),
+      remove: vi.fn(),
+    });
+    const store = new KeychainCredentialStore(invoke, fallback);
+    await expect(store.load('x')).resolves.toEqual(login);
+    await store.load('x');
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
 });
