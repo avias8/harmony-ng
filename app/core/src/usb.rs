@@ -51,6 +51,9 @@ pub enum UsbError {
     Refused {
         /// The request, such as `open /sys/sysinfo for reading`.
         what: String,
+        /// The command refused ([`frame::cmd`]): a refused open and a refused write of data
+        /// mean different things.
+        command: u8,
         /// The refusal code.
         code: u8,
     },

@@ -19,6 +19,7 @@ use super::status::{self, HubStatus, System, Wifi};
 use crate::output::Output;
 use crate::usb::client::{Client, Transport, WriteOptions};
 use crate::usb::device::{self, Model};
+use crate::usb::frame::cmd;
 use crate::usb::UsbError;
 
 /// The file the settings are written to, and the status read from.
@@ -177,6 +178,22 @@ pub enum WifiError {
          older Harmony-NG, the setup is turned off in its settings, or its USB port is in host mode"
     )]
     NotOffered(UsbError),
+    /// The stock firmware tests a network before it answers the write of the settings, and
+    /// refuses the write when it cannot join: most often a mistyped password (on 2026-12-10 a
+    /// Hub on 4.15.330 refused one so, `code 0x00`, and took the same settings typed again).
+    #[error(
+        "the Hub could not join '{ssid}' and did not take the settings. The usual cause is the \
+         password (letters are case-sensitive); also check that '{ssid}' is a 2.4 GHz network \
+         and that the Hub is in reach of it"
+    )]
+    NotJoined {
+        ssid: String,
+        /// The refusal, for the record.
+        refusal: UsbError,
+    },
+    /// Harmony-NG refused the settings themselves (a value it does not take).
+    #[error("the Hub refused these Wi-Fi settings ({0})")]
+    Rejected(UsbError),
     /// USB failed.
     #[error(transparent)]
     Usb(#[from] UsbError),
@@ -217,7 +234,18 @@ pub fn set<T: Transport>(
 
     match client.write_file(WIFI_FILE, &credentials.payload(), WriteOptions::wifi()) {
         Ok(()) => {}
-        Err(refused @ UsbError::Refused { .. }) => return Err(WifiError::NotOffered(refused)),
+        // a refused open: no Wi-Fi setup here. A refused write of the data: the settings
+        // themselves, which on the stock firmware means it could not join the network
+        Err(refused @ UsbError::Refused { command, .. }) => {
+            return Err(match (command, &before.system) {
+                (cmd::WRITE, System::HarmonyNg) => WifiError::Rejected(refused),
+                (cmd::WRITE, _) => WifiError::NotJoined {
+                    ssid: credentials.ssid.clone(),
+                    refusal: refused,
+                },
+                _ => WifiError::NotOffered(refused),
+            })
+        }
         Err(other) => return Err(other.into()),
     }
 
@@ -415,19 +443,51 @@ firmware,harmony-ng\n",
         assert_eq!(change.outcome, Outcome::NoAddress);
     }
 
-    #[test]
-    fn a_refused_write_means_the_setup_is_not_offered() {
-        let mut hub = FakeHub::with_file(WIFI_FILE, BEFORE);
-        hub.refuse.insert(0x03, 0x0B);
-        let result = set(
+    fn refused_by(hub: FakeHub) -> Result<WifiChange, WifiError> {
+        set(
             Model::Hub,
             &mut client(hub),
             &creds(),
             Duration::from_secs(1),
             Duration::from_millis(1),
             || {},
+        )
+    }
+
+    #[test]
+    fn a_refused_open_means_the_setup_is_not_offered() {
+        // Harmony-NG with the USB setup turned off refuses the open (usb_wifi.c)
+        let mut hub = FakeHub::with_file(WIFI_FILE, BEFORE);
+        hub.refuse.insert(0x01, 0x0B);
+        assert!(matches!(refused_by(hub), Err(WifiError::NotOffered(_))));
+    }
+
+    #[test]
+    fn a_stock_hub_that_refuses_the_settings_could_not_join() {
+        // what a Hub on 4.15.330 answered to a mistyped password: the write of the data
+        // refused, code 0x00
+        let mut hub = FakeHub::with_file(
+            WIFI_FILE,
+            b"ssid,\nconnect_status,inactive\nip_address,0.0.0.0\n",
         );
-        assert!(matches!(result, Err(WifiError::NotOffered(_))));
+        hub.files.insert(
+            "/sys/sysinfo".into(),
+            b"fw_ver,4.15.330\0skin,106\0\0".to_vec(),
+        );
+        hub.refuse.insert(0x03, 0x00);
+        let error = refused_by(hub).unwrap_err();
+        assert!(matches!(&error, WifiError::NotJoined { ssid, .. } if ssid == "Home"));
+        let text = error.to_string();
+        assert!(text.contains("could not join 'Home'"), "{text}");
+        assert!(text.contains("password"), "{text}");
+        assert!(!text.contains("older Harmony-NG"), "{text}");
+    }
+
+    #[test]
+    fn harmony_ng_refusing_the_data_refused_the_values() {
+        let mut hub = FakeHub::with_file(WIFI_FILE, BEFORE);
+        hub.refuse.insert(0x03, 0x0B);
+        assert!(matches!(refused_by(hub), Err(WifiError::Rejected(_))));
     }
 
     #[test]

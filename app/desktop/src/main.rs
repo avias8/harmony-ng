@@ -188,6 +188,22 @@ impl Setup {
                 self.go_to(WIFI, window, cx);
                 self.wifi_done(Ok(detect::simulated_change("MyHomeWiFi-5G")), cx);
             }
+            "wifi-not-joined" => {
+                // what a stock Hub answers to a mistyped password
+                fill(self, "MyHomeWiFi", "correct hrose", cx);
+                self.go_to(WIFI, window, cx);
+                self.wifi_done(
+                    Err(WifiError::NotJoined {
+                        ssid: "MyHomeWiFi".to_owned(),
+                        refusal: hng_core::usb::UsbError::Refused {
+                            what: "write /sys/wifi/connect at 0 of 74".to_owned(),
+                            command: 0x03,
+                            code: 0x00,
+                        },
+                    }),
+                    cx,
+                );
+            }
             "install" => self.go_to(INSTALL, window, cx),
             "install-run" => {
                 self.go_to(INSTALL, window, cx);
@@ -372,6 +388,14 @@ impl Setup {
                     },
                 }
                 }
+                // the stock firmware refuses settings it cannot join with: the password, mostly
+                Err(WifiError::NotJoined { ssid, .. }) => Attempt::Failed {
+                    title: format!("Your Hub could not join {}", shown_network(&ssid)),
+                    detail: "The usual cause is the password: letters are case-sensitive, and \
+                             Show lets you check it. Also check that this is a 2.4 GHz network \
+                             and that the Hub is not far from the router."
+                        .to_owned(),
+                },
                 Err(error) => Attempt::Failed {
                     title: "The settings did not reach the Hub".to_owned(),
                     detail: detect::wifi_error_text(&error),

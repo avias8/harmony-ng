@@ -241,7 +241,10 @@ impl From<crate::hub::wifi::WifiError> for Error {
     fn from(error: crate::hub::wifi::WifiError) -> Self {
         use crate::hub::wifi::WifiError;
         match error {
-            WifiError::NotOffered(_) => Self::PreconditionFailed {
+            WifiError::NotOffered(_) | WifiError::Rejected(_) => Self::PreconditionFailed {
+                message: error.to_string(),
+            },
+            WifiError::NotJoined { .. } => Self::VerificationFailed {
                 message: error.to_string(),
             },
             WifiError::Usb(usb) => usb.into(),
@@ -348,6 +351,7 @@ mod tests {
             (
                 UsbError::Refused {
                     what: "open".into(),
+                    command: 0x01,
                     code: 0x0B,
                 },
                 4,

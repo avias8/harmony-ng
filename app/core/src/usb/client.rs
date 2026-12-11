@@ -339,6 +339,7 @@ impl<T: Transport> Client<T> {
                 if let Some(code) = frame::refusal_code(answer) {
                     return Err(UsbError::Refused {
                         what: what.to_owned(),
+                        command: id,
                         code,
                     });
                 }

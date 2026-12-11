@@ -1,4 +1,4 @@
-# Harmony-NG Setup (desktop)
+﻿# Harmony-NG Setup (desktop)
 
 The installer people open on Windows or macOS: it finds the Hub on USB and walks through the
 install one screen at a time, with no Python and no terminal. It is milestone M4 of
@@ -54,7 +54,7 @@ Settings for trying it and for pictures of it:
 | Variable | Effect |
 |---|---|
 | `HNG_SIMULATE=1` | A made-up Hub in place of USB: stock firmware without Wi-Fi, joins any network but one with "5G" in its name |
-| `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi`, `wifi-filled`, `wifi-connecting`, `wifi-failed`, `wifi-joined`, `wifi-keep`, `install`, `install-running`, `install-stopped` or `done`; `install-run` presses Start and runs every simulated phase |
+| `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi`, `wifi-filled`, `wifi-connecting`, `wifi-failed`, `wifi-not-joined`, `wifi-joined`, `wifi-keep`, `install`, `install-running`, `install-stopped` or `done`; `install-run` presses Start and runs every simulated phase |
 | `HNG_SCREENSHOT=1` | A real Hub's Wi-Fi name is drawn as "MyHomeWiFi" |
 
 Needs the current stable Rust; on Windows the MSVC toolchain and the Windows SDK, on macOS

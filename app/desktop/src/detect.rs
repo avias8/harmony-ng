@@ -145,6 +145,13 @@ pub fn wifi_error_text(error: &WifiError) -> String {
         WifiError::Usb(UsbError::NotFound | UsbError::Gone) => {
             "The Hub was unplugged before it answered. Plug it in and try again.".to_owned()
         }
+        WifiError::NotJoined { ssid, .. } => format!(
+            "The Hub could not join {ssid}. Check the password (letters are case-sensitive) and \
+             that it is a 2.4 GHz network."
+        ),
+        WifiError::Rejected(_) => "The Hub did not take these settings. Check the network name \
+                                   and the password, and try again."
+            .to_owned(),
         WifiError::Usb(other) => format!("The Hub did not take the settings: {other}."),
     }
 }
