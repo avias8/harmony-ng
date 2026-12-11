@@ -44,6 +44,7 @@ concept is accepted.
 | 24 | **Sign-in card replaces the screen** while the Hub refuses the app (`features/shell/SignInCard.svelte`); a wrong password is an inline error, a lock-out says how long to wait | `docs/UI_DESIGN.md` 7.7 and 10.3. The banner stays for a page with no sign-in configured | Remove `showSignIn` in `AppShell.svelte` |
 | 25 | **A first Remote tab** (`features/remote/RemoteScreen.svelte`): activities in Display Order, start, Turn off, and the running activity's devices with their commands as keys (`POST /api/ir-send` with `live: true`); reloads when the Hub reports changed activities or devices | Without it the app does nothing after sign-in. It is a first slice of roadmap 5.4 (open, unclaimed on `main`), not the designed remote (key map, more keys, keyboard) | Restore the 6-line placeholder |
 | 26 | **Settings, Account**: the Hub in use with "Choose another Hub", and "Signed in as …" with Sign out (deletes the token on the Hub) | iOS has no menu bar, so the desktop menu's Switch Hub… had no counterpart on phones | Remove the section |
+| 27 | **iPhone install without touching the developer account** (`scripts/ios-device-install.sh`): build unsigned, sign with an existing `TEAM.*` development profile and an Apple Development certificate, install with `devicectl`. No team id in `tauri.conf.json` | Xcode's automatic signing (`-allowProvisioningUpdates`) would register the bundle id and make a profile on the account; a wildcard profile already covers a debug build, which needs no special entitlement (Bonjour and Local Network come from `Info.ios.plist`) | Set `bundle.iOS.developmentTeam` and use `cargo tauri ios build` |
 | 15 | Installed `tauri-cli` 2.13 with `cargo install`, and Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-darwin` | Build tooling | `cargo uninstall tauri-cli`, `rustup target remove` |
 
 ## Results (2026-12-11, this Mac: Xcode 27.2, Rust 1.100.1, two Hubs on 4.0.0 with sign-in on)
@@ -64,6 +65,7 @@ concept is accepted.
 | Sign-in and Remote end to end (`tests/e2e/sign-in-remote.spec.ts`, fake Hub with sign-in on) | Wrong password, sign-in, activities in order, start, keys sent with `live: true`, still signed in after a reload, Turn off, Sign out. Passes with the rest of the e2e suite (28 tests) |
 | Keychain round trip (`cargo test -- --ignored keychain_round_trip`) | Write, overwrite, read, delete in the login keychain; nothing left behind |
 | UI gates after sign-in and Remote | 553 unit tests, check, lint, format, i18n (new texts machine translated and listed) pass. Hub build 59.1 KiB gzipped (46.8 before: sign-in, Remote, Settings and their texts); the shell-only code stays out of it |
+| Real iPhone (iPhone 15 Pro Max, over Wi-Fi) | Signed with the wildcard profile, installed and launched (2026-12-11). Discovery, sign-in and the Remote tab on the phone: Avi to check |
 | Known issue | On iOS, after the keyboard closes the page can stay scrolled up a little (a WKWebView viewport quirk); not fixed yet |
 | Hub `/health` from inside the simulator | `200 OK` from both Hubs (`examples/probe`) |
 | UI gates | `check`, `lint`, `format:check`, `i18n:check`, `test` (533 tests), `build`, `size` (46.8 of 250 KiB for the Hub build) pass |
@@ -94,6 +96,6 @@ create certificates and profiles on the developer account.
 - **First real sign-in.** Sign-in and token storage (5.21) are built and tested against a fake Hub
   and the real Hub's `401`; a real sign-in, the Remote tab on real activities, and the token in
   the Hub's list (Settings, Users) need Avi's password.
-- **Device build and signing.** Needs a team id in `tauri.conf.json` (`bundle.iOS.developmentTeam`)
-  and the bundle id registered on the developer account. No account change was made.
+- **Device build and signing.** Done without an account change (choice 27). The App Store or
+  TestFlight would need the bundle id registered and a distribution profile.
 - Nothing was pushed, published or uploaded.
