@@ -374,6 +374,28 @@ impl From<crate::hub::config_backup::ConfigBackupError> for Error {
     }
 }
 
+impl From<crate::hub::setup_restore::RestoreError> for Error {
+    fn from(error: crate::hub::setup_restore::RestoreError) -> Self {
+        use crate::hub::setup_restore::RestoreError;
+        let message = error.to_string();
+        match error {
+            RestoreError::Ssh(ssh) => ssh.into(),
+            RestoreError::Local { error, .. } => Self::Io(error),
+            RestoreError::BackupFirst(backup) => match Self::from(backup) {
+                Self::PreconditionFailed { .. } => Self::PreconditionFailed { message },
+                Self::Device { .. } => Self::Device { message },
+                other => other,
+            },
+            RestoreError::NotASetupBackup { .. }
+            | RestoreError::OtherHub { .. }
+            | RestoreError::NoHarmonyNg { .. }
+            | RestoreError::Room { .. } => Self::PreconditionFailed { message },
+            RestoreError::NotSent | RestoreError::Extract { .. } => Self::Device { message },
+            RestoreError::NotBack { .. } => Self::VerificationFailed { message },
+        }
+    }
+}
+
 impl From<crate::hub::deploy::DeployError> for Error {
     fn from(error: crate::hub::deploy::DeployError) -> Self {
         use crate::hub::deploy::DeployError;

@@ -232,6 +232,43 @@ enum HubCommand {
         skip_kernel_check: bool,
     },
 
+    /// Put a Hub's setup back from one of its setup backups, over SSH.
+    ///
+    /// The backups are the ones `hng hub deploy` takes (backups/hub_backup_<mac>_<date>.tar
+    /// in the Harmony-NG folder); by default the newest of this Hub. Only the setup
+    /// goes back: devices, activities, settings, remote maps, Bluetooth keys, the web
+    /// UI's users and sign-in, custom icons and the plugins' data. Never the programs,
+    /// the plugins themselves or who can log in over SSH; the network settings only
+    /// with --network. The Hub's current setup is backed up first, and Harmony-NG is
+    /// started again whatever happens. A backup of another Hub is refused unless
+    /// --other-hub.
+    RestoreSetup {
+        /// The Hub's address.
+        ip: String,
+
+        /// The setup backup to put back; by default this Hub's newest in backups/.
+        #[arg(long, value_name = "TAR")]
+        backup: Option<std::path::PathBuf>,
+
+        /// Where to look for backups and save the backup of the current setup; by
+        /// default backups/ of the Harmony-NG folder.
+        #[arg(long, value_name = "DIR")]
+        dir: Option<std::path::PathBuf>,
+
+        /// The private key to log in with; by default this computer's newest
+        /// harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// Also put back the Ethernet and Wi-Fi settings.
+        #[arg(long)]
+        network: bool,
+
+        /// Allow a backup of another Hub (its id, remotes and Bluetooth keys come too).
+        #[arg(long)]
+        other_hub: bool,
+    },
+
     /// Set the Wi-Fi network of a Hub on USB (2.4 GHz networks only).
     ///
     /// The password is asked without showing it. For scripts, put it in the
@@ -445,6 +482,24 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 no_backup: *no_backup,
                 kernel_check: !*skip_kernel_check,
             },
+            cli.json,
+        ),
+        Command::Hub {
+            command:
+                HubCommand::RestoreSetup {
+                    ip,
+                    backup,
+                    dir,
+                    key,
+                    network,
+                    other_hub,
+                },
+        } => hub_restore_setup(
+            ip,
+            backup.as_deref(),
+            dir.as_deref(),
+            key.as_deref(),
+            (*network, *other_hub),
             cli.json,
         ),
         Command::Hub {
@@ -678,6 +733,74 @@ fn hub_deploy(
     let done = deploy::deploy(
         &mut session,
         &payload,
+        &request,
+        &mut std::thread::sleep,
+        &mut progress,
+    )?;
+    print_result(&done, json)
+}
+
+fn hub_restore_setup(
+    ip: &str,
+    backup: Option<&std::path::Path>,
+    dir: Option<&std::path::Path>,
+    key: Option<&std::path::Path>,
+    (network, other_hub): (bool, bool),
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::setup_restore::{self, Request, Stage};
+
+    let host = hng_core::net::Host::parse(ip)?;
+    let folder = hng_core::hub::backup::harmony_folder();
+    let dir = dir
+        .map(std::path::Path::to_owned)
+        .or_else(|| {
+            folder
+                .as_ref()
+                .map(|f| f.join(hng_core::hub::backup::BACKUP_DIR))
+        })
+        .unwrap_or_else(|| std::path::PathBuf::from(hng_core::hub::backup::BACKUP_DIR));
+    let key = private_key(key)?;
+    let known_hosts = known_hosts()?;
+    note(json, &format!("Connecting to {}", host.as_str()));
+    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let backup = match backup {
+        Some(path) => path.to_owned(),
+        None => {
+            let tag = hng_core::hub::config_backup::hub_tag(&mut session)?;
+            setup_restore::setup_backups(&dir, Some(&tag))
+                .into_iter()
+                .next()
+                .ok_or_else(|| Error::PreconditionFailed {
+                    message: format!(
+                        "no setup backup of this Hub ({tag}) in {}: name one with --backup",
+                        dir.display()
+                    ),
+                })?
+        }
+    };
+    note(json, &format!("Putting back {}", backup.display()));
+    let request = Request {
+        backup,
+        dir,
+        busybox: hng_core::hub::backup::find_stock_busybox(folder.as_deref()),
+        network,
+        other_hub,
+    };
+    let mut progress = |stage: Stage| {
+        note(
+            json,
+            match stage {
+                Stage::Checking => "Checking the backup and the Hub",
+                Stage::BackingUp => "Backing up the Hub's current setup",
+                Stage::Sending => "Copying the setup to the Hub",
+                Stage::Restoring => "Stopping Harmony-NG and putting the setup back",
+                Stage::Starting => "Starting Harmony-NG again",
+            },
+        );
+    };
+    let done = setup_restore::restore(
+        &mut session,
         &request,
         &mut std::thread::sleep,
         &mut progress,

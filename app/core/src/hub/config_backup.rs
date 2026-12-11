@@ -237,7 +237,7 @@ fn take(
 }
 
 /// The Hub's Wi-Fi MAC as 12 hex digits, else its address with only safe characters.
-fn hub_tag(remote: &mut dyn Remote) -> Result<String, ConfigBackupError> {
+pub fn hub_tag(remote: &mut dyn Remote) -> Result<String, ConfigBackupError> {
     let out = remote.exec("cat /sys/class/net/ath0/address 2>/dev/null", b"", QUICK)?;
     let mac: String = out
         .stdout_text()
