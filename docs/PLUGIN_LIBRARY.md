@@ -1,0 +1,117 @@
+# The plugin library in the Harmony-NG apps
+
+Both apps let you install, update and remove a Hub's plugins: the setup app on a computer
+(`app/desktop`, GPUI) and the phone app (`app/gpui-ios`, GPUI on iOS and macOS). They offer the
+same plugins, run the same checks and say the same things, so a Hub behaves the same whichever
+app is used. This page is the spec both follow. The Hub side is `docs/PLUGINS.md`.
+
+## Shared code: `app/plugins` (crate `hng-plugins`)
+
+serde only, no network code: each app sends the requests with its own HTTP client (the setup app
+with `hng-core`'s, the phone app with `ureq`).
+
+| Part | What it holds |
+|---|---|
+| `plugins.json`, `built_in()` | The catalog built into both apps |
+| `api` | The Hub calls (`Call`: method, path, JSON body, timeout) and the readers of their answers (`Problem`) |
+| `library`, `Entry::state`, `missing` | The list shown, and what each entry can do |
+| `fits` | The free-space check |
+| `matter_code`, `MATTER_CODE_COMMAND` | The Matter pairing code from the bridge's log (SSH, setup app only) |
+| `text` | Every sentence and label of the screens; `Device::Computer` or `Device::Phone` where they differ |
+
+An app changes no wording and adds no check of its own: it changes this crate.
+
+## The catalog (`app/plugins/plugins.json`)
+
+A JSON array. Each entry has the fields of a Hub repository entry (`docs/PLUGINS.md`, the
+marketplace) plus two:
+
+| Field | |
+|---|---|
+| `id`, `name`, `version`, `description`, `homepage` | As in the plugin's manifest |
+| `download_url` | The release archive, `https://` |
+| `sha256` | The archive's SHA-256, 64 hex digits: the Hub refuses an archive that differs |
+| `download_bytes` | The archive's size: at most 1 MB, the Hub's download limit |
+| `unpacked_bytes` | The files' size once unpacked, for `fits` |
+| `pairing` | `"matter"` for the Matter bridge: the help shown after its install |
+
+Today it holds one entry, the Matter bridge: harmony-matter v0.3.1 (the build tested on a Hub,
+which needs IPv6 in the Hub's kernel), 943,561 bytes, 2,169,005 unpacked, SHA-256
+`e7d99a93…1e9d`. A new bridge release changes this file, and so both apps, in one commit.
+
+## Talking to the Hub (`api`)
+
+| Call | Request | Reader |
+|---|---|---|
+| `auth_me` | `GET /api/auth/me` | `read::<Auth>`: `404` is a Harmony-NG older than plugins |
+| `turn_on` | `POST /api/system-action {"action":"auth","authEnabled":true,"authUsername","authPassword"}` | `read`, then `sign_in` |
+| `sign_in` | `POST /api/auth/token {username, password}` | `read_token`: `401` wrong password, `429` locked for `retry_after` s |
+| `on_hub` | `GET /api/plugins` | `read::<OnHub>`: the plugins and `storage.free_bytes` |
+| `marketplace` | `GET /api/plugins/marketplace` | `read_marketplace`: optional; entries without a URL or a 64-hex SHA-256 are left out |
+| `install` | `POST /api/plugins/install {url, sha256}`, 180 s | `read_install`: `403` "Enable authentication…" is `SignInOff` |
+| `remove` | `POST /api/plugins/uninstall {id}` | `read`: refused while a device uses the plugin (the Hub's sentence is shown) |
+| `restart` | `POST /api/plugins/action {id, "action":"restart"}` | `read` |
+
+Every call but `auth_me` and `turn_on` carries `Authorization: Bearer <token>` once signed in.
+The Hub downloads and checks the archive itself: no archive passes through an app.
+
+## Sign-in
+
+A plugin runs as root, so the Hub installs none while its sign-in is off, and with it on only
+for an admin.
+
+- **Sign-in off:** the app offers to turn it on with an admin account made there (`sign_in_off`,
+  `sign_in_heading(address, true)`): a user name, a password of 8 characters or more, typed twice
+  (`check_account`). Then it signs in with that account. From then on the web UI asks for it too.
+- **Sign-in on:** the app asks for the admin account (`sign_in_heading(address, false)`).
+- The token stays in memory (the phone app may keep it in the Keychain, as for the remote).
+  Password fields are emptied once used. No token or password goes into a log.
+
+## The screens
+
+| Step | Setup app | Phone app |
+|---|---|---|
+| Open | The start screen's "Add plugins to a Hub" (`start_choice`), and "Add plugins? (optional)" at the end of a Hub's install (`after_setup(Computer)`) | When the connected Hub lacks a built-in plugin (`missing`): "Add Matter support" (`missing_offer`); and a plugins page to browse |
+| Hub | `which_hub(Computer)`: an address | The Hub the app is connected to |
+| Sign-in | As above | As above |
+| Library | `library_heading`; the Hub and `FREE_FOR_PLUGINS`; one row per entry: its name, `row_line`, its description, `incompatible`, the `install_button` and `REMOVE`; `INSTALLING` or `REMOVING` on the row that runs | The same |
+| Done | `done(pairing, updated)`; the plugin, version and Hub; for Matter, `matter_steps(code, Computer)` | `matter_steps(code, Phone)` |
+
+The library's order: the built-in catalog first (the Matter bridge first), then the Hub's
+marketplace, then what the Hub has that neither lists (Remove only). An id appears once: the
+first list wins. Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
+
+## The checks
+
+- **Free space, before anything is sent:** `fits`: the unpacked size plus 256 KB (the Hub's
+  `PLUGIN_FLASH_RESERVE`) against `storage.free_bytes`. An update needs the same room: the Hub
+  unpacks it beside the old copy, then swaps them. When it does not fit: `no_room`.
+- **Compatibility:** an offer the marketplace marks `compatible: false` shows its reason and no
+  Install button.
+- **Sign-in first:** no install is sent without a session; a `SignInOff` answer sends the user
+  back to turn it on.
+- Each failure is shown with `problem(&Problem, Doing, Device)`, or `no_answer` when the Hub
+  could not be reached.
+
+## Pairing help (Matter)
+
+After the Matter bridge is installed, `matter_steps`: where to add it in Apple Home and Google
+Home, the setup code, and the 15-minute pairing window (restart the bridge from the web UI's
+Plugins page, or `restart`). An update keeps its pairings (`done(Matter, true)`).
+
+The code is printed in the bridge's log on the Hub, `/tmp/plugins/harmony-matter.log`. The setup
+app reads it over SSH with the Hub's owner key (`MATTER_CODE_COMMAND`, `matter_code`). The phone
+app has no SSH, so it cannot show it yet.
+
+**Open:** the bridge could answer `POST /api/plugins/pair {"id":"harmony-matter","action":"start"}`
+as a `listen` pairing (`docs/PLUGINS.md`) whose status carries the code; both apps would then
+show it over the REST API. That needs a harmony-matter release, which needs the owner's OK.
+
+## Changing it together
+
+1. A change to the catalog, a call, a check or a sentence goes into `app/plugins` (and this page),
+   on the branch `app/plugins-shared`, first.
+2. Both apps merge that branch in the same round: the setup app's `app/desktop-gpui` and the phone
+   app's branch. The branch starts from their common history, so merging it brings nothing else.
+3. Whoever changes it tells the other app's session what changed and the commit.
+4. A screen change in one app that the other should have is written here before it lands.

@@ -1,0 +1,374 @@
+//! The Hub's plugin REST calls (`docs/PLUGINS.md`, `payload/source/http_api_plugins.c`), as data:
+//! each app sends a [`Call`] with its own HTTP client, with `Authorization: Bearer <token>` when
+//! it has a session, then reads the answer with the reader named on the call's constructor.
+
+use std::fmt;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::{Offer, Source};
+
+/// An ordinary request.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// An install: the Hub downloads for up to two minutes (`FETCH_ARCHIVE_MAX_MS`), then unpacks.
+pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Get,
+    Post,
+}
+
+impl Method {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+        }
+    }
+}
+
+/// One request to the Hub's API port. The body is JSON (`Content-Type: application/json`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Call {
+    pub method: Method,
+    pub path: &'static str,
+    pub body: Option<String>,
+    pub timeout: Duration,
+}
+
+impl fmt::Debug for Call {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // the body may hold a password
+        f.debug_struct("Call")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .field("body", &self.body.as_ref().map(|_| "…"))
+            .finish()
+    }
+}
+
+fn get(path: &'static str) -> Call {
+    Call {
+        method: Method::Get,
+        path,
+        body: None,
+        timeout: TIMEOUT,
+    }
+}
+
+fn post(path: &'static str, body: serde_json::Value) -> Call {
+    Call {
+        method: Method::Post,
+        path,
+        body: Some(body.to_string()),
+        timeout: TIMEOUT,
+    }
+}
+
+/// Whether the Hub's sign-in is on, and what the caller is. Read with [`read::<Auth>`](read).
+/// A `404` (`Problem::Refused { status: 404 }`) is a Harmony-NG too old for plugins.
+pub fn auth_me() -> Call {
+    get("/api/auth/me")
+}
+
+/// A session token for 24 hours. Read with [`read_token`].
+pub fn sign_in(username: &str, password: &str) -> Call {
+    post(
+        "/api/auth/token",
+        json!({ "username": username, "password": password }),
+    )
+}
+
+/// Turns the Hub's sign-in on with this admin account; only for a Hub whose sign-in is off
+/// (every LAN client is admin there, so the call needs no token). Read with
+/// [`read::<serde_json::Value>`](read), then [`sign_in`] with the same account.
+pub fn turn_on(username: &str, password: &str) -> Call {
+    post(
+        "/api/system-action",
+        json!({
+            "action": "auth",
+            "authEnabled": true,
+            "authUsername": username,
+            "authPassword": password,
+        }),
+    )
+}
+
+/// What the Hub has, and its free space. Read with [`read::<OnHub>`](read).
+pub fn on_hub() -> Call {
+    get("/api/plugins")
+}
+
+/// What the Hub's repositories list. Read with [`read_marketplace`]; it is optional: an app
+/// shows the built-in catalog when this fails.
+pub fn marketplace() -> Call {
+    get("/api/plugins/marketplace")
+}
+
+/// Installs or updates: the Hub downloads the archive itself and checks its SHA-256. Run
+/// [`fits`](crate::fits) first. Read with [`read_install`].
+pub fn install(offer: &Offer) -> Call {
+    Call {
+        timeout: INSTALL_TIMEOUT,
+        ..post(
+            "/api/plugins/install",
+            json!({ "url": offer.download_url, "sha256": offer.sha256 }),
+        )
+    }
+}
+
+/// Removes a plugin's files; its data in `plugin-data` stays. The Hub refuses while a device
+/// uses it (`Problem::Refused` with its sentence). Read with [`read::<serde_json::Value>`](read).
+pub fn remove(id: &str) -> Call {
+    post("/api/plugins/uninstall", json!({ "id": id }))
+}
+
+/// Restarts a plugin: a Matter bridge takes new pairings for 15 minutes after it starts. Read
+/// with [`read::<serde_json::Value>`](read).
+pub fn restart(id: &str) -> Call {
+    post(
+        "/api/plugins/action",
+        json!({ "id": id, "action": "restart" }),
+    )
+}
+
+/// Why the Hub did not do what was asked. A failure to reach it is the app's own error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// The Hub installs no plugin while its sign-in is off.
+    SignInOff,
+    /// The call needs a session, or the session ended.
+    SignInNeeded,
+    WrongPassword,
+    /// Too many wrong passwords from this address.
+    Locked {
+        seconds: u64,
+    },
+    /// The Hub answered with an error of its own (its `error` text, or `HTTP <status>`).
+    Refused {
+        status: u16,
+        message: String,
+    },
+    /// The answer is not what the Hub sends.
+    BadAnswer(String),
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SignInOff => f.write_str(
+                "the Hub's sign-in is off: turn it on to install plugins (a plugin runs as root)",
+            ),
+            Self::SignInNeeded => f.write_str("sign in to the Hub first"),
+            Self::WrongPassword => f.write_str("wrong user name or password"),
+            Self::Locked { seconds } => {
+                write!(f, "too many wrong passwords: wait {seconds} seconds")
+            }
+            Self::Refused { message, .. } => write!(f, "the Hub refused: {message}"),
+            Self::BadAnswer(detail) => write!(f, "the Hub's answer was not understood: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for Problem {}
+
+/// The Hub's `{"ok": false, "error": "..."}`, or the status alone.
+pub fn hub_error(status: u16, body: &[u8]) -> String {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("error")?.as_str().map(str::to_owned))
+        .unwrap_or_else(|| format!("HTTP {status}"))
+}
+
+/// The answer's JSON, or why not: `401` means a session is needed.
+pub fn read<T: DeserializeOwned>(status: u16, body: &[u8]) -> Result<T, Problem> {
+    match status {
+        200 => serde_json::from_slice(body).map_err(|e| Problem::BadAnswer(e.to_string())),
+        401 => Err(Problem::SignInNeeded),
+        status => Err(Problem::Refused {
+            status,
+            message: hub_error(status, body),
+        }),
+    }
+}
+
+/// The token of a [`sign_in`]. Keep it in memory (or the system's keychain), never in a log.
+pub fn read_token(status: u16, body: &[u8]) -> Result<String, Problem> {
+    match status {
+        401 => Err(Problem::WrongPassword),
+        429 => Err(Problem::Locked {
+            seconds: serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("retry_after")?.as_u64())
+                .unwrap_or(2),
+        }),
+        _ => {
+            #[derive(Deserialize)]
+            struct Token {
+                access_token: String,
+            }
+            read::<Token>(status, body).map(|t| t.access_token)
+        }
+    }
+}
+
+/// The marketplace's offers. An entry an app cannot install (no URL, no 64-hex SHA-256) is left
+/// out rather than failing them all.
+pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem> {
+    #[derive(Deserialize)]
+    struct Catalog {
+        #[serde(default)]
+        marketplace: Vec<serde_json::Value>,
+    }
+    let catalog: Catalog = read(status, body)?;
+    Ok(catalog
+        .marketplace
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<Offer>(v).ok())
+        .filter(|o| o.sha256.len() == 64 && o.sha256.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(|o| Offer {
+            source: Source::Hub,
+            ..o
+        })
+        .collect())
+}
+
+/// The answer to an [`install`]: a `403` with sign-in off says so.
+pub fn read_install(status: u16, body: &[u8]) -> Result<(), Problem> {
+    if status == 403 && hub_error(status, body).starts_with("Enable authentication") {
+        return Err(Problem::SignInOff);
+    }
+    read::<serde_json::Value>(status, body).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{built_in, Auth};
+
+    #[test]
+    fn sign_in_sends_the_login() {
+        let call = sign_in("admin", "pw");
+        assert_eq!((call.method, call.path), (Method::Post, "/api/auth/token"));
+        let body = call.body.as_deref().unwrap();
+        assert!(body.contains(r#""username":"admin""#), "{body}");
+        assert!(body.contains(r#""password":"pw""#), "{body}");
+        assert!(!format!("{call:?}").contains("pw"), "Debug hides the body");
+    }
+
+    #[test]
+    fn the_token_is_read_and_failures_told_apart() {
+        assert_eq!(
+            read_token(
+                200,
+                br#"{"ok":true,"access_token":"hht_1","token_type":"Bearer"}"#
+            ),
+            Ok("hht_1".to_owned())
+        );
+        assert_eq!(
+            read_token(
+                401,
+                br#"{"ok":false,"error":"Invalid username or password"}"#
+            ),
+            Err(Problem::WrongPassword)
+        );
+        assert_eq!(
+            read_token(429, br#"{"ok":false,"retry_after":2}"#),
+            Err(Problem::Locked { seconds: 2 })
+        );
+    }
+
+    #[test]
+    fn turning_sign_in_on_sends_the_account() {
+        let call = turn_on("admin", "a long password");
+        assert_eq!(call.path, "/api/system-action");
+        let body = call.body.unwrap();
+        assert!(body.contains(r#""authEnabled":true"#), "{body}");
+        assert!(body.contains(r#""action":"auth""#), "{body}");
+    }
+
+    #[test]
+    fn an_install_sends_the_url_and_checksum_and_waits_long() {
+        let offer = &built_in()[0];
+        let call = install(offer);
+        assert_eq!(call.path, "/api/plugins/install");
+        assert_eq!(call.timeout, INSTALL_TIMEOUT);
+        let body = call.body.unwrap();
+        assert!(body.contains(&offer.sha256), "{body}");
+        assert!(body.contains("releases/download/"), "{body}");
+    }
+
+    #[test]
+    fn an_install_with_sign_in_off_says_so() {
+        assert_eq!(
+            read_install(
+                403,
+                br#"{"ok":false,"error":"Enable authentication before installing plugins or changing repositories: a plugin runs as root on the Hub"}"#
+            ),
+            Err(Problem::SignInOff)
+        );
+        assert_eq!(read_install(200, br#"{"ok":true}"#), Ok(()));
+    }
+
+    #[test]
+    fn auth_reads_the_callers_standing() {
+        let a: Auth = read(
+            200,
+            br#"{"ok":true,"auth_enabled":false,"authenticated":true,"username":"","role":"admin"}"#,
+        )
+        .unwrap();
+        assert!(!a.auth_enabled);
+    }
+
+    #[test]
+    fn answers_map_to_problems() {
+        assert_eq!(
+            read::<serde_json::Value>(401, b"{}"),
+            Err(Problem::SignInNeeded)
+        );
+        match read::<serde_json::Value>(
+            400,
+            br#"{"ok":false,"error":"Cannot delete plugin 'x': currently in use by device 'Lamp'"}"#,
+        ) {
+            Err(Problem::Refused { status, message }) => {
+                assert_eq!(status, 400);
+                assert!(message.contains("in use by device"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            read::<serde_json::Value>(502, b""),
+            Err(Problem::Refused { status: 502, .. })
+        ));
+        assert!(matches!(
+            read::<Auth>(200, b"not json"),
+            Err(Problem::BadAnswer(_))
+        ));
+    }
+
+    #[test]
+    fn the_marketplace_keeps_what_can_be_installed() {
+        let sha = "a".repeat(64);
+        let body = format!(
+            r#"{{"ok":true,"marketplace":[
+                {{"id":"hue","name":"Hue","version":"2.0.0","download_url":"https://x/h.tgz","sha256":"{sha}"}},
+                {{"id":"bad","name":"Bad","version":"1","download_url":"https://x/b.tgz","sha256":"short"}},
+                {{"id":"nourl","name":"No URL","version":"1","sha256":"{sha}"}}]}}"#
+        );
+        let offers = read_marketplace(200, body.as_bytes()).unwrap();
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].id, "hue");
+        assert_eq!(offers[0].source, Source::Hub);
+    }
+
+    #[test]
+    fn remove_and_restart_name_the_plugin() {
+        assert!(remove("x").body.unwrap().contains(r#""id":"x""#));
+        let restart = restart("harmony-matter").body.unwrap();
+        assert!(restart.contains(r#""action":"restart""#), "{restart}");
+    }
+}

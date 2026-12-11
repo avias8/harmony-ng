@@ -1,0 +1,474 @@
+//! The plugin library of the Harmony-NG apps: the setup app on a computer and the phone app use
+//! this crate, so both offer the same plugins, check them the same way and say the same things.
+//! The spec is `docs/PLUGIN_LIBRARY.md`.
+//!
+//! - [`built_in`]: the catalog built into the apps (`plugins.json`: pinned download URLs and
+//!   SHA-256s, the Matter bridge first).
+//! - [`api`]: the Hub's REST calls (`docs/PLUGINS.md`) and how to read their answers. Each app
+//!   sends them with its own HTTP client; this crate has no network code.
+//! - [`library`]: the built-in catalog, then the Hub's marketplace, then what the Hub has that
+//!   neither lists, merged by id. [`Entry::state`] says what can be done with each.
+//! - [`fits`]: the free-space check before an install.
+//! - [`text`]: every sentence the plugin screens show.
+//!
+//! A plugin runs as root, so the Hub installs none while its sign-in is off, and with it on only
+//! for an admin session.
+
+use std::cmp::Ordering;
+
+use serde::Deserialize;
+
+pub mod api;
+pub mod text;
+
+/// What the Hub keeps free on `/data` beyond a plugin's files (`PLUGIN_FLASH_RESERVE`).
+pub const RESERVE: u64 = 256 * 1024;
+
+/// The caller's standing on the Hub (`GET /api/auth/me`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Auth {
+    pub auth_enabled: bool,
+    pub authenticated: bool,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+/// A plugin the Hub has (`GET /api/plugins`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Installed {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub running: bool,
+    /// `false`: built for another platform; the Hub does not start it.
+    #[serde(default = "yes")]
+    pub compatible: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The Hub's plugin storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Storage {
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+}
+
+/// What the Hub has.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OnHub {
+    pub plugins: Vec<Installed>,
+    #[serde(default)]
+    pub storage: Option<Storage>,
+}
+
+/// How a plugin pairs with something outside the Hub, for the help shown after its install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pairing {
+    /// A Matter bridge: Apple Home, Google Home (its code is in its log: [`MATTER_CODE_COMMAND`]).
+    Matter,
+}
+
+/// Where an offer comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Source {
+    /// Built into the app.
+    #[default]
+    BuiltIn,
+    /// The Hub's marketplace.
+    Hub,
+}
+
+/// A plugin that can be installed.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Offer {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub description: String,
+    pub download_url: String,
+    pub sha256: String,
+    /// The Hub can run it (its platform and version); the marketplace says.
+    #[serde(default = "yes")]
+    pub compatible: bool,
+    #[serde(default)]
+    pub incompatible_reason: Option<String>,
+    /// The files' size once unpacked, for [`fits`]; built-in entries know it.
+    #[serde(default)]
+    pub unpacked_bytes: Option<u64>,
+    #[serde(default)]
+    pub pairing: Option<Pairing>,
+    #[serde(skip)]
+    pub source: Source,
+}
+
+/// The catalog built into the apps, as JSON (`plugins.json`).
+pub const CATALOG: &str = include_str!("../plugins.json");
+
+/// The plugins built into the apps.
+pub fn built_in() -> Vec<Offer> {
+    serde_json::from_str(CATALOG).expect("plugins.json is valid")
+}
+
+/// Compares two versions part by part (`0.10.0` after `0.9.1`); a part that is not a number
+/// compares as text.
+pub fn compare_versions(a: &str, b: &str) -> Ordering {
+    let mut left = a.trim_start_matches('v').split(['.', '-', '+']);
+    let mut right = b.trim_start_matches('v').split(['.', '-', '+']);
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => return Ordering::Equal,
+            (Some(_), None) => return Ordering::Greater,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(x), Some(y)) => {
+                let order = match (x.parse::<u64>(), y.parse::<u64>()) {
+                    (Ok(x), Ok(y)) => x.cmp(&y),
+                    _ => x.cmp(y),
+                };
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+        }
+    }
+}
+
+/// A plugin of the library: what can be installed, what the Hub has, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub offer: Option<Offer>,
+    pub installed: Option<Installed>,
+}
+
+/// What can be done with an entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// Not on the Hub.
+    Available,
+    /// On the Hub at the offered version or later.
+    Current,
+    /// On the Hub, older than offered.
+    UpdateAvailable { installed: String },
+    /// On the Hub, offered nowhere: it can only be removed.
+    InstalledOnly,
+}
+
+impl Entry {
+    pub fn id(&self) -> &str {
+        self.offer
+            .as_ref()
+            .map(|o| o.id.as_str())
+            .or(self.installed.as_ref().map(|i| i.id.as_str()))
+            .unwrap_or_default()
+    }
+
+    pub fn name(&self) -> &str {
+        self.installed
+            .as_ref()
+            .map(|i| i.name.as_str())
+            .or(self.offer.as_ref().map(|o| o.name.as_str()))
+            .unwrap_or_default()
+    }
+
+    pub fn description(&self) -> &str {
+        self.offer
+            .as_ref()
+            .map(|o| o.description.as_str())
+            .filter(|d| !d.is_empty())
+            .or(self
+                .installed
+                .as_ref()
+                .and_then(|i| i.description.as_deref()))
+            .unwrap_or_default()
+    }
+
+    pub fn state(&self) -> State {
+        match (&self.offer, &self.installed) {
+            (_, None) => State::Available,
+            (None, Some(_)) => State::InstalledOnly,
+            (Some(offer), Some(installed)) => {
+                if compare_versions(&installed.version, &offer.version) == Ordering::Less {
+                    State::UpdateAvailable {
+                        installed: installed.version.clone(),
+                    }
+                } else {
+                    State::Current
+                }
+            }
+        }
+    }
+
+    /// Install or Update can be pressed: offered, not current, and the Hub can run it.
+    pub fn can_install(&self) -> bool {
+        matches!(
+            self.state(),
+            State::Available | State::UpdateAvailable { .. }
+        ) && self.offer.as_ref().is_some_and(|o| o.compatible)
+    }
+}
+
+/// The library: `built_in` first, then `market` (the first offer of an id wins), then what the
+/// Hub has that neither offers.
+pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = Vec::new();
+    for offer in built_in.into_iter().chain(market) {
+        if entries.iter().any(|e| e.id() == offer.id) {
+            continue;
+        }
+        let installed = on_hub.plugins.iter().find(|p| p.id == offer.id).cloned();
+        entries.push(Entry {
+            offer: Some(offer),
+            installed,
+        });
+    }
+    for plugin in &on_hub.plugins {
+        if !entries.iter().any(|e| e.id() == plugin.id) {
+            entries.push(Entry {
+                offer: None,
+                installed: Some(plugin.clone()),
+            });
+        }
+    }
+    entries
+}
+
+/// The built-in offers the Hub does not have yet: what an app offers unasked (the phone app's
+/// "Add Matter support"). Offers the Hub cannot run are left out.
+pub fn missing(entries: &[Entry]) -> Vec<&Entry> {
+    entries
+        .iter()
+        .filter(|e| e.installed.is_none())
+        .filter(|e| {
+            e.offer
+                .as_ref()
+                .is_some_and(|o| o.source == Source::BuiltIn && o.compatible)
+        })
+        .collect()
+}
+
+/// Not enough room on the Hub for an install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoRoom {
+    /// The files and [`RESERVE`].
+    pub need: u64,
+    pub free: u64,
+}
+
+/// Whether `offer` fits in `storage`. An offer of unknown size passes: the Hub checks again.
+/// An update needs the same room: the Hub unpacks it beside the old copy, then swaps them.
+pub fn fits(offer: &Offer, storage: Option<Storage>) -> Result<(), NoRoom> {
+    let (Some(size), Some(storage)) = (offer.unpacked_bytes, storage) else {
+        return Ok(());
+    };
+    let need = size + RESERVE;
+    if need > storage.free_bytes {
+        Err(NoRoom {
+            need,
+            free: storage.free_bytes,
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// Over SSH: the Matter bridge's pairing code, from its log (printed at its first start, while
+/// it is not paired). Only an app with the Hub's SSH key can run it.
+pub const MATTER_CODE_COMMAND: &str =
+    "grep 'Manual pairing code:' /tmp/plugins/harmony-matter.log 2>/dev/null | tail -n 1";
+
+/// The pairing code in the output of [`MATTER_CODE_COMMAND`].
+pub fn matter_code(output: &str) -> Option<String> {
+    let code = output.rsplit("Manual pairing code:").next()?.trim();
+    let ok = output.contains("Manual pairing code:")
+        && (11..=21).contains(&code.len())
+        && code.chars().all(|c| c.is_ascii_digit() || c == '-');
+    ok.then(|| code.to_owned())
+}
+
+/// Sizes as people read them: "1.8 MB", "640 KB".
+pub fn shown_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{} KB", bytes.div_ceil(1024))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn offer(id: &str, version: &str) -> Offer {
+        Offer {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            version: version.to_owned(),
+            description: String::new(),
+            download_url: format!("https://example.invalid/{id}.tar.gz"),
+            sha256: "0".repeat(64),
+            compatible: true,
+            incompatible_reason: None,
+            unpacked_bytes: None,
+            pairing: None,
+            source: Source::Hub,
+        }
+    }
+
+    pub fn installed(id: &str, version: &str) -> Installed {
+        Installed {
+            id: id.to_owned(),
+            name: format!("{id} on the Hub"),
+            version: version.to_owned(),
+            description: None,
+            enabled: true,
+            running: true,
+            compatible: true,
+        }
+    }
+
+    #[test]
+    fn the_built_in_list_parses_and_pins_its_archives() {
+        let list = built_in();
+        assert_eq!(list[0].id, "harmony-matter", "Matter comes first");
+        for o in &list {
+            assert_eq!(o.sha256.len(), 64, "{}", o.id);
+            assert!(o.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", o.id);
+            assert!(o.download_url.starts_with("https://"), "{}", o.id);
+            assert!(o.unpacked_bytes.is_some(), "{}: fits needs it", o.id);
+            assert_eq!(o.source, Source::BuiltIn);
+        }
+        assert_eq!(list[0].pairing, Some(Pairing::Matter));
+    }
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert_eq!(compare_versions("0.10.0", "0.9.1"), Ordering::Greater);
+        assert_eq!(compare_versions("v1.2", "1.2.0"), Ordering::Less);
+        assert_eq!(compare_versions("1.2.0", "1.2.0"), Ordering::Equal);
+        assert_eq!(compare_versions("0.3.0", "0.3.1"), Ordering::Less);
+    }
+
+    #[test]
+    fn the_library_merges_by_id_built_in_first() {
+        let on_hub = OnHub {
+            plugins: vec![
+                installed("harmony-matter", "0.0.9"),
+                installed("local-only", "1.0.0"),
+            ],
+            storage: None,
+        };
+        let entries = library(
+            vec![offer("harmony-matter", "0.1.0")],
+            vec![offer("hue", "2.0.0"), offer("harmony-matter", "9.9.9")],
+            &on_hub,
+        );
+        let ids: Vec<&str> = entries.iter().map(Entry::id).collect();
+        assert_eq!(ids, ["harmony-matter", "hue", "local-only"]);
+        assert_eq!(
+            entries[0].state(),
+            State::UpdateAvailable {
+                installed: "0.0.9".to_owned()
+            }
+        );
+        assert_eq!(
+            entries[0].offer.as_ref().unwrap().version,
+            "0.1.0",
+            "the built-in offer wins"
+        );
+        assert_eq!(entries[1].state(), State::Available);
+        assert_eq!(entries[2].state(), State::InstalledOnly);
+        assert_eq!(entries[2].name(), "local-only on the Hub");
+    }
+
+    #[test]
+    fn a_newer_install_is_current() {
+        let entry = Entry {
+            offer: Some(offer("x", "1.0.0")),
+            installed: Some(installed("x", "1.1.0")),
+        };
+        assert_eq!(entry.state(), State::Current);
+        assert!(!entry.can_install());
+    }
+
+    #[test]
+    fn missing_is_the_built_in_offers_the_hub_lacks() {
+        let on_hub = OnHub {
+            plugins: vec![installed("hue", "1.0.0")],
+            storage: None,
+        };
+        let entries = library(
+            built_in(),
+            vec![offer("hue", "2.0.0"), offer("x", "1")],
+            &on_hub,
+        );
+        let ids: Vec<&str> = missing(&entries).into_iter().map(Entry::id).collect();
+        assert_eq!(ids, ["harmony-matter"]);
+        let has_matter = OnHub {
+            plugins: vec![installed("harmony-matter", "0.3.0")],
+            storage: None,
+        };
+        assert!(missing(&library(built_in(), vec![], &has_matter)).is_empty());
+    }
+
+    #[test]
+    fn room_counts_the_reserve() {
+        let mut o = offer("x", "1");
+        let storage = Some(Storage {
+            free_bytes: 2_000_000,
+            total_bytes: 8_000_000,
+        });
+        assert_eq!(fits(&o, storage), Ok(()), "unknown size: the Hub decides");
+        o.unpacked_bytes = Some(2_000_000 - RESERVE);
+        assert_eq!(fits(&o, storage), Ok(()));
+        o.unpacked_bytes = Some(2_000_000);
+        assert_eq!(
+            fits(&o, storage),
+            Err(NoRoom {
+                need: 2_000_000 + RESERVE,
+                free: 2_000_000
+            })
+        );
+        assert_eq!(fits(&o, None), Ok(()));
+    }
+
+    #[test]
+    fn the_matter_code_is_read_from_its_log_line() {
+        assert_eq!(
+            matter_code("[bridge] Manual pairing code: 3497-011-2332\n").as_deref(),
+            Some("3497-011-2332")
+        );
+        assert_eq!(matter_code(""), None);
+        assert_eq!(matter_code("Manual pairing code: not a code"), None);
+    }
+
+    #[test]
+    fn sizes_read_as_people_say_them() {
+        assert_eq!(shown_size(3_400_000), "3.2 MB");
+        assert_eq!(shown_size(640 * 1024), "640 KB");
+        assert_eq!(shown_size(1), "1 KB");
+    }
+
+    #[test]
+    fn the_hub_lists_parse() {
+        let on: OnHub = serde_json::from_str(
+            r#"{"ok":true,"plugins":[{"id":"harmony-matter","name":"Matter","version":"0.3.0",
+                "enabled":true,"running":true,"stopped":false,"restarts":0,"compatible":true}],
+                "storage":{"total_bytes":8388608,"free_bytes":1900000,"used_bytes":1,
+                "total_formatted":"8 MB","free_formatted":"1.8 MB","used_formatted":"x"}}"#,
+        )
+        .unwrap();
+        assert_eq!(on.plugins[0].version, "0.3.0");
+        assert_eq!(on.storage.unwrap().free_bytes, 1_900_000);
+    }
+}
