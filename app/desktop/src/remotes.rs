@@ -1,0 +1,1222 @@
+//! The remotes screen (`docs/REMOTES_SCREEN.md`): the remotes a Hub knows, each drawn as its kind
+//! of remote. A key pressed on a real remote lights up on its drawing and the remote glows; a
+//! remote picked up by mistake is unchecked, which unpairs it after a question; a PS3 Blu-ray
+//! remote can be paired here.
+//!
+//! The Hub's WebSocket feeds the screen from a thread of its own (`hng_core::hub::live`), which
+//! connects again after a drop; the UI drains it about 30 times a second while the screen is open
+//! and redraws while something is lit. The list, the drawings, the lighting and the words are
+//! `hng_remotes`, the same in the phone app.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Mutex as StdMutex;
+
+use hng_core::hub::live::Live;
+use hng_core::hub::plugins::{self, Auth, PluginError, Session};
+use hng_core::hub::remotes::{
+    self, api::Problem, parse_event, text, Event, KeyPress, KeySource, Kind, Lights, Remote,
+    Remotes, RemotesError,
+};
+use hng_core::net::{self, Host};
+
+use super::*;
+use crate::flows::{HUB, WORK};
+use crate::install::Stop;
+use crate::remote_art::{key_words, remote_drawing};
+
+/// The steps of the remotes screen.
+pub const REMOTE_STEPS: [&str; 2] = ["Hub", "Remotes"];
+
+/// How tall a remote is drawn, for a window `viewport` pixels tall: the cards fill what the
+/// title and the footer leave.
+fn drawing_height(viewport: f32) -> f32 {
+    (viewport - 570.0).clamp(160.0, 460.0)
+}
+/// How long the Hub looks for a PS3 remote, and a little more.
+const PS3_SEARCH_MS: u64 = 20_000;
+
+const DEVICE: text::Device = text::Device::Computer;
+
+/// What runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Busy {
+    Looking,
+    SigningIn,
+    Unpairing(String),
+    Pairing,
+}
+
+/// What the WebSocket's thread sends.
+enum Feed {
+    Event(Event),
+    /// The link dropped; the thread tries again.
+    Lost,
+    /// The link is up (again).
+    Back,
+}
+
+struct Link {
+    feed: Receiver<Feed>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+pub struct RemotesStep {
+    pub username: Entity<TextField>,
+    pub password: Entity<TextField>,
+    pub host: Option<Host>,
+    pub auth: Option<Auth>,
+    pub session: Option<Session>,
+    pub remotes: Remotes,
+    pub lights: Lights,
+    pub busy: Option<Busy>,
+    pub problem: Option<Stop>,
+    pub notice: Option<String>,
+    /// The remote whose unpairing waits for an answer.
+    pub confirm: Option<String>,
+    pub link_lost: bool,
+    /// Opened from the end of the install: "Finish" instead of "Done".
+    pub after_install: bool,
+    /// When the Hub's search for a PS3 remote is over.
+    pub ps3_until: Option<u64>,
+    link: Option<Link>,
+    /// The window's height, for the drawings' size.
+    pub viewport_h: f32,
+    started: Instant,
+    /// A fixed clock, for screenshots.
+    demo_clock: Option<u64>,
+}
+
+impl RemotesStep {
+    pub fn new(cx: &mut Context<Setup>) -> Self {
+        Self {
+            username: cx.new(|cx| TextField::new("User name", "For example admin", cx)),
+            password: cx.new(|cx| TextField::new("Password", "Its password", cx).password()),
+            host: None,
+            auth: None,
+            session: None,
+            remotes: Remotes::default(),
+            lights: Lights::default(),
+            busy: None,
+            problem: None,
+            notice: None,
+            confirm: None,
+            link_lost: false,
+            after_install: false,
+            ps3_until: None,
+            link: None,
+            viewport_h: 820.0,
+            started: Instant::now(),
+            demo_clock: None,
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.demo_clock
+            .unwrap_or_else(|| self.started.elapsed().as_millis() as u64)
+    }
+
+    /// Leaves the screen: the WebSocket's thread ends.
+    pub fn stop(&mut self) {
+        self.link = None;
+        self.busy = None;
+        self.confirm = None;
+    }
+
+    fn needs_sign_in(&self) -> bool {
+        self.session.is_none()
+    }
+}
+
+/// What the screens say about a request that failed.
+fn stop_for(error: &RemotesError, doing: &str) -> Stop {
+    match error {
+        RemotesError::Net(e) => Stop::new(
+            "The Hub did not answer",
+            format!(
+                "{}. Check that it is on and on this network, then try again.",
+                sentence(&e.to_string()).trim_end_matches('.')
+            ),
+        ),
+        RemotesError::Hub(p) => {
+            let m = text::problem(p, doing);
+            Stop::new(m.title, m.detail)
+        }
+    }
+}
+
+fn sign_in_stop(error: &PluginError) -> Stop {
+    match error {
+        PluginError::WrongPassword => Stop::new(
+            "Wrong user name or password",
+            "Use the account of the Hub's web UI, an admin. Letters are case-sensitive.",
+        ),
+        PluginError::Locked { seconds } => Stop::new(
+            "Too many wrong passwords",
+            format!(
+                "The Hub waits {seconds} seconds before it takes another try from this computer."
+            ),
+        ),
+        PluginError::Refused { status: 404, .. } => Stop::new(
+            "This Hub's Harmony-NG is too old for this",
+            "Update it first, from the start screen.",
+        ),
+        other => Stop::new("The Hub did not sign you in", sentence(&other.to_string())),
+    }
+}
+
+type Looked = (Host, Auth, Option<(Session, Remotes)>);
+
+fn look(backend: Backend, address: &str, known: Option<Session>) -> Result<Looked, Stop> {
+    let host = install::host_at(address)?;
+    if backend == Backend::Simulated {
+        std::thread::sleep(Duration::from_millis(500));
+        let auth = sim::auth();
+        return Ok((host, auth, None));
+    }
+    let auth = plugins::auth(&host).map_err(|e| sign_in_stop(&e))?;
+    let session = if !auth.auth_enabled {
+        Some(Session::open(host.clone()))
+    } else {
+        // signed in already, for the plugins of this Hub
+        known.filter(|s| s.host == host && s.signed_in())
+    };
+    let read = match session {
+        Some(session) => {
+            let list = remotes::list(&session).map_err(|e| stop_for(&e, "list its remotes"))?;
+            Some((session, list))
+        }
+        None => None,
+    };
+    Ok((host, auth, read))
+}
+
+fn sign_in(
+    backend: Backend,
+    host: Host,
+    username: &str,
+    password: &str,
+) -> Result<(Session, Remotes), Stop> {
+    if backend == Backend::Simulated {
+        std::thread::sleep(Duration::from_millis(700));
+        return Ok((Session::simulated(host), sim::remotes()));
+    }
+    let session = plugins::sign_in(&host, username, password).map_err(|e| sign_in_stop(&e))?;
+    let list = remotes::list(&session).map_err(|e| stop_for(&e, "list its remotes"))?;
+    Ok((session, list))
+}
+
+/// The WebSocket's thread: connects, sends what comes, connects again after a drop.
+fn feed(host: Host, token: Option<String>, out: Sender<Feed>, stop: Arc<AtomicBool>) {
+    while !stop.load(Ordering::Relaxed) {
+        if let Ok(mut live) = Live::connect(&host, net::API_PORT, token.as_deref()) {
+            {
+                if out.send(Feed::Back).is_err() {
+                    return;
+                }
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        live.close();
+                        return;
+                    }
+                    match live.next(Duration::from_millis(400)) {
+                        Ok(Some(text)) => {
+                            let event = parse_event(&text);
+                            if event != Event::Other && out.send(Feed::Event(event)).is_err() {
+                                return;
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+        }
+        if out.send(Feed::Lost).is_err() {
+            return;
+        }
+        for _ in 0..30 {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Setup {
+    /// The remotes of the Hub at `address`, opened from the end of the install.
+    pub fn remotes_for(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin(Flow::Remotes, window, cx);
+        self.remotes.after_install = true;
+        self.maintain
+            .address
+            .update(cx, |field, cx| field.set_text(address, cx));
+        self.look_for_remotes(cx);
+    }
+
+    /// Looks at the Hub typed in the Hub step.
+    pub fn look_for_remotes(&mut self, cx: &mut Context<Self>) {
+        let address = self.maintain.address.read(cx).text().trim().to_owned();
+        if address.is_empty() || self.remotes.busy.is_some() {
+            return;
+        }
+        let r = &mut self.remotes;
+        r.stop();
+        r.busy = Some(Busy::Looking);
+        r.problem = None;
+        r.notice = None;
+        r.session = None;
+        let backend = self.backend;
+        let known = self.plugins.session.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { look(backend, &address, known) })
+                .await;
+            this.update(cx, |this, cx| {
+                let r = &mut this.remotes;
+                r.busy = None;
+                match found {
+                    Ok((host, auth, read)) => {
+                        r.host = Some(host);
+                        r.auth = Some(auth);
+                        this.step = WORK;
+                        if let Some((session, list)) = read {
+                            this.remotes_open(session, list, cx);
+                        }
+                    }
+                    Err(stop) => r.problem = Some(stop),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        self._work = vec![task];
+        cx.notify();
+    }
+
+    pub fn remotes_sign_in(&mut self, cx: &mut Context<Self>) {
+        let r = &mut self.remotes;
+        let Some(host) = r.host.clone() else {
+            return;
+        };
+        if r.busy.is_some() {
+            return;
+        }
+        let username = r.username.read(cx).text().trim().to_owned();
+        let password = r.password.read(cx).text().to_owned();
+        if username.is_empty() || password.is_empty() {
+            r.problem = Some(Stop::new(
+                "Type the account's name and password",
+                "The Hub shows its remotes only to an admin account: the one of its web UI.",
+            ));
+            cx.notify();
+            return;
+        }
+        r.problem = None;
+        r.busy = Some(Busy::SigningIn);
+        let backend = self.backend;
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { sign_in(backend, host, &username, &password) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.remotes.busy = None;
+                match result {
+                    Ok((session, list)) => {
+                        let r = &mut this.remotes;
+                        r.password.update(cx, |f, cx| f.set_text("", cx));
+                        this.remotes_open(session, list, cx);
+                    }
+                    Err(stop) => this.remotes.problem = Some(stop),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        self._work = vec![task];
+        cx.notify();
+    }
+
+    /// Signed in, with the list: the WebSocket starts, and its drain.
+    fn remotes_open(&mut self, session: Session, list: Remotes, cx: &mut Context<Self>) {
+        let r = &mut self.remotes;
+        r.remotes = list;
+        r.lights = Lights::default();
+        r.link_lost = false;
+        let (out, feed_rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        if self.backend == Backend::Simulated {
+            if r.demo_clock.is_none() {
+                std::thread::spawn(move || sim::feed(out, thread_stop));
+            }
+            // a screenshot's state stays as it was set: no feed
+        } else {
+            let host = session.host.clone();
+            let token = session.token().map(str::to_owned);
+            std::thread::spawn(move || feed(host, token, out, thread_stop));
+        }
+        r.session = Some(session);
+        r.link = Some(Link {
+            feed: feed_rx,
+            stop,
+        });
+        let drain = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(33))
+                .await;
+            let open = this.update(cx, |this, cx| this.remotes_drain(cx));
+            if !matches!(open, Ok(true)) {
+                return;
+            }
+        });
+        // the drain lives as long as the screen's work
+        self._work.push(drain);
+    }
+
+    /// Takes in what the WebSocket sent; `false` once the screen is closed.
+    fn remotes_drain(&mut self, cx: &mut Context<Self>) -> bool {
+        let r = &mut self.remotes;
+        let Some(link) = &r.link else {
+            return false;
+        };
+        let mut changed = false;
+        let mut events = Vec::new();
+        while let Ok(item) = link.feed.try_recv() {
+            events.push(item);
+        }
+        let now = r.now();
+        for item in events {
+            changed = true;
+            match item {
+                Feed::Lost => r.link_lost = true,
+                Feed::Back => r.link_lost = false,
+                Feed::Event(Event::Key(key)) => {
+                    if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
+                        r.lights.key(&remote, &key, now);
+                    }
+                }
+                Feed::Event(event) => {
+                    r.remotes.apply(&event);
+                }
+            }
+        }
+        // the PS3 search's end
+        if let Some(until) = r.ps3_until {
+            if r.remotes.ps3.is_some() {
+                r.ps3_until = None;
+                r.busy = None;
+                r.notice = Some(text::PS3_PAIRED.to_owned());
+                changed = true;
+            } else if now > until && !r.remotes.ps3_pairing {
+                r.ps3_until = None;
+                r.busy = None;
+                r.problem = Some(Stop::new(text::PS3_NOT_FOUND.0, text::PS3_NOT_FOUND.1));
+                changed = true;
+            }
+        }
+        if changed || r.lights.active(now) || r.lights.active(now.saturating_sub(100)) {
+            cx.notify();
+        }
+        true
+    }
+
+    fn remote_uncheck(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.remotes.busy.is_none() {
+            self.remotes.confirm = Some(id);
+            self.remotes.notice = None;
+            cx.notify();
+        }
+    }
+
+    fn remote_unpair(&mut self, cx: &mut Context<Self>) {
+        let r = &mut self.remotes;
+        let (Some(id), Some(session)) = (r.confirm.take(), r.session.clone()) else {
+            return;
+        };
+        let Some(remote) = r.remotes.get(&id).cloned() else {
+            return;
+        };
+        r.busy = Some(Busy::Unpairing(id));
+        r.problem = None;
+        let backend = self.backend;
+        let task = cx.spawn(async move |this, cx| {
+            let gone = remote.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    if backend == Backend::Simulated {
+                        std::thread::sleep(Duration::from_millis(700));
+                        sim::unpair(&gone);
+                        return Ok(sim::remotes());
+                    }
+                    remotes::unpair(&session, &gone)?;
+                    remotes::list(&session)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let r = &mut this.remotes;
+                r.busy = None;
+                match result {
+                    Ok(list) => {
+                        r.remotes = list;
+                        r.notice = Some(text::unpaired(&remote.name));
+                    }
+                    Err(e) => r.problem = Some(stop_for(&e, "unpair it")),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        self._work.push(task);
+        cx.notify();
+    }
+
+    fn remote_pair_ps3(&mut self, cx: &mut Context<Self>) {
+        let r = &mut self.remotes;
+        let Some(session) = r.session.clone() else {
+            return;
+        };
+        if r.busy.is_some() {
+            return;
+        }
+        r.busy = Some(Busy::Pairing);
+        r.problem = None;
+        r.notice = None;
+        let backend = self.backend;
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    if backend == Backend::Simulated {
+                        sim::pair_ps3();
+                        return Ok(());
+                    }
+                    remotes::pair_ps3(&session)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let r = &mut this.remotes;
+                match result {
+                    Ok(()) => r.ps3_until = Some(r.now() + PS3_SEARCH_MS),
+                    Err(RemotesError::Hub(Problem::NotSupported)) => {
+                        r.busy = None;
+                        r.remotes.ps3_supported = false;
+                        r.notice = Some(text::PS3_UNSUPPORTED.to_owned());
+                    }
+                    Err(e) => {
+                        r.busy = None;
+                        r.problem = Some(stop_for(&e, "look for the remote"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        self._work.push(task);
+        cx.notify();
+    }
+
+    fn remotes_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remotes.stop();
+        self.remotes.problem = None;
+        self.step = HUB;
+        let field = self.maintain.address.read(cx).focus_handle(cx);
+        window.focus(&field, cx);
+        cx.notify();
+    }
+
+    /// The sign-in, or the remotes.
+    pub fn remotes_step(&self, cx: &mut Context<Self>) -> AnyElement {
+        let r = &self.remotes;
+        let back = secondary_button("back", "Back", cx, |this, window, cx| {
+            this.remotes_back(window, cx)
+        })
+        .into_any_element();
+        if r.needs_sign_in() {
+            return self.remotes_sign_in_view(back, cx);
+        }
+        let now = r.now();
+        let list = r.remotes.list();
+        let mut top = div().flex().flex_col().gap_3().max_w(px(640.0));
+        if r.link_lost {
+            let m = text::link_lost(DEVICE);
+            top = top.child(problem_card(m.title, m.detail));
+        }
+        if let Some(stop) = &r.problem {
+            top = top.child(problem_card(stop.title.clone(), stop.detail.clone()));
+        }
+        // what the cards above take from the drawings' height
+        let above = if r.link_lost { 130.0 } else { 0.0 }
+            + if r.problem.is_some() { 130.0 } else { 0.0 }
+            + if r.notice.is_some() || matches!(r.busy, Some(Busy::Unpairing(_))) {
+                44.0
+            } else {
+                0.0
+            }
+            // the question on a card is taller than the lines it takes the place of
+            + if r.confirm.is_some() { 48.0 } else { 0.0 };
+        let height = drawing_height(r.viewport_h - above);
+        if let Some(Busy::Unpairing(_)) = &r.busy {
+            top = top.child(status_chip(theme::primary(), text::UNPAIRING, true));
+        } else if let Some(notice) = &r.notice {
+            top = top.child(status_chip(theme::live(), notice, false));
+        }
+        let mut row = div()
+            .id("remote-row")
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_x_scroll()
+            .flex()
+            .gap(px(20.0))
+            .pt(px(8.0))
+            .pb(px(12.0))
+            // with no remote, the PS3 card keeps its own height beside the note
+            .when(list.is_empty(), |row| row.items_start());
+        if list.is_empty() {
+            row = row.child(div().max_w(px(420.0)).child(notice_card(
+                theme::text_variant(),
+                text::NO_REMOTES.0,
+                text::NO_REMOTES.1,
+            )));
+        }
+        for (i, remote) in list.iter().enumerate() {
+            let unpairing = matches!(&r.busy, Some(Busy::Unpairing(id)) if *id == remote.id);
+            let confirming = r.confirm.as_deref() == Some(remote.id.as_str());
+            row = row.child(remote_card(
+                i,
+                remote,
+                &r.lights,
+                now,
+                Card {
+                    faded: unpairing || confirming,
+                    confirming,
+                    height,
+                },
+                cx,
+            ));
+        }
+        if r.remotes.ps3_supported && r.remotes.ps3.is_none() {
+            row = row.child(ps3_card(
+                r.busy == Some(Busy::Pairing),
+                r.busy.is_some(),
+                height,
+                cx,
+            ));
+        }
+        let finish = if r.after_install { "Finish" } else { "Done" };
+        div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap_4()
+            .px(px(32.0))
+            .py(px(24.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(26.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(text::TITLE),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(640.0))
+                            .text_color(theme::text_variant())
+                            .line_height(px(22.0))
+                            .child(text::help(list.len())),
+                    ),
+            )
+            .child(top)
+            .child(row)
+            .child(footer(
+                Some(back),
+                primary_button(
+                    "remotes-done",
+                    finish,
+                    r.busy.is_none(),
+                    cx,
+                    |this, _, cx| {
+                        this.remotes.stop();
+                        this.go_start(cx)
+                    },
+                ),
+            ))
+            .into_any_element()
+    }
+
+    fn remotes_sign_in_view(&self, back: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        let r = &self.remotes;
+        let busy = r.busy.is_some();
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(field_label("User name"))
+            .child(r.username.clone())
+            .child(field_label("Password"))
+            .child(r.password.clone());
+        if busy {
+            content = content.child(status_chip(theme::primary(), "Signing in…", true));
+        } else if let Some(stop) = &r.problem {
+            content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
+        }
+        let address = r
+            .host
+            .as_ref()
+            .map(|h| h.as_str().to_owned())
+            .unwrap_or_default();
+        step_layout(
+            self.narrow,
+            hub_illustration(if busy {
+                HubLook::Joining
+            } else if r.problem.is_some() {
+                HubLook::Stopped
+            } else {
+                HubLook::Idle
+            }),
+            "Sign in to your Hub",
+            format!("The Hub at {address} shows its remotes to an admin account: the one of its web UI."),
+            content,
+            footer(
+                Some(back),
+                primary_button("remotes-sign-in", "Sign in", !busy, cx, |this, _, cx| {
+                    this.remotes_sign_in(cx)
+                }),
+            ),
+        )
+        .into_any_element()
+    }
+
+    /// `HNG_DEMO` states of the remotes screen, with the simulated Hub.
+    pub fn open_remotes_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        sim::reset(state == "remotes-empty");
+        self.begin(Flow::Remotes, window, cx);
+        if state == "remotes-hub" {
+            return;
+        }
+        self.maintain
+            .address
+            .update(cx, |field, cx| field.set_text("192.168.1.50", cx));
+        let host = Host::parse("192.168.1.50").expect("an address");
+        let r = &mut self.remotes;
+        r.host = Some(host.clone());
+        r.auth = Some(sim::auth());
+        self.step = WORK;
+        if state == "remotes-sign-in" {
+            return;
+        }
+        let at = 10_000;
+        if state != "remotes-live" {
+            self.remotes.demo_clock = Some(at);
+        }
+        self.remotes_open(Session::simulated(host), sim::remotes(), cx);
+        let r = &mut self.remotes;
+        let press = |slot: Option<u8>, button: &str, source| KeyPress {
+            slot,
+            button: button.to_owned(),
+            press: true,
+            source,
+        };
+        match state {
+            "remotes-lit" => {
+                let keys = [
+                    (press(Some(1), "VolumeUp", KeySource::Rf), at - 80),
+                    (press(None, "select", KeySource::Bluetooth), at - 900),
+                ];
+                for (key, when) in keys {
+                    if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
+                        r.lights.key(&remote, &key, when);
+                    }
+                }
+            }
+            "remotes-unpair" => r.confirm = r.remotes.rf.get(1).map(|x| x.id.clone()),
+            "remotes-ps3" => {
+                r.busy = Some(Busy::Pairing);
+                r.ps3_until = Some(at + PS3_SEARCH_MS);
+                r.remotes.ps3_pairing = true;
+            }
+            "remotes-link-lost" => r.link_lost = true,
+            _ => {}
+        }
+    }
+}
+
+/// One remote: its drawing, name, link and battery, the key heard, and its check.
+/// How a remote's card is drawn.
+struct Card {
+    /// Being unpaired, or asked about.
+    faded: bool,
+    /// The unpair question is on it.
+    confirming: bool,
+    /// The drawing's height.
+    height: f32,
+}
+
+fn remote_card(
+    index: usize,
+    remote: &Remote,
+    lights: &Lights,
+    now: u64,
+    card: Card,
+    cx: &mut Context<Setup>,
+) -> impl IntoElement {
+    let Card {
+        faded,
+        confirming,
+        height,
+    } = card;
+    let design = remote.family.design();
+    let heard = lights.glow(&remote.id, now);
+    let id = remote.id.clone();
+    let drawing = remote_drawing(
+        design,
+        height,
+        |key| key.names.iter().any(|n| lights.lit(&id, n, now)),
+        heard,
+        faded,
+    );
+    let width = (design.aspect() * height).max(150.0) + 48.0;
+    // the key heard last, in words: lit on the drawing too, or not on it at all
+    let said = lights
+        .unplaced(&remote.id, now)
+        .map(text::unplaced_key)
+        .or_else(|| {
+            design
+                .keys
+                .iter()
+                .flat_map(|k| k.names.iter())
+                .find(|n| lights.lit(&remote.id, n, now))
+                .map(|n| key_words(n))
+        });
+    let chip_line = div().h(px(26.0)).flex().items_center().justify_center();
+    let chip_line = match said {
+        Some(words) if heard > 0.0 => chip_line.child(status_chip(theme::primary(), &words, false)),
+        _ if heard > 0.0 => chip_line.child(status_chip(theme::primary(), text::HEARD, false)),
+        _ => chip_line,
+    };
+    let unpair_id = remote.id.clone();
+    div()
+        .flex_none()
+        .w(px(width))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .pt(px(22.0))
+        .pb(px(14.0))
+        .px(px(16.0))
+        .rounded(px(theme::RADIUS_CARD))
+        .bg(if heard > 0.0 {
+            theme::running()
+        } else {
+            theme::card()
+        })
+        .border_1()
+        .border_color(if heard > 0.0 {
+            theme::primary_container()
+        } else {
+            theme::card()
+        })
+        .child(drawing)
+        .child(
+            div()
+                .pt(px(10.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_center()
+                .child(remote.name.clone()),
+        )
+        .when(!confirming, |card| {
+            card.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::text_variant())
+                    .text_center()
+                    .child(text::status_line(remote)),
+            )
+        })
+        .when(!confirming, |card| {
+            card.child(chip_line).child(
+                // at the card's foot, whatever the lines above take
+                div().mt_auto().child(check_row(
+                    ("remote-check", index),
+                    !faded,
+                    cx,
+                    move |this, cx| this.remote_uncheck(unpair_id.clone(), cx),
+                )),
+            )
+        })
+        .when(confirming, |card| {
+            card.child(div().mt_auto().child(confirm_box(cx)))
+        })
+}
+
+/// "Listening" with its check: unchecking asks to unpair.
+fn check_row(
+    id: (&'static str, usize),
+    on: bool,
+    cx: &mut Context<Setup>,
+    on_uncheck: impl Fn(&mut Setup, &mut Context<Setup>) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::CheckBox)
+        .aria_label("Listening")
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .focusable()
+        .tab_stop(true)
+        .flex()
+        .items_center()
+        .gap_2()
+        .px(px(10.0))
+        .py(px(6.0))
+        .rounded_full()
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::key()))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if on {
+                on_uncheck(this, cx)
+            }
+        }))
+        .child(
+            div()
+                .size(px(18.0))
+                .rounded(px(5.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .when(on, |b| {
+                    b.bg(theme::primary())
+                        .text_color(theme::on_primary())
+                        .child("✓")
+                })
+                .when(!on, |b| b.border_1().border_color(theme::text_variant())),
+        )
+        .child(div().text_size(px(13.0)).child("Listening"))
+}
+
+/// Asks before an unpair.
+/// The unpair question, on the remote's card.
+fn confirm_box(cx: &mut Context<Setup>) -> impl IntoElement {
+    let (title, detail) = text::UNPAIR_SHORT;
+    let button = |id: &'static str, label: &'static str, danger: bool| {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .focusable()
+            .tab_stop(true)
+            .px(px(14.0))
+            .py(px(8.0))
+            .rounded_full()
+            .text_size(px(14.0))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .child(label)
+            .when(danger, |b| {
+                b.bg(theme::power_container())
+                    .text_color(theme::error())
+                    .hover(|s| s.opacity(0.9))
+            })
+            .when(!danger, |b| {
+                b.bg(theme::key_raised())
+                    .hover(|s| s.bg(theme::primary_container()))
+            })
+    };
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .pt(px(4.0))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(14.0))
+                .text_color(theme::warning())
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_center()
+                .text_color(theme::text_variant())
+                .child(detail),
+        )
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .pt(px(2.0))
+                .child(
+                    button("unpair-yes", text::UNPAIR, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.remote_unpair(cx))),
+                )
+                .child(button("unpair-no", text::KEEP, false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.remotes.confirm = None;
+                        cx.notify();
+                    },
+                ))),
+        )
+}
+
+/// The PS3 remote to pair: its outline, how, and Pair.
+fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> impl IntoElement {
+    let design = hng_core::hub::remotes::Family::Ps3.design();
+    let width = design.aspect() * height + 48.0;
+    let mut action = div().h(px(40.0)).flex().items_center().justify_center();
+    action = if looking {
+        action.child(status_chip(theme::primary(), "Looking…", true))
+    } else {
+        let pair = div()
+            .id("pair-ps3")
+            .role(Role::Button)
+            .aria_label(text::PS3_PAIR)
+            .px(px(22.0))
+            .py(px(9.0))
+            .rounded_full()
+            .font_weight(FontWeight::MEDIUM)
+            .child(text::PS3_PAIR);
+        action.child(if busy {
+            pair.bg(theme::key_raised())
+                .text_color(theme::text_variant())
+        } else {
+            pair.focusable()
+                .tab_stop(true)
+                .bg(theme::primary())
+                .text_color(theme::on_primary())
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.9))
+                .on_click(cx.listener(|this, _, _, cx| this.remote_pair_ps3(cx)))
+        })
+    };
+    div()
+        .flex_none()
+        .w(px(width.max(220.0)))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .pt(px(22.0))
+        .pb(px(14.0))
+        .px(px(16.0))
+        .rounded(px(theme::RADIUS_CARD))
+        .border_1()
+        .border_color(theme::divider())
+        .child(remote_drawing(design, height * 0.62, |_| false, 0.0, true))
+        .child(
+            div()
+                .pt(px(8.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_center()
+                .child(text::PS3_TITLE),
+        )
+        .child(
+            div()
+                .text_size(px(12.0))
+                .line_height(px(18.0))
+                .text_color(theme::text_variant())
+                .text_center()
+                .child(if looking {
+                    text::PS3_LOOKING
+                } else {
+                    text::PS3_HOW
+                }),
+        )
+        .child(action)
+}
+
+/// The simulated Hub's remotes, in memory.
+mod sim {
+    use super::*;
+    use serde_json::{json, Value};
+
+    struct SimHub {
+        rf: Vec<Value>,
+        bluetooth: bool,
+        ps3: bool,
+        pairing: bool,
+        /// Grows with each change, so the feed sends the new status.
+        version: u64,
+    }
+
+    static HUB: StdMutex<SimHub> = StdMutex::new(SimHub {
+        rf: Vec::new(),
+        bluetooth: true,
+        ps3: false,
+        pairing: false,
+        version: 0,
+    });
+
+    fn hub() -> std::sync::MutexGuard<'static, SimHub> {
+        HUB.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn reset(empty: bool) {
+        let mut h = hub();
+        h.rf = if empty {
+            Vec::new()
+        } else {
+            vec![
+                json!({"slot": 1, "model": "companion", "model_name": "Harmony Companion",
+                       "active": true, "remote_id": "sim-companion",
+                       "battery": {"percent": 72, "charging": false}, "link": {"last_seen_s": 3}}),
+                json!({"slot": 2, "model": "elite", "model_name": "Harmony Elite",
+                       "active": true, "remote_id": "sim-elite",
+                       "battery": {"percent": 54, "charging": true}, "link": {"last_seen_s": 40}}),
+            ]
+        };
+        h.bluetooth = !empty;
+        h.ps3 = false;
+        h.pairing = false;
+        h.version += 1;
+    }
+
+    pub fn auth() -> Auth {
+        Auth {
+            auth_enabled: true,
+            authenticated: false,
+            username: None,
+            role: None,
+        }
+    }
+
+    fn rf_status(h: &SimHub) -> Value {
+        json!({"type": "rf_status", "running": true, "ok": true, "slots": h.rf})
+    }
+
+    fn bt_status(h: &SimHub) -> Value {
+        let addr = |on: bool| if on { "00:11:22:33:44:55" } else { "" };
+        json!({"type": "bt_status", "running": true, "target": addr(h.bluetooth),
+               "remote": {"connected": h.bluetooth, "addr": addr(h.bluetooth)},
+               "bd_remote": {"addr": addr(h.ps3), "connected": false, "pairing": h.pairing}})
+    }
+
+    pub fn remotes() -> Remotes {
+        if hub().version == 0 {
+            reset(false);
+        }
+        let h = hub();
+        let mut r = Remotes::default();
+        r.apply_rf_status(&rf_status(&h));
+        r.apply_bt_status(&bt_status(&h));
+        r
+    }
+
+    pub fn unpair(remote: &Remote) {
+        let mut h = hub();
+        match remote.kind {
+            Kind::Rf { slot } => {
+                h.rf.retain(|s| s.get("slot").and_then(Value::as_u64) != Some(slot.into()))
+            }
+            Kind::Bluetooth => h.bluetooth = false,
+            Kind::Ps3 => h.ps3 = false,
+        }
+        h.version += 1;
+    }
+
+    /// The search finds the remote after a few seconds.
+    pub fn pair_ps3() {
+        {
+            let mut h = hub();
+            h.pairing = true;
+            h.version += 1;
+        }
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(4));
+            let mut h = hub();
+            h.pairing = false;
+            h.ps3 = true;
+            h.version += 1;
+        });
+    }
+
+    /// The simulated WebSocket: the snapshot, status changes, and a remote's keys pressed now
+    /// and then, as someone trying them.
+    pub fn feed(out: Sender<Feed>, stop: Arc<AtomicBool>) {
+        let script: [(Option<u8>, KeySource, &str); 12] = [
+            (Some(1), KeySource::Rf, "DirectionUp"),
+            (Some(1), KeySource::Rf, "Select"),
+            (Some(1), KeySource::Rf, "VolumeUp"),
+            (Some(1), KeySource::Rf, "Ha1"),
+            (Some(2), KeySource::Rf, "Play"),
+            (Some(2), KeySource::Rf, "ChannelDown"),
+            (None, KeySource::Bluetooth, "home"),
+            (None, KeySource::Bluetooth, "netflix"),
+            (None, KeySource::Bluetooth, "vol_up"),
+            (Some(1), KeySource::Rf, "Number5"),
+            (None, KeySource::Bluetooth, "triangle"),
+            (Some(2), KeySource::Rf, "Live"),
+        ];
+        let mut seen = u64::MAX;
+        let mut step = 0usize;
+        let mut tick = 0u64;
+        let _ = out.send(Feed::Back);
+        while !stop.load(Ordering::Relaxed) {
+            let (version, rf, bt) = {
+                let h = hub();
+                (h.version, rf_status(&h), bt_status(&h))
+            };
+            if version != seen {
+                seen = version;
+                let first = Event::Snapshot {
+                    rf_status: Some(rf),
+                    bt_status: Some(bt),
+                };
+                if out.send(Feed::Event(first)).is_err() {
+                    return;
+                }
+            }
+            if tick.is_multiple_of(9) {
+                let (slot, source, button) = script[step % script.len()];
+                step += 1;
+                let key = |press| KeyPress {
+                    slot,
+                    button: button.to_owned(),
+                    press,
+                    source,
+                };
+                let _ = out.send(Feed::Event(Event::Key(key(true))));
+                std::thread::sleep(Duration::from_millis(220));
+                let _ = out.send(Feed::Event(Event::Key(key(false))));
+            }
+            tick += 1;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_simulated_hub_unpairs_and_pairs() {
+        sim::reset(false);
+        let r = sim::remotes();
+        assert_eq!(r.list().len(), 3, "two RF remotes and the Bluetooth one");
+        assert!(r.ps3_supported && r.ps3.is_none());
+        sim::unpair(&r.rf[1]);
+        assert_eq!(sim::remotes().rf.len(), 1);
+        sim::reset(true);
+        assert!(sim::remotes().list().is_empty());
+    }
+}

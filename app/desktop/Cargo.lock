@@ -2409,6 +2409,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-compact",
  "hidapi",
+ "hng-remotes",
  "md-5 0.10.6",
  "nusb",
  "russh",
@@ -2428,7 +2429,15 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "hng-core",
+ "serde_json",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "hng-remotes"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
