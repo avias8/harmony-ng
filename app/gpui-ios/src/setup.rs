@@ -127,18 +127,32 @@ impl Setup {
     /// bindings and its screen buttons, a button without a `deviceId` going to the device. No
     /// fallback: a key the page leaves out is matched against the device's own commands, as the
     /// Hub does for the remote's Device Browser.
+    ///
+    /// A chosen device takes every key: a binding or button of the page that sends to another
+    /// device is left out, so its key falls to this device's own command (or does nothing).
     pub fn for_device(map: &Value, device_id: &str) -> Setup {
+        let elsewhere = |v: &Value| {
+            v.get("deviceId")
+                .and_then(id_string)
+                .is_some_and(|id| id != device_id)
+        };
         let own = map
             .get("devices")
             .and_then(|d| d.get(device_id))
             .and_then(Value::as_object)
-            .cloned();
+            .map(|o| {
+                o.iter()
+                    .filter(|(k, v)| k.as_str() == "screen_buttons" || !elsewhere(v))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect::<Map<String, Value>>()
+            });
         let buttons = own
             .as_ref()
             .and_then(|o| o.get("screen_buttons"))
             .and_then(Value::as_array)
             .map(|a| {
                 a.iter()
+                    .filter(|b| !elsewhere(b))
                     .filter_map(|b| {
                         let mut b = b.clone();
                         if let Some(o) = b.as_object_mut() {
@@ -381,6 +395,7 @@ mod tests {
             "activities": {"101": {"VolumeUp": {"deviceId": "2", "command": "Volume Up"}}},
             "devices": {"5": {
                 "Select": {"deviceId": "5", "command": "Enter"},
+                "VolumeDown": {"deviceId": "2", "command": "Volume Down"},
                 "screen_buttons": [
                     {"label": "Guide", "command": "Guide"},
                     {"label": "TV power", "deviceId": "1", "command": "PowerToggle"}
@@ -397,12 +412,14 @@ mod tests {
         );
         // Not the activities' bindings: the device's own commands answer those.
         assert_eq!(page.key("VolumeUp"), None);
+        // Nor the page's bindings to another device: the chosen device takes every key.
+        assert_eq!(page.key("VolumeDown"), None);
         let to: Vec<(&str, &str)> = page
             .buttons
             .iter()
             .map(|b| (b.device_id.as_str(), b.command.as_str()))
             .collect();
-        assert_eq!(to, [("5", "Guide"), ("1", "PowerToggle")]);
+        assert_eq!(to, [("5", "Guide")]);
         // A device without a page: nothing set, everything matched by name.
         assert!(Setup::for_device(&map, "3").buttons.is_empty());
     }
