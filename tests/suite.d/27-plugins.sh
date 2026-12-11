@@ -11,3 +11,6 @@ python3 "$SCRIPT_DIR/test_plugin_ir_commands.py"
 python3 "$SCRIPT_DIR/test_plugin_device_save.py"
 python3 "$SCRIPT_DIR/test_plugin_pair_listen.py"
 python3 "$SCRIPT_DIR/test_plugin_hub_name.py"
+# the network pairing session (discover, pair, apply to activities and keys) and its discovery parsers
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_net_discover" "$SCRIPT_DIR/test_net_discover.c" "$REPO_ROOT/payload/source/net_discover.c" && "$BUILD_DIR/test_net_discover"
+python3 "$SCRIPT_DIR/test_pair_session.py"

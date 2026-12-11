@@ -11,6 +11,8 @@
 #include "hub_events.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
+#include "pair_session.h"
+#include "plugin_connect.h"
 #include "hbus_server.h"
 #include "hub_ssdp.h"
 #include "hub_ws.h"
@@ -280,6 +282,14 @@ int main(int argc, char **argv) {
     /* The sleep timer ends with its activity (a stop, or another activity started) */
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
+    }
+    /* Plugins with "connect": "activity" connect their devices as an activity starts */
+    if (hub_events_subscribe(plugin_connect_event_sink, NULL) != 0) {
+        fprintf(stderr, "[-] Could not subscribe the plugin connect sink to the event bus\n");
+    }
+    /* The network device pairing session (its own thread; saves through this port) */
+    if (pair_session_init(port) != 0) {
+        fprintf(stderr, "[-] Could not start the pairing session thread\n");
     }
     /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
      * which feeds it the Bluetooth links */
