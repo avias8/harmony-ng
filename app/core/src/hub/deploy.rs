@@ -19,13 +19,16 @@
 //!
 //! Whatever ends it after the services were stopped, they are started again.
 //!
-//! Not ported (still `build/deploy_hub.py`): bringing the Logitech setup into Harmony-NG
-//! (`tools/migrate_hub_configs.py`: [`StockOutcome::NotBroughtIn`] says when it is due), the
-//! offer to switch a Hub on the stock kernel or with other images (refused here, with the
+//! The Logitech setup of a stock Hub is brought in with [`crate::hub::stock_setup`] (the port of
+//! `tools/migrate_hub_configs.py`), or left out when asked.
+//!
+//! Not ported (still `build/deploy_hub.py`): the offer to switch a Hub on the stock kernel or with other images (refused here, with the
 //! command), building the web UI or the icon archive in a checkout (the files are taken as they
 //! are), repacking an icon archive not packed yet (sent as it is), the Wi-Fi fallback of a Pro
 //! 2400, `--reboot`, `--webui-only`, `--dry-run`, `--dev-btstack` and `--stage-remote-ota`.
-//! Differences: an upload is `cat` over the SSH session, not scp; a release without `www` keeps the
+//! Differences: an upload is `cat` over the SSH session, not scp (the stock files are read with
+//! `cat` too, and the setup's files go up MD5-checked, `devices.json` last: a setup cut short is
+//! brought in again on the next deploy); a release without `www` keeps the
 //! Hub's web UI (the Python tool would purge its assets); this computer's login is Ed25519 by
 //! construction (the SSH client takes no other key), so only the Hub's `authorized_keys` is
 //! checked before a new dropbear goes in.
@@ -42,6 +45,7 @@ use thiserror::Error;
 
 use crate::hub::backup;
 use crate::hub::config_backup::{self, ConfigBackup, ConfigBackupError};
+use crate::hub::stock_setup;
 use crate::output::Output;
 use crate::ssh::{Remote, SshError};
 
@@ -244,8 +248,19 @@ pub enum StockOutcome {
     LeftOut { activities: Vec<String> },
     /// An earlier deploy left it out.
     LeftOutBefore,
-    /// To be brought in, which is still `deploy_hub.py`: nothing was marked, so it brings it in.
-    NotBroughtIn { activities: Vec<String> },
+    /// Brought in: its activities by name, the devices and activities imported, and what could
+    /// not be brought in as it was.
+    BroughtIn {
+        activities: Vec<String>,
+        devices: usize,
+        imported_activities: usize,
+        warnings: Vec<String>,
+    },
+    /// Not brought in: its stock files cannot be read (the Hub runs Harmony-NG without it).
+    NotBroughtIn {
+        activities: Vec<String>,
+        reason: String,
+    },
 }
 
 /// What a deploy is asked to do.
@@ -307,13 +322,33 @@ impl Output for Deployed {
         match &self.stock_setup {
             StockOutcome::LeftOut { activities } => text.push_str(&format!(
                 "\nThe Logitech setup on the Hub was left out (activities: {}). To bring it in \
-                 later, run deploy_hub.py with --import-stock-setup.",
+                 later, deploy again with --import-stock-setup.",
                 shown(activities)
             )),
-            StockOutcome::NotBroughtIn { activities } => text.push_str(&format!(
-                "\nThe Logitech setup on the Hub (activities: {}) is not brought in yet: \
-                 bringing it in is still deploy_hub.py. Run it with --skip-kernel-check: the \
-                 files are the same, and it only brings the setup in.",
+            StockOutcome::BroughtIn {
+                activities,
+                devices,
+                warnings,
+                ..
+            } => {
+                text.push_str(&format!(
+                    "\nThe Logitech setup on the Hub was brought in: {devices} devices, \
+                     activities {}.",
+                    shown(activities)
+                ));
+                if !warnings.is_empty() {
+                    text.push_str(&format!(
+                        "\n{} parts of it could not be brought in as they were:",
+                        warnings.len()
+                    ));
+                    for w in warnings {
+                        text.push_str(&format!("\n  {w}"));
+                    }
+                }
+            }
+            StockOutcome::NotBroughtIn { activities, reason } => text.push_str(&format!(
+                "\nThe Logitech setup on the Hub (activities: {}) could not be brought in: \
+                 {reason}. Harmony-NG runs without it: add the devices in its web UI.",
                 shown(activities)
             )),
             StockOutcome::LeftOutBefore => text.push_str(
@@ -867,9 +902,8 @@ impl Deploy<'_> {
         if !yes(self.sh_text("[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0")?) {
             return Ok(StockOutcome::None);
         }
-        let activities = stock_activity_names(
-            &self.sh_text("cat /data/resources/ActivityList.json 2>/dev/null")?,
-        );
+        let activity_list = self.sh("cat /data/resources/ActivityList.json 2>/dev/null")?;
+        let activities = stock_activity_names(&activity_list.stdout_text());
         match self.request.stock_setup {
             StockSetup::StartFresh => {
                 self.sh(&format!(
@@ -884,10 +918,63 @@ impl Deploy<'_> {
                 if left_out && choice != StockSetup::Import {
                     Ok(StockOutcome::LeftOutBefore)
                 } else {
-                    Ok(StockOutcome::NotBroughtIn { activities })
+                    let activity_list =
+                        activity_list.success().then(|| activity_list.stdout_text());
+                    self.bring_in(activities, activity_list)
                 }
             }
         }
+    }
+
+    /// The Logitech setup into Harmony-NG: the stock files read, converted here, and its files
+    /// sent, `devices.json` (the mark of a Harmony-NG setup) last, so a setup cut short is brought
+    /// in again by the next deploy.
+    fn bring_in(
+        &mut self,
+        activities: Vec<String>,
+        activity_list: Option<String>,
+    ) -> Result<StockOutcome, DeployError> {
+        let mut read = |name: &str| -> Result<Option<String>, DeployError> {
+            let out = self.sh(&format!("cat /data/resources/{name} 2>/dev/null"))?;
+            Ok(out.success().then(|| out.stdout_text()))
+        };
+        let files = stock_setup::StockFiles {
+            device_list: read("DeviceList.json")?.unwrap_or_default(),
+            activity_list,
+            map_list: read("MapList.json")?,
+        };
+        let converted = match stock_setup::convert(&files) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(StockOutcome::NotBroughtIn {
+                    activities,
+                    reason: e.to_string(),
+                })
+            }
+        };
+        let (marker, rest): (Vec<_>, Vec<_>) = converted
+            .files
+            .iter()
+            .partition(|(path, _)| path == "config/devices.json");
+        for (path, value) in rest.into_iter().chain(marker) {
+            let mut data = serde_json::to_vec_pretty(value).unwrap_or_default();
+            data.push(b'\n');
+            let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+            if !self.send_bytes(&name, &data, &format!("/data/harmony/{path}"), "644", "")? {
+                // the rest waits for the next deploy, which brings the setup in again
+                return Ok(StockOutcome::NotBroughtIn {
+                    activities,
+                    reason: format!("{path} could not be sent"),
+                });
+            }
+        }
+        self.sh(&format!("rm -f {STOCK_LEFT_OUT_MARK}"))?;
+        Ok(StockOutcome::BroughtIn {
+            activities,
+            devices: converted.devices,
+            imported_activities: converted.activities,
+            warnings: converted.warnings,
+        })
     }
 
     fn query_hashes(&mut self, pattern: &str) -> Result<(), DeployError> {
@@ -980,12 +1067,23 @@ impl Deploy<'_> {
             return Ok(false);
         }
         let data = read(src)?;
-        let md5 = md5_hex(&data);
+        self.send_bytes(&name_of(src), &data, dst, perm, selftest)
+    }
+
+    /// [`Self::send_if_changed`] for bytes made here, sent as `name`.
+    fn send_bytes(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        dst: &str,
+        perm: &str,
+        selftest: &str,
+    ) -> Result<bool, DeployError> {
+        let md5 = md5_hex(data);
         if self.hashes.get(dst) == Some(&md5) {
             self.unchanged += 1;
             return Ok(true);
         }
-        let name = name_of(src);
         let ddir = match dst.rfind('/') {
             Some(0) => "/",
             Some(i) => &dst[..i],
@@ -1012,9 +1110,9 @@ impl Deploy<'_> {
         let progress = &mut *self.progress;
         let sent = self
             .hub
-            .exec_input(&format!("cat > '{stage}'"), &data, COPY, &mut |sent| {
+            .exec_input(&format!("cat > '{stage}'"), data, COPY, &mut |sent| {
                 progress(Stage::Sending {
-                    file: name.clone(),
+                    file: name.to_owned(),
                     sent,
                     total,
                 })
@@ -1439,6 +1537,7 @@ mod tests {
     }
 
     const ACTIVITIES: &str = r#"{"Activities": [{"Activity": {"Id": "123", "Name": "Watch TV", "ActivityOrder": 2}}, {"Activity": {"Id": "-1", "Name": "PowerOff"}}, {"Activity": {"Id": "456", "Name": "Listen to Music", "ActivityOrder": 1}}]}"#;
+    const DEVICES: &str = r#"{"DevicesWithFeatures": [{"Device": {"Id-": 75563901, "Name": "TV", "Transport": 1}, "Commands": [{"Name": "PowerOn"}, {"Name": "VolumeUp"}]}]}"#;
     const ON_HUB: [(&str, &str); 5] = [
         ("/data/harmony/VERSION", "VERSION"),
         ("/data/harmony/bin/hub_daemon", "bin/hub_daemon"),
@@ -1489,6 +1588,8 @@ mod tests {
         uname_r: &'static str,
         platform: &'static str,
         daemon_comes_back: bool,
+        /// An install the Hub refuses: the first whose command names this.
+        refuse_install: Option<&'static str>,
     }
 
     impl FakeHub {
@@ -1503,6 +1604,7 @@ mod tests {
                 uname_r: "6.18.65-harmony\n",
                 platform: "v4\n",
                 daemon_comes_back: true,
+                refuse_install: None,
             }
         }
 
@@ -1529,6 +1631,8 @@ mod tests {
                 }
                 "[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0" => a("1\n"),
                 "cat /data/resources/ActivityList.json 2>/dev/null" => a(ACTIVITIES),
+                "cat /data/resources/DeviceList.json 2>/dev/null" => a(DEVICES),
+                "cat /data/resources/MapList.json 2>/dev/null" => (1, String::new()),
                 c if c.starts_with("md5sum /data/harmony/bin/*") => {
                     if !self.again {
                         return a("");
@@ -1545,7 +1649,13 @@ mod tests {
                         a("20000 30000 0\n")
                     }
                 }
-                c if c.starts_with("s='") => a("ok\n"),
+                c if c.starts_with("s='") => {
+                    if self.refuse_install.is_some_and(|r| c.contains(r)) {
+                        a("staged-mismatch\n")
+                    } else {
+                        a("ok\n")
+                    }
+                }
                 c if c.starts_with("for f in /cache/www/assets/*") => {
                     a(if self.again { "app.js\nold.js\n" } else { "" })
                 }
@@ -1679,22 +1789,84 @@ mod tests {
         }
     }
 
+    /// The files the deploy sent, in order.
+    fn sent(hub: &FakeHub) -> Vec<String> {
+        hub.log
+            .iter()
+            .filter(|e| e[0] == "send")
+            .map(|e| e[1].as_str().unwrap().to_owned())
+            .collect()
+    }
+
     #[test]
-    fn keeping_a_stock_setup_leaves_it_for_the_python_tool() {
+    fn keeping_a_stock_setup_brings_it_in() {
         let release = Release::new("keep");
         let mut hub = FakeHub::new(false);
         let mut asked = request(false, None);
         asked.stock_setup = StockSetup::Keep;
         let done = run(&mut hub, &release, &asked).unwrap();
-        assert!(matches!(
-            done.stock_setup,
-            StockOutcome::NotBroughtIn { .. }
-        ));
-        // nothing marked: deploy_hub.py brings it in
+        let StockOutcome::BroughtIn {
+            activities,
+            devices,
+            imported_activities,
+            warnings,
+        } = &done.stock_setup
+        else {
+            panic!("{:?}", done.stock_setup);
+        };
+        assert_eq!(activities, &["Listen to Music", "Watch TV"]);
+        assert_eq!((*devices, *imported_activities), (1, 3));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        // the setup's files, the same as the conversion here, devices.json the last of them
+        let expected = stock_setup::convert(&stock_setup::StockFiles {
+            device_list: DEVICES.to_owned(),
+            activity_list: Some(ACTIVITIES.to_owned()),
+            map_list: None,
+        })
+        .unwrap();
+        let setup: Vec<String> = sent(&hub)
+            .into_iter()
+            .filter(|c| c.contains("/config/") && c.contains(".json") || c.contains("remote_slot"))
+            .collect();
+        assert_eq!(setup.len(), expected.files.len(), "{setup:?}");
+        assert_eq!(
+            setup.last().unwrap(),
+            "cat > '/data/harmony/config/devices.json.new'"
+        );
+        let marked_off = hub
+            .log
+            .iter()
+            .position(|e| e[1] == "rm -f /data/harmony/config/.stock_setup_left_out");
+        let last_sent = hub
+            .log
+            .iter()
+            .position(|e| e[1] == "cat > '/data/harmony/config/devices.json.new'");
+        assert!(marked_off > last_sent, "the mark goes once the setup is in");
+        // nothing marked as left out
         assert!(!hub.log.iter().any(|e| e[1]
             .as_str()
             .unwrap()
             .contains(": > /data/harmony/config/.stock")));
+        assert!(done.render_text().contains("brought in: 1 devices"));
+    }
+
+    #[test]
+    fn a_setup_cut_short_leaves_devices_json_for_the_next_deploy() {
+        let release = Release::new("keep-refused");
+        let mut hub = FakeHub::new(false);
+        hub.refuse_install = Some("/data/harmony/config/activities.json");
+        let mut asked = request(false, None);
+        asked.stock_setup = StockSetup::Keep;
+        let err = run(&mut hub, &release, &asked).unwrap_err();
+        assert!(
+            matches!(&err, DeployError::NotAllDeployed { files } if files.iter().any(|f| f.contains("activities.json"))),
+            "{err:?}"
+        );
+        assert!(!sent(&hub).iter().any(|c| c.contains("devices.json")));
+        assert!(!hub
+            .log
+            .iter()
+            .any(|e| e[1] == "rm -f /data/harmony/config/.stock_setup_left_out"));
     }
 
     #[test]

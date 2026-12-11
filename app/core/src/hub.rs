@@ -12,5 +12,6 @@ pub mod deploy;
 pub mod root;
 pub mod ssh_key;
 pub mod status;
+pub mod stock_setup;
 pub mod system;
 pub mod wifi;

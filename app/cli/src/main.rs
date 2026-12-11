@@ -196,8 +196,9 @@ enum HubCommand {
     /// the services again. Whatever ends it early, the services are started again.
     /// The files come from the Harmony-NG folder this runs from (a release, or a
     /// checkout's payload/). A Hub on the stock kernel is refused: switch it first
-    /// with `hng hub system`. Bringing the Logitech setup into Harmony-NG is still
-    /// build/deploy_hub.py: `hng` says when it is due.
+    /// with `hng hub system`. The Logitech setup on a Hub that has no Harmony-NG
+    /// setup yet (its devices, activities and remote maps) is brought in, unless
+    /// --start-fresh leaves it out.
     Deploy {
         /// The Hub's address.
         ip: String,
@@ -214,8 +215,12 @@ enum HubCommand {
 
         /// Leave out the Logitech setup already on the Hub (a second-hand Hub's
         /// devices and activities), now and in later deploys.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "import_stock_setup")]
         start_fresh: bool,
+
+        /// Bring in the Logitech setup an earlier --start-fresh left out.
+        #[arg(long)]
+        import_stock_setup: bool,
 
         /// Deploy without backing up the Hub's setup first.
         #[arg(long)]
@@ -426,6 +431,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
                     from,
                     key,
                     start_fresh,
+                    import_stock_setup,
                     no_backup,
                     skip_kernel_check,
                 },
@@ -435,6 +441,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
             key.as_deref(),
             DeployChoices {
                 start_fresh: *start_fresh,
+                import_stock_setup: *import_stock_setup,
                 no_backup: *no_backup,
                 kernel_check: !*skip_kernel_check,
             },
@@ -603,6 +610,7 @@ fn known_hosts() -> Result<std::path::PathBuf, Error> {
 /// `hng hub deploy`'s switches.
 struct DeployChoices {
     start_fresh: bool,
+    import_stock_setup: bool,
     no_backup: bool,
     kernel_check: bool,
 }
@@ -642,6 +650,8 @@ fn hub_deploy(
         backups: (!choices.no_backup).then(|| folder.join(hng_core::hub::backup::BACKUP_DIR)),
         stock_setup: if choices.start_fresh {
             StockSetup::StartFresh
+        } else if choices.import_stock_setup {
+            StockSetup::Import
         } else {
             StockSetup::Keep
         },
