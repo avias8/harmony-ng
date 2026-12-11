@@ -43,8 +43,8 @@ bool bt_bdr_is_ours(const bd_addr_t addr);
  * release */
 bool bt_bdr_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size);
 /* The button name of a BD Remote key code: the BLE remote's names for the keys both have (up,
- * select, back, home, 0-9...), the key's own name in lower case for the others (play, triangle,
- * topmenu...); NULL for none */
+ * select, back, home, 0-9...; back is BACK, the Circle key), the key's own name in lower case for
+ * the others (return, play, triangle, topmenu...); NULL for none */
 const char *bt_bdr_button_name(uint8_t code);
 
 /* Status (bt_status_json): the remote's address ("" none), its link, a registration running */

@@ -91,7 +91,9 @@ bool bt_bdr_is_ours(const bd_addr_t addr) {
 /* The keys the BLE remote has too keep its names, so one map works for both remotes */
 static const struct { uint8_t code; const char *name; } s_shared_names[] = {
     { 0x54, "up" }, { 0x56, "down" }, { 0x57, "left" }, { 0x55, "right" },
-    { 0x0b, "select" }, { 0x0e, "back" }, { 0x43, "home" },
+    /* back is the key printed BACK (Circle), the PS3's own back; RETURN (0x0e) only steps back
+     * in a disc's menus, so it keeps its own name, return */
+    { 0x0b, "select" }, { 0x5d, "back" }, { 0x43, "home" },
 };
 
 const char *bt_bdr_button_name(uint8_t code) {

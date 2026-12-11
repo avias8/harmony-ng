@@ -2192,8 +2192,10 @@ Registers a Sony BD Remote Control (the PlayStation 3's Bluetooth remote) to the
 or forgets it. Its keys work like the BLE remote's: each is a button name looked up in the remote
 map (`POST /api/remote-mapping-save`) for the current activity, so a key does whatever the map
 says, for any device. The keys both remotes have keep the BLE remote's names (`up`, `down`,
-`left`, `right`, `select`, `back`, `home`, `0` to `9`); the others are the key's name in lower
-case (`play`, `pause`, `stop`, `triangle`, `topmenu`, `popupmenu`, `display`, `red`...). Admin only.
+`left`, `right`, `select`, `back`, `home`, `0` to `9`; `back` is the key printed BACK, the Circle
+key, which goes back in the PS3's menus); the others are the key's name in lower case (`return`,
+`play`, `pause`, `stop`, `triangle`, `topmenu`, `popupmenu`, `display`, `red`...). `return` is the
+RETURN key, which steps back in a disc's own menus. Admin only.
 
 - **Request Body**: `{"action": "pair"}` (hold START + ENTER on the remote first: the Hub looks
   for it for about 10 s) or `{"action": "forget"}`

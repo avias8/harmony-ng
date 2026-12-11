@@ -2512,8 +2512,9 @@ paths:
       description: >-
         A Sony BD Remote Control registered to the Hub sends its keys through the remote map
         (POST /api/remote-mapping-save) for the current activity, like the BLE remote: up, down,
-        left, right, select, back, home and 0 to 9 keep the BLE remote's names, the other keys are
-        their name in lower case (play, triangle, topmenu...). "pair" looks for a remote held in
+        left, right, select, back (the BACK key, Circle), home and 0 to 9 keep the BLE remote's
+        names, the other keys are their name in lower case (return, play, triangle, topmenu...).
+        "pair" looks for a remote held in
         pairing mode (START + ENTER) for about 10 s; GET /api/bt-status shows it as bd_remote.
         Admin only.
       requestBody:

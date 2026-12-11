@@ -59,8 +59,9 @@ static void test_names(void) {
     printf("[-] button names\n");
     CHECK(strcmp(bt_bdr_button_name(0x54), "up") == 0 && strcmp(bt_bdr_button_name(0x57), "left") == 0,
           "the D-pad keeps the BLE remote's names");
-    CHECK(strcmp(bt_bdr_button_name(0x0b), "select") == 0 && strcmp(bt_bdr_button_name(0x0e), "back") == 0 &&
-          strcmp(bt_bdr_button_name(0x43), "home") == 0, "Enter, Return and PS are select, back and home");
+    CHECK(strcmp(bt_bdr_button_name(0x0b), "select") == 0 && strcmp(bt_bdr_button_name(0x5d), "back") == 0 &&
+          strcmp(bt_bdr_button_name(0x43), "home") == 0, "Enter, BACK (Circle) and PS are select, back and home");
+    CHECK(strcmp(bt_bdr_button_name(0x0e), "return") == 0, "RETURN, a disc menu key, is return, not back");
     CHECK(strcmp(bt_bdr_button_name(0x00), "1") == 0 && strcmp(bt_bdr_button_name(0x09), "0") == 0, "digits are 0-9");
     CHECK(strcmp(bt_bdr_button_name(0x32), "play") == 0 && strcmp(bt_bdr_button_name(0x5c), "triangle") == 0 &&
           strcmp(bt_bdr_button_name(0x1a), "topmenu") == 0, "other keys: their name in lower case");
