@@ -139,13 +139,19 @@ Built (`hng hub update`, and the app's Update): the setup backup, `hub::system::
 
 Built: the configuration backup put back (`hub::setup_restore`, `hng hub restore-setup`: new, no Python tool did it; only the setup files go back, the current setup is backed up first), the roll back (`hub::rollback`, `hng hub rollback`) and the stock backup put back over SSH (`hub::restore_stock`, `hng hub restore-stock`; the root over USB before it is `hng hub root`). The app's Recover offers what the Hub can have with the backups found for it. "Reinstall the release" is the update (the deploy copies what differs). Not built: the journal of a failed run.
 
-### 8.4 Remote (second step)
+### 8.4 Plugins
+
+Optional, at the end of the install and from the start screen: the plugins a Hub can have, to install, update or remove. Over the LAN through the Hub's REST API (`docs/PLUGINS.md`), with its admin account: the Hub installs plugins only with its sign-in on, so a Hub with it off is offered to turn it on first. The library is the plugins built into the app (pinned archive URLs and SHA-256s), then the Hub's marketplace. The Hub downloads and checks each archive itself, so the app needs no TLS client; the app checks the free space first. After the Matter bridge, it shows how to pair it.
+
+Built: `hng_core::hub::plugins` and the app's plugin library. Not built: a plugin from a file on this computer (`archive_base64`, up to 1 MB), and the plugin's own pairing dialog (`/api/plugins/pair`).
+
+### 8.5 Remote (second step)
 
 Connect over USB, HID unlock, USB network (with the Windows driver), Dropbear, backup, runtime deploy with the watchdog kept fed, pairing with the Hub over RF. The remote tools have more hardware traps (watchdog, battery, suspend); they come after the Hub flow is solid.
 
 ## 9. App screens (first version)
 
-- **Start:** "Install on a new Hub", "Update a Hub", "Install on a remote" (later), "Recover". Built without the remote: install, update and recover.
+- **Start:** "Install on a new Hub", "Update a Hub", "Install on a remote" (later), "Recover", "Add plugins". Built without the remote: install, update, recover and plugins.
 - **Install wizard:** one screen per step of 8.1, each with what it will do, a progress bar, and a plain result. A step that needs the user (plug the cable, enter the Wi-Fi password) says so and waits.
 - **Done:** the Hub's address, a button to open its web UI, where the backups are.
 - **Log and report:** the redacted log of the run, and the report file.
