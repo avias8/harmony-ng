@@ -64,6 +64,8 @@ export interface ShellTransport {
   /** Hubs answering mDNS; rejects with `unsupported` where the shell has no discovery yet. */
   discover(timeoutMs?: number): Promise<DiscoveredHub[]>;
   platform(): Promise<string>;
+  /** Debug builds of the shell: the Hub from the `HNG_HUB` environment variable, if set. */
+  hubOverride(): Promise<string | null>;
 }
 
 export async function loadShellTransport(): Promise<ShellTransport> {
@@ -86,6 +88,7 @@ export async function loadShellTransport(): Promise<ShellTransport> {
     socketFactory: (url) => new ShellSocket(url, PluginWebSocket),
     discover: (timeoutMs) => invoke<DiscoveredHub[]>('discover_hubs', { timeoutMs }),
     platform: () => invoke<string>('shell_platform'),
+    hubOverride: () => invoke<string | null>('shell_hub_override'),
   };
 }
 

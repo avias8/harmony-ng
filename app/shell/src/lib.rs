@@ -110,9 +110,38 @@ pub fn discover(_timeout_ms: u64) -> Result<Vec<DiscoveredHub>, String> {
 #[tauri::command]
 async fn discover_hubs(timeout_ms: Option<u64>) -> Result<Vec<DiscoveredHub>, String> {
     let timeout = timeout_ms.unwrap_or(2500);
-    tauri::async_runtime::spawn_blocking(move || discover(timeout))
+    let result = tauri::async_runtime::spawn_blocking(move || discover(timeout))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    #[cfg(debug_assertions)]
+    debug_log(&format!("discover_hubs({timeout} ms): {result:?}"));
+    result
+}
+
+/// Debug builds: stderr and a line in `$TMPDIR/hng-app.log` (the iOS simulator drops stderr).
+#[cfg(debug_assertions)]
+pub(crate) fn debug_log(line: &str) {
+    use std::io::Write;
+    eprintln!("{line}");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("hng-app.log"))
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// Debug builds only: the Hub origin in the `HNG_HUB` environment variable, so a test run can
+/// open straight onto a Hub (`SIMCTL_CHILD_HNG_HUB=http://10.0.0.5:8089 xcrun simctl launch …`).
+/// Release builds always answer `None`.
+#[tauri::command]
+fn shell_hub_override() -> Option<String> {
+    if cfg!(debug_assertions) {
+        std::env::var("HNG_HUB").ok().filter(|v| !v.is_empty())
+    } else {
+        None
+    }
 }
 
 /// The platform the shell runs on, so the UI can word its hints (`macos`, `ios`, ...).
@@ -126,7 +155,11 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_websocket::init())
-        .invoke_handler(tauri::generate_handler![discover_hubs, shell_platform]);
+        .invoke_handler(tauri::generate_handler![
+            discover_hubs,
+            shell_platform,
+            shell_hub_override
+        ]);
 
     #[cfg(desktop)]
     let builder = builder.setup(|app| {

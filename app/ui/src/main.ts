@@ -11,7 +11,7 @@ initTheme();
 // Inside the Tauri shell the Hub is not the page's origin: the API goes through the shell's
 // plugins, to the Hub chosen on the connect screen.
 const shell = isTauriShell() ? await loadShellTransport() : null;
-const hubOrigin = shell ? savedHubOrigin() : null;
+const hubOrigin = shell ? (savedHubOrigin() ?? (await shell.hubOverride())) : null;
 if (hubOrigin) appHubHttp.setBaseUrl(hubOrigin);
 
 // Before the shell mounts: its getHub() must find the store built on the app's HTTP client.

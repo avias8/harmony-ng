@@ -67,8 +67,18 @@
     void connect(origin);
   }
 
+  // Keep browsing while the screen is open and nothing answered: a Hub that is booting, or the
+  // first browse after the Local Network prompt, shows up a few seconds later.
   onMount(() => {
-    void search();
+    let rounds = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loop = async (): Promise<void> => {
+      await search();
+      rounds += 1;
+      if (hubs.length === 0 && rounds < 8) timer = setTimeout(() => void loop(), 4000);
+    };
+    void loop();
+    return () => clearTimeout(timer);
   });
 </script>
 

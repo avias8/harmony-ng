@@ -273,6 +273,9 @@ pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
         return Err(format!("Bonjour browse failed ({err})"));
     }
 
+    #[cfg(debug_assertions)]
+    crate::debug_log(&format!("bonjour browse: {:?}", browse.found));
+
     let mut hubs = Vec::new();
     for (name, regtype, domain, if_index) in browse.found.iter() {
         let per_step = Instant::now() + Duration::from_millis(1000).min(remaining(deadline));
