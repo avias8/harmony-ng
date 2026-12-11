@@ -12,8 +12,10 @@
 //!   (`80 <ascii> 00`).
 //! - **Answer** (`FF <cmd> <seq | 0x80> <count> <params...>`), or a refusal
 //!   (`FF <cmd> FF 01 01 <code>`, see [`is_refusal`]).
-//! - **Data** (`00 <len> <bytes...>`), up to 62 bytes each; `FE` in the first
-//!   byte ends a read early.
+//! - **Data** (`00 <len> <bytes...>`), up to 62 bytes each, both ways: after
+//!   a write command (`FF 03 <seq> 02 01 <handle> 01 <reports>`, the count
+//!   including the command itself), and as the answer to a read; `FE` in the
+//!   first byte ends a read early.
 
 /// The size of one report on the wire.
 pub const REPORT_LEN: usize = 64;
@@ -34,6 +36,9 @@ pub const END_OF_DATA: u8 = 0xFE;
 pub mod cmd {
     /// Open a file: path, then `R` or `W` (and the size for a write).
     pub const OPEN: u8 = 0x01;
+    /// Write a burst of data reports to an open file: handle, reports in the
+    /// burst counting this command.
+    pub const WRITE: u8 = 0x03;
     /// Read data reports from an open file: handle, reports wanted.
     pub const READ: u8 = 0x04;
     /// Close an open file: handle.
@@ -45,6 +50,8 @@ pub mod cmd {
 pub enum Param {
     /// One byte (`01 xx`).
     Byte(u8),
+    /// Four bytes, big-endian (`04 xx xx xx xx`).
+    Dword(u32),
     /// A NUL-terminated ASCII string (`80 <bytes> 00`).
     Str(String),
 }
@@ -53,6 +60,10 @@ impl Param {
     fn encode(&self, out: &mut Vec<u8>) {
         match self {
             Self::Byte(value) => out.extend_from_slice(&[0x01, *value]),
+            Self::Dword(value) => {
+                out.push(0x04);
+                out.extend_from_slice(&value.to_be_bytes());
+            }
             Self::Str(text) => {
                 out.push(0x80);
                 out.extend_from_slice(text.as_bytes());
@@ -89,6 +100,28 @@ pub fn command(cmd: u8, seq: u8, params: &[Param]) -> Vec<Report> {
             report
         })
         .collect()
+}
+
+/// The data reports of a write: up to [`DATA_PER_REPORT`] bytes each. Empty
+/// data is one empty report, as the Python client sends.
+pub fn data_reports(data: &[u8]) -> Vec<Report> {
+    if data.is_empty() {
+        return vec![[0u8; REPORT_LEN]];
+    }
+    data.chunks(DATA_PER_REPORT)
+        .map(|chunk| {
+            let mut report = [0u8; REPORT_LEN];
+            report[1] = chunk.len() as u8;
+            report[2..2 + chunk.len()].copy_from_slice(chunk);
+            report
+        })
+        .collect()
+}
+
+/// The handle in the answer to an open for writing:
+/// `FF 01 <seq> <count> 01 <handle> ...`.
+pub fn parse_open_write(answer: &[u8]) -> Option<u8> {
+    (answer.len() >= 6 && answer[4] == 0x01).then(|| answer[5])
 }
 
 /// True only for the exact refusal shapes of the stock hal:
@@ -240,6 +273,43 @@ mod tests {
         let reports = command(cmd::OPEN, 1, &[Param::Str(path)]);
         assert_eq!(reports.len(), 2);
         assert_eq!(reports[1][0], b'a');
+    }
+
+    #[test]
+    fn an_open_for_writing_carries_the_size_big_endian() {
+        let reports = command(
+            cmd::OPEN,
+            2,
+            &[
+                Param::Str("/sys/wifi/connect".into()),
+                Param::Str("W".into()),
+                Param::Dword(0x0102_0304),
+            ],
+        );
+        let mut expected = vec![0xFF, 0x01, 2, 3, 0x80];
+        expected.extend_from_slice(b"/sys/wifi/connect");
+        expected.extend_from_slice(&[0x00, 0x80, b'W', 0x00, 0x04, 1, 2, 3, 4]);
+        assert_eq!(&reports[0][..expected.len()], expected.as_slice());
+        assert_eq!(
+            parse_open_write(&[0xFF, 0x01, 0x82, 0x01, 0x01, 0x07]),
+            Some(7)
+        );
+        assert_eq!(
+            parse_open_write(&[0xFF, 0x01, 0x82, 0x00, 0x00, 0x00]),
+            None
+        );
+    }
+
+    #[test]
+    fn data_is_cut_into_62_byte_reports() {
+        let data: Vec<u8> = (0..130).collect();
+        let reports = data_reports(&data);
+        assert_eq!(reports.len(), 3);
+        assert_eq!((reports[0][0], reports[0][1]), (0, 62));
+        assert_eq!(&reports[0][2..64], &data[..62]);
+        assert_eq!(reports[2][1], 6);
+        assert_eq!(&reports[2][2..8], &data[124..]);
+        assert_eq!(data_reports(b""), vec![[0u8; REPORT_LEN]]);
     }
 
     #[test]

@@ -1,7 +1,8 @@
-//! Commands and file reads over a report transport.
+//! Commands, file reads and file writes over a report transport.
 //!
 //! Ported from `HarmonyHid.command`, `open_file_read`, `read_file_chunks`,
-//! `close_file` and `read_file` in `tools/harmony_hid.py`. The transport is a
+//! `open_file_write`, `write_file_chunks`, `close_file` and `read_file` in
+//! `tools/harmony_hid.py`. The transport is a
 //! trait, so the same client runs over the operating system's HID device and
 //! over the fake Hub of the tests.
 
@@ -54,6 +55,50 @@ impl Default for Timeouts {
     }
 }
 
+/// How a file is written: the waits, and the data reports per burst.
+///
+/// The Hub answers some writes only when the action behind them has ended:
+/// `/sys/wifi/connect` is answered when the Wi-Fi attempt is over, so its waits
+/// are long ([`WriteOptions::wifi`]).
+#[derive(Debug, Clone, Copy)]
+pub struct WriteOptions {
+    /// For the answer to the open.
+    pub open: Duration,
+    /// For the acknowledgement of each burst.
+    pub ack: Duration,
+    /// For the answer to the close.
+    pub close: Duration,
+    /// Data reports per burst; at most 254, as the count is one byte with
+    /// the command itself in it.
+    pub reports_per_burst: u8,
+}
+
+impl Default for WriteOptions {
+    /// The Python client's `write_full_file`: 15 s waits, bursts of 5.
+    fn default() -> Self {
+        Self {
+            open: Duration::from_secs(15),
+            ack: Duration::from_secs(15),
+            close: Duration::from_secs(10),
+            reports_per_burst: 5,
+        }
+    }
+}
+
+impl WriteOptions {
+    /// The Python client's `provision_wifi`: 60 s for the open, 100 s for the
+    /// answer (the Hub tests the network first), 30 s for the close, one burst
+    /// of up to 50 reports.
+    pub fn wifi() -> Self {
+        Self {
+            open: Duration::from_secs(60),
+            ack: Duration::from_secs(100),
+            close: Duration::from_secs(30),
+            reports_per_burst: 50,
+        }
+    }
+}
+
 /// The data reports asked for per read command, as the Python client does.
 const REPORTS_PER_READ: u8 = 50;
 
@@ -98,6 +143,62 @@ impl<T: Transport> Client<T> {
         let data = self.read_data(path, opened);
         let _ = self.close(opened.handle);
         data
+    }
+
+    /// Writes a whole file to the device: open, bursts of data reports each
+    /// acknowledged, close. A refusal at any step is an error; a failed close
+    /// after every burst was acknowledged is not, as in the Python client
+    /// (the data is on the device by then).
+    pub fn write_file(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        options: WriteOptions,
+    ) -> Result<(), UsbError> {
+        let size = u32::try_from(data.len()).map_err(|_| UsbError::Os {
+            detail: format!("{path}: {} bytes is too large for one file", data.len()),
+        })?;
+        let what = format!("open {path} for writing");
+        let answer = self.command(
+            cmd::OPEN,
+            &[
+                Param::Str(path.to_owned()),
+                Param::Str("W".to_owned()),
+                Param::Dword(size),
+            ],
+            options.open,
+            &what,
+        )?;
+        let handle = frame::parse_open_write(&answer).ok_or(UsbError::Unexpected { what })?;
+
+        let written = self.write_bursts(path, handle, data, options);
+        let _ = self.close_within(handle, options.close);
+        written
+    }
+
+    fn write_bursts(
+        &mut self,
+        path: &str,
+        handle: u8,
+        data: &[u8],
+        options: WriteOptions,
+    ) -> Result<(), UsbError> {
+        let per_burst = usize::from(options.reports_per_burst.clamp(1, 254));
+        let reports = frame::data_reports(data);
+        for (index, burst) in reports.chunks(per_burst).enumerate() {
+            let offset = index * per_burst * frame::DATA_PER_REPORT;
+            let what = format!("write {path} at {offset} of {}", data.len());
+            let seq = self.sequence.next_seq();
+            let count = (burst.len() + 1) as u8;
+            let request =
+                frame::command(cmd::WRITE, seq, &[Param::Byte(handle), Param::Byte(count)]);
+            self.transport.write_report(&request[0])?;
+            for report in burst {
+                self.transport.write_report(report)?;
+            }
+            self.wait_answer(cmd::WRITE, options.ack, &what)?;
+        }
+        Ok(())
     }
 
     fn open_for_read(&mut self, path: &str) -> Result<frame::OpenedForRead, UsbError> {
@@ -162,14 +263,13 @@ impl<T: Transport> Client<T> {
     }
 
     fn close(&mut self, handle: u8) -> Result<(), UsbError> {
+        self.close_within(handle, self.timeouts.close)
+    }
+
+    fn close_within(&mut self, handle: u8, timeout: Duration) -> Result<(), UsbError> {
         let what = format!("close handle {handle}");
-        self.command(
-            cmd::CLOSE,
-            &[Param::Byte(handle)],
-            self.timeouts.close,
-            &what,
-        )
-        .map(|_| ())
+        self.command(cmd::CLOSE, &[Param::Byte(handle)], timeout, &what)
+            .map(|_| ())
     }
 
     /// Sends one command and waits for its answer. A refusal is an error.
@@ -185,7 +285,11 @@ impl<T: Transport> Client<T> {
         for report in frame::command(id, seq, params) {
             self.transport.write_report(&report)?;
         }
+        self.wait_answer(id, timeout, what)
+    }
 
+    /// Waits for the answer to command `id`. A refusal is an error.
+    fn wait_answer(&mut self, id: u8, timeout: Duration, what: &str) -> Result<Vec<u8>, UsbError> {
         let deadline = Instant::now() + timeout;
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             let Some(report) = self.transport.read_report(left)? else {
@@ -241,7 +345,23 @@ pub(crate) mod fake {
         pub seqs: Vec<u8>,
         /// Handles closed.
         pub closed: Vec<u8>,
+        /// Files written, by path, complete at their close.
+        pub written: BTreeMap<String, Vec<u8>>,
+        /// Called when a written file is closed: path, data, the readable
+        /// files (to change what a later read sees).
+        #[allow(clippy::type_complexity)]
+        pub on_written: Option<Box<dyn FnMut(&str, &[u8], &mut BTreeMap<String, Vec<u8>>)>>,
+        /// Bursts acknowledged before the fake stops acknowledging.
+        pub ack_bursts: Option<usize>,
         open: Option<(u8, Vec<u8>, usize)>,
+        /// The file open for writing: path, data so far.
+        writing: Option<(String, Vec<u8>)>,
+        /// Data reports still due in the current burst.
+        burst_left: usize,
+        /// The answer sequence of the current burst.
+        burst_seq: u8,
+        /// Bursts received.
+        pub bursts: usize,
         replies: VecDeque<Report>,
     }
 
@@ -274,6 +394,16 @@ pub(crate) mod fake {
             }
             let s = seq | 0x80;
             match id {
+                0x01 if Self::strings(&request[4..]).get(1).map(String::as_str) == Some("W") => {
+                    let path = Self::strings(&request[4..]).remove(0);
+                    self.writing = Some((path, Vec::new()));
+                    self.reply(&[0xFF, 0x01, s, 0x01, 0x01, 0x06]);
+                }
+                0x03 => {
+                    // the count includes this command
+                    self.burst_left = usize::from(request[7]).saturating_sub(1);
+                    self.burst_seq = s;
+                }
                 0x01 => {
                     let strings = Self::strings(&request[4..]);
                     let Some(content) = self.files.get(&strings[0]).cloned() else {
@@ -308,6 +438,13 @@ pub(crate) mod fake {
                 0x07 => {
                     self.closed.push(request[5]);
                     self.open = None;
+                    if let Some((path, data)) = self.writing.take() {
+                        if let Some(mut hook) = self.on_written.take() {
+                            hook(&path, &data, &mut self.files);
+                            self.on_written = Some(hook);
+                        }
+                        self.written.insert(path, data);
+                    }
                     self.reply(&[0xFF, 0x07, s, 0x01, 0x01, 0x05]);
                 }
                 _ => self.reply(&[0xFF, id, s, 0x00]),
@@ -316,9 +453,23 @@ pub(crate) mod fake {
     }
 
     impl Transport for FakeHub {
-        /// Every command of the tests fits one report.
+        /// Every command of the tests fits one report; other reports are
+        /// the data of a write burst.
         fn write_report(&mut self, report: &Report) -> Result<(), UsbError> {
-            if report[0] == 0xFF {
+            if self.burst_left > 0 {
+                let len = usize::from(report[1]).min(62);
+                if let Some((_, data)) = self.writing.as_mut() {
+                    data.extend_from_slice(&report[2..2 + len]);
+                }
+                self.burst_left -= 1;
+                if self.burst_left == 0 {
+                    self.bursts += 1;
+                    if self.ack_bursts.is_none_or(|limit| self.bursts <= limit) {
+                        let s = self.burst_seq;
+                        self.reply(&[0xFF, 0x03, s, 0x01, 0x01, 0x06]);
+                    }
+                }
+            } else if report[0] == 0xFF {
                 self.handle(report.to_vec());
             }
             Ok(())
@@ -413,6 +564,62 @@ mod tests {
             client.read_file("/sys/sysinfo"),
             Err(UsbError::NoAnswer { .. })
         ));
+    }
+
+    #[test]
+    fn a_file_is_written_in_acknowledged_bursts() {
+        let data: Vec<u8> = (0..1000u32).map(|i| (i % 253) as u8).collect();
+        let mut client = Client::with_timeouts(FakeHub::default(), quick());
+        let options = WriteOptions {
+            reports_per_burst: 5,
+            ..quick_write()
+        };
+        client.write_file("/sys/x", &data, options).unwrap();
+        let hub = client.transport_ref();
+        assert_eq!(hub.written.get("/sys/x"), Some(&data));
+        // 17 reports of 62 bytes, in 4 bursts of 5
+        assert_eq!(hub.bursts, 4);
+        assert_eq!(hub.closed, vec![6]);
+    }
+
+    fn quick_write() -> WriteOptions {
+        WriteOptions {
+            open: Duration::from_millis(20),
+            ack: Duration::from_millis(20),
+            close: Duration::from_millis(20),
+            reports_per_burst: 50,
+        }
+    }
+
+    #[test]
+    fn a_refused_write_open_or_burst_is_an_error() {
+        let mut hub = FakeHub::default();
+        hub.refuse.insert(0x01, 0x0B);
+        let mut client = Client::with_timeouts(hub, quick());
+        assert!(matches!(
+            client.write_file("/sys/x", b"abc", quick_write()),
+            Err(UsbError::Refused { code: 0x0B, .. })
+        ));
+
+        let mut hub = FakeHub::default();
+        hub.refuse.insert(0x03, 0x09);
+        let mut client = Client::with_timeouts(hub, quick());
+        assert!(matches!(
+            client.write_file("/sys/x", b"abc", quick_write()),
+            Err(UsbError::Refused { code: 0x09, .. })
+        ));
+    }
+
+    #[test]
+    fn an_unacknowledged_burst_is_no_answer_and_the_file_is_closed() {
+        let mut hub = FakeHub::default();
+        hub.ack_bursts = Some(0);
+        let mut client = Client::with_timeouts(hub, quick());
+        assert!(matches!(
+            client.write_file("/sys/x", b"abc", quick_write()),
+            Err(UsbError::NoAnswer { .. })
+        ));
+        assert_eq!(client.transport_ref().closed, vec![6]);
     }
 
     #[test]
