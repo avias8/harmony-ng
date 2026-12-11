@@ -368,6 +368,8 @@ export class HarmonyAppCore {
       } else if (data.type === 'bt_status' || data.type === 'rf_status' || data.type === 'config_changed' ||
                  data.type === 'mqtt_status') {
         this.onLiveState(data);
+      } else if (data.type === 'pair_session') {
+        this.onPairSession?.(data); /* app_netpair.js */
       }
     };
     this.client.onWsStatus = (online) => {

@@ -328,6 +328,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
     });
 
     // IR Studio Actions
+    document.getElementById('btnStudioNetPair')?.addEventListener('click', () => this.openNetworkPairing());
     document.getElementById('btnStudioAddDevice')?.addEventListener('click', () => {
       const box = document.getElementById('studioNewDeviceBox');
       if (box) {
