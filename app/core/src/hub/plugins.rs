@@ -93,6 +93,16 @@ impl Session {
         }
     }
 
+    /// A signed-in session that is never sent anywhere: for an app's simulated Hub, which
+    /// answers in memory.
+    pub fn simulated(host: Host) -> Self {
+        Self {
+            host,
+            port: net::API_PORT,
+            token: Some(String::new()),
+        }
+    }
+
     /// Signed in.
     pub fn signed_in(&self) -> bool {
         self.token.is_some()
