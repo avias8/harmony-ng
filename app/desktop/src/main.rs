@@ -28,7 +28,7 @@ use hng_core::hub::status::{HubStatus, System, Wifi};
 use hng_core::hub::wifi::{Credentials, Encryption, Outcome, WifiChange, WifiError};
 
 use detect::{Backend, Detection};
-use install::{Phase, PHASES};
+use install::{OldSetup, Phase, PHASES};
 use text_field::TextField;
 
 actions!(setup, [Submit, FocusNext, FocusPrevious]);
@@ -59,6 +59,8 @@ struct Setup {
     focus: FocusHandle,
     wifi: WifiStep,
     install: InstallStep,
+    /// What to do with the setup made in Logitech's app; asked before the install starts.
+    old_setup: Option<OldSetup>,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
     _work: Vec<Task<()>>,
@@ -145,6 +147,7 @@ impl Setup {
                 attempt: Attempt::None,
             },
             install: InstallStep::default(),
+            old_setup: None,
             _watch: watch,
             _work: Vec::new(),
         };
@@ -221,7 +224,12 @@ impl Setup {
                 );
             }
             "install" => self.go_to(INSTALL, window, cx),
+            "install-fresh" => {
+                self.old_setup = Some(OldSetup::StartFresh);
+                self.go_to(INSTALL, window, cx);
+            }
             "install-run" => {
+                self.old_setup = Some(OldSetup::Keep);
                 self.go_to(INSTALL, window, cx);
                 self.start_install(cx);
             }
@@ -238,7 +246,12 @@ impl Setup {
                     ..InstallStep::default()
                 };
             }
-            "install-stopped" => {
+            "install-stopped" | "install-stopped-fresh" => {
+                self.old_setup = Some(if state == "install-stopped" {
+                    OldSetup::Keep
+                } else {
+                    OldSetup::StartFresh
+                });
                 self.go_to(INSTALL, window, cx);
                 let mut phases = vec![PhaseState::Pending; PHASES.len()];
                 phases[0] = PhaseState::Done("at 192.168.1.50".to_owned());
@@ -253,7 +266,12 @@ impl Setup {
                     ..InstallStep::default()
                 };
             }
-            "done" => {
+            "done" | "done-fresh" => {
+                self.old_setup = Some(if state == "done" {
+                    OldSetup::Keep
+                } else {
+                    OldSetup::StartFresh
+                });
                 self.install.installed = Some(install::Installed {
                     address: "192.168.1.50".to_owned(),
                     version: Some("4.0.0".to_owned()),
@@ -457,6 +475,8 @@ fn step_layout(
 ) -> impl IntoElement {
     div()
         .flex_1()
+        // no taller than the window below the top bar: the content column scrolls instead
+        .min_h(px(0.0))
         .flex()
         .flex_col()
         .px(px(32.0))
@@ -464,17 +484,24 @@ fn step_layout(
         .child(
             div()
                 .flex_1()
+                // as with the width below: lets the row be shorter than the column, which scrolls
+                .min_h(px(0.0))
                 .flex()
                 .items_center()
                 .gap(px(48.0))
                 .child(illustration)
                 .child(
                     div()
+                        .id("step-content")
                         .flex_1()
                         // a flex item is never narrower than its content unless told so:
                         // without this the text does not wrap and the card overflows
                         .min_w(px(0.0))
                         .max_w(px(520.0))
+                        // a step taller than the window scrolls, the footer stays in view
+                        .max_h_full()
+                        .overflow_y_scroll()
+                        .py(px(8.0))
                         .flex()
                         .flex_col()
                         .gap_4()
@@ -499,6 +526,9 @@ fn step_layout(
 /// Back on the left, the way forward on the right.
 fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoElement {
     div()
+        // keeps its height when the step above scrolls
+        .flex_none()
+        .pt(px(16.0))
         .flex()
         .justify_between()
         .items_center()
@@ -815,10 +845,16 @@ impl Setup {
         form
     }
 
+    /// The Hub to install, once it is on Wi-Fi and the old setup question is answered.
     fn install_target(&self) -> Option<install::Target> {
+        let old_setup = self.old_setup?;
         self.hub_network()
             .and_then(|wifi| wifi.address.clone())
-            .map(|address| install::Target { address })
+            .map(|address| install::Target { address, old_setup })
+    }
+
+    fn on_wifi(&self) -> bool {
+        self.hub_network().is_some_and(|wifi| wifi.address.is_some())
     }
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
@@ -983,14 +1019,19 @@ impl Setup {
             .into_any_element();
         }
 
-        let before = if target.is_some() {
-            notice_card(
-                theme::warning(),
-                "Keep the Hub's power steady",
-                "Plug it into a laptop running on battery, or a power bank. If power is lost \
-                 while its new system is written, the Hub may not start again.",
-            )
-            .into_any_element()
+        let before = if self.on_wifi() {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(old_setup_card(self.old_setup, cx))
+                .child(notice_card(
+                    theme::warning(),
+                    "Keep the Hub's power steady",
+                    "Plug it into a laptop running on battery, or a power bank. If power is lost \
+                     while its new system is written, the Hub may not start again.",
+                ))
+                .into_any_element()
         } else {
             problem_card(
                 "Your Hub is not on Wi-Fi".to_owned(),
@@ -1045,8 +1086,13 @@ impl Setup {
         step_layout(
             hub_illustration(theme::live(), false),
             "Your Hub runs Harmony-NG",
-            "Open its web UI to add your devices and activities. The backup of its old system \
-             stays on this computer.",
+            if self.old_setup == Some(OldSetup::StartFresh) {
+                "It starts with no devices or activities: open its web UI to add yours. The \
+                 backup of its old system stays on this computer."
+            } else {
+                "Its devices and activities from Logitech's app came along: open its web UI to \
+                 check them. The backup of its old system stays on this computer."
+            },
             details_card(rows),
             footer(
                 None,
@@ -1278,6 +1324,119 @@ fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement 
                 .child(stop.detail.clone()),
         )
         .children(commands)
+}
+
+/// The question before the install: keep the setup made in Logitech's app, or start fresh.
+fn old_setup_card(chosen: Option<OldSetup>, cx: &mut Context<Setup>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p(px(16.0))
+        .rounded(px(theme::RADIUS_SMALL_CARD))
+        .bg(theme::key())
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .child("Whose activities should the Hub keep?"),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .text_color(theme::text_variant())
+                .child(
+                    "A Hub set up in Logitech's app keeps its devices and activities. One bought \
+                     second-hand still has its last owner's, and they would show up in your \
+                     smart-home app.",
+                ),
+        )
+        .child(choice_row(
+            "keep-setup",
+            "Keep them: it's my Hub",
+            "My devices and activities come along.",
+            chosen == Some(OldSetup::Keep),
+            cx,
+            |this| this.old_setup = Some(OldSetup::Keep),
+        ))
+        .child(choice_row(
+            "start-fresh",
+            "Start fresh",
+            "For a second-hand Hub, or to set it up again. The old setup stays on the Hub, \
+             unused.",
+            chosen == Some(OldSetup::StartFresh),
+            cx,
+            |this| this.old_setup = Some(OldSetup::StartFresh),
+        ))
+}
+
+/// One answer of a question: a radio mark, a title and a line under it.
+fn choice_row(
+    id: &'static str,
+    title: &'static str,
+    detail: &'static str,
+    chosen: bool,
+    cx: &mut Context<Setup>,
+    on_pick: impl Fn(&mut Setup) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::RadioButton)
+        .aria_label(title)
+        .aria_toggled(if chosen { Toggled::True } else { Toggled::False })
+        .focusable()
+        .tab_stop(true)
+        .flex()
+        .items_start()
+        .gap_3()
+        .p(px(12.0))
+        .rounded(px(theme::RADIUS_FIELD))
+        .bg(if chosen {
+            theme::primary_container()
+        } else {
+            theme::canvas()
+        })
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::primary_container()))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            on_pick(this);
+            cx.notify();
+        }))
+        .child(
+            div()
+                .flex_none()
+                .mt(px(2.0))
+                .size(px(18.0))
+                .rounded_full()
+                .border_2()
+                .border_color(if chosen {
+                    theme::primary()
+                } else {
+                    theme::text_variant()
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(chosen, |mark| {
+                    mark.child(div().size(px(8.0)).rounded_full().bg(theme::primary()))
+                }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .line_height(px(20.0))
+                        .text_color(theme::text_variant())
+                        .child(detail),
+                ),
+        )
 }
 
 /// A note to read before going on: a coloured title and a line of text.

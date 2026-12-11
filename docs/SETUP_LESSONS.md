@@ -54,7 +54,7 @@ remote and without Logitech's server gets plain icons until one of the two is th
 
 | What happened | Cause | Status |
 |---|---|---|
-| The second Hub came with the previous owner's activities and devices, and they showed up in the smart-home app | The deploy carries the stock configuration over | **Open**: the Install step asks "Keep the setup on this Hub, or start fresh?", showing the activities it found |
+| The second Hub came with the previous owner's activities and devices, and they showed up in the smart-home app | The deploy carries the stock configuration over | **Handled**: before the install starts, the app asks whose activities the Hub should keep ("Keep them: it's my Hub" or "Start fresh"); "Start fresh" adds `--start-fresh` to the install command it gives. The deploy names the activities it brings in or leaves out, remembers a fresh start, and keeps the old setup on the Hub, unused (`--import-stock-setup` brings it in). Branch `tools/offline-icons`. **Open**: the app names the activities it found, once it reads the Hub over SSH |
 | The projector needed two Off presses with a pause | The configuration from Logitech had no delay between the two | **Open**: a power sequence editor with a delay per step |
 
 ## 7. The Harmony Ultimate

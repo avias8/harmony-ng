@@ -65,11 +65,22 @@ impl Phase {
     }
 }
 
+/// What the install does with the setup made in Logitech's app (its devices and activities):
+/// a Hub bought second-hand carries its last owner's. Asked before the install starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OldSetup {
+    /// Bring it into Harmony-NG: the Hub's owner made it.
+    Keep,
+    /// Leave it out (`--start-fresh` of the deploy): it stays on the Hub, unused.
+    StartFresh,
+}
+
 /// What the install needs to know about the Hub.
 #[derive(Debug, Clone)]
 pub struct Target {
     /// The Hub's address on the network.
     pub address: String,
+    pub old_setup: OldSetup,
 }
 
 /// What a finished install found.
@@ -151,10 +162,19 @@ pub fn not_in_app_yet(target: &Target) -> Stop {
                 "python tools/root_hub_usb.py --backup-only --hub-ip {}",
                 target.address
             ),
-            format!("python tools/install_kernel6.py {}", target.address),
+            install_command(target),
         ],
         not_in_app: true,
     }
+}
+
+/// The Linux 6.18 system and the deploy after it, with the choice about the old setup.
+fn install_command(target: &Target) -> String {
+    let mut command = format!("python tools/install_kernel6.py {}", target.address);
+    if target.old_setup == OldSetup::StartFresh {
+        command.push_str(" --start-fresh");
+    }
+    command
 }
 
 /// This computer's key for its Hubs, the one the Python tools use too; made when there is none.
@@ -348,7 +368,14 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         Phase::Root => (5, "SSH open".to_owned()),
         Phase::Backup => (4, "2.1 MB saved".to_owned()),
         Phase::System => (6, "Linux 6.18".to_owned()),
-        Phase::Deploy => (5, "Harmony-NG 4.0.0".to_owned()),
+        Phase::Deploy => (
+            5,
+            match target.old_setup {
+                OldSetup::Keep => "Harmony-NG 4.0.0, with the Hub's setup",
+                OldSetup::StartFresh => "Harmony-NG 4.0.0, started fresh",
+            }
+            .to_owned(),
+        ),
         Phase::Check => (2, "version 4.0.0".to_owned()),
     };
     if phase == Phase::Root {
@@ -365,4 +392,35 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         web_ui: Some(format!("http://{}:8089/", target.address)),
     });
     Ok(Ran { summary, installed })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(old_setup: OldSetup) -> Target {
+        Target {
+            address: "192.168.1.50".to_owned(),
+            old_setup,
+        }
+    }
+
+    #[test]
+    fn starting_fresh_reaches_the_deploy() {
+        let commands = not_in_app_yet(&target(OldSetup::StartFresh)).commands;
+        assert_eq!(
+            commands.last().map(String::as_str),
+            Some("python tools/install_kernel6.py 192.168.1.50 --start-fresh")
+        );
+    }
+
+    #[test]
+    fn keeping_the_setup_is_the_deploy_as_it_is() {
+        let commands = not_in_app_yet(&target(OldSetup::Keep)).commands;
+        assert_eq!(
+            commands.last().map(String::as_str),
+            Some("python tools/install_kernel6.py 192.168.1.50")
+        );
+        assert!(commands.iter().all(|c| !c.contains("--start-fresh")));
+    }
 }
