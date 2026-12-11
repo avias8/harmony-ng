@@ -177,6 +177,7 @@ impl Setup {
             return;
         }
         let on_wifi = state == "wifi-keep" || state.starts_with("install") || state == "done";
+        // (install-switching, install-kernel-incomplete: the switch running, and failed mid-write)
         let network = if on_wifi {
             Some("MyHomeWiFi".to_owned())
         } else {
@@ -255,6 +256,45 @@ impl Setup {
                     ..InstallStep::default()
                 };
             }
+            "install-switching" | "install-kernel-incomplete" => {
+                self.old_setup = Some(OldSetup::Keep);
+                self.go_to(INSTALL, window, cx);
+                let mut phases = vec![PhaseState::Pending; PHASES.len()];
+                for (i, summary) in [
+                    "at 192.168.1.50",
+                    "using harmony_owner_ed25519.pub",
+                    "SSH open at 192.168.1.50",
+                    "2.1 MB saved",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    phases[i] = PhaseState::Done((*summary).to_owned());
+                }
+                if state == "install-switching" {
+                    phases[4] = PhaseState::Running;
+                    self.install = InstallStep {
+                        phases,
+                        running: true,
+                        doing: Arc::new(Mutex::new(Some(
+                            "writing the kernel: keep the power on".to_owned(),
+                        ))),
+                        ..InstallStep::default()
+                    };
+                } else {
+                    // the one stop that must not be passed over
+                    phases[4] = PhaseState::Failed;
+                    self.install = InstallStep {
+                        phases,
+                        stop: Some(install::system_stop(
+                            &hng_core::hub::system::SystemError::KernelIncomplete {
+                                code: "1".to_owned(),
+                            },
+                        )),
+                        ..InstallStep::default()
+                    };
+                }
+            }
             "install-stopped" | "install-stopped-fresh" => {
                 self.old_setup = Some(if state == "install-stopped" {
                     OldSetup::Keep
@@ -267,8 +307,9 @@ impl Setup {
                 phases[1] = PhaseState::Done("using harmony_owner_ed25519.pub".to_owned());
                 phases[2] = PhaseState::Done("SSH open at 192.168.1.50".to_owned());
                 phases[3] = PhaseState::Done("2.1 MB saved".to_owned());
-                phases[4] = PhaseState::NotInApp;
-                // what a real Hub shows today, after the backup
+                phases[4] = PhaseState::Done("Linux 6.18.65".to_owned());
+                phases[5] = PhaseState::NotInApp;
+                // what a real Hub shows today, after the switch
                 let target = self.install_target().expect("on Wi-Fi");
                 self.install = InstallStep {
                     phases,
@@ -1013,7 +1054,13 @@ impl Setup {
                     false,
                 ),
                 "The install stopped",
-                if stop.not_in_app && self.install.done(Phase::Backup) {
+                if stop.urgent {
+                    "The new kernel may be half written. Keep the Hub plugged in and powered, \
+                     and press Try again now."
+                } else if stop.not_in_app && self.install.done(Phase::System) {
+                    "The Hub runs its new system and is backed up on this computer. Harmony-NG \
+                     itself is not installed yet."
+                } else if stop.not_in_app && self.install.done(Phase::Backup) {
                     "The Hub is open for the install and backed up on this computer. Nothing \
                      else on it was changed."
                 } else if stop.not_in_app && self.install.done(Phase::Root) {

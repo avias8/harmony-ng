@@ -155,6 +155,7 @@ hng hub status [--usb | --ip <addr>]
 hng hub wifi --ssid <name>                  (asks the password)
 hng hub root --yes [--pubkey FILE] [--ip ADDR] [--no-reboot]   # no firmware check: Logitech's update server is gone; --yes because rooting changes the Hub
 hng hub backup <ip>
+hng hub system <ip> --yes                   # the switch to Linux 6.18 alone, until the deploy is ported
 hng hub install <ip> [--release <ver> | --bundle <zip>] [--dry-run]
 hng hub rollback <ip> --backup <dir>
 hng hub restore-stock <ip> --backup <file>

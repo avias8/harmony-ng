@@ -3,16 +3,23 @@
 //!
 //! In the app today: the network check before anything changes, this computer's key, the root
 //! (`hng_core::hub::root`, over USB, then the wait for SSH), the stock backup
-//! (`hng_core::hub::backup`, over SSH) and the check at the end that Harmony-NG answers. The
-//! Linux 6.18 system and the deploy are still the command-line tools: on a real Hub the install
-//! stops after the backup and gives that command. The simulated Hub (`HNG_SIMULATE=1`) runs
-//! every phase, for trying the screens.
+//! (`hng_core::hub::backup`, over SSH), the switch to the Linux 6.18 system
+//! (`hng_core::hub::system`) and the check at the end that Harmony-NG answers. The deploy is
+//! still the command-line tool: on a real Hub the install stops after the switch and gives that
+//! command. The simulated Hub (`HNG_SIMULATE=1`) runs every phase, for trying the screens.
+//!
+//! Try again runs every phase again, so each one knows its work done: a Hub that answers only
+//! SSH is one mid-install, a backup taken before stands once the Hub is not stock any more, and
+//! a Hub on 6.18 needs no switch.
 
 use std::time::Duration;
+
+use std::path::{Path, PathBuf};
 
 use hng_core::hub::backup::{self, BackupError};
 use hng_core::hub::root::{self, RootError, SshWait, Stage};
 use hng_core::hub::status::{self, System};
+use hng_core::hub::system::{self, Mode, SystemError};
 use hng_core::net::{self, Host};
 use hng_core::owner_key;
 use hng_core::ssh::{self, SshError};
@@ -118,6 +125,8 @@ pub struct Stop {
     pub commands: Vec<String>,
     /// The phase is not in the app yet: it did not run, rather than failed.
     pub not_in_app: bool,
+    /// The Hub must stay powered and the install be run again at once: a kernel half written.
+    pub urgent: bool,
 }
 
 impl Stop {
@@ -127,6 +136,7 @@ impl Stop {
             detail: detail.into(),
             commands: Vec::new(),
             not_in_app: false,
+            urgent: false,
         }
     }
 }
@@ -146,33 +156,86 @@ pub fn run(
             Phase::Key => owner_key(),
             Phase::Root => open_hub(target, progress),
             Phase::Backup => back_up(target, progress),
+            Phase::System => switch_system(target, progress),
             Phase::Check => check_installed(target),
             _ => Err(not_in_app_yet(target)),
         },
     }
 }
 
-/// The phases after the backup are still the command-line tools.
+/// The deploy is still the command-line tool.
 pub fn not_in_app_yet(target: &Target) -> Stop {
+    not_in_app_yet_in(target, backup::harmony_folder().as_deref())
+}
+
+/// [`not_in_app_yet`] for the Harmony-NG folder `folder`: its deploy tool is `deploy_hub.py` at
+/// the top of a release, `build/deploy_hub.py` in a checkout.
+pub fn not_in_app_yet_in(target: &Target, folder: Option<&Path>) -> Stop {
     Stop {
-        title: "The next steps are not in this app yet".to_owned(),
-        detail: "The backup is saved, in the backups folder of the Harmony-NG folder. The switch \
-                 to the new system and the install are being moved into this app. Until then, \
-                 finish with this command, run in the Harmony-NG folder on this computer. Keep \
-                 the Hub plugged in."
+        title: "The last step is not in this app yet".to_owned(),
+        detail: "The Hub runs its new system, and its backups are in the backups folder of the \
+                 Harmony-NG folder. Installing Harmony-NG itself is being moved into this app. \
+                 Until then, finish with this command, run in the Harmony-NG folder on this \
+                 computer. Keep the Hub plugged in."
             .to_owned(),
-        commands: vec![install_command(target)],
+        commands: vec![deploy_command(target, folder)],
         not_in_app: true,
+        urgent: false,
     }
 }
 
-/// The Linux 6.18 system and the deploy after it, with the choice about the old setup.
-fn install_command(target: &Target) -> String {
-    let mut command = format!("python tools/install_kernel6.py {}", target.address);
+/// The deploy after the switch, with the choice about the old setup. The switch checked the
+/// kernel already: `--skip-kernel-check`, as `tools/install_kernel6.py` runs it.
+fn deploy_command(target: &Target, folder: Option<&Path>) -> String {
+    let tool = if folder.is_some_and(|f| f.join("build").join("deploy_hub.py").is_file()) {
+        "build/deploy_hub.py"
+    } else {
+        "deploy_hub.py"
+    };
+    let mut command = format!("python {tool} {} --skip-kernel-check", target.address);
     if target.old_setup == OldSetup::StartFresh {
         command.push_str(" --start-fresh");
     }
     command
+}
+
+/// What the SSH phases need: this computer's key, the host key file and the Harmony-NG folder.
+struct SshSetup {
+    key: PathBuf,
+    known_hosts: PathBuf,
+    folder: PathBuf,
+}
+
+fn ssh_setup() -> Result<SshSetup, Stop> {
+    let key = owner_key::ssh_dir()
+        .and_then(|dir| owner_key::find(&dir))
+        .map_err(|e| Stop::new("This computer's key cannot be read", format!("{e}.")))?
+        .ok_or_else(|| {
+            Stop::new(
+                "This computer's key is gone",
+                "The Hub was opened for this computer's harmony_owner key in .ssh of your home \
+                 folder, and it is not there any more. Put it back and try again.",
+            )
+        })?;
+    let known_hosts = ssh::known_hosts_file().ok_or_else(|| {
+        Stop::new(
+            "This computer has no home folder for SSH",
+            "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
+        )
+    })?;
+    let folder = backup::harmony_folder().ok_or_else(|| {
+        Stop::new(
+            "The Harmony-NG folder was not found",
+            "The backups go into its backups folder, where the restore tools look for them, \
+             and the files the install sends are in it. Start this app from the Harmony-NG \
+             folder you downloaded and try again. Nothing on the Hub was changed.",
+        )
+    })?;
+    Ok(SshSetup {
+        key: key.private_path,
+        known_hosts,
+        folder,
+    })
 }
 
 /// This computer's key for its Hubs, the one the Python tools use too; made when there is none.
@@ -284,30 +347,8 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
 /// `tools/restore_stock.py` looks: the step that makes the install undoable.
 fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let host = host(target)?;
-    let key = owner_key::ssh_dir()
-        .and_then(|dir| owner_key::find(&dir))
-        .map_err(|e| Stop::new("This computer's key cannot be read", format!("{e}.")))?
-        .ok_or_else(|| {
-            Stop::new(
-                "This computer's key is gone",
-                "The Hub was opened for this computer's harmony_owner key in .ssh of your home \
-                 folder, and it is not there any more. Put it back and try again.",
-            )
-        })?;
-    let known_hosts = ssh::known_hosts_file().ok_or_else(|| {
-        Stop::new(
-            "This computer has no home folder for SSH",
-            "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
-        )
-    })?;
-    let folder = backup::harmony_folder().ok_or_else(|| {
-        Stop::new(
-            "The Harmony-NG folder was not found",
-            "The backup goes into its backups folder, where the restore tool looks for it, \
-             and the tool the backup needs is in it. Start this app from the Harmony-NG folder \
-             you downloaded and try again. Nothing on the Hub was changed.",
-        )
-    })?;
+    let setup = ssh_setup()?;
+    let folder = setup.folder.clone();
     let request = backup::Request {
         dir: folder.join(backup::BACKUP_DIR),
         busybox: backup::find_stock_busybox(Some(&folder)),
@@ -317,7 +358,7 @@ fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Sto
 
     progress("connecting over SSH".to_owned());
     let mut session =
-        ssh::Session::connect(&host, &key.private_path, &known_hosts).map_err(|e| ssh_stop(&e))?;
+        ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
     let mut last = None;
     let taken = backup::backup_stock(&mut session, &request, &mut |stage| {
         let words = match stage {
@@ -330,12 +371,137 @@ fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Sto
             progress(words.clone());
             last = Some(words);
         }
-    })
-    .map_err(|e| backup_stop(&e))?;
+    });
+    let taken = match taken {
+        // Try again after the switch: the backup taken before it stands
+        Err(BackupError::NotStock { .. }) if has_backup(&request.dir, &target.address) => {
+            return Ok(Ran::done("taken before the switch"));
+        }
+        other => other.map_err(|e| backup_stop(&e))?,
+    };
     Ok(Ran::done(format!(
         "{:.1} MB saved",
         taken.bytes as f64 / (1024.0 * 1024.0)
     )))
+}
+
+/// A backup of this Hub's stock state in `dir`: the stock backup, or the switch's partitions.
+fn has_backup(dir: &Path, address: &str) -> bool {
+    if dir.join(backup::LATEST).is_file() {
+        return true;
+    }
+    let prefix = format!("{}-", address.to_ascii_lowercase());
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.filter_map(Result::ok).any(|e| {
+            e.file_name().to_string_lossy().starts_with(&prefix)
+                && system::complete_backup(&e.path())
+        })
+    })
+}
+
+/// The switch to the Linux 6.18 system, then the wait for its first boot.
+fn switch_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+    let host = host(target)?;
+    let setup = ssh_setup()?;
+    let images = system::Files::in_folder(&setup.folder)
+        .load()
+        .map_err(|e| system_stop(&e))?;
+    let backups = setup.folder.join(backup::BACKUP_DIR);
+
+    progress("connecting over SSH".to_owned());
+    let mut session =
+        ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
+    let mut last = None;
+    let mut words = |stage: system::Stage| {
+        let words = match stage {
+            system::Stage::Checking => "checking the Hub".to_owned(),
+            system::Stage::BackingUp { part, .. } => format!("backing up its {part} partition"),
+            system::Stage::MakingRoom => "making room".to_owned(),
+            system::Stage::Sending { what, sent, total } => {
+                format!("copying {what}, {}%", sent * 100 / total.max(1))
+            }
+            system::Stage::WritingKernel => "writing the kernel: keep the power on".to_owned(),
+            system::Stage::Restarting => "the Hub restarts".to_owned(),
+            system::Stage::WaitingForHub => "its first start, a few minutes".to_owned(),
+        };
+        if last.as_ref() != Some(&words) {
+            progress(words.clone());
+            last = Some(words);
+        }
+    };
+    let switched = match system::switch_from_stock(&mut session, &images, &backups, &mut words) {
+        // Try again after the switch: done already
+        Err(SystemError::NotStock {
+            mode: Mode::Current,
+        }) => return Ok(Ran::done("on Linux 6.18 already")),
+        other => other.map_err(|e| system_stop(&e))?,
+    };
+    drop(session);
+    let (mut back, kernel) = system::wait_back(
+        &mut || {
+            ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+                .map(|s| Box::new(s) as Box<dyn ssh::Remote>)
+        },
+        &mut std::thread::sleep,
+        &mut words,
+    )
+    .map_err(|e| system_stop(&e))?;
+    let done = system::finish(back.as_mut(), &images, switched, kernel, &mut words);
+    Ok(Ran::done(format!(
+        "Linux {}",
+        done.kernel.split('-').next().unwrap_or(&done.kernel)
+    )))
+}
+
+pub fn system_stop(error: &SystemError) -> Stop {
+    match error {
+        SystemError::Ssh(ssh) => ssh_stop(ssh),
+        SystemError::Files { .. } | SystemError::BadFile { .. } | SystemError::Local { .. } => {
+            Stop::new(
+                "The new system's files are missing or damaged",
+                format!(
+                    "{error}. Download the Harmony-NG release again and start this app from its \
+                     folder. Nothing on the Hub was changed."
+                ),
+            )
+        }
+        SystemError::UnknownKernel(_) | SystemError::NotStock { .. } => Stop::new(
+            "The Hub does not run the stock firmware",
+            format!("{error}."),
+        ),
+        SystemError::UpdateRunning => Stop::new("The Hub is busy", format!("{error}.")),
+        SystemError::NoPskey => Stop::new(
+            "The Hub is missing its Bluetooth files",
+            format!("{error}."),
+        ),
+        SystemError::Room(_) => Stop::new(
+            "The Hub has no room for the new system",
+            format!("{error}."),
+        ),
+        SystemError::Command { .. } | SystemError::NoPartition(_) | SystemError::Mismatch(_) => {
+            Stop::new(
+                "The switch did not finish",
+                format!(
+                    "{error}. The kernel was not written: the Hub still has its old system. Try \
+                     again."
+                ),
+            )
+        }
+        SystemError::KernelNotWritten { .. } => {
+            Stop::new("The new kernel was not written", format!("{error}."))
+        }
+        SystemError::KernelIncomplete { .. } => Stop {
+            urgent: true,
+            ..Stop::new(
+                "Do not unplug the Hub",
+                format!("{error}. In this app, press Try again now."),
+            )
+        },
+        SystemError::NotBack | SystemError::BackWrong { .. } => Stop::new(
+            "The Hub did not come back on its new system",
+            format!("{error}."),
+        ),
+    }
 }
 
 fn backup_stop(error: &BackupError) -> Stop {
@@ -429,16 +595,19 @@ fn host(target: &Target) -> Result<Host, Stop> {
 /// The install talks to the Hub over the network from here on: check that this computer
 /// reaches it, and that it runs the stock firmware.
 fn find_on_network(target: &Target) -> Result<Ran, Stop> {
-    let found = status::over_network(&host(target)?).map_err(|e| {
-        Stop::new(
-            format!("This computer cannot reach the Hub at {}", target.address),
-            format!(
-                "{e}. This computer and the Hub must be on the same network. Some routers keep \
-                 Wi-Fi devices apart (a guest network, or \"AP isolation\"): join this computer \
-                 to the Hub's network and try again."
-            ),
-        )
-    })?;
+    let host = host(target)?;
+    let found = status::over_network(&host).map_err(|e| {
+        // Try again mid-install: on its new system, before Harmony-NG, the Hub answers SSH only
+        if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
+            return None;
+        }
+        Some(e)
+    });
+    let found = match found {
+        Ok(found) => found,
+        Err(None) => return Ok(Ran::done(format!("at {}, mid-install", target.address))),
+        Err(Some(e)) => return Err(network_stop(target, &e)),
+    };
     match found.system {
         System::Stock { .. } => Ok(Ran::done(format!("at {}", target.address))),
         System::HarmonyNg => Err(Stop::new(
@@ -450,6 +619,17 @@ fn find_on_network(target: &Target) -> Result<Ran, Stop> {
             "Unplug it, plug it in again and start over.",
         )),
     }
+}
+
+fn network_stop(target: &Target, e: &net::NetError) -> Stop {
+    Stop::new(
+        format!("This computer cannot reach the Hub at {}", target.address),
+        format!(
+            "{e}. This computer and the Hub must be on the same network. Some routers keep \
+             Wi-Fi devices apart (a guest network, or \"AP isolation\"): join this computer \
+             to the Hub's network and try again."
+        ),
+    )
 }
 
 /// The end: Harmony-NG answers at the address, with its version and web UI.
@@ -485,7 +665,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         Phase::Key => (1, "made".to_owned()),
         Phase::Root => (5, "SSH open".to_owned()),
         Phase::Backup => (4, "2.1 MB saved".to_owned()),
-        Phase::System => (6, "Linux 6.18".to_owned()),
+        Phase::System => (2, "Linux 6.18.65".to_owned()),
         Phase::Deploy => (
             5,
             match target.old_setup {
@@ -502,6 +682,17 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
             std::thread::sleep(Duration::from_millis(500));
         }
         progress("waiting for SSH, up to two minutes".to_owned());
+    }
+    if phase == Phase::System {
+        for words in [
+            "backing up its kernel partition",
+            "copying the root file system image, 60%",
+            "writing the kernel: keep the power on",
+            "its first start, a few minutes",
+        ] {
+            progress(words.to_owned());
+            std::thread::sleep(Duration::from_millis(1500));
+        }
     }
     std::thread::sleep(Duration::from_secs(seconds));
     let installed = (phase == Phase::Check).then(|| Installed {
@@ -525,27 +716,48 @@ mod tests {
 
     #[test]
     fn starting_fresh_reaches_the_deploy() {
-        let commands = not_in_app_yet(&target(OldSetup::StartFresh)).commands;
+        let commands = not_in_app_yet_in(&target(OldSetup::StartFresh), None).commands;
         assert_eq!(
-            commands.last().map(String::as_str),
-            Some("python tools/install_kernel6.py 192.168.1.50 --start-fresh")
+            commands,
+            ["python deploy_hub.py 192.168.1.50 --skip-kernel-check --start-fresh"]
         );
     }
 
     #[test]
     fn keeping_the_setup_is_the_deploy_as_it_is() {
-        let commands = not_in_app_yet(&target(OldSetup::Keep)).commands;
+        let commands = not_in_app_yet_in(&target(OldSetup::Keep), None).commands;
         assert_eq!(
-            commands.last().map(String::as_str),
-            Some("python tools/install_kernel6.py 192.168.1.50")
+            commands,
+            ["python deploy_hub.py 192.168.1.50 --skip-kernel-check"]
         );
-        assert!(commands.iter().all(|c| !c.contains("--start-fresh")));
     }
 
     #[test]
-    fn the_backup_is_no_command_any_more() {
-        let stop = not_in_app_yet(&target(OldSetup::Keep));
-        assert_eq!(stop.commands.len(), 1);
-        assert!(stop.commands.iter().all(|c| !c.contains("backup")));
+    fn a_checkout_has_the_deploy_in_build() {
+        let folder = std::env::temp_dir().join(format!("hng-deploy-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("build")).unwrap();
+        std::fs::write(folder.join("build").join("deploy_hub.py"), "").unwrap();
+        let commands = not_in_app_yet_in(&target(OldSetup::Keep), Some(&folder)).commands;
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(
+            commands,
+            ["python build/deploy_hub.py 192.168.1.50 --skip-kernel-check"]
+        );
+    }
+
+    #[test]
+    fn a_backup_from_before_the_switch_is_found() {
+        let dir = std::env::temp_dir().join(format!("hng-has-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!has_backup(&dir, "10.0.0.9"));
+        let parts = dir.join("10.0.0.9-20261211-090000");
+        std::fs::create_dir_all(&parts).unwrap();
+        for p in system::BACKUP_PARTS {
+            std::fs::write(parts.join(format!("{p}.bin")), b"x").unwrap();
+        }
+        assert!(has_backup(&dir, "10.0.0.9"));
+        assert!(!has_backup(&dir, "10.0.0.99"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
