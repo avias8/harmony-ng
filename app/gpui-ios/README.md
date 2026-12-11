@@ -22,6 +22,12 @@ It has the shell's three screens, one Rust code base for both systems:
   widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
   to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
   activity's commands again, then asks about each device with only a power toggle.
+- **Layout for the thumb**: the remote's controls sit at the bottom of the screen; the activity's
+  favourites and on-screen buttons from the Hub's setup are chips above them (still in More too).
+  The row under the D-pad is Back, Home, Exit (Play when no device has Exit), Mute.
+- **Double presses**: the Hub drops a second press of the same key within 90 ms (its duplicate
+  filter), so the sender holds such a repeat until 130 ms after the first: a double press of Home
+  reaches the Apple TV as two presses.
 - **Keys go over the live WebSocket** (`send_command` with `live`, docs/API.md 10.3) while it is
   up, without waiting for an answer, so a swipe's keys never queue behind each other's round
   trips; refusals come back as `ack` events naming the key. While it is down, keys go as

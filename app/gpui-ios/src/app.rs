@@ -1645,7 +1645,11 @@ impl HngApp {
                 utility_h,
                 cx,
             ))
-            .child(self.round_key(Key::Exit, "close", utility_h, cx))
+            .child(if self.keymap.binding(Key::Exit).is_some() {
+                self.round_key(Key::Exit, "close", utility_h, cx)
+            } else {
+                self.round_key(Key::Play, "play", utility_h, cx)
+            })
             .child(self.round_key(Key::Mute, "mute", utility_h, cx));
 
         let keypad = div()
@@ -1684,13 +1688,10 @@ impl HngApp {
             .justify_center()
             .text_size(px(size::SUBTITLE))
             .text_color(theme::muted())
-            .child(
-                self.last_sent
-                    .clone()
-                    .unwrap_or_else(|| "Hold Vol, Ch or an arrow to repeat it".into()),
-            );
+            .children(self.last_sent.clone());
 
         div()
+            .flex_1()
             .flex()
             .flex_col()
             .gap_4()
@@ -1708,7 +1709,12 @@ impl HngApp {
             })
             .when_some(self.mode_tabs(cx), |d, tabs| d.child(tabs))
             .map(|d| match self.shown_mode() {
-                Mode::Buttons => d.child(transport).child(keypad),
+                // The keys used most sit lowest, where the thumb rests; favourites above them.
+                Mode::Buttons => d
+                    .children(self.quick_strip(width, cx))
+                    .child(div().flex_1())
+                    .child(transport)
+                    .child(keypad),
                 Mode::Keyboard => d.child(self.keyboard_view(cx)),
                 Mode::Touchpad => d.child(self.touchpad_view(width, cx)),
                 Mode::Gestures => d.child(self.gestures_view(width, cx)),
@@ -2304,82 +2310,118 @@ impl HngApp {
         width: f32,
         cx: &mut Context<Self>,
     ) -> Div {
-        let inner = width - 32.;
         let mut grid = div().flex().flex_wrap().gap_2();
         for (i, b) in buttons.iter().enumerate() {
-            let w = match b.width {
-                Width::Full => inner,
-                Width::Half => ((inner - 8.) / 2.).floor(),
-                Width::Third => ((inner - 16.) / 3.).floor(),
-            };
-            let Some(device_name) = self.keymap.device_name(&b.device_id) else {
-                continue;
-            };
-            let binding = Binding {
-                device_id: b.device_id.clone(),
-                device_name,
-                command: b.command.clone(),
-                from_setup: true,
-            };
-            let id = format!("{prefix}-{i}");
-            let asking = self
-                .confirm
-                .as_ref()
-                .is_some_and(|(c, at)| *c == id && at.elapsed() < CONFIRM_WINDOW);
-            let (label, confirm) = (b.label.clone(), b.confirm);
-            grid = grid.child(
-                div()
-                    .id(SharedString::from(id.clone()))
-                    .w(px(w))
-                    .h(px(if b.width == Width::Third { 64. } else { 52. }))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(14.))
-                    .bg(if asking {
-                        theme::accent_container()
-                    } else {
-                        theme::card()
-                    })
-                    .text_size(px(size::SUBTITLE))
-                    .text_center()
-                    .active(|s| s.bg(theme::key_raised()))
-                    .child(if asking {
-                        SharedString::from("Tap again")
-                    } else {
-                        SharedString::from(label.clone())
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        haptics::tap();
-                        // "confirm": a second tap within 4 s sends it, as on the remote.
-                        let again = this
-                            .confirm
-                            .as_ref()
-                            .is_some_and(|(c, at)| *c == id && at.elapsed() < CONFIRM_WINDOW);
-                        if confirm && !again {
-                            this.confirm = Some((id.clone(), Instant::now()));
-                            let id = id.clone();
-                            cx.spawn(async move |this, cx| {
-                                cx.background_executor().timer(CONFIRM_WINDOW).await;
-                                this.update(cx, |this, cx| {
-                                    if this.confirm.as_ref().is_some_and(|(c, _)| *c == id) {
-                                        this.confirm = None;
-                                        cx.notify();
-                                    }
-                                })
-                                .ok();
-                            })
-                            .detach();
-                        } else {
-                            this.confirm = None;
-                            this.send_tap(&label, &binding);
-                        }
-                        cx.notify();
-                    })),
-            );
+            if let Some(button) = self.setup_button(prefix, i, b, None, width, cx) {
+                grid = grid.child(button);
+            }
         }
         grid
+    }
+
+    /// The favourites, then the on-screen buttons, as chips wrapped over as many rows as they
+    /// need: on the remote itself, a tap away. (Not one row that scrolls sideways: this GPUI
+    /// does not scroll sideways by touch.)
+    fn quick_strip(&self, width: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let setup = self.keymap.setup();
+        let mut row = div().flex().flex_wrap().gap_2();
+        let mut any = false;
+        for (prefix, buttons) in [("qfav", &setup.favorites), ("qbtn", &setup.buttons)] {
+            for (i, b) in buttons.iter().enumerate() {
+                if let Some(button) = self.setup_button(prefix, i, b, Some(44.), width, cx) {
+                    row = row.child(button);
+                    any = true;
+                }
+            }
+        }
+        any.then(|| row.into_any_element())
+    }
+
+    /// One button of the remote setup. `strip_h`: as a chip of the quick strip, this tall and
+    /// as wide as its label; otherwise as wide as the remote has it.
+    fn setup_button(
+        &self,
+        prefix: &'static str,
+        i: usize,
+        b: &setup::Button,
+        strip_h: Option<f32>,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let inner = width - 32.;
+        let w = match b.width {
+            Width::Full => inner,
+            Width::Half => ((inner - 8.) / 2.).floor(),
+            Width::Third => ((inner - 16.) / 3.).floor(),
+        };
+        let device_name = self.keymap.device_name(&b.device_id)?;
+        let binding = Binding {
+            device_id: b.device_id.clone(),
+            device_name,
+            command: b.command.clone(),
+            from_setup: true,
+        };
+        let id = format!("{prefix}-{i}");
+        let asking = self
+            .confirm
+            .as_ref()
+            .is_some_and(|(c, at)| *c == id && at.elapsed() < CONFIRM_WINDOW);
+        let (label, confirm) = (b.label.clone(), b.confirm);
+        Some(
+            div()
+                .id(SharedString::from(id.clone()))
+                .map(|d| match strip_h {
+                    Some(h) => d.flex_none().h(px(h)).px_4().whitespace_nowrap(),
+                    None => d
+                        .w(px(w))
+                        .h(px(if b.width == Width::Third { 64. } else { 52. }))
+                        .px_2(),
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(14.))
+                .bg(if asking {
+                    theme::accent_container()
+                } else {
+                    theme::card()
+                })
+                .text_size(px(size::SUBTITLE))
+                .text_center()
+                .active(|s| s.bg(theme::key_raised()))
+                .child(if asking {
+                    SharedString::from("Tap again")
+                } else {
+                    SharedString::from(label.clone())
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    haptics::tap();
+                    // "confirm": a second tap within 4 s sends it, as on the remote.
+                    let again = this
+                        .confirm
+                        .as_ref()
+                        .is_some_and(|(c, at)| *c == id && at.elapsed() < CONFIRM_WINDOW);
+                    if confirm && !again {
+                        this.confirm = Some((id.clone(), Instant::now()));
+                        let id = id.clone();
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(CONFIRM_WINDOW).await;
+                            this.update(cx, |this, cx| {
+                                if this.confirm.as_ref().is_some_and(|(c, _)| *c == id) {
+                                    this.confirm = None;
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    } else {
+                        this.confirm = None;
+                        this.send_tap(&label, &binding);
+                    }
+                    cx.notify();
+                })),
+        )
     }
 
     // ---- Help --------------------------------------------------------------------------------
@@ -2886,11 +2928,17 @@ impl Render for HngApp {
             .child(self.top_bar(cx))
             .children(self.banner())
             .child(
-                div()
-                    .id("content")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .child(div().px_4().pt_2().pb(bottom + px(16.)).child(body)),
+                div().id("content").flex_1().overflow_y_scroll().child(
+                    // At least the screen's height, so the remote can sit at its bottom.
+                    div()
+                        .min_h_full()
+                        .flex()
+                        .flex_col()
+                        .px_4()
+                        .pt_2()
+                        .pb(bottom + px(16.))
+                        .child(body),
+                ),
             )
             .children(sheet)
             .children(snack)
