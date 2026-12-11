@@ -1,14 +1,16 @@
 //! The `hng` command-line tool.
 //!
 //! The tool shares every device operation with the desktop app through
-//! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; the
-//! other device commands report themselves as not implemented yet.
+//! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; from
+//! M2, `hub wifi` sets its Wi-Fi over USB. The other device commands report
+//! themselves as not implemented yet.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use hng_core::error::Error;
+use hng_core::hub::wifi::{Credentials, Encryption};
 use hng_core::output::{Output, OutputFormat};
 use hng_core::version::VersionInfo;
 
@@ -48,7 +50,55 @@ enum HubCommand {
         #[arg(long, value_name = "ADDR")]
         ip: Option<String>,
     },
+
+    /// Set the Wi-Fi network of a Hub on USB (2.4 GHz networks only).
+    ///
+    /// The password is asked without showing it. For scripts, put it in the
+    /// environment variable HNG_WIFI_PASSWORD, or pass --password-stdin and
+    /// write it on standard input. There is no option that takes the password
+    /// itself: it would stay in the shell history and the process list.
+    Wifi {
+        /// The network's name.
+        #[arg(long)]
+        ssid: String,
+
+        /// How the network is secured.
+        #[arg(long, value_enum, ignore_case = true, default_value = "wpa2-psk")]
+        encryption: EncryptionArg,
+
+        /// Read the password from the first line of standard input.
+        #[arg(long)]
+        password_stdin: bool,
+
+        /// How long to wait for the Hub to get an address, in seconds.
+        #[arg(long, value_name = "SECONDS", default_value_t = 40)]
+        wait: u64,
+    },
 }
+
+/// The `--encryption` values, named as the Python tool and the Hub name them.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum EncryptionArg {
+    #[value(name = "wpa2-psk")]
+    Wpa2Psk,
+    #[value(name = "wpa-psk")]
+    WpaPsk,
+    #[value(name = "none")]
+    None,
+}
+
+impl From<EncryptionArg> for Encryption {
+    fn from(value: EncryptionArg) -> Self {
+        match value {
+            EncryptionArg::Wpa2Psk => Encryption::Wpa2Psk,
+            EncryptionArg::WpaPsk => Encryption::WpaPsk,
+            EncryptionArg::None => Encryption::Open,
+        }
+    }
+}
+
+/// The environment variable that may hold the Wi-Fi password.
+const PASSWORD_ENV: &str = "HNG_WIFI_PASSWORD";
 
 fn main() -> ExitCode {
     // `args_os` rather than `args`: a non-UTF-8 argument must reach clap, which
@@ -107,15 +157,80 @@ fn first_error_line(error: &clap::Error) -> String {
 fn run(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
         Command::Version => print_result(&VersionInfo::current(), cli.json),
-        Command::Hub { command } => {
-            let HubCommand::Status { usb, ip } = command;
+        Command::Hub {
+            command: HubCommand::Status { usb, ip },
+        } => {
             if *usb {
                 let status = hng_core::hub::status::over_usb()?;
                 return print_result(&status, cli.json);
             }
             Err(hub_status_not_implemented(ip.as_deref()))
         }
+        Command::Hub {
+            command:
+                HubCommand::Wifi {
+                    ssid,
+                    encryption,
+                    password_stdin,
+                    wait,
+                },
+        } => {
+            let encryption = Encryption::from(*encryption);
+            let password = if encryption == Encryption::Open {
+                String::new()
+            } else {
+                wifi_password(ssid, *password_stdin)?
+            };
+            let credentials = Credentials::new(ssid, &password, encryption).map_err(|error| {
+                Error::InvalidArguments {
+                    message: error.to_string(),
+                }
+            })?;
+            drop(password);
+            // progress goes to stderr: stdout carries only the result
+            let json = cli.json;
+            let change = hng_core::hub::wifi::set_over_usb(
+                &credentials,
+                std::time::Duration::from_secs(*wait),
+                || {
+                    if !json {
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "Sending the settings for '{ssid}'; the Hub tests the network \
+                             first (up to about 15 s)..."
+                        );
+                    }
+                },
+            )?;
+            if change.succeeded() {
+                print_result(&change, cli.json)
+            } else {
+                Err(Error::VerificationFailed {
+                    message: change.render_text(),
+                })
+            }
+        }
     }
+}
+
+/// The Wi-Fi password: from standard input with `--password-stdin`, else
+/// from `HNG_WIFI_PASSWORD`, else asked on the terminal without echo.
+fn wifi_password(ssid: &str, from_stdin: bool) -> Result<String, Error> {
+    if from_stdin {
+        let mut line = String::new();
+        io::stdin().read_line(&mut line).map_err(Error::Io)?;
+        return Ok(line.trim_end_matches(['\r', '\n']).to_owned());
+    }
+    if let Ok(password) = std::env::var(PASSWORD_ENV) {
+        return Ok(password);
+    }
+    rpassword::prompt_password(format!("Wi-Fi password for '{ssid}': ")).map_err(|error| {
+        Error::InvalidArguments {
+            message: format!(
+                "cannot ask the password ({error}): set {PASSWORD_ENV} or pass --password-stdin"
+            ),
+        }
+    })
 }
 
 fn hub_status_not_implemented(ip: Option<&str>) -> Error {

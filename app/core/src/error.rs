@@ -14,15 +14,15 @@
 //! | 6 | No Hub found | [`Error::NoHub`] |
 //! | 7 | No permission on the USB device | [`Error::UsbPermission`] |
 //! | 8 | Device busy | [`Error::DeviceBusy`] |
-//! | 9 | Precondition failed (reserved for M2 and M3) | none yet |
-//! | 10 | Verification failed (reserved for M2 and M3) | none yet |
+//! | 9 | Precondition failed | [`Error::PreconditionFailed`] |
+//! | 10 | Verification failed | [`Error::VerificationFailed`] |
 //! | 11 | Interrupted, can resume (reserved for M3) | none yet |
 //! | 101 | Internal error (panic) | none, a bug in `hng` |
 //!
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
 //!
-//! Codes 9 to 11 are reserved for the device flows of the later milestones so
+//! Code 11 is reserved for the device flows of the later milestones so
 //! the contract stays stable, but no variant exists until a call site returns
 //! it: reserving a code does not add dead code.
 //!
@@ -80,6 +80,22 @@ pub enum Error {
         message: String,
     },
 
+    /// The device cannot do what was asked as it is, such as a Hub that offers
+    /// no Wi-Fi setup over USB.
+    #[error("{message}")]
+    PreconditionFailed {
+        /// What is missing.
+        message: String,
+    },
+
+    /// The device did what was asked, but the check after it failed, such as
+    /// a Hub that did not join the network.
+    #[error("{message}")]
+    VerificationFailed {
+        /// What the check found.
+        message: String,
+    },
+
     /// The device failed, refused a request, or did not answer.
     #[error("device error: {message}")]
     Device {
@@ -103,6 +119,8 @@ impl Error {
             Self::NoHub { .. } => 6,
             Self::UsbPermission { .. } => 7,
             Self::DeviceBusy { .. } => 8,
+            Self::PreconditionFailed { .. } => 9,
+            Self::VerificationFailed { .. } => 10,
         }
     }
 
@@ -117,6 +135,8 @@ impl Error {
             Self::UsbPermission { .. } => "usb_permission",
             Self::DeviceBusy { .. } => "device_busy",
             Self::Device { .. } => "device",
+            Self::PreconditionFailed { .. } => "precondition_failed",
+            Self::VerificationFailed { .. } => "verification_failed",
         }
     }
 
@@ -141,7 +161,21 @@ impl Error {
             Self::NoHub { message }
             | Self::UsbPermission { message }
             | Self::DeviceBusy { message }
-            | Self::Device { message } => message.clone(),
+            | Self::Device { message }
+            | Self::PreconditionFailed { message }
+            | Self::VerificationFailed { message } => message.clone(),
+        }
+    }
+}
+
+impl From<crate::hub::wifi::WifiError> for Error {
+    fn from(error: crate::hub::wifi::WifiError) -> Self {
+        use crate::hub::wifi::WifiError;
+        match error {
+            WifiError::NotOffered(_) => Self::PreconditionFailed {
+                message: error.to_string(),
+            },
+            WifiError::Usb(usb) => usb.into(),
         }
     }
 }

@@ -23,5 +23,8 @@ thiserror = "2.0"
 hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 nusb = "0.2"
 
+# Asks the Wi-Fi password without echoing it.
+rpassword = "7.5"
+
 assert_cmd = "2.0"
 predicates = "3.1"

@@ -4,7 +4,8 @@ Rust workspace for the device tools of the Harmony-NG app: the library
 `hng-core` and the command-line tool `hng`. It follows the milestones of
 [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): M0 (the workspace,
 the error and output contract, the command-line skeleton) is done; M1 (USB)
-reads a Hub over USB with `hng hub status --usb`. The other device modules are
+reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
+Wi-Fi over USB with `hng hub wifi`. The other device modules are
 empty stubs until their port from the Python tools.
 
 ## Crates
@@ -67,6 +68,7 @@ hng version
 hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
+hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
 ```
 
 `hng hub status --usb` reads the first Hub on USB (a micro-USB data cable to
@@ -100,6 +102,28 @@ How the Hub is reached:
   through usbfs (crate `nusb`). That needs the udev rule of
   [`docs/FIRST_INSTALL_HUB.md`](../docs/FIRST_INSTALL_HUB.md) (Prerequisites,
   Linux); without it the tool exits with code 7 and says so.
+
+`hng hub wifi --ssid <name>` sets the Wi-Fi network of the Hub on USB, as
+`tools/set_wifi_usb.py` does. The password is asked without echo; scripts put
+it in `HNG_WIFI_PASSWORD` or pass `--password-stdin`. There is no option that
+takes the password itself (it would stay in the shell history and the process
+list), and it appears in no output, message or log. The settings are checked
+first (a name of 1 to 32 bytes, a WPA password of 8 to 63 characters or 64 hex
+digits, no password on an open network: exit code 2 otherwise). The Hub tests
+the network before it switches and keeps its previous settings when the test
+fails; the tool then reads the status until the Hub has an address, reports a
+failure, or `--wait` seconds have passed:
+
+```text
+The Harmony Hub is on 'Home', address 192.168.1.20.
+Its web UI is at http://192.168.1.20:8089/
+```
+
+A Hub that could not join, or has no address in time, exits with code 10 and
+says why (its previous settings are kept); a Hub that offers no Wi-Fi setup
+over USB (an older Harmony-NG, the setup turned off in its settings, or its USB
+port in host mode) exits with code 9. A progress line goes to stderr while the
+Hub tests the network; stdout carries only the result.
 
 `hng hub status --ip <addr>`, and `hng hub status` with neither, are not
 implemented yet: they exit with code 3 and say so. With `--json` the error is
@@ -138,16 +162,16 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 6 | No Hub found |
 | 7 | No permission on the USB device |
 | 8 | Device busy (another program holds it) |
-| 9 | Precondition failed (reserved for M2 and M3) |
-| 10 | Verification failed (reserved for M2 and M3) |
+| 9 | Precondition failed (the Hub cannot do it as it is) |
+| 10 | Verification failed (it was done, but the check after it failed) |
 | 11 | Interrupted, can resume (reserved for M3) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 9 to 11 are reserved for the device flows of M2 and M3 and documented in
-`core/src/error.rs`; `hng` does not return them yet. Code 101 is a panic: a bug
+Code 11 is reserved for the device flows of M3 and documented in
+`core/src/error.rs`; `hng` does not return it yet. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
 
