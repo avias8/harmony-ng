@@ -87,6 +87,11 @@ def no_network(*args, **kwargs):
 
 class FirmwareCertificates(unittest.TestCase):
     def setUp(self):
+        # These tests are about the CA stores a query or download tries. The probe of whether
+        # the service answers at all (once per run) has its own tests (test_icons_offline.py):
+        # here the service answered, so each query goes straight to the stores under test.
+        fw._sus_probe["reason"] = None
+        self.addCleanup(fw._sus_probe.clear)
         for target in ("socket.create_connection", "socket.socket.connect"):
             guard = patch(target, side_effect=no_network)
             guard.start()
@@ -189,6 +194,7 @@ class FirmwareCertificates(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(f"harmony_firmware_{bundle}", root / "tools" / "harmony_firmware.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        mod._sus_probe["reason"] = None  # see setUp
         self.assertEqual(mod.REPO_DIR, root)
         return mod
 

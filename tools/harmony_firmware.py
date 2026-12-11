@@ -40,6 +40,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -330,9 +331,45 @@ def urlopen_verified(req: urllib.request.Request, timeout: float) -> tuple[Any, 
     raise first_error
 
 
+# Logitech's update service is probed once per run, briefly. When it does not answer, every query
+# after that returns at once: each used to wait out its own 10 s timeout, and the remote lookup
+# tries five skins in turn, so an install spent about a minute on a server that was down
+# (2026-12-10, on both Hubs).
+SUS_PROBE_TIMEOUT_S = 5
+_sus_probe: dict[str, Optional[str]] = {}
+
+
+def sus_unreachable_reason() -> Optional[str]:
+    """Why Logitech's update service cannot be reached, or None when it answered (any HTTP status
+    counts). Probed once per run. A certificate error is not reported here: the query itself
+    reports it, with the tip for fixing the CA store."""
+    if "reason" not in _sus_probe:
+        req = urllib.request.Request("https://sus.dhg.myharmony.com", headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            resp, _source = urlopen_verified(req, timeout=SUS_PROBE_TIMEOUT_S)
+            resp.close()
+            reason = None
+        except urllib.error.HTTPError as e:
+            e.close()
+            reason = None
+        except Exception as e:
+            reason = None if is_cert_error(e) else str(getattr(e, "reason", None) or e)
+        _sus_probe["reason"] = reason
+    return _sus_probe["reason"]
+
+
 def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
                            record_error: Optional[list] = None) -> Optional[dict[str, Any]]:
     """Query Logitech SUS for the latest image update result for a given skin ID."""
+    unreachable = sus_unreachable_reason()
+    if unreachable is not None:
+        err = urllib.error.URLError(unreachable)
+        if record_error is not None:
+            record_error.append(err)
+        if not silent_on_empty:
+            print(f"[-] Logitech's update service does not answer ({unreachable}): skin {skin_id} "
+                  "not checked.", file=sys.stderr)
+        return None
     url = f"{SUS_BASE_URL}product/{skin_id}/unit/0/image/latest?trigger=usb&channel=production"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; WOW64)",
@@ -574,6 +611,56 @@ def find_7z_executable() -> Optional[str]:
         if os.path.isfile(default_path):
             return default_path
     return None
+
+
+# Where a remote keeps the icons of its screen: the same folder extract_remote_icons() takes from
+# a firmware bundle, so an archive built from either has the same files under the same names.
+REMOTE_ICON_DIR = "opt/luadraws/appscommon/asset/"
+
+
+def remote_backup_candidates(base: Optional[pathlib.Path] = None) -> list[pathlib.Path]:
+    """Backups of a rooted remote on this computer, newest first: backups/remote/*.tar in this
+    folder and in a remote release bundle next to it (harmony-remote-*). setup_remote.py writes
+    them, with the remote's /opt/luadraws, which holds the stock icons."""
+    base = base or REPO_DIR
+    dirs = [base / "backups" / "remote"]
+    dirs += sorted(base.parent.glob("harmony-remote-*/backups/remote"))
+    found = {p.resolve() for d in dirs if d.is_dir() for p in d.glob("*.tar") if p.is_file()}
+    return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def icons_from_remote_backup(backup: pathlib.Path, archive_path: pathlib.Path) -> int:
+    """Build the icon archive from a remote backup (a plain tar): its PNGs below
+    opt/luadraws/appscommon/asset/, as icons/<path>, as extract_remote_icons() packs them. Needs
+    neither 7-Zip nor the network. Returns the icons packed; 0 (and no archive) when the backup
+    has none."""
+    with tarfile.open(backup) as src:
+        members = []
+        for m in src.getmembers():
+            name = m.name.lstrip("./")
+            if not (m.isfile() and name.startswith(REMOTE_ICON_DIR) and name.lower().endswith(".png")):
+                continue
+            rel = name[len(REMOTE_ICON_DIR):]
+            if rel and ".." not in pathlib.PurePosixPath(rel).parts:
+                members.append((rel, m))
+        if not members:
+            return 0
+        members.sort(key=lambda item: item[0])
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
+        partial = archive_path.with_name(archive_path.name + ".part")
+        try:
+            with tarfile.open(partial, "w:gz") as out:
+                for rel, m in members:
+                    info = tarfile.TarInfo(f"icons/{rel}")
+                    info.size = m.size
+                    info.mtime = m.mtime
+                    info.mode = 0o644
+                    out.addfile(info, src.extractfile(m))
+            os.replace(partial, archive_path)
+        finally:
+            if partial.exists():
+                partial.unlink()
+    return len(members)
 
 
 def extract_remote_icons(
@@ -885,6 +972,12 @@ def main():
     sub_icons = subparsers.add_parser("extract-icons", help="Extract UI icon set from remote firmware")
     sub_icons.add_argument("--firmware", help="Path to local .hfw2 bundle (auto-downloads latest if omitted)")
     sub_icons.add_argument(
+        "--from-backup",
+        help="Build --archive from a rooted remote's backup (backups/remote/*.tar) instead of firmware. "
+             "Without --firmware or --from-backup, with --archive: a remote backup on this computer is "
+             "used when there is one, before any download",
+    )
+    sub_icons.add_argument(
         "--out-dir",
         default=str(REPO_DIR / "data" / "remote_icons" / "extracted"),
         help="Output directory for extracted icons",
@@ -1001,6 +1094,27 @@ def main():
     # ACTION: extract-icons
     elif args.action == "extract-icons":
         fw_path = None
+        backups: list[pathlib.Path] = []
+        if args.from_backup:
+            backups = [pathlib.Path(args.from_backup)]
+        elif args.archive and not args.firmware:
+            backups = remote_backup_candidates()
+        if backups and not args.archive:
+            print("[-] --from-backup builds an archive: pass --archive PATH too.", file=sys.stderr)
+            sys.exit(2)
+        for backup in backups:
+            print(f"[*] Taking the stock icons from a remote backup on this computer: {backup}")
+            try:
+                count = icons_from_remote_backup(backup, pathlib.Path(args.archive))
+            except (OSError, tarfile.TarError) as e:
+                print(f"    [!] Could not read it ({e})")
+                continue
+            if count:
+                print(f"[+] {count} icons packed into {args.archive} (no download needed)")
+                return
+            print("    [!] It has no icons (no opt/luadraws/appscommon/asset in it)")
+        if args.from_backup:
+            sys.exit(1)
         if args.firmware:
             fw_path = pathlib.Path(args.firmware)
         else:
@@ -1016,7 +1130,9 @@ def main():
                 res, skin = query_latest_remote_firmware()
                 if not res or not res.get("URI"):
                     print("[-] Failed to query latest remote firmware URL. Pass --firmware PATH.hfw2, "
-                          f"or put a remote .hfw2 bundle in {firmware_dir}.", file=sys.stderr)
+                          f"or put a remote .hfw2 bundle in {firmware_dir}. A rooted Harmony touchscreen "
+                          "remote's backup has the same icons: --from-backup backups/remote/<file>.tar "
+                          "(setup_remote.py writes it).", file=sys.stderr)
                     sys.exit(1)
                 ver = res.get("Id", "latest")
                 fw_path = firmware_dir / f"remote_{skin}_{ver}.hfw2"
