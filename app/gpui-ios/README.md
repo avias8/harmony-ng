@@ -22,6 +22,14 @@ It has the shell's three screens, one Rust code base for both systems:
   widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
   to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
   activity's commands again, then asks about each device with only a power toggle.
+- **Touchpad and Keyboard** (mode tabs under the header, docs/UI_DESIGN.md 7.3). Touchpad
+  (`src/touchpad.rs`): every 44 points of swipe is one arrow, a flick coasts a few more, a short
+  touch is OK; it sends the activity's own arrow and OK keys, so it works with any device that
+  has them, infrared or Bluetooth. Keyboard (when the activity has a device with a Bluetooth
+  address): types into it as you go over the WebSocket (`bt_text`, `bt_key`, docs/API.md 10.7;
+  `src/typing.rs` turns each change of the field into Backspaces and text), Return sends Enter.
+  The iPhone keyboard's dictation works through it. Not possible through the Hub: real touch
+  (tvOS ignores a Bluetooth mouse) and Siri; those need Apple TV's own Companion protocol.
 - **Problems**: every error the app shows (a key the Hub refused, a lost live link, a failed
   sign-in, connect or Help) is kept on the phone (`src/problems.rs`, the last 200, in Application
   Support) with what was asked of the Hub and the underlying error. Each error message has Copy;

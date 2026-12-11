@@ -15,6 +15,8 @@ mod setup;
 mod store;
 mod text_input;
 mod theme;
+mod touchpad;
+mod typing;
 mod ui;
 
 use gpui::{App, AppContext, KeyBinding, TaskExt, WindowOptions, actions};

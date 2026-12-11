@@ -1,11 +1,13 @@
 //! Follows the Hub's event stream (docs/API.md 10) on a thread of its own, so the remote shows what
 //! the Hub does as it happens instead of polling. Reconnects by itself, with the first frame of
-//! every connection a full snapshot (10.14), so nothing missed while away stays wrong.
+//! every connection a full snapshot (10.14), so nothing missed while away stays wrong. Actions
+//! that exist only on the WebSocket (`bt_text`, `bt_key`, 10.7) go out on the same connection.
 
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,11 +35,33 @@ pub enum Event {
     },
     /// A configuration file changed: reload the inventory.
     ConfigChanged,
+    /// The Hub refused an action this app sent (its `ack` with `ok` false).
+    Refused {
+        action: String,
+        detail: String,
+    },
 }
 
 /// Stops the thread when dropped.
 pub struct Live {
     stop: Arc<AtomicBool>,
+    /// The connection is up: actions sent now go out at once.
+    up: Arc<AtomicBool>,
+    out: mpsc::Sender<Value>,
+}
+
+impl Live {
+    /// Sends an action (`{"action": "bt_text", ...}`) on the live connection, in order with the
+    /// ones before it. While the connection is down nothing is queued: a key typed then would
+    /// arrive late, so the caller is told instead.
+    pub fn send(&self, action: Value) -> Result<(), &'static str> {
+        if !self.up.load(Ordering::Relaxed) {
+            return Err("The Hub's live connection is down");
+        }
+        self.out
+            .send(action)
+            .map_err(|_| "The Hub's live connection is closed")
+    }
 }
 
 impl Drop for Live {
@@ -48,15 +72,21 @@ impl Drop for Live {
 
 pub fn follow(hub: &Hub) -> (Live, async_channel::Receiver<Event>) {
     let (tx, rx) = async_channel::unbounded();
+    let (out, outbox) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
+    let up = Arc::new(AtomicBool::new(false));
     let url = ws_url(&hub.origin);
     let token = hub.token().map(str::to_string);
-    let stopped = stop.clone();
+    let link = Link {
+        stop: stop.clone(),
+        up: up.clone(),
+        outbox,
+    };
     thread::Builder::new()
         .name("hub-events".into())
-        .spawn(move || run(&url, token.as_deref(), &stopped, &tx))
+        .spawn(move || run(&url, token.as_deref(), &link, &tx))
         .expect("thread");
-    (Live { stop }, rx)
+    (Live { stop, up, out }, rx)
 }
 
 /// `http://10.0.0.5:8089` → `ws://10.0.0.5:8089/ws`.
@@ -68,7 +98,15 @@ pub fn ws_url(origin: &str) -> String {
     format!("ws://{rest}/ws")
 }
 
-fn run(url: &str, token: Option<&str>, stop: &AtomicBool, tx: &async_channel::Sender<Event>) {
+/// The thread's side of `Live`.
+struct Link {
+    stop: Arc<AtomicBool>,
+    up: Arc<AtomicBool>,
+    outbox: mpsc::Receiver<Value>,
+}
+
+fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<Event>) {
+    let stop = &*link.stop;
     let mut wait = Duration::from_millis(500);
     let mut connected = false;
     while !stop.load(Ordering::Relaxed) {
@@ -76,10 +114,14 @@ fn run(url: &str, token: Option<&str>, stop: &AtomicBool, tx: &async_channel::Se
             Ok(mut ws) => {
                 wait = Duration::from_millis(500);
                 connected = true;
+                // Anything left from a connection that dropped is stale.
+                while link.outbox.try_recv().is_ok() {}
+                link.up.store(true, Ordering::Relaxed);
                 if tx.send_blocking(Event::Connected).is_err() {
                     return;
                 }
-                read(&mut ws, stop, tx);
+                read(&mut ws, link, tx);
+                link.up.store(false, Ordering::Relaxed);
                 let _ = ws.close(None);
                 if stop.load(Ordering::Relaxed) || tx.send_blocking(Event::Disconnected).is_err() {
                     return;
@@ -131,7 +173,8 @@ fn connect(url: &str, token: Option<&str>) -> Result<WebSocket<TcpStream>, Failu
         TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| other(&e))?;
     stream.set_nodelay(true).ok();
     stream
-        .set_read_timeout(Some(Duration::from_millis(250)))
+        // Short, so an action to send waits at most this long for the read to give way.
+        .set_read_timeout(Some(Duration::from_millis(25)))
         .map_err(|e| other(&e))?;
     match tungstenite::client(request, stream) {
         Ok((ws, _)) => Ok(ws),
@@ -144,10 +187,19 @@ fn connect(url: &str, token: Option<&str>) -> Result<WebSocket<TcpStream>, Failu
     }
 }
 
-fn read(ws: &mut WebSocket<TcpStream>, stop: &AtomicBool, tx: &async_channel::Sender<Event>) {
+fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<Event>) {
+    let stop = &*link.stop;
     let mut last_seen = Instant::now();
     let mut pinged = false;
+    let mut msg_id: u64 = 0;
     while !stop.load(Ordering::Relaxed) {
+        while let Ok(mut action) = link.outbox.try_recv() {
+            msg_id += 1;
+            action["msgId"] = json!(msg_id);
+            if ws.send(Message::text(action.to_string())).is_err() {
+                return;
+            }
+        }
         match ws.read() {
             Ok(Message::Text(text)) => {
                 last_seen = Instant::now();
@@ -236,6 +288,18 @@ pub fn parse(v: &Value) -> Vec<Event> {
             });
             out
         }
+        "ack" if v.get("ok") == Some(&Value::Bool(false)) => {
+            let action = v.get("action").and_then(Value::as_str).unwrap_or("action");
+            let code = v.get("code").and_then(Value::as_u64);
+            let error = v.get("error").and_then(Value::as_str).unwrap_or("refused");
+            vec![Event::Refused {
+                action: action.to_string(),
+                detail: match code {
+                    Some(c) => format!("{error} ({c})"),
+                    None => error.to_string(),
+                },
+            }]
+        }
         _ => Vec::new(),
     }
 }
@@ -243,6 +307,21 @@ pub fn parse(v: &Value) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refusals() {
+        let ok = json!({"type": "ack", "action": "bt_text", "ok": true, "msgId": 3});
+        assert!(parse(&ok).is_empty());
+        let no = json!({"type": "ack", "action": "bt_key", "ok": false, "code": 503,
+                        "error": "hub_btstack is not running"});
+        match parse(&no).as_slice() {
+            [Event::Refused { action, detail }] => {
+                assert_eq!(action, "bt_key");
+                assert_eq!(detail, "hub_btstack is not running (503)");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
 
     #[test]
     fn urls() {

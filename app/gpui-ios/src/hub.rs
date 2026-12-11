@@ -565,6 +565,9 @@ pub struct Device {
     pub kind: String,
     #[serde(default)]
     pub model: String,
+    /// The Bluetooth host this device is (or is linked to): keys and text can be typed into it.
+    #[serde(default)]
+    pub bdaddr: String,
     #[serde(default)]
     pub commands: Vec<Value>,
 }

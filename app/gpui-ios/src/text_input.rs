@@ -85,7 +85,11 @@ pub struct TextInput {
     is_selecting: bool,
 }
 
+/// The text changed (typed, deleted, dictated, or a composition updated).
+pub struct Edited;
+
 impl EventEmitter<Submitted> for TextInput {}
+impl EventEmitter<Edited> for TextInput {}
 impl EventEmitter<CompanionFilled> for TextInput {}
 
 impl TextInput {
@@ -109,6 +113,15 @@ impl TextInput {
 
     pub fn text(&self) -> String {
         self.content.to_string()
+    }
+
+    /// The text without a composition still in progress (marked text, such as dictation or an
+    /// accented letter being chosen): what has really been typed.
+    pub fn committed_text(&self) -> String {
+        match &self.marked_range {
+            Some(r) => format!("{}{}", &self.content[..r.start], &self.content[r.end..]),
+            None => self.content.to_string(),
+        }
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -443,6 +456,7 @@ impl EntityInputHandler for TextInput {
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
+        cx.emit(Edited);
     }
 
     fn replace_text_in_range(
@@ -470,6 +484,7 @@ impl EntityInputHandler for TextInput {
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
+        cx.emit(Edited);
         if submit {
             cx.emit(Submitted);
         }
@@ -510,6 +525,7 @@ impl EntityInputHandler for TextInput {
         self.selection_reversed = false;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
+        cx.emit(Edited);
     }
 
     fn bounds_for_range(

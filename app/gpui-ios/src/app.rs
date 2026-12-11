@@ -22,8 +22,10 @@ use crate::problems::{self, Problem, Problems};
 use crate::sender::Sender;
 use crate::setup::{self, Setup, Width};
 use crate::store;
-use crate::text_input::{CompanionFilled, Submitted, TextInput};
+use crate::text_input::{CompanionFilled, Edited, Submitted, TextInput};
 use crate::theme::{self, size};
+use crate::touchpad::{self, Dir, Gesture};
+use crate::typing;
 use crate::ui::{self, Tone};
 use serde_json::Value;
 
@@ -71,6 +73,16 @@ struct Held {
     key: Key,
     binding: Binding,
     _heartbeat: Task<()>,
+}
+
+/// What the running remote shows under its header (docs/UI_DESIGN.md 7.3, mode tabs).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Buttons,
+    /// Types into the activity's Bluetooth device as you go.
+    Keyboard,
+    /// Swipes for arrows, a tap for OK.
+    Touchpad,
 }
 
 struct Snack {
@@ -128,8 +140,16 @@ pub struct HngApp {
     sheet: Option<Sheet>,
     snack: Option<Snack>,
     link: Link,
+    mode: Mode,
+    /// The Keyboard tab's field, and what the TV has been sent of it.
+    tv_text: Entity<TextInput>,
+    typed: String,
+    /// The touchpad's touch in progress, its clock, and the presses of a flick still coming.
+    touch: touchpad::Touch,
+    epoch: Instant,
+    coast: Option<Task<()>>,
 
-    _live: Option<Live>,
+    live: Option<Live>,
     tasks: Vec<Task<()>>,
     snack_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -144,7 +164,14 @@ impl HngApp {
                 .with_companion(TextContentType::Password)
         });
         let password = cx.new(|cx| TextInput::new("Password", TextContentType::Password, cx));
+        let tv_text = cx.new(|cx| TextInput::new("Type here", TextContentType::Unspecified, cx));
         let subscriptions = vec![
+            cx.subscribe_in(&tv_text, window, |this, _, _: &Edited, _, cx| {
+                this.tv_text_edited(cx)
+            }),
+            cx.subscribe_in(&tv_text, window, |this, _, _: &Submitted, _, cx| {
+                this.tv_enter(cx)
+            }),
             cx.subscribe_in(&address, window, |this, _, _: &Submitted, _, cx| {
                 this.connect_typed(cx)
             }),
@@ -201,7 +228,13 @@ impl HngApp {
             sheet: None,
             snack: None,
             link: Link::Connecting,
-            _live: None,
+            mode: Mode::Buttons,
+            tv_text,
+            typed: String::new(),
+            touch: Default::default(),
+            epoch: Instant::now(),
+            coast: None,
+            live: None,
             tasks: Vec::new(),
             snack_timer: None,
             _subscriptions: subscriptions,
@@ -215,7 +248,7 @@ impl HngApp {
 
     /// Stops what follows the Hub: the event stream, the key sender, held keys.
     fn leave_remote(&mut self) {
-        self._live = None;
+        self.live = None;
         self.tasks.clear();
         self.sender = None;
         self.held = None;
@@ -430,7 +463,7 @@ impl HngApp {
         }));
 
         let (live, events) = live::follow(&hub);
-        self._live = Some(live);
+        self.live = Some(live);
         self.tasks.push(cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 if this
@@ -548,6 +581,17 @@ impl HngApp {
                 .detach();
             }
             Event::Unauthorized => return self.show_sign_in(cx),
+            Event::Refused { action, detail } => {
+                let what = match action.as_str() {
+                    "bt_text" | "bt_key" => "The Hub couldn't type that",
+                    _ => "The Hub refused that",
+                };
+                self.problem(
+                    format!("{what}: {detail}"),
+                    format!("WebSocket {action}\n{detail}"),
+                    cx,
+                );
+            }
             Event::Activity(state) => self.on_activity(state, cx),
             Event::Progress(step) => self.on_progress(step),
             Event::Devices { states, full } => {
@@ -601,8 +645,149 @@ impl HngApp {
             }
             self.help = None;
             self.confirm = None;
+            self.coast = None;
+            self.typed.clear();
+            self.tv_text.update(cx, |t, cx| t.set_text("", cx));
         }
         cx.notify();
+    }
+
+    // ---- Remote: Keyboard and Touchpad ----------------------------------------------------------
+
+    /// The running activity's Bluetooth device, which text can be typed into: its address and name.
+    fn bt_host(&self) -> Option<(String, String)> {
+        let a = self.running_activity()?;
+        let devices = activity_devices(a, &self.devices);
+        let linked = devices.iter().filter(|d| !d.bdaddr.is_empty());
+        let bluetooth = |d: &&Device| {
+            let k = d.kind.to_ascii_lowercase();
+            k.starts_with("bt") || k.contains("bluetooth")
+        };
+        let d = linked.clone().find(bluetooth).or(linked.clone().next())?;
+        Some((d.bdaddr.clone(), d.name.clone()))
+    }
+
+    fn bt_send(&mut self, action: Value, cx: &mut Context<Self>) -> bool {
+        let Some(live) = &self.live else { return false };
+        match live.send(action.clone()) {
+            Ok(()) => true,
+            Err(e) => {
+                self.problem(
+                    format!("Couldn't type: {e}"),
+                    format!("WebSocket {action}\n{e}"),
+                    cx,
+                );
+                false
+            }
+        }
+    }
+
+    fn bt_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some((target, _)) = self.bt_host() else {
+            return false;
+        };
+        self.bt_send(
+            serde_json::json!({"action": "bt_key", "key": key, "keyAction": "tap", "target": target}),
+            cx,
+        )
+    }
+
+    /// The field changed: send the TV the difference.
+    fn tv_text_edited(&mut self, cx: &mut Context<Self>) {
+        let Some((target, name)) = self.bt_host() else {
+            return;
+        };
+        let now = self.tv_text.read(cx).committed_text();
+        let typed = typing::diff(&self.typed, &now);
+        if typed == typing::Typed::default() {
+            return;
+        }
+        for _ in 0..typed.backspaces {
+            if !self.bt_key("backspace", cx) {
+                return;
+            }
+        }
+        for chunk in typing::chunks(&typed.text) {
+            let action = serde_json::json!({"action": "bt_text", "text": chunk, "target": target});
+            if !self.bt_send(action, cx) {
+                return;
+            }
+        }
+        self.typed = now;
+        self.last_sent = Some(format!("Typing into {name}").into());
+        cx.notify();
+    }
+
+    /// Return: Enter on the TV, and a fresh field for what comes next.
+    fn tv_enter(&mut self, cx: &mut Context<Self>) {
+        // Whatever the field still composes goes first.
+        self.tv_text_edited(cx);
+        if self.bt_key("enter", cx) {
+            self.typed.clear();
+            self.tv_text.update(cx, |t, cx| t.set_text("", cx));
+            self.last_sent = Some("Enter".into());
+            cx.notify();
+        }
+    }
+
+    /// Deletes everything this field typed, on the TV too.
+    fn tv_clear(&mut self, cx: &mut Context<Self>) {
+        self.tv_text.update(cx, |t, cx| t.set_text("", cx));
+        self.tv_text_edited(cx);
+    }
+
+    fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        self.mode = mode;
+        self.coast = None;
+        if mode == Mode::Keyboard {
+            let handle = self.tv_text.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        } else {
+            window.blur(cx);
+        }
+        cx.notify();
+    }
+
+    fn on_gesture(&mut self, gesture: Gesture, cx: &mut Context<Self>) {
+        let key = |d: Dir| match d {
+            Dir::Up => Key::Up,
+            Dir::Down => Key::Down,
+            Dir::Left => Key::Left,
+            Dir::Right => Key::Right,
+        };
+        match gesture {
+            Gesture::Step(d) => {
+                self.coast = None;
+                self.pad_tap(key(d));
+            }
+            Gesture::Tap => {
+                self.coast = None;
+                self.pad_tap(Key::Select);
+            }
+            Gesture::Coast(d, n) => {
+                let k = key(d);
+                // Further presses, slowing down, as the focus glides on.
+                self.coast = Some(cx.spawn(async move |this, cx| {
+                    for i in 0..n {
+                        let gap = 70 + 25 * u64::from(i);
+                        cx.background_executor()
+                            .timer(Duration::from_millis(gap))
+                            .await;
+                        if this.update(cx, |this, _| this.pad_tap(k)).is_err() {
+                            return;
+                        }
+                    }
+                }));
+            }
+        }
+        cx.notify();
+    }
+
+    fn pad_tap(&mut self, key: Key) {
+        if let Some(binding) = self.keymap.binding(key) {
+            haptics::tap();
+            self.send_tap(&key.label(), &binding);
+        }
     }
 
     fn on_progress(&mut self, step: Progress) {
@@ -1488,10 +1673,182 @@ impl HngApp {
                         .children(chips.into_iter().map(|(t, c)| ui::chip(t, c))),
                 )
             })
-            .child(transport)
-            .child(keypad)
+            .when_some(self.mode_tabs(cx), |d, tabs| d.child(tabs))
+            .map(|d| match self.shown_mode() {
+                Mode::Buttons => d.child(transport).child(keypad),
+                Mode::Keyboard => d.child(self.keyboard_view(cx)),
+                Mode::Touchpad => d.child(self.touchpad_view(width, cx)),
+            })
             .child(status)
             .into_any_element()
+    }
+
+    /// The modes this activity offers: Keyboard with a Bluetooth device, Touchpad with arrows.
+    fn modes(&self) -> Vec<Mode> {
+        let mut modes = vec![Mode::Buttons];
+        if self.keymap.binding(Key::Up).is_some() && self.keymap.binding(Key::Select).is_some() {
+            modes.push(Mode::Touchpad);
+        }
+        if self.bt_host().is_some() {
+            modes.push(Mode::Keyboard);
+        }
+        modes
+    }
+
+    fn shown_mode(&self) -> Mode {
+        if self.modes().contains(&self.mode) {
+            self.mode
+        } else {
+            Mode::Buttons
+        }
+    }
+
+    fn mode_tabs(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let modes = self.modes();
+        if modes.len() < 2 {
+            return None;
+        }
+        let shown = self.shown_mode();
+        let tabs =
+            modes.into_iter().map(|m| {
+                let (id, label) = match m {
+                    Mode::Buttons => ("mode-buttons", "Buttons"),
+                    Mode::Keyboard => ("mode-keyboard", "Keyboard"),
+                    Mode::Touchpad => ("mode-touchpad", "Touchpad"),
+                };
+                let on = m == shown;
+                div()
+                    .id(id)
+                    .flex_1()
+                    .h(px(36.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .text_size(px(size::SUBTITLE))
+                    .when(on, |d| {
+                        d.bg(theme::accent_container())
+                            .text_color(theme::on_accent_container())
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .when(!on, |d| d.text_color(theme::muted()))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.set_mode(m, window, cx)
+                    }))
+            });
+        Some(
+            div()
+                .flex()
+                .gap_1()
+                .p_1()
+                .rounded_full()
+                .bg(theme::card())
+                .children(tabs),
+        )
+    }
+
+    fn keyboard_view(&mut self, cx: &mut Context<Self>) -> Div {
+        let name = self.bt_host().map(|(_, n)| n).unwrap_or_default();
+        let key_chip = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(48.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(14.))
+                .bg(theme::key())
+                .active(|s| s.bg(theme::key_raised()))
+                .child(label)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(ui::subtitle(format!(
+                "What you type appears on {name} as you go. Return sends Enter."
+            )))
+            .child(self.tv_text.clone())
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(key_chip("kb-delete", "Delete").on_click(cx.listener(
+                        |this, _: &ClickEvent, _, cx| {
+                            // The TV's text may be older than this field: delete there too.
+                            if this.typed.is_empty() {
+                                haptics::tap();
+                                this.bt_key("backspace", cx);
+                            } else {
+                                let mut t = this.typed.clone();
+                                t.pop();
+                                this.tv_text.update(cx, |f, cx| f.set_text(&t, cx));
+                                this.tv_text_edited(cx);
+                            }
+                        },
+                    )))
+                    .child(
+                        key_chip("kb-clear", "Clear")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.tv_clear(cx))),
+                    )
+                    .child(
+                        key_chip("kb-enter", "Enter")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.tv_enter(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(size::CAPTION))
+                    .text_color(theme::muted())
+                    .child("To speak instead, tap the microphone on the iPhone keyboard."),
+            )
+    }
+
+    fn touchpad_view(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
+        let entity = cx.entity().downgrade();
+        let surface = div()
+            .w(px(width - 32.))
+            .h(px((width - 32.) * 0.9))
+            .rounded(px(28.))
+            .bg(theme::key())
+            .border_1()
+            .border_color(theme::border())
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .text_color(theme::muted())
+            .child(div().text_size(px(size::BODY)).child("Swipe to move"))
+            .child(
+                div()
+                    .text_size(px(size::CAPTION))
+                    .child("Tap for OK · flick to go further"),
+            );
+        let pad = touchpad::pad(surface, self.touch.clone(), self.epoch, move |g, _, cx| {
+            entity.update(cx, |this, cx| this.on_gesture(g, cx)).ok();
+        });
+        let home = if self.keymap.binding(Key::Home).is_some() {
+            Key::Home
+        } else {
+            Key::Menu
+        };
+        let keys = div()
+            .flex()
+            .justify_between()
+            .child(self.round_key(Key::Back, "back", 56., cx))
+            .child(self.round_key(
+                home,
+                if home == Key::Home { "home" } else { "menu" },
+                56.,
+                cx,
+            ))
+            .child(self.round_key(Key::Play, "play", 56., cx))
+            .child(self.round_key(Key::VolumeDown, "minus", 56., cx))
+            .child(self.round_key(Key::VolumeUp, "plus", 56., cx));
+        div().flex().flex_col().gap_4().child(pad).child(keys)
     }
 
     fn is_pressed(&self, key: Key) -> bool {
