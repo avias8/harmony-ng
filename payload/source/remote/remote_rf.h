@@ -33,6 +33,8 @@ void send_unit_id_rf(void);
 void send_remote_config_backup_rf(void);
 void rf_send_activity_start(const char *act_id);
 void rf_send_help_request(const char *act_id);
+/* RF_MSG_PAIR_INPUT: a step of the Hub's network device pairing session */
+void rf_send_pair_input(const uint8_t *payload, int len);
 void rf_send_help_answer(const char *dev_id, bool on);
 /* Sleep Timer: minutes 1..240 start it, 0 cancels it, RF_SLEEP_QUERY asks for the state */
 void rf_send_sleep_request(const char *act_id, uint16_t minutes);

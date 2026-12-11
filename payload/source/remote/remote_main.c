@@ -681,7 +681,7 @@ int main(int argc, char **argv) {
         if (s_nav_hold_code != 0 && now_ms >= s_nav_hold_next_ms) {
             /* the kernel's key state ends it too: a release that was never read would move the
              * selection (and keep the screen on) until the next key */
-            if (!g_screen_on || g_menu_open || ui_help_active() || ui_sleep_active() || !remote_hard_key_down(s_nav_hold_code)) {
+            if (!g_screen_on || g_menu_open || ui_help_active() || ui_netpair_active() || ui_sleep_active() || !remote_hard_key_down(s_nav_hold_code)) {
                 s_nav_hold_code = 0; /* the release can come while the screen is dark or the menu open */
             } else if (!g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating) {
                 /* the gates a key event passes: an overlay pauses the steps */
@@ -757,6 +757,7 @@ int main(int argc, char **argv) {
         }
 
         ui_help_tick(now_ms);
+        ui_netpair_tick(now_ms);
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
 
@@ -950,6 +951,8 @@ int main(int argc, char **argv) {
                     if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ev.code)) continue;
                     /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
                     if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ev.code)) continue;
+                    /* Add network device takes the D-pad, OK, Back and the number keys */
+                    if (!g_menu_open && ui_netpair_active() && ev.value != 0 && ui_netpair_handle_key(ev.code)) continue;
                     /* The Sleep Timer screen too */
                     if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
 
