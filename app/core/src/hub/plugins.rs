@@ -70,6 +70,11 @@ impl Session {
         self.token.is_some()
     }
 
+    /// The session token, for another of the Hub's routes or its WebSocket. Never log it.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref().filter(|t| !t.is_empty())
+    }
+
     /// Sends a shared call, with the token when there is one.
     fn send(&self, call: &Call) -> Result<Response, NetError> {
         let request = Request {

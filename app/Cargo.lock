@@ -927,6 +927,7 @@ dependencies = [
  "ed25519-compact",
  "hidapi",
  "hng-plugins",
+ "hng-remotes",
  "md-5",
  "nusb",
  "russh",
@@ -943,6 +944,13 @@ name = "hng-plugins"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "hng-remotes"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 
