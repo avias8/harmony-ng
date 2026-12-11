@@ -415,7 +415,7 @@ fn harmony_keys(smart_home: bool) -> Design {
     );
     keys.push(dot(&["VolumeMute"], "MUTE", 50.0, ry + 11.0, 15.0));
     keys.push(dot(&["Dvr"], "DVR", 50.0, ry + 36.0, 12.0));
-    let ty = ry + 60.0;
+    let ty = ry + 64.0; // room for the rockers' captions
     row3(
         &mut keys,
         ty,
