@@ -2109,6 +2109,9 @@ Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` wri
   }
   ```
   Without a status file (`hub_btstack` not started): `{"ok": true, "running": false, "state": "stopped", "connected": false, "pairing": false, "hosts": []}`.
+  With a BD Remote registered or being registered (`POST /api/bt-bd-remote`) the status has
+  `"bd_remote": {"addr": "00:11:22:33:44:55", "connected": false, "pairing": false}` too
+  (`connected`: its link is up, which it is only around a key press).
 
 ### 6.2 Host Pairing Mode
 #### `POST /api/bt-pairing`
@@ -2182,6 +2185,23 @@ send `0000`.
 - **Errors**: `400` for a PIN that is not 1 to 16 digits (a JSON number is refused: it loses
   leading zeros); `409` for a PIN while `pin.state` is not `waiting` (a cancel is always taken);
   `503` while `hub_btstack` is not running; `500` when `hub_btstack` did not take the command.
+
+### 6.2b BD Remote as an input
+#### `POST /api/bt-bd-remote`
+Registers a Sony BD Remote Control (the PlayStation 3's Bluetooth remote) to the Hub as an input,
+or forgets it. Its keys work like the BLE remote's: each is a button name looked up in the remote
+map (`POST /api/remote-mapping-save`) for the current activity, so a key does whatever the map
+says, for any device. The keys both remotes have keep the BLE remote's names (`up`, `down`,
+`left`, `right`, `select`, `back`, `home`, `0` to `9`; `back` is the key printed BACK, the Circle
+key, which goes back in the PS3's menus); the others are the key's name in lower case (`return`,
+`play`, `pause`, `stop`, `triangle`, `topmenu`, `popupmenu`, `display`, `red`...). `return` is the
+RETURN key, which steps back in a disc's own menus. Admin only.
+
+- **Request Body**: `{"action": "pair"}` (hold START + ENTER on the remote first: the Hub looks
+  for it for about 10 s) or `{"action": "forget"}`
+- **Response `200 OK`**: `{"ok": true, "action": "pair", "message": "..."}`; the result shows in
+  `bd_remote` of `GET /api/bt-status`
+- **Error `400`**: another `action`; **`503`**: Bluetooth is off
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`
