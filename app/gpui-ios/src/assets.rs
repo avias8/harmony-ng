@@ -14,6 +14,12 @@ macro_rules! icons {
 }
 
 icons!(
+    "subtitles",
+    "sliders",
+    "input",
+    "eject",
+    "skip-forward",
+    "skip-back",
     "account",
     "alert",
     "back",

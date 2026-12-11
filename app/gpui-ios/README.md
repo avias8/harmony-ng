@@ -44,6 +44,13 @@ It has the shell's three screens, one Rust code base for both systems:
   holds this phone's side (who is signed in, kept problems, Choose another Hub, Sign out). Tabs
   under the remote: *Activity* (the running remote, or the list), *Favorites* (every activity's
   favourites; one in another activity starts it, then sends), *Devices* (any device's own remote).
+- **Layouts per device**: a chosen device (a chip, or from Devices) gets a remote for its kind
+  (`src/profiles.rs` sorts its commands, `src/app/device_panel.rs` lays them out). A receiver:
+  power, sound modes, sources (the reported one lit), level steppers (bass, treble, subwoofer,
+  centre), options (Dynamic EQ, night, dimmer), zones, a setup-menu pad, with its volume and mute
+  docked above the tabs. A disc player: disc menus, a transport with chapters, Pause, Stop, Eject.
+  A display: inputs and picture. A streamer or tuner: its apps and quick keys (Guide, DVR, Live TV,
+  123) over the D-pad. Rockers a device lacks are left out; leftovers go under More commands.
 - **Plugins** (☰ › Plugins): the desktop setup app's plugin library, in step with it:
   the same catalog file (`app/core/src/hub/plugins.json`, the Matter bridge, harmony-matter 0.3.1,
   pinned URL and SHA-256), then the Hub's marketplace, then what the Hub has that neither lists;
@@ -112,6 +119,7 @@ development profile, nothing created on the Apple developer account. Bundle id
 | Keychain | The token survives a relaunch (the app opens straight on the Remote screen); Sign out deletes it on the Hub and in the Keychain |
 | iPhone 15 Pro Max, iOS 27.2.1, release build | Installs and launches (process stays up). Not yet checked by a person on the phone |
 | Size, iOS release | App 6.7 MB, 3.1 MB zipped. The Tauri app has only a debug build so far (24 MB zipped), so there is no fair comparison yet |
+| Device layouts against the fake Hub (simulator) | Denon AVR (modes, sources with CBL/SAT lit, steppers, options, zones, setup pad, docked volume; Movie sent), Sony Blu-ray (disc menus, chapter transport; SkipForward sent), TiVo quick keys |
 | Menu and tabs against the fake Hub (simulator) | Menu at launch, Favorites (TSN from off started Watch TV, then sent `Fav TSN`), Devices list and the Apple TV's own remote, the remote fitting above the tabs |
 | Plugins against the fake Hub (simulator) | The list (Matter bridge not installed, Hello plugin 1.0.0 with 1.1.0 available), Install with the pairing steps, Remove with its notice, the no-room stop. Not yet: a real Hub, a Hub with sign-in off |
 | Unit tests, fmt, clippy (macOS and iOS simulator) | Pass |

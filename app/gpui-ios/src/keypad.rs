@@ -500,6 +500,57 @@ impl Keymap {
 }
 
 /// Lower case, letters and digits only; a name of punctuation only ("-", "#") stays as it is.
+/// Whether a command is one the keypad already sends (a direction, volume, a transport key, a
+/// number…), so a device's layout need not show it again as a button.
+pub fn keypad_sends(command: &str) -> bool {
+    use Key::*;
+    let wanted = normalize(command);
+    let mut keys = vec![
+        Power,
+        Input,
+        Home,
+        Menu,
+        Back,
+        Exit,
+        Info,
+        Guide,
+        Up,
+        Down,
+        Left,
+        Right,
+        Select,
+        VolumeUp,
+        VolumeDown,
+        Mute,
+        ChannelUp,
+        ChannelDown,
+        PreviousChannel,
+        Rewind,
+        Play,
+        Pause,
+        Stop,
+        FastForward,
+        Record,
+        Subtitles,
+        Audio,
+        Options,
+        Dvr,
+        Red,
+        Green,
+        Yellow,
+        Blue,
+        NumberEnter,
+        NumberDash,
+    ];
+    keys.extend((0..=9).map(Number));
+    keys.iter().any(|k| k.names().contains(&wanted))
+}
+
+/// A command name as the keypad compares it: lower case, letters and digits only.
+pub fn normalized(name: &str) -> String {
+    normalize(name)
+}
+
 fn normalize(name: &str) -> String {
     let lower = name.trim().to_lowercase();
     let kept: String = lower

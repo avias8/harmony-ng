@@ -11,6 +11,7 @@ mod live;
 mod plugins;
 mod press;
 mod problems;
+mod profiles;
 mod sender;
 mod setup;
 mod store;

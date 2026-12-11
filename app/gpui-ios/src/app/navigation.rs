@@ -17,6 +17,7 @@ use super::HngApp;
 use crate::haptics;
 use crate::hub::{Device, KeyAction, activity_devices, sorted_activities};
 use crate::keypad::Binding;
+use crate::profiles::{self, Kind};
 use crate::setup::{self, Setup};
 use crate::theme::{self, size};
 use crate::ui;
@@ -37,34 +38,15 @@ impl Tab {
     ];
 }
 
-/// The outline icon for a device, from its type.
+/// The outline icon for a device, from its kind.
 fn device_icon(device: &Device) -> &'static str {
-    let kind = format!("{} {}", device.kind, device.name).to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| kind.contains(w));
-    if has(&[
-        "receiver",
-        "reciever",
-        "amplifier",
-        "avr",
-        "audio",
-        "soundbar",
-        "speaker",
-    ]) {
-        "volume"
-    } else if has(&["game", "xbox", "playstation", "nintendo"]) {
-        "game"
-    } else if has(&[
-        "media",
-        "apple tv",
-        "roku",
-        "shield",
-        "fire",
-        "chromecast",
-        "player",
-    ]) {
-        "movie"
-    } else {
-        "tv"
+    match profiles::kind(device) {
+        Kind::Receiver => "volume",
+        Kind::Disc => "eject",
+        Kind::Streamer => "start",
+        Kind::Tuner => "list",
+        Kind::Game => "game",
+        Kind::Display | Kind::Other => "tv",
     }
 }
 

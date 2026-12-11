@@ -29,6 +29,7 @@ use crate::typing;
 use crate::ui::{self, Tone};
 use serde_json::Value;
 
+mod device_panel;
 mod navigation;
 mod plugin_screen;
 
@@ -1946,18 +1947,31 @@ impl HngApp {
                 }),
         );
 
+        // A chosen device without volume (or channels) leaves its rocker out, not dimmed.
+        let on_device = self.device_page.is_some();
+        let has = |a: Key, b: Key| {
+            !on_device || self.keymap.binding(a).is_some() || self.keymap.binding(b).is_some()
+        };
+        let (volume, channel) = (
+            has(Key::VolumeUp, Key::VolumeDown),
+            has(Key::ChannelUp, Key::ChannelDown),
+        );
         let keypad = div()
             .flex()
             .items_center()
             .justify_between()
-            .child(self.rocker(
-                Middle::Key(Key::Mute, "mute"),
-                Key::VolumeUp,
-                Key::VolumeDown,
-                rocker_w,
-                rocker_h,
-                cx,
-            ))
+            .child(if volume {
+                self.rocker(
+                    Middle::Key(Key::Mute, "mute"),
+                    Key::VolumeUp,
+                    Key::VolumeDown,
+                    rocker_w,
+                    rocker_h,
+                    cx,
+                )
+            } else {
+                div().w(px(rocker_w))
+            })
             .child(
                 div()
                     .flex()
@@ -1967,14 +1981,18 @@ impl HngApp {
                     .child(self.dpad(dpad, cx))
                     .child(utility),
             )
-            .child(self.rocker(
-                Middle::Label("CH"),
-                Key::ChannelUp,
-                Key::ChannelDown,
-                rocker_w,
-                rocker_h,
-                cx,
-            ));
+            .child(if channel {
+                self.rocker(
+                    Middle::Label("CH"),
+                    Key::ChannelUp,
+                    Key::ChannelDown,
+                    rocker_w,
+                    rocker_h,
+                    cx,
+                )
+            } else {
+                div().w(px(rocker_w))
+            });
 
         (transport, keypad)
     }
@@ -2009,14 +2027,17 @@ impl HngApp {
             .map(|d| match self.shown_mode() {
                 // The keys used most sit lowest, where the thumb rests; favourites (or the open
                 // device's commands) above them.
-                Mode::Buttons => d
-                    .children(match self.page_device() {
-                        Some(device) => Some(self.device_commands(&device, width, cx)),
-                        None => self.quick_strip(width, cx),
-                    })
-                    .child(div().flex_1())
-                    .child(transport)
-                    .child(keypad),
+                Mode::Buttons => match self.page_device() {
+                    // A chosen device: a layout for its kind.
+                    Some(device) => {
+                        d.child(self.device_panel(&device, transport, keypad, width, cx))
+                    }
+                    None => d
+                        .children(self.quick_strip(width, cx))
+                        .child(div().flex_1())
+                        .child(transport)
+                        .child(keypad),
+                },
                 Mode::Keyboard => d.child(self.keyboard_view(cx)),
                 Mode::Touchpad => d.child(self.touchpad_view(width, cx)),
                 Mode::Gestures => d.child(self.gestures_view(width, cx)),
@@ -3153,6 +3174,12 @@ impl Render for HngApp {
         // The tabs sit under the remote, out of the way while the keyboard is up.
         let tabs_shown = remote && insets.ime.bottom <= safe_bottom;
         let tab_bar = tabs_shown.then(|| self.tab_bar(safe_bottom, cx));
+        // A receiver's volume stays in reach, under the scrolling sections.
+        let dock = if tabs_shown && self.sheet.is_none() {
+            self.receiver_dock(cx)
+        } else {
+            None
+        };
         let menu = (remote && self.menu_open).then(|| self.menu_view(top, safe_bottom, width, cx));
         let snack_bottom = if tabs_shown {
             safe_bottom + px(68.)
@@ -3240,6 +3267,7 @@ impl Render for HngApp {
                         .child(body),
                 ),
             )
+            .children(dock)
             .children(tab_bar)
             .children(sheet)
             .children(menu)
