@@ -1,0 +1,38 @@
+[package]
+name = "hng-gpui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Experiment: the Harmony-NG remote in Rust and GPUI, for iOS and macOS"
+
+# Its own workspace: GPUI needs the newest stable Rust (rust-toolchain.toml) and edition 2024,
+# which the app workspace (core, cli) does not.
+[workspace]
+
+[[bin]]
+name = "hng-gpui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "cb549019fb2982acbfc92f86cf8db6347cf2a188" }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "cb549019fb2982acbfc92f86cf8db6347cf2a188", default-features = false }
+libc = "0.2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+# Plain HTTP on the local network: no TLS stack.
+ureq = { version = "3", default-features = false, features = ["json"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+gpui_platform_ios = { git = "https://github.com/zed-industries/gpui", rev = "cb549019fb2982acbfc92f86cf8db6347cf2a188" }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+security-framework = { version = "3", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

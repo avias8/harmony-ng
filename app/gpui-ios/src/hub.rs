@@ -1,0 +1,536 @@
+//! A small blocking client for the Hub's HTTP API (docs/API.md). Every call runs on a background
+//! thread of the app; the UI never waits on the network.
+//!
+//! Sign-in follows the Svelte app (`app/ui/src/lib/services/auth.ts`) and the Android app: the
+//! password is used once to make a personal access token, the session is ended, and only the token
+//! is kept (docs/API.md 11).
+
+use std::time::Duration;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum HubError {
+    /// 401: no login, or the token no longer works.
+    Unauthorized,
+    /// 429 while the account is locked out; seconds to wait when the Hub says.
+    Locked(Option<u64>),
+    /// Any other answer that is not 2xx.
+    Status(u16, String),
+    /// No answer: wrong address, Hub off, or no permission to use the local network.
+    Unreachable(String),
+    /// An answer that is not what the API documents.
+    Bad(String),
+}
+
+impl std::fmt::Display for HubError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HubError::Unauthorized => write!(f, "Not signed in"),
+            HubError::Locked(Some(s)) => write!(f, "Too many tries. Try again in {s} s."),
+            HubError::Locked(None) => write!(f, "Too many tries. Try again later."),
+            HubError::Status(code, msg) if msg.is_empty() => write!(f, "The Hub answered {code}"),
+            HubError::Status(code, msg) => write!(f, "{msg} ({code})"),
+            HubError::Unreachable(_) => write!(f, "Can't reach the Hub"),
+            HubError::Bad(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+pub type HubResult<T> = Result<T, HubError>;
+
+/// One Hub, at `origin` (`http://10.0.0.245:8089`), with the token to send if any.
+#[derive(Clone)]
+pub struct Hub {
+    pub origin: String,
+    token: Option<String>,
+    agent: ureq::Agent,
+}
+
+impl Hub {
+    pub fn new(origin: &str, token: Option<String>) -> Self {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(8)))
+            .http_status_as_error(false)
+            .build();
+        Hub {
+            origin: origin.trim_end_matches('/').to_string(),
+            token,
+            agent: config.into(),
+        }
+    }
+
+    pub fn with_token(&self, token: Option<String>) -> Self {
+        Hub {
+            token,
+            ..self.clone()
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.origin, path)
+    }
+
+    fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        bearer: Option<&str>,
+    ) -> HubResult<Value> {
+        let url = self.url(path);
+        let token = bearer.or(self.token.as_deref());
+        let auth = token.map(|t| format!("Bearer {t}"));
+        let result = match method {
+            "GET" => {
+                let mut req = self.agent.get(&url);
+                if let Some(a) = &auth {
+                    req = req.header("Authorization", a);
+                }
+                req.call()
+            }
+            "DELETE" => {
+                let mut req = self.agent.delete(&url);
+                if let Some(a) = &auth {
+                    req = req.header("Authorization", a);
+                }
+                req.call()
+            }
+            _ => {
+                let mut req = self.agent.post(&url);
+                if let Some(a) = &auth {
+                    req = req.header("Authorization", a);
+                }
+                match body {
+                    Some(b) => req.send_json(b),
+                    None => req.send_empty(),
+                }
+            }
+        };
+        let mut response = result.map_err(|e| HubError::Unreachable(e.to_string()))?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| HubError::Unreachable(e.to_string()))?;
+        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        match status {
+            200..=299 => Ok(value),
+            401 => Err(HubError::Unauthorized),
+            429 => Err(HubError::Locked(
+                value.get("retry_after").and_then(Value::as_u64),
+            )),
+            _ => Err(HubError::Status(
+                status,
+                value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            )),
+        }
+    }
+
+    pub fn get(&self, path: &str) -> HubResult<Value> {
+        self.call("GET", path, None, None)
+    }
+
+    pub fn post(&self, path: &str, body: Value) -> HubResult<Value> {
+        self.call("POST", path, Some(&body), None)
+    }
+
+    // ---- Remote -------------------------------------------------------------------------------
+
+    /// `GET /api/auth/me` with the current token.
+    pub fn me(&self) -> HubResult<Me> {
+        parse(self.get("/api/auth/me")?)
+    }
+
+    pub fn activities(&self) -> HubResult<ActivityList> {
+        parse(self.get("/api/activities")?)
+    }
+
+    pub fn current(&self) -> HubResult<CurrentActivity> {
+        parse(self.get("/api/activity")?)
+    }
+
+    pub fn devices(&self) -> HubResult<Vec<Device>> {
+        #[derive(Deserialize)]
+        struct Inventory {
+            #[serde(default)]
+            devices: Vec<Device>,
+        }
+        Ok(parse::<Inventory>(self.get("/api/inventory")?)?.devices)
+    }
+
+    pub fn start(&self, activity_id: &str) -> HubResult<()> {
+        self.post("/api/activity", json!({ "activity": activity_id }))
+            .map(|_| ())
+    }
+
+    pub fn power_off(&self) -> HubResult<()> {
+        self.post("/api/poweroff", json!({})).map(|_| ())
+    }
+
+    pub fn send(&self, device_id: &str, command: &str) -> HubResult<()> {
+        self.post(
+            "/api/ir-send",
+            json!({ "deviceId": device_id, "command": command, "live": true }),
+        )
+        .map(|_| ())
+    }
+
+    // ---- Sign-in ------------------------------------------------------------------------------
+
+    /// Signs in with the password once and returns what to keep. `Ok(None)`: authentication is off
+    /// on this Hub, so there is nothing to keep.
+    pub fn sign_in(
+        &self,
+        username: &str,
+        password: &str,
+        token_name: &str,
+    ) -> HubResult<Option<StoredLogin>> {
+        let anon = self.with_token(None);
+        match anon.me() {
+            Ok(me) if !me.auth_enabled => return Ok(None),
+            Ok(_) | Err(HubError::Unauthorized) => {}
+            Err(e) => return Err(e),
+        }
+        let login = anon.call(
+            "POST",
+            "/api/auth/token",
+            Some(&json!({ "username": username, "password": password })),
+            None,
+        )?;
+        let session = str_field(&login, "access_token")
+            .ok_or_else(|| HubError::Bad("The Hub sent no token".into()))?;
+        let username = str_field(&login, "username").unwrap_or_else(|| username.to_string());
+        let role = str_field(&login, "role").unwrap_or_else(|| "user".into());
+
+        let made = anon.call(
+            "POST",
+            "/api/auth/tokens",
+            Some(&json!({ "name": token_name, "role": role })),
+            Some(&session),
+        );
+        let result = match made {
+            Ok(made) => {
+                let token = str_field(&made, "token")
+                    .ok_or_else(|| HubError::Bad("The Hub sent no token".into()));
+                token.map(|token| {
+                    Some(StoredLogin {
+                        token,
+                        token_id: str_field(&made, "id"),
+                        role: str_field(&made, "role").unwrap_or(role.clone()),
+                        username: username.clone(),
+                    })
+                })
+            }
+            // Only admins may make tokens on this Hub: keep the session (it ends after a day).
+            Err(HubError::Status(403, _)) => {
+                return Ok(Some(StoredLogin {
+                    token: session,
+                    token_id: None,
+                    username,
+                    role,
+                }));
+            }
+            Err(HubError::Status(409, msg)) if msg.to_lowercase().contains("authentication") => {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        };
+        // The session was only needed to make the token.
+        let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
+        result
+    }
+
+    /// Deletes the token (or ends the session) on the Hub. Best effort.
+    pub fn revoke(&self, login: &StoredLogin) {
+        let anon = self.with_token(None);
+        let _ = match &login.token_id {
+            Some(id) => anon.call(
+                "DELETE",
+                &format!("/api/auth/tokens?id={}", encode(id)),
+                None,
+                Some(&login.token),
+            ),
+            None => anon.call("POST", "/api/auth/logout", None, Some(&login.token)),
+        };
+    }
+}
+
+/// Name of the app's access token: "Harmony-NG app (<device>, <date>)", at most 63 bytes, as the
+/// Svelte app names it (`appTokenName`).
+pub fn token_name(device: &str, date: &str) -> String {
+    const MAX: usize = 63;
+    let fixed = format!("Harmony-NG app (, {date})").len();
+    let mut room = MAX.saturating_sub(fixed + 1);
+    let mut cut = String::new();
+    for ch in device.trim().chars() {
+        if ch.len_utf8() > room {
+            break;
+        }
+        room -= ch.len_utf8();
+        cut.push(ch);
+    }
+    let cut = cut.trim();
+    if cut.is_empty() {
+        format!("Harmony-NG app ({date})")
+    } else {
+        format!("Harmony-NG app ({cut}, {date})")
+    }
+}
+
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn str_field(v: &Value, key: &str) -> Option<String> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(v: Value) -> HubResult<T> {
+    serde_json::from_value(v).map_err(|e| HubError::Bad(format!("Unexpected answer: {e}")))
+}
+
+/// What is kept in the Keychain for one Hub; the same JSON as the Svelte app's `StoredLogin`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredLogin {
+    pub token: String,
+    pub token_id: Option<String>,
+    pub username: String,
+    pub role: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Me {
+    #[serde(default = "yes")]
+    pub auth_enabled: bool,
+    #[serde(default)]
+    pub authenticated: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Ids are strings in the API, but older files may hold numbers.
+fn id<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => s,
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    })
+}
+
+fn ids<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Array(items) => items
+            .into_iter()
+            .filter_map(|v| match v {
+                Value::String(s) => Some(s),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Activity {
+    #[serde(deserialize_with = "id")]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub order: Option<f64>,
+    #[serde(default, rename = "deviceIds", deserialize_with = "ids")]
+    pub device_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ActivityList {
+    #[serde(default)]
+    pub activities: Vec<Activity>,
+}
+
+/// `state`: 0 idle, 1 starting, 2 running, 3 stopping (docs/API.md 4.2).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct CurrentActivity {
+    #[serde(deserialize_with = "id")]
+    pub activity: String,
+    #[serde(default)]
+    pub state: i64,
+}
+
+impl CurrentActivity {
+    pub fn running_id(&self) -> Option<&str> {
+        (self.activity != "-1" && !self.activity.is_empty()).then_some(self.activity.as_str())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Device {
+    #[serde(deserialize_with = "id")]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, rename = "hideOnRemote")]
+    pub hide_on_remote: bool,
+    #[serde(default)]
+    pub commands: Vec<Value>,
+}
+
+impl Device {
+    /// Command names once each; entries are objects or, on old files, names.
+    pub fn command_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for c in &self.commands {
+            let name = match c {
+                Value::String(s) => Some(s.as_str()),
+                Value::Object(o) => o.get("name").and_then(Value::as_str),
+                _ => None,
+            };
+            if let Some(n) = name.filter(|n| !n.is_empty())
+                && !names.iter().any(|x| x == n)
+            {
+                names.push(n.to_string());
+            }
+        }
+        names
+    }
+}
+
+/// Display Order, lowest first; equal orders keep their place (docs/API.md 4.1).
+pub fn sorted_activities(mut list: Vec<Activity>) -> Vec<Activity> {
+    list.sort_by(|a, b| {
+        a.order
+            .unwrap_or(99.)
+            .partial_cmp(&b.order.unwrap_or(99.))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    list
+}
+
+/// The activity's devices in its own order, without those hidden on the remote.
+pub fn activity_devices(activity: &Activity, devices: &[Device]) -> Vec<Device> {
+    let mut out: Vec<Device> = Vec::new();
+    for id in &activity.device_ids {
+        if let Some(d) = devices.iter().find(|d| &d.id == id)
+            && !d.hide_on_remote
+            && !out.iter().any(|o| o.id == d.id)
+        {
+            out.push(d.clone());
+        }
+    }
+    out
+}
+
+/// Turns what a person typed into an origin: `10.0.0.5` → `http://10.0.0.5:8089`.
+pub fn normalize_origin(input: &str) -> Option<String> {
+    let s = input.trim().trim_end_matches('/');
+    if s.is_empty() || s.contains(' ') {
+        return None;
+    }
+    let with_scheme = if s.starts_with("http://") || s.starts_with("https://") {
+        s.to_string()
+    } else {
+        format!("http://{s}")
+    };
+    let after = with_scheme.split_once("://")?.1;
+    if after.is_empty() || after.contains('/') {
+        return None;
+    }
+    let has_port = after
+        .rsplit_once(':')
+        .is_some_and(|(_, p)| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    Some(if has_port {
+        with_scheme
+    } else {
+        format!("{with_scheme}:8089")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins() {
+        assert_eq!(
+            normalize_origin("10.0.0.5").as_deref(),
+            Some("http://10.0.0.5:8089")
+        );
+        assert_eq!(
+            normalize_origin(" http://hub.local:80/ ").as_deref(),
+            Some("http://hub.local:80")
+        );
+        assert_eq!(normalize_origin(""), None);
+        assert_eq!(normalize_origin("http://x/y"), None);
+    }
+
+    #[test]
+    fn token_names_fit() {
+        assert_eq!(
+            token_name("iPhone", "2026-12-11"),
+            "Harmony-NG app (iPhone, 2026-12-11)"
+        );
+        assert_eq!(token_name("", "2026-12-11"), "Harmony-NG app (2026-12-11)");
+        assert!(token_name(&"é".repeat(80), "2026-12-11").len() <= 63);
+    }
+
+    #[test]
+    fn models_parse() {
+        let list: ActivityList = serde_json::from_value(json!({
+            "activities": [
+                {"id": 2, "name": "B", "order": 2, "deviceIds": ["1", 7]},
+                {"id": "1", "name": "A", "order": 1}
+            ],
+            "currentId": "-1", "state": 0
+        }))
+        .unwrap();
+        let sorted = sorted_activities(list.activities);
+        assert_eq!(sorted[0].name, "A");
+        assert_eq!(sorted[1].device_ids, vec!["1", "7"]);
+
+        let d: Device = serde_json::from_value(json!({
+            "id": "7", "name": "TV",
+            "commands": [{"name": "PowerOn"}, "Mute", {"name": "PowerOn"}, {"x": 1}]
+        }))
+        .unwrap();
+        assert_eq!(d.command_names(), vec!["PowerOn", "Mute"]);
+
+        let cur: CurrentActivity =
+            serde_json::from_value(json!({"activity": "-1", "state": 0})).unwrap();
+        assert_eq!(cur.running_id(), None);
+    }
+
+    #[test]
+    fn stored_login_matches_svelte_shape() {
+        let v = serde_json::to_value(StoredLogin {
+            token: "pat_x".into(),
+            token_id: Some("tok_1".into()),
+            username: "avi".into(),
+            role: "admin".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({"token": "pat_x", "tokenId": "tok_1", "username": "avi", "role": "admin"})
+        );
+    }
+}

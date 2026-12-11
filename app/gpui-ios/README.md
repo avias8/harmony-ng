@@ -1,0 +1,81 @@
+# Experiment: the Harmony-NG remote in Rust and GPUI
+
+A native Rust app for iOS and macOS, drawn with [GPUI](https://github.com/zed-industries/gpui),
+built to compare with the Tauri + Svelte shell in `app/shell`. Branch `spike/gpui-ios`; not part of
+any build or CI.
+
+It has the shell's three screens, one Rust code base for both systems:
+
+- **Connect:** Hubs found over Bonjour (DNS-SD, the code from `app/shell/src/bonjour.rs`) or an
+  address typed in.
+- **Sign in:** the password is used once to make a personal access token, then the session is ended,
+  as in `app/ui/src/lib/services/auth.ts`. The token is kept in the Keychain; the password never is.
+- **Remote:** activities in Display Order, start and Turn off, and the running activity's devices
+  with a key for each command. The Hub's state is polled every 1.5 s (the shell uses the WebSocket).
+
+## Build and run
+
+GPUI pins the newest stable Rust (1.100.0, `rust-toolchain.toml`), so this crate has its own
+workspace. GPUI comes from git at a fixed commit.
+
+```sh
+cargo run                                 # macOS window
+scripts/build-ios.sh sim [SIMULATOR_UDID] # iOS simulator, debug
+TEAM=… PROFILE=….mobileprovision IDENTITY=… DEVICE=… scripts/build-ios.sh device  # iPhone, release
+cargo test
+```
+
+The device build is signed like `app/shell/scripts/ios-device-install.sh`: an existing wildcard
+development profile, nothing created on the Apple developer account. Bundle id
+`com.harmony.hubcontrol.gpui`, so it installs next to the Tauri app.
+
+## Results (11 December 2026)
+
+| Check | Result |
+|---|---|
+| macOS build and launch | Works (`cargo run`) |
+| iOS simulator, iOS 26.2 and 27.2 | Renders and runs; GPUI's own iOS example also runs on both |
+| Typing in GPUI text fields with the iOS keyboard | Works: focus, caret, delete, password bullets, Return to submit |
+| Real Theatre Hub (10.0.0.245) from the simulator | Reached over HTTP; `/api/auth/me` asks for sign-in; a made-up login shows the Hub's 401 as "Wrong user name or password." |
+| Full flow against a fake Hub (127.0.0.1:18089) | Sign-in makes the token "Harmony-NG app (iPhone or iPad, 2026-12-11)" and ends the session; activities load; Start shows Starting… then Running; device keys send `/api/ir-send` with `live: true`; scrolling; hidden devices stay hidden |
+| Keychain | The token survives a relaunch (the app opens straight on the Remote screen); Sign out deletes it on the Hub and in the Keychain |
+| iPhone 15 Pro Max, iOS 27.2.1, release build | Installs and launches (process stays up). Not yet checked by a person on the phone |
+| Size, iOS release | App 6.7 MB, 3.1 MB zipped. The Tauri app has only a debug build so far (24 MB zipped), so there is no fair comparison yet |
+| Unit tests, fmt, clippy (macOS and iOS simulator) | Pass |
+
+## What it showed
+
+What GPUI did well here:
+
+- The whole app is Rust: the Hub client, discovery and Keychain code could move to `hng-core` and
+  be shared with the `hng` command-line tool.
+- It feels native: no web view, so no WKWebView quirks such as the keyboard scroll issue in the
+  shell.
+- The app is small. The same code ran on macOS and iOS with only the window setup differing.
+
+Gaps met while building it:
+
+- **No ready-made controls.** GPUI has no text field, list or menu for apps outside Zed. The text
+  field here is GPUI's own example code (about 600 lines) with a password mode added. Every control
+  the Svelte app already has would need writing again.
+- **Text input is young on iOS:**
+  - GPUI cannot mark a field as a password for iOS, so Password AutoFill does not offer saved
+    passwords and the keyboard may learn what is typed.
+  - The Return key arrives as typed text, not a key event; the field turns it into submit.
+  - Typing straight after Return moved focus to the next field lost the first character once (the
+    Hub received `emo-pass` for `demo-pass`); tapping into the field first did not. It could not be
+    reproduced every time.
+- **No VoiceOver.** GPUI's accessibility support (AccessKit) exists on macOS but is not wired to
+  iOS, so the app is invisible to screen readers.
+- **Simulator entitlements.** The Keychain needs an entitlement that the simulator reads from the
+  binary itself, so `build.rs` links it in, as Xcode does.
+- **Same unknowns as the shell.** Bonjour finds nothing inside any simulator app, the shell's
+  included (see `app/shell/POC_NOTES.md`), so discovery still has to be confirmed on the iPhone.
+- **Second interface.** The Hub's own web page still needs the Svelte interface, so a GPUI app
+  means two interfaces to keep in step, translations included (this app is English only).
+
+## Still to do on the phone
+
+Allow Local Network when asked, check that both Hubs appear, sign in, and compare how the Remote
+screen feels against the Tauri app. Unanswered: scrolling and touch on the device at 120 Hz, memory,
+and launch time.
