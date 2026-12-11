@@ -29,7 +29,10 @@ use crate::typing;
 use crate::ui::{self, Tone};
 use serde_json::Value;
 
+mod navigation;
 mod plugin_screen;
+
+use navigation::Tab;
 
 /// How long an on-screen button that asks for confirmation waits for the second tap.
 const CONFIRM_WINDOW: Duration = Duration::from_secs(4);
@@ -48,7 +51,6 @@ enum Screen {
 enum Sheet {
     Switch,
     More,
-    Account,
     Help,
 }
 
@@ -161,6 +163,13 @@ pub struct HngApp {
     /// The device whose page is open (the Ultimate's Device Browser): the keys go to it alone.
     device_page: Option<String>,
 
+    /// The system menu (the ☰ drawer) is open; it opens once when the app starts.
+    menu_open: bool,
+    menu_on_launch: bool,
+    /// The tab under the remote.
+    tab: Tab,
+    /// A favourite of another activity, sent once that activity runs.
+    after_start: Option<(String, setup::Button)>,
     /// The plugin library's state.
     plugins: plugin_screen::Plugins,
 
@@ -252,6 +261,10 @@ impl HngApp {
             coast: None,
             swiping: None,
             device_page: None,
+            menu_open: false,
+            menu_on_launch: true,
+            tab: Tab::Activity,
+            after_start: None,
             plugins: plugin_screen::Plugins::new(cx),
             live: None,
             tasks: Vec::new(),
@@ -455,6 +468,10 @@ impl HngApp {
         self.leave_remote();
         self.screen = Screen::Remote;
         self.remote_error = None;
+        if self.menu_on_launch {
+            self.menu_on_launch = false;
+            self.menu_open = true;
+        }
         self.reload(true, cx);
 
         let (live, events) = live::follow(&hub);
@@ -676,6 +693,14 @@ impl HngApp {
             self.coast = None;
             self.typed.clear();
             self.tv_text.update(cx, |t, cx| t.set_text("", cx));
+            if let Some((activity, button)) = self.after_start.take() {
+                if self.current.running_id() == Some(activity.as_str()) {
+                    self.send_button(&button);
+                } else if self.pending.as_deref() == Some(activity.as_str()) {
+                    // still starting: keep it for when it runs
+                    self.after_start = Some((activity, button));
+                }
+            }
         }
         cx.notify();
     }
@@ -865,13 +890,17 @@ impl HngApp {
             .map(|a| a.name.clone())
     }
 
-    /// The device of the open device page, while it is one of the running activity's.
+    /// The device of the open device page: one of the running activity's (the Activity tab) or
+    /// any device (the Devices tab).
     fn page_device(&self) -> Option<Device> {
         let id = self.device_page.as_deref()?;
-        let activity = self.running_activity()?;
-        activity_devices(activity, &self.devices)
-            .into_iter()
-            .find(|d| d.id == id)
+        if self.tab == Tab::Activity {
+            let activity = self.running_activity()?;
+            return activity_devices(activity, &self.devices)
+                .into_iter()
+                .find(|d| d.id == id);
+        }
+        self.devices.iter().find(|d| d.id == id).cloned()
     }
 
     fn open_device_page(&mut self, id: Option<String>, cx: &mut Context<Self>) {
@@ -1239,7 +1268,7 @@ impl HngApp {
         held: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.screen != Screen::Remote || self.sheet.is_some() || held {
+        if self.screen != Screen::Remote || self.sheet.is_some() || self.menu_open || held {
             return;
         }
         let Some(key) = keyboard_key(keystroke) else {
@@ -1804,11 +1833,6 @@ impl HngApp {
                         }),
                 )
                 .child(
-                    ui::round_button("help", "fix", theme::key(), theme::text())
-                        .mr_2()
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.start_help(cx))),
-                )
-                .child(
                     ui::round_button("power", "power", theme::power(), theme::on_power()).on_click(
                         cx.listener(|this, _: &ClickEvent, _, cx| {
                             haptics::tap();
@@ -1817,9 +1841,16 @@ impl HngApp {
                     ),
                 );
 
+        let row = (devices.len() > 1).then_some(devices);
+        self.controls(header, row, width, cx)
+    }
+
+    /// The transport row and the keypad (rockers, D-pad, Home group), sized to the width.
+    fn transport_and_keypad(&mut self, width: f32, cx: &mut Context<Self>) -> (Div, Div) {
         // The D-pad takes the room left between the rockers.
         let rocker_w = 64.;
-        let dpad = (width - 32. - 2. * rocker_w - 24.).clamp(200., 264.);
+        // The tabs under the remote take a row, so the D-pad gives some of it back.
+        let dpad = (width - 32. - 2. * rocker_w - 24.).clamp(200., 264.) - 32.;
         // Home leads the row under the D-pad; Back and Exit sit against it, one group.
         let utility_h = 64.;
         let rocker_h = dpad + 12. + utility_h;
@@ -1945,6 +1976,19 @@ impl HngApp {
                 cx,
             ));
 
+        (transport, keypad)
+    }
+
+    /// The remote's controls under a header: the activity's device row when it has one, the
+    /// mode tabs, then the open mode, pointed at what the keymap points at.
+    fn controls(
+        &mut self,
+        header: Div,
+        device_row: Option<Vec<Device>>,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (transport, keypad) = self.transport_and_keypad(width, cx);
         let status = div()
             .h(px(20.))
             .flex()
@@ -1952,14 +1996,13 @@ impl HngApp {
             .text_size(px(size::SUBTITLE))
             .text_color(theme::muted())
             .children(self.last_sent.clone());
-
         div()
             .flex_1()
             .flex()
             .flex_col()
             .gap_4()
             .child(header)
-            .when(devices.len() > 1, |d| {
+            .when_some(device_row, |d, devices| {
                 d.child(self.device_row(&devices, cx))
             })
             .when_some(self.mode_tabs(cx), |d, tabs| d.child(tabs))
@@ -2897,51 +2940,6 @@ impl HngApp {
             })
     }
 
-    fn account_sheet(&mut self, cx: &mut Context<Self>) -> Div {
-        let who: SharedString = match &self.login {
-            Some(l) => format!("Signed in as {} ({})", l.username, l.role).into(),
-            None => "This Hub needs no sign-in.".into(),
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(sheet_title(self.hub_name.clone()))
-            .child(ui::subtitle(who))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(ui::dot(match self.link {
-                        Link::Live => theme::live(),
-                        _ => theme::warning(),
-                    }))
-                    .child(ui::subtitle(match self.link {
-                        Link::Live => "Following the Hub live",
-                        Link::Connecting => "Connecting…",
-                        Link::Lost(_) => "Reconnecting…",
-                    })),
-            )
-            .child(self.problems_row(cx))
-            .when(self.login.is_some(), |d| {
-                d.child(
-                    ui::button("sign-out", "Sign out", Tone::Tonal)
-                        .mt_2()
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_out(cx))),
-                )
-            })
-            .child(
-                ui::button("plugins", "Plugins", Tone::Tonal)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugins(cx))),
-            )
-            .child(
-                ui::button("switch-hub", "Choose another Hub", Tone::Tonal).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx)),
-                ),
-            )
-    }
-
     fn sheet_view(
         &mut self,
         sheet: Sheet,
@@ -2952,7 +2950,6 @@ impl HngApp {
         let body = match sheet {
             Sheet::Switch => self.switch_sheet(cx),
             Sheet::More => self.more_sheet(width, cx),
-            Sheet::Account => self.account_sheet(cx),
             Sheet::Help => self.help_sheet(cx),
         };
         let panel = div()
@@ -3034,8 +3031,15 @@ impl HngApp {
             .h(px(52.))
             .flex()
             .items_center()
-            .justify_between()
+            .gap_3()
             .px_4()
+            .when(on_remote, |d| {
+                d.child(
+                    ui::round_button("menu", "menu", theme::key(), theme::text())
+                        .size(px(40.))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(cx))),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -3056,15 +3060,6 @@ impl HngApp {
                             .child(title),
                     ),
             )
-            .when(on_remote, |d| {
-                d.child(
-                    ui::round_button("account", "account", theme::key(), theme::text())
-                        .size(px(40.))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.open_sheet(Sheet::Account, cx)
-                        })),
-                )
-            })
     }
 
     fn banner(&self) -> Option<Div> {
@@ -3148,19 +3143,28 @@ impl Render for HngApp {
             Screen::Loading => ui::subtitle("Connecting…").into_any_element(),
             Screen::Connect => self.connect_view(cx),
             Screen::SignIn => self.sign_in_view(cx),
-            Screen::Remote => self.remote_view(width, cx),
+            Screen::Remote => self.tab_view(width, cx),
             Screen::Plugins => self.plugins_view(cx),
         };
         let sheet = self
             .sheet
             .filter(|_| remote)
             .map(|s| self.sheet_view(s, width, safe_bottom, cx));
+        // The tabs sit under the remote, out of the way while the keyboard is up.
+        let tabs_shown = remote && insets.ime.bottom <= safe_bottom;
+        let tab_bar = tabs_shown.then(|| self.tab_bar(safe_bottom, cx));
+        let menu = (remote && self.menu_open).then(|| self.menu_view(top, safe_bottom, width, cx));
+        let snack_bottom = if tabs_shown {
+            safe_bottom + px(68.)
+        } else {
+            safe_bottom + px(16.)
+        };
         let snack = self.snack.as_ref().map(|s| {
             div()
                 .absolute()
                 .left_4()
                 .right_4()
-                .bottom(safe_bottom + px(16.))
+                .bottom(snack_bottom)
                 .px_4()
                 .py_3()
                 .flex()
@@ -3228,11 +3232,17 @@ impl Render for HngApp {
                         .flex_col()
                         .px_4()
                         .pt_2()
-                        .pb(bottom + px(16.))
+                        .pb(if tabs_shown {
+                            px(16.)
+                        } else {
+                            bottom + px(16.)
+                        })
                         .child(body),
                 ),
             )
+            .children(tab_bar)
             .children(sheet)
+            .children(menu)
             .children(snack)
     }
 }

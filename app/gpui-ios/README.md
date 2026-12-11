@@ -39,7 +39,12 @@ It has the shell's three screens, one Rust code base for both systems:
   X (Exit), M (Mute), I (Info), G (Guide), = and - (volume), Page Up and Down (channel) and the
   digits work the remote. Arrows and volume repeat while held, as on screen. Not on iOS: GPUI's
   iOS platform delivers no hardware keys (no `pressesBegan`), so an iPad keyboard does nothing.
-- **Plugins** (account sheet › Plugins): the desktop setup app's plugin library, in step with it:
+- **Getting around**: the ☰ menu opens when the app starts. *This Hub* holds its setup
+  (Activities and devices on the Hub's web page, Plugins, Help while an activity runs); *App*
+  holds this phone's side (who is signed in, kept problems, Choose another Hub, Sign out). Tabs
+  under the remote: *Activity* (the running remote, or the list), *Favorites* (every activity's
+  favourites; one in another activity starts it, then sends), *Devices* (any device's own remote).
+- **Plugins** (☰ › Plugins): the desktop setup app's plugin library, in step with it:
   the same catalog file (`app/core/src/hub/plugins.json`, the Matter bridge, harmony-matter 0.3.1,
   pinned URL and SHA-256), then the Hub's marketplace, then what the Hub has that neither lists;
   Install, Update and Remove, the free-space check with the Hub's 256 KB reserve, and the desktop
@@ -107,6 +112,7 @@ development profile, nothing created on the Apple developer account. Bundle id
 | Keychain | The token survives a relaunch (the app opens straight on the Remote screen); Sign out deletes it on the Hub and in the Keychain |
 | iPhone 15 Pro Max, iOS 27.2.1, release build | Installs and launches (process stays up). Not yet checked by a person on the phone |
 | Size, iOS release | App 6.7 MB, 3.1 MB zipped. The Tauri app has only a debug build so far (24 MB zipped), so there is no fair comparison yet |
+| Menu and tabs against the fake Hub (simulator) | Menu at launch, Favorites (TSN from off started Watch TV, then sent `Fav TSN`), Devices list and the Apple TV's own remote, the remote fitting above the tabs |
 | Plugins against the fake Hub (simulator) | The list (Matter bridge not installed, Hello plugin 1.0.0 with 1.1.0 available), Install with the pairing steps, Remove with its notice, the no-room stop. Not yet: a real Hub, a Hub with sign-in off |
 | Unit tests, fmt, clippy (macOS and iOS simulator) | Pass |
 
