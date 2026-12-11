@@ -63,6 +63,12 @@ Gaps met while building it:
     passwords and the keyboard could learn what was typed. Fixed here with a GPUI change
     (`TextContentType`) on avias8/gpui, branch `ios-text-content-type`, which `Cargo.toml` now
     uses; to be proposed to zed-industries/gpui.
+  - Marking the fields was not enough: GPUI shows iOS one hidden text view for whichever field
+    has focus, so a saved login picked from the user name field filled only the user name. The
+    same branch adds `autofill_companion`: the user name field names a password partner, GPUI
+    keeps a hidden native password field beside it, and the app copies what AutoFill puts there
+    into its password field. Checked in the simulator with a saved login: one pick fills both
+    and signs in.
   - The Return key arrives as typed text, not a key event; the field turns it into submit.
   - Typing straight after Return moved focus to the next field lost the first character once (the
     Hub received `emo-pass` for `demo-pass`); tapping into the field first did not. It could not be

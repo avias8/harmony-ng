@@ -13,7 +13,7 @@ use crate::hub::{
     sorted_activities,
 };
 use crate::store;
-use crate::text_input::{Submitted, TextInput};
+use crate::text_input::{CompanionFilled, Submitted, TextInput};
 use crate::theme;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -60,7 +60,10 @@ impl HngApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let address = cx
             .new(|cx| TextInput::new("10.0.0.245 or hub.local", TextContentType::Unspecified, cx));
-        let username = cx.new(|cx| TextInput::new("User name", TextContentType::Username, cx));
+        let username = cx.new(|cx| {
+            TextInput::new("User name", TextContentType::Username, cx)
+                .with_companion(TextContentType::Password)
+        });
         let password = cx.new(|cx| TextInput::new("Password", TextContentType::Password, cx));
         let subscriptions = vec![
             cx.subscribe_in(&address, window, |this, _, _: &Submitted, _, cx| {
@@ -70,6 +73,15 @@ impl HngApp {
                 let handle = this.password.read(cx).focus_handle(cx);
                 window.focus(&handle, cx);
             }),
+            // A saved login picked from the user name field brings its password along.
+            cx.subscribe_in(
+                &username,
+                window,
+                |this, _, filled: &CompanionFilled, _, cx| {
+                    this.password
+                        .update(cx, |password, cx| password.set_text(&filled.0, cx));
+                },
+            ),
             cx.subscribe_in(&password, window, |this, _, _: &Submitted, _, cx| {
                 this.sign_in(cx)
             }),

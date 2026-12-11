@@ -61,6 +61,10 @@ pub fn bind_keys(cx: &mut App) {
 /// Return was pressed in the field.
 pub struct Submitted;
 
+/// The system filled in the companion field's text, such as the password of a saved login picked
+/// from the user name field. The owner passes it to the field it belongs to.
+pub struct CompanionFilled(pub String);
+
 /// Bytes of the bullet shown for each character of a password.
 const BULLET: &str = "•";
 
@@ -70,6 +74,8 @@ pub struct TextInput {
     placeholder: SharedString,
     /// What the field holds; a password is drawn as bullets.
     content_type: TextContentType,
+    /// What the field that goes with this one holds, such as the password for a user name.
+    companion: TextContentType,
     masked: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -80,6 +86,7 @@ pub struct TextInput {
 }
 
 impl EventEmitter<Submitted> for TextInput {}
+impl EventEmitter<CompanionFilled> for TextInput {}
 
 impl TextInput {
     pub fn new(placeholder: &str, content_type: TextContentType, cx: &mut Context<Self>) -> Self {
@@ -89,6 +96,7 @@ impl TextInput {
             content: "".into(),
             placeholder: placeholder.to_string().into(),
             content_type,
+            companion: TextContentType::Unspecified,
             masked,
             selected_range: 0..0,
             selection_reversed: false,
@@ -357,6 +365,13 @@ impl TextInput {
             .find_map(|(idx, _)| (idx > offset).then_some(idx))
             .unwrap_or(self.content.len())
     }
+
+    /// Names the field that goes with this one, so a saved login fills both. Its text arrives as
+    /// [`CompanionFilled`].
+    pub fn with_companion(mut self, companion: TextContentType) -> Self {
+        self.companion = companion;
+        self
+    }
 }
 
 impl EntityInputHandler for TextInput {
@@ -369,8 +384,13 @@ impl EntityInputHandler for TextInput {
     ) -> TextInputConfiguration {
         TextInputConfiguration {
             content_type: self.content_type,
+            autofill_companion: self.companion,
             ..Default::default()
         }
+    }
+
+    fn autofill_companion(&mut self, text: &str, _: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(CompanionFilled(text.to_string()));
     }
 
     fn text_for_range(

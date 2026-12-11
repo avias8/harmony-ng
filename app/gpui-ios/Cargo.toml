@@ -20,8 +20,8 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-gpui = { git = "https://github.com/avias8/gpui", rev = "fdf4955f" }
-gpui_platform = { git = "https://github.com/avias8/gpui", rev = "fdf4955f", default-features = false }
+gpui = { git = "https://github.com/avias8/gpui", rev = "77d45dc7" }
+gpui_platform = { git = "https://github.com/avias8/gpui", rev = "77d45dc7", default-features = false }
 libc = "0.2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -31,7 +31,7 @@ unicode-segmentation = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "fdf4955f" }
+gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "77d45dc7" }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 security-framework = { version = "3", default-features = false }
@@ -40,3 +40,4 @@ security-framework = { version = "3", default-features = false }
 lto = "thin"
 codegen-units = 4
 strip = true
+
