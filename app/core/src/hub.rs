@@ -9,6 +9,7 @@
 pub mod backup;
 pub mod config_backup;
 pub mod deploy;
+pub mod rollback;
 pub mod root;
 pub mod setup_restore;
 pub mod ssh_key;
