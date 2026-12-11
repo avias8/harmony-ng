@@ -109,8 +109,8 @@ pub struct Installed {
 pub struct Ran {
     pub summary: String,
     pub installed: Option<Installed>,
-    /// A step left for the command line once every phase went through.
-    pub follow_up: Option<Stop>,
+    /// What became of the Logitech setup on the Hub, from the deploy.
+    pub setup: Option<SetupDone>,
 }
 
 impl Ran {
@@ -118,9 +118,23 @@ impl Ran {
         Self {
             summary: summary.into(),
             installed: None,
-            follow_up: None,
+            setup: None,
         }
     }
+}
+
+/// The Logitech setup on the Hub, after the deploy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupDone {
+    /// Brought in; `left_out` buttons and steps could not be, listed in the file `list`.
+    BroughtIn {
+        devices: usize,
+        activities: usize,
+        left_out: usize,
+        list: Option<PathBuf>,
+    },
+    /// Its files could not be read.
+    NotBroughtIn { reason: String },
 }
 
 /// Why the install stopped, and what to do: commands to run, when there are.
@@ -129,8 +143,6 @@ pub struct Stop {
     pub title: String,
     pub detail: String,
     pub commands: Vec<String>,
-    /// The phase is not in the app yet: it did not run, rather than failed.
-    pub not_in_app: bool,
     /// The Hub must stay powered and the install be run again at once: a kernel half written.
     pub urgent: bool,
 }
@@ -141,7 +153,6 @@ impl Stop {
             title: title.into(),
             detail: detail.into(),
             commands: Vec::new(),
-            not_in_app: false,
             urgent: false,
         }
     }
@@ -167,42 +178,6 @@ pub fn run(
             Phase::Check => check_installed(target),
         },
     }
-}
-
-/// Bringing the Logitech setup into Harmony-NG is still the command-line tool: the step left
-/// after an install that kept it, with the activities it holds.
-pub fn setup_not_in_app(activities: &[String], target: &Target, folder: Option<&Path>) -> Stop {
-    let what = if activities.is_empty() {
-        "The devices and activities already on the Hub are".to_owned()
-    } else {
-        format!(
-            "The devices and activities already on the Hub ({}) are",
-            activities.join(", ")
-        )
-    };
-    Stop {
-        title: "Bringing in your setup is not in this app yet".to_owned(),
-        detail: format!(
-            "{what} still in its Logitech setup: bringing \
-             them into Harmony-NG is being moved into this app. Until then, run this command in \
-             the Harmony-NG folder on this computer. It copies nothing again, it only brings the \
-             setup in. Then press Try again."
-        ),
-        commands: vec![setup_command(target, folder)],
-        not_in_app: true,
-        urgent: false,
-    }
-}
-
-/// The deploy that brings the setup in: `deploy_hub.py` at the top of a release,
-/// `build/deploy_hub.py` in a checkout. The switch checked the system already.
-fn setup_command(target: &Target, folder: Option<&Path>) -> String {
-    let tool = if folder.is_some_and(|f| f.join("build").join("deploy_hub.py").is_file()) {
-        "build/deploy_hub.py"
-    } else {
-        "deploy_hub.py"
-    };
-    format!("python {tool} {} --skip-kernel-check", target.address)
 }
 
 /// What the SSH phases need: this computer's key, the host key file and the Harmony-NG folder.
@@ -562,13 +537,46 @@ fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
             format!("{version}, started fresh")
         }
         StockOutcome::HasSetup => format!("{version}, with the Hub's setup"),
-        StockOutcome::NotBroughtIn { .. } => format!("{version}, your setup still to bring in"),
+        StockOutcome::BroughtIn { .. } => format!("{version}, your setup brought in"),
+        StockOutcome::NotBroughtIn { .. } => format!("{version}, your setup not brought in"),
         StockOutcome::None => version,
     });
-    if let StockOutcome::NotBroughtIn { activities } = &done.stock_setup {
-        ran.follow_up = Some(setup_not_in_app(activities, target, Some(&setup.folder)));
-    }
+    ran.setup = match &done.stock_setup {
+        StockOutcome::BroughtIn {
+            devices,
+            imported_activities,
+            warnings,
+            ..
+        } => Some(SetupDone::BroughtIn {
+            devices: *devices,
+            activities: *imported_activities,
+            left_out: warnings.len(),
+            list: left_out_list(&setup.folder, &target.address, warnings),
+        }),
+        StockOutcome::NotBroughtIn { reason, .. } => Some(SetupDone::NotBroughtIn {
+            reason: reason.clone(),
+        }),
+        _ => None,
+    };
     Ok(ran)
+}
+
+/// What the setup's import left out, in `backups/setup-import-<address>.txt` of the Harmony-NG
+/// folder; `None` when nothing was left out or the file cannot be written.
+fn left_out_list(folder: &Path, address: &str, warnings: &[String]) -> Option<PathBuf> {
+    if warnings.is_empty() {
+        return None;
+    }
+    let dir = folder.join(backup::BACKUP_DIR);
+    let path = dir.join(format!("setup-import-{address}.txt"));
+    let text = format!(
+        "Not brought in as it was, from the Logitech setup of the Hub at {address}:\n{}\n",
+        warnings.join("\n")
+    );
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&path, text))
+        .ok()
+        .map(|()| path)
 }
 
 fn deploy_stop(error: &DeployError) -> Stop {
@@ -769,7 +777,7 @@ fn check_installed(target: &Target) -> Result<Ran, Stop> {
             version: found.version,
             web_ui: found.web_ui,
         }),
-        follow_up: None,
+        setup: None,
     })
 }
 
@@ -783,7 +791,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         Phase::Deploy => (
             5,
             match target.old_setup {
-                OldSetup::Keep => "Harmony-NG 4.0.0, with the Hub's setup",
+                OldSetup::Keep => "Harmony-NG 4.0.0, your setup brought in",
                 OldSetup::StartFresh => "Harmony-NG 4.0.0, started fresh",
             }
             .to_owned(),
@@ -826,10 +834,20 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         version: Some("4.0.0".to_owned()),
         web_ui: Some(format!("http://{}:8089/", target.address)),
     });
+    let setup = (phase == Phase::Deploy && target.old_setup == OldSetup::Keep).then(|| {
+        SetupDone::BroughtIn {
+            devices: 4,
+            activities: 3,
+            left_out: 2,
+            list: Some(
+                PathBuf::from("backups").join(format!("setup-import-{}.txt", target.address)),
+            ),
+        }
+    });
     Ok(Ran {
         summary,
         installed,
-        follow_up: None,
+        setup,
     })
 }
 
@@ -837,41 +855,15 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
 mod tests {
     use super::*;
 
-    fn target(old_setup: OldSetup) -> Target {
-        Target {
-            address: "192.168.1.50".to_owned(),
-            old_setup,
-            resume: false,
-        }
-    }
-
     #[test]
-    fn the_setup_is_brought_in_by_the_deploy_tool() {
-        let activities = ["Watch TV".to_owned(), "Listen to Music".to_owned()];
-        let stop = setup_not_in_app(&activities, &target(OldSetup::Keep), None);
-        assert_eq!(
-            stop.commands,
-            ["python deploy_hub.py 192.168.1.50 --skip-kernel-check"]
-        );
-        assert!(stop.not_in_app);
-        assert!(
-            stop.detail.contains("(Watch TV, Listen to Music)"),
-            "{}",
-            stop.detail
-        );
-    }
-
-    #[test]
-    fn a_checkout_has_the_deploy_in_build() {
-        let folder = std::env::temp_dir().join(format!("hng-deploy-{}", std::process::id()));
-        std::fs::create_dir_all(folder.join("build")).unwrap();
-        std::fs::write(folder.join("build").join("deploy_hub.py"), "").unwrap();
-        let commands = setup_not_in_app(&[], &target(OldSetup::Keep), Some(&folder)).commands;
+    fn what_was_left_out_is_listed_beside_the_backups() {
+        let folder = std::env::temp_dir().join(format!("hng-setup-{}", std::process::id()));
+        assert_eq!(left_out_list(&folder, "192.168.1.50", &[]), None);
+        let list = left_out_list(&folder, "192.168.1.50", &["one".into(), "two".into()]).unwrap();
+        let text = std::fs::read_to_string(&list).unwrap();
         let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(
-            commands,
-            ["python build/deploy_hub.py 192.168.1.50 --skip-kernel-check"]
-        );
+        assert!(list.ends_with("backups/setup-import-192.168.1.50.txt"));
+        assert!(text.ends_with("one\ntwo\n"), "{text}");
     }
 
     #[test]

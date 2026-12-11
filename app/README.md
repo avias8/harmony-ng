@@ -17,7 +17,7 @@ empty stubs until their port from the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `hub::system` (the switch to Linux 6.18), `hub::config_backup` (the setup backup before a deploy, from `tools/backup_hub.py`), `hub::deploy` (the deploy, from `build/deploy_hub.py`), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `hub::system` (the switch to Linux 6.18), `hub::config_backup` (the setup backup before a deploy, from `tools/backup_hub.py`), `hub::deploy` (the deploy, from `build/deploy_hub.py`), `hub::stock_setup` (the Logitech setup brought into Harmony-NG, from the stock import of `tools/migrate_hub_configs.py`), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -78,7 +78,7 @@ hng hub ssh-key <file.pub>
 hng hub root --yes [--pubkey <file.pub>] [--ip <addr>] [--no-reboot]
 hng hub backup <addr> [--dir <dir>] [--key <private key>] [--busybox <file>] [--update-latest]
 hng hub system <addr> --yes [--files <dir>] [--dir <dir>] [--key <private key>]
-hng hub deploy <addr> [--from <dir>] [--key <private key>] [--start-fresh] [--no-backup] [--skip-kernel-check]
+hng hub deploy <addr> [--from <dir>] [--key <private key>] [--start-fresh | --import-stock-setup] [--no-backup] [--skip-kernel-check]
 hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
 ```
 
@@ -223,11 +223,17 @@ one named by the Hub's MAC; 5 kept, and one a week for 8 weeks; `--no-backup`
 skips it), stops the services, copies each file only when its MD5 differs from
 the Hub's copy, and starts the services again (exit code 10 when they do not
 come back within a minute). Whatever ends it after the services stopped, they
-are started again (exit code 4). With `--start-fresh` the Logitech setup on the
-Hub (a second-hand Hub's devices and activities) is left out, now and in later
-deploys; without it a Hub with a Logitech setup and no Harmony-NG setup yet is
-deployed and `hng` says to run `deploy_hub.py` once to bring that setup in (its
-conversion, `build/migrate_hub_configs.py`, is not ported yet). The files come
+are started again (exit code 4). A Hub with a Logitech setup and no Harmony-NG
+setup yet gets that setup brought in: its devices (with short ids), activities
+(with their inputs and steps) and remote maps, converted on this computer as
+`tools/migrate_hub_configs.py` converts them (a test compares the files and the
+warnings with the Python tool's on every stock setup its own tests import and on
+synthetic ones, recorded by `core/tests/fixtures/stock_setup_cases.py`), and
+sent MD5-checked, `devices.json` last, so a setup cut short is brought in again
+by the next deploy. What could not be brought in as it was is listed. With
+`--start-fresh` the Logitech setup (a second-hand Hub's devices and activities)
+is left out, now and in later deploys; `--import-stock-setup` brings it in after
+all. The files come
 from the Harmony-NG folder (a release, or a checkout's `payload/`), or `--from`.
 Differences from the Python tool: files go up with `cat` over SSH rather than
 scp, a folder without `www/` keeps the Hub's web UI, backup names and weeks are

@@ -295,33 +295,6 @@ impl Setup {
                     };
                 }
             }
-            "install-stopped" => {
-                self.old_setup = Some(OldSetup::Keep);
-                self.go_to(INSTALL, window, cx);
-                let phases = [
-                    "at 192.168.1.50",
-                    "using harmony_owner_ed25519.pub",
-                    "SSH open at 192.168.1.50",
-                    "2.1 MB saved",
-                    "Linux 6.18.65",
-                    "Harmony-NG 4.1.0, your setup still to bring in",
-                    "version 4.1.0",
-                ]
-                .iter()
-                .map(|s| PhaseState::Done((*s).to_owned()))
-                .collect();
-                // what a real Hub shows today when the setup on it is kept
-                let target = self.install_target().expect("on Wi-Fi");
-                self.install = InstallStep {
-                    phases,
-                    stop: Some(install::setup_not_in_app(
-                        &["Watch TV".to_owned(), "Listen to Music".to_owned()],
-                        &target,
-                        None,
-                    )),
-                    ..InstallStep::default()
-                };
-            }
             "install-deploying" => {
                 self.old_setup = Some(OldSetup::StartFresh);
                 self.go_to(INSTALL, window, cx);
@@ -351,6 +324,12 @@ impl Setup {
                     OldSetup::Keep
                 } else {
                     OldSetup::StartFresh
+                });
+                self.install.setup = (state == "done").then(|| install::SetupDone::BroughtIn {
+                    devices: 4,
+                    activities: 3,
+                    left_out: 147,
+                    list: Some("backups/setup-import-192.168.1.50.txt".into()),
                 });
                 self.install.installed = Some(install::Installed {
                     address: "192.168.1.50".to_owned(),
@@ -970,7 +949,7 @@ impl Setup {
             running: true,
             stop: None,
             installed: None,
-            follow_up: None,
+            setup: None,
             doing: doing.clone(),
         };
         let backend = self.backend;
@@ -1015,8 +994,8 @@ impl Setup {
                             if ran.installed.is_some() {
                                 this.install.installed = ran.installed;
                             }
-                            if ran.follow_up.is_some() {
-                                this.install.follow_up = ran.follow_up;
+                            if ran.setup.is_some() {
+                                this.install.setup = ran.setup;
                             }
                             true
                         }
@@ -1034,11 +1013,7 @@ impl Setup {
             }
             this.update(cx, |this, cx| {
                 this.install.running = false;
-                // every phase went through; a step left for the command line is said first
-                match this.install.follow_up.take() {
-                    Some(left) => this.install.stop = Some(left),
-                    None => this.step = DONE,
-                }
+                this.step = DONE;
                 cx.notify();
             })
             .ok();
@@ -1088,25 +1063,11 @@ impl Setup {
         if let Some(stop) = &self.install.stop {
             return step_layout(
                 self.narrow,
-                hub_illustration(
-                    if stop.not_in_app {
-                        theme::primary()
-                    } else {
-                        theme::error()
-                    },
-                    false,
-                ),
-                if stop.not_in_app {
-                    "Almost done"
-                } else {
-                    "The install stopped"
-                },
+                hub_illustration(theme::error(), false),
+                "The install stopped",
                 if stop.urgent {
                     "The new kernel may be half written. Keep the Hub plugged in and powered, \
                      and press Try again now."
-                } else if stop.not_in_app {
-                    "Harmony-NG is installed and answers. One step is left: bringing in the \
-                     setup already on the Hub."
                 } else {
                     "The steps after the one marked did not run."
                 },
@@ -1179,7 +1140,7 @@ impl Setup {
     fn done_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let installed = self.install.installed.clone();
         let web_ui = installed.as_ref().and_then(|i| i.web_ui.clone());
-        let rows = match &installed {
+        let mut rows = match &installed {
             Some(i) => vec![
                 (
                     "Version",
@@ -1195,6 +1156,35 @@ impl Setup {
             ],
             None => Vec::new(),
         };
+        match &self.install.setup {
+            Some(install::SetupDone::BroughtIn {
+                devices,
+                activities,
+                left_out,
+                list,
+            }) => {
+                rows.push((
+                    "Your setup",
+                    format!("{devices} devices, {activities} activities"),
+                ));
+                if *left_out > 0 {
+                    let file = list
+                        .as_ref()
+                        .and_then(|l| l.file_name())
+                        .map(|n| format!(", listed in {}", n.to_string_lossy()))
+                        .unwrap_or_default();
+                    rows.push(("Left out", format!("{left_out} buttons or steps{file}")));
+                }
+            }
+            Some(install::SetupDone::NotBroughtIn { reason }) => {
+                rows.push(("Your setup", format!("not brought in: {reason}")));
+            }
+            None => {}
+        }
+        let not_read = matches!(
+            self.install.setup,
+            Some(install::SetupDone::NotBroughtIn { .. })
+        );
         step_layout(
             self.narrow,
             hub_illustration(theme::live(), false),
@@ -1202,9 +1192,12 @@ impl Setup {
             if self.old_setup == Some(OldSetup::StartFresh) {
                 "It starts with no devices or activities: open its web UI to add yours. The \
                  backup of its old system stays on this computer."
+            } else if not_read {
+                "Its setup from Logitech's app could not be read: open its web UI to add your \
+                 devices. The backup of its old system stays on this computer."
             } else {
                 "Its devices and activities from Logitech's app came along: open its web UI to \
-                 check them. The backup of its old system stays on this computer."
+                 check them. What could not come along is listed in the backups folder."
             },
             details_card(rows),
             footer(
@@ -1232,8 +1225,8 @@ struct InstallStep {
     running: bool,
     stop: Option<install::Stop>,
     installed: Option<install::Installed>,
-    /// A step left for the command line, said once every phase went through.
-    follow_up: Option<install::Stop>,
+    /// What became of the Logitech setup on the Hub.
+    setup: Option<install::SetupDone>,
     /// The running phase's progress, written from its thread; `None` shows its `doing` line.
     doing: Arc<Mutex<Option<String>>>,
 }
@@ -1401,20 +1394,11 @@ fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement 
         .gap_2()
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
-        // a step still on the command line is not a failure: the running colours, not red
-        .bg(if stop.not_in_app {
-            theme::running()
-        } else {
-            theme::power_container()
-        })
+        .bg(theme::power_container())
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(if stop.not_in_app {
-                    theme::primary()
-                } else {
-                    theme::error()
-                })
+                .text_color(theme::error())
                 .child(stop.title.clone()),
         )
         .child(
