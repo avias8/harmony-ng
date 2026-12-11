@@ -557,6 +557,26 @@ jobs:
           sha256sum * > sha256sums.txt
           cat sha256sums.txt
           ls -lh
+      # sha256sums.txt lists every asset; its Ed25519 signature with the release key (the key of
+      # manifest.json, payload/source/ota_keys.h) lets `hng release verify` check a downloaded
+      # asset offline, for who made it as well as for damage. 128 hex characters, as manifest.json.sig.
+      - name: Sign the checksum list
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          if [ -z "$(printf '%s' "$OTA_SIGNING_KEY" | tr -d '[:space:]')" ]; then
+            echo "::error::OTA_SIGNING_KEY is not set: refusing to publish an unsigned checksum list"
+            exit 1
+          fi
+          cc -O2 -Ipayload/source -o "$RUNNER_TEMP/ota_sign" tools/ota_sign.c payload/source/tweetnacl.c
+          SIG="$("$RUNNER_TEMP/ota_sign" sign release_assets/sha256sums.txt)"
+          rm -f "$RUNNER_TEMP/ota_sign"
+          if [ "${#SIG}" -ne 128 ]; then
+            echo "::error::signing sha256sums.txt failed"
+            exit 1
+          fi
+          printf '%s\n' "$SIG" > release_assets/sha256sums.txt.sig
+          echo "sha256sums.txt signed (sha256sums.txt.sig)"
       - name: Generate Release Notes
         run: |
           VERSION="${{ needs.prepare-version.outputs.version }}"
