@@ -14,8 +14,14 @@ It has the shell's three screens, one Rust code base for both systems:
   cards; the switch with a progress bar and each step as it runs; and the running remote, with
   device state chips, transport row, VOL and CH rockers, a D-pad with OK, Back, Home, Exit and Mute,
   and a More sheet (extra keys, colour keys, numbers, every device command). Power turns everything
-  off; the activity name opens a Switch sheet. Keys go to the right device by the Android app's
-  rules (`src/keypad.rs`); keys no device has are dimmed. Holding VOL, CH or an arrow repeats it on
+  off; the activity name opens a Switch sheet. Keys go where the Hub's setup for its touchscreen
+  remote sends them (`GET /api/rf-mapping` of the paired remote with a screen, `src/setup.rs`):
+  the activity's own keys, then its "all activities" entry, so the phone and the Harmony Ultimate
+  agree. A key the setup leaves out is guessed by the Android app's rules (`src/keypad.rs`); keys
+  nothing has are dimmed. More keys starts with the activity's on-screen buttons (with their
+  widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
+  to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
+  activity's commands again, then asks about each device with only a power toggle. Holding VOL, CH or an arrow repeats it on
   the Hub (press, hold every 250 ms, release), and a key fires on lift, not if the finger slides
   off. The Hub is followed over its WebSocket (`src/live.rs`), with polling only while that is down
   and a "Reconnecting" banner after 2 s. Failed keys show a snackbar. Icons are the app's own SVGs.

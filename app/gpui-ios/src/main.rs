@@ -10,6 +10,7 @@ mod keypad;
 mod live;
 mod press;
 mod sender;
+mod setup;
 mod store;
 mod text_input;
 mod theme;

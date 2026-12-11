@@ -208,6 +208,43 @@ impl Hub {
         self.post("/api/ir-send", body).map(|_| ())
     }
 
+    /// The Hub's key setup for its touchscreen remote (docs/API.md 7.6), from the slot of the
+    /// paired remote with a screen. `Ok(None)` when this login may not read it or the Hub has
+    /// none: the app then guesses every key.
+    pub fn remote_map(&self) -> HubResult<Option<Value>> {
+        let slot = match self.get("/api/rf/status") {
+            Ok(status) => crate::setup::pick_slot(&status),
+            Err(HubError::Unauthorized) => return Err(HubError::Unauthorized),
+            Err(_) => 1,
+        };
+        match self.get(&format!("/api/rf-mapping?slot={slot}")) {
+            Ok(map) => Ok(Some(map)),
+            Err(HubError::Unauthorized) => Err(HubError::Unauthorized),
+            Err(HubError::Unreachable(e)) => Err(HubError::Unreachable(e)),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Help (docs/API.md 4.11): the Hub sends the running activity's commands again, except power
+    /// toggles, and returns the devices with only a toggle, to ask whether each is on.
+    pub fn help(&self) -> HubResult<Vec<ToggleDevice>> {
+        #[derive(Deserialize)]
+        struct Answer {
+            #[serde(default, rename = "toggleDevices")]
+            toggle_devices: Vec<ToggleDevice>,
+        }
+        Ok(parse::<Answer>(self.post("/api/activity/help", json!({}))?)?.toggle_devices)
+    }
+
+    /// Answers Help's question for one device: `on: false` sends its power toggle.
+    pub fn help_answer(&self, device: &str, on: bool) -> HubResult<()> {
+        self.post(
+            "/api/activity/help/answer",
+            json!({ "device": device, "on": on }),
+        )
+        .map(|_| ())
+    }
+
     // ---- Sign-in ------------------------------------------------------------------------------
 
     /// Signs in with the password once and returns what to keep. `Ok(None)`: authentication is off
@@ -290,6 +327,14 @@ impl Hub {
 
 /// Name of the app's access token: "Harmony-NG app (<device>, <date>)", at most 63 bytes, as the
 /// Svelte app names it (`appTokenName`).
+/// A device Help asks about: its power command is a toggle.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ToggleDevice {
+    #[serde(deserialize_with = "id")]
+    pub id: String,
+    pub name: String,
+}
+
 pub fn token_name(device: &str, date: &str) -> String {
     const MAX: usize = 63;
     let fixed = format!("Harmony-NG app (, {date})").len();

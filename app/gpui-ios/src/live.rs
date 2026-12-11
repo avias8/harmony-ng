@@ -217,7 +217,7 @@ pub fn parse(v: &Value) -> Vec<Event> {
             let files = v.get("files").and_then(Value::as_array);
             let matters = files.is_none_or(|f| {
                 f.iter()
-                    .any(|x| matches!(x.as_str(), Some("devices" | "activities")))
+                    .any(|x| matches!(x.as_str(), Some("devices" | "activities" | "remote_map")))
             });
             if matters {
                 vec![Event::ConfigChanged]
@@ -265,6 +265,8 @@ mod tests {
         assert!(parse(&only_settings).is_empty());
         let devices = json!({"type": "config_changed", "files": ["settings", "devices"]});
         assert!(matches!(parse(&devices)[0], Event::ConfigChanged));
+        let keys = json!({"type": "config_changed", "files": ["remote_map"]});
+        assert!(matches!(parse(&keys)[0], Event::ConfigChanged));
         assert!(parse(&json!({"type": "bt_status"})).is_empty());
     }
 }

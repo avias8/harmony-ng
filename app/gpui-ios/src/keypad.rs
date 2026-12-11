@@ -7,6 +7,7 @@
 //! of one of the key's names, compared without case, spaces or punctuation.
 
 use crate::hub::Device;
+use crate::setup::{Bound, Setup};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
@@ -160,6 +161,47 @@ impl Key {
         }
     }
 
+    /// The key's name in the Hub's remote setup (`rf_keymap.c`), when the Harmony remote has it.
+    pub fn hub_name(self) -> Option<String> {
+        let name = match self {
+            Key::Menu => "Menu",
+            Key::Back => "Back",
+            Key::Exit => "Exit",
+            Key::Info => "Info",
+            Key::Guide => "Guide",
+            Key::Up => "DirectionUp",
+            Key::Down => "DirectionDown",
+            Key::Left => "DirectionLeft",
+            Key::Right => "DirectionRight",
+            Key::Select => "Select",
+            Key::VolumeUp => "VolumeUp",
+            Key::VolumeDown => "VolumeDown",
+            Key::Mute => "VolumeMute",
+            Key::ChannelUp => "ChannelUp",
+            Key::ChannelDown => "ChannelDown",
+            Key::Rewind => "Rewind",
+            Key::Play => "Play",
+            Key::Pause => "Pause",
+            Key::Stop => "Stop",
+            Key::FastForward => "FastForward",
+            Key::Record => "Record",
+            Key::Dvr => "Dvr",
+            Key::Red => "Red",
+            Key::Green => "Green",
+            Key::Yellow => "Yellow",
+            Key::Blue => "Blue",
+            Key::Number(n) => return Some(format!("Number{n}")),
+            Key::NumberEnter => "NumberEnter",
+            Key::NumberDash => "NumberPlus",
+            _ => return None,
+        };
+        Some(name.to_string())
+    }
+
+    fn is_number(self) -> bool {
+        matches!(self, Key::Number(_) | Key::NumberEnter | Key::NumberDash)
+    }
+
     /// The command names the key takes, best first (normalized: lower case, letters and digits).
     fn names(self) -> Vec<String> {
         let list: &[&str] = match self {
@@ -284,19 +326,24 @@ pub struct Binding {
     pub device_id: String,
     pub device_name: String,
     pub command: String,
+    /// Whether the Hub's remote setup chose it (otherwise it is this app's guess).
+    pub from_setup: bool,
 }
 
 /// The keys of one activity.
 #[derive(Clone, Default)]
 pub struct Keymap {
     devices: Vec<(Device, Vec<String>)>,
+    /// Every device, for names of devices the setup binds outside the activity.
+    all: Vec<Device>,
+    setup: Setup,
     navigation: Vec<usize>,
     audio: Vec<usize>,
     display: Vec<usize>,
 }
 
 impl Keymap {
-    pub fn new(devices: &[Device]) -> Self {
+    pub fn new(devices: &[Device], all: &[Device], setup: Setup) -> Self {
         let devices: Vec<(Device, Vec<String>)> = devices
             .iter()
             .map(|d| (d.clone(), d.command_names()))
@@ -310,6 +357,7 @@ impl Keymap {
                 .collect()
         };
         let (display, audio, media) = (of(is_display), of(is_audio), of(is_media));
+        let all_devices = all;
         let all: Vec<usize> = (0..devices.len()).collect();
         let order = |lists: &[&Vec<usize>]| -> Vec<usize> {
             let mut out: Vec<usize> = Vec::new();
@@ -327,11 +375,72 @@ impl Keymap {
             audio: order(&[&audio, &display, &all]),
             display: order(&[&display, &audio, &media, &all]),
             devices,
+            all: all_devices.to_vec(),
+            setup,
         }
     }
 
-    /// The command the key sends, or `None` when no device of the activity has one.
+    /// The command the key sends, or `None` when it sends nothing. The Hub's remote setup decides
+    /// first, as on the Harmony remote; a key it leaves out is guessed from the activity's devices.
     pub fn binding(&self, key: Key) -> Option<Binding> {
+        if key.is_number() && self.setup.numpad_disabled {
+            return None;
+        }
+        if let Some(name) = key.hub_name() {
+            let own = self.setup.own_key(&name);
+            // A number key: the activity's own binding, then the number pad's device.
+            if key.is_number()
+                && own.is_none()
+                && let Some(device) = self.setup.numpad_device.as_deref()
+            {
+                return self.guess_on(key, device);
+            }
+            match own.or_else(|| self.setup.fallback_key(&name)) {
+                Some(Bound::Send { device_id, command }) => {
+                    if let Some(device) = self.all.iter().find(|d| d.id == device_id) {
+                        return Some(Binding {
+                            device_name: device.name.clone(),
+                            device_id,
+                            command,
+                            from_setup: true,
+                        });
+                    }
+                }
+                Some(Bound::Nothing) => return None,
+                Some(Bound::Other) | None => {}
+            }
+        }
+        self.guess(key)
+    }
+
+    /// The setup's on-screen buttons and favourites of the activity.
+    pub fn setup(&self) -> &Setup {
+        &self.setup
+    }
+
+    /// The name of a device, for buttons of the setup.
+    pub fn device_name(&self, id: &str) -> Option<String> {
+        self.all.iter().find(|d| d.id == id).map(|d| d.name.clone())
+    }
+
+    /// The key's command on one device (the number pad's device), by the key's usual names.
+    fn guess_on(&self, key: Key, device_id: &str) -> Option<Binding> {
+        let device = self.all.iter().find(|d| d.id == device_id)?;
+        let names = device.command_names();
+        key.names().into_iter().find_map(|wanted| {
+            names
+                .iter()
+                .find(|n| normalize(n) == wanted)
+                .map(|name| Binding {
+                    device_id: device.id.clone(),
+                    device_name: device.name.clone(),
+                    command: name.clone(),
+                    from_setup: true,
+                })
+        })
+    }
+
+    fn guess(&self, key: Key) -> Option<Binding> {
         let order = match key.prefer() {
             Prefer::Navigation => &self.navigation,
             Prefer::Audio => &self.audio,
@@ -345,6 +454,7 @@ impl Keymap {
                         device_id: device.id.clone(),
                         device_name: device.name.clone(),
                         command: name.clone(),
+                        from_setup: false,
                     });
                 }
             }
@@ -482,7 +592,8 @@ mod tests {
             "Streaming",
             &["Direction Up", "OK", "Back", "Home", "PlayPause", "4"],
         );
-        let map = Keymap::new(&[tv, avr, shield]);
+        let devices = [tv, avr, shield];
+        let map = Keymap::new(&devices, &devices, Setup::default());
         let b = |k| map.binding(k).map(|b| (b.device_id, b.command));
         assert_eq!(b(Key::VolumeUp), Some(("2".into(), "Volume Up".into())));
         assert_eq!(b(Key::VolumeDown), Some(("2".into(), "Volume-Down".into())));
@@ -496,6 +607,42 @@ mod tests {
         assert_eq!(b(Key::Number(4)), Some(("3".into(), "4".into())));
         assert_eq!(b(Key::Rewind), None);
         assert!(map.has_numbers());
+    }
+
+    #[test]
+    fn the_hubs_setup_comes_first() {
+        let tv = device(
+            "1",
+            "LG TV",
+            "Television",
+            &["VolumeUp", "DirectionUp", "5"],
+        );
+        let avr = device("2", "Denon AVR", "Receiver", &["Volume Up"]);
+        let tivo = device("5", "TiVo", "Cable Box", &["Num5", "Up"]);
+        let setup = Setup::for_activity(
+            &serde_json::json!({"activities": {"9": {
+                "VolumeUp": {"deviceId": "1", "command": "VolumeUp"},
+                "DirectionUp": {"deviceId": "5", "command": "Up"},
+                "VolumeMute": {},
+                "numpadDevice": "5"
+            }}}),
+            "9",
+        );
+        let map = Keymap::new(&[tv.clone(), avr.clone()], &[tv, avr, tivo], setup);
+        let b = |k| {
+            map.binding(k)
+                .map(|b| (b.device_id, b.command, b.from_setup))
+        };
+        // The setup's choice, not the guess (which would pick the receiver).
+        assert_eq!(
+            b(Key::VolumeUp),
+            Some(("1".into(), "VolumeUp".into(), true))
+        );
+        // A device outside the activity's list still works.
+        assert_eq!(b(Key::Up), Some(("5".into(), "Up".into(), true)));
+        assert_eq!(b(Key::Mute), None, "bound to nothing on purpose");
+        assert_eq!(b(Key::VolumeDown), None, "nothing has it");
+        assert_eq!(b(Key::Number(5)), Some(("5".into(), "Num5".into(), true)));
     }
 
     #[test]

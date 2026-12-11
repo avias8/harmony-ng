@@ -13,16 +13,21 @@ use crate::discovery::{self, DiscoveredHub};
 use crate::haptics;
 use crate::hub::{
     self, Activity, CurrentActivity, Device, DeviceState, Hub, HubError, KeyAction, Progress,
-    StoredLogin, activity_devices, sorted_activities,
+    StoredLogin, ToggleDevice, activity_devices, sorted_activities,
 };
 use crate::keypad::{Binding, Key, Keymap};
 use crate::live::{self, Event, Live};
 use crate::press::press;
 use crate::sender::Sender;
+use crate::setup::{self, Setup, Width};
 use crate::store;
 use crate::text_input::{CompanionFilled, Submitted, TextInput};
 use crate::theme::{self, size};
 use crate::ui::{self, Tone};
+use serde_json::Value;
+
+/// How long an on-screen button that asks for confirmation waits for the second tap.
+const CONFIRM_WINDOW: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Screen {
@@ -37,6 +42,19 @@ enum Sheet {
     Switch,
     More,
     Account,
+    Help,
+}
+
+/// Help, as the Harmony remote has it (docs/API.md 4.11): the Hub sends the activity's
+/// commands again, then asks about each device whose power is a toggle.
+enum Help {
+    Sending,
+    Ask {
+        devices: Vec<ToggleDevice>,
+        /// Device id → the answer given ("on").
+        answered: HashMap<String, bool>,
+    },
+    Failed(String),
 }
 
 /// The Hub's event stream, as the title dot shows it (docs/UI_DESIGN.md 9).
@@ -91,6 +109,11 @@ pub struct HngApp {
     target: Option<String>,
     steps: Vec<Progress>,
     keymap: Keymap,
+    /// The Hub's key setup for its touchscreen remote, when it has one this login may read.
+    remote_map: Option<Value>,
+    help: Option<Help>,
+    /// An on-screen button that asks for a second tap, and when the first came.
+    confirm: Option<(String, Instant)>,
     sender: Option<Sender>,
     armed: Option<Key>,
     held: Option<Held>,
@@ -159,6 +182,9 @@ impl HngApp {
             target: None,
             steps: Vec::new(),
             keymap: Keymap::default(),
+            remote_map: None,
+            help: None,
+            confirm: None,
             sender: None,
             armed: None,
             held: None,
@@ -433,14 +459,20 @@ impl HngApp {
                     } else {
                         None
                     };
-                    Ok::<_, HubError>((hub.activities()?, hub.devices()?, current))
+                    // Without a setup every key is guessed, so its failure is not the screen's.
+                    let map = match hub.remote_map() {
+                        Err(HubError::Unauthorized) => return Err(HubError::Unauthorized),
+                        other => other.ok().flatten(),
+                    };
+                    Ok::<_, HubError>((hub.activities()?, hub.devices()?, current, map))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 match result {
-                    Ok((list, devices, current)) => {
+                    Ok((list, devices, current, map)) => {
                         this.activities = sorted_activities(list.activities);
                         this.devices = devices;
+                        this.remote_map = map;
                         this.loaded = true;
                         this.remote_error = None;
                         if let Some(current) = current {
@@ -522,9 +554,11 @@ impl HngApp {
             self.refresh_keymap();
             self.last_sent = None;
             self.held = None;
-            if self.sheet == Some(Sheet::More) {
+            if matches!(self.sheet, Some(Sheet::More | Sheet::Help)) {
                 self.sheet = None;
             }
+            self.help = None;
+            self.confirm = None;
         }
         cx.notify();
     }
@@ -558,7 +592,14 @@ impl HngApp {
 
     fn refresh_keymap(&mut self) {
         self.keymap = match self.running_activity() {
-            Some(a) => Keymap::new(&activity_devices(a, &self.devices)),
+            Some(a) => {
+                let setup = self
+                    .remote_map
+                    .as_ref()
+                    .map(|m| Setup::for_activity(m, &a.id))
+                    .unwrap_or_default();
+                Keymap::new(&activity_devices(a, &self.devices), &self.devices, setup)
+            }
             None => Keymap::default(),
         };
     }
@@ -1151,6 +1192,11 @@ impl HngApp {
                         ),
                 )
                 .child(
+                    ui::round_button("help", "fix", theme::key(), theme::text())
+                        .mr_2()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.start_help(cx))),
+                )
+                .child(
                     ui::round_button("power", "power", theme::power(), theme::on_power()).on_click(
                         cx.listener(|this, _: &ClickEvent, _, cx| {
                             haptics::tap();
@@ -1484,6 +1530,15 @@ impl HngApp {
             .flex_col()
             .gap_3()
             .child(sheet_title("More keys"));
+        let setup = self.keymap.setup().clone();
+        if !setup.buttons.is_empty() {
+            body = body.child(self.setup_buttons("btn", &setup.buttons, width, cx));
+        }
+        if !setup.favorites.is_empty() {
+            body = body
+                .child(ui::section_label("Favourites"))
+                .child(self.setup_buttons("fav", &setup.favorites, width, cx));
+        }
         if !keys.is_empty() {
             let mut grid = div().flex().flex_wrap().gap_2();
             for key in keys {
@@ -1536,6 +1591,7 @@ impl HngApp {
                     device_id: device.id.clone(),
                     device_name: device.name.clone(),
                     command: name.clone(),
+                    from_setup: false,
                 };
                 let label = name.clone();
                 group = group.child(
@@ -1579,6 +1635,230 @@ impl HngApp {
             );
         }
         body
+    }
+
+    /// The activity's on-screen buttons or favourites from the Hub's remote setup, laid out by
+    /// their widths as on the remote.
+    fn setup_buttons(
+        &self,
+        prefix: &'static str,
+        buttons: &[setup::Button],
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let inner = width - 32.;
+        let mut grid = div().flex().flex_wrap().gap_2();
+        for (i, b) in buttons.iter().enumerate() {
+            let w = match b.width {
+                Width::Full => inner,
+                Width::Half => ((inner - 8.) / 2.).floor(),
+                Width::Third => ((inner - 16.) / 3.).floor(),
+            };
+            let Some(device_name) = self.keymap.device_name(&b.device_id) else {
+                continue;
+            };
+            let binding = Binding {
+                device_id: b.device_id.clone(),
+                device_name,
+                command: b.command.clone(),
+                from_setup: true,
+            };
+            let id = format!("{prefix}-{i}");
+            let asking = self
+                .confirm
+                .as_ref()
+                .is_some_and(|(c, at)| *c == id && at.elapsed() < CONFIRM_WINDOW);
+            let (label, confirm) = (b.label.clone(), b.confirm);
+            grid = grid.child(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .w(px(w))
+                    .h(px(if b.width == Width::Third { 64. } else { 52. }))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(14.))
+                    .bg(if asking {
+                        theme::accent_container()
+                    } else {
+                        theme::card()
+                    })
+                    .text_size(px(size::SUBTITLE))
+                    .text_center()
+                    .active(|s| s.bg(theme::key_raised()))
+                    .child(if asking {
+                        SharedString::from("Tap again")
+                    } else {
+                        SharedString::from(label.clone())
+                    })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        haptics::tap();
+                        // "confirm": a second tap within 4 s sends it, as on the remote.
+                        let again = this
+                            .confirm
+                            .as_ref()
+                            .is_some_and(|(c, at)| *c == id && at.elapsed() < CONFIRM_WINDOW);
+                        if confirm && !again {
+                            this.confirm = Some((id.clone(), Instant::now()));
+                            let id = id.clone();
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor().timer(CONFIRM_WINDOW).await;
+                                this.update(cx, |this, cx| {
+                                    if this.confirm.as_ref().is_some_and(|(c, _)| *c == id) {
+                                        this.confirm = None;
+                                        cx.notify();
+                                    }
+                                })
+                                .ok();
+                            })
+                            .detach();
+                        } else {
+                            this.confirm = None;
+                            this.send_tap(&label, &binding);
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        grid
+    }
+
+    // ---- Help --------------------------------------------------------------------------------
+
+    fn start_help(&mut self, cx: &mut Context<Self>) {
+        let Some(hub) = self.hub.clone() else { return };
+        haptics::tap();
+        self.help = Some(Help::Sending);
+        self.sheet = Some(Sheet::Help);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { hub.help() }).await;
+            this.update(cx, |this, cx| {
+                this.help = Some(match result {
+                    Ok(devices) => Help::Ask {
+                        devices,
+                        answered: HashMap::new(),
+                    },
+                    Err(HubError::Status(409, _)) => Help::Failed(
+                        "The Hub is busy or nothing is running. Try again in a moment.".into(),
+                    ),
+                    Err(e) => Help::Failed(e.to_string()),
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn answer_help(&mut self, device: String, on: bool, cx: &mut Context<Self>) {
+        let Some(hub) = self.hub.clone() else { return };
+        if let Some(Help::Ask { answered, .. }) = &mut self.help {
+            answered.insert(device.clone(), on);
+        }
+        cx.notify();
+        let device_again = device.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { hub.help_answer(&device, on) })
+                .await;
+            if let Err(e) = result {
+                this.update(cx, |this, cx| {
+                    // Ask again: the answer did not reach the Hub.
+                    if let Some(Help::Ask { answered, .. }) = &mut this.help {
+                        answered.remove(&device_again);
+                    }
+                    this.show_snack(format!("Couldn't answer: {e}"), true, cx)
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn help_sheet(&mut self, cx: &mut Context<Self>) -> Div {
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(sheet_title("Something not right?"));
+        let done = |cx: &mut Context<Self>| {
+            ui::button("help-done", "Done", Tone::Filled).on_click(cx.listener(
+                |this, _: &ClickEvent, _, cx| {
+                    this.sheet = None;
+                    this.help = None;
+                    cx.notify();
+                },
+            ))
+        };
+        match &self.help {
+            None | Some(Help::Sending) => body.child(ui::subtitle(
+                "Sending the activity's inputs and settings again…",
+            )),
+            Some(Help::Failed(e)) => body.child(ui::error_text(e.clone())).child(done(cx)),
+            Some(Help::Ask { devices, answered }) => {
+                let mut body = body.child(ui::subtitle(if devices.is_empty() {
+                    "Sent the activity's inputs and settings again. Everything should be in step now."
+                } else {
+                    "Sent the inputs and settings again. These devices have one power button, so the Hub can't tell if they're on:"
+                }));
+                for d in devices.clone() {
+                    let row = div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .p_4()
+                        .rounded(px(20.))
+                        .bg(theme::card())
+                        .child(
+                            div()
+                                .text_size(px(size::ROW))
+                                .child(format!("Is the {} on?", d.name)),
+                        );
+                    let row = match answered.get(&d.id) {
+                        Some(true) => row.child(ui::subtitle("Left as it is.")),
+                        Some(false) => row.child(ui::subtitle("Turned it on.")),
+                        None => {
+                            let (yes, no) = (d.id.clone(), d.id.clone());
+                            row.child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .child(
+                                        ui::button(
+                                            SharedString::from(format!("help-yes-{}", d.id)),
+                                            "Yes",
+                                            Tone::Tonal,
+                                        )
+                                        .flex_1()
+                                        .on_click(
+                                            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                                this.answer_help(yes.clone(), true, cx)
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        ui::button(
+                                            SharedString::from(format!("help-no-{}", d.id)),
+                                            "No, turn it on",
+                                            Tone::Filled,
+                                        )
+                                        .flex_1()
+                                        .on_click(
+                                            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                                this.answer_help(no.clone(), false, cx)
+                                            }),
+                                        ),
+                                    ),
+                            )
+                        }
+                    };
+                    body = body.child(row);
+                }
+                body.child(done(cx))
+            }
+        }
     }
 
     /// A key of the More keys sheet: a tap sends it once; dimmed when nothing has it.
@@ -1650,6 +1930,7 @@ impl HngApp {
             Sheet::Switch => self.switch_sheet(cx),
             Sheet::More => self.more_sheet(width, cx),
             Sheet::Account => self.account_sheet(cx),
+            Sheet::Help => self.help_sheet(cx),
         };
         let panel = div()
             .id("sheet")
