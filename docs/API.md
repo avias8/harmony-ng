@@ -1484,6 +1484,66 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
    {"name": "HDMI 1", "transport": "ir", "keyCode": "0000 006D ...", "port": 2}]}
 ```
 
+
+### 3.11 Network Device Pairing Session
+
+**Endpoint**: `GET /api/pair-session`, `POST /api/pair-session` (admin)
+
+Adds a network device in one flow: the Hub searches the network for devices an installed plugin
+knows, pairs the one picked through the plugin's own pairing (the same step as
+`POST /api/plugins/pair`), saves it as a device and, for the activities chosen, puts it in place of
+the device it replaces, with its keys on every remote. One session at a time, shared by the web
+UIs, the apps and the remotes (docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_PAIR_STATUS`); it ends by
+itself after 5 minutes without a step.
+
+Plugins take part through their manifest (docs/PLUGINS.md, Network Pairing Fields): `discovery`
+(mDNS services or SSDP targets and a filter), `replaces` / `replaces_match` (which devices the new
+one replaces and how their command names map) and `remote_keys` (its keys on the remotes).
+
+`POST` bodies, each with an optional `client` (who sent it: `web`, `app`, `remote:<slot>`, shown
+as `started_by`):
+
+| `action` | Body | Does |
+|---|---|---|
+| `discover` | `plugin` (optional), `force` | Searches (mDNS 2.5 s, then SSDP 2 s); stage `choose` with `candidates` |
+| `start` | `candidate` (index), or `plugin`, `host`, `port`; `force` | Starts the plugin's pairing: stage `pin_required`, `confirm_on_device`, `listening`, or `paired` for a plugin without pairing |
+| `pin` | `pin` | Sends the code: stage `paired` |
+| `finish` | `name`, `activities: [{id, mode: "replace" or "add", replaces}]` | Saves the device, the activities and the remote keys: stage `applying`, then `done` with `result` |
+| `cancel` | | Ends the session: stage `idle` |
+
+Each `POST` answers at once with the state; the work goes on and each change is pushed (10.13g).
+`409` when another client's session runs (`force: true` on `discover` or `start` ends it) or the
+step does not fit the stage, `400` for a bad body.
+
+The state:
+```json
+{
+  "ok": true, "stage": "paired",
+  "plugin": "apple-tv", "plugin_name": "Apple TV (network)", "host": "10.0.0.78", "port": 49153,
+  "candidates": [{"index": 0, "plugin": "apple-tv", "plugin_name": "Apple TV (network)",
+                  "name": "Theatre", "model": "AppleTV14,1", "host": "10.0.0.78", "port": 49153,
+                  "device_id": null}],
+  "pin_length": 4, "message": "Paired", "device_id": "", "device_name": "Theatre",
+  "activities": [{"id": "2", "name": "Watch Apple TV", "uses": ["3", "1"], "suggest": "replace", "replaces": "3"}],
+  "result": null, "error": null, "started_by": "web", "updated": 1797005942
+}
+```
+- `stage`: `idle`, `discovering`, `choose`, `pairing`, `pin_required`, `confirm_on_device`,
+  `listening`, `paired`, `applying`, `done` or `error` (`error` then says why).
+- A candidate's `device_id` is set when a device already uses that plugin and address.
+- `activities[].suggest`: `keep` (it uses this device already), `replace` (it uses a device the
+  manifest's `replaces_match` matches, given in `replaces`) or `skip`.
+- `finish` backs up `devices.json`, `activities.json` and each `remote_slot<N>_map.json` as
+  `*.before-pair`, then saves through the usual routes, so the remotes get a config push. In
+  `replace` mode the old device's id in the activity, its steps and the remote keys is swapped for
+  the new one's, command names going through the manifest's `replaces` table; a step or key with no
+  matching command stays on the old device and is listed in `result` (`kept`). `add` mode adds the
+  device and fills only free keys from `remote_keys`. Remotes without a screen (Companion, Smart
+  Control) get no on-screen buttons and no touchpad keys.
+
+hub_rf (port 8092, loopback) takes the state as `POST /api/rf/pair-state` to show it on the
+remotes; it is not a client route.
+
 ---
 
 ## 4. Activities & Orchestration
@@ -3753,6 +3813,15 @@ carries every entry as `device_state`.
  "devices": [{"device": "5", "source": "bt_link", "available": true, "power": "off", "input": null,
               "since": 1764770004, "age": 0},
              {"device": "7", "removed": true}]}
+```
+
+#### 10.13g Network Device Pairing Session
+The state of the pairing session (3.11) at each change, its fields flat as `GET /api/pair-session`
+answers them. Also on MQTT as `<base>/pair_session/state` (not retained).
+```json
+{"type": "pair_session", "seq": 92, "ts": 1797005942, "ok": true, "stage": "pin_required",
+ "plugin": "apple-tv", "plugin_name": "Apple TV (network)", "host": "10.0.0.78", "port": 49153,
+ "pin_length": 4, "message": "Enter the 4-digit code shown on the Apple TV", "started_by": "web", "...": "..."}
 ```
 
 #### 10.13a MQTT Status
