@@ -188,6 +188,45 @@ enum HubCommand {
         yes: bool,
     },
 
+    /// Install Harmony-NG on a Hub on the Linux 6.18 system, over SSH.
+    ///
+    /// Backs up the Hub's setup to backups/ of the Harmony-NG folder, stops its
+    /// services, copies the programs, scripts, settings, web UI and icons (each only
+    /// when it differs from the Hub's copy, checked with MD5 on the Hub), and starts
+    /// the services again. Whatever ends it early, the services are started again.
+    /// The files come from the Harmony-NG folder this runs from (a release, or a
+    /// checkout's payload/). A Hub on the stock kernel is refused: switch it first
+    /// with `hng hub system`. Bringing the Logitech setup into Harmony-NG is still
+    /// build/deploy_hub.py: `hng` says when it is due.
+    Deploy {
+        /// The Hub's address.
+        ip: String,
+
+        /// The Harmony-NG folder to deploy from; by default the one found from here
+        /// or from hng's own folder.
+        #[arg(long, value_name = "DIR")]
+        from: Option<std::path::PathBuf>,
+
+        /// The private key to log in with; by default this computer's newest
+        /// harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// Leave out the Logitech setup already on the Hub (a second-hand Hub's
+        /// devices and activities), now and in later deploys.
+        #[arg(long)]
+        start_fresh: bool,
+
+        /// Deploy without backing up the Hub's setup first.
+        #[arg(long)]
+        no_backup: bool,
+
+        /// Do not compare the Hub's kernel and root file system with the images
+        /// in the Harmony-NG folder first.
+        #[arg(long)]
+        skip_kernel_check: bool,
+    },
+
     /// Set the Wi-Fi network of a Hub on USB (2.4 GHz networks only).
     ///
     /// The password is asked without showing it. For scripts, put it in the
@@ -382,6 +421,27 @@ fn run(cli: &Cli) -> Result<(), Error> {
         ),
         Command::Hub {
             command:
+                HubCommand::Deploy {
+                    ip,
+                    from,
+                    key,
+                    start_fresh,
+                    no_backup,
+                    skip_kernel_check,
+                },
+        } => hub_deploy(
+            ip,
+            from.as_deref(),
+            key.as_deref(),
+            DeployChoices {
+                start_fresh: *start_fresh,
+                no_backup: *no_backup,
+                kernel_check: !*skip_kernel_check,
+            },
+            cli.json,
+        ),
+        Command::Hub {
+            command:
                 HubCommand::Wifi {
                     ssid,
                     encryption,
@@ -538,6 +598,81 @@ fn known_hosts() -> Result<std::path::PathBuf, Error> {
         message: "no home folder for ~/.ssh/harmony_ng_known_hosts: set HARMONY_KNOWN_HOSTS"
             .to_owned(),
     })
+}
+
+/// `hng hub deploy`'s switches.
+struct DeployChoices {
+    start_fresh: bool,
+    no_backup: bool,
+    kernel_check: bool,
+}
+
+fn hub_deploy(
+    ip: &str,
+    from: Option<&std::path::Path>,
+    key: Option<&std::path::Path>,
+    choices: DeployChoices,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::deploy::{self, Payload, Request, Stage, StockSetup};
+
+    let host = hng_core::net::Host::parse(ip)?;
+    let folder = from
+        .map(std::path::Path::to_owned)
+        .or_else(hng_core::hub::backup::harmony_folder)
+        .ok_or_else(|| Error::PreconditionFailed {
+            message: "the Harmony-NG folder was not found (from here or from hng's own folder): \
+                      run from it, or name it with --from"
+                .to_owned(),
+        })?;
+    let payload = Payload::in_folder(&folder);
+    // before any connection: a folder without the programs is named at once
+    let missing = payload.missing();
+    if !missing.is_empty() {
+        return Err(deploy::DeployError::Files {
+            folder: payload.bin.clone(),
+            layout: payload.layout,
+            missing,
+        }
+        .into());
+    }
+    let key = private_key(key)?;
+    let known_hosts = known_hosts()?;
+    let request = Request {
+        backups: (!choices.no_backup).then(|| folder.join(hng_core::hub::backup::BACKUP_DIR)),
+        stock_setup: if choices.start_fresh {
+            StockSetup::StartFresh
+        } else {
+            StockSetup::Keep
+        },
+        kernel_check: choices.kernel_check,
+        known_hosts: Some(known_hosts.clone()),
+    };
+
+    note(json, &format!("Connecting to {}", host.as_str()));
+    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut last = String::new();
+    let mut progress = |stage: Stage| {
+        let words = match stage {
+            Stage::Checking => "Checking the Hub and the files".to_owned(),
+            Stage::BackingUp { .. } => "Backing up the Hub's setup".to_owned(),
+            Stage::Stopping => "Stopping the Hub's services".to_owned(),
+            Stage::Sending { file, .. } => format!("Copying {file}"),
+            Stage::Restarting => "Starting the services again".to_owned(),
+        };
+        if words != last {
+            note(json, &words);
+            last = words;
+        }
+    };
+    let done = deploy::deploy(
+        &mut session,
+        &payload,
+        &request,
+        &mut std::thread::sleep,
+        &mut progress,
+    )?;
+    print_result(&done, json)
 }
 
 fn hub_system(

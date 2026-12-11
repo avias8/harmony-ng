@@ -359,6 +359,49 @@ impl From<crate::hub::system::SystemError> for Error {
     }
 }
 
+impl From<crate::hub::config_backup::ConfigBackupError> for Error {
+    fn from(error: crate::hub::config_backup::ConfigBackupError) -> Self {
+        use crate::hub::config_backup::ConfigBackupError;
+        let message = error.to_string();
+        match error {
+            ConfigBackupError::Ssh(ssh) => ssh.into(),
+            ConfigBackupError::Local { error, .. } => Self::Io(error),
+            ConfigBackupError::NotAHub { .. } | ConfigBackupError::NoTar => {
+                Self::PreconditionFailed { message }
+            }
+            ConfigBackupError::Rolling { .. } => Self::Device { message },
+        }
+    }
+}
+
+impl From<crate::hub::deploy::DeployError> for Error {
+    fn from(error: crate::hub::deploy::DeployError) -> Self {
+        use crate::hub::deploy::DeployError;
+        let message = error.to_string();
+        match error {
+            DeployError::Ssh(ssh) => ssh.into(),
+            DeployError::Local { error, .. } => Self::Io(error),
+            DeployError::Backup(backup) => match Self::from(backup) {
+                Self::PreconditionFailed { .. } => Self::PreconditionFailed { message },
+                Self::Device { .. } => Self::Device { message },
+                other => other,
+            },
+            DeployError::NotAHub { .. }
+            | DeployError::NotSwitched { .. }
+            | DeployError::Files { .. }
+            | DeployError::NotForTheHub { .. }
+            | DeployError::NoPlatform { .. }
+            | DeployError::PlatformUnread
+            | DeployError::PlatformDiffers { .. }
+            | DeployError::SystemDiffers { .. } => Self::PreconditionFailed { message },
+            DeployError::NotAllDeployed { .. } | DeployError::EndedEarly { .. } => {
+                Self::Device { message }
+            }
+            DeployError::ServicesNotBack { .. } => Self::VerificationFailed { message },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

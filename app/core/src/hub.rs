@@ -7,6 +7,8 @@
 //! (`docs/APP_TOOLS_DESIGN.md`, sections 3 and 4).
 
 pub mod backup;
+pub mod config_backup;
+pub mod deploy;
 pub mod root;
 pub mod ssh_key;
 pub mod status;

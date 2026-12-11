@@ -426,6 +426,52 @@ fn record(name: &str, port: u16, key: &russh::keys::PublicKey, path: &Path) -> R
         .map_err(|e| e.to_string())
 }
 
+/// Records `key_line` (`ssh-ed25519 AAAA…`, as `dropbearkey -y` prints it) for `host` on port 22,
+/// read over a connection already checked against `path`: the Hub's Ed25519 key when the one
+/// recorded is another type. Only when no key of that type is recorded for the host: a different
+/// key of the same type is never replaced. True when added. Port of `record_host_key` in
+/// `tools/ssh_hostkeys.py` (names compared in plain text: the tools never hash them).
+pub fn record_host_key(host: &str, key_line: &str, path: &Path) -> std::io::Result<bool> {
+    let fields: Vec<&str> = key_line.split_whitespace().collect();
+    if fields.len() < 2 {
+        return Ok(false);
+    }
+    let name = host
+        .rsplit('@')
+        .next()
+        .unwrap_or(host)
+        .trim()
+        .to_lowercase();
+    let before = match std::fs::read(path) {
+        Ok(data) => data,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    let text = String::from_utf8_lossy(&before);
+    let recorded = text.lines().any(|line| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        words.len() > 1
+            && !line.trim_start().starts_with('#')
+            && !words[0].starts_with('@')
+            && words[0].split(',').any(|p| p.to_lowercase() == name)
+            && words[1] == fields[0]
+    });
+    if recorded {
+        return Ok(false);
+    }
+    let separator = if before.is_empty() || before.ends_with(b"\n") {
+        ""
+    } else {
+        "\n"
+    };
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)?;
+    file.write_all(format!("{separator}{name} {} {}\n", fields[0], fields[1]).as_bytes())?;
+    Ok(true)
+}
+
 /// Checks the Hub's host key during the connection: known and the same, go on; not known yet,
 /// record it and go on; known with another key, stop and say why.
 struct HostKeyCheck {
