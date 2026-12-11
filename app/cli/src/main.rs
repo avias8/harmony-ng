@@ -155,15 +155,19 @@ enum HubCommand {
         update_latest: bool,
     },
 
-    /// Switch a rooted stock Hub to the Linux 6.18 system, over SSH.
+    /// Install or update the Linux 6.18 system on a Hub, over SSH.
     ///
-    /// Backs up the raw partitions to backups/<hub>-<date>/ (tools/rollback_kernel6.py
-    /// goes back with it), stages the root file system image, writes the 6.18 kernel,
-    /// restarts the Hub and waits for its first boot (a few minutes). Harmony-NG itself
-    /// comes after, with build/deploy_hub.py. Power the Hub from a laptop on battery or a
-    /// power bank: power lost while the kernel is written or at the first boot can leave
-    /// a Hub that needs the serial console. `hng` asks nothing: pass --yes to go ahead.
-    /// A Hub on 6.18 already is refused (its web UI updates it).
+    /// What it does depends on what the Hub runs. A rooted stock Hub: the switch (the raw
+    /// partitions backed up to backups/<hub>-<date>/, which `hng hub rollback` writes
+    /// back; the root file system image staged, the 6.18 kernel written, the restart and
+    /// the wait for the first boot). A Hub on 6.18: the update, which writes the kernel
+    /// and the root file system only where they differ from these images (nothing at
+    /// all, no restart, when both match; --force writes both). A Hub on 6.18 with the
+    /// old flash layout: the move to one data partition. Harmony-NG itself comes after,
+    /// with `hng hub deploy` (or `hng hub update` does both). Power the Hub from a
+    /// laptop on battery or a power bank: power lost while the kernel is written or at
+    /// the first boot can leave a Hub that needs the serial console. Without --yes the
+    /// Hub is checked and what would change is said; nothing changes.
     System {
         /// The Hub's address.
         ip: String,
@@ -183,7 +187,99 @@ enum HubCommand {
         #[arg(long, value_name = "KEY")]
         key: Option<std::path::PathBuf>,
 
-        /// Go ahead: without it nothing is sent to the Hub.
+        /// Update: write the kernel and the root file system also when the Hub's
+        /// partitions hold them.
+        #[arg(long)]
+        force: bool,
+
+        /// Go ahead: without it nothing on the Hub changes.
+        #[arg(long)]
+        yes: bool,
+    },
+
+    /// Update a Hub that runs Harmony-NG to the release this runs from, over SSH.
+    ///
+    /// Backs up the Hub's setup, updates its system where it differs from the release
+    /// (`hng hub system`: then a restart and the wait for the Hub), and brings
+    /// Harmony-NG to the release (`hng hub deploy`: only the files that differ). Without
+    /// --yes the Hub is checked and what would change is said; nothing changes.
+    Update {
+        /// The Hub's address.
+        ip: String,
+
+        /// The private key to log in with; by default this computer's newest
+        /// harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// Go ahead: without it nothing on the Hub changes.
+        #[arg(long)]
+        yes: bool,
+    },
+
+    /// Put a Hub on the Linux 6.18 system back on the stock firmware, over SSH.
+    ///
+    /// Writes back the kernel, root, data and cache partitions the switch saved
+    /// (backups/<hub>-<date>/): the Hub is as it was at the switch, and what changed
+    /// since is lost. The images go to the Hub's RAM first and are checked there; then
+    /// the Hub's rescue tool writes them (about 15 minutes) and restarts. Do not cut the
+    /// power until the Hub runs the stock firmware. Without --yes the files and the Hub
+    /// are checked; nothing changes.
+    Rollback {
+        /// The Hub's address.
+        ip: String,
+
+        /// The switch's backup folder; by default the newest complete one of this Hub
+        /// in backups/ of the Harmony-NG folder.
+        #[arg(long, value_name = "DIR")]
+        backup: Option<std::path::PathBuf>,
+
+        /// For a backup without data.bin and cache.bin: erase the data and cache
+        /// partitions instead (the stock firmware then starts like a new Hub).
+        #[arg(long)]
+        factory_fresh: bool,
+
+        /// The private key to log in with; by default this computer's newest
+        /// harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// Go ahead: without it nothing on the Hub changes.
+        #[arg(long)]
+        yes: bool,
+    },
+
+    /// Put a stock backup back on a Hub on the stock firmware, over SSH.
+    ///
+    /// For a Hub that runs Logitech's firmware and answers SSH: one rooted with
+    /// `hng hub root` (a Hub reset to its factory state: root it first) or put back with
+    /// `hng hub rollback`. Stops every program but the SSH server, empties /cache, writes
+    /// the backup's /cache and /data and restarts the Hub into the stock firmware with
+    /// that setup. Without --yes the backup is checked; nothing on the Hub changes.
+    RestoreStock {
+        /// The Hub's address.
+        ip: String,
+
+        /// The stock backup (a .tar); by default the one tools/restore_stock.py takes:
+        /// stock_hub_backup_latest.tar, else the newest of this Hub, in backups/.
+        #[arg(long, value_name = "TAR")]
+        backup: Option<std::path::PathBuf>,
+
+        /// A copy of the stock files (stock_resources_<mac>.tar), for a Hub whose
+        /// /data/resources was emptied; by default one is looked for when needed.
+        #[arg(long, value_name = "TAR")]
+        stock_resources: Option<std::path::PathBuf>,
+
+        /// Also remove the SSH server: the Hub is left as Logitech made it.
+        #[arg(long)]
+        pure_stock: bool,
+
+        /// The private key to log in with; by default this computer's newest
+        /// harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// Go ahead: without it nothing on the Hub changes.
         #[arg(long)]
         yes: bool,
     },
@@ -451,12 +547,53 @@ fn run(cli: &Cli) -> Result<(), Error> {
                     files,
                     dir,
                     key,
+                    force,
                     yes,
                 },
         } => hub_system(
             ip,
             files.as_deref(),
             dir.as_deref(),
+            key.as_deref(),
+            (*force, *yes),
+            cli.json,
+        )
+        .map(|_| ()),
+        Command::Hub {
+            command: HubCommand::Update { ip, key, yes },
+        } => hub_update(ip, key.as_deref(), *yes, cli.json),
+        Command::Hub {
+            command:
+                HubCommand::Rollback {
+                    ip,
+                    backup,
+                    factory_fresh,
+                    key,
+                    yes,
+                },
+        } => hub_rollback(
+            ip,
+            backup.as_deref(),
+            *factory_fresh,
+            key.as_deref(),
+            *yes,
+            cli.json,
+        ),
+        Command::Hub {
+            command:
+                HubCommand::RestoreStock {
+                    ip,
+                    backup,
+                    stock_resources,
+                    pure_stock,
+                    key,
+                    yes,
+                },
+        } => hub_restore_stock(
+            ip,
+            backup.as_deref(),
+            stock_resources.as_deref(),
+            *pure_stock,
             key.as_deref(),
             *yes,
             cli.json,
@@ -760,6 +897,10 @@ fn hub_restore_setup(
                 .map(|f| f.join(hng_core::hub::backup::BACKUP_DIR))
         })
         .unwrap_or_else(|| std::path::PathBuf::from(hng_core::hub::backup::BACKUP_DIR));
+    if let Some(path) = backup {
+        // a backup that cannot be put back is named before any connection
+        setup_restore::setup_archive(path, network)?;
+    }
     let key = private_key(key)?;
     let known_hosts = known_hosts()?;
     note(json, &format!("Connecting to {}", host.as_str()));
@@ -808,26 +949,32 @@ fn hub_restore_setup(
     print_result(&done, json)
 }
 
+/// `hng hub system`; `print`: show the result (`hng hub update` goes on to the deploy). Returns
+/// whether the Hub was changed.
 fn hub_system(
     ip: &str,
     files: Option<&std::path::Path>,
     dir: Option<&std::path::Path>,
     key: Option<&std::path::Path>,
-    yes: bool,
+    (force, yes): (bool, bool),
     json: bool,
-) -> Result<(), Error> {
-    use hng_core::hub::system::{self, Files, Stage};
+) -> Result<bool, Error> {
+    run_system(ip, files, dir, key, (force, yes), json, true)
+}
+
+fn run_system(
+    ip: &str,
+    files: Option<&std::path::Path>,
+    dir: Option<&std::path::Path>,
+    key: Option<&std::path::Path>,
+    (force, yes): (bool, bool),
+    json: bool,
+    print: bool,
+) -> Result<bool, Error> {
+    use hng_core::hub::system::{self, Files, Installed, Plan, Stage};
     use hng_core::ssh::{Remote, Session};
 
     let host = hng_core::net::Host::parse(ip)?;
-    if !yes {
-        return Err(Error::InvalidArguments {
-            message: "the switch writes the Hub's kernel and restarts it; power it from a laptop \
-                      on battery or a power bank until its first boot ends. Run again with --yes \
-                      to go ahead"
-                .to_owned(),
-        });
-    }
     let folder = hng_core::hub::backup::harmony_folder();
     let files = match (files, folder.as_deref()) {
         (Some(files), folder) => Files::in_dir(files, folder),
@@ -864,8 +1011,7 @@ fn hub_system(
             Stage::WritingKernel => "Writing the 6.18 kernel (do not cut the power)".to_owned(),
             Stage::Restarting => "Restarting the Hub".to_owned(),
             Stage::WaitingForHub => {
-                "Waiting for the first boot (it writes the root file system: a few minutes)"
-                    .to_owned()
+                "Waiting for the Hub to start its new system (a few minutes)".to_owned()
             }
         };
         if words != last {
@@ -873,14 +1019,322 @@ fn hub_system(
             last = words;
         }
     };
-    let switched = system::switch_from_stock(&mut session, &images, &backups, &mut progress)?;
-    drop(session);
-    let (mut back, kernel) = system::wait_back(
-        &mut || Session::connect(&host, &key, &known_hosts).map(|s| Box::new(s) as Box<dyn Remote>),
-        &mut std::thread::sleep,
+    let request = system::Request {
+        backups,
+        force,
+        stock_root: None,
+    };
+    let mut asked: Option<Plan> = None;
+    let installed = system::install(
+        &mut session,
+        &images,
+        &request,
+        &mut |plan| {
+            asked = Some(plan);
+            yes
+        },
         &mut progress,
     )?;
-    let done = system::finish(back.as_mut(), &images, switched, kernel, &mut progress);
+    let reconnect =
+        || Session::connect(&host, &key, &known_hosts).map(|s| Box::new(s) as Box<dyn Remote>);
+    match installed {
+        Installed::Declined { .. } => {
+            let plan = asked.unwrap_or(Plan::Update {
+                kernel: false,
+                root: false,
+            });
+            let what = match plan {
+                Plan::Switch => "switch the Hub to the Linux 6.18 system".to_owned(),
+                Plan::OneDataPartition => "move the Hub to one data partition".to_owned(),
+                Plan::Update { kernel, root } => format!(
+                    "write the Hub's {}",
+                    match (kernel, root) {
+                        (true, true) => "kernel and root file system",
+                        (true, false) => "kernel",
+                        _ => "root file system",
+                    }
+                ),
+            };
+            Err(Error::InvalidArguments {
+                message: format!(
+                    "this would {what} and restart it. {} Run again with --yes to go ahead",
+                    plan.warning()
+                ),
+            })
+        }
+        Installed::Updated(updated) if !updated.restarts => {
+            if print {
+                print_result(&Installed::Updated(updated), json)?;
+            } else {
+                note(json, "The Hub's system is this release's already");
+            }
+            Ok(false)
+        }
+        Installed::Updated(updated) => {
+            drop(session);
+            let (mut back, _) =
+                system::wait_back(&mut { reconnect }, &mut std::thread::sleep, &mut progress)?;
+            let done = system::finish_update(back.as_mut(), &images, updated, &mut progress);
+            if print {
+                print_result(&done, json)?;
+            }
+            Ok(true)
+        }
+        Installed::Switched(switched) => {
+            drop(session);
+            let (mut back, kernel) =
+                system::wait_back(&mut { reconnect }, &mut std::thread::sleep, &mut progress)?;
+            let done = system::finish(back.as_mut(), &images, switched, kernel, &mut progress);
+            if print {
+                print_result(&done, json)?;
+            }
+            Ok(true)
+        }
+    }
+}
+
+/// `hng hub update`: the setup backed up, the system updated where it differs, the deploy.
+fn hub_update(ip: &str, key: Option<&std::path::Path>, yes: bool, json: bool) -> Result<(), Error> {
+    use hng_core::hub::config_backup;
+    use hng_core::hub::system::{self, Mode};
+    use hng_core::ssh::Remote;
+
+    // an update is for a Hub on Harmony-NG's system: `hng hub system` switches the others
+    {
+        let host = hng_core::net::Host::parse(ip)?;
+        let mut session =
+            hng_core::ssh::Session::connect(&host, &private_key(key)?, &known_hosts()?)?;
+        let ask = |session: &mut hng_core::ssh::Session, command: &str| {
+            session
+                .exec(command, b"", std::time::Duration::from_secs(30))
+                .map(|o| o.stdout_text())
+        };
+        let kernel = ask(&mut session, "uname -r")?;
+        let mtd = ask(&mut session, "cat /proc/mtd")?;
+        match system::detect_mode(&kernel, &mtd)? {
+            Mode::Current => {}
+            Mode::Stock => {
+                return Err(Error::PreconditionFailed {
+                    message: "the Hub runs the stock firmware: there is no Harmony-NG to update \
+                              (install it with `hng hub system` and `hng hub deploy`)"
+                        .to_owned(),
+                })
+            }
+            Mode::OldLayout => {
+                return Err(Error::PreconditionFailed {
+                    message: "the Hub has the old flash layout: move it to one data partition \
+                              with `hng hub system` first"
+                        .to_owned(),
+                })
+            }
+        }
+    }
+    if !yes {
+        // says what the system update would write (an error), or that it writes nothing
+        run_system(ip, None, None, key, (false, false), json, false)?;
+        return Err(Error::InvalidArguments {
+            message: "the Hub's system is this release's already; this would back up its setup \
+                      and bring Harmony-NG to the release (only the files that differ). Run \
+                      again with --yes to go ahead"
+                .to_owned(),
+        });
+    }
+    {
+        let host = hng_core::net::Host::parse(ip)?;
+        let folder =
+            hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::PreconditionFailed {
+                message:
+                    "the Harmony-NG folder was not found (from here or from hng's own folder): \
+                      run from it"
+                        .to_owned(),
+            })?;
+        let key_path = private_key(key)?;
+        let known_hosts = known_hosts()?;
+        note(json, "Backing up the Hub's setup");
+        let mut session = hng_core::ssh::Session::connect(&host, &key_path, &known_hosts)?;
+        let saved = config_backup::back_up(
+            &mut session,
+            &config_backup::Request {
+                dir: folder.join(hng_core::hub::backup::BACKUP_DIR),
+                busybox: hng_core::hub::backup::find_stock_busybox(Some(&folder)),
+            },
+            &mut |_| {},
+        )?;
+        note(json, &format!("Saved {}", saved.rolling.display()));
+    }
+    run_system(ip, None, None, key, (false, true), json, false)?;
+    hub_deploy(
+        ip,
+        None,
+        key,
+        DeployChoices {
+            start_fresh: false,
+            import_stock_setup: false,
+            // backed up above
+            no_backup: true,
+            kernel_check: true,
+        },
+        json,
+    )
+}
+
+fn hub_rollback(
+    ip: &str,
+    backup: Option<&std::path::Path>,
+    factory_fresh: bool,
+    key: Option<&std::path::Path>,
+    yes: bool,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::rollback::{self, RollbackRequest, Stage};
+    use hng_core::ssh::{Remote, Session};
+
+    let host = hng_core::net::Host::parse(ip)?;
+    let folder =
+        hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::PreconditionFailed {
+            message:
+                "the Harmony-NG folder was not found (from here or from hng's own folder): run \
+                  from it (its kernel6/static/hub_util writes the partitions)"
+                    .to_owned(),
+        })?;
+    let backups = folder.join(hng_core::hub::backup::BACKUP_DIR);
+    let backup = match backup {
+        Some(dir) => dir.to_owned(),
+        None => rollback::switch_backups(&backups, host.as_str())
+            .into_iter()
+            .next()
+            .map(|b| b.dir)
+            .ok_or_else(|| Error::PreconditionFailed {
+                message: format!(
+                    "no complete switch backup of {} in {}: name one with --backup",
+                    host.as_str(),
+                    backups.display()
+                ),
+            })?,
+    };
+    let request = RollbackRequest::new(&backup, &folder, factory_fresh);
+    let images = request.load()?;
+    let key = private_key(key)?;
+    let known_hosts = known_hosts()?;
+    note(json, &format!("Connecting to {}", host.as_str()));
+    let mut session = Session::connect(&host, &key, &known_hosts)?;
+    let mut last = String::new();
+    let mut progress = |stage: Stage| {
+        let words = match stage {
+            Stage::Checking => "Checking the Hub".to_owned(),
+            Stage::Sending { what, sent, total } => {
+                format!("Copying {what}: {}%", sent * 100 / total.max(1) / 25 * 25)
+            }
+            Stage::Verifying => "Checking the images on the Hub".to_owned(),
+            Stage::Writing => "Writing the partitions (do not cut the power)".to_owned(),
+            Stage::WaitingForHub => "Waiting for the write (about 15 minutes)".to_owned(),
+            Stage::StillWriting(line) => format!("Still writing: {line}"),
+            Stage::Restarting(line) => format!("Written, the Hub restarts: {line}"),
+        };
+        if words != last {
+            note(json, &words);
+            last = words;
+        }
+    };
+    let kernel = rollback::check_hub(&mut session, &mut progress)?;
+    if !yes {
+        return Err(Error::InvalidArguments {
+            message: format!(
+                "the Hub runs {kernel}; this would write back the partitions of {} (what \
+                 changed since the switch is lost) and restart it on the stock firmware. Keep \
+                 its power on until then. Run again with --yes to go ahead",
+                backup.display()
+            ),
+        });
+    }
+    let started = rollback::start(&mut session, &images, &mut progress)?;
+    drop(session);
+    let done = rollback::wait_restored(
+        &mut || Session::connect(&host, &key, &known_hosts).map(|s| Box::new(s) as Box<dyn Remote>),
+        started,
+        &mut std::thread::sleep,
+        &std::time::Instant::now,
+        &mut progress,
+    )?;
+    print_result(&done, json)
+}
+
+fn hub_restore_stock(
+    ip: &str,
+    backup: Option<&std::path::Path>,
+    stock_resources: Option<&std::path::Path>,
+    pure_stock: bool,
+    key: Option<&std::path::Path>,
+    yes: bool,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::restore_stock::{self, Request, Stage};
+
+    let host = hng_core::net::Host::parse(ip)?;
+    let folder = hng_core::hub::backup::harmony_folder();
+    let backups = folder
+        .as_deref()
+        .unwrap_or(std::path::Path::new("."))
+        .join(hng_core::hub::backup::BACKUP_DIR);
+    let backup = match backup {
+        Some(path) => path.to_owned(),
+        None => restore_stock::default_backup(&backups, Some(host.as_str())).ok_or_else(|| {
+            Error::PreconditionFailed {
+                message: format!(
+                    "no stock backup in {}: name one with --backup",
+                    backups.display()
+                ),
+            }
+        })?,
+    };
+    let checked = restore_stock::check(Request {
+        backup,
+        pure_stock,
+        stock_resources: stock_resources.map(std::path::Path::to_owned),
+        backups_dir: backups,
+        busybox: hng_core::hub::backup::find_stock_busybox(folder.as_deref()),
+    })?;
+    if !yes {
+        return Err(Error::InvalidArguments {
+            message: format!(
+                "{} checks out ({} entries); this would replace the Hub's /cache and /data with \
+                 it and restart it on the stock firmware. Run again with --yes to go ahead",
+                checked.request.backup.display(),
+                checked.entries
+            ),
+        });
+    }
+    let key = private_key(key)?;
+    let known_hosts = known_hosts()?;
+    note(json, &format!("Connecting to {}", host.as_str()));
+    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut last = String::new();
+    let done = restore_stock::restore_stock(&mut session, &checked, &mut |stage| {
+        let words = match stage {
+            Stage::Checking => "Checking the Hub".to_owned(),
+            Stage::Stopping => "Stopping its programs".to_owned(),
+            Stage::Busybox => "Getting BusyBox ready for the copy".to_owned(),
+            Stage::Extracting {
+                stock_files,
+                sent,
+                total,
+            } => format!(
+                "Writing {}: {}%",
+                if stock_files {
+                    "the stock files"
+                } else {
+                    "the backup"
+                },
+                sent * 100 / total.max(1) / 25 * 25
+            ),
+            Stage::Syncing => "Flushing the flash".to_owned(),
+            Stage::Restarting => "Restarting the Hub".to_owned(),
+        };
+        if words != last {
+            note(json, &words);
+            last = words;
+        }
+    })?;
     print_result(&done, json)
 }
 

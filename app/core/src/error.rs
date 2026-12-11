@@ -374,6 +374,36 @@ impl From<crate::hub::config_backup::ConfigBackupError> for Error {
     }
 }
 
+impl From<crate::hub::rollback::RollbackError> for Error {
+    fn from(error: crate::hub::rollback::RollbackError) -> Self {
+        use crate::hub::rollback::RollbackError;
+        let message = error.to_string();
+        match error {
+            RollbackError::Ssh(ssh) => ssh.into(),
+            RollbackError::Local { error, .. } => Self::Io(error),
+            e if e.flash_changed() => Self::Device { message },
+            RollbackError::Command { .. } | RollbackError::Mismatch(_) => Self::Device { message },
+            _ => Self::PreconditionFailed { message },
+        }
+    }
+}
+
+impl From<crate::hub::restore_stock::RestoreError> for Error {
+    fn from(error: crate::hub::restore_stock::RestoreError) -> Self {
+        use crate::hub::restore_stock::{Changed, RestoreError};
+        let message = error.to_string();
+        match error {
+            RestoreError::Ssh {
+                error,
+                changed: Changed::Nothing,
+            } => error.into(),
+            RestoreError::Local { error, .. } => Self::Io(error),
+            e if e.changed() == Changed::Nothing => Self::PreconditionFailed { message },
+            _ => Self::Device { message },
+        }
+    }
+}
+
 impl From<crate::hub::setup_restore::RestoreError> for Error {
     fn from(error: crate::hub::setup_restore::RestoreError) -> Self {
         use crate::hub::setup_restore::RestoreError;
