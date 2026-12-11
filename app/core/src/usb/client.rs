@@ -55,7 +55,23 @@ impl Default for Timeouts {
     }
 }
 
-/// How a file is written: the waits, and the data reports per burst.
+/// How the report count of a write burst is sent.
+///
+/// The Python client sends a two-byte word by default and one byte for the
+/// files of Harmony-NG's USB service (`/sys/wifi/connect`,
+/// `/sys/ssh/authorized_keys`); each write here does the same as the Python
+/// tool it replaces, so the stock firmware sees the requests it was proven
+/// with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CountWidth {
+    /// `01 xx`.
+    Byte,
+    /// `02 xx xx`, big-endian.
+    Word,
+}
+
+/// How a file is written: the waits, the data reports per burst and how
+/// their count is sent.
 ///
 /// The Hub answers some writes only when the action behind them has ended:
 /// `/sys/wifi/connect` is answered when the Wi-Fi attempt is over, so its waits
@@ -71,16 +87,20 @@ pub struct WriteOptions {
     /// Data reports per burst; at most 254, as the count is one byte with
     /// the command itself in it.
     pub reports_per_burst: u8,
+    /// How the count is sent.
+    pub count: CountWidth,
 }
 
 impl Default for WriteOptions {
-    /// The Python client's `write_full_file`: 15 s waits, bursts of 5.
+    /// The Python client's `write_full_file`: 15 s waits, bursts of 5, the
+    /// count as a word.
     fn default() -> Self {
         Self {
             open: Duration::from_secs(15),
             ack: Duration::from_secs(15),
             close: Duration::from_secs(10),
             reports_per_burst: 5,
+            count: CountWidth::Word,
         }
     }
 }
@@ -95,6 +115,7 @@ impl WriteOptions {
             ack: Duration::from_secs(100),
             close: Duration::from_secs(30),
             reports_per_burst: 50,
+            count: CountWidth::Byte,
         }
     }
 }
@@ -155,6 +176,18 @@ impl<T: Transport> Client<T> {
         data: &[u8],
         options: WriteOptions,
     ) -> Result<(), UsbError> {
+        self.write_file_with_progress(path, data, options, &mut |_, _| {})
+    }
+
+    /// [`Self::write_file`], calling `progress` with the bytes sent and the
+    /// total after each acknowledged burst.
+    pub fn write_file_with_progress(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        options: WriteOptions,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<(), UsbError> {
         let size = u32::try_from(data.len()).map_err(|_| UsbError::Os {
             detail: format!("{path}: {} bytes is too large for one file", data.len()),
         })?;
@@ -171,7 +204,7 @@ impl<T: Transport> Client<T> {
         )?;
         let handle = frame::parse_open_write(&answer).ok_or(UsbError::Unexpected { what })?;
 
-        let written = self.write_bursts(path, handle, data, options);
+        let written = self.write_bursts(path, handle, data, options, progress);
         let _ = self.close_within(handle, options.close);
         written
     }
@@ -182,6 +215,7 @@ impl<T: Transport> Client<T> {
         handle: u8,
         data: &[u8],
         options: WriteOptions,
+        progress: &mut dyn FnMut(usize, usize),
     ) -> Result<(), UsbError> {
         let per_burst = usize::from(options.reports_per_burst.clamp(1, 254));
         let reports = frame::data_reports(data);
@@ -189,14 +223,20 @@ impl<T: Transport> Client<T> {
             let offset = index * per_burst * frame::DATA_PER_REPORT;
             let what = format!("write {path} at {offset} of {}", data.len());
             let seq = self.sequence.next_seq();
-            let count = (burst.len() + 1) as u8;
-            let request =
-                frame::command(cmd::WRITE, seq, &[Param::Byte(handle), Param::Byte(count)]);
+            let count = match options.count {
+                CountWidth::Byte => Param::Byte((burst.len() + 1) as u8),
+                CountWidth::Word => Param::Word((burst.len() + 1) as u16),
+            };
+            let request = frame::command(cmd::WRITE, seq, &[Param::Byte(handle), count]);
             self.transport.write_report(&request[0])?;
             for report in burst {
                 self.transport.write_report(report)?;
             }
             self.wait_answer(cmd::WRITE, options.ack, &what)?;
+            progress(
+                (offset + burst.len() * frame::DATA_PER_REPORT).min(data.len()),
+                data.len(),
+            );
         }
         Ok(())
     }
@@ -362,6 +402,8 @@ pub(crate) mod fake {
         burst_seq: u8,
         /// Bursts received.
         pub bursts: usize,
+        /// The parameter type of each burst's count: 0x01 a byte, 0x02 a word.
+        pub count_types: Vec<u8>,
         replies: VecDeque<Report>,
     }
 
@@ -400,8 +442,13 @@ pub(crate) mod fake {
                     self.reply(&[0xFF, 0x01, s, 0x01, 0x01, 0x06]);
                 }
                 0x03 => {
-                    // the count includes this command
-                    self.burst_left = usize::from(request[7]).saturating_sub(1);
+                    // the count includes this command; a byte or a word
+                    self.count_types.push(request[6]);
+                    let count = match request[6] {
+                        0x02 => usize::from(u16::from_be_bytes([request[7], request[8]])),
+                        _ => usize::from(request[7]),
+                    };
+                    self.burst_left = count.saturating_sub(1);
                     self.burst_seq = s;
                 }
                 0x01 => {
@@ -588,7 +635,42 @@ mod tests {
             ack: Duration::from_millis(20),
             close: Duration::from_millis(20),
             reports_per_burst: 50,
+            count: CountWidth::Byte,
         }
+    }
+
+    #[test]
+    fn the_count_is_a_word_by_default_and_a_byte_when_asked() {
+        let data = vec![7u8; 400];
+        let mut client = Client::with_timeouts(FakeHub::default(), quick());
+        client
+            .write_file("/sys/x", &data, WriteOptions::default())
+            .unwrap();
+        let hub = client.transport_ref();
+        assert_eq!(hub.written.get("/sys/x"), Some(&data));
+        // 7 reports in bursts of 5: two counts, each a word
+        assert_eq!(hub.count_types, vec![0x02, 0x02]);
+
+        let mut client = Client::with_timeouts(FakeHub::default(), quick());
+        client.write_file("/sys/x", &data, quick_write()).unwrap();
+        assert_eq!(client.transport_ref().count_types, vec![0x01]);
+    }
+
+    #[test]
+    fn progress_counts_the_bytes_of_each_acknowledged_burst() {
+        let data = vec![1u8; 700];
+        let mut seen = Vec::new();
+        let mut client = Client::with_timeouts(FakeHub::default(), quick());
+        client
+            .write_file_with_progress(
+                "/sys/x",
+                &data,
+                WriteOptions::default(),
+                &mut |sent, total| seen.push((sent, total)),
+            )
+            .unwrap();
+        // 12 reports of 62 bytes: bursts of 5, 5 and 2
+        assert_eq!(seen, vec![(310, 700), (620, 700), (700, 700)]);
     }
 
     #[test]

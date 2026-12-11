@@ -50,6 +50,8 @@ pub mod cmd {
 pub enum Param {
     /// One byte (`01 xx`).
     Byte(u8),
+    /// Two bytes, big-endian (`02 xx xx`).
+    Word(u16),
     /// Four bytes, big-endian (`04 xx xx xx xx`).
     Dword(u32),
     /// A NUL-terminated ASCII string (`80 <bytes> 00`).
@@ -60,6 +62,10 @@ impl Param {
     fn encode(&self, out: &mut Vec<u8>) {
         match self {
             Self::Byte(value) => out.extend_from_slice(&[0x01, *value]),
+            Self::Word(value) => {
+                out.push(0x02);
+                out.extend_from_slice(&value.to_be_bytes());
+            }
             Self::Dword(value) => {
                 out.push(0x04);
                 out.extend_from_slice(&value.to_be_bytes());

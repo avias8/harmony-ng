@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use super::status::{self, System, SSH_KEY};
 use crate::output::Output;
-use crate::usb::client::{Client, Transport, WriteOptions};
+use crate::usb::client::{Client, CountWidth, Transport, WriteOptions};
 use crate::usb::device::{self, Model};
 use crate::usb::UsbError;
 
@@ -77,6 +77,11 @@ impl PublicKey {
         Ok(Self(line.to_owned()))
     }
 
+    /// The whole key line: type, key and comment.
+    pub fn line(&self) -> &str {
+        &self.0
+    }
+
     /// The comment after the key, usually `user@computer`, if any.
     pub fn comment(&self) -> Option<&str> {
         self.0.splitn(3, char::is_whitespace).nth(2).map(str::trim)
@@ -133,8 +138,10 @@ pub fn install<T: Transport>(
     }
 
     let line = format!("{}\n", key.0);
+    // as tools/set_wifi_usb.py: one burst, the count as a byte
     let options = WriteOptions {
         reports_per_burst: 50,
+        count: CountWidth::Byte,
         ..WriteOptions::default()
     };
     match client.write_file(SSH_KEY, line.as_bytes(), options) {
