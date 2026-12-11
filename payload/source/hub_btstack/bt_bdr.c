@@ -1,0 +1,264 @@
+/* BD Remote as a Hub input (bt_bdr.h). Registration: a limited inquiry (the remote in pairing mode
+ * answers the LIAC with class 0x00250C) finds it, and the Hub opens its HID channels without
+ * authentication, as a PS3 does; the remote then keeps the Hub as its host. From then on the
+ * remote connects to the Hub when a key is pressed: build/patches/btstack.patch lets its address
+ * open the HID channels without authentication (bt_main.c's exemption asks bt_bdr_is_ours) and
+ * hands its DATA reports here raw (hid_device would check them against the keyboard
+ * descriptor). A report's key code becomes a button name for dispatch_button_event (bt_main.c
+ * passes it in), the path of the BLE remote: what the key does is the remote map's business,
+ * not this file's. */
+#include "bt_bdr.h"
+#include "bt_pairing.h"
+#include "bt_ps3.h"
+#include "../atomic_file.h"
+
+#include <ctype.h>
+
+#define BDR_INQUIRY_UNITS 8      /* 8 x 1.28 s */
+#define BDR_LIAC          0x9E8B00
+#define BDR_GIAC          0x9E8B33
+
+/* Report 1 after the 0xa1 DATA header (bt_ps3.h): the key code, and 1 while a key is down */
+#define BDR_REPORT_CODE   5
+#define BDR_REPORT_DOWN   11
+#define BDR_NO_KEY        0xff
+
+static bd_addr_t s_addr;          /* the registered remote */
+static bool s_have;
+static uint16_t s_cid;            /* its HID link, 0 while down */
+static bool s_pairing;            /* registration running */
+static bool s_found;              /* the inquiry found a remote */
+static bd_addr_t s_pair_addr;
+static bool s_connecting;         /* the Hub opens the found remote's channels */
+static char s_active[24];         /* the button held down, "" none */
+static char s_addr_str[18];
+static void (*s_on_button)(const char *btn, int is_press);
+
+static void status_changed(void) {
+    update_status(app_state == APP_READY ? "ready" : "standby");
+}
+
+static void save(void) {
+    if (s_have) {
+        char line[32];
+        snprintf(line, sizeof(line), "%s\n", bd_addr_to_str(s_addr));
+        atomic_file_write(BDR_FILE, line, strlen(line));
+    } else {
+        unlink(BDR_FILE);
+    }
+}
+
+static void load(void) {
+    s_have = false;
+    FILE *f = fopen(BDR_FILE, "r");
+    if (!f) return;
+    char line[32] = "";
+    unsigned int b[6];
+    if (fgets(line, sizeof(line), f) &&
+        sscanf(line, "%2x:%2x:%2x:%2x:%2x:%2x", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) == 6) {
+        for (int i = 0; i < 6; i++) s_addr[i] = (uint8_t)b[i];
+        s_have = true;
+    }
+    fclose(f);
+}
+
+const char *bt_bdr_addr_str(void) {
+    if (!s_have) return "";
+    snprintf(s_addr_str, sizeof(s_addr_str), "%s", bd_addr_to_str(s_addr));
+    return s_addr_str;
+}
+bool bt_bdr_connected(void) { return s_cid != 0; }
+bool bt_bdr_pairing(void) { return s_pairing; }
+
+static bool is_registered(const uint8_t *addr) {
+    return s_have && memcmp(addr, s_addr, 6) == 0;
+}
+
+static bool is_being_registered(const uint8_t *addr) {
+    return s_pairing && s_found && memcmp(addr, s_pair_addr, 6) == 0;
+}
+
+bool bt_bdr_is_ours(const bd_addr_t addr) {
+    return is_registered(addr) || is_being_registered(addr);
+}
+
+/* The keys the BLE remote has too keep its names, so one map works for both remotes */
+static const struct { uint8_t code; const char *name; } s_shared_names[] = {
+    { 0x54, "up" }, { 0x56, "down" }, { 0x57, "left" }, { 0x55, "right" },
+    { 0x0b, "select" }, { 0x0e, "back" }, { 0x43, "home" },
+};
+
+const char *bt_bdr_button_name(uint8_t code) {
+    static char lower[24];
+    for (size_t i = 0; i < sizeof(s_shared_names) / sizeof(s_shared_names[0]); i++) {
+        if (s_shared_names[i].code == code) return s_shared_names[i].name;
+    }
+    const ps3_key_t *k = ps3_key_by_code(code);
+    if (!k) return NULL;
+    size_t n = 0;
+    for (; k->name[n] && n < sizeof(lower) - 1; n++) lower[n] = (char)tolower((unsigned char)k->name[n]);
+    lower[n] = '\0';
+    return lower;
+}
+
+static void button(const char *btn, int is_press) {
+    if (s_on_button) s_on_button(btn, is_press);
+}
+
+static void release_active(void) {
+    if (!s_active[0]) return;
+    button(s_active, 0);
+    s_active[0] = '\0';
+}
+
+bool bt_bdr_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
+    if (hid_cid == 0 || hid_cid != s_cid) return false;
+    if (size < PS3_REPORT_LEN || packet[0] != 0xA1 || packet[1] != 0x01) return true;
+    if (packet[BDR_REPORT_DOWN] != 1) {
+        release_active();
+        status_changed();
+        return true;
+    }
+    const char *btn = packet[BDR_REPORT_CODE] == BDR_NO_KEY ? NULL : bt_bdr_button_name(packet[BDR_REPORT_CODE]);
+    if (!btn) {
+        hub_bt_log_debug("BD Remote: report without a known key");
+        return true;
+    }
+    if (s_active[0] && strcmp(s_active, btn) == 0) {
+        button(btn, 2 /* hold/repeat */);
+        return true;
+    }
+    release_active();
+    snprintf(s_active, sizeof(s_active), "%s", btn);
+    button(s_active, 1);
+    /* dispatch_button_event marks the BLE remote ready: give the status its real state back */
+    status_changed();
+    return true;
+}
+
+void bt_bdr_init(void (*on_button)(const char *btn, int is_press)) {
+    s_on_button = on_button;
+    load();
+    if (s_have) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "BD Remote: %s registered, its keys go through the remote map", bd_addr_to_str(s_addr));
+        log_msg(msg);
+    }
+}
+
+static void pairing_end(const char *why) {
+    s_pairing = false;
+    s_found = false;
+    s_connecting = false;
+    gap_inquiry_set_lap(BDR_GIAC);
+    char msg[128];
+    snprintf(msg, sizeof(msg), "BD Remote: registration ended (%s)", why);
+    log_msg(msg);
+    status_changed();
+}
+
+void bt_bdr_pair_start(void) {
+    if (s_pairing) return;
+    s_pairing = true;
+    s_found = false;
+    s_connecting = false;
+    gap_inquiry_set_lap(BDR_LIAC);
+    int err = gap_inquiry_start(BDR_INQUIRY_UNITS);
+    char msg[128];
+    snprintf(msg, sizeof(msg), "BD Remote: looking for a BD Remote in pairing mode (hold START + ENTER), err=%d", err);
+    log_msg(msg);
+    if (err) pairing_end("inquiry could not start");
+    else status_changed();
+}
+
+void bt_bdr_forget(void) {
+    release_active();
+    if (s_cid) hid_device_disconnect(s_cid);
+    s_cid = 0;
+    bool had = s_have;
+    s_have = false;
+    memset(s_addr, 0, sizeof(s_addr));
+    save();
+    if (s_pairing) pairing_end("forgotten");
+    log_msg(had ? "BD Remote: remote forgotten" : "BD Remote: no remote to forget");
+    status_changed();
+}
+
+void bt_bdr_inquiry_result(const bd_addr_t addr, uint32_t cod) {
+    if (!s_pairing || s_found || !bt_bdr_is_remote_cod(cod)) return;
+    /* not a host the Hub knows (a PS3 has another class anyway) */
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, addr, 6) == 0) return;
+    }
+    s_found = true;
+    memcpy(s_pair_addr, addr, 6);
+    char msg[96];
+    snprintf(msg, sizeof(msg), "BD Remote: found %s (class 0x%06x)", bd_addr_to_str(addr), (unsigned)cod);
+    log_msg(msg);
+    gap_inquiry_stop(); /* the connect waits for the inquiry to end */
+}
+
+void bt_bdr_inquiry_complete(void) {
+    if (!s_pairing || s_connecting) return;
+    if (!s_found) {
+        pairing_end("no BD Remote in pairing mode found");
+        return;
+    }
+    /* the remote holds no link key: bt_bdr_is_ours exempts its channels from authentication */
+    uint16_t cid = 0;
+    uint8_t status = hid_device_connect(s_pair_addr, &cid);
+    if (status != ERROR_CODE_SUCCESS) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "connect failed, status 0x%02x", status);
+        pairing_end(msg);
+        return;
+    }
+    s_connecting = true;
+}
+
+bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
+    bool registering = is_being_registered(addr);
+    if (!registering && !is_registered(addr)) return false;
+    char msg[128];
+    if (status != ERROR_CODE_SUCCESS) {
+        if (registering) {
+            snprintf(msg, sizeof(msg), "opening %s failed, status 0x%02x", bd_addr_to_str(addr), status);
+            pairing_end(msg);
+        }
+        return true;
+    }
+    if (registering) {
+        /* one BD Remote at a time: a remote registered before is replaced */
+        if (s_have && s_cid && memcmp(s_addr, addr, 6) != 0) hid_device_disconnect(s_cid);
+        memcpy(s_addr, addr, 6);
+        s_have = true;
+        save();
+        s_cid = cid;
+        snprintf(msg, sizeof(msg), "BD Remote: registered %s", bd_addr_to_str(addr));
+        log_msg(msg);
+        pairing_end("registered");
+        return true;
+    }
+    s_cid = cid;
+    snprintf(msg, sizeof(msg), "BD Remote: %s connected", bd_addr_to_str(addr));
+    hub_bt_log_debug(msg);
+    status_changed();
+    return true;
+}
+
+bool bt_bdr_pin_request(const bd_addr_t addr) {
+    if (!is_being_registered(addr)) return false;
+    log_msg("BD Remote: the remote asks for its PIN, answering 0000");
+    gap_pin_code_response((uint8_t *)addr, "0000");
+    return true;
+}
+
+bool bt_bdr_on_closed(uint16_t cid) {
+    if (cid == 0 || cid != s_cid) return false;
+    s_cid = 0;
+    /* the remote sleeps between keys: a key still held is released */
+    release_active();
+    hub_bt_log_debug("BD Remote: link closed (it sleeps between keys)");
+    status_changed();
+    return true;
+}

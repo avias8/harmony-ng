@@ -2504,6 +2504,43 @@ paths:
         '400':
           description: enable true without a device (Target device is required for Bluetooth pairing), a profile other than keyboard and ps3, or pages not a non-empty array of keyboard, media, mouse
 
+  /api/bt-bd-remote:
+    post:
+      tags:
+        - Bluetooth HID
+      summary: Register or forget a BD Remote as an input
+      description: >-
+        A Sony BD Remote Control registered to the Hub sends its keys through the remote map
+        (POST /api/remote-mapping-save) for the current activity, like the BLE remote: up, down,
+        left, right, select, back, home and 0 to 9 keep the BLE remote's names, the other keys are
+        their name in lower case (play, triangle, topmenu...). "pair" looks for a remote held in
+        pairing mode (START + ENTER) for about 10 s; GET /api/bt-status shows it as bd_remote.
+        Admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [pair, forget]}
+            example:
+              action: pair
+      responses:
+        '200':
+          description: Registration started, or the remote forgotten
+          content:
+            application/json:
+              example:
+                ok: true
+                action: pair
+                message: Looking for a BD Remote in pairing mode (hold START + ENTER) for about 10 s
+        '400':
+          description: action other than pair and forget
+        '503':
+          description: Bluetooth is off
+
   /api/bt-pairing-pin:
     post:
       tags:
