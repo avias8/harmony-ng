@@ -124,6 +124,13 @@ static void test_reports(void) {
     CHECK(ps3_key_by_name("Back") && ps3_key_by_name("Back")->code == 0x0e, "Back is Return");
     CHECK(ps3_key_by_name("Select") && ps3_key_by_name("Select")->code == 0x0b, "Select (OK) is Enter, not the gamepad Select");
     CHECK(ps3_key_by_name("VolumeUp") == NULL, "the remote has no volume key");
+    CHECK(ps3_key_by_code(0x0c) && ps3_key_by_name("-/--") == ps3_key_by_code(0x0c), "-/-- is the stock firmware's key 0x0c");
+    CHECK(ps3_key_by_name("ChannelUp")->code == 0x10 && ps3_key_by_name("ChannelDown")->code == 0x11,
+          "the channel keys the stock firmware sent, 0x10 and 0x11");
+    CHECK(ps3_key_by_code(0x75) == ps3_key_by_name("InstantRight") && ps3_key_by_code(0x76) == ps3_key_by_name("InstantLeft"),
+          "the instant keys the stock firmware sent, 0x75 and 0x76");
+    ps3_report(ps3_key_by_code(0x10), r);
+    CHECK(r[2] == 0 && r[3] == 0 && r[4] == 0 && r[5] == 0x10, "Channel Up: a remote key, no bitmap bit");
     CHECK(ps3_key_from_keyboard(0x52) && ps3_key_from_keyboard(0x52)->code == 0x54, "keyboard Up is the remote's Up");
     CHECK(ps3_key_from_keyboard(0x1e)->code == 0x00 && ps3_key_from_keyboard(0x27)->code == 0x09, "keyboard 1 and 0 are the remote's 1 and 0");
     CHECK(ps3_key_from_consumer(0x00cd)->code == 0x39 && ps3_key_from_consumer(0x0224)->code == 0x0e, "Play/Pause is Pause, AC Back is Return");

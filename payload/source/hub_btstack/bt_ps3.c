@@ -20,12 +20,17 @@ const uint8_t ps3_remote_descriptor[] = {
 };
 const size_t ps3_remote_descriptor_len = sizeof(ps3_remote_descriptor);
 
+/* The keys of hid-sony.c's remote map, and five more (Dash, ChannelUp, ChannelDown, InstantRight,
+ * InstantLeft) that hid-sony.c does not list but the stock firmware sent from Logitech's PS3 codes */
 static const ps3_key_t s_ps3_keys[] = {
     { "1", 0x00, -1 }, { "2", 0x01, -1 }, { "3", 0x02, -1 }, { "4", 0x03, -1 }, { "5", 0x04, -1 },
     { "6", 0x05, -1 }, { "7", 0x06, -1 }, { "8", 0x07, -1 }, { "9", 0x08, -1 }, { "0", 0x09, -1 },
     { "Enter", 0x0b, 19 },
+    { "Dash", 0x0c, -1 },
     { "Return", 0x0e, -1 },
     { "Clear", 0x0f, -1 },
+    { "ChannelUp", 0x10, -1 },
+    { "ChannelDown", 0x11, -1 },
     { "Eject", 0x16, -1 },
     { "TopMenu", 0x1a, -1 },
     { "Time", 0x28, -1 },
@@ -60,6 +65,8 @@ static const ps3_key_t s_ps3_keys[] = {
     { "Audio", 0x64, -1 },
     { "Angle", 0x65, -1 },
     { "Display", 0x70, -1 },
+    { "InstantRight", 0x75, -1 },
+    { "InstantLeft", 0x76, -1 },
     { "Blue", 0x80, -1 },
     { "Red", 0x81, -1 },
     { "Green", 0x82, -1 },
@@ -79,6 +86,7 @@ static const struct { const char *alias; const char *name; } s_ps3_aliases[] = {
     { "ScanBack", "Rewind" }, { "ScanForward", "FastForward" },
     { "PopUp", "PopUpMenu" }, { "Options", "Triangle" },
     { "Info", "Display" },
+    { "-/--", "Dash" },
     { "SlowBack", "StepBack" }, { "SlowForward", "StepForward" },
 };
 
