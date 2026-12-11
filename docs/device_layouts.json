@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Per-device control layouts, shared by the Hub (the Harmony touchscreen remote) and the phone apps. tools/gen_device_layouts.py turns this file into payload/source/device_layouts_data.c; tests/test_device_layouts.py fails when the two differ. A layout's match is any-of, each item all-of; globs ignore case. The first layout that matches wins. A command takes the group of the first command glob it matches, else 'more'. Groups a layout does not list follow its list, in the order of 'groups'.",
+  "about": "Per-device control layouts, shared by the Hub (the Harmony touchscreen remote) and the phone apps. tools/gen_device_layouts.py turns this file into payload/source/device_layouts_data.c; 'gen_device_layouts.py --check' (run by the test suite) fails when the two differ. A layout's match is any-of, each item all-of. Globs: '*', '?', '[set]' with ranges ('!' or '^' negates), case ignored, whole string. The first layout that matches wins. A command takes the group of the first command glob it matches, else 'more'. Groups a layout does not list follow its list, in the order of 'groups'.",
   "languages": ["en", "de", "fr", "nl", "es", "it"],
   "groups": [
     { "id": "power",    "label": ["Power", "Ein/Aus", "Alimentation", "Aan/uit", "Encendido", "Accensione"] },
