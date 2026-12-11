@@ -22,6 +22,13 @@ It has the shell's three screens, one Rust code base for both systems:
   widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
   to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
   activity's commands again, then asks about each device with only a power toggle.
+- **Device pages** (the Ultimate's Device Browser): a row under the activity's title holds the
+  activity (its icon) and each of its devices. Picking a device points the whole remote at it:
+  every key uses the device's page in the Hub's map (`devices.<id>`, docs/API.md 7.6), else the
+  device's own command of the key's name, as the Hub does for the Device Browser; a key the device
+  lacks is dimmed. Above the keys, the page's `screen_buttons`, or else every command of the
+  device (all of them in More too). The activity chip, or the device's chip again, goes back; an
+  activity switch closes the page. The state the sources report is one line under the title.
 - **Layout for the thumb**: the remote's controls sit at the bottom of the screen; the activity's
   favourites and on-screen buttons from the Hub's setup are chips above them (still in More too).
   The row under the D-pad is Back, Home, Exit (Play when no device has Exit), Mute.

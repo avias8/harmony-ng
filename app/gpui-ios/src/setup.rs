@@ -4,7 +4,7 @@
 //! Harmony Ultimate it replaces, so a key does the same on both; a key the setup leaves out falls
 //! back to the guess of `keypad.rs`.
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// What the setup says a key does.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +120,39 @@ impl Setup {
             numpad_disabled: options.get("numpadDisabled").and_then(Value::as_bool) == Some(true),
             own,
             fallback,
+        }
+    }
+
+    /// The setup of a device's own page (`devices.<id>` of the map, docs/API.md 7.6): its key
+    /// bindings and its screen buttons, a button without a `deviceId` going to the device. No
+    /// fallback: a key the page leaves out is matched against the device's own commands, as the
+    /// Hub does for the remote's Device Browser.
+    pub fn for_device(map: &Value, device_id: &str) -> Setup {
+        let own = map
+            .get("devices")
+            .and_then(|d| d.get(device_id))
+            .and_then(Value::as_object)
+            .cloned();
+        let buttons = own
+            .as_ref()
+            .and_then(|o| o.get("screen_buttons"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|b| {
+                        let mut b = b.clone();
+                        if let Some(o) = b.as_object_mut() {
+                            o.entry("deviceId").or_insert_with(|| json!(device_id));
+                        }
+                        button(&b, false)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Setup {
+            buttons,
+            own,
+            ..Setup::default()
         }
     }
 
@@ -340,5 +373,37 @@ mod tests {
         ]});
         assert_eq!(pick_slot(&status), 3);
         assert_eq!(pick_slot(&json!({})), 1);
+    }
+
+    #[test]
+    fn a_device_page() {
+        let map = json!({
+            "activities": {"101": {"VolumeUp": {"deviceId": "2", "command": "Volume Up"}}},
+            "devices": {"5": {
+                "Select": {"deviceId": "5", "command": "Enter"},
+                "screen_buttons": [
+                    {"label": "Guide", "command": "Guide"},
+                    {"label": "TV power", "deviceId": "1", "command": "PowerToggle"}
+                ]
+            }}
+        });
+        let page = Setup::for_device(&map, "5");
+        assert_eq!(
+            page.key("Select"),
+            Some(Bound::Send {
+                device_id: "5".into(),
+                command: "Enter".into()
+            })
+        );
+        // Not the activities' bindings: the device's own commands answer those.
+        assert_eq!(page.key("VolumeUp"), None);
+        let to: Vec<(&str, &str)> = page
+            .buttons
+            .iter()
+            .map(|b| (b.device_id.as_str(), b.command.as_str()))
+            .collect();
+        assert_eq!(to, [("5", "Guide"), ("1", "PowerToggle")]);
+        // A device without a page: nothing set, everything matched by name.
+        assert!(Setup::for_device(&map, "3").buttons.is_empty());
     }
 }

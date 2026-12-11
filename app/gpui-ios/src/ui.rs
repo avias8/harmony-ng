@@ -133,20 +133,6 @@ pub fn dot(color: Hsla) -> Div {
     div().size(px(8.)).flex_none().rounded_full().bg(color)
 }
 
-/// A read-only state chip, 32 px.
-pub fn chip(text: impl Into<SharedString>, color: Hsla) -> Div {
-    div()
-        .h(px(30.))
-        .px_3()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(theme::key())
-        .text_size(px(size::SUBTITLE))
-        .text_color(color)
-        .child(text.into())
-}
-
 /// The outline icon for an activity: its own icon name when it has one this set draws, else a
 /// guess from its name, else a TV.
 pub fn activity_icon(activity: &Activity) -> &'static str {

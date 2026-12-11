@@ -152,6 +152,8 @@ pub struct HngApp {
     coast: Option<Task<()>>,
     /// The gesture pad's swipe while its key is down, drawn as a large chevron.
     swiping: Option<Dir>,
+    /// The device whose page is open (the Ultimate's Device Browser): the keys go to it alone.
+    device_page: Option<String>,
 
     live: Option<Live>,
     tasks: Vec<Task<()>>,
@@ -239,6 +241,7 @@ impl HngApp {
             epoch: Instant::now(),
             coast: None,
             swiping: None,
+            device_page: None,
             live: None,
             tasks: Vec::new(),
             snack_timer: None,
@@ -650,6 +653,7 @@ impl HngApp {
         let switched = new.running_id() != self.current.running_id();
         self.current = new;
         if switched {
+            self.device_page = None;
             self.refresh_keymap();
             self.last_sent = None;
             self.held = None;
@@ -850,7 +854,158 @@ impl HngApp {
             .map(|a| a.name.clone())
     }
 
+    /// The device of the open device page, while it is one of the running activity's.
+    fn page_device(&self) -> Option<Device> {
+        let id = self.device_page.as_deref()?;
+        let activity = self.running_activity()?;
+        activity_devices(activity, &self.devices)
+            .into_iter()
+            .find(|d| d.id == id)
+    }
+
+    fn open_device_page(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        haptics::tap();
+        self.device_page = id;
+        self.refresh_keymap();
+        self.confirm = None;
+        self.coast = None;
+        self.last_sent = None;
+        cx.notify();
+    }
+
+    /// The activity, then each of its devices: picking one points the remote at that device.
+    fn device_row(&self, devices: &[Device], cx: &mut Context<Self>) -> Div {
+        let open = self.page_device().map(|d| d.id);
+        let chip = |id: SharedString, label: String, on: bool| {
+            div()
+                .id(id)
+                .h(px(36.))
+                .px_3()
+                .flex()
+                .items_center()
+                .rounded_full()
+                .text_size(px(size::SUBTITLE))
+                .whitespace_nowrap()
+                .map(|d| {
+                    if on {
+                        d.bg(theme::accent_container())
+                            .text_color(theme::on_accent_container())
+                            .font_weight(FontWeight::MEDIUM)
+                    } else {
+                        d.border_1()
+                            .border_color(theme::border())
+                            .text_color(theme::muted())
+                    }
+                })
+                .active(|s| s.opacity(0.7))
+                .child(label)
+        };
+        let activity_on = open.is_none();
+        let activity_icon = self
+            .running_activity()
+            .map(ui::activity_icon)
+            .unwrap_or("tv");
+        let mut row = div().flex().flex_wrap().gap_1p5().child(
+            chip("page-activity".into(), String::new(), activity_on)
+                .px_2p5()
+                .child(ui::icon(
+                    activity_icon,
+                    20.,
+                    if activity_on {
+                        theme::on_accent_container()
+                    } else {
+                        theme::muted()
+                    },
+                ))
+                .on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_page(None, cx)),
+                ),
+        );
+        for d in devices {
+            let id = d.id.clone();
+            row = row.child(
+                chip(
+                    format!("page-{}", d.id).into(),
+                    d.name.clone(),
+                    open.as_deref() == Some(d.id.as_str()),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let again = this.device_page.as_deref() == Some(id.as_str());
+                    this.open_device_page((!again).then(|| id.clone()), cx)
+                })),
+            );
+        }
+        row
+    }
+
+    /// The open device's page: its screen buttons from the Hub's setup when it has some, else
+    /// every command it has, as the Ultimate lists them. Scrolls within a few rows; More has
+    /// them all too.
+    fn device_commands(&self, device: &Device, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let setup = self.keymap.setup();
+        let mut grid = div().flex().flex_wrap().gap_2();
+        if !setup.buttons.is_empty() {
+            for (i, b) in setup.buttons.iter().enumerate() {
+                if let Some(button) = self.setup_button("dbtn", i, b, Some(44.), width, cx) {
+                    grid = grid.child(button);
+                }
+            }
+        } else {
+            for (i, command) in device.command_names().into_iter().enumerate() {
+                grid = grid.child(self.command_chip(device, i, command, cx));
+            }
+        }
+        div()
+            .id("device-commands")
+            .max_h(px(44. * 2.5 + 8. * 2.))
+            .overflow_y_scroll()
+            .child(grid)
+            .into_any_element()
+    }
+
+    fn command_chip(
+        &self,
+        device: &Device,
+        i: usize,
+        command: String,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let binding = Binding {
+            device_id: device.id.clone(),
+            device_name: device.name.clone(),
+            command: command.clone(),
+            from_setup: true,
+        };
+        div()
+            .id(SharedString::from(format!("cmd-{}-{i}", device.id)))
+            .flex_none()
+            .h(px(44.))
+            .px_4()
+            .flex()
+            .items_center()
+            .rounded(px(14.))
+            .bg(theme::card())
+            .text_size(px(size::SUBTITLE))
+            .whitespace_nowrap()
+            .active(|s| s.bg(theme::key_raised()))
+            .child(command.clone())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                haptics::tap();
+                this.send_tap(&command, &binding);
+                cx.notify();
+            }))
+    }
+
     fn refresh_keymap(&mut self) {
+        if let Some(device) = self.page_device() {
+            let setup = self
+                .remote_map
+                .as_ref()
+                .map(|m| Setup::for_device(m, &device.id))
+                .unwrap_or_default();
+            self.keymap = Keymap::new(std::slice::from_ref(&device), &self.devices, setup);
+            return;
+        }
         self.keymap = match self.running_activity() {
             Some(a) => {
                 let setup = self
@@ -1540,6 +1695,29 @@ impl HngApp {
             }
         }
 
+        // The state, one line under the title: what each source reports, in the warning colour
+        // when the source cannot tell; faded without the event stream, as it may be old.
+        let mut state_line = div()
+            .flex()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_size(px(size::SUBTITLE))
+            .when(self.link != Link::Live, |d| d.opacity(0.45));
+        for (i, (text, colour)) in chips.iter().enumerate() {
+            if i > 0 {
+                state_line = state_line.child(div().text_color(theme::muted()).child(" · "));
+            }
+            state_line = state_line.child(div().text_color(*colour).child(text.clone()));
+        }
+
+        // With the device row below, the devices are named there.
+        let row_shown = devices.len() > 1;
+        let dot_colour = if self.link == Link::Live {
+            theme::live()
+        } else {
+            theme::warning()
+        };
         let header =
             div()
                 .flex()
@@ -1563,6 +1741,7 @@ impl HngApp {
                                 .flex()
                                 .items_center()
                                 .gap_1()
+                                .when(row_shown, |d| d.gap_2().child(ui::dot(dot_colour)))
                                 .child(
                                     div()
                                         .text_size(px(size::REMOTE_TITLE))
@@ -1572,24 +1751,24 @@ impl HngApp {
                                 )
                                 .child(ui::icon("chevron-down", 22., theme::muted())),
                         )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(ui::dot(if self.link == Link::Live {
-                                    theme::live()
-                                } else {
-                                    theme::warning()
-                                }))
-                                .child(
-                                    div()
-                                        .text_size(px(size::SUBTITLE))
-                                        .text_color(theme::muted())
-                                        .truncate()
-                                        .child(names.join(" · ")),
-                                ),
-                        ),
+                        .when(!chips.is_empty() || !row_shown, |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .when(!row_shown, |d| d.child(ui::dot(dot_colour)))
+                                    .child(if chips.is_empty() {
+                                        div()
+                                            .text_size(px(size::SUBTITLE))
+                                            .text_color(theme::muted())
+                                            .truncate()
+                                            .child(names.join(" · "))
+                                    } else {
+                                        state_line
+                                    }),
+                            )
+                        }),
                 )
                 .child(
                     ui::round_button("help", "fix", theme::key(), theme::text())
@@ -1696,22 +1875,18 @@ impl HngApp {
             .flex_col()
             .gap_4()
             .child(header)
-            .when(!chips.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_1p5()
-                        // Without the event stream the state may be old: shown, but faded.
-                        .when(self.link != Link::Live, |d| d.opacity(0.45))
-                        .children(chips.into_iter().map(|(t, c)| ui::chip(t, c))),
-                )
+            .when(devices.len() > 1, |d| {
+                d.child(self.device_row(&devices, cx))
             })
             .when_some(self.mode_tabs(cx), |d, tabs| d.child(tabs))
             .map(|d| match self.shown_mode() {
-                // The keys used most sit lowest, where the thumb rests; favourites above them.
+                // The keys used most sit lowest, where the thumb rests; favourites (or the open
+                // device's commands) above them.
                 Mode::Buttons => d
-                    .children(self.quick_strip(width, cx))
+                    .children(match self.page_device() {
+                        Some(device) => Some(self.device_commands(&device, width, cx)),
+                        None => self.quick_strip(width, cx),
+                    })
                     .child(div().flex_1())
                     .child(transport)
                     .child(keypad),
@@ -2189,11 +2364,22 @@ impl HngApp {
             .collect();
         let has_colours = colours.iter().any(|k| self.keymap.binding(*k).is_some());
 
+        let page = self.page_device();
         let mut body = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(sheet_title("More keys"));
+            .child(sheet_title(match &page {
+                Some(d) => format!("{} keys", d.name),
+                None => "More keys".into(),
+            }));
+        if let Some(device) = &page {
+            let mut grid = div().flex().flex_wrap().gap_2();
+            for (i, command) in device.command_names().into_iter().enumerate() {
+                grid = grid.child(self.command_chip(device, i, command, cx));
+            }
+            body = body.child(ui::section_label("Every command")).child(grid);
+        }
         let setup = self.keymap.setup().clone();
         if !setup.buttons.is_empty() {
             body = body.child(self.setup_buttons("btn", &setup.buttons, width, cx));
