@@ -46,7 +46,7 @@ concept is accepted.
 |---|---|
 | macOS debug and release build | Both build. Release `Harmony-NG.app` is **7.2 MB** (4.3 MB zipped), arm64 only, ad-hoc signed. The DMG step failed: Tauri's script drives Finder through AppleEvents and timed out (probably on an Automation prompt nobody answered) |
 | macOS universal release | `--target universal-apple-darwin` builds: **13.4 MB**, x86_64 + arm64 |
-| macOS app runs | Launches; window and webview come up. Screen capture is not allowed for the session, so no screenshot. It asked macOS for Local Network access (left unanswered) |
+| macOS app runs | Launches; window and webview come up. It asked macOS for Local Network access. Avi's screenshot (2026-12-11) shows the connect screen listing **both Hubs** (Living Room 10.0.0.121, Theatre 10.0.0.245, 4.0.0) found in-app |
 | iOS simulator build | Builds with `cargo tauri ios build --debug --target aarch64-sim` once the iOS 27.2 runtime was installed. Runs on the iPhone 17 Pro simulator (iOS 26.2) |
 | iOS: connect screen | Renders (screenshot `ios-connect.png` in the session report) |
 | **iOS: Hub API through the HTTP plugin** | **Works against both real Hubs** (Theatre and Living Room). Opened with `HNG_HUB=http://10.0.0.245:8089`, the app shell shows "Sign-in required on this Hub": the Hub's `401`, not the `403` it gives a `tauri://localhost` origin. So dropping `Origin` in Rust is enough; no Hub change needed |
@@ -80,9 +80,6 @@ create certificates and profiles on the developer account.
 
 ## Not done: needs Avi
 
-- **macOS Local Network prompt.** The first launch of `Harmony-NG.app` asked macOS for Local
-  Network access; it was left unanswered. Until it is allowed, the app's requests to Hubs fail
-  (discovery still works through DNS-SD).
 - **Sign-in.** Both Hubs on this network report `auth=1`. The shell connects (`/health` needs no
   token) but the API answers `401` until the sign-in screen and token storage (5.21) exist.
 - **Device build and signing.** Needs a team id in `tauri.conf.json` (`bundle.iOS.developmentTeam`)
