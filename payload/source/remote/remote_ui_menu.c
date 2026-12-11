@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { MENU_HELP, MENU_NETPAIR, MENU_SETTINGS } menu_item_t;
+typedef enum { MENU_HELP, MENU_SETTINGS, MENU_NETPAIR } menu_item_t;
 
 #define MENU_X     4
 #define MENU_Y     36
@@ -19,8 +19,8 @@ typedef enum { MENU_HELP, MENU_NETPAIR, MENU_SETTINGS } menu_item_t;
 static int menu_items(menu_item_t *out) {
     int n = 0;
     if (g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0) out[n++] = MENU_HELP;
-    out[n++] = MENU_NETPAIR;
     out[n++] = MENU_SETTINGS;
+    out[n++] = MENU_NETPAIR;
     return n;
 }
 
