@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.36 (2026-12-11). Status: proposal for review. It collects the
+Version 0.37 (2026-12-11). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -66,6 +66,33 @@ Released since: v3.1.0, v3.1.1 and v3.1.2 (2026-11-28), and v4.0.0 as a pre-rele
 - infrared: all 631 archive protocols (#371), one stock press from every route (#288, #353);
 - logging levels (#343), ZRAM in the web UI (#340), clearing a remote map (#342).
 
+## Current focus
+
+Decided 2026-12-11: two goals come first, ahead of the other P1 work.
+
+1. **A beautiful, user-friendly setup and install.** A non-developer goes from a stock Hub to a
+   working activity in one app, with no Python, no `ssh` and no command line, and every step
+   says what it does and how to go back. The path:
+   - 5.17, milestones M1 to M3 of `docs/APP_TOOLS_DESIGN.md`: USB, Wi-Fi over USB, root and
+     stock backup, then releases, the Linux 6.18 install and deploy, in `hng-core`;
+   - 5.13 and 6.2: the desktop app with the install wizard on that library (milestone M4), in
+     the look of `docs/UI_DESIGN.md`;
+   - 6.17: the first run after the install, on the Hub's own page and in the apps;
+   - 6.1: updates from the same app; the remotes (milestone M5) after the Hub flow is solid.
+2. **An iOS app** (5.18). What it needs:
+   - a paid Apple developer account, which the project does not have yet; until then the Hub's
+     page on the home screen;
+   - screens to ship: the connect screen (UI_DESIGN 7.7) and the Remote tab (5.4) first;
+   - the proof of concept of 5.16 run on iOS too: Tauri 2's iOS support is the youngest part of
+     the plan, and the fallback for the phones in "Technology review" (phase 5) weighs most here;
+   - the iOS rules for a local app: the local network permission and the Bonjour service names
+     for Hub discovery, an App Transport Security exception for plain HTTP to the Hub, and
+     TestFlight for testers.
+
+   An iPhone cannot root or install a stock Hub (no access to the Hub's USB interface), so the
+   install stays on the desktop app; the iOS app connects, controls, updates and runs the first
+   run of 6.17.
+
 ## Phases at a glance
 
 | Phase | Goal | Priority | Needs |
@@ -76,7 +103,7 @@ Released since: v3.1.0, v3.1.1 and v3.1.2 (2026-11-28), and v4.0.0 as a pre-rele
 | 3. Activity engine | Activities start and stop as a state machine that knows what happened | P1 | 1 (reply channel), 2 (command classes) |
 | 4. Home Assistant, both ways | State from Home Assistant drives the engine; the Hub and remotes control Home Assistant devices | P1 | 3 |
 | 5. One app | One designed app for web, Android, iOS and desktop | P1 | none to start; 3 for state and repair screens |
-| 6. Setup and operations | Easier first install, safer updates, more code sources | P2 | none |
+| 6. Setup and operations | Easier first install, safer updates, more code sources | P1 (install: current focus) | none |
 
 ## Phase 0. Foundation
 
@@ -224,9 +251,9 @@ removed.
 | 5.13 | Desktop app in Tauri (Windows, macOS, Linux): the same app, discovery, tray menu, media keys, and the Hub and remote tools of 5.17 with no external scripts | P1 | L | open |
 | 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | open |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
-| 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured. Also on Android: volume keys as VOL, one native extra of 5.12 (the Quick Settings tile), scrolling on a low-end phone, so the choice of shell for the phones rests on evidence (see "Technology review" below) | P1 | S | open |
+| 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows, Android and iOS against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured. Also on Android: volume keys as VOL, one native extra of 5.12 (the Quick Settings tile), scrolling on a low-end phone, so the choice of shell for the phones rests on evidence (see "Technology review" below) | P1 | S | open |
 | 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0) |
-| 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | open |
+| 5.18 | iOS app in Tauri: connect screen, Remote tab, then the other tabs; local network permission and Bonjour names for discovery, App Transport Security exception for the Hub, TestFlight (needs an Apple developer account; until then the Hub's page on the home screen). Current focus | P1 | M | open |
 | 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | open |
 | 5.20 | Plugin screens: a manifest-driven way for a plugin to add its own page or settings section (for example a list of paired devices, or a pairing flow beyond the generic dialog), designed into the new app before the screens are ported; none exists in either interface today | P1 | M | open |
 | 5.21 | Security of the new app: the token in memory and session storage, not `localStorage` as in the legacy interface (`api_system_remotes.js` 533, `api_core.js` 35); device templates and IR databases pinned to commits, not branches (`device_templates.js` 6, `irdb.js` 9) | P1 | S | open |
@@ -261,7 +288,7 @@ version.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 6.1 | Deploy and update with a preflight (space, versions, reachability), staged files, verified switch-over and automatic roll back, on Hub and remote | P1 | L | in progress (signed updates, verify then install #197, atomic remote install #198, remote falls back to `remote_ui.bak` #199, deploy dry run #61, real update state and service restart #249, #326, #328, room check before writing #322, #323, #324, Ed25519 checks #254, #276, kernel checksum check #344, power-loss warning #393; automatic roll back of a Hub update open) |
-| 6.2 | One guided installer for the first install (root, back up, install, migrate stock configuration) with a dry run | P1 | L | open |
+| 6.2 | One guided installer for the first install (root, back up, install, migrate stock configuration) with a dry run: the install wizard of the desktop app (5.13) on `hng-core` (5.17), flow 8.1 of `docs/APP_TOOLS_DESIGN.md`. Current focus | P1 | L | open |
 | 6.3 | Setting up a factory-fresh Hub without a Logitech account: research, then document or automate | P2 | M | not needed: Harmony-NG installs on a factory-fresh Hub with no Logitech account the same way as on a set-up Hub |
 | 6.4 | Infrared encoder coverage: list of protocols seen in the stock database against the encoder, add the missing common ones | P1 | M | done (Samsung and Toshiba #47, Sky 28 Bit #279, stock polarity #282, START once #283, RC5 toggle #286, press frames as stock #288, #353, all 631 protocols of the stock IR archive #371); left from the #371 review: the gap between parts hides leading spaces in 5 protocols |
 | 6.5 | Code import from more formats (Pronto, Flipper, LIRC, pasted lists) with a preview that explains what was skipped | P1 | M | in progress (learning from the Hub's IR receiver #98, #291, capture mode #104; Pronto, Flipper, LIRC and SmartIR import in the IR wizard; SmartIR AC and Broadlink Base64 #347; a preview of what was skipped open) |
@@ -276,6 +303,7 @@ version.
 | 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | done (beta channel #305, development builds #329, keys and Environment #405; nightly builds published on `ota-dev`); not yet installed on a Hub |
 | 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade to the 64-bit time platform #367 merged (the final 4.0.0 is its first release, not yet released), its transition release #416 merged, its development builds over the air #417 merged; stock assets and boot support on the screen remotes' 6.18 #421 merged; RF startup fix #410 merged; fix for the Hub panics during AR9330 radio resets #435 merged; IPv6 as a kernel module, for a Matter bridge plugin, #438 open; #365, #390, #393, #396, #410, #416 not yet tested on hardware) |
 | 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
+| 6.17 | First run after the install, on the Hub's page and in the apps: name the Hub, turn on sign-in (off after install today), the first device and the first activity, each step skippable and explained; the remotes and Bluetooth offered at the end. Current focus | P1 | M | open |
 
 ## Dependencies
 
@@ -355,3 +383,4 @@ state.
 | 0.34 | 2026-12-11 | Open pull request recorded: 5.7 in progress, the Add remote page of the new app's Settings for Harmony RF, Bluetooth LE and Sony BD remotes (#437, with the PS3 BD Remote bridge and Bluetooth pairing from the remote, which fit no task) |
 | 0.35 | 2026-12-11 | Open pull request recorded: 6.15 IPv6 built as a kernel module on Linux 6.18, for a Matter bridge plugin (#438); 6.15 stays in progress |
 | 0.36 | 2026-12-11 | Technology review in phase 5 (Svelte, Rust and Flutter, part by part; confirms #314); tasks 0.14 (fuzz harnesses), 1.12 (Rust plugins), 5.20 (plugin screens) and 5.21 (security of the new app) added; 5.16 also checks the Android features; rewriting the C daemons in another language under "Not planned" |
+| 0.37 | 2026-12-11 | "Current focus" added: the setup and install, and the iOS app, come first. Phase 6 raised to P1; 5.18 (iOS) raised to P1 with what it needs; 5.16 also on iOS; 6.2 is the install wizard of 5.13 on 5.17; task 6.17 (first run after the install) added |
