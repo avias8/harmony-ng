@@ -1,0 +1,160 @@
+import type { HubFetch } from '../services/http';
+import type { HubWebSocket } from '../services/wsTypes';
+
+/**
+ * The Tauri shell (`app/shell`), when the UI runs inside the app instead of a page the Hub serves.
+ *
+ * The Hub refuses requests from web origins other than its own and `localhost` (docs/API.md,
+ * "Requests from web pages"); the app's origin is `tauri://localhost`. So inside the shell the
+ * Hub API goes through the Rust side: `tauri-plugin-http` with the `Origin` header removed, and
+ * `tauri-plugin-websocket`, which sends none. The plugins are loaded only inside the shell, so the
+ * build the Hub serves never runs them.
+ */
+
+/** localStorage key of the chosen Hub's origin; app/shell/src/lib.rs clears it ("Switch Hub…"). */
+export const SHELL_HUB_KEY = 'hng.shell.hub';
+
+export function isTauriShell(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export function savedHubOrigin(): string | null {
+  try {
+    return localStorage.getItem(SHELL_HUB_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveHubOrigin(origin: string): void {
+  localStorage.setItem(SHELL_HUB_KEY, origin);
+}
+
+export function forgetHubOrigin(): void {
+  localStorage.removeItem(SHELL_HUB_KEY);
+}
+
+/** `10.0.0.5`, `hub.local:8089` or `http://10.0.0.5:8089/` become `http://host:8089`. */
+export function normalizeHubOrigin(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const withScheme = /^[a-z]+:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  try {
+    const url = new URL(withScheme);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!url.hostname) return null;
+    const port = url.port || (url.protocol === 'http:' ? '8089' : '');
+    return `${url.protocol}//${url.hostname}${port ? `:${port}` : ''}`;
+  } catch {
+    return null;
+  }
+}
+
+export interface DiscoveredHub {
+  id: string;
+  name: string;
+  origin: string;
+  version: string | null;
+  auth: boolean;
+}
+
+export interface ShellTransport {
+  fetch: HubFetch;
+  socketFactory: (url: string) => HubWebSocket;
+  /** Hubs answering mDNS; rejects with `unsupported` where the shell has no discovery yet. */
+  discover(timeoutMs?: number): Promise<DiscoveredHub[]>;
+  platform(): Promise<string>;
+}
+
+export async function loadShellTransport(): Promise<ShellTransport> {
+  const [{ fetch: pluginFetch }, { default: PluginWebSocket }, { invoke }] = await Promise.all([
+    import('@tauri-apps/plugin-http'),
+    import('@tauri-apps/plugin-websocket'),
+    import('@tauri-apps/api/core'),
+  ]);
+
+  const fetch: HubFetch = (input, init) => {
+    const headers = new Headers(init.headers);
+    // An empty Origin makes the plugin drop the header (feature `unsafe-headers`), as a script
+    // or the Home Assistant integration would.
+    headers.set('Origin', '');
+    return pluginFetch(input, { ...init, headers });
+  };
+
+  return {
+    fetch,
+    socketFactory: (url) => new ShellSocket(url, PluginWebSocket),
+    discover: (timeoutMs) => invoke<DiscoveredHub[]>('discover_hubs', { timeoutMs }),
+    platform: () => invoke<string>('shell_platform'),
+  };
+}
+
+type PluginSocketClass = typeof import('@tauri-apps/plugin-websocket').default;
+type PluginSocket = InstanceType<PluginSocketClass>;
+
+const CONNECTING = 0;
+const OPEN = 1;
+const CLOSING = 2;
+const CLOSED = 3;
+
+/** A {@link HubWebSocket} over `tauri-plugin-websocket`, so `HubWsClient` drives it unchanged. */
+export class ShellSocket implements HubWebSocket {
+  readyState = CONNECTING;
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+
+  private socket: PluginSocket | null = null;
+  private closeRequested = false;
+
+  constructor(url: string, Plugin: PluginSocketClass) {
+    Plugin.connect(url).then(
+      (socket) => {
+        if (this.closeRequested) {
+          void socket.disconnect().catch(() => undefined);
+          this.finish(1000, '', true);
+          return;
+        }
+        this.socket = socket;
+        socket.addListener((message) => {
+          if (message.type === 'Text') {
+            this.onmessage?.(new MessageEvent('message', { data: message.data }));
+          } else if (message.type === 'Close') {
+            this.finish(message.data?.code ?? 1005, message.data?.reason ?? '', true);
+          }
+        });
+        this.readyState = OPEN;
+        this.onopen?.(new Event('open'));
+      },
+      () => {
+        this.onerror?.(new Event('error'));
+        this.finish(1006, '', false);
+      },
+    );
+  }
+
+  send(data: string): void {
+    if (this.readyState !== OPEN || !this.socket) throw new Error('WebSocket is not open');
+    this.socket.send(data).catch(() => {
+      this.onerror?.(new Event('error'));
+      this.finish(1006, '', false);
+    });
+  }
+
+  close(code = 1000, reason = ''): void {
+    if (this.readyState === CLOSED || this.readyState === CLOSING) return;
+    this.closeRequested = true;
+    if (!this.socket) return; // finished once connect settles
+    this.readyState = CLOSING;
+    void this.socket.disconnect().catch(() => undefined);
+    this.finish(code, reason, true);
+  }
+
+  private finish(code: number, reason: string, wasClean: boolean): void {
+    if (this.readyState === CLOSED) return;
+    this.readyState = CLOSED;
+    this.socket = null;
+    this.onclose?.(new CloseEvent('close', { code, reason, wasClean }));
+  }
+}

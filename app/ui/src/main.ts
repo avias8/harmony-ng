@@ -2,12 +2,20 @@ import { mount } from 'svelte';
 import './lib/design/tokens.css';
 import { initTheme } from './lib/design/theme.svelte';
 import { initLocale } from './lib/i18n/index.svelte';
-import { configureAppHub } from './lib/services/app-hub';
+import { appHubHttp, configureAppHub } from './lib/services/app-hub';
+import { isTauriShell, loadShellTransport, savedHubOrigin } from './lib/platform/shell';
 import App from './App.svelte';
 
 initTheme();
+
+// Inside the Tauri shell the Hub is not the page's origin: the API goes through the shell's
+// plugins, to the Hub chosen on the connect screen.
+const shell = isTauriShell() ? await loadShellTransport() : null;
+const hubOrigin = shell ? savedHubOrigin() : null;
+if (hubOrigin) appHubHttp.setBaseUrl(hubOrigin);
+
 // Before the shell mounts: its getHub() must find the store built on the app's HTTP client.
-configureAppHub();
+if (!shell || hubOrigin) configureAppHub(shell ?? {});
 
 try {
   await initLocale();
@@ -15,8 +23,13 @@ try {
   // The English catalogue is bundled, so the first paint stays in English.
 }
 
-const app = mount(App, {
-  target: document.getElementById('app')!,
-});
+const target = document.getElementById('app')!;
+let app;
+if (shell && !hubOrigin) {
+  const { default: ConnectHub } = await import('./lib/platform/ConnectHub.svelte');
+  app = mount(ConnectHub, { target, props: { transport: shell } });
+} else {
+  app = mount(App, { target });
+}
 
 export default app;

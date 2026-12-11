@@ -1,0 +1,39 @@
+# The Tauri 2 shell of the Harmony-NG app (roadmap 5.16 proof of concept: macOS and iOS first).
+# Its own workspace, so `app/` CI (app-rust.yml) keeps building only hng-core and hng.
+[workspace]
+
+[package]
+name = "hng-app"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "MIT"
+publish = false
+
+[lib]
+# staticlib for iOS, cdylib for Android, rlib for the desktop binary.
+name = "hng_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
+tauri-plugin-websocket = "2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(any(target_vendor = "apple", target_os = "android")))'.dependencies]
+mdns-sd = "0.13"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

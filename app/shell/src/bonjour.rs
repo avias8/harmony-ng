@@ -1,0 +1,376 @@
+//! Hub discovery on macOS and iOS through the system's DNS-SD API (`dns_sd.h`, in libSystem).
+//!
+//! mDNSResponder does the multicast, so the app needs neither raw multicast sockets nor, on iOS,
+//! the `com.apple.developer.networking.multicast` entitlement: `NSBonjourServices` in Info.plist
+//! (`_harmony-ng._tcp`) and the Local Network prompt are enough. The browse, resolve and address
+//! steps each run against a deadline, driven by `poll` on the service socket.
+
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::net::Ipv4Addr;
+use std::ptr;
+use std::time::{Duration, Instant};
+
+use crate::DiscoveredHub;
+
+type DNSServiceRef = *mut c_void;
+type DNSServiceErrorType = i32;
+type DNSServiceFlags = u32;
+
+const K_FLAGS_ADD: DNSServiceFlags = 0x2;
+const K_PROTOCOL_IPV4: u32 = 0x01;
+const K_NO_ERROR: DNSServiceErrorType = 0;
+
+type BrowseReply = extern "C" fn(
+    DNSServiceRef,
+    DNSServiceFlags,
+    u32,
+    DNSServiceErrorType,
+    *const c_char,
+    *const c_char,
+    *const c_char,
+    *mut c_void,
+);
+type ResolveReply = extern "C" fn(
+    DNSServiceRef,
+    DNSServiceFlags,
+    u32,
+    DNSServiceErrorType,
+    *const c_char,
+    *const c_char,
+    u16,
+    u16,
+    *const u8,
+    *mut c_void,
+);
+type AddrInfoReply = extern "C" fn(
+    DNSServiceRef,
+    DNSServiceFlags,
+    u32,
+    DNSServiceErrorType,
+    *const c_char,
+    *const libc::sockaddr,
+    u32,
+    *mut c_void,
+);
+
+extern "C" {
+    fn DNSServiceBrowse(
+        sd_ref: *mut DNSServiceRef,
+        flags: DNSServiceFlags,
+        interface_index: u32,
+        regtype: *const c_char,
+        domain: *const c_char,
+        callback: BrowseReply,
+        context: *mut c_void,
+    ) -> DNSServiceErrorType;
+    fn DNSServiceResolve(
+        sd_ref: *mut DNSServiceRef,
+        flags: DNSServiceFlags,
+        interface_index: u32,
+        name: *const c_char,
+        regtype: *const c_char,
+        domain: *const c_char,
+        callback: ResolveReply,
+        context: *mut c_void,
+    ) -> DNSServiceErrorType;
+    fn DNSServiceGetAddrInfo(
+        sd_ref: *mut DNSServiceRef,
+        flags: DNSServiceFlags,
+        interface_index: u32,
+        protocol: u32,
+        hostname: *const c_char,
+        callback: AddrInfoReply,
+        context: *mut c_void,
+    ) -> DNSServiceErrorType;
+    fn DNSServiceRefSockFD(sd_ref: DNSServiceRef) -> c_int;
+    fn DNSServiceProcessResult(sd_ref: DNSServiceRef) -> DNSServiceErrorType;
+    fn DNSServiceRefDeallocate(sd_ref: DNSServiceRef);
+}
+
+/// Owns a `DNSServiceRef` and deallocates it on drop.
+struct Service(DNSServiceRef);
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { DNSServiceRefDeallocate(self.0) };
+        }
+    }
+}
+
+impl Service {
+    /// Processes replies until `done()` or the deadline; false on a socket or daemon error.
+    fn run_until(&self, deadline: Instant, mut done: impl FnMut() -> bool) -> bool {
+        let fd = unsafe { DNSServiceRefSockFD(self.0) };
+        if fd < 0 {
+            return false;
+        }
+        while !done() {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                return true;
+            };
+            let mut pfd = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ms = left.as_millis().clamp(1, i32::MAX as u128) as c_int;
+            let n = unsafe { libc::poll(&mut pfd, 1, ms) };
+            if n < 0 {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return false;
+            }
+            if n == 0 {
+                return true;
+            }
+            if unsafe { DNSServiceProcessResult(self.0) } != K_NO_ERROR {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn cstr(p: *const c_char) -> String {
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
+}
+
+#[derive(Default)]
+struct Browse {
+    found: Vec<(String, String, String, u32)>,
+    error: Option<i32>,
+}
+
+extern "C" fn on_browse(
+    _: DNSServiceRef,
+    flags: DNSServiceFlags,
+    if_index: u32,
+    err: DNSServiceErrorType,
+    name: *const c_char,
+    regtype: *const c_char,
+    domain: *const c_char,
+    ctx: *mut c_void,
+) {
+    let state = unsafe { &mut *(ctx as *mut Browse) };
+    if err != K_NO_ERROR {
+        state.error = Some(err);
+        return;
+    }
+    if flags & K_FLAGS_ADD == 0 {
+        return;
+    }
+    let entry = (cstr(name), cstr(regtype), cstr(domain), if_index);
+    if !state.found.iter().any(|e| e.0 == entry.0) {
+        state.found.push(entry);
+    }
+}
+
+#[derive(Default)]
+struct Resolve {
+    host: Option<String>,
+    port: u16,
+    txt: HashMap<String, String>,
+}
+
+extern "C" fn on_resolve(
+    _: DNSServiceRef,
+    _: DNSServiceFlags,
+    _: u32,
+    err: DNSServiceErrorType,
+    _fullname: *const c_char,
+    host: *const c_char,
+    port_be: u16,
+    txt_len: u16,
+    txt: *const u8,
+    ctx: *mut c_void,
+) {
+    let state = unsafe { &mut *(ctx as *mut Resolve) };
+    if err != K_NO_ERROR || state.host.is_some() {
+        return;
+    }
+    state.host = Some(cstr(host));
+    state.port = u16::from_be(port_be);
+    if !txt.is_null() {
+        let bytes = unsafe { std::slice::from_raw_parts(txt, txt_len as usize) };
+        state.txt = parse_txt(bytes);
+    }
+}
+
+extern "C" fn on_addr(
+    _: DNSServiceRef,
+    _: DNSServiceFlags,
+    _: u32,
+    err: DNSServiceErrorType,
+    _: *const c_char,
+    addr: *const libc::sockaddr,
+    _: u32,
+    ctx: *mut c_void,
+) {
+    let state = unsafe { &mut *(ctx as *mut Option<Ipv4Addr>) };
+    if err != K_NO_ERROR || addr.is_null() || state.is_some() {
+        return;
+    }
+    if unsafe { (*addr).sa_family } as c_int == libc::AF_INET {
+        let sin = unsafe { &*(addr as *const libc::sockaddr_in) };
+        *state = Some(Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr)));
+    }
+}
+
+/// TXT rdata: length-prefixed `key=value` strings (RFC 6763 section 6).
+pub(crate) fn parse_txt(mut bytes: &[u8]) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    while let Some((&len, rest)) = bytes.split_first() {
+        let len = (len as usize).min(rest.len());
+        let (entry, tail) = rest.split_at(len);
+        bytes = tail;
+        let entry = String::from_utf8_lossy(entry);
+        let (k, v) = entry.split_once('=').unwrap_or((&entry, ""));
+        if !k.is_empty() {
+            map.entry(k.to_ascii_lowercase())
+                .or_insert_with(|| v.to_string());
+        }
+    }
+    map
+}
+
+/// Browses `_harmony-ng._tcp` for most of `timeout`, then resolves each Hub found.
+pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
+    let start = Instant::now();
+    let browse_until = start + timeout.mul_f32(0.6);
+    let deadline = start + timeout;
+
+    let regtype = CString::new("_harmony-ng._tcp").unwrap();
+    let mut browse = Box::new(Browse::default());
+    let mut sd: DNSServiceRef = ptr::null_mut();
+    let err = unsafe {
+        DNSServiceBrowse(
+            &mut sd,
+            0,
+            0,
+            regtype.as_ptr(),
+            ptr::null(),
+            on_browse,
+            &mut *browse as *mut Browse as *mut c_void,
+        )
+    };
+    if err != K_NO_ERROR {
+        return Err(format!("Bonjour browse failed ({err})"));
+    }
+    let service = Service(sd);
+    if !service.run_until(browse_until, || browse.error.is_some()) {
+        return Err("Bonjour browse failed".into());
+    }
+    drop(service);
+    if let Some(err) = browse.error {
+        // -65570 (kDNSServiceErr_PolicyDenied): the Local Network permission was refused.
+        return Err(format!("Bonjour browse failed ({err})"));
+    }
+
+    let mut hubs = Vec::new();
+    for (name, regtype, domain, if_index) in browse.found.iter() {
+        let per_step = Instant::now() + Duration::from_millis(1000).min(remaining(deadline));
+        let (Ok(n), Ok(r), Ok(d)) = (
+            CString::new(name.as_str()),
+            CString::new(regtype.as_str()),
+            CString::new(domain.as_str()),
+        ) else {
+            continue;
+        };
+        let mut res = Box::new(Resolve::default());
+        let mut sd: DNSServiceRef = ptr::null_mut();
+        let err = unsafe {
+            DNSServiceResolve(
+                &mut sd,
+                0,
+                *if_index,
+                n.as_ptr(),
+                r.as_ptr(),
+                d.as_ptr(),
+                on_resolve,
+                &mut *res as *mut Resolve as *mut c_void,
+            )
+        };
+        if err != K_NO_ERROR {
+            continue;
+        }
+        Service(sd).run_until(per_step, || res.host.is_some());
+        let Some(host) = res.host.clone() else {
+            continue;
+        };
+
+        let per_step = Instant::now() + Duration::from_millis(1000).min(remaining(deadline));
+        let Ok(h) = CString::new(host.as_str()) else {
+            continue;
+        };
+        let mut addr: Box<Option<Ipv4Addr>> = Box::new(None);
+        let mut sd: DNSServiceRef = ptr::null_mut();
+        let err = unsafe {
+            DNSServiceGetAddrInfo(
+                &mut sd,
+                0,
+                *if_index,
+                K_PROTOCOL_IPV4,
+                h.as_ptr(),
+                on_addr,
+                &mut *addr as *mut Option<Ipv4Addr> as *mut c_void,
+            )
+        };
+        if err == K_NO_ERROR {
+            Service(sd).run_until(per_step, || addr.is_some());
+        }
+        // Without an IPv4 answer, the .local name still works through the system resolver.
+        let authority = addr
+            .map(|a| a.to_string())
+            .unwrap_or_else(|| host.trim_end_matches('.').to_string());
+
+        let txt = &res.txt;
+        let hub = DiscoveredHub {
+            id: txt.get("id").cloned().unwrap_or_else(|| name.clone()),
+            name: txt.get("name").cloned().unwrap_or_else(|| name.clone()),
+            origin: format!("http://{authority}:{}", res.port),
+            version: txt.get("ver").cloned(),
+            auth: txt.get("auth").map(String::as_str) == Some("1"),
+        };
+        if !hubs.iter().any(|h: &DiscoveredHub| h.id == hub.id) {
+            hubs.push(hub);
+        }
+    }
+    hubs.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(hubs)
+}
+
+fn remaining(deadline: Instant) -> Duration {
+    deadline
+        .checked_duration_since(Instant::now())
+        .unwrap_or(Duration::from_millis(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_txt;
+
+    #[test]
+    fn parses_txt_records() {
+        let rdata =
+            b"\x15id=20200828113904-000\x09ver=4.0.0\x06auth=1\x10name=Theatre Hub\x00\x04flag";
+        let txt = parse_txt(rdata);
+        assert_eq!(txt["id"], "20200828113904-000");
+        assert_eq!(txt["ver"], "4.0.0");
+        assert_eq!(txt["auth"], "1");
+        assert_eq!(txt["name"], "Theatre Hub");
+        assert_eq!(txt["flag"], "");
+    }
+
+    #[test]
+    fn truncated_txt_does_not_panic() {
+        let txt = parse_txt(b"\x20id=short");
+        assert_eq!(txt["id"], "short");
+    }
+}

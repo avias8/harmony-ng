@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The app window: Hub API over HTTP and WebSocket, Hub discovery.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "http:default",
+      "allow": [{ "url": "http://*:8089" }, { "url": "http://*:8089/*" }]
+    },
+    "websocket:default"
+  ]
+}
