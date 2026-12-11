@@ -1,0 +1,19 @@
+[package]
+name = "hng-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The Harmony-NG installer: a desktop app for Windows and macOS (GPUI)"
+publish = false
+
+# its own workspace: see the exclude in ../Cargo.toml
+[workspace]
+
+[[bin]]
+name = "harmony-ng-setup"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3"
+gpui_platform = "0.3"
+hng-core = { path = "../core" }

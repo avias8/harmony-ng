@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["core", "cli"]
+# The desktop installer (GPUI) is a workspace of its own: it needs a newer Rust than the 1.85
+# minimum of hng and hng-core, and its many dependencies stay out of their builds and lock file.
+exclude = ["desktop"]
 
 [workspace.package]
 version = "0.1.0"
