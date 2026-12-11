@@ -30,6 +30,8 @@ static bool s_pairing;            /* registration running */
 static bool s_found;              /* the inquiry found a remote */
 static bd_addr_t s_pair_addr;
 static bool s_connecting;         /* the Hub opens the found remote's channels */
+static bool s_drop;               /* a registration cancelled while its connect was under way: */
+static bd_addr_t s_drop_addr;     /* that link is still ours, and is closed when it opens */
 static char s_active[24];         /* the button held down, "" none */
 static char s_addr_str[18];
 static void (*s_on_button)(const char *btn, int is_press);
@@ -78,8 +80,12 @@ static bool is_being_registered(const uint8_t *addr) {
     return s_pairing && s_found && memcmp(addr, s_pair_addr, 6) == 0;
 }
 
+static bool is_dropped(const uint8_t *addr) {
+    return s_drop && memcmp(addr, s_drop_addr, 6) == 0;
+}
+
 bool bt_bdr_is_ours(const bd_addr_t addr) {
-    return is_registered(addr) || is_being_registered(addr);
+    return is_registered(addr) || is_being_registered(addr) || is_dropped(addr);
 }
 
 /* The keys the BLE remote has too keep its names, so one map works for both remotes */
@@ -179,6 +185,11 @@ void bt_bdr_forget(void) {
     s_have = false;
     memset(s_addr, 0, sizeof(s_addr));
     save();
+    if (s_pairing && s_connecting) {
+        /* the connect cannot be called back: its opened event must still find it ours, not a host */
+        memcpy(s_drop_addr, s_pair_addr, 6);
+        s_drop = true;
+    }
     if (s_pairing) pairing_end("forgotten");
     log_msg(had ? "BD Remote: remote forgotten" : "BD Remote: no remote to forget");
     status_changed();
@@ -217,6 +228,12 @@ void bt_bdr_inquiry_complete(void) {
 }
 
 bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
+    if (is_dropped(addr) && !is_being_registered(addr)) {
+        s_drop = false;
+        if (status == ERROR_CODE_SUCCESS && cid) hid_device_disconnect(cid);
+        log_msg("BD Remote: a registration forgotten while it connected, its link is closed");
+        return true;
+    }
     bool registering = is_being_registered(addr);
     if (!registering && !is_registered(addr)) return false;
     char msg[128];
@@ -228,8 +245,12 @@ bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
         return true;
     }
     if (registering) {
-        /* one BD Remote at a time: a remote registered before is replaced */
-        if (s_have && s_cid && memcmp(s_addr, addr, 6) != 0) hid_device_disconnect(s_cid);
+        /* one BD Remote at a time: a remote registered before is replaced. Its key still held is
+         * released first, as its link's closed event will no longer match s_cid. */
+        if (s_cid && s_cid != cid) {
+            release_active();
+            if (memcmp(s_addr, addr, 6) != 0) hid_device_disconnect(s_cid);
+        }
         memcpy(s_addr, addr, 6);
         s_have = true;
         save();

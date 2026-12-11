@@ -7,7 +7,11 @@
  *     not, the remote's PIN, the connect, the saved address, the status file's bd_remote
  *   - reports: press, hold, a new key releasing the one before, release, a link that closes with
  *     a key down; reports of another link and of no known key are not keys
- *   - forget: the link dropped, the file gone, the address no longer exempt */
+ *   - forget: the link dropped, the file gone, the address no longer exempt
+ *   - forget while the registration connects: the link that opens later is still the remote's
+ *     (not a new host) and is closed
+ *   - a second remote registered while the first has a key down: that key is released, and the
+ *     new remote's same key is a press, not a hold */
 #define TEST_DIR "/tmp/hng_bt_bd_remote_test"
 #include "bt_fake_btstack.h"
 
@@ -133,6 +137,48 @@ static void test_forget(void) {
     CHECK(!bt_bdr_pairing(), "an inquiry that cannot start ends the registration");
 }
 
+static void register_remote(const uint8_t *addr, uint16_t cid) {
+    bt_bdr_pair_start();
+    bt_bdr_inquiry_result(addr, 0x00250C);
+    bt_bdr_inquiry_complete();
+    bt_bdr_on_opened(0, cid, addr);
+}
+
+static void test_forget_while_connecting(void) {
+    printf("[-] forget while the registration connects\n");
+    s_inquiry_rc = 0;
+    reset_calls();
+    bt_bdr_pair_start();
+    bt_bdr_inquiry_result(REMOTE, 0x00250C);
+    bt_bdr_inquiry_complete();
+    CHECK(count_calls("hid_device_connect 55") == 1, "the registration connects the remote");
+    bt_bdr_forget();
+    CHECK(!bt_bdr_pairing() && bt_bdr_is_ours(REMOTE), "forget ends it, the link under way stays exempt");
+    reset_calls();
+    CHECK(bt_bdr_on_opened(0, REMOTE_CID, REMOTE), "the link that opens is still the remote's, not a new host");
+    CHECK(count_calls("hid_device_disconnect 0050") == 1, "and it is closed");
+    CHECK(!bt_bdr_is_ours(REMOTE) && !bt_bdr_connected() && strcmp(bt_bdr_addr_str(), "") == 0 &&
+          access(BDR_FILE, F_OK) != 0, "nothing is registered");
+}
+
+static void test_replace_with_key_down(void) {
+    printf("[-] a second remote while the first has a key down\n");
+    bool taken = false;
+    register_remote(REMOTE, REMOTE_CID);
+    CHECK(bt_bdr_connected() && strcmp(bt_bdr_addr_str(), "00:11:22:33:44:55") == 0, "the first remote is registered");
+    s_nevents = 0;
+    report(REMOTE_CID, 0x54, 1, &taken);
+    CHECK(s_nevents == 1 && event(0, "press up"), "its key is down");
+    reset_calls();
+    register_remote(OTHER, 0x51);
+    CHECK(s_nevents == 2 && event(1, "release up"), "registering the second releases that key");
+    CHECK(count_calls("hid_device_disconnect 0050") == 1 && strcmp(bt_bdr_addr_str(), "00:66:77:88:99:AA") == 0,
+          "the first remote's link is dropped, the second is registered");
+    report(0x51, 0x54, 1, &taken);
+    CHECK(taken && s_nevents == 3 && event(2, "press up"), "the second remote's same key is a press, not a hold");
+    bt_bdr_forget();
+}
+
 int main(void) {
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     mkdir(TEST_DIR, 0755);
@@ -140,6 +186,8 @@ int main(void) {
     test_register();
     test_reports();
     test_forget();
+    test_forget_while_connecting();
+    test_replace_with_key_down();
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) { printf("[-] test_bt_bd_remote: FAILED\n"); return 1; }
     printf("[-] test_bt_bd_remote: all passed\n");
