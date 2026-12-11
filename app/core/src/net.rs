@@ -4,7 +4,9 @@
 //! redirects, no cookies. Every API answer of the Hub closes the connection
 //! (`docs/API.md`, time limits), so a request is one connection: send, read to
 //! the end, parse. Downloads from the internet (M3) need TLS and will use a
-//! full client; this one keeps the local status free of dependencies.
+//! full client; this one keeps the local status free of dependencies. A request
+//! may carry a JSON body and a Bearer token (`docs/API.md` 11.2), for the routes
+//! that need a login, such as the plugin installs (`hub::plugins`).
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
@@ -173,6 +175,56 @@ pub fn port_open(host: &Host, port: u16, timeout: Duration) -> Result<bool, NetE
 /// `GET path` on `host:port`, with `timeout` for the connection and for each
 /// read and write.
 pub fn get(host: &Host, port: u16, path: &str, timeout: Duration) -> Result<Response, NetError> {
+    request(host, port, &Request::get(path), timeout)
+}
+
+/// A request beyond a plain `GET`.
+#[derive(Debug, Clone, Copy)]
+pub struct Request<'a> {
+    /// `GET`, `POST`, ...
+    pub method: &'a str,
+    pub path: &'a str,
+    /// Sent as `Authorization: Bearer <token>`.
+    pub token: Option<&'a str>,
+    /// Sent as `application/json`.
+    pub json: Option<&'a str>,
+}
+
+impl<'a> Request<'a> {
+    /// A `GET` with no token.
+    pub fn get(path: &'a str) -> Self {
+        Self {
+            method: "GET",
+            path,
+            token: None,
+            json: None,
+        }
+    }
+
+    /// A `POST` of a JSON body.
+    pub fn post(path: &'a str, json: &'a str) -> Self {
+        Self {
+            method: "POST",
+            path,
+            token: None,
+            json: Some(json),
+        }
+    }
+
+    /// The same, with a Bearer token.
+    pub fn with_token(self, token: Option<&'a str>) -> Self {
+        Self { token, ..self }
+    }
+}
+
+/// Sends `request` to `host:port`, with `timeout` for the connection and for
+/// each read and write, and reads the whole answer.
+pub fn request(
+    host: &Host,
+    port: u16,
+    request: &Request<'_>,
+    timeout: Duration,
+) -> Result<Response, NetError> {
     let (mut stream, addr) = connect(host, port, timeout)?;
     let io = |error: std::io::Error| NetError::Io {
         addr,
@@ -186,12 +238,27 @@ pub fn get(host: &Host, port: u16, path: &str, timeout: Duration) -> Result<Resp
     } else {
         format!("{}:{port}", host.for_url())
     };
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: hng/{}\r\n\
-         Accept: application/json\r\nConnection: close\r\n\r\n",
+    let mut head = format!(
+        "{} {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: hng/{}\r\n\
+         Accept: application/json\r\nConnection: close\r\n",
+        request.method,
+        request.path,
         env!("CARGO_PKG_VERSION")
     );
-    stream.write_all(request.as_bytes()).map_err(io)?;
+    if let Some(token) = request.token {
+        head.push_str(&format!("Authorization: Bearer {token}\r\n"));
+    }
+    if let Some(json) = request.json {
+        head.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            json.len()
+        ));
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes()).map_err(io)?;
+    if let Some(json) = request.json {
+        stream.write_all(json.as_bytes()).map_err(io)?;
+    }
 
     let mut raw = Vec::new();
     Read::by_ref(&mut stream)
@@ -291,20 +358,46 @@ pub(crate) mod fake {
     /// Serves `answer` to one connection on a free port and returns the
     /// port, and the thread that gives back the request it read.
     pub(crate) fn serve_once(answer: &'static [u8]) -> (u16, JoinHandle<String>) {
+        let (port, thread) = serve(vec![answer]);
+        (
+            port,
+            std::thread::spawn(move || thread.join().expect("server").remove(0)),
+        )
+    }
+
+    /// Serves `answers` to as many connections, one each, in order; the thread
+    /// gives back the requests read (headers and body).
+    pub(crate) fn serve(answers: Vec<&'static [u8]>) -> (u16, JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
         let thread = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept");
-            let mut request = Vec::new();
-            let mut byte = [0u8; 1];
-            while !request.ends_with(b"\r\n\r\n") {
-                if stream.read(&mut byte).expect("read") == 0 {
-                    break;
+            let mut seen = Vec::new();
+            for answer in answers {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n") {
+                    if stream.read(&mut byte).expect("read") == 0 {
+                        break;
+                    }
+                    request.push(byte[0]);
                 }
-                request.push(byte[0]);
+                let length = String::from_utf8_lossy(&request)
+                    .lines()
+                    .find_map(|l| {
+                        l.strip_prefix("Content-Length: ")?
+                            .trim()
+                            .parse::<usize>()
+                            .ok()
+                    })
+                    .unwrap_or(0);
+                let mut body = vec![0u8; length];
+                stream.read_exact(&mut body).expect("body");
+                request.extend_from_slice(&body);
+                stream.write_all(answer).expect("write");
+                seen.push(String::from_utf8_lossy(&request).into_owned());
             }
-            stream.write_all(answer).expect("write");
-            String::from_utf8_lossy(&request).into_owned()
+            seen
         });
         (port, thread)
     }
@@ -367,6 +460,32 @@ mod tests {
             "{request}"
         );
         assert!(!request.contains("Authorization"));
+    }
+
+    #[test]
+    fn a_post_sends_its_json_and_token() {
+        let (port, server) = fake::serve_once(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}",
+        );
+        let host = Host::parse("127.0.0.1").unwrap();
+        let sent = Request::post("/api/plugins/install", r#"{"id":"x"}"#).with_token(Some("hht_1"));
+        let response = request(&host, port, &sent, SHORT).unwrap();
+        assert_eq!(response.status, 200);
+        let request = server.join().unwrap();
+        assert!(
+            request.starts_with("POST /api/plugins/install HTTP/1.1\r\n"),
+            "{request}"
+        );
+        assert!(
+            request.contains("Authorization: Bearer hht_1\r\n"),
+            "{request}"
+        );
+        assert!(
+            request.contains("Content-Type: application/json\r\n"),
+            "{request}"
+        );
+        assert!(request.contains("Content-Length: 10\r\n"), "{request}");
+        assert!(request.ends_with("\r\n\r\n{\"id\":\"x\"}"), "{request}");
     }
 
     #[test]
