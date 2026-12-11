@@ -47,13 +47,34 @@ fn version_command_prints_json_with_the_global_flag() {
 }
 
 #[test]
-fn hub_status_returns_the_not_implemented_exit_code() {
+fn hub_status_without_usb_is_not_implemented_yet() {
     hng()
-        .args(["hub", "status", "--usb"])
+        .args(["hub", "status"])
         .assert()
         .code(3)
         .stdout(predicate::str::is_empty())
         .stderr(predicate::str::contains("not implemented yet: hub status"));
+}
+
+/// The test machines have no Hub on USB; with one plugged in, the command
+/// reads it and succeeds instead.
+#[test]
+fn hub_status_over_usb_without_a_hub_says_none_was_found() {
+    let output = hng()
+        .args(["--json", "hub", "status", "--usb"])
+        .output()
+        .expect("run hng");
+    if output.status.code() == Some(0) {
+        let value: Value = serde_json::from_slice(&output.stdout).expect("status is JSON");
+        assert!(value["model"].is_string());
+        return;
+    }
+
+    assert_eq!(output.status.code(), Some(6), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "no_hub");
+    assert_eq!(value["exit_code"], 6);
 }
 
 #[test]
@@ -234,7 +255,7 @@ mod output_failures {
             .open("/dev/full")
             .expect("open /dev/full");
         let output = hng()
-            .args(["--json", "hub", "status", "--usb"])
+            .args(["--json", "hub", "status", "--ip", "192.168.1.10"])
             .stderr(Stdio::from(sink))
             .output()
             .expect("run hng");

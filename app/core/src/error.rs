@@ -9,11 +9,11 @@
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
 //! | 2 | Invalid arguments | [`Error::InvalidArguments`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`] |
+//! | 4 | I/O failure | [`Error::Io`], [`Error::Device`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
-//! | 6 | No Hub found (reserved for M1) | none yet |
-//! | 7 | No permission on the USB device (reserved for M1) | none yet |
-//! | 8 | Device busy (reserved for M1) | none yet |
+//! | 6 | No Hub found | [`Error::NoHub`] |
+//! | 7 | No permission on the USB device | [`Error::UsbPermission`] |
+//! | 8 | Device busy | [`Error::DeviceBusy`] |
 //! | 9 | Precondition failed (reserved for M2 and M3) | none yet |
 //! | 10 | Verification failed (reserved for M2 and M3) | none yet |
 //! | 11 | Interrupted, can resume (reserved for M3) | none yet |
@@ -22,7 +22,7 @@
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
 //!
-//! Codes 6 to 11 are reserved for the device flows of the later milestones so
+//! Codes 9 to 11 are reserved for the device flows of the later milestones so
 //! the contract stays stable, but no variant exists until a call site returns
 //! it: reserving a code does not add dead code.
 //!
@@ -59,6 +59,34 @@ pub enum Error {
     #[error("I/O error: {0}")]
     Io(std::io::Error),
 
+    /// No Hub is on USB (or at the address given).
+    #[error("{message}")]
+    NoHub {
+        /// What was looked for, and what to check.
+        message: String,
+    },
+
+    /// A Hub is there, but this user may not open its USB device.
+    #[error("{message}")]
+    UsbPermission {
+        /// What to do about it, such as the udev rule on Linux.
+        message: String,
+    },
+
+    /// A Hub is there, but another program holds it.
+    #[error("{message}")]
+    DeviceBusy {
+        /// Which program to close.
+        message: String,
+    },
+
+    /// The device failed, refused a request, or did not answer.
+    #[error("device error: {message}")]
+    Device {
+        /// What happened.
+        message: String,
+    },
+
     /// A result could not be rendered as JSON.
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
@@ -70,8 +98,11 @@ impl Error {
         match self {
             Self::InvalidArguments { .. } => 2,
             Self::NotImplemented { .. } => 3,
-            Self::Io(_) => 4,
+            Self::Io(_) | Self::Device { .. } => 4,
             Self::Json(_) => 5,
+            Self::NoHub { .. } => 6,
+            Self::UsbPermission { .. } => 7,
+            Self::DeviceBusy { .. } => 8,
         }
     }
 
@@ -82,6 +113,10 @@ impl Error {
             Self::NotImplemented { .. } => "not_implemented",
             Self::Io(_) => "io",
             Self::Json(_) => "json",
+            Self::NoHub { .. } => "no_hub",
+            Self::UsbPermission { .. } => "usb_permission",
+            Self::DeviceBusy { .. } => "device_busy",
+            Self::Device { .. } => "device",
         }
     }
 
@@ -103,6 +138,28 @@ impl Error {
             Self::NotImplemented { feature } => feature.clone(),
             Self::Io(error) => error.to_string(),
             Self::Json(error) => error.to_string(),
+            Self::NoHub { message }
+            | Self::UsbPermission { message }
+            | Self::DeviceBusy { message }
+            | Self::Device { message } => message.clone(),
+        }
+    }
+}
+
+impl From<crate::usb::UsbError> for Error {
+    fn from(error: crate::usb::UsbError) -> Self {
+        use crate::usb::UsbError;
+        let message = error.to_string();
+        match error {
+            UsbError::NotFound => Self::NoHub { message },
+            UsbError::PermissionDenied { .. } => Self::UsbPermission { message },
+            UsbError::Busy { .. } => Self::DeviceBusy { message },
+            UsbError::Gone
+            | UsbError::Os { .. }
+            | UsbError::Refused { .. }
+            | UsbError::NoAnswer { .. }
+            | UsbError::Unexpected { .. }
+            | UsbError::Incomplete { .. } => Self::Device { message },
         }
     }
 }
@@ -169,6 +226,35 @@ mod tests {
         assert_eq!(missing.kind(), "not_implemented");
         assert_eq!(io.kind(), "io");
         assert_eq!(json.kind(), "json");
+    }
+
+    #[test]
+    fn usb_failures_get_the_device_codes() {
+        use crate::usb::UsbError;
+        let cases = [
+            (UsbError::NotFound, 6, "no_hub"),
+            (
+                UsbError::PermissionDenied {
+                    detail: "udev".into(),
+                },
+                7,
+                "usb_permission",
+            ),
+            (UsbError::Busy { detail: "x".into() }, 8, "device_busy"),
+            (UsbError::Gone, 4, "device"),
+            (
+                UsbError::Refused {
+                    what: "open".into(),
+                    code: 0x0B,
+                },
+                4,
+                "device",
+            ),
+        ];
+        for (usb, code, kind) in cases {
+            let error = Error::from(usb);
+            assert_eq!((error.exit_code(), error.kind()), (code, kind));
+        }
     }
 
     #[test]

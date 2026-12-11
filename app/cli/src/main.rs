@@ -1,9 +1,8 @@
 //! The `hng` command-line tool.
 //!
 //! The tool shares every device operation with the desktop app through
-//! `hng-core`. This first milestone parses the global contract (commands,
-//! `--json`, exit codes) and reports the device commands as not implemented
-//! yet.
+//! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; the
+//! other device commands report themselves as not implemented yet.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -110,16 +109,19 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Version => print_result(&VersionInfo::current(), cli.json),
         Command::Hub { command } => {
             let HubCommand::Status { usb, ip } = command;
-            Err(hub_status_not_implemented(*usb, ip.as_deref()))
+            if *usb {
+                let status = hng_core::hub::status::over_usb()?;
+                return print_result(&status, cli.json);
+            }
+            Err(hub_status_not_implemented(ip.as_deref()))
         }
     }
 }
 
-fn hub_status_not_implemented(usb: bool, ip: Option<&str>) -> Error {
-    let target = match (usb, ip) {
-        (true, _) => "over USB".to_owned(),
-        (false, Some(address)) => format!("at {address}"),
-        (false, None) => "over USB or the network".to_owned(),
+fn hub_status_not_implemented(ip: Option<&str>) -> Error {
+    let target = match ip {
+        Some(address) => format!("at {address}"),
+        None => "found on the network (give --usb, or --ip later)".to_owned(),
     };
 
     Error::NotImplemented {

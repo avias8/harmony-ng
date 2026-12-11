@@ -1,16 +1,17 @@
 # Harmony-NG app tools (`hng-core` and `hng`)
 
 Rust workspace for the device tools of the Harmony-NG app: the library
-`hng-core` and the command-line tool `hng`. It is milestone M0 of
-[`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): the workspace, the
-error and output contract, and the command-line skeleton are in place; the
-device modules are empty stubs until their port from the Python tools.
+`hng-core` and the command-line tool `hng`. It follows the milestones of
+[`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): M0 (the workspace,
+the error and output contract, the command-line skeleton) is done; M1 (USB)
+reads a Hub over USB with `hng hub status --usb`. The other device modules are
+empty stubs until their port from the Python tools.
 
 ## Crates
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information. Stub modules for `usb`, `ssh`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`) and `hub::status`. Stub modules for `ssh`, `release`, `steps`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -68,11 +69,44 @@ hng hub status --usb
 hng hub status --ip 192.168.1.10
 ```
 
-`hng hub status` parses its options but is not implemented yet: it exits with
-code 3 and says so. With `--json` the error is one JSON object on stderr:
+`hng hub status --usb` reads the first Hub on USB (a micro-USB data cable to
+the computer). It only reads: the Wi-Fi status file, and on a stock Hub the
+firmware version. It reports the model, what the Hub runs (Harmony-NG, or the
+stock firmware with its version and skin) and its Wi-Fi:
+
+```text
+Harmony Hub on USB
+System:   Harmony-NG
+Wi-Fi:    Home
+State:    connected
+Address:  192.168.1.20
+```
 
 ```json
-{"kind":"not_implemented","message":"hub status over USB","exit_code":3}
+{"model":"hub","system":{"kind":"harmony_ng"},"wifi":{"network":"Home","state":"connected","address":"192.168.1.20","last_error":null}}
+```
+
+Serial numbers and other identifiers in the Hub's files are not kept, so the
+output can be pasted into an issue. Without a Hub it exits with code 6:
+
+```json
+{"kind":"no_hub","message":"no Harmony Hub found on USB: connect it with a micro-USB data cable","exit_code":6}
+```
+
+How the Hub is reached:
+
+- **Windows and macOS:** the system's HID API (crate `hidapi`); no driver.
+- **Linux:** the kernel ignores the Harmony HID range, so the Hub is opened
+  through usbfs (crate `nusb`). That needs the udev rule of
+  [`docs/FIRST_INSTALL_HUB.md`](../docs/FIRST_INSTALL_HUB.md) (Prerequisites,
+  Linux); without it the tool exits with code 7 and says so.
+
+`hng hub status --ip <addr>`, and `hng hub status` with neither, are not
+implemented yet: they exit with code 3 and say so. With `--json` the error is
+one JSON object on stderr:
+
+```json
+{"kind":"not_implemented","message":"hub status at 192.168.1.10","exit_code":3}
 ```
 
 `hng hub status --usb --ip <addr>` is rejected by the argument parser (exit
@@ -99,11 +133,11 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 0 | Success |
 | 2 | Invalid arguments |
 | 3 | Not implemented yet |
-| 4 | I/O failure |
+| 4 | I/O failure (also a device that refused a request or did not answer, kind `device`) |
 | 5 | Output serialization failure |
-| 6 | No Hub found (reserved for M1) |
-| 7 | No permission on the USB device (reserved for M1) |
-| 8 | Device busy (reserved for M1) |
+| 6 | No Hub found |
+| 7 | No permission on the USB device |
+| 8 | Device busy (another program holds it) |
 | 9 | Precondition failed (reserved for M2 and M3) |
 | 10 | Verification failed (reserved for M2 and M3) |
 | 11 | Interrupted, can resume (reserved for M3) |
@@ -112,7 +146,7 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 to 11 are reserved for the device flows of M1 to M3 and documented in
+Codes 9 to 11 are reserved for the device flows of M2 and M3 and documented in
 `core/src/error.rs`; `hng` does not return them yet. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
