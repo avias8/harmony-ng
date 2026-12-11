@@ -266,8 +266,9 @@ impl Setup {
                 phases[0] = PhaseState::Done("at 192.168.1.50".to_owned());
                 phases[1] = PhaseState::Done("using harmony_owner_ed25519.pub".to_owned());
                 phases[2] = PhaseState::Done("SSH open at 192.168.1.50".to_owned());
-                phases[3] = PhaseState::NotInApp;
-                // what a real Hub shows today, after the root
+                phases[3] = PhaseState::Done("2.1 MB saved".to_owned());
+                phases[4] = PhaseState::NotInApp;
+                // what a real Hub shows today, after the backup
                 let target = self.install_target().expect("on Wi-Fi");
                 self.install = InstallStep {
                     phases,
@@ -1012,7 +1013,10 @@ impl Setup {
                     false,
                 ),
                 "The install stopped",
-                if stop.not_in_app && self.install.rooted() {
+                if stop.not_in_app && self.install.done(Phase::Backup) {
+                    "The Hub is open for the install and backed up on this computer. Nothing \
+                     else on it was changed."
+                } else if stop.not_in_app && self.install.done(Phase::Root) {
                     "The Hub is open for the install: it lets this computer in over SSH. \
                      Nothing else on it was changed."
                 } else if stop.not_in_app {
@@ -1148,10 +1152,10 @@ struct InstallStep {
 
 impl InstallStep {
     /// Whether the root went through: from there on the Hub has changed.
-    fn rooted(&self) -> bool {
+    fn done(&self, phase: Phase) -> bool {
         PHASES
             .iter()
-            .position(|&p| p == Phase::Root)
+            .position(|&p| p == phase)
             .and_then(|i| self.phases.get(i))
             .is_some_and(|state| matches!(state, PhaseState::Done(_)))
     }

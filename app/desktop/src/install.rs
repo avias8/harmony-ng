@@ -2,17 +2,20 @@
 //! other, each with a one-line result or a reason to stop.
 //!
 //! In the app today: the network check before anything changes, this computer's key, the root
-//! (`hng_core::hub::root`, over USB, then the wait for SSH) and the check at the end that
-//! Harmony-NG answers. The backup, the Linux 6.18 system and the deploy are still the
-//! command-line tools: on a real Hub the install stops after the root and gives those
-//! commands. The simulated Hub (`HNG_SIMULATE=1`) runs every phase, for trying the screens.
+//! (`hng_core::hub::root`, over USB, then the wait for SSH), the stock backup
+//! (`hng_core::hub::backup`, over SSH) and the check at the end that Harmony-NG answers. The
+//! Linux 6.18 system and the deploy are still the command-line tools: on a real Hub the install
+//! stops after the backup and gives that command. The simulated Hub (`HNG_SIMULATE=1`) runs
+//! every phase, for trying the screens.
 
 use std::time::Duration;
 
+use hng_core::hub::backup::{self, BackupError};
 use hng_core::hub::root::{self, RootError, SshWait, Stage};
 use hng_core::hub::status::{self, System};
 use hng_core::net::{self, Host};
 use hng_core::owner_key;
+use hng_core::ssh::{self, SshError};
 use hng_core::usb::UsbError;
 
 use crate::detect::Backend;
@@ -142,28 +145,23 @@ pub fn run(
             Phase::Network => find_on_network(target),
             Phase::Key => owner_key(),
             Phase::Root => open_hub(target, progress),
+            Phase::Backup => back_up(target, progress),
             Phase::Check => check_installed(target),
             _ => Err(not_in_app_yet(target)),
         },
     }
 }
 
-/// The phases after the root are still the command-line tools.
+/// The phases after the backup are still the command-line tools.
 pub fn not_in_app_yet(target: &Target) -> Stop {
-    // no --pubkey: the backup picks the newest harmony_owner key in ~/.ssh, the one used here
     Stop {
         title: "The next steps are not in this app yet".to_owned(),
-        detail: "The backup and the install are being moved into this app. Until then, finish \
-                 with these commands, run in the Harmony-NG folder on this computer, one after \
-                 the other. Keep the Hub plugged in."
+        detail: "The backup is saved, in the backups folder of the Harmony-NG folder. The switch \
+                 to the new system and the install are being moved into this app. Until then, \
+                 finish with this command, run in the Harmony-NG folder on this computer. Keep \
+                 the Hub plugged in."
             .to_owned(),
-        commands: vec![
-            format!(
-                "python tools/root_hub_usb.py --backup-only --hub-ip {}",
-                target.address
-            ),
-            install_command(target),
-        ],
+        commands: vec![install_command(target)],
         not_in_app: true,
     }
 }
@@ -279,6 +277,126 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
              firmware did not run the SSH server: unplug the Hub, plug it in again and try \
              again.",
         )),
+    }
+}
+
+/// The stock backup over SSH, into `backups` of the Harmony-NG folder, where
+/// `tools/restore_stock.py` looks: the step that makes the install undoable.
+fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+    let host = host(target)?;
+    let key = owner_key::ssh_dir()
+        .and_then(|dir| owner_key::find(&dir))
+        .map_err(|e| Stop::new("This computer's key cannot be read", format!("{e}.")))?
+        .ok_or_else(|| {
+            Stop::new(
+                "This computer's key is gone",
+                "The Hub was opened for this computer's harmony_owner key in .ssh of your home \
+                 folder, and it is not there any more. Put it back and try again.",
+            )
+        })?;
+    let known_hosts = ssh::known_hosts_file().ok_or_else(|| {
+        Stop::new(
+            "This computer has no home folder for SSH",
+            "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
+        )
+    })?;
+    let folder = backup::harmony_folder().ok_or_else(|| {
+        Stop::new(
+            "The Harmony-NG folder was not found",
+            "The backup goes into its backups folder, where the restore tool looks for it, \
+             and the tool the backup needs is in it. Start this app from the Harmony-NG folder \
+             you downloaded and try again. Nothing on the Hub was changed.",
+        )
+    })?;
+    let request = backup::Request {
+        dir: folder.join(backup::BACKUP_DIR),
+        busybox: backup::find_stock_busybox(Some(&folder)),
+        // a backup taken here follows the root just done: it replaces an older latest
+        keep_latest: false,
+    };
+
+    progress("connecting over SSH".to_owned());
+    let mut session =
+        ssh::Session::connect(&host, &key.private_path, &known_hosts).map_err(|e| ssh_stop(&e))?;
+    let mut last = None;
+    let taken = backup::backup_stock(&mut session, &request, &mut |stage| {
+        let words = match stage {
+            backup::Stage::Checking => "checking the Hub".to_owned(),
+            backup::Stage::StagingBusybox { .. } => "sending the backup tool".to_owned(),
+            backup::Stage::Copying { bytes } => format!("{} MB copied", bytes / (1024 * 1024)),
+            backup::Stage::Verifying => "checking the copy".to_owned(),
+        };
+        if last.as_ref() != Some(&words) {
+            progress(words.clone());
+            last = Some(words);
+        }
+    })
+    .map_err(|e| backup_stop(&e))?;
+    Ok(Ran::done(format!(
+        "{:.1} MB saved",
+        taken.bytes as f64 / (1024.0 * 1024.0)
+    )))
+}
+
+fn backup_stop(error: &BackupError) -> Stop {
+    match error {
+        BackupError::Ssh(ssh) => ssh_stop(ssh),
+        BackupError::NotStock { .. } => Stop::new(
+            "This Hub is no longer on the stock firmware",
+            format!("{error}."),
+        ),
+        BackupError::NoBusybox
+        | BackupError::BusyboxFile { .. }
+        | BackupError::BusyboxDoesNotRun { .. } => Stop::new(
+            "The tool for the backup is missing",
+            format!("{error}. Nothing on the Hub was changed."),
+        ),
+        BackupError::CheckIncomplete(_) | BackupError::Staging(_) | BackupError::Tar { .. } => {
+            Stop::new(
+                "The Hub did not finish the backup",
+                format!("{error}. Nothing on the Hub was changed. Try again."),
+            )
+        }
+        BackupError::Empty { .. } | BackupError::NoEntries | BackupError::Damaged(_) => Stop::new(
+            "The backup did not check out",
+            format!("{error}. It was not kept. Nothing on the Hub was changed. Try again."),
+        ),
+        BackupError::Local { .. } => Stop::new(
+            "The backup could not be saved on this computer",
+            format!("{error}. Check the free space on this computer and try again."),
+        ),
+    }
+}
+
+fn ssh_stop(error: &SshError) -> Stop {
+    match error {
+        SshError::Connect { .. } => Stop::new(
+            "The Hub does not let this computer in",
+            format!(
+                "{error}. Check that the Hub is plugged in and on the network, then try again."
+            ),
+        ),
+        SshError::HostKeyChanged { .. } => Stop::new(
+            "The Hub is not the one this computer knows",
+            format!("{error}."),
+        ),
+        SshError::NotAuthorized { .. } => Stop::new(
+            "The Hub does not know this computer's key",
+            format!(
+                "{error}. Start over from the first step: opening the Hub again lets this \
+                 computer in."
+            ),
+        ),
+        SshError::KnownHostsFile { .. } | SshError::Key { .. } | SshError::Local(_) => Stop::new(
+            "This computer's SSH files cannot be used",
+            format!("{error}."),
+        ),
+        SshError::Broken { .. } | SshError::Timeout { .. } => Stop::new(
+            "The connection to the Hub broke off",
+            format!(
+                "{error}. Check that the Hub is plugged in and on the network, then try again."
+            ),
+        ),
     }
 }
 
@@ -422,5 +540,12 @@ mod tests {
             Some("python tools/install_kernel6.py 192.168.1.50")
         );
         assert!(commands.iter().all(|c| !c.contains("--start-fresh")));
+    }
+
+    #[test]
+    fn the_backup_is_no_command_any_more() {
+        let stop = not_in_app_yet(&target(OldSetup::Keep));
+        assert_eq!(stop.commands.len(), 1);
+        assert!(stop.commands.iter().all(|c| !c.contains("backup")));
     }
 }

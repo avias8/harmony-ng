@@ -7,7 +7,8 @@ the error and output contract, the command-line skeleton) is done; M1 (USB)
 reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
 Wi-Fi over USB with `hng hub wifi`, and `hng hub ssh-key` installs an SSH key
 on a Harmony-NG Hub over USB, and `hng hub root` roots a stock Hub over USB
-(SSH with this computer's key); the first step of M3 checks a downloaded release
+(SSH with this computer's key), and `hng hub backup` saves the rooted stock Hub
+over SSH; the first step of M3 checks a downloaded release
 with `hng release verify`. The other device modules are still
 empty stubs until their port from the Python tools.
 
@@ -15,7 +16,7 @@ empty stubs until their port from the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root` and `owner_key` (this computer's SSH key for its Hubs). Stub modules for `ssh`, `release`, `steps`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -74,6 +75,7 @@ hng hub status --ip 192.168.1.10
 hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
 hng hub ssh-key <file.pub>
 hng hub root --yes [--pubkey <file.pub>] [--ip <addr>] [--no-reboot]
+hng hub backup <addr> [--dir <dir>] [--key <private key>] [--busybox <file>] [--update-latest]
 hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
 ```
 
@@ -160,9 +162,28 @@ recognised, exits with code 9 and nothing written. After the restart the tool
 waits for SSH at `--ip`, or at the address the Hub reported over USB (exit
 code 10 if the port stays open, as if the Hub never restarted, or does not
 open in time). `--no-reboot` stages and arms only. Not ported: the Python
-tool's firmware update check (Logitech's update server is gone) and its stock
-backup over SSH, which needs the SSH client of the next step: run
-`python tools/root_hub_usb.py --backup-only --hub-ip <addr>` after rooting.
+tool's firmware update check (Logitech's update server is gone). Its stock
+backup is `hng hub backup`, below.
+
+`hng hub backup <addr>` saves everything in `/cache` and `/data` of a rooted
+Hub still on the stock firmware, as `tools/root_hub_usb.py --backup-only`
+does, to the files `tools/restore_stock.py` reads:
+`backups/stock_hub_backup_<date>.tar` in the Harmony-NG folder (the folder with
+`tools/root_hub_usb.py`, found from the current folder or from `hng`'s own;
+`--dir` for another), `golden_hub_backup.tar` when there is none, and
+`stock_hub_backup_latest.tar`, kept when there is one already unless
+`--update-latest`. It logs in as root with the newest `harmony_owner` key in
+`~/.ssh` (`--key` for another) and checks the Hub's host key against
+`~/.ssh/harmony_ng_known_hosts` (`HARMONY_KNOWN_HOSTS`), the file the Python
+tools keep: a Hub seen for the first time is recorded, one answering with
+another key is refused (exit code 10). The stock system's BusyBox cannot do
+the copy, so the stock build (`tools/bin/busybox` of a release, `--busybox` or
+`HNG_STOCK_BUSYBOX` for another; never the one for Linux 6.18, whose `tar`
+fails on the stock kernel) is staged to `/tmp/busybox` unless the Hub has one
+that works, checked, and removed at the end. A Hub that is not stock any more,
+or no BusyBox, exits with code 9 before anything is copied; an archive smaller
+than 1000 bytes, with no entries, or cut off, is deleted (exit code 10). The
+archive is written as `.part` and renamed once checked, and its date is UTC.
 
 `hng hub status --ip <addr>` asks the Hub at that address (an IP address or a
 host name, without a port) over the local network. It needs no token: it reads
