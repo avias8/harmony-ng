@@ -1800,8 +1800,9 @@ impl HngApp {
             .flex()
             .gap_2()
             .child(self.icon_key(Key::Rewind, "rewind", cx))
-            .child(self.icon_key(Key::Play, "play", cx))
             .child(self.icon_key(Key::Pause, "pause", cx))
+            // Play in the middle of the row.
+            .child(self.icon_key(Key::Play, "play", cx))
             .child(self.icon_key(Key::FastForward, "forward", cx))
             .child(
                 key_base("more-keys")
