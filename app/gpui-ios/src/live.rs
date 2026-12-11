@@ -3,6 +3,7 @@
 //! every connection a full snapshot (10.14), so nothing missed while away stays wrong. Actions
 //! that exist only on the WebSocket (`bt_text`, `bt_key`, 10.7) go out on the same connection.
 
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
@@ -35,32 +36,55 @@ pub enum Event {
     },
     /// A configuration file changed: reload the inventory.
     ConfigChanged,
-    /// The Hub refused an action this app sent (its `ack` with `ok` false).
+    /// The Hub refused an action this app sent (its `ack` with `ok` false): what it was (a
+    /// key's command, the text), when known.
     Refused {
         action: String,
         detail: String,
+        what: Option<String>,
     },
 }
 
 /// Stops the thread when dropped.
 pub struct Live {
     stop: Arc<AtomicBool>,
+    outbox: Outbox,
+}
+
+/// The sending side of the live connection, for other threads (the key sender).
+#[derive(Clone)]
+pub struct Outbox {
     /// The connection is up: actions sent now go out at once.
     up: Arc<AtomicBool>,
     out: mpsc::Sender<Value>,
 }
 
-impl Live {
-    /// Sends an action (`{"action": "bt_text", ...}`) on the live connection, in order with the
-    /// ones before it. While the connection is down nothing is queued: a key typed then would
-    /// arrive late, so the caller is told instead.
+impl Outbox {
+    pub fn is_up(&self) -> bool {
+        self.up.load(Ordering::Relaxed)
+    }
+
+    /// As `Live::send`.
     pub fn send(&self, action: Value) -> Result<(), &'static str> {
-        if !self.up.load(Ordering::Relaxed) {
+        if !self.is_up() {
             return Err("The Hub's live connection is down");
         }
         self.out
             .send(action)
             .map_err(|_| "The Hub's live connection is closed")
+    }
+}
+
+impl Live {
+    pub fn outbox(&self) -> Outbox {
+        self.outbox.clone()
+    }
+
+    /// Sends an action (`{"action": "bt_text", ...}`) on the live connection, in order with the
+    /// ones before it. While the connection is down nothing is queued: a key typed then would
+    /// arrive late, so the caller is told instead.
+    pub fn send(&self, action: Value) -> Result<(), &'static str> {
+        self.outbox.send(action)
     }
 }
 
@@ -86,7 +110,13 @@ pub fn follow(hub: &Hub) -> (Live, async_channel::Receiver<Event>) {
         .name("hub-events".into())
         .spawn(move || run(&url, token.as_deref(), &link, &tx))
         .expect("thread");
-    (Live { stop, up, out }, rx)
+    (
+        Live {
+            stop,
+            outbox: Outbox { up, out },
+        },
+        rx,
+    )
 }
 
 /// `http://10.0.0.5:8089` → `ws://10.0.0.5:8089/ws`.
@@ -173,8 +203,8 @@ fn connect(url: &str, token: Option<&str>) -> Result<WebSocket<TcpStream>, Failu
         TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| other(&e))?;
     stream.set_nodelay(true).ok();
     stream
-        // Short, so an action to send waits at most this long for the read to give way.
-        .set_read_timeout(Some(Duration::from_millis(25)))
+        // Short, so a key to send waits at most this long for the read to give way.
+        .set_read_timeout(Some(Duration::from_millis(10)))
         .map_err(|e| other(&e))?;
     match tungstenite::client(request, stream) {
         Ok((ws, _)) => Ok(ws),
@@ -192,20 +222,42 @@ fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<E
     let mut last_seen = Instant::now();
     let mut pinged = false;
     let mut msg_id: u64 = 0;
+    // What each action sent was, until its ack, to name it in a refusal.
+    let mut sent: HashMap<u64, String> = HashMap::new();
     while !stop.load(Ordering::Relaxed) {
         while let Ok(mut action) = link.outbox.try_recv() {
             msg_id += 1;
             action["msgId"] = json!(msg_id);
-            if ws.send(Message::text(action.to_string())).is_err() {
+            if sent.len() > 256 {
+                sent.clear();
+            }
+            let what = ["command", "text", "key"]
+                .iter()
+                .find_map(|k| action.get(*k).and_then(Value::as_str));
+            if let Some(what) = what {
+                sent.insert(msg_id, what.to_string());
+            }
+            // Batched: a swipe's keys go out together, flushed once.
+            if ws.write(Message::text(action.to_string())).is_err() {
                 return;
             }
+        }
+        if ws.flush().is_err() {
+            return;
         }
         match ws.read() {
             Ok(Message::Text(text)) => {
                 last_seen = Instant::now();
                 pinged = false;
                 if let Ok(value) = serde_json::from_str::<Value>(text.as_str()) {
-                    for event in parse(&value) {
+                    let acked = (value.get("type").and_then(Value::as_str) == Some("ack"))
+                        .then(|| value.get("msgId").and_then(Value::as_u64))
+                        .flatten()
+                        .and_then(|id| sent.remove(&id));
+                    for mut event in parse(&value) {
+                        if let Event::Refused { what, .. } = &mut event {
+                            *what = acked.clone();
+                        }
                         if tx.send_blocking(event).is_err() {
                             return;
                         }
@@ -298,6 +350,7 @@ pub fn parse(v: &Value) -> Vec<Event> {
                     Some(c) => format!("{error} ({c})"),
                     None => error.to_string(),
                 },
+                what: None,
             }]
         }
         _ => Vec::new(),
@@ -315,7 +368,7 @@ mod tests {
         let no = json!({"type": "ack", "action": "bt_key", "ok": false, "code": 503,
                         "error": "hub_btstack is not running"});
         match parse(&no).as_slice() {
-            [Event::Refused { action, detail }] => {
+            [Event::Refused { action, detail, .. }] => {
                 assert_eq!(action, "bt_key");
                 assert_eq!(detail, "hub_btstack is not running (503)");
             }

@@ -443,7 +443,8 @@ impl HngApp {
         self.remote_error = None;
         self.reload(true, cx);
 
-        let (sender, failures) = Sender::new(hub.clone());
+        let (live, events) = live::follow(&hub);
+        let (sender, failures) = Sender::new(hub.clone(), Some(live.outbox()));
         self.sender = Some(sender);
         self.tasks.push(cx.spawn(async move |this, cx| {
             while let Ok(failed) = failures.recv().await {
@@ -467,7 +468,6 @@ impl HngApp {
             }
         }));
 
-        let (live, events) = live::follow(&hub);
         self.live = Some(live);
         self.tasks.push(cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv().await {
@@ -586,14 +586,22 @@ impl HngApp {
                 .detach();
             }
             Event::Unauthorized => return self.show_sign_in(cx),
-            Event::Refused { action, detail } => {
-                let what = match action.as_str() {
-                    "bt_text" | "bt_key" => "The Hub couldn't type that",
-                    _ => "The Hub refused that",
+            Event::Refused {
+                action,
+                detail,
+                what,
+            } => {
+                let message = match (action.as_str(), &what) {
+                    ("send_command", Some(cmd)) => format!("Couldn't send {cmd}: {detail}"),
+                    ("bt_text" | "bt_key", _) => format!("The Hub couldn't type that: {detail}"),
+                    _ => format!("The Hub refused that: {detail}"),
                 };
                 self.problem(
-                    format!("{what}: {detail}"),
-                    format!("WebSocket {action}\n{detail}"),
+                    message,
+                    format!(
+                        "WebSocket {action} {}\n{detail}",
+                        what.as_deref().unwrap_or_default()
+                    ),
                     cx,
                 );
             }

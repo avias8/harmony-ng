@@ -50,7 +50,7 @@ pub enum KeyAction {
 }
 
 impl KeyAction {
-    fn name(self) -> Option<&'static str> {
+    pub fn name(self) -> Option<&'static str> {
         match self {
             KeyAction::Tap => None,
             KeyAction::Press => Some("press"),

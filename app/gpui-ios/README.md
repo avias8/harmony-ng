@@ -22,6 +22,10 @@ It has the shell's three screens, one Rust code base for both systems:
   widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
   to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
   activity's commands again, then asks about each device with only a power toggle.
+- **Keys go over the live WebSocket** (`send_command` with `live`, docs/API.md 10.3) while it is
+  up, without waiting for an answer, so a swipe's keys never queue behind each other's round
+  trips; refusals come back as `ack` events naming the key. While it is down, keys go as
+  requests (`POST /api/ir-send`) on the sender thread, as before.
 - **Touchpad and Keyboard** (mode tabs under the header, docs/UI_DESIGN.md 7.3). Touchpad
   (`src/touchpad.rs`): every 64 points of swipe is one arrow along the axis the drag settled on (wobble across it is ignored), only a short fast flick coasts (at most 3 more; touching again stops it), a short
   touch is OK; it sends the activity's own arrow and OK keys, so it works with any device that
