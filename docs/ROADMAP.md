@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.35 (2026-12-11). Status: proposal for review. It collects the
+Version 0.36 (2026-12-11). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -98,6 +98,7 @@ is done and a release candidate ran for a week on at least two setups without a 
 | 0.11 | Remote power soak: a week of normal use with the flight recorder on, results in `REMOTE_BATTERY_OPTIMIZATION.md` | P1 | M | open (flight recorder in #109) |
 | 0.12 | Release notes and upgrade notes written per release from the merged PRs | P1 | S | open |
 | 0.13 | CI split into firmware tests (four parallel groups) and host tool tests, one Python version | P1 | S | done (#230, #231) |
+| 0.14 | Fuzz harnesses for the parsers of untrusted input: HTTP requests (`Content-Length` is read two ways today, `http_server.c` 472 and 727), WebSocket and MQTT framing, mDNS, hbus, plugin archive and backup bundle import; on the remote, the RF frame parser (the Hub's already has `test_rf_frame_fuzz.c`). Run with the sanitizers of 0.7 | P1 | M | open |
 
 ## Phase 1. Plugins and network devices
 
@@ -118,6 +119,7 @@ the marketplace and run in an activity with power on, input and navigation.
 | 1.9 | BLE broadcast commands | P1 | M | done (BLE `adv` commands for plugins, #243, #253; #43 closed) |
 | 1.10 | Plugin author kit: template, cross-build recipe, test harness that plays the Hub side | P2 | M | open (`template` in `iranl/harmony-ng-plugins`; cross-build recipe and test harness open) |
 | 1.11 | Device model: Combined devices with a transport per command, device templates, unique command ids and several plugins on one device | P1 | M | done (#298, #299, #395); #395 not yet tested on hardware |
+| 1.12 | Rust plugins: a guideline in `docs/PLUGINS.md`. A static Rust plugin goes against "link dynamically" and "no statically linked runtimes": the Matter bridge plugin is a 2.3 MB binary, about 1.0 MB packed, near the 1 MB upload limit and half of the free flash. Measure a dynamic build against the Hub's uClibc and `libbearssl.so.0`; if more Rust plugins come, one shared Rust host process instead of one runtime each | P2 | M | open |
 
 ## Phase 2. Keys, holds and touch
 
@@ -222,10 +224,32 @@ removed.
 | 5.13 | Desktop app in Tauri (Windows, macOS, Linux): the same app, discovery, tray menu, media keys, and the Hub and remote tools of 5.17 with no external scripts | P1 | L | open |
 | 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | open |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
-| 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | open |
+| 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured. Also on Android: volume keys as VOL, one native extra of 5.12 (the Quick Settings tile), scrolling on a low-end phone, so the choice of shell for the phones rests on evidence (see "Technology review" below) | P1 | S | open |
 | 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0) |
 | 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | open |
 | 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | open |
+| 5.20 | Plugin screens: a manifest-driven way for a plugin to add its own page or settings section (for example a list of paired devices, or a pairing flow beyond the generic dialog), designed into the new app before the screens are ported; none exists in either interface today | P1 | M | open |
+| 5.21 | Security of the new app: the token in memory and session storage, not `localStorage` as in the legacy interface (`api_system_remotes.js` 533, `api_core.js` 35); device templates and IR databases pinned to commits, not branches (`device_templates.js` 6, `irdb.js` 9) | P1 | S | open |
+
+### Technology review (2026-12-11)
+
+A review of the code base, part by part, with Svelte, Rust and Flutter as the candidates. It
+confirms #314 and adds tasks 0.14, 1.12, 5.20 and 5.21.
+
+| Part | Today | Svelte | Rust | Flutter | Verdict |
+|---|---|---|---|---|---|
+| Interface served by the Hub | `android-app/` (vanilla JS, about 23k lines, every function) | the plan (`app/ui`: base and services done, every screen still a placeholder) | none | no: Flutter web ships its engine as WebAssembly, several MB against a budget of 250 KB and about 5 MB free on `/data` | Svelte |
+| Android and iOS apps | Capacitor wrapping `android-app/` | through Tauri 2 (mobile support still young) | the device library inside | strong on phones, but a second interface code base next to the Hub's page, and Dart as a new language | Tauri; Flutter only as a fallback for the phones if 5.16 shows Tauri falls short |
+| Desktop app and device tools | Python scripts (about 10k lines) | the screens, through Tauri | `hng-core` and `hng` (5.17) | possible, through a binding layer | Svelte + Tauri + Rust |
+| `frontend/` | vanilla JS, about 11k lines, opt-in only | | | | retire now (5.10): nothing depends on it, yet it still takes fixes |
+| `hub_daemon` network parsers | C, written by hand, no fuzzing | | a possible later step: small `no_std` parsers linked into the C daemon, size to be measured | no MIPS support in Dart | fuzz first (0.14) |
+| `hub_rf`, infrared timing, `hub_btstack`, `hub_util`, `hub_fetch` | C | | little gain against the risk and the size | | stay C |
+| Remote screen (`remote_ui`, ARMv5, 240x320 framebuffer, battery) | C, about 13.7k lines | no web engine on the remote | possible (weakly supported ARMv5 uClibc target), little gain: its input comes from the paired Hub | no ARMv5 support in Dart | stays C; fuzz its RF frame parser (0.14) |
+| Plugins | C, shell, one Rust plugin (Matter bridge) | | fits protocol-heavy plugins, at a flash cost | | guideline and dynamic build (1.12) |
+
+The rule that decides the interface: the Hub serves the app itself, to any browser, from a few
+MB of flash. That favours a framework that compiles away (Svelte) over one that ships its own
+rendering engine (Flutter).
 
 ## Phase 6. Setup and operations
 
@@ -272,6 +296,7 @@ once; phase 5 delivered screen by screen along the way.
 
 - Running the stock Logitech engine next to Harmony-NG, or patching stock binaries.
 - Cloud services, accounts or telemetry of any kind.
+- Rewriting `hub_daemon`, `hub_rf` or the remote's `remote_ui` in another language (see "Technology review" in phase 5).
 - Absolute values on keys (a volume level, a brightness percentage): remote keys are steps.
 - Support for Hub firmware other than the versions the install guide names, until someone can
   test them.
@@ -329,3 +354,4 @@ state.
 | 0.33 | 2026-12-11 | Open pull request recorded: device state, part 2 (#436): 3.5 records the reports of the `ha` source and the capability `device_state_reports` and stays in progress (reports of the `plugin` source wait on 1.5) |
 | 0.34 | 2026-12-11 | Open pull request recorded: 5.7 in progress, the Add remote page of the new app's Settings for Harmony RF, Bluetooth LE and Sony BD remotes (#437, with the PS3 BD Remote bridge and Bluetooth pairing from the remote, which fit no task) |
 | 0.35 | 2026-12-11 | Open pull request recorded: 6.15 IPv6 built as a kernel module on Linux 6.18, for a Matter bridge plugin (#438); 6.15 stays in progress |
+| 0.36 | 2026-12-11 | Technology review in phase 5 (Svelte, Rust and Flutter, part by part; confirms #314); tasks 0.14 (fuzz harnesses), 1.12 (Rust plugins), 5.20 (plugin screens) and 5.21 (security of the new app) added; 5.16 also checks the Android features; rewriting the C daemons in another language under "Not planned" |
