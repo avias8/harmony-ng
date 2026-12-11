@@ -29,6 +29,8 @@ use crate::typing;
 use crate::ui::{self, Tone};
 use serde_json::Value;
 
+mod plugin_screen;
+
 /// How long an on-screen button that asks for confirmation waits for the second tap.
 const CONFIRM_WINDOW: Duration = Duration::from_secs(4);
 
@@ -38,6 +40,8 @@ enum Screen {
     Connect,
     SignIn,
     Remote,
+    /// The plugin library (`plugin_screen.rs`).
+    Plugins,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -157,6 +161,9 @@ pub struct HngApp {
     /// The device whose page is open (the Ultimate's Device Browser): the keys go to it alone.
     device_page: Option<String>,
 
+    /// The plugin library's state.
+    plugins: plugin_screen::Plugins,
+
     live: Option<Live>,
     tasks: Vec<Task<()>>,
     snack_timer: Option<Task<()>>,
@@ -245,6 +252,7 @@ impl HngApp {
             coast: None,
             swiping: None,
             device_page: None,
+            plugins: plugin_screen::Plugins::new(cx),
             live: None,
             tasks: Vec::new(),
             snack_timer: None,
@@ -2924,6 +2932,10 @@ impl HngApp {
                 )
             })
             .child(
+                ui::button("plugins", "Plugins", Tone::Tonal)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugins(cx))),
+            )
+            .child(
                 ui::button("switch-hub", "Choose another Hub", Tone::Tonal).on_click(
                     cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx)),
                 ),
@@ -3137,6 +3149,7 @@ impl Render for HngApp {
             Screen::Connect => self.connect_view(cx),
             Screen::SignIn => self.sign_in_view(cx),
             Screen::Remote => self.remote_view(width, cx),
+            Screen::Plugins => self.plugins_view(cx),
         };
         let sheet = self
             .sheet

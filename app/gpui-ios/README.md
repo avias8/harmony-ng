@@ -39,6 +39,14 @@ It has the shell's three screens, one Rust code base for both systems:
   X (Exit), M (Mute), I (Info), G (Guide), = and - (volume), Page Up and Down (channel) and the
   digits work the remote. Arrows and volume repeat while held, as on screen. Not on iOS: GPUI's
   iOS platform delivers no hardware keys (no `pressesBegan`), so an iPad keyboard does nothing.
+- **Plugins** (account sheet › Plugins): the desktop setup app's plugin library, in step with it:
+  the same catalog file (`app/core/src/hub/plugins.json`, the Matter bridge, harmony-matter 0.3.1,
+  pinned URL and SHA-256), then the Hub's marketplace, then what the Hub has that neither lists;
+  Install, Update and Remove, the free-space check with the Hub's 256 KB reserve, and the desktop
+  app's words (`src/plugins.rs`, `src/app/plugin_screen.rs`). The phone's admin token is the
+  sign-in; a Hub with sign-in off is offered to turn it on with an admin account made here. After
+  the Matter bridge, the three pairing steps; the phone has no SSH, so step 2 says where the code
+  is instead of showing it.
 - **Double presses**: the Hub drops a second press of the same key within 90 ms (its duplicate
   filter), so the sender holds such a repeat until 130 ms after the first: a double press of Home
   reaches the Apple TV as two presses.
@@ -99,6 +107,7 @@ development profile, nothing created on the Apple developer account. Bundle id
 | Keychain | The token survives a relaunch (the app opens straight on the Remote screen); Sign out deletes it on the Hub and in the Keychain |
 | iPhone 15 Pro Max, iOS 27.2.1, release build | Installs and launches (process stays up). Not yet checked by a person on the phone |
 | Size, iOS release | App 6.7 MB, 3.1 MB zipped. The Tauri app has only a debug build so far (24 MB zipped), so there is no fair comparison yet |
+| Plugins against the fake Hub (simulator) | The list (Matter bridge not installed, Hello plugin 1.0.0 with 1.1.0 available), Install with the pairing steps, Remove with its notice, the no-room stop. Not yet: a real Hub, a Hub with sign-in off |
 | Unit tests, fmt, clippy (macOS and iOS simulator) | Pass |
 
 ## What it showed

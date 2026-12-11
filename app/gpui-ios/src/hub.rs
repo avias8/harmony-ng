@@ -60,6 +60,14 @@ impl KeyAction {
     }
 }
 
+fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
 /// One Hub, at `origin` (`http://10.0.0.245:8089`), with the token to send if any.
 #[derive(Clone)]
 pub struct Hub {
@@ -70,14 +78,10 @@ pub struct Hub {
 
 impl Hub {
     pub fn new(origin: &str, token: Option<String>) -> Self {
-        let config = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(8)))
-            .http_status_as_error(false)
-            .build();
         Hub {
             origin: origin.trim_end_matches('/').to_string(),
             token,
-            agent: config.into(),
+            agent: agent(Duration::from_secs(8)),
         }
     }
 
@@ -162,6 +166,15 @@ impl Hub {
 
     pub fn post(&self, path: &str, body: Value) -> HubResult<Value> {
         self.call("POST", path, Some(&body), None)
+    }
+
+    /// A POST that may take up to `wait`: a plugin install, which the Hub downloads first.
+    pub fn post_waiting(&self, path: &str, body: Value, wait: Duration) -> HubResult<Value> {
+        let slow = Hub {
+            agent: agent(wait),
+            ..self.clone()
+        };
+        slow.post(path, body)
     }
 
     // ---- Remote -------------------------------------------------------------------------------

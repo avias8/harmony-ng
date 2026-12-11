@@ -8,6 +8,7 @@ mod haptics;
 mod hub;
 mod keypad;
 mod live;
+mod plugins;
 mod press;
 mod problems;
 mod sender;
