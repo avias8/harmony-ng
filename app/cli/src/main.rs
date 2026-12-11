@@ -177,7 +177,12 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 let status = hng_core::hub::status::over_usb()?;
                 return print_result(&status, cli.json);
             }
-            Err(hub_status_not_implemented(ip.as_deref()))
+            if let Some(ip) = ip {
+                let host = hng_core::net::Host::parse(ip)?;
+                let status = hng_core::hub::status::over_network(&host)?;
+                return print_result(&status, cli.json);
+            }
+            Err(hub_status_not_implemented())
         }
         Command::Hub {
             command: HubCommand::SshKey { key },
@@ -258,14 +263,11 @@ fn wifi_password(ssid: &str, from_stdin: bool) -> Result<String, Error> {
     })
 }
 
-fn hub_status_not_implemented(ip: Option<&str>) -> Error {
-    let target = match ip {
-        Some(address) => format!("at {address}"),
-        None => "found on the network (give --usb, or --ip later)".to_owned(),
-    };
-
+fn hub_status_not_implemented() -> Error {
     Error::NotImplemented {
-        feature: format!("hub status {target}"),
+        feature: "hub status without an address: finding Hubs on the network (give --usb or \
+                  --ip <addr>)"
+            .to_owned(),
     }
 }
 

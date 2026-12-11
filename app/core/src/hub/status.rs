@@ -15,6 +15,7 @@
 
 use serde::Serialize;
 
+use crate::net::{self, Host, NetError};
 use crate::output::Output;
 use crate::usb::client::{Client, Transport};
 use crate::usb::device::{self, Model};
@@ -208,6 +209,102 @@ fn wifi(fields: &[(String, String)]) -> Wifi {
     }
 }
 
+/// What a Hub on the network reports without a token (`GET /health`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NetworkStatus {
+    /// The address asked.
+    pub address: String,
+    /// What the Hub runs: Harmony-NG answers on port 8089; only the Logitech
+    /// port 8088 answering means the stock firmware.
+    pub system: System,
+    /// The Harmony-NG version, such as `2.4.2`.
+    pub version: Option<String>,
+    /// The web UI, on Harmony-NG.
+    pub web_ui: Option<String>,
+}
+
+/// How long one connection or read may take on the local network.
+const NET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Asks the Hub at `host` what it runs, on its fixed ports.
+pub fn over_network(host: &Host) -> Result<NetworkStatus, NetError> {
+    probe(host, net::API_PORT, net::COMPAT_PORT, NET_TIMEOUT)
+}
+
+fn probe(
+    host: &Host,
+    api_port: u16,
+    compat_port: u16,
+    timeout: std::time::Duration,
+) -> Result<NetworkStatus, NetError> {
+    let address = host.as_str().to_owned();
+    match net::get(host, api_port, "/health", timeout) {
+        Ok(response) => {
+            let health: Option<serde_json::Value> = serde_json::from_slice(&response.body).ok();
+            let field = |name: &str| {
+                health
+                    .as_ref()
+                    .and_then(|h| h.get(name))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned)
+            };
+            if response.status != 200 || field("service").as_deref() != Some("hub_daemon") {
+                return Err(NetError::NotAHub {
+                    host: address,
+                    port: api_port,
+                });
+            }
+            let version = field("version").filter(|v| {
+                !v.is_empty() && v.len() <= 32 && v.chars().all(|c| c.is_ascii_graphic())
+            });
+            let web_ui = Some(format!("http://{}:{api_port}/", host.for_url()));
+            Ok(NetworkStatus {
+                address,
+                system: System::HarmonyNg,
+                version,
+                web_ui,
+            })
+        }
+        Err(unreachable @ NetError::Unreachable { .. }) => {
+            if net::port_open(host, compat_port, timeout)? {
+                Ok(NetworkStatus {
+                    address,
+                    system: System::Stock {
+                        version: None,
+                        skin: None,
+                    },
+                    version: None,
+                    web_ui: None,
+                })
+            } else {
+                Err(unreachable)
+            }
+        }
+        Err(other) => Err(other),
+    }
+}
+
+impl Output for NetworkStatus {
+    fn render_text(&self) -> String {
+        let mut lines = vec![format!("Harmony Hub at {}", self.address)];
+        match &self.system {
+            System::HarmonyNg => {
+                let version = self.version.as_deref().unwrap_or("(version not given)");
+                lines.push(format!("System:   Harmony-NG {version}"));
+            }
+            _ => lines.push(
+                "System:   the stock Logitech firmware (its version needs USB: \
+                 `hng hub status --usb`)"
+                    .to_owned(),
+            ),
+        }
+        if let Some(web_ui) = &self.web_ui {
+            lines.push(format!("Web UI:   {web_ui}"));
+        }
+        lines.join("\n")
+    }
+}
+
 impl Output for HubStatus {
     fn render_text(&self) -> String {
         let system = match &self.system {
@@ -311,6 +408,70 @@ ip_address,192.168.1.20\nerror_code,none\nlast_attempt,none\nfirmware,harmony-ng
 
     fn client_opens(client: &Client<FakeHub>) -> usize {
         client.transport_ref().closed.len()
+    }
+
+    mod network {
+        use super::super::*;
+        use crate::net::fake;
+        use std::time::Duration;
+
+        const SHORT: Duration = Duration::from_secs(2);
+
+        fn local() -> Host {
+            Host::parse("127.0.0.1").unwrap()
+        }
+
+        #[test]
+        fn harmony_ng_answers_its_health_route() {
+            let (port, server) = fake::serve_once(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n\
+{\"status\":\"ok\",\"service\":\"hub_daemon\",\"version\":\"2.4.2\",\"min_app_version\":\"1.3.0\"}",
+            );
+            let status = probe(&local(), port, fake::closed_port(), SHORT).unwrap();
+            assert!(server.join().unwrap().starts_with("GET /health "));
+            assert_eq!(status.system, System::HarmonyNg);
+            assert_eq!(status.version.as_deref(), Some("2.4.2"));
+            assert_eq!(
+                status.render_text(),
+                format!(
+                    "Harmony Hub at 127.0.0.1\nSystem:   Harmony-NG 2.4.2\nWeb UI:   http://127.0.0.1:{port}/"
+                )
+            );
+        }
+
+        #[test]
+        fn only_the_logitech_port_means_stock() {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let compat = listener.local_addr().unwrap().port();
+            let status = probe(&local(), fake::closed_port(), compat, SHORT).unwrap();
+            assert_eq!(
+                status.system,
+                System::Stock {
+                    version: None,
+                    skin: None
+                }
+            );
+            assert!(status.render_text().contains("stock Logitech firmware"));
+            assert_eq!(status.web_ui, None);
+        }
+
+        #[test]
+        fn another_web_server_is_not_a_hub() {
+            let (port, _server) =
+                fake::serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+            match probe(&local(), port, fake::closed_port(), SHORT) {
+                Err(NetError::NotAHub { port: p, .. }) => assert_eq!(p, port),
+                other => panic!("{other:?}"),
+            }
+        }
+
+        #[test]
+        fn nothing_answering_is_unreachable() {
+            assert!(matches!(
+                probe(&local(), fake::closed_port(), fake::closed_port(), SHORT),
+                Err(NetError::Unreachable { .. })
+            ));
+        }
     }
 
     #[test]

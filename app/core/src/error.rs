@@ -168,6 +168,24 @@ impl Error {
     }
 }
 
+impl From<crate::net::NetError> for Error {
+    fn from(error: crate::net::NetError) -> Self {
+        use crate::net::NetError;
+        let message = error.to_string();
+        match error {
+            NetError::BadAddress(_) => Self::InvalidArguments { message },
+            NetError::Resolve { .. } | NetError::Unreachable { .. } => Self::NoHub {
+                message: format!(
+                    "no Harmony Hub found: {message}. Check the Hub's address in your \
+                     router, and that this computer is on the Hub's network"
+                ),
+            },
+            NetError::NotAHub { .. } => Self::NoHub { message },
+            NetError::Io { .. } | NetError::BadResponse { .. } => Self::Device { message },
+        }
+    }
+}
+
 impl From<crate::hub::ssh_key::KeyError> for Error {
     fn from(error: crate::hub::ssh_key::KeyError) -> Self {
         use crate::hub::ssh_key::KeyError;

@@ -139,12 +139,28 @@ private key: exit code 2 otherwise), and the tool reads back that the Hub
 reports a key afterwards (exit code 10 if not). `hng hub status --usb` shows
 whether a Harmony-NG Hub has a key (`"ssh_key": true`).
 
-`hng hub status --ip <addr>`, and `hng hub status` with neither, are not
-implemented yet: they exit with code 3 and say so. With `--json` the error is
-one JSON object on stderr:
+`hng hub status --ip <addr>` asks the Hub at that address (an IP address or a
+host name, without a port) over the local network. It needs no token: it reads
+`GET /health` on port 8089, which every Harmony-NG Hub answers without
+credentials, and nothing else. When only port 8088 answers, the Logitech
+protocol port, the Hub runs the stock firmware (its version needs USB).
+
+```text
+Harmony Hub at 192.168.1.20
+System:   Harmony-NG 2.4.2
+Web UI:   http://192.168.1.20:8089/
+```
+
+An address where nothing answers, or where another web server answers on port
+8089, exits with code 6. The HTTP client is a small one in `hng-core` (plain
+HTTP to the Hub on the local network only, no TLS): it adds no dependency.
+
+`hng hub status` with neither `--usb` nor `--ip` (finding Hubs on the network)
+is not implemented yet: it exits with code 3 and says so. With `--json` the
+error is one JSON object on stderr:
 
 ```json
-{"kind":"not_implemented","message":"hub status at 192.168.1.10","exit_code":3}
+{"kind":"not_implemented","message":"hub status without an address: finding Hubs on the network (give --usb or --ip <addr>)","exit_code":3}
 ```
 
 `hng hub status --usb --ip <addr>` is rejected by the argument parser (exit
