@@ -5,7 +5,8 @@ Rust workspace for the device tools of the Harmony-NG app: the library
 [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): M0 (the workspace,
 the error and output contract, the command-line skeleton) is done; M1 (USB)
 reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
-Wi-Fi over USB with `hng hub wifi`. The other device modules are
+Wi-Fi over USB with `hng hub wifi`, and `hng hub ssh-key` installs an SSH key
+on a Harmony-NG Hub over USB. The other device modules are
 empty stubs until their port from the Python tools.
 
 ## Crates
@@ -69,6 +70,7 @@ hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
 hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
+hng hub ssh-key <file.pub>
 ```
 
 `hng hub status --usb` reads the first Hub on USB (a micro-USB data cable to
@@ -82,10 +84,11 @@ System:   Harmony-NG
 Wi-Fi:    Home
 State:    connected
 Address:  192.168.1.20
+SSH key:  installed
 ```
 
 ```json
-{"model":"hub","system":{"kind":"harmony_ng"},"wifi":{"network":"Home","state":"connected","address":"192.168.1.20","last_error":null}}
+{"model":"hub","system":{"kind":"harmony_ng"},"wifi":{"network":"Home","state":"connected","address":"192.168.1.20","last_error":null},"ssh_key":true}
 ```
 
 Serial numbers and other identifiers in the Hub's files are not kept, so the
@@ -124,6 +127,17 @@ says why (its previous settings are kept); a Hub that offers no Wi-Fi setup
 over USB (an older Harmony-NG, the setup turned off in its settings, or its USB
 port in host mode) exits with code 9. A progress line goes to stderr while the
 Hub tests the network; stdout carries only the result.
+
+`hng hub ssh-key <file.pub>` installs an Ed25519 public key on a Harmony-NG
+Hub over USB, as `tools/set_wifi_usb.py --ssh-key` does: the way into a Hub
+that has no SSH key yet. The Hub takes a key only when it has none (or to
+replace one installed over USB since it started), so it cannot take over a Hub
+that already has an owner; then it exits with code 9, as it does for a stock
+Hub, which gets its key when it is rooted. The file is checked first as the
+Hub checks it (one `ssh-ed25519` line under 512 bytes, a valid key, not a
+private key: exit code 2 otherwise), and the tool reads back that the Hub
+reports a key afterwards (exit code 10 if not). `hng hub status --usb` shows
+whether a Harmony-NG Hub has a key (`"ssh_key": true`).
 
 `hng hub status --ip <addr>`, and `hng hub status` with neither, are not
 implemented yet: they exit with code 3 and say so. With `--json` the error is

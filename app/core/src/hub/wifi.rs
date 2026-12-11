@@ -226,8 +226,8 @@ pub fn set<T: Transport>(
     loop {
         // a read that fails is retried until the deadline: the Hub can be
         // busy right after a change
-        if let Ok(now) = status::read(model, client) {
-            last = now.wifi;
+        if let Ok(now) = status::read_wifi(client) {
+            last = now;
         }
         let outcome = match &last {
             Some(wifi) if wifi.is_connected() => Some(Outcome::Connected),

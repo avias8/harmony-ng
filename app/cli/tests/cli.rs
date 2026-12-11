@@ -155,6 +155,32 @@ fn hub_wifi_on_an_open_network_asks_no_password() {
 }
 
 #[test]
+fn hub_ssh_key_refuses_a_wrong_file_before_usb() {
+    let dir = std::env::temp_dir().join(format!("hng-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let rsa = dir.join("id_rsa.pub");
+    std::fs::write(&rsa, "ssh-rsa AAAAB3NzaC1yc2E= me@laptop\n").expect("write key");
+    let output = hng()
+        .args(["--json", "hub", "ssh-key"])
+        .arg(&rsa)
+        .output()
+        .expect("run hng");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert!(value["message"].as_str().unwrap().contains("ssh-ed25519"));
+}
+
+#[test]
+fn hub_ssh_key_needs_a_readable_file() {
+    let output = hng()
+        .args(["--json", "hub", "ssh-key", "no/such/key.pub"])
+        .output()
+        .expect("run hng");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[test]
 fn hub_wifi_needs_a_network_name() {
     hng().args(["hub", "wifi"]).assert().code(2);
 }

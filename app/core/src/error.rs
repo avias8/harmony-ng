@@ -168,6 +168,21 @@ impl Error {
     }
 }
 
+impl From<crate::hub::ssh_key::KeyError> for Error {
+    fn from(error: crate::hub::ssh_key::KeyError) -> Self {
+        use crate::hub::ssh_key::KeyError;
+        match error {
+            KeyError::Stock | KeyError::Refused(_) => Self::PreconditionFailed {
+                message: error.to_string(),
+            },
+            KeyError::NotInstalled => Self::VerificationFailed {
+                message: error.to_string(),
+            },
+            KeyError::Usb(usb) => usb.into(),
+        }
+    }
+}
+
 impl From<crate::hub::wifi::WifiError> for Error {
     fn from(error: crate::hub::wifi::WifiError) -> Self {
         use crate::hub::wifi::WifiError;

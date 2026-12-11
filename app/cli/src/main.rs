@@ -2,7 +2,8 @@
 //!
 //! The tool shares every device operation with the desktop app through
 //! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; from
-//! M2, `hub wifi` sets its Wi-Fi over USB. The other device commands report
+//! M2, `hub wifi` sets its Wi-Fi and `hub ssh-key` installs an SSH key over
+//! USB. The other device commands report
 //! themselves as not implemented yet.
 
 use std::io::{self, Write};
@@ -10,6 +11,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hng_core::error::Error;
+use hng_core::hub::ssh_key::PublicKey;
 use hng_core::hub::wifi::{Credentials, Encryption};
 use hng_core::output::{Output, OutputFormat};
 use hng_core::version::VersionInfo;
@@ -49,6 +51,17 @@ enum HubCommand {
         /// Talk to the Hub at this address, for example 192.168.1.10.
         #[arg(long, value_name = "ADDR")]
         ip: Option<String>,
+    },
+
+    /// Install an SSH public key on a Harmony-NG Hub on USB.
+    ///
+    /// The Hub takes a key only when it has none (or to replace one installed
+    /// over USB since it started), so it cannot take over a Hub that already
+    /// has an owner. Ed25519 keys only: Dropbear on the Hub takes no other.
+    SshKey {
+        /// The public key file, such as ~/.ssh/id_ed25519.pub.
+        #[arg(value_name = "PUBKEY")]
+        key: std::path::PathBuf,
     },
 
     /// Set the Wi-Fi network of a Hub on USB (2.4 GHz networks only).
@@ -165,6 +178,18 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 return print_result(&status, cli.json);
             }
             Err(hub_status_not_implemented(ip.as_deref()))
+        }
+        Command::Hub {
+            command: HubCommand::SshKey { key },
+        } => {
+            let text = std::fs::read_to_string(key).map_err(|error| Error::InvalidArguments {
+                message: format!("cannot read {}: {error}", key.display()),
+            })?;
+            let key = PublicKey::parse(&text).map_err(|error| Error::InvalidArguments {
+                message: format!("{}: {error}", key.display()),
+            })?;
+            let installed = hng_core::hub::ssh_key::install_over_usb(&key)?;
+            print_result(&installed, cli.json)
         }
         Command::Hub {
             command:

@@ -7,6 +7,8 @@
 //!   (`payload/source/usb_wifi.c`) adds `firmware,harmony-ng`; stock does not.
 //! - `/sys/sysinfo` (or `/rf/deviceinfo`), stock only: the firmware version and
 //!   the skin. Harmony-NG refuses it.
+//! - `/sys/ssh/authorized_keys`, read, Harmony-NG only: `present,0` or
+//!   `present,1`, whether an SSH key is installed.
 //!
 //! Only the fields below are kept: the files also carry serial numbers and
 //! addresses that have no place in a status or a report.
@@ -21,6 +23,9 @@ use crate::usb::UsbError;
 /// The Wi-Fi status file.
 const WIFI_STATUS: &str = "/sys/wifi/connect";
 
+/// Whether an SSH key is installed (Harmony-NG); written, it installs one.
+pub(crate) const SSH_KEY: &str = "/sys/ssh/authorized_keys";
+
 /// Where a stock Hub reports its firmware, in the order they are tried.
 const SYSINFO: [&str; 2] = ["/sys/sysinfo", "/rf/deviceinfo"];
 
@@ -33,6 +38,9 @@ pub struct HubStatus {
     pub system: System,
     /// Its Wi-Fi, when it answered.
     pub wifi: Option<Wifi>,
+    /// Whether an SSH key is installed: Harmony-NG reports it over USB; `None`
+    /// on a stock Hub or when the Hub did not say.
+    pub ssh_key: Option<bool>,
 }
 
 /// What a Hub runs.
@@ -90,16 +98,42 @@ pub fn read<T: Transport>(model: Model, client: &mut Client<T>) -> Result<HubSta
         .as_ref()
         .is_some_and(|f| value(f, "firmware") == Some("harmony-ng"));
 
-    let system = if harmony_ng {
-        System::HarmonyNg
+    let (system, ssh_key) = if harmony_ng {
+        (System::HarmonyNg, ssh_key_present(client)?)
     } else {
-        stock_system(client)?
+        (stock_system(client)?, None)
     };
     Ok(HubStatus {
         model,
         system,
         wifi: fields.as_deref().map(wifi),
+        ssh_key,
     })
+}
+
+/// The Wi-Fi status alone, for polling after a change.
+pub fn read_wifi<T: Transport>(client: &mut Client<T>) -> Result<Option<Wifi>, UsbError> {
+    match client.read_file(WIFI_STATUS) {
+        Ok(text) => Ok(Some(wifi(&key_values(&text)))),
+        Err(UsbError::Refused { .. }) => Ok(None),
+        Err(other) => Err(other),
+    }
+}
+
+/// Whether Harmony-NG reports an SSH key (`present,1`); `None` when it does
+/// not answer (an older Harmony-NG).
+pub(crate) fn ssh_key_present<T: Transport>(
+    client: &mut Client<T>,
+) -> Result<Option<bool>, UsbError> {
+    match client.read_file(SSH_KEY) {
+        Ok(text) => Ok(match value(&key_values(&text), "present") {
+            Some("1") => Some(true),
+            Some("0") => Some(false),
+            _ => None,
+        }),
+        Err(UsbError::Refused { .. }) => Ok(None),
+        Err(other) => Err(other),
+    }
 }
 
 fn stock_system<T: Transport>(client: &mut Client<T>) -> Result<System, UsbError> {
@@ -212,6 +246,12 @@ impl Output for HubStatus {
                 }
             }
         }
+        match self.ssh_key {
+            Some(true) => lines.push("SSH key:  installed".to_owned()),
+            Some(false) => lines
+                .push("SSH key:  none (install one with `hng hub ssh-key <file.pub>`)".to_owned()),
+            None => {}
+        }
         lines.join("\n")
     }
 }
@@ -263,12 +303,30 @@ ip_address,192.168.1.20\nerror_code,none\nlast_attempt,none\nfirmware,harmony-ng
         assert_eq!(wifi.network.as_deref(), Some("Home"));
         assert_eq!(wifi.address.as_deref(), Some("192.168.1.20"));
         assert_eq!(wifi.last_error, None);
-        // sysinfo, which Harmony-NG refuses, is not asked for
+        // sysinfo, which Harmony-NG refuses, is not asked for: the Wi-Fi
+        // status is read, and the SSH key file (missing here) refused
         assert_eq!(client_opens(&client), 1);
+        assert_eq!(status.ssh_key, None);
     }
 
     fn client_opens(client: &Client<FakeHub>) -> usize {
         client.transport_ref().closed.len()
+    }
+
+    #[test]
+    fn harmony_ng_reports_whether_an_ssh_key_is_installed() {
+        let mut hub = FakeHub::with_file(WIFI_STATUS, NG_WIFI);
+        hub.files.insert(SSH_KEY.into(), b"present,0\n".to_vec());
+        let status = read(Model::Hub, &mut client(hub)).unwrap();
+        assert_eq!(status.ssh_key, Some(false));
+        assert!(status
+            .render_text()
+            .ends_with("SSH key:  none (install one with `hng hub ssh-key <file.pub>`)"));
+
+        let mut hub = FakeHub::with_file(WIFI_STATUS, NG_WIFI);
+        hub.files.insert(SSH_KEY.into(), b"present,1\n".to_vec());
+        let status = read(Model::Hub, &mut client(hub)).unwrap();
+        assert_eq!(status.ssh_key, Some(true));
     }
 
     #[test]
@@ -358,7 +416,7 @@ Address:  192.168.1.20"
         );
         assert_eq!(
             status.render_json().unwrap(),
-            r#"{"model":"hub","system":{"kind":"harmony_ng"},"wifi":{"network":"Home","state":"connected","address":"192.168.1.20","last_error":null}}"#
+            r#"{"model":"hub","system":{"kind":"harmony_ng"},"wifi":{"network":"Home","state":"connected","address":"192.168.1.20","last_error":null},"ssh_key":null}"#
         );
     }
 
