@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli"]
+members = ["core", "cli", "remotes"]
 # The desktop installer (GPUI) is a workspace of its own: it needs a newer Rust than the 1.85
 # minimum of hng and hng-core, and its many dependencies stay out of their builds and lock file.
 exclude = ["desktop"]
@@ -14,6 +14,7 @@ repository = "https://github.com/iranl/harmony-ng"
 
 [workspace.dependencies]
 hng-core = { path = "core" }
+hng-remotes = { path = "remotes" }
 
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
