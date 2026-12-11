@@ -1,3 +1,5 @@
+/* O_CLOEXEC: the 2017.05 uClibc (stock-kernel remotes, platform "v4") declares it only with POSIX.1-2008 */
+#define _GNU_SOURCE
 #include "remote_platform.h"
 
 #include <fcntl.h>
