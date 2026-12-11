@@ -267,8 +267,8 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
 | `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
-| `0x37` | `RF_MSG_PAIR_STATUS` | Hub -> Remote | The network device pairing session's state (ACK'd); only to remotes that report `RF_CAP_NET_PAIR` |
-| `0x38` | `RF_MSG_PAIR_INPUT` | Remote -> Hub | A step of the network device pairing session (ACK'd) |
+| `0x3A` | `RF_MSG_PAIR_STATUS` | Hub -> Remote | The network device pairing session's state (ACK'd); only to remotes that report `RF_CAP_NET_PAIR` |
+| `0x3B` | `RF_MSG_PAIR_INPUT` | Remote -> Hub | A step of the network device pairing session (ACK'd) |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -306,14 +306,14 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
     build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
     `v4-time64` sends its remote image over RF only to a remote that reports it.
-  - `0x20` (`RF_CAP_NET_PAIR`, `0x2000`): has the Add network device screen: understands
+  - `0x40` (`RF_CAP_NET_PAIR`, `0x4000`): has the Add network device screen: understands
     `RF_MSG_PAIR_STATUS` and sends `RF_MSG_PAIR_INPUT`.
 
   The Hub stores both bytes as one 16-bit `caps`.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
-#### `RF_MSG_PAIR_STATUS` (`0x37`) and `RF_MSG_PAIR_INPUT` (`0x38`)
+#### `RF_MSG_PAIR_STATUS` (`0x3A`) and `RF_MSG_PAIR_INPUT` (`0x3B`)
 The network device pairing session of hub_daemon (`/api/pair-session`, docs/API.md 3.11) on a
 remote with a screen. hub_daemon posts each state change to hub_rf (`POST /api/rf/pair-state` on
 port 8092), which sends it to every remote that reports `RF_CAP_NET_PAIR`, in 25-byte parts:
