@@ -1324,6 +1324,7 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tauri-plugin-hng-bonjour",
  "tauri-plugin-http",
  "tauri-plugin-websocket",
 ]
@@ -3647,6 +3648,16 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-hng-bonjour"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

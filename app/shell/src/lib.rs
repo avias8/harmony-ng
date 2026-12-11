@@ -107,15 +107,61 @@ pub fn discover(_timeout_ms: u64) -> Result<Vec<DiscoveredHub>, String> {
 
 /// Browses for Hubs for `timeout_ms` (default 2500) and returns what answered.
 /// Fails with `"unsupported"` where the platform has no discovery yet (Android).
+/// iOS asks `NWBrowser` first (plugin `hng-bonjour`) and falls back to DNS-SD.
 #[tauri::command]
-async fn discover_hubs(timeout_ms: Option<u64>) -> Result<Vec<DiscoveredHub>, String> {
+async fn discover_hubs<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    timeout_ms: Option<u64>,
+) -> Result<Vec<DiscoveredHub>, String> {
     let timeout = timeout_ms.unwrap_or(2500);
-    let result = tauri::async_runtime::spawn_blocking(move || discover(timeout))
-        .await
-        .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "ios"))]
+    let _ = &app;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "ios")]
+        {
+            let nw = ios_browse(&app, timeout);
+            #[cfg(debug_assertions)]
+            debug_log(&format!("nwbrowser: {nw:?}"));
+            if let Ok(hubs) = &nw {
+                if !hubs.is_empty() {
+                    return nw;
+                }
+            }
+        }
+        discover(timeout)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     #[cfg(debug_assertions)]
     debug_log(&format!("discover_hubs({timeout} ms): {result:?}"));
     result
+}
+
+#[cfg(target_os = "ios")]
+fn ios_browse<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    timeout_ms: u64,
+) -> Result<Vec<DiscoveredHub>, String> {
+    use tauri_plugin_hng_bonjour::HngBonjourExt;
+    let plugin = app.hng_bonjour().ok_or("hng-bonjour not loaded")?;
+    let found = plugin.browse(timeout_ms).map_err(|e| e.to_string())?;
+    let mut hubs: Vec<DiscoveredHub> = found
+        .into_iter()
+        .map(|h| DiscoveredHub {
+            id: h
+                .txt
+                .get("id")
+                .cloned()
+                .unwrap_or_else(|| h.instance.clone()),
+            name: h.txt.get("name").cloned().unwrap_or(h.instance),
+            origin: h.origin,
+            version: h.txt.get("ver").cloned(),
+            auth: h.txt.get("auth").map(String::as_str) == Some("1"),
+        })
+        .collect();
+    hubs.sort_by(|a, b| a.name.cmp(&b.name));
+    hubs.dedup_by(|a, b| a.id == b.id);
+    Ok(hubs)
 }
 
 /// Debug builds: stderr and a line in `$TMPDIR/hng-app.log` (the iOS simulator drops stderr).
@@ -152,7 +198,10 @@ fn shell_platform() -> &'static str {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(tauri_plugin_hng_bonjour::init());
+    let builder = builder
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_websocket::init())
         .invoke_handler(tauri::generate_handler![

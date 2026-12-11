@@ -36,6 +36,7 @@ concept is accepted.
 | 16 | Debug builds read the Hub from `HNG_HUB` (`shell_hub_override`) and log discovery to `$TMPDIR/hng-app.log` | Lets a test run open the app straight onto a Hub without tapping, and read results the iOS simulator does not print. Release builds ignore `HNG_HUB` and log nothing | Remove the command and `debug_log` |
 | 17 | The connect screen browses again every 4 s, up to 8 rounds, while no Hub answered | A Hub that is booting, or the first browse after the Local Network prompt, appears a little later | `ConnectHub.svelte` `onMount` |
 | 18 | Installed Playwright's Chromium (`npx playwright install chromium`) | `app/ui` README asks for it for `npm run test:e2e` | Delete `~/Library/Caches/ms-playwright` |
+| 19 | iOS discovery asks **`NWBrowser`** first (Swift plugin `plugins/tauri-plugin-hng-bonjour`), then DNS-SD | Apple's recommended Bonjour API on iOS, and the one that reliably raises the Local Network prompt on a device. Resolves each service with a TCP `NWConnection` to learn its IPv4 address | Drop the plugin; DNS-SD alone still builds |
 | 15 | Installed `tauri-cli` 2.13 with `cargo install`, and Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-darwin` | Build tooling | `cargo uninstall tauri-cli`, `rustup target remove` |
 
 ## Results (2026-12-11, this Mac: Xcode 27.2, Rust 1.100.1, two Hubs on 4.0.0 with sign-in on)
@@ -49,7 +50,7 @@ concept is accepted.
 | **iOS: Hub API through the HTTP plugin** | **Works against a real Hub.** Opened with `HNG_HUB=http://10.0.0.245:8089`, the app shell shows "Sign-in required on this Hub": the Hub's `401`, not the `403` it gives a `tauri://localhost` origin. So dropping `Origin` in Rust is enough; no Hub change needed |
 | Discovery, DNS-SD, macOS process | Finds both Hubs (`cargo run --example discover`) |
 | Discovery, DNS-SD, process spawned in the iOS simulator | Finds both Hubs (`xcrun simctl spawn … examples/discover`) |
-| Discovery, DNS-SD, **inside the iOS app** | **Open question.** Returns no service and no error, every round, while HTTP from the same app reaches the Hubs. Suspected: the simulator filters DNS-SD for app processes under Local Network privacy without showing a prompt. Needs a real iPhone; if it is the same there, browse with `NWBrowser` in a small Swift plugin |
+| Discovery **inside the iOS simulator app**, DNS-SD and `NWBrowser` | **Open question.** Both return no service and no error, every round, while HTTP from the same app reaches the Hubs and DNS-SD from a process *spawned* in the same simulator finds both. Since both APIs fail only in the app's context, the likeliest cause is macOS Local Network privacy for the Simulator on this Mac (System Settings → Privacy & Security → Local Network). Settle it on a real iPhone, or by allowing the Simulator there |
 | Discovery, `mdns-sd` raw multicast, macOS process without Local Network access | Finds nothing (why choice 6) |
 | Hub `/health` from inside the simulator | `200 OK` from both Hubs (`examples/probe`) |
 | UI gates | `check`, `lint`, `format:check`, `i18n:check`, `test` (533 tests), `build`, `size` (55.7 of 250 KiB) pass |
