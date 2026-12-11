@@ -19,13 +19,22 @@ use gpui::{
 };
 
 /// Points of travel per arrow press.
-const STEP: f32 = 44.;
+const STEP: f32 = 64.;
+/// The gesture pad's swipe distance: the Ultimate's 60 px, in points.
+const SWIPE: f32 = 44.;
+/// Travel before a drag settles on left-right or up-down; wobble across it is ignored after.
+const AXIS_SLOP: f32 = 16.;
+/// Moving across the settled axis this far (from where the last arrow was) turns the drag.
+const TURN: f32 = STEP * 1.5;
 /// A touch that moves less than this and lifts within `TAP_SECS` is a tap.
 const TAP_SLOP: f32 = 12.;
 const TAP_SECS: f64 = 0.35;
-/// A lift faster than this (points a second) coasts on.
-const COAST_SPEED: f32 = 700.;
-const MAX_COAST: u32 = 8;
+/// Only a flick coasts: a touch this short, lifted this fast (points a second), at most this many
+/// more presses. A drag, however fast at the end, stops where the finger did.
+const FLICK_SECS: f64 = 0.4;
+const COAST_SPEED: f32 = 1500.;
+const COAST_PER: f32 = 800.;
+const MAX_COAST: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -42,6 +51,8 @@ pub enum Gesture {
     /// The finger lifted fast: `n` more presses, a little apart.
     Coast(Dir, u32),
     Tap,
+    /// A finger came down: whatever is still coasting stops.
+    Touch,
     /// Gesture pad: the swipe recognised; its key goes down.
     Swipe(Dir),
     /// Gesture pad: the finger lifted (or the touch was taken) after a swipe; its key goes up.
@@ -58,6 +69,8 @@ pub struct Tracker {
     velocity: (f32, f32),
     steps: u32,
     travelled: f32,
+    /// The settled axis: `Some(true)` left-right, `Some(false)` up-down.
+    axis: Option<bool>,
     /// One key per touch (the gesture pad), and the swipe it became.
     once: bool,
     swiped: Option<Dir>,
@@ -76,6 +89,7 @@ impl Tracker {
         Tracker {
             once: false,
             swiped: None,
+            axis: None,
             start: (x, y),
             started: t,
             anchor: (x, y),
@@ -108,7 +122,7 @@ impl Tracker {
                 return Vec::new();
             }
             let (dx, dy) = (x - self.start.0, y - self.start.1);
-            if dx.abs().max(dy.abs()) < STEP {
+            if dx.abs().max(dy.abs()) < SWIPE {
                 return Vec::new();
             }
             let dir = if dx.abs() >= dy.abs() {
@@ -123,21 +137,44 @@ impl Tracker {
             return vec![dir];
         }
 
-        let mut out = Vec::new();
-        loop {
-            let dx = x - self.anchor.0;
-            let dy = y - self.anchor.1;
-            if dx.abs() < STEP && dy.abs() < STEP {
-                break;
+        // Settle on an axis once the finger has gone a little way; turn only on a clear move
+        // across it, starting the count again from here.
+        let (sx, sy) = (x - self.start.0, y - self.start.1);
+        match self.axis {
+            None if sx.abs().max(sy.abs()) >= AXIS_SLOP => {
+                self.axis = Some(sx.abs() >= sy.abs());
             }
-            let dir = if dx.abs() >= dy.abs() {
-                self.anchor.0 += STEP * dx.signum();
-                if dx > 0. { Dir::Right } else { Dir::Left }
-            } else {
-                self.anchor.1 += STEP * dy.signum();
-                if dy > 0. { Dir::Down } else { Dir::Up }
-            };
-            out.push(dir);
+            Some(true) if (y - self.anchor.1).abs() >= TURN => {
+                self.axis = Some(false);
+                self.anchor = (x, y);
+            }
+            Some(false) if (x - self.anchor.0).abs() >= TURN => {
+                self.axis = Some(true);
+                self.anchor = (x, y);
+            }
+            _ => {}
+        }
+
+        let mut out = Vec::new();
+        match self.axis {
+            Some(true) => {
+                while (x - self.anchor.0).abs() >= STEP {
+                    let d = (x - self.anchor.0).signum();
+                    self.anchor.0 += STEP * d;
+                    out.push(if d > 0. { Dir::Right } else { Dir::Left });
+                    // Wobble across is measured from where the last arrow went.
+                    self.anchor.1 = y;
+                }
+            }
+            Some(false) => {
+                while (y - self.anchor.1).abs() >= STEP {
+                    let d = (y - self.anchor.1).signum();
+                    self.anchor.1 += STEP * d;
+                    out.push(if d > 0. { Dir::Down } else { Dir::Up });
+                    self.anchor.0 = x;
+                }
+            }
+            None => {}
         }
         self.steps += out.len() as u32;
         out
@@ -159,8 +196,8 @@ impl Tracker {
         if self.steps == 0 && self.travelled < TAP_SLOP && t - self.started <= TAP_SECS {
             return (steps, Some(Gesture::Tap));
         }
-        // A finger that stopped before lifting does not coast.
-        if t - self.last_motion_time() > 0.08 {
+        // A drag, or a finger that stopped before lifting, does not coast.
+        if t - self.started > FLICK_SECS || t - self.last_motion_time() > 0.08 {
             return (steps, None);
         }
         let (vx, vy) = self.velocity;
@@ -172,7 +209,7 @@ impl Tracker {
         if speed < COAST_SPEED {
             return (steps, None);
         }
-        let n = (((speed - COAST_SPEED) / 500.).floor() as u32 + 1).min(MAX_COAST);
+        let n = (((speed - COAST_SPEED) / COAST_PER).floor() as u32 + 1).min(MAX_COAST);
         (steps, Some(Gesture::Coast(dir, n)))
     }
 
@@ -247,6 +284,7 @@ fn feed(
         let mut slot = touch.borrow_mut();
         match phase {
             TouchPhase::Started => {
+                gestures.push(Gesture::Touch);
                 *slot = Some(if once {
                     Tracker::gesture(x, y, t)
                 } else {
@@ -447,10 +485,33 @@ mod tests {
     fn travel_is_arrows() {
         let mut t = Tracker::new(0., 0., 0.);
         assert_eq!(t.moved(30., 2., 0.1), vec![]);
-        assert_eq!(t.moved(100., 5., 0.2), vec![Dir::Right, Dir::Right]);
-        assert_eq!(t.moved(100., -50., 0.3), vec![Dir::Up]);
+        assert_eq!(t.moved(140., 5., 0.2), vec![Dir::Right, Dir::Right]);
+        // Wobble across the axis does nothing...
+        assert_eq!(t.moved(150., -60., 0.3), vec![]);
+        // ...a clear turn does, counted from where it turned.
+        assert_eq!(t.moved(150., -100., 0.4), vec![]);
+        assert_eq!(t.moved(150., -170., 0.5), vec![Dir::Up]);
         // Slowly to a stop, then lifted: no coast, no tap.
-        assert_eq!(t.ended(100., -50., 0.6), (vec![], None));
+        assert_eq!(t.ended(150., -170., 0.8), (vec![], None));
+    }
+
+    #[test]
+    fn a_short_nudge_is_one_arrow() {
+        // About 70 points left, fairly quick, lifted while moving: one Left, nothing after.
+        let mut t = Tracker::new(200., 100., 0.);
+        let mut steps = Vec::new();
+        for i in 1..=7 {
+            steps.extend(t.moved(200. - 10. * i as f32, 100., 0.016 * i as f64));
+        }
+        let (more, end) = t.ended(130., 100., 0.12);
+        steps.extend(more);
+        assert_eq!(steps, vec![Dir::Left]);
+        assert_eq!(end, None);
+        // A long drag ending fast does not coast either.
+        let mut t = Tracker::new(0., 0., 0.);
+        t.moved(50., 0., 0.3);
+        t.moved(200., 0., 0.5);
+        assert_eq!(t.ended(260., 0., 0.52).1, None);
     }
 
     #[test]
@@ -458,12 +519,12 @@ mod tests {
         let mut t = Tracker::new(0., 200., 0.);
         let mut steps = Vec::new();
         for i in 1..=6 {
-            steps.extend(t.moved(0., 200. - 40. * i as f32, 0.02 * i as f64));
+            steps.extend(t.moved(0., 200. - 50. * i as f32, 0.02 * i as f64));
         }
-        assert_eq!(steps, vec![Dir::Up; 5]);
-        let (_, end) = t.ended(0., -80., 0.14);
+        assert_eq!(steps, vec![Dir::Up; 4]);
+        let (_, end) = t.ended(0., -150., 0.14);
         match end {
-            Some(Gesture::Coast(Dir::Up, n)) => assert!((2..=MAX_COAST).contains(&n), "{n}"),
+            Some(Gesture::Coast(Dir::Up, n)) => assert!((1..=MAX_COAST).contains(&n), "{n}"),
             other => panic!("{other:?}"),
         }
     }

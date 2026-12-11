@@ -766,6 +766,7 @@ impl HngApp {
                 self.coast = None;
                 self.pad_tap(key(d));
             }
+            Gesture::Touch => self.coast = None,
             Gesture::Tap if self.shown_mode() == Mode::Gestures => self.pad_tap(Key::Tap),
             Gesture::Tap => {
                 self.coast = None;
@@ -1935,7 +1936,7 @@ impl HngApp {
             .child(
                 div()
                     .text_size(px(size::CAPTION))
-                    .child("Tap for OK · flick to go further"),
+                    .child("Tap for OK · flick to go a little further"),
             );
         let pad = touchpad::pad(surface, self.touch.clone(), self.epoch, move |g, _, cx| {
             entity.update(cx, |this, cx| this.on_gesture(g, cx)).ok();
