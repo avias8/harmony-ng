@@ -154,6 +154,8 @@ static bool route_takes_all_slots(const char *buf) {
 
 /* rf_netpair.c; weak, so the tests that build this file alone need no stub */
 extern int rf_netpair_set_state(const char *json) __attribute__((weak));
+/* rf_btpair.c; weak for the same tests */
+extern int rf_btpair_prompt(int slot, const char *dev_id, const char *name, uint8_t profile) __attribute__((weak));
 
 /* An icon transfer takes from a second (a remote asleep) to half a minute (a 16 KB icon): it runs
  * on its own thread, so the RF API answers other requests meanwhile */
@@ -965,7 +967,7 @@ void *api_server_worker(void *arg) {
                 req_param(buf, "deviceId", dev, sizeof(dev));
                 req_param(buf, "name", name, sizeof(name));
                 req_param(buf, "profile", profile, sizeof(profile));
-                int sent = is_ota_busy() ? -1
+                int sent = (is_ota_busy() || !rf_btpair_prompt) ? -1
                          : rf_btpair_prompt(qslot > 0 ? qslot : 0, dev, name,
                                             strcmp(profile, "keyboard") == 0 ? RF_BTP_PROFILE_KEYBOARD : RF_BTP_PROFILE_PS3);
                 char res[200];
