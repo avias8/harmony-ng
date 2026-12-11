@@ -47,6 +47,12 @@ pub enum Key {
     Number(u8),
     NumberEnter,
     NumberDash,
+    /// The gesture screen's keys (the Ultimate's, docs/REMOTE.md): bound only by the Hub's setup.
+    SwipeUp,
+    SwipeDown,
+    SwipeLeft,
+    SwipeRight,
+    Tap,
 }
 
 /// Which kind of device a key looks at first.
@@ -121,6 +127,11 @@ impl Key {
             Key::Number(n) => n.to_string(),
             Key::NumberEnter => "Enter".into(),
             Key::NumberDash => "–".into(),
+            Key::SwipeUp => "Swipe up".into(),
+            Key::SwipeDown => "Swipe down".into(),
+            Key::SwipeLeft => "Swipe left".into(),
+            Key::SwipeRight => "Swipe right".into(),
+            Key::Tap => "Tap".into(),
         }
     }
 
@@ -137,8 +148,21 @@ impl Key {
                 | Key::Down
                 | Key::Left
                 | Key::Right
+                // A finger that stays after a swipe holds its key, as on the remote.
+                | Key::SwipeUp
+                | Key::SwipeDown
+                | Key::SwipeLeft
+                | Key::SwipeRight
         )
     }
+
+    pub const GESTURES: [Key; 5] = [
+        Key::SwipeUp,
+        Key::SwipeDown,
+        Key::SwipeLeft,
+        Key::SwipeRight,
+        Key::Tap,
+    ];
 
     fn prefer(self) -> Prefer {
         match self {
@@ -193,6 +217,11 @@ impl Key {
             Key::Number(n) => return Some(format!("Number{n}")),
             Key::NumberEnter => "NumberEnter",
             Key::NumberDash => "NumberPlus",
+            Key::SwipeUp => "SwipeUp",
+            Key::SwipeDown => "SwipeDown",
+            Key::SwipeLeft => "SwipeLeft",
+            Key::SwipeRight => "SwipeRight",
+            Key::Tap => "Tap",
             _ => return None,
         };
         Some(name.to_string())
@@ -315,6 +344,8 @@ impl Key {
             }
             Key::NumberEnter => &["numberenter", "enter", "ent", "#"],
             Key::NumberDash => &["-", ".", "*", "numberplus", "dash", "minus", "hyphen"],
+            // Never guessed: a gesture does what the setup says, or nothing.
+            Key::SwipeUp | Key::SwipeDown | Key::SwipeLeft | Key::SwipeRight | Key::Tap => &[],
         };
         list.iter().map(|s| s.to_string()).collect()
     }

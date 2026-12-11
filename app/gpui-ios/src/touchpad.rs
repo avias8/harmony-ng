@@ -3,6 +3,10 @@
 //! one arrow; a quick flick keeps going a few more (coasting); a short touch that barely moves is
 //! OK. It sends the activity's own arrow and OK keys, so it works with an infrared Apple TV as
 //! well as one the Hub reaches over Bluetooth.
+//!
+//! The same surface is the gesture pad (`once`): as on the Ultimate's gesture screen, one touch is
+//! one key. A swipe's key goes down once the finger has gone `STEP` along one axis, is held while
+//! the finger stays, and lets go when it lifts; a tap is the Tap key.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -38,6 +42,10 @@ pub enum Gesture {
     /// The finger lifted fast: `n` more presses, a little apart.
     Coast(Dir, u32),
     Tap,
+    /// Gesture pad: the swipe recognised; its key goes down.
+    Swipe(Dir),
+    /// Gesture pad: the finger lifted (or the touch was taken) after a swipe; its key goes up.
+    Lift,
 }
 
 /// One touch on the pad, in points and seconds.
@@ -50,11 +58,24 @@ pub struct Tracker {
     velocity: (f32, f32),
     steps: u32,
     travelled: f32,
+    /// One key per touch (the gesture pad), and the swipe it became.
+    once: bool,
+    swiped: Option<Dir>,
 }
 
 impl Tracker {
+    /// A touch of the gesture pad: one key per touch.
+    pub fn gesture(x: f32, y: f32, t: f64) -> Self {
+        Tracker {
+            once: true,
+            ..Tracker::new(x, y, t)
+        }
+    }
+
     pub fn new(x: f32, y: f32, t: f64) -> Self {
         Tracker {
+            once: false,
+            swiped: None,
             start: (x, y),
             started: t,
             anchor: (x, y),
@@ -82,6 +103,26 @@ impl Tracker {
             .max(((x - self.start.0).powi(2) + (y - self.start.1).powi(2)).sqrt());
         self.last = (x, y, t);
 
+        if self.once {
+            if self.swiped.is_some() {
+                return Vec::new();
+            }
+            let (dx, dy) = (x - self.start.0, y - self.start.1);
+            if dx.abs().max(dy.abs()) < STEP {
+                return Vec::new();
+            }
+            let dir = if dx.abs() >= dy.abs() {
+                if dx > 0. { Dir::Right } else { Dir::Left }
+            } else if dy > 0. {
+                Dir::Down
+            } else {
+                Dir::Up
+            };
+            self.swiped = Some(dir);
+            self.steps = 1;
+            return vec![dir];
+        }
+
         let mut out = Vec::new();
         loop {
             let dx = x - self.anchor.0;
@@ -105,6 +146,16 @@ impl Tracker {
     /// The finger lifted: a tap, a coast, or nothing more.
     pub fn ended(&mut self, x: f32, y: f32, t: f64) -> (Vec<Dir>, Option<Gesture>) {
         let steps = self.moved(x, y, t);
+        if self.once {
+            let end = if self.swiped.is_some() {
+                Some(Gesture::Lift)
+            } else if self.travelled < TAP_SLOP && t - self.started <= TAP_SECS {
+                Some(Gesture::Tap)
+            } else {
+                None
+            };
+            return (steps, end);
+        }
         if self.steps == 0 && self.travelled < TAP_SLOP && t - self.started <= TAP_SECS {
             return (steps, Some(Gesture::Tap));
         }
@@ -136,6 +187,7 @@ pub type Touch = Rc<RefCell<Option<Tracker>>>;
 type OnGesture = Rc<dyn Fn(Gesture, &mut Window, &mut App)>;
 
 pub struct Pad {
+    once: bool,
     child: AnyElement,
     touch: Touch,
     epoch: Instant,
@@ -150,10 +202,19 @@ pub fn pad(
     on_gesture: impl Fn(Gesture, &mut Window, &mut App) + 'static,
 ) -> Pad {
     Pad {
+        once: false,
         child: child.into_any_element(),
         touch,
         epoch,
         on_gesture: Rc::new(on_gesture),
+    }
+}
+
+impl Pad {
+    /// One key per touch: the gesture pad.
+    pub fn gestures(mut self) -> Self {
+        self.once = true;
+        self
     }
 }
 
@@ -162,7 +223,9 @@ fn xy(p: Point<Pixels>) -> (f32, f32) {
 }
 
 /// Feeds one touch or mouse event to the tracker and hands out what it recognised.
+#[allow(clippy::too_many_arguments)]
 fn feed(
+    once: bool,
     touch: &Touch,
     phase: TouchPhase,
     p: Point<Pixels>,
@@ -172,24 +235,42 @@ fn feed(
     cx: &mut App,
 ) {
     let (x, y) = xy(p);
+    let step = |d: Dir| {
+        if once {
+            Gesture::Swipe(d)
+        } else {
+            Gesture::Step(d)
+        }
+    };
     let mut gestures = Vec::new();
     {
         let mut slot = touch.borrow_mut();
         match phase {
-            TouchPhase::Started => *slot = Some(Tracker::new(x, y, t)),
+            TouchPhase::Started => {
+                *slot = Some(if once {
+                    Tracker::gesture(x, y, t)
+                } else {
+                    Tracker::new(x, y, t)
+                })
+            }
             TouchPhase::Moved => {
                 if let Some(tr) = slot.as_mut() {
-                    gestures.extend(tr.moved(x, y, t).into_iter().map(Gesture::Step));
+                    gestures.extend(tr.moved(x, y, t).into_iter().map(step));
                 }
             }
             TouchPhase::Ended => {
                 if let Some(mut tr) = slot.take() {
                     let (steps, end) = tr.ended(x, y, t);
-                    gestures.extend(steps.into_iter().map(Gesture::Step));
+                    gestures.extend(steps.into_iter().map(step));
                     gestures.extend(end);
                 }
             }
-            TouchPhase::Cancelled => *slot = None,
+            // A held swipe's key must still go up.
+            TouchPhase::Cancelled => {
+                if slot.take().is_some_and(|tr| tr.swiped.is_some()) {
+                    gestures.push(Gesture::Lift);
+                }
+            }
         }
     }
     for g in gestures {
@@ -245,6 +326,7 @@ impl Element for Pad {
         self.child.paint(window, cx);
         let epoch = self.epoch;
         let now = move || epoch.elapsed().as_secs_f64();
+        let once = self.once;
 
         // Touch: claim the drag when it starts on the pad, then follow it wherever it goes.
         let (touch, on, hit) = (self.touch.clone(), self.on_gesture.clone(), hitbox.clone());
@@ -257,6 +339,7 @@ impl Element for Pad {
                     if hit.is_hovered(window) && !window.default_prevented() {
                         window.prevent_default();
                         feed(
+                            once,
                             &touch,
                             TouchPhase::Started,
                             event.position,
@@ -268,7 +351,7 @@ impl Element for Pad {
                     }
                 }
                 p if touch.borrow().is_some() => {
-                    feed(&touch, p, event.position, now(), &on, window, cx)
+                    feed(once, &touch, p, event.position, now(), &on, window, cx)
                 }
                 _ => {}
             }
@@ -282,6 +365,7 @@ impl Element for Pad {
                 && hit.is_hovered(window)
             {
                 feed(
+                    once,
                     &touch,
                     TouchPhase::Started,
                     event.position,
@@ -299,6 +383,7 @@ impl Element for Pad {
                 && touch.borrow().is_some()
             {
                 feed(
+                    once,
                     &touch,
                     TouchPhase::Moved,
                     event.position,
@@ -316,6 +401,7 @@ impl Element for Pad {
                 && touch.borrow().is_some()
             {
                 feed(
+                    once,
                     &touch,
                     TouchPhase::Ended,
                     event.position,
@@ -332,6 +418,20 @@ impl Element for Pad {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_touch_is_one_gesture() {
+        let mut t = Tracker::gesture(100., 100., 0.);
+        assert!(t.moved(100., 80., 0.05).is_empty());
+        assert_eq!(t.moved(105., 50., 0.1), vec![Dir::Up]);
+        // However far it goes on, and whichever way: still the one swipe.
+        assert!(t.moved(300., 50., 0.3).is_empty());
+        assert_eq!(t.ended(300., 50., 2.0), (vec![], Some(Gesture::Lift)));
+        let mut t = Tracker::gesture(100., 100., 0.);
+        assert_eq!(t.ended(103., 101., 0.1), (vec![], Some(Gesture::Tap)));
+        let mut t = Tracker::gesture(100., 100., 0.);
+        assert_eq!(t.ended(120., 101., 0.6), (vec![], None));
+    }
 
     #[test]
     fn a_short_touch_is_ok() {

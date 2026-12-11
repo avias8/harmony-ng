@@ -30,6 +30,11 @@ It has the shell's three screens, one Rust code base for both systems:
   `src/typing.rs` turns each change of the field into Backspaces and text), Return sends Enter.
   The iPhone keyboard's dictation works through it. Not possible through the Hub: real touch
   (tvOS ignores a Bluetooth mouse) and Siri; those need Apple TV's own Companion protocol.
+- **Gestures** (a tab when the activity's setup binds `SwipeUp`..`Tap`): the Ultimate's gesture
+  screen (docs/REMOTE.md). One touch is one key: a swipe's key goes down once the finger has gone
+  44 points along one axis, is held while it stays (the Hub repeats it), and goes up at the lift;
+  a tap is `Tap`. Only the Hub's setup binds these keys; nothing is guessed. Under the pad, what
+  each gesture does. Not yet: a gesture key's `confirm`.
 - **Problems**: every error the app shows (a key the Hub refused, a lost live link, a failed
   sign-in, connect or Help) is kept on the phone (`src/problems.rs`, the last 200, in Application
   Support) with what was asked of the Hub and the underlying error. Each error message has Copy;

@@ -83,6 +83,8 @@ enum Mode {
     Keyboard,
     /// Swipes for arrows, a tap for OK.
     Touchpad,
+    /// The Ultimate's gesture screen: one touch, one of the activity's gesture keys.
+    Gestures,
 }
 
 struct Snack {
@@ -148,6 +150,8 @@ pub struct HngApp {
     touch: touchpad::Touch,
     epoch: Instant,
     coast: Option<Task<()>>,
+    /// The gesture pad's swipe while its key is down, drawn as a large chevron.
+    swiping: Option<Dir>,
 
     live: Option<Live>,
     tasks: Vec<Task<()>>,
@@ -234,6 +238,7 @@ impl HngApp {
             touch: Default::default(),
             epoch: Instant::now(),
             coast: None,
+            swiping: None,
             live: None,
             tasks: Vec::new(),
             snack_timer: None,
@@ -739,6 +744,7 @@ impl HngApp {
     fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = mode;
         self.coast = None;
+        self.swiping = None;
         if mode == Mode::Keyboard {
             let handle = self.tv_text.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
@@ -760,9 +766,27 @@ impl HngApp {
                 self.coast = None;
                 self.pad_tap(key(d));
             }
+            Gesture::Tap if self.shown_mode() == Mode::Gestures => self.pad_tap(Key::Tap),
             Gesture::Tap => {
                 self.coast = None;
                 self.pad_tap(Key::Select);
+            }
+            Gesture::Swipe(d) => {
+                let k = match d {
+                    Dir::Up => Key::SwipeUp,
+                    Dir::Down => Key::SwipeDown,
+                    Dir::Left => Key::SwipeLeft,
+                    Dir::Right => Key::SwipeRight,
+                };
+                self.swiping = Some(d);
+                // Down now, held while the finger stays (the Hub repeats it), up at the lift.
+                self.key_down(k, cx);
+            }
+            Gesture::Lift => {
+                self.swiping = None;
+                if let Some(k) = self.held.as_ref().map(|h| h.key) {
+                    self.key_up(k, true, cx);
+                }
             }
             Gesture::Coast(d, n) => {
                 let k = key(d);
@@ -1678,6 +1702,7 @@ impl HngApp {
                 Mode::Buttons => d.child(transport).child(keypad),
                 Mode::Keyboard => d.child(self.keyboard_view(cx)),
                 Mode::Touchpad => d.child(self.touchpad_view(width, cx)),
+                Mode::Gestures => d.child(self.gestures_view(width, cx)),
             })
             .child(status)
             .into_any_element()
@@ -1686,6 +1711,12 @@ impl HngApp {
     /// The modes this activity offers: Keyboard with a Bluetooth device, Touchpad with arrows.
     fn modes(&self) -> Vec<Mode> {
         let mut modes = vec![Mode::Buttons];
+        if Key::GESTURES
+            .iter()
+            .any(|&k| self.keymap.binding(k).is_some())
+        {
+            modes.push(Mode::Gestures);
+        }
         if self.keymap.binding(Key::Up).is_some() && self.keymap.binding(Key::Select).is_some() {
             modes.push(Mode::Touchpad);
         }
@@ -1715,6 +1746,7 @@ impl HngApp {
                     Mode::Buttons => ("mode-buttons", "Buttons"),
                     Mode::Keyboard => ("mode-keyboard", "Keyboard"),
                     Mode::Touchpad => ("mode-touchpad", "Touchpad"),
+                    Mode::Gestures => ("mode-gestures", "Gestures"),
                 };
                 let on = m == shown;
                 div()
@@ -1804,6 +1836,84 @@ impl HngApp {
                     .text_color(theme::muted())
                     .child("To speak instead, tap the microphone on the iPhone keyboard."),
             )
+    }
+
+    /// The Ultimate's gesture screen, with what each gesture does written under it.
+    fn gestures_view(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
+        let entity = cx.entity().downgrade();
+        let chevron = |d: Dir| match d {
+            Dir::Up => "chevron-up",
+            Dir::Down => "chevron-down",
+            Dir::Left => "chevron-left",
+            Dir::Right => "chevron-right",
+        };
+        let surface = div()
+            .w(px(width - 32.))
+            .h(px((width - 32.) * 0.9))
+            .rounded(px(28.))
+            .bg(theme::key())
+            .border_1()
+            .border_color(if self.swiping.is_some() {
+                theme::accent()
+            } else {
+                theme::border()
+            })
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .text_color(theme::muted())
+            .map(|d| match self.swiping {
+                Some(dir) => d.child(ui::icon(chevron(dir), 96., theme::accent())),
+                None => d
+                    .child(
+                        div()
+                            .text_size(px(size::BODY))
+                            .child("Swipe or tap anywhere"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(size::CAPTION))
+                            .child("Keep your finger down to repeat"),
+                    ),
+            });
+        let pad = touchpad::pad(surface, self.touch.clone(), self.epoch, move |g, _, cx| {
+            entity.update(cx, |this, cx| this.on_gesture(g, cx)).ok();
+        })
+        .gestures();
+
+        let legend = Key::GESTURES.iter().filter_map(|&k| {
+            let b = self.keymap.binding(k)?;
+            let icon = match k {
+                Key::SwipeUp => "chevron-up",
+                Key::SwipeDown => "chevron-down",
+                Key::SwipeLeft => "chevron-left",
+                Key::SwipeRight => "chevron-right",
+                _ => "check",
+            };
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(size::CAPTION))
+                    .child(ui::icon(icon, 16., theme::muted()))
+                    .child(
+                        div()
+                            .text_color(theme::muted())
+                            .child(format!("{} · {}", b.device_name, b.command)),
+                    ),
+            )
+        });
+        div().flex().flex_col().gap_3().child(pad).child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x_4()
+                .gap_y_1()
+                .children(legend),
+        )
     }
 
     fn touchpad_view(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
