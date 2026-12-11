@@ -43,6 +43,7 @@ class MigratePlayStation(unittest.TestCase):
                      {"Name": "Enter", "KeyCode": key("000008", "0b"), "TransportType": 8},
                      {"Name": "1", "KeyCode": key("000000", "00"), "TransportType": 8},
                      {"Name": "ChannelUp", "KeyCode": key("000000", "10"), "TransportType": 8},
+                     {"Name": "Unknown", "KeyCode": key("000000", "0a"), "TransportType": 8},
                      {"Name": "PSHold", "TransportType": 8, "KeyCode":
                       "G:PlayStationBT 26 Bit:(0x000000000da10100000143ffffffffff010507d0000d"
                       "a101000000ffffffffffff0005)()():3"},
@@ -59,7 +60,7 @@ class MigratePlayStation(unittest.TestCase):
         self.assertEqual(console["bdaddr"], "00:11:22:33:44:55")
         keys = {c["name"]: c["keyCode"] for c in console["commands"]}
         self.assertEqual(keys, {"Triangle": "PS3:5C", "PowerOn": "PS3:43", "Enter": "PS3:0B",
-                                "1": "PS3:00", "Connect": "CONNECT", "Disconnect": "DISCONNECT"})
+                                "1": "PS3:00", "ChannelUp": "PS3:10", "Connect": "CONNECT", "Disconnect": "DISCONNECT"})
         for c in console["commands"]:
             self.assertEqual(c["raw"], c["keyCode"])
             self.assertNotIn("port", c)
@@ -70,7 +71,8 @@ class MigratePlayStation(unittest.TestCase):
 
     def test_playstation_key(self):
         self.assertEqual(mig.playstation_key(key("400000", "56")), "PS3:56")
-        self.assertIsNone(mig.playstation_key(key("000000", "75")), "a key the Hub does not send")
+        self.assertEqual(mig.playstation_key(key("000000", "75")), "PS3:75")
+        self.assertIsNone(mig.playstation_key(key("000000", "0a")), "a key the Hub does not send")
         self.assertIsNone(mig.playstation_key("G:NEC:()(0x20DF10EF)():3"))
         self.assertIsNone(mig.playstation_key(""))
 
