@@ -766,15 +766,15 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .px_3()
-            .py_2p5()
+            .px_3p5()
+            .py_3()
             .rounded_lg()
             .bg(theme::field())
             .border_1()
             .border_color(if focused {
                 theme::accent()
             } else {
-                theme::border()
+                theme::outline()
             })
             .text_color(theme::text())
             .text_size(px(17.))

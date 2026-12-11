@@ -10,8 +10,15 @@ It has the shell's three screens, one Rust code base for both systems:
   address typed in.
 - **Sign in:** the password is used once to make a personal access token, then the session is ended,
   as in `app/ui/src/lib/services/auth.ts`. The token is kept in the Keychain; the password never is.
-- **Remote:** activities in Display Order, start and Turn off, and the running activity's devices
-  with a key for each command. The Hub's state is polled every 1.5 s (the shell uses the WebSocket).
+- **Remote:** the screens of `docs/UI_DESIGN.md` 7.1 to 7.3: "Everything's off" with activity
+  cards; the switch with a progress bar and each step as it runs; and the running remote, with
+  device state chips, transport row, VOL and CH rockers, a D-pad with OK, Back, Home, Exit and Mute,
+  and a More sheet (extra keys, colour keys, numbers, every device command). Power turns everything
+  off; the activity name opens a Switch sheet. Keys go to the right device by the Android app's
+  rules (`src/keypad.rs`); keys no device has are dimmed. Holding VOL, CH or an arrow repeats it on
+  the Hub (press, hold every 250 ms, release), and a key fires on lift, not if the finger slides
+  off. The Hub is followed over its WebSocket (`src/live.rs`), with polling only while that is down
+  and a "Reconnecting" banner after 2 s. Failed keys show a snackbar. Icons are the app's own SVGs.
 
 ## Build and run
 
@@ -70,9 +77,15 @@ Gaps met while building it:
     into its password field. Checked in the simulator with a saved login: one pick fills both
     and signs in.
   - The Return key arrives as typed text, not a key event; the field turns it into submit.
-  - Typing straight after Return moved focus to the next field lost the first character once (the
-    Hub received `emo-pass` for `demo-pass`); tapping into the field first did not. It could not be
-    reproduced every time.
+  - Text that arrives in the same frame as a focus change is dropped: GPUI keeps the old field's
+    input handler until the next frame, and that handler refuses text once its field has lost
+    focus. Typing in the simulator straight after Return sent `emo-pass` for `demo-pass`. A person
+    on the on-screen keyboard is too slow to hit it; a hardware keyboard might not be. The fix
+    belongs in GPUI (hand the text to the newly focused field).
+- **Touch is mouse-shaped.** GPUI turns a tap into mouse down and up only when the finger lifts, so
+  a key cannot tell it is being held. `src/press.rs` claims the touch as it starts (GPUI's
+  `TouchDragEvent`) and reports the lift and whether it was inside. An element-level press API in
+  GPUI would make this unnecessary.
 - **No VoiceOver.** GPUI's accessibility support (AccessKit) exists on macOS but is not wired to
   iOS, so the app is invisible to screen readers.
 - **Simulator entitlements.** The Keychain needs an entitlement that the simulator reads from the

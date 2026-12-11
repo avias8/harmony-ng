@@ -40,6 +40,26 @@ impl std::fmt::Display for HubError {
 
 pub type HubResult<T> = Result<T, HubError>;
 
+/// How a key is sent: a whole tap, or the three parts of a held key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAction {
+    Tap,
+    Press,
+    Hold,
+    Release,
+}
+
+impl KeyAction {
+    fn name(self) -> Option<&'static str> {
+        match self {
+            KeyAction::Tap => None,
+            KeyAction::Press => Some("press"),
+            KeyAction::Hold => Some("hold"),
+            KeyAction::Release => Some("release"),
+        }
+    }
+}
+
 /// One Hub, at `origin` (`http://10.0.0.245:8089`), with the token to send if any.
 #[derive(Clone)]
 pub struct Hub {
@@ -59,6 +79,10 @@ impl Hub {
             token,
             agent: config.into(),
         }
+    }
+
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     pub fn with_token(&self, token: Option<String>) -> Self {
@@ -173,12 +197,15 @@ impl Hub {
         self.post("/api/poweroff", json!({})).map(|_| ())
     }
 
-    pub fn send(&self, device_id: &str, command: &str) -> HubResult<()> {
-        self.post(
-            "/api/ir-send",
-            json!({ "deviceId": device_id, "command": command, "live": true }),
-        )
-        .map(|_| ())
+    /// Sends a device command as a person's press (`live`, docs/API.md 5.4). `Tap` is one whole
+    /// keystroke; `Press`, `Hold` and `Release` keep a key down so the Hub repeats it as the
+    /// device's own remote does, until the release (or 600 ms without a hold).
+    pub fn send(&self, device_id: &str, command: &str, action: KeyAction) -> HubResult<()> {
+        let mut body = json!({ "deviceId": device_id, "command": command, "live": true });
+        if let Some(action) = action.name() {
+            body["action"] = json!(action);
+        }
+        self.post("/api/ir-send", body).map(|_| ())
     }
 
     // ---- Sign-in ------------------------------------------------------------------------------
@@ -336,6 +363,14 @@ fn id<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     })
 }
 
+fn optional_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => Some(s),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    })
+}
+
 fn ids<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     Ok(match Value::deserialize(d)? {
         Value::Array(items) => items
@@ -358,6 +393,9 @@ pub struct Activity {
     pub name: String,
     #[serde(default)]
     pub order: Option<f64>,
+    /// The icon picked in the activity editor (a name such as `tv` or `music`), if any.
+    #[serde(default, rename = "icon")]
+    pub icon: Option<String>,
     #[serde(default, rename = "deviceIds", deserialize_with = "ids")]
     pub device_ids: Vec<String>,
 }
@@ -368,13 +406,91 @@ pub struct ActivityList {
     pub activities: Vec<Activity>,
 }
 
-/// `state`: 0 idle, 1 starting, 2 running, 3 stopping (docs/API.md 4.2).
+/// `state`: 0 idle, 1 starting, 2 running, 3 stopping (docs/API.md 4.2). Also the `activity_state`
+/// event of the WebSocket (10.8), which has the same shape.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct CurrentActivity {
     #[serde(deserialize_with = "id")]
     pub activity: String,
     #[serde(default)]
     pub state: i64,
+    /// The request waiting behind the running transition, if any.
+    #[serde(default, deserialize_with = "optional_id")]
+    pub queued: Option<String>,
+}
+
+/// One step of an activity switch, from the `activity_progress` event (docs/API.md 10.9).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Progress {
+    #[serde(default, rename = "activityId", deserialize_with = "id")]
+    pub activity: String,
+    #[serde(default, rename = "stateCode")]
+    pub state: i64,
+    #[serde(default, rename = "currentStep")]
+    pub step: u32,
+    #[serde(default, rename = "totalSteps")]
+    pub total: u32,
+    #[serde(default, rename = "stepDesc")]
+    pub desc: String,
+    #[serde(default)]
+    pub error: Option<i64>,
+}
+
+/// What a state source says about a device (docs/API.md 13.5). `None` means not known.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct DeviceState {
+    #[serde(deserialize_with = "id")]
+    pub device: String,
+    #[serde(default)]
+    pub removed: bool,
+    #[serde(default)]
+    pub available: Option<bool>,
+    #[serde(default)]
+    pub power: Option<String>,
+    #[serde(default)]
+    pub input: Option<String>,
+    #[serde(default)]
+    pub volume: Option<f64>,
+    #[serde(default)]
+    pub muted: Option<bool>,
+    #[serde(default)]
+    pub playing: Option<String>,
+    #[serde(default)]
+    pub app: Option<String>,
+}
+
+impl DeviceState {
+    /// Short facts for the state strip: "on", "HDMI 2", "Vol 35", "Muted", "Playing", "Netflix".
+    pub fn facts(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.available == Some(false) {
+            out.push("state unknown".to_string());
+            return out;
+        }
+        if let Some(p) = self.power.as_deref().filter(|p| !p.is_empty()) {
+            out.push(p.to_string());
+        }
+        if let Some(i) = self.input.as_deref().filter(|i| !i.is_empty()) {
+            out.push(i.to_string());
+        }
+        if self.muted == Some(true) {
+            out.push("Muted".into());
+        } else if let Some(v) = self.volume {
+            out.push(format!("Vol {}", (v * 100.).round() as i64));
+        }
+        if let Some(p) = self.playing.as_deref().filter(|p| !p.is_empty()) {
+            let mut c = p.chars();
+            let word: String = c
+                .next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default();
+            out.push(word);
+        }
+        if let Some(a) = self.app.as_deref().filter(|a| !a.is_empty()) {
+            out.push(a.to_string());
+        }
+        out
+    }
 }
 
 impl CurrentActivity {
@@ -391,6 +507,10 @@ pub struct Device {
     pub name: String,
     #[serde(default, rename = "hideOnRemote")]
     pub hide_on_remote: bool,
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub model: String,
     #[serde(default)]
     pub commands: Vec<Value>,
 }
@@ -517,6 +637,38 @@ mod tests {
         let cur: CurrentActivity =
             serde_json::from_value(json!({"activity": "-1", "state": 0})).unwrap();
         assert_eq!(cur.running_id(), None);
+    }
+
+    #[test]
+    fn events_parse() {
+        let state: CurrentActivity = serde_json::from_value(json!({
+            "type": "activity_state", "activity": "12", "state": 1, "queued": "-1"
+        }))
+        .unwrap();
+        assert_eq!(state.queued.as_deref(), Some("-1"));
+        let state: CurrentActivity =
+            serde_json::from_value(json!({"activity": 12, "state": 2, "queued": null})).unwrap();
+        assert_eq!(
+            (state.running_id(), state.queued.as_deref()),
+            (Some("12"), None)
+        );
+
+        let p: Progress = serde_json::from_value(json!({
+            "type": "activity_progress", "activityId": "12", "stateCode": 1,
+            "currentStep": 2, "totalSteps": 6, "stepDesc": "TV PowerOn"
+        }))
+        .unwrap();
+        assert_eq!((p.step, p.total, p.desc.as_str()), (2, 6, "TV PowerOn"));
+
+        let s: DeviceState = serde_json::from_value(json!({
+            "device": "3", "source": "ha", "available": true, "power": "on", "input": "HDMI 2",
+            "volume": 0.35, "muted": false, "playing": "playing", "app": null
+        }))
+        .unwrap();
+        assert_eq!(s.facts(), vec!["on", "HDMI 2", "Vol 35", "Playing"]);
+        let gone: DeviceState =
+            serde_json::from_value(json!({"device": "7", "removed": true})).unwrap();
+        assert!(gone.removed);
     }
 
     #[test]

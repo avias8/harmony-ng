@@ -42,9 +42,6 @@ pub fn accent_container() -> Hsla {
 pub fn on_accent_container() -> Hsla {
     rgb(0xcfeafc).into()
 }
-pub fn running() -> Hsla {
-    rgb(0x10283d).into()
-}
 pub fn live() -> Hsla {
     rgb(0x34d399).into()
 }
@@ -59,4 +56,41 @@ pub fn on_power() -> Hsla {
 }
 pub fn selection() -> Hsla {
     rgba(0x38bdf855).into()
+}
+pub fn outline() -> Hsla {
+    rgb(0x64748b).into()
+}
+pub fn warning() -> Hsla {
+    rgb(0xfbbf24).into()
+}
+pub fn inverse() -> Hsla {
+    rgb(0xe2e8f0).into()
+}
+pub fn on_inverse() -> Hsla {
+    rgb(0x0f172a).into()
+}
+pub fn scrim() -> Hsla {
+    rgba(0x000000a0).into()
+}
+/// The colour keys, in remote order: red, green, yellow, blue.
+pub fn colour_keys() -> [Hsla; 4] {
+    [
+        rgb(0xef4444).into(),
+        rgb(0x22c55e).into(),
+        rgb(0xeab308).into(),
+        rgb(0x3b82f6).into(),
+    ]
+}
+
+/// Type sizes (docs/UI_DESIGN.md 4).
+pub mod size {
+    pub const SCREEN_TITLE: f32 = 28.;
+    pub const REMOTE_TITLE: f32 = 24.;
+    pub const SHEET_TITLE: f32 = 20.;
+    pub const ROW: f32 = 16.;
+    pub const BODY: f32 = 15.;
+    pub const SECTION: f32 = 14.;
+    pub const SUBTITLE: f32 = 13.;
+    pub const CAPTION: f32 = 12.;
+    pub const OVERLINE: f32 = 11.;
 }

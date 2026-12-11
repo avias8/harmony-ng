@@ -1,20 +1,28 @@
-//! The app's one view: Connect, Sign in and Remote screens, as in the Tauri app.
+//! The app's one view: Connect, Sign in and the Remote (docs/UI_DESIGN.md 7.1 to 7.3, 7.7).
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, Focusable, FontWeight, Hsla, SharedString,
-    Subscription, Task, TextContentType, Window, div, prelude::*, px,
+    Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId, Entity, Focusable,
+    FontWeight, Hsla, SharedString, Stateful, Subscription, Task, TextContentType, Window, div,
+    ease_out_quint, prelude::*, px,
 };
 
 use crate::discovery::{self, DiscoveredHub};
+use crate::haptics;
 use crate::hub::{
-    self, Activity, CurrentActivity, Device, Hub, HubError, StoredLogin, activity_devices,
-    sorted_activities,
+    self, Activity, CurrentActivity, Device, DeviceState, Hub, HubError, KeyAction, Progress,
+    StoredLogin, activity_devices, sorted_activities,
 };
+use crate::keypad::{Binding, Key, Keymap};
+use crate::live::{self, Event, Live};
+use crate::press::press;
+use crate::sender::Sender;
 use crate::store;
 use crate::text_input::{CompanionFilled, Submitted, TextInput};
-use crate::theme;
+use crate::theme::{self, size};
+use crate::ui::{self, Tone};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Screen {
@@ -22,6 +30,33 @@ enum Screen {
     Connect,
     SignIn,
     Remote,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sheet {
+    Switch,
+    More,
+    Account,
+}
+
+/// The Hub's event stream, as the title dot shows it (docs/UI_DESIGN.md 9).
+#[derive(Clone, Copy, PartialEq)]
+enum Link {
+    Connecting,
+    Live,
+    Lost(Instant),
+}
+
+/// A volume, channel or arrow key held down: the Hub repeats it until the release.
+struct Held {
+    key: Key,
+    binding: Binding,
+    _heartbeat: Task<()>,
+}
+
+struct Snack {
+    text: SharedString,
+    error: bool,
 }
 
 pub struct HngApp {
@@ -47,12 +82,26 @@ pub struct HngApp {
     activities: Vec<Activity>,
     devices: Vec<Device>,
     current: CurrentActivity,
+    device_states: HashMap<String, DeviceState>,
     loaded: bool,
     remote_error: Option<String>,
+    /// A start or power off asked here that the Hub has not shown yet (`-1`: power off).
     pending: Option<String>,
-    menu_open: bool,
+    /// What the running transition goes to (`-1`: off), and its steps so far.
+    target: Option<String>,
+    steps: Vec<Progress>,
+    keymap: Keymap,
+    sender: Option<Sender>,
+    armed: Option<Key>,
+    held: Option<Held>,
+    last_sent: Option<SharedString>,
+    sheet: Option<Sheet>,
+    snack: Option<Snack>,
+    link: Link,
 
-    poll: Option<Task<()>>,
+    _live: Option<Live>,
+    tasks: Vec<Task<()>>,
+    snack_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -103,11 +152,23 @@ impl HngApp {
             activities: Vec::new(),
             devices: Vec::new(),
             current: CurrentActivity::default(),
+            device_states: HashMap::new(),
             loaded: false,
             remote_error: None,
             pending: None,
-            menu_open: false,
-            poll: None,
+            target: None,
+            steps: Vec::new(),
+            keymap: Keymap::default(),
+            sender: None,
+            armed: None,
+            held: None,
+            last_sent: None,
+            sheet: None,
+            snack: None,
+            link: Link::Connecting,
+            _live: None,
+            tasks: Vec::new(),
+            snack_timer: None,
             _subscriptions: subscriptions,
         };
         match store::saved_hub() {
@@ -117,11 +178,22 @@ impl HngApp {
         app
     }
 
+    /// Stops what follows the Hub: the event stream, the key sender, held keys.
+    fn leave_remote(&mut self) {
+        self._live = None;
+        self.tasks.clear();
+        self.sender = None;
+        self.held = None;
+        self.armed = None;
+        self.sheet = None;
+        self.link = Link::Connecting;
+    }
+
     // ---- Connect --------------------------------------------------------------------------------
 
     fn show_connect(&mut self, cx: &mut Context<Self>) {
+        self.leave_remote();
         self.screen = Screen::Connect;
-        self.poll = None;
         self.search(cx);
     }
 
@@ -201,7 +273,6 @@ impl HngApp {
         self.hub = None;
         self.hub_name = "".into();
         self.login = None;
-        self.menu_open = false;
         self.loaded = false;
         self.show_connect(cx);
     }
@@ -209,8 +280,8 @@ impl HngApp {
     // ---- Sign in --------------------------------------------------------------------------------
 
     fn show_sign_in(&mut self, cx: &mut Context<Self>) {
+        self.leave_remote();
         self.screen = Screen::SignIn;
-        self.poll = None;
         self.sign_in_error = None;
         self.password.update(cx, |p, cx| p.set_text("", cx));
         cx.notify();
@@ -270,7 +341,6 @@ impl HngApp {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
-        self.menu_open = false;
         if let (Some(hub), Some(login)) = (self.hub.clone(), self.login.take()) {
             store::forget_login(&hub.origin);
             cx.background_spawn(async move { hub.revoke(&login) })
@@ -281,16 +351,89 @@ impl HngApp {
         self.show_sign_in(cx);
     }
 
-    // ---- Remote ---------------------------------------------------------------------------------
+    // ---- Remote: following the Hub --------------------------------------------------------------
 
     fn show_remote(&mut self, cx: &mut Context<Self>) {
+        let Some(hub) = self.hub.clone() else { return };
+        self.leave_remote();
         self.screen = Screen::Remote;
         self.remote_error = None;
+        self.reload(true, cx);
+
+        let (sender, failures) = Sender::new(hub.clone());
+        self.sender = Some(sender);
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            while let Ok(failed) = failures.recv().await {
+                let alive = this.update(cx, |this, cx| {
+                    if failed.error == HubError::Unauthorized {
+                        this.show_sign_in(cx);
+                    } else {
+                        this.show_snack(
+                            format!("Couldn't send {}: {}", failed.command, failed.error),
+                            true,
+                            cx,
+                        );
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        }));
+
+        let (live, events) = live::follow(&hub);
+        self._live = Some(live);
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            while let Ok(event) = events.recv().await {
+                if this
+                    .update(cx, |this, cx| this.on_event(event, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
+
+        // Without the event stream (an older Hub, or while it reconnects) the state is read every
+        // 3 s instead, so the screen never stays wrong for long.
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+                let Ok(hub) = this.update(cx, |this, _| {
+                    (this.link != Link::Live)
+                        .then(|| this.hub.clone())
+                        .flatten()
+                }) else {
+                    return;
+                };
+                let Some(hub) = hub else { continue };
+                let current = cx.background_spawn(async move { hub.current() }).await;
+                if let Ok(current) = current {
+                    let alive = this.update(cx, |this, cx| {
+                        if this.link != Link::Live {
+                            this.on_activity(current, cx);
+                        }
+                    });
+                    if alive.is_err() {
+                        return;
+                    }
+                }
+            }
+        }));
+    }
+
+    /// Reads the activities and devices (and, the first time, the current activity) again.
+    fn reload(&mut self, with_current: bool, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    Ok::<_, HubError>((hub.activities()?, hub.devices()?, hub.current()?))
+                    let current = if with_current {
+                        Some(hub.current()?)
+                    } else {
+                        None
+                    };
+                    Ok::<_, HubError>((hub.activities()?, hub.devices()?, current))
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -298,8 +441,12 @@ impl HngApp {
                     Ok((list, devices, current)) => {
                         this.activities = sorted_activities(list.activities);
                         this.devices = devices;
-                        this.current = current;
                         this.loaded = true;
+                        this.remote_error = None;
+                        if let Some(current) = current {
+                            this.on_activity(current, cx);
+                        }
+                        this.refresh_keymap();
                     }
                     Err(HubError::Unauthorized) => this.show_sign_in(cx),
                     Err(e) => this.remote_error = Some(e.to_string()),
@@ -309,60 +456,149 @@ impl HngApp {
             .ok();
         })
         .detach();
-        self.start_polling(cx);
     }
 
-    /// Follows the Hub's activity state every 1.5 s while the Remote screen shows. (The Tauri app
-    /// uses the WebSocket; polling keeps this experiment small.)
-    fn start_polling(&mut self, cx: &mut Context<Self>) {
-        self.poll = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1500))
-                    .await;
-                let Ok(Some(hub)) = this.update(cx, |this, _| this.hub.clone()) else {
-                    return;
-                };
-                let current = cx.background_spawn(async move { hub.current() }).await;
-                let alive = this.update(cx, |this, cx| {
-                    if let Ok(current) = current
-                        && current != this.current
-                    {
-                        if current.state != 1 && current.state != 3 {
-                            this.pending = None;
-                        }
-                        this.current = current;
-                        cx.notify();
+    fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
+        match event {
+            Event::Connected => self.link = Link::Live,
+            Event::Disconnected => {
+                let since = Instant::now();
+                self.link = Link::Lost(since);
+                // The banner shows only once the link has been gone for 2 s.
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(2100))
+                        .await;
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                })
+                .detach();
+            }
+            Event::Unauthorized => return self.show_sign_in(cx),
+            Event::Activity(state) => self.on_activity(state, cx),
+            Event::Progress(step) => self.on_progress(step),
+            Event::Devices { states, full } => {
+                if full {
+                    self.device_states.clear();
+                }
+                for s in states {
+                    if s.removed {
+                        self.device_states.remove(&s.device);
+                    } else {
+                        self.device_states.insert(s.device.clone(), s);
                     }
-                });
-                if alive.is_err() {
-                    return;
                 }
             }
-        }));
+            Event::ConfigChanged => self.reload(false, cx),
+        }
+        cx.notify();
     }
+
+    fn on_activity(&mut self, new: CurrentActivity, cx: &mut Context<Self>) {
+        let busy = |s: i64| matches!(s, 1 | 3);
+        if busy(new.state) && !busy(self.current.state) {
+            self.steps.clear();
+        }
+        if busy(new.state) {
+            if new.state == 3 {
+                self.target = Some("-1".into());
+            } else if let Some(p) = self.pending.clone().filter(|p| p != "-1") {
+                self.target.get_or_insert(p);
+            }
+            self.pending = None;
+        } else {
+            self.target = None;
+            let done = match self.pending.as_deref() {
+                Some("-1") => new.state == 0,
+                Some(id) => new.running_id() == Some(id),
+                None => false,
+            };
+            if done {
+                self.pending = None;
+            }
+        }
+        let switched = new.running_id() != self.current.running_id();
+        self.current = new;
+        if switched {
+            self.refresh_keymap();
+            self.last_sent = None;
+            self.held = None;
+            if self.sheet == Some(Sheet::More) {
+                self.sheet = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn on_progress(&mut self, step: Progress) {
+        if step.step <= 1 && !self.steps.is_empty() {
+            self.steps.clear();
+        }
+        self.target = Some(if step.state == 3 {
+            "-1".to_string()
+        } else {
+            step.activity.clone()
+        });
+        match self.steps.iter_mut().find(|s| s.step == step.step) {
+            Some(s) => *s = step,
+            None => self.steps.push(step),
+        }
+    }
+
+    fn running_activity(&self) -> Option<&Activity> {
+        let id = self.current.running_id()?;
+        self.activities.iter().find(|a| a.id == id)
+    }
+
+    fn activity_name(&self, id: &str) -> Option<String> {
+        self.activities
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.name.clone())
+    }
+
+    fn refresh_keymap(&mut self) {
+        self.keymap = match self.running_activity() {
+            Some(a) => Keymap::new(&activity_devices(a, &self.devices)),
+            None => Keymap::default(),
+        };
+    }
+
+    fn show_snack(&mut self, text: impl Into<SharedString>, error: bool, cx: &mut Context<Self>) {
+        self.snack = Some(Snack {
+            text: text.into(),
+            error,
+        });
+        // 4 s for information, 8 s for an error (docs/UI_DESIGN.md 8).
+        let shown = Duration::from_secs(if error { 8 } else { 4 });
+        self.snack_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(shown).await;
+            this.update(cx, |this, cx| {
+                this.snack = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    // ---- Remote: doing things -------------------------------------------------------------------
 
     fn start_activity(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
+        self.sheet = None;
         self.pending = Some(id.clone());
-        self.remote_error = None;
+        self.steps.clear();
         cx.notify();
         self.run(cx, "Couldn't start the activity", move || hub.start(&id));
     }
 
     fn power_off(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
+        self.sheet = None;
         self.pending = Some("-1".into());
-        self.remote_error = None;
+        self.steps.clear();
         cx.notify();
         self.run(cx, "Couldn't turn off", move || hub.power_off());
-    }
-
-    fn send(&mut self, device: String, command: String, cx: &mut Context<Self>) {
-        let Some(hub) = self.hub.clone() else { return };
-        self.run(cx, "Couldn't send the command", move || {
-            hub.send(&device, &command)
-        });
     }
 
     fn run(
@@ -379,9 +615,8 @@ impl HngApp {
                     if e == HubError::Unauthorized {
                         this.show_sign_in(cx);
                     } else {
-                        this.remote_error = Some(format!("{what}: {e}"));
+                        this.show_snack(format!("{what}: {e}"), true, cx);
                     }
-                    cx.notify();
                 })
                 .ok();
             }
@@ -389,80 +624,171 @@ impl HngApp {
         .detach();
     }
 
-    // ---- Views ----------------------------------------------------------------------------------
+    fn note_sent(&mut self, label: &str, binding: &Binding) {
+        self.last_sent =
+            Some(format!("{label} → {} · {}", binding.device_name, binding.command).into());
+    }
+
+    /// A key touched: volume, channel and the arrows start at once and repeat while held; the
+    /// others wait for the lift (docs/UI_DESIGN.md 10.1).
+    fn key_down(&mut self, key: Key, cx: &mut Context<Self>) {
+        let Some(binding) = self.keymap.binding(key) else {
+            return;
+        };
+        haptics::tap();
+        if !key.repeats() {
+            self.armed = Some(key);
+            return;
+        }
+        self.release_held();
+        let Some(sender) = &self.sender else { return };
+        sender.send(&binding.device_id, &binding.command, KeyAction::Press);
+        self.note_sent(&key.label(), &binding);
+        // The Hub stops repeating after 600 ms without a hold; one every 250 ms keeps it going.
+        // A lift that never arrives (the app sent to the background) ends it after 30 s.
+        let heartbeat = cx.spawn(async move |this, cx| {
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(30) {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let still = this.update(cx, |this, _| match (&this.held, &this.sender) {
+                    (Some(held), Some(sender)) if held.key == key => {
+                        let b = &held.binding;
+                        sender.send(&b.device_id, &b.command, KeyAction::Hold);
+                        true
+                    }
+                    _ => false,
+                });
+                if !matches!(still, Ok(true)) {
+                    return;
+                }
+            }
+            this.update(cx, |this, _| this.release_held()).ok();
+        });
+        self.held = Some(Held {
+            key,
+            binding,
+            _heartbeat: heartbeat,
+        });
+        cx.notify();
+    }
+
+    /// A finger lifted, on the key (`inside`) or after sliding off it.
+    fn key_up(&mut self, key: Key, inside: bool, cx: &mut Context<Self>) {
+        if self.held.as_ref().is_some_and(|h| h.key == key) {
+            self.release_held();
+            cx.notify();
+        }
+        if self.armed == Some(key) {
+            self.armed = None;
+            if inside && let Some(binding) = self.keymap.binding(key) {
+                self.send_tap(&key.label(), &binding);
+            }
+            cx.notify();
+        }
+    }
+
+    fn release_held(&mut self) {
+        if let (Some(held), Some(sender)) = (self.held.take(), &self.sender) {
+            let b = &held.binding;
+            sender.send(&b.device_id, &b.command, KeyAction::Release);
+        }
+    }
+
+    fn send_tap(&mut self, label: &str, binding: &Binding) {
+        if let Some(sender) = &self.sender {
+            sender.send(&binding.device_id, &binding.command, KeyAction::Tap);
+            self.note_sent(label, binding);
+        }
+    }
+
+    fn open_sheet(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
+        self.sheet = Some(sheet);
+        cx.notify();
+    }
+
+    // ---- Views: Connect and Sign in -------------------------------------------------------------
 
     fn connect_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = div().flex().flex_col().gap_2();
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .rounded(px(20.))
+            .bg(theme::card())
+            .overflow_hidden();
         for (i, h) in self.found.clone().into_iter().enumerate() {
             let detail = format!(
                 "{}{}",
                 h.origin.trim_start_matches("http://"),
                 h.version
                     .as_deref()
-                    .map(|v| format!(" · {v}"))
+                    .map(|v| format!(" · version {v}"))
                     .unwrap_or_default()
             );
             list = list.child(
-                div()
-                    .id(("hub", i))
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .p_4()
-                    .rounded_xl()
-                    .bg(theme::card())
-                    .active(|s| s.bg(theme::key_raised()))
-                    .child(
-                        div()
-                            .text_size(px(17.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(h.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .text_color(theme::muted())
-                            .child(detail),
-                    )
+                row(("hub", i), i > 0)
+                    .child(ui::icon_tile("hub", false))
+                    .child(row_text(h.name.clone(), detail))
+                    .child(ui::icon("chevron-right", 20., theme::muted()))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.open_hub(h.origin.clone(), Some(h.name.clone()), cx)
                     })),
             );
         }
-        let status: SharedString = if self.searching {
-            "Looking for Hubs on this network…".into()
+        let status: Option<SharedString> = if self.searching {
+            Some("Looking for Hubs on this network…".into())
         } else if let Some(e) = &self.search_error {
-            format!("Search failed: {e}").into()
+            Some(format!("Search failed: {e}").into())
         } else if self.found.is_empty() {
-            "No Hub found on this network.".into()
+            Some("No Hub found on this network.".into())
         } else {
-            "".into()
+            None
         };
 
         div()
             .flex()
             .flex_col()
             .gap_4()
-            .child(title("Connect to a Hub"))
-            .child(list)
-            .when(!status.is_empty(), |d| {
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(ui::screen_title("Connect to a Hub"))
+                    .child(ui::subtitle("Hubs on this Wi-Fi show up here.")),
+            )
+            .when(!self.found.is_empty(), |d| d.child(list))
+            .when_some(status, |d, s| {
                 d.child(
                     div()
-                        .text_color(theme::muted())
-                        .text_size(px(15.))
-                        .child(status),
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .when(self.searching, |d| d.child(ui::dot(theme::warning())))
+                        .child(ui::subtitle(s)),
                 )
             })
             .child(
-                button("search", "Search again", theme::key(), theme::text())
-                    .when(self.searching, |b| b.opacity(0.5))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx))),
+                ui::button(
+                    "search",
+                    if self.searching {
+                        "Searching…"
+                    } else {
+                        "Search again"
+                    },
+                    Tone::Tonal,
+                )
+                .when(self.searching, |b| b.opacity(0.5))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx))),
             )
-            .child(section_label("Or type its address"))
+            .child(ui::section_label("Or type its address"))
             .child(self.address.clone())
-            .when_some(self.connect_error.clone(), |d, e| d.child(error_text(e)))
+            .when_some(self.connect_error.clone(), |d, e| {
+                d.child(ui::error_text(e))
+            })
             .child(
-                button("connect", "Connect", theme::accent(), theme::on_accent())
+                ui::button("connect", "Connect", Tone::Filled)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect_typed(cx))),
             )
             .into_any_element()
@@ -473,261 +799,1030 @@ impl HngApp {
             .flex()
             .flex_col()
             .gap_3()
-            .child(title("Sign in"))
             .child(
                 div()
-                    .text_color(theme::muted())
-                    .text_size(px(15.))
-                    .child(format!(
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .pb_2()
+                    .child(ui::screen_title("Sign in"))
+                    .child(ui::subtitle(format!(
                         "{} asks for a user name and password.",
                         self.hub_name
-                    )),
+                    ))),
             )
             .child(self.username.clone())
             .child(self.password.clone())
-            .when_some(self.sign_in_error.clone(), |d, e| d.child(error_text(e)))
+            .when_some(self.sign_in_error.clone(), |d, e| {
+                d.child(ui::error_text(e))
+            })
             .child(
-                button(
+                ui::button(
                     "sign-in",
                     if self.signing_in {
                         "Signing in…"
                     } else {
                         "Sign in"
                     },
-                    theme::accent(),
-                    theme::on_accent(),
+                    Tone::Filled,
                 )
+                .mt_2()
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_in(cx))),
             )
             .child(
-                button(
-                    "other-hub",
-                    "Choose another Hub",
-                    theme::key(),
-                    theme::text(),
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx))),
+                ui::button("other-hub", "Choose another Hub", Tone::Tonal).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx)),
+                ),
             )
             .into_any_element()
     }
 
-    fn remote_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let running = self.current.running_id().map(str::to_string);
-        let state = self.current.state;
-        let mut col = div().flex().flex_col().gap_3();
+    // ---- Views: Remote --------------------------------------------------------------------------
 
+    fn remote_view(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         if !self.loaded {
-            col = col.child(div().text_color(theme::muted()).child("Loading…"));
-        }
-        if let Some(e) = self.remote_error.clone() {
-            col = col.child(error_text(e));
-        }
-
-        col = col.child(section_label("Activities"));
-        for (i, a) in self.activities.clone().into_iter().enumerate() {
-            let is_running = running.as_deref() == Some(a.id.as_str());
-            let is_pending = self.pending.as_deref() == Some(a.id.as_str());
-            let label: Option<(&str, Hsla)> = if is_running {
-                match state {
-                    1 => Some(("Starting…", theme::accent())),
-                    3 => Some(("Stopping…", theme::muted())),
-                    _ => Some(("Running", theme::live())),
+            return match self.remote_error.clone() {
+                Some(e) => {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .child(ui::error_text(e))
+                        .child(ui::button("retry", "Try again", Tone::Tonal).on_click(
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.reload(true, cx)),
+                        ))
+                        .into_any_element()
                 }
-            } else if is_pending {
-                Some(("Starting…", theme::accent()))
-            } else {
-                None
+                None => ui::subtitle("Loading…").into_any_element(),
             };
-            let id = a.id.clone();
-            col = col.child(
-                div()
-                    .id(("activity", i))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
-                    .py_3p5()
-                    .rounded_xl()
-                    .bg(if is_running {
-                        theme::running()
-                    } else {
-                        theme::card()
-                    })
-                    .border_1()
-                    .border_color(if is_running {
-                        theme::accent()
-                    } else {
-                        theme::card()
-                    })
-                    .active(|s| s.bg(theme::key_raised()))
-                    .child(
-                        div()
-                            .text_size(px(17.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(a.name.clone()),
-                    )
-                    .when_some(label, |d, (text, color)| {
-                        d.child(div().text_size(px(14.)).text_color(color).child(text))
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.start_activity(id.clone(), cx)
-                    })),
-            );
         }
-        if self.loaded && self.activities.is_empty() {
-            col = col.child(
-                div()
-                    .text_color(theme::muted())
-                    .child("This Hub has no activities yet."),
-            );
+        let busy = matches!(self.current.state, 1 | 3) || self.pending.is_some();
+        if busy {
+            self.transition_view()
+        } else if self.running_activity().is_some() {
+            self.running_view(width, cx)
+        } else {
+            self.off_view(cx)
         }
-
-        if running.is_some() || self.pending.as_deref() == Some("-1") {
-            col = col.child(
-                button(
-                    "power-off",
-                    if self.pending.as_deref() == Some("-1") || state == 3 {
-                        "Turning off…"
-                    } else {
-                        "Turn off"
-                    },
-                    theme::power(),
-                    theme::on_power(),
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
-            );
-        }
-
-        if let Some(activity) = running
-            .as_deref()
-            .and_then(|id| self.activities.iter().find(|a| a.id == id))
-        {
-            for (di, device) in activity_devices(activity, &self.devices)
-                .into_iter()
-                .enumerate()
-            {
-                col = col.child(section_label(&device.name));
-                let names = device.command_names();
-                if names.is_empty() {
-                    col = col.child(div().text_color(theme::muted()).child("No commands"));
-                    continue;
-                }
-                let mut keys = div().flex().flex_wrap().gap_2();
-                for (ci, name) in names.into_iter().enumerate() {
-                    let device_id = device.id.clone();
-                    let command = name.clone();
-                    keys = keys.child(
-                        div()
-                            .id(SharedString::from(format!("cmd-{di}-{ci}")))
-                            .px_3()
-                            .py_2p5()
-                            .min_w(px(64.))
-                            .flex()
-                            .justify_center()
-                            .rounded_lg()
-                            .bg(theme::key())
-                            .text_size(px(15.))
-                            .active(|s| {
-                                s.bg(theme::accent_container())
-                                    .text_color(theme::on_accent_container())
-                            })
-                            .child(name)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.send(device_id.clone(), command.clone(), cx)
-                            })),
-                    );
-                }
-                col = col.child(keys);
-            }
-        }
-        col.into_any_element()
     }
 
-    fn header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let show_menu = self.screen == Screen::Remote;
+    fn activity_card(&self, a: &Activity, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let devices: Vec<String> = activity_devices(a, &self.devices)
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        let id = a.id.clone();
+        row(("activity", i), i > 0)
+            .child(ui::icon_tile(ui::activity_icon(a), false))
+            .child(row_text(
+                a.name.clone(),
+                if devices.is_empty() {
+                    "No devices".to_string()
+                } else {
+                    devices.join(" · ")
+                },
+            ))
+            .child(ui::icon("start", 26., theme::accent()))
+            .on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.start_activity(id.clone(), cx)),
+            )
+    }
+
+    /// 7.1: nothing running.
+    fn off_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .rounded(px(20.))
+            .bg(theme::card())
+            .overflow_hidden();
+        for (i, a) in self.activities.clone().iter().enumerate() {
+            list = list.child(self.activity_card(a, i, cx));
+        }
         div()
             .flex()
-            .items_center()
-            .justify_between()
-            .px_4()
-            .py_3()
-            .bg(theme::nav())
-            .border_b_1()
-            .border_color(theme::border())
+            .flex_col()
+            .gap_4()
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme::muted())
-                            .child("Harmony-NG"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(17.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(if self.hub_name.is_empty() {
-                                SharedString::from("No Hub")
-                            } else {
-                                self.hub_name.clone()
-                            }),
-                    ),
+                    .gap_1()
+                    .child(ui::screen_title("Everything's off"))
+                    .child(ui::subtitle("What do you want to do?")),
             )
-            .when(show_menu, |d| {
+            .when(!self.activities.is_empty(), |d| d.child(list))
+            .when(self.activities.is_empty(), |d| {
                 d.child(
                     div()
-                        .id("menu")
-                        .px_3()
-                        .py_1p5()
-                        .rounded_lg()
-                        .bg(theme::key())
-                        .active(|s| s.bg(theme::key_raised()))
-                        .child("Account")
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_3()
+                        .py_10()
+                        .child(ui::icon("tv", 40., theme::muted()))
+                        .child(ui::subtitle(
+                            "This Hub has no activities yet. Make one in the Hub's web page.",
+                        )),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// 7.2: starting or stopping, with the steps as the Hub runs them.
+    fn transition_view(&mut self) -> AnyElement {
+        let target = self.target.clone().or_else(|| self.pending.clone());
+        let stopping = target.as_deref() == Some("-1") || self.current.state == 3;
+        let name = if stopping {
+            self.running_activity()
+                .map(|a| a.name.clone())
+                .unwrap_or_else(|| "Everything".into())
+        } else {
+            target
+                .as_deref()
+                .and_then(|id| self.activity_name(id))
+                .unwrap_or_else(|| "Switching".into())
+        };
+        let icon = if stopping {
+            "power"
+        } else {
+            target
+                .as_deref()
+                .and_then(|id| self.activities.iter().find(|a| a.id == id))
+                .map(ui::activity_icon)
+                .unwrap_or("tv")
+        };
+        let total = self.steps.iter().map(|s| s.total).max().unwrap_or(0);
+        let done = self.steps.iter().map(|s| s.step).max().unwrap_or(0);
+        let fraction = if total > 0 {
+            done as f32 / total as f32
+        } else {
+            0.
+        };
+        let queued = self
+            .current
+            .queued
+            .as_deref()
+            .filter(|q| Some(*q) != target.as_deref())
+            .map(|q| match q {
+                "-1" => "Next: Turn off".to_string(),
+                id => format!(
+                    "Next: {}",
+                    self.activity_name(id).unwrap_or_else(|| id.to_string())
+                ),
+            });
+
+        let mut steps = div()
+            .flex()
+            .flex_col()
+            .rounded(px(20.))
+            .bg(theme::card())
+            .overflow_hidden();
+        for (i, s) in self.steps.iter().enumerate() {
+            let last = i + 1 == self.steps.len();
+            let (glyph, color): (&'static str, Hsla) = if s.error.is_some() {
+                ("alert", theme::error())
+            } else if last && done < total {
+                ("more", theme::accent())
+            } else {
+                ("check", theme::live())
+            };
+            steps =
+                steps.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .px_4()
+                        .py_3()
+                        .when(i > 0, |d| d.border_t_1().border_color(theme::border()))
+                        .child(ui::icon(glyph, 20., color))
+                        .child(div().flex_1().text_size(px(size::BODY)).child(
+                            if s.desc.is_empty() {
+                                format!("Step {}", s.step)
+                            } else {
+                                s.desc.clone()
+                            },
+                        ))
+                        .when(s.error.is_some(), |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(size::CAPTION))
+                                    .text_color(theme::error())
+                                    .child("Not sent"),
+                            )
+                        }),
+                );
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_5()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(ui::icon_tile(icon, true))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(size::REMOTE_TITLE))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(ui::dot(theme::warning()))
+                                    .child(ui::subtitle(if stopping {
+                                        "Turning off…"
+                                    } else {
+                                        "Starting…"
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(6.))
+                    .w_full()
+                    .rounded_full()
+                    .bg(theme::key())
+                    .child(
+                        div()
+                            .h_full()
+                            .rounded_full()
+                            .bg(theme::accent())
+                            .w(gpui::relative(fraction.max(0.04))),
+                    ),
+            )
+            .when(!self.steps.is_empty(), |d| d.child(steps))
+            .when_some(queued, |d, q| d.child(ui::subtitle(q)))
+            .into_any_element()
+    }
+
+    /// 7.3: the remote of the running activity.
+    fn running_view(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let Some(activity) = self.running_activity().cloned() else {
+            return div().into_any_element();
+        };
+        let devices = activity_devices(&activity, &self.devices);
+        let names: Vec<String> = devices.iter().map(|d| d.name.clone()).collect();
+
+        // State strip: only what a source reports (docs/UI_DESIGN.md 9).
+        let mut chips: Vec<(String, Hsla)> = Vec::new();
+        for d in &devices {
+            if let Some(s) = self.device_states.get(&d.id) {
+                for (i, fact) in s.facts().into_iter().enumerate() {
+                    let unknown = s.available == Some(false);
+                    let text = if i == 0 {
+                        format!("{} {}", short_name(&d.name), fact)
+                    } else {
+                        fact
+                    };
+                    chips.push((
+                        text,
+                        if unknown {
+                            theme::warning()
+                        } else {
+                            theme::text()
+                        },
+                    ));
+                }
+            }
+        }
+
+        let header =
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .id("switch")
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .rounded(px(14.))
+                        .active(|s| s.opacity(0.7))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.menu_open = !this.menu_open;
+                            this.open_sheet(Sheet::Switch, cx)
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_size(px(size::REMOTE_TITLE))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .truncate()
+                                        .child(activity.name.clone()),
+                                )
+                                .child(ui::icon("chevron-down", 22., theme::muted())),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(ui::dot(if self.link == Link::Live {
+                                    theme::live()
+                                } else {
+                                    theme::warning()
+                                }))
+                                .child(
+                                    div()
+                                        .text_size(px(size::SUBTITLE))
+                                        .text_color(theme::muted())
+                                        .truncate()
+                                        .child(names.join(" · ")),
+                                ),
+                        ),
+                )
+                .child(
+                    ui::round_button("power", "power", theme::power(), theme::on_power()).on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                            haptics::tap();
+                            this.power_off(cx)
+                        }),
+                    ),
+                );
+
+        // The D-pad takes the room left between the rockers.
+        let rocker_w = 64.;
+        let dpad = (width - 32. - 2. * rocker_w - 24.).clamp(200., 264.);
+        let utility_h = 52.;
+        let rocker_h = dpad + 12. + utility_h;
+        let home = if self.keymap.binding(Key::Home).is_some() {
+            Key::Home
+        } else {
+            Key::Menu
+        };
+
+        let transport = div()
+            .flex()
+            .gap_2()
+            .child(self.icon_key(Key::Rewind, "rewind", cx))
+            .child(self.icon_key(Key::Play, "play", cx))
+            .child(self.icon_key(Key::Pause, "pause", cx))
+            .child(self.icon_key(Key::FastForward, "forward", cx))
+            .child(
+                key_base("more-keys")
+                    .flex_1()
+                    .h(px(52.))
+                    .active(|s| s.bg(theme::key_raised()))
+                    .child(ui::icon("more", 24., theme::text()))
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(Sheet::More, cx)),
+                    ),
+            );
+
+        let utility = div()
+            .w(px(dpad))
+            .flex()
+            .justify_between()
+            .child(self.round_key(Key::Back, "back", utility_h, cx))
+            .child(self.round_key(
+                home,
+                if home == Key::Home { "home" } else { "menu" },
+                utility_h,
+                cx,
+            ))
+            .child(self.round_key(Key::Exit, "close", utility_h, cx))
+            .child(self.round_key(Key::Mute, "mute", utility_h, cx));
+
+        let keypad = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(self.rocker(
+                "VOL",
+                Key::VolumeUp,
+                Key::VolumeDown,
+                rocker_w,
+                rocker_h,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_3()
+                    .child(self.dpad(dpad, cx))
+                    .child(utility),
+            )
+            .child(self.rocker(
+                "CH",
+                Key::ChannelUp,
+                Key::ChannelDown,
+                rocker_w,
+                rocker_h,
+                cx,
+            ));
+
+        let status = div()
+            .h(px(20.))
+            .flex()
+            .justify_center()
+            .text_size(px(size::SUBTITLE))
+            .text_color(theme::muted())
+            .child(
+                self.last_sent
+                    .clone()
+                    .unwrap_or_else(|| "Hold Vol, Ch or an arrow to repeat it".into()),
+            );
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(header)
+            .when(!chips.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1p5()
+                        // Without the event stream the state may be old: shown, but faded.
+                        .when(self.link != Link::Live, |d| d.opacity(0.45))
+                        .children(chips.into_iter().map(|(t, c)| ui::chip(t, c))),
+                )
+            })
+            .child(transport)
+            .child(keypad)
+            .child(status)
+            .into_any_element()
+    }
+
+    fn is_pressed(&self, key: Key) -> bool {
+        self.armed == Some(key) || self.held.as_ref().is_some_and(|h| h.key == key)
+    }
+
+    /// Wires a key's touches (docs/UI_DESIGN.md 10.1) and shows it pressed while it is.
+    fn wire(
+        &self,
+        el: Div,
+        key: Key,
+        pressed: impl FnOnce(Div) -> Div,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.keymap.binding(key).is_none() {
+            // No device of this activity has the command: shown, but dimmed and silent.
+            return el.opacity(0.3).into_any_element();
+        }
+        let el = if self.is_pressed(key) {
+            pressed(el)
+        } else {
+            el
+        };
+        let (on_down, on_up) = (cx.entity().downgrade(), cx.entity().downgrade());
+        press(
+            el,
+            move |_, cx| {
+                on_down.update(cx, |this, cx| this.key_down(key, cx)).ok();
+            },
+            move |inside, _, cx| {
+                on_up
+                    .update(cx, |this, cx| this.key_up(key, inside, cx))
+                    .ok();
+            },
+        )
+        .into_any_element()
+    }
+
+    fn icon_key(&self, key: Key, icon: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let el = div()
+            .flex_1()
+            .h(px(52.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(14.))
+            .bg(theme::key())
+            .child(ui::icon(icon, 24., theme::text()));
+        self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+    }
+
+    fn round_key(
+        &self,
+        key: Key,
+        icon: &'static str,
+        diameter: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let el = div()
+            .size(px(diameter))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(theme::key())
+            .child(ui::icon(icon, 22., theme::text()));
+        self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+    }
+
+    fn rocker(
+        &self,
+        label: &'static str,
+        up: Key,
+        down: Key,
+        w: f32,
+        h: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let half = |key: Key, icon: &'static str, cx: &mut Context<Self>| {
+            let el = div()
+                .flex_1()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .child(ui::icon(icon, 26., theme::text()));
+            self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+        };
+        div()
+            .w(px(w))
+            .h(px(h))
+            .flex()
+            .flex_col()
+            .items_center()
+            .rounded_full()
+            .bg(theme::key())
+            .child(half(up, "plus", cx))
+            .child(
+                div()
+                    .text_size(px(size::OVERLINE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::muted())
+                    .child(label),
+            )
+            .child(half(down, "minus", cx))
+    }
+
+    fn dpad(&self, d: f32, cx: &mut Context<Self>) -> Div {
+        let (edge, middle) = (d * 0.3, d * 0.4);
+        let arm = |key: Key,
+                   icon: &'static str,
+                   place: fn(Div, f32, f32) -> Div,
+                   cx: &mut Context<Self>| {
+            let el = place(div().absolute(), edge, middle)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .child(ui::icon(icon, 30., theme::text()));
+            self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+        };
+        let ok = div()
+            .absolute()
+            .left(px(edge))
+            .top(px(edge))
+            .size(px(middle))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(theme::accent_container())
+            .text_color(theme::on_accent_container())
+            .text_size(px(18.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child("OK");
+        let ok = self.wire(
+            ok,
+            Key::Select,
+            |d| d.bg(theme::accent()).text_color(theme::on_accent()),
+            cx,
+        );
+        div()
+            .relative()
+            .size(px(d))
+            .rounded_full()
+            .bg(theme::key())
+            .child(arm(
+                Key::Up,
+                "chevron-up",
+                |d, edge, middle| d.top_0().left(px(edge)).w(px(middle)).h(px(edge)),
+                cx,
+            ))
+            .child(arm(
+                Key::Down,
+                "chevron-down",
+                |d, edge, middle| d.bottom_0().left(px(edge)).w(px(middle)).h(px(edge)),
+                cx,
+            ))
+            .child(arm(
+                Key::Left,
+                "chevron-left",
+                |d, edge, middle| d.left_0().top(px(edge)).w(px(edge)).h(px(middle)),
+                cx,
+            ))
+            .child(arm(
+                Key::Right,
+                "chevron-right",
+                |d, edge, middle| d.right_0().top(px(edge)).w(px(edge)).h(px(middle)),
+                cx,
+            ))
+            .child(ok)
+    }
+
+    // ---- Sheets ---------------------------------------------------------------------------------
+
+    fn switch_sheet(&mut self, cx: &mut Context<Self>) -> Div {
+        let running = self.current.running_id().map(str::to_string);
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .rounded(px(20.))
+            .bg(theme::card())
+            .overflow_hidden();
+        let others: Vec<Activity> = self
+            .activities
+            .iter()
+            .filter(|a| Some(a.id.as_str()) != running.as_deref())
+            .cloned()
+            .collect();
+        for (i, a) in others.iter().enumerate() {
+            list = list.child(self.activity_card(a, i, cx));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(sheet_title("Switch activity"))
+            .when(!others.is_empty(), |d| d.child(list))
+            .child(
+                ui::button("all-off", "Turn everything off", Tone::Power)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
+            )
+    }
+
+    fn more_sheet(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
+        let cell = ((width - 32. - 3. * 8.) / 4.).floor();
+        let colours = [Key::Red, Key::Green, Key::Yellow, Key::Blue];
+        let keys: Vec<Key> = Key::MORE
+            .iter()
+            .copied()
+            .filter(|k| !colours.contains(k) && self.keymap.binding(*k).is_some())
+            .collect();
+        let has_colours = colours.iter().any(|k| self.keymap.binding(*k).is_some());
+
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(sheet_title("More keys"));
+        if !keys.is_empty() {
+            let mut grid = div().flex().flex_wrap().gap_2();
+            for key in keys {
+                grid = grid.with_key(
+                    self.sheet_key(key, cell, 52.)
+                        .text_size(px(size::SUBTITLE))
+                        .child(key.label()),
+                    cx,
+                );
+            }
+            body = body.child(grid);
+        }
+        if has_colours {
+            let mut row = div().flex().gap_2();
+            for (key, colour) in colours.iter().zip(theme::colour_keys()) {
+                row = row.with_key(
+                    self.sheet_key(*key, cell, 44.)
+                        .child(div().w(px(28.)).h(px(6.)).rounded_full().bg(colour)),
+                    cx,
+                );
+            }
+            body = body.child(row);
+        }
+        if self.keymap.has_numbers() {
+            let pad_cell = ((width - 32. - 2. * 8.) / 3.).floor();
+            let mut pad = div().flex().flex_wrap().gap_2();
+            let mut keys: Vec<Key> = (1..=9).map(Key::Number).collect();
+            keys.extend([Key::NumberDash, Key::Number(0), Key::NumberEnter]);
+            for key in keys {
+                pad = pad.with_key(
+                    self.sheet_key(key, pad_cell, 48.)
+                        .text_size(px(18.))
+                        .child(key.label()),
+                    cx,
+                );
+            }
+            body = body.child(ui::section_label("Numbers")).child(pad);
+        }
+
+        body = body.child(ui::section_label("All device commands"));
+        let devices = self
+            .running_activity()
+            .map(|a| activity_devices(a, &self.devices))
+            .unwrap_or_default();
+        for (di, device) in devices.into_iter().enumerate() {
+            let names = device.command_names();
+            let mut group = div().flex().flex_wrap().gap_2();
+            for (ci, name) in names.iter().enumerate() {
+                let binding = Binding {
+                    device_id: device.id.clone(),
+                    device_name: device.name.clone(),
+                    command: name.clone(),
+                };
+                let label = name.clone();
+                group = group.child(
+                    div()
+                        .id(SharedString::from(format!("cmd-{di}-{ci}")))
+                        .h(px(40.))
+                        .px_3()
+                        .flex()
+                        .items_center()
+                        .rounded(px(10.))
+                        .bg(theme::card())
+                        .text_size(px(size::SUBTITLE))
+                        .active(|s| {
+                            s.bg(theme::accent_container())
+                                .text_color(theme::on_accent_container())
+                        })
+                        .child(name.clone())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            haptics::tap();
+                            this.send_tap(&label, &binding);
                             cx.notify();
+                        })),
+                );
+            }
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(size::BODY))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(device.name.clone()),
+                    )
+                    .child(if names.is_empty() {
+                        ui::subtitle("No commands").into_any_element()
+                    } else {
+                        group.into_any_element()
+                    }),
+            );
+        }
+        body
+    }
+
+    /// A key of the More keys sheet: a tap sends it once; dimmed when nothing has it.
+    fn sheet_key(&self, key: Key, w: f32, h: f32) -> SheetKey {
+        SheetKey {
+            el: div()
+                .id(SharedString::from(format!("sheet-{}", key_id(key))))
+                .w(px(w))
+                .h(px(h))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(14.))
+                .bg(theme::card())
+                .active(|s| s.bg(theme::key_raised())),
+            key,
+            binding: self.keymap.binding(key),
+        }
+    }
+
+    fn account_sheet(&mut self, cx: &mut Context<Self>) -> Div {
+        let who: SharedString = match &self.login {
+            Some(l) => format!("Signed in as {} ({})", l.username, l.role).into(),
+            None => "This Hub needs no sign-in.".into(),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(sheet_title(self.hub_name.clone()))
+            .child(ui::subtitle(who))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(ui::dot(match self.link {
+                        Link::Live => theme::live(),
+                        _ => theme::warning(),
+                    }))
+                    .child(ui::subtitle(match self.link {
+                        Link::Live => "Following the Hub live",
+                        Link::Connecting => "Connecting…",
+                        Link::Lost(_) => "Reconnecting…",
+                    })),
+            )
+            .when(self.login.is_some(), |d| {
+                d.child(
+                    ui::button("sign-out", "Sign out", Tone::Tonal)
+                        .mt_2()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_out(cx))),
+                )
+            })
+            .child(
+                ui::button("switch-hub", "Choose another Hub", Tone::Tonal).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx)),
+                ),
+            )
+    }
+
+    fn sheet_view(
+        &mut self,
+        sheet: Sheet,
+        width: f32,
+        bottom: gpui::Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let body = match sheet {
+            Sheet::Switch => self.switch_sheet(cx),
+            Sheet::More => self.more_sheet(width, cx),
+            Sheet::Account => self.account_sheet(cx),
+        };
+        let panel = div()
+            .id("sheet")
+            .occlude()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .max_h(gpui::relative(0.85))
+            .flex()
+            .flex_col()
+            .rounded_t(px(28.))
+            .bg(theme::nav())
+            .border_t_1()
+            .border_color(theme::border())
+            .child(
+                div().flex().justify_center().pt_2().pb_1().child(
+                    div()
+                        .w(px(36.))
+                        .h(px(4.))
+                        .rounded_full()
+                        .bg(theme::outline()),
+                ),
+            )
+            .child(
+                div()
+                    .id("sheet-body")
+                    .overflow_y_scroll()
+                    .px_4()
+                    .pt_2()
+                    .pb(bottom + px(16.))
+                    .child(body),
+            )
+            .with_animation(
+                ("sheet-in", sheet as usize),
+                Animation::new(Duration::from_millis(250)).with_easing(ease_out_quint()),
+                |el, t| el.mb(px(-40. * (1. - t))).opacity(0.4 + 0.6 * t),
+            );
+        div()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .id("scrim")
+                    .absolute()
+                    .inset_0()
+                    .bg(theme::scrim())
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.sheet = None;
+                        cx.notify();
+                    }))
+                    .with_animation(
+                        ("scrim-in", sheet as usize),
+                        Animation::new(Duration::from_millis(150)),
+                        |el, t| el.opacity(t),
+                    ),
+            )
+            .child(panel)
+            .into_any_element()
+    }
+
+    // ---- Frame ----------------------------------------------------------------------------------
+
+    fn top_bar(&mut self, cx: &mut Context<Self>) -> Div {
+        let on_remote = self.screen == Screen::Remote;
+        let (dot, title): (Option<Hsla>, SharedString) = if on_remote {
+            (
+                Some(match self.link {
+                    Link::Live => theme::live(),
+                    _ => theme::warning(),
+                }),
+                self.hub_name.clone(),
+            )
+        } else {
+            (None, "Harmony-NG".into())
+        };
+        div()
+            .h(px(52.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .px_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .when_some(dot, |d, c| d.child(ui::dot(c)))
+                    .child(
+                        div()
+                            .text_size(px(size::ROW))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if on_remote {
+                                theme::text()
+                            } else {
+                                theme::muted()
+                            })
+                            .truncate()
+                            .child(title),
+                    ),
+            )
+            .when(on_remote, |d| {
+                d.child(
+                    ui::round_button("account", "account", theme::key(), theme::text())
+                        .size(px(40.))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.open_sheet(Sheet::Account, cx)
                         })),
                 )
             })
     }
 
-    fn menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let who: SharedString = match &self.login {
-            Some(l) => format!("Signed in as {}", l.username).into(),
-            None => "This Hub needs no sign-in".into(),
+    fn banner(&self) -> Option<Div> {
+        let Link::Lost(since) = self.link else {
+            return None;
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_4()
-            .bg(theme::card())
-            .border_b_1()
-            .border_color(theme::border())
-            .child(
-                div()
-                    .text_color(theme::muted())
-                    .text_size(px(14.))
-                    .child(who),
-            )
-            .when(self.login.is_some(), |d| {
-                d.child(
-                    button("sign-out", "Sign out", theme::key(), theme::text())
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_out(cx))),
-                )
-            })
-            .child(
-                button(
-                    "switch-hub",
-                    "Choose another Hub",
-                    theme::key(),
-                    theme::text(),
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx))),
-            )
-            .into_any_element()
+        (self.screen == Screen::Remote && since.elapsed() >= Duration::from_secs(2)).then(|| {
+            div()
+                .mx_4()
+                .mb_2()
+                .px_4()
+                .py_2p5()
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded(px(14.))
+                .bg(theme::key())
+                .child(ui::dot(theme::warning()))
+                .child(ui::subtitle("Can't reach the Hub. Reconnecting…"))
+        })
+    }
+}
+
+/// A More keys sheet key being built; `child` and `text_size` style it, and the parent's
+/// `with_key(.., cx)` wires the tap.
+struct SheetKey {
+    el: Stateful<Div>,
+    key: Key,
+    binding: Option<Binding>,
+}
+
+impl SheetKey {
+    fn child(mut self, child: impl IntoElement) -> Self {
+        self.el = self.el.child(child);
+        self
+    }
+
+    fn text_size(mut self, size: gpui::Pixels) -> Self {
+        self.el = self.el.text_size(size);
+        self
+    }
+
+    fn wired(self, cx: &mut Context<HngApp>) -> Stateful<Div> {
+        let SheetKey { el, key, binding } = self;
+        match binding {
+            None => el.opacity(0.3),
+            Some(b) => el.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                haptics::tap();
+                this.send_tap(&key.label(), &b);
+                cx.notify();
+            })),
+        }
+    }
+}
+
+trait WithKey {
+    fn with_key(self, key: SheetKey, cx: &mut Context<HngApp>) -> Self;
+}
+
+impl WithKey for Div {
+    fn with_key(self, key: SheetKey, cx: &mut Context<HngApp>) -> Self {
+        self.child(key.wired(cx))
     }
 }
 
@@ -735,75 +1830,135 @@ impl Render for HngApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let insets = window.insets();
         let top = insets.safe_area.top;
+        let safe_bottom = insets.safe_area.bottom;
         // The keyboard covers the bottom: keep the fields above it.
-        let bottom = insets.safe_area.bottom.max(insets.ime.bottom);
+        let bottom = safe_bottom.max(insets.ime.bottom);
+        let width = f32::from(window.viewport_size().width);
 
+        let remote = self.screen == Screen::Remote;
         let body = match self.screen {
-            Screen::Loading => div()
-                .text_color(theme::muted())
-                .child("Connecting…")
-                .into_any_element(),
+            Screen::Loading => ui::subtitle("Connecting…").into_any_element(),
             Screen::Connect => self.connect_view(cx),
             Screen::SignIn => self.sign_in_view(cx),
-            Screen::Remote => self.remote_view(cx),
+            Screen::Remote => self.remote_view(width, cx),
         };
-        let menu = (self.menu_open && self.screen == Screen::Remote).then(|| self.menu(cx));
+        let sheet = self
+            .sheet
+            .filter(|_| remote)
+            .map(|s| self.sheet_view(s, width, safe_bottom, cx));
+        let snack = self.snack.as_ref().map(|s| {
+            div()
+                .absolute()
+                .left_4()
+                .right_4()
+                .bottom(safe_bottom + px(16.))
+                .px_4()
+                .py_3()
+                .flex()
+                .items_center()
+                .gap_3()
+                .rounded(px(14.))
+                .bg(theme::inverse())
+                .text_color(theme::on_inverse())
+                .text_size(px(size::BODY))
+                .shadow_lg()
+                .when(s.error, |d| {
+                    d.child(ui::icon("alert", 20., theme::on_inverse()))
+                })
+                .child(div().flex_1().child(s.text.clone()))
+                .with_animation(
+                    SharedString::from(format!("snack-{}", s.text)),
+                    Animation::new(Duration::from_millis(150)),
+                    |el, t| el.opacity(t),
+                )
+        });
 
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(theme::canvas())
             .text_color(theme::text())
-            .text_size(px(16.))
+            .text_size(px(size::ROW))
             .pt(top)
-            .child(self.header(cx))
-            .children(menu)
+            .child(self.top_bar(cx))
+            .children(self.banner())
             .child(
                 div()
                     .id("content")
                     .flex_1()
                     .overflow_y_scroll()
-                    .child(div().p_4().pb(bottom + px(16.)).child(body)),
+                    .child(div().px_4().pt_2().pb(bottom + px(16.)).child(body)),
             )
+            .children(sheet)
+            .children(snack)
     }
 }
 
-fn title(text: &str) -> impl IntoElement {
+// ---- Pieces -------------------------------------------------------------------------------------
+
+/// A list row, 64 px or more, with a hairline above all but the first.
+fn row(id: impl Into<ElementId>, hairline: bool) -> Stateful<Div> {
     div()
-        .text_size(px(26.))
-        .font_weight(FontWeight::BOLD)
-        .child(text.to_string())
+        .id(id)
+        .min_h(px(68.))
+        .px_4()
+        .py_3()
+        .flex()
+        .items_center()
+        .gap_3()
+        .when(hairline, |d| d.border_t_1().border_color(theme::border()))
+        .active(|s| s.bg(theme::key_raised()))
 }
 
-fn section_label(text: &str) -> impl IntoElement {
+fn row_text(title: impl Into<SharedString>, detail: impl Into<SharedString>) -> Div {
     div()
-        .pt_2()
-        .text_size(px(13.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::muted())
-        .child(text.to_uppercase())
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .child(
+            div()
+                .text_size(px(size::ROW))
+                .font_weight(FontWeight::MEDIUM)
+                .truncate()
+                .child(title.into()),
+        )
+        .child(
+            div()
+                .text_size(px(size::SUBTITLE))
+                .text_color(theme::muted())
+                .truncate()
+                .child(detail.into()),
+        )
 }
 
-fn error_text(text: String) -> impl IntoElement {
+fn sheet_title(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(15.))
-        .text_color(theme::error())
-        .child(text)
+        .text_size(px(size::SHEET_TITLE))
+        .font_weight(FontWeight::MEDIUM)
+        .child(text.into())
 }
 
-fn button(id: &'static str, label: &str, bg: Hsla, fg: Hsla) -> gpui::Stateful<gpui::Div> {
+/// A remote key: 14 px radius on the key surface, brighter while pressed.
+fn key_base(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
+        .items_center()
         .justify_center()
-        .px_4()
-        .py_3()
-        .rounded_xl()
-        .bg(bg)
-        .text_color(fg)
-        .text_size(px(17.))
-        .font_weight(FontWeight::MEDIUM)
-        .active(|s| s.opacity(0.7))
-        .child(label.to_string())
+        .rounded(px(14.))
+        .bg(theme::key())
+        .active(|s| s.bg(theme::key_raised()))
+}
+
+fn key_id(key: Key) -> SharedString {
+    format!("key-{key:?}").into()
+}
+
+/// "LG OLED TV" → "TV", "Denon AVR" → "AVR": the last word, for the state chips.
+fn short_name(name: &str) -> &str {
+    name.split_whitespace().last().unwrap_or(name)
 }
