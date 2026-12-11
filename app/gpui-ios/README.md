@@ -34,6 +34,11 @@ It has the shell's three screens, one Rust code base for both systems:
   The transport row is one pill like the Home group: Play a raised circle in the middle, Pause
   to its left, More muted at the end. Under the D-pad, Home leads, a large circle, with Back and Exit (Play when no device has Exit)
   against it as one group; Mute sits in the middle of the volume rocker.
+- **Mac keyboard**: while the remote has focus (any mode but Keyboard), the arrows, Return (OK),
+  Escape or Delete (Back), Space (Play), P (Pause), [ and ] (Rewind, Fast Forward), H (Home),
+  X (Exit), M (Mute), I (Info), G (Guide), = and - (volume), Page Up and Down (channel) and the
+  digits work the remote. Arrows and volume repeat while held, as on screen. Not on iOS: GPUI's
+  iOS platform delivers no hardware keys (no `pressesBegan`), so an iPad keyboard does nothing.
 - **Double presses**: the Hub drops a second press of the same key within 90 ms (its duplicate
   filter), so the sender holds such a repeat until 130 ms after the first: a double press of Home
   reaches the Apple TV as two presses.
@@ -72,6 +77,7 @@ workspace. GPUI comes from git at a fixed commit.
 
 ```sh
 cargo run                                 # macOS window
+scripts/build-mac.sh                      # macOS app bundle, target/release/HNG GPUI.app, signed ad hoc
 scripts/build-ios.sh sim [SIMULATOR_UDID] # iOS simulator, debug
 TEAM=… PROFILE=….mobileprovision IDENTITY=… DEVICE=… scripts/build-ios.sh device  # iPhone, release
 cargo test
@@ -85,7 +91,7 @@ development profile, nothing created on the Apple developer account. Bundle id
 
 | Check | Result |
 |---|---|
-| macOS build and launch | Works (`cargo run`) |
+| macOS build and launch | Works (`cargo run`); `scripts/build-mac.sh` makes a signed (ad hoc) bundle that launches. Keyboard keys not yet checked in the window |
 | iOS simulator, iOS 26.2 and 27.2 | Renders and runs; GPUI's own iOS example also runs on both |
 | Typing in GPUI text fields with the iOS keyboard | Works: focus, caret, delete, password bullets, Return to submit |
 | Real Theatre Hub (10.0.0.245) from the simulator | Reached over HTTP; `/api/auth/me` asks for sign-in; a made-up login shows the Hub's 401 as "Wrong user name or password." |

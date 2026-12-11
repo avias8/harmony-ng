@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    Entity, Focusable, FontWeight, Hsla, SharedString, Stateful, Subscription, Task,
-    TextContentType, Window, div, ease_out_quint, prelude::*, px,
+    Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, SharedString,
+    Stateful, Subscription, Task, TextContentType, Window, div, ease_out_quint, prelude::*, px,
 };
 
 use crate::discovery::{self, DiscoveredHub};
@@ -95,6 +95,8 @@ struct Snack {
 }
 
 pub struct HngApp {
+    /// The remote's own focus: keyboard keys work the remote while it has it (`hardware_key`).
+    focus: FocusHandle,
     screen: Screen,
     hub: Option<Hub>,
     hub_name: SharedString,
@@ -235,6 +237,7 @@ impl HngApp {
             snack: None,
             link: Link::Connecting,
             mode: Mode::Buttons,
+            focus: cx.focus_handle(),
             tv_text,
             typed: String::new(),
             touch: Default::default(),
@@ -1217,6 +1220,28 @@ impl HngApp {
     fn note_sent(&mut self, label: &str, binding: &Binding) {
         self.last_sent =
             Some(format!("{label} → {} · {}", binding.device_name, binding.command).into());
+    }
+
+    /// A Mac (or iPad) keyboard key, while the remote has focus. Keys that repeat go down and up
+    /// with the key; the others send on the way up, as a touch does.
+    fn hardware_key(
+        &mut self,
+        keystroke: &gpui::Keystroke,
+        down: bool,
+        held: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.screen != Screen::Remote || self.sheet.is_some() || held {
+            return;
+        }
+        let Some(key) = keyboard_key(keystroke) else {
+            return;
+        };
+        if down {
+            self.key_down(key, cx);
+        } else {
+            self.key_up(key, true, cx);
+        }
     }
 
     /// A key touched: volume, channel and the arrows start at once and repeat while held; the
@@ -3103,6 +3128,10 @@ impl Render for HngApp {
         let width = f32::from(window.viewport_size().width);
 
         let remote = self.screen == Screen::Remote;
+        // The remote takes the keyboard whenever no text field is being typed in.
+        if remote && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
         let body = match self.screen {
             Screen::Loading => ui::subtitle("Connecting…").into_any_element(),
             Screen::Connect => self.connect_view(cx),
@@ -3156,6 +3185,17 @@ impl Render for HngApp {
         });
 
         div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.hardware_key(&e.keystroke, true, e.is_held, cx);
+                }
+            }))
+            .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.hardware_key(&e.keystroke, false, false, cx);
+                }
+            }))
             .size_full()
             .relative()
             .flex()
@@ -3182,6 +3222,41 @@ impl Render for HngApp {
             .children(sheet)
             .children(snack)
     }
+}
+
+/// The remote key a keyboard key stands for: arrows, Return (OK), Escape or Delete (Back), Space
+/// (Play), and letters and digits for the rest. Keys with Command, Control or Option are left to
+/// the app (Command-Q).
+fn keyboard_key(k: &gpui::Keystroke) -> Option<Key> {
+    let m = &k.modifiers;
+    if m.platform || m.control || m.alt || m.function {
+        return None;
+    }
+    Some(match k.key.as_str() {
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "enter" => Key::Select,
+        "escape" | "backspace" => Key::Back,
+        "space" => Key::Play,
+        "p" => Key::Pause,
+        "[" => Key::Rewind,
+        "]" => Key::FastForward,
+        "h" => Key::Home,
+        "x" => Key::Exit,
+        "m" => Key::Mute,
+        "i" => Key::Info,
+        "g" => Key::Guide,
+        "=" | "+" => Key::VolumeUp,
+        "-" => Key::VolumeDown,
+        "pageup" => Key::ChannelUp,
+        "pagedown" => Key::ChannelDown,
+        d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
+            Key::Number(d.as_bytes()[0] - b'0')
+        }
+        _ => return None,
+    })
 }
 
 // ---- Pieces -------------------------------------------------------------------------------------
@@ -3256,4 +3331,22 @@ fn key_id(key: Key) -> SharedString {
 /// "LG OLED TV" → "TV", "Denon AVR" → "AVR": the last word, for the state chips.
 fn short_name(name: &str) -> &str {
     name.split_whitespace().last().unwrap_or(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyboard_keys() {
+        let k = |s: &'static str| keyboard_key(&gpui::Keystroke::parse(s).unwrap());
+        assert_eq!(k("up"), Some(Key::Up));
+        assert_eq!(k("enter"), Some(Key::Select));
+        assert_eq!(k("escape"), Some(Key::Back));
+        assert_eq!(k("space"), Some(Key::Play));
+        assert_eq!(k("7"), Some(Key::Number(7)));
+        assert_eq!(k("cmd-q"), None);
+        assert_eq!(k("ctrl-up"), None);
+        assert_eq!(k("z"), None);
+    }
 }
