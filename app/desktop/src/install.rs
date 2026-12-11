@@ -17,6 +17,7 @@ use std::time::Duration;
 use std::path::{Path, PathBuf};
 
 use hng_core::hub::backup::{self, BackupError};
+use hng_core::hub::deploy::{self, DeployError, StockOutcome, StockSetup};
 use hng_core::hub::root::{self, RootError, SshWait, Stage};
 use hng_core::hub::status::{self, System};
 use hng_core::hub::system::{self, Mode, SystemError};
@@ -91,6 +92,8 @@ pub struct Target {
     /// The Hub's address on the network.
     pub address: String,
     pub old_setup: OldSetup,
+    /// Try again after phases went through: a Hub that runs Harmony-NG is this install's.
+    pub resume: bool,
 }
 
 /// What a finished install found.
@@ -106,6 +109,8 @@ pub struct Installed {
 pub struct Ran {
     pub summary: String,
     pub installed: Option<Installed>,
+    /// A step left for the command line once every phase went through.
+    pub follow_up: Option<Stop>,
 }
 
 impl Ran {
@@ -113,6 +118,7 @@ impl Ran {
         Self {
             summary: summary.into(),
             installed: None,
+            follow_up: None,
         }
     }
 }
@@ -157,46 +163,46 @@ pub fn run(
             Phase::Root => open_hub(target, progress),
             Phase::Backup => back_up(target, progress),
             Phase::System => switch_system(target, progress),
+            Phase::Deploy => deploy_harmony(target, progress),
             Phase::Check => check_installed(target),
-            _ => Err(not_in_app_yet(target)),
         },
     }
 }
 
-/// The deploy is still the command-line tool.
-pub fn not_in_app_yet(target: &Target) -> Stop {
-    not_in_app_yet_in(target, backup::harmony_folder().as_deref())
-}
-
-/// [`not_in_app_yet`] for the Harmony-NG folder `folder`: its deploy tool is `deploy_hub.py` at
-/// the top of a release, `build/deploy_hub.py` in a checkout.
-pub fn not_in_app_yet_in(target: &Target, folder: Option<&Path>) -> Stop {
+/// Bringing the Logitech setup into Harmony-NG is still the command-line tool: the step left
+/// after an install that kept it, with the activities it holds.
+pub fn setup_not_in_app(activities: &[String], target: &Target, folder: Option<&Path>) -> Stop {
+    let what = if activities.is_empty() {
+        "The devices and activities already on the Hub are".to_owned()
+    } else {
+        format!(
+            "The devices and activities already on the Hub ({}) are",
+            activities.join(", ")
+        )
+    };
     Stop {
-        title: "The last step is not in this app yet".to_owned(),
-        detail: "The Hub runs its new system, and its backups are in the backups folder of the \
-                 Harmony-NG folder. Installing Harmony-NG itself is being moved into this app. \
-                 Until then, finish with this command, run in the Harmony-NG folder on this \
-                 computer. Keep the Hub plugged in."
-            .to_owned(),
-        commands: vec![deploy_command(target, folder)],
+        title: "Bringing in your setup is not in this app yet".to_owned(),
+        detail: format!(
+            "{what} still in its Logitech setup: bringing \
+             them into Harmony-NG is being moved into this app. Until then, run this command in \
+             the Harmony-NG folder on this computer. It copies nothing again, it only brings the \
+             setup in. Then press Try again."
+        ),
+        commands: vec![setup_command(target, folder)],
         not_in_app: true,
         urgent: false,
     }
 }
 
-/// The deploy after the switch, with the choice about the old setup. The switch checked the
-/// kernel already: `--skip-kernel-check`, as `tools/install_kernel6.py` runs it.
-fn deploy_command(target: &Target, folder: Option<&Path>) -> String {
+/// The deploy that brings the setup in: `deploy_hub.py` at the top of a release,
+/// `build/deploy_hub.py` in a checkout. The switch checked the system already.
+fn setup_command(target: &Target, folder: Option<&Path>) -> String {
     let tool = if folder.is_some_and(|f| f.join("build").join("deploy_hub.py").is_file()) {
         "build/deploy_hub.py"
     } else {
         "deploy_hub.py"
     };
-    let mut command = format!("python {tool} {} --skip-kernel-check", target.address);
-    if target.old_setup == OldSetup::StartFresh {
-        command.push_str(" --start-fresh");
-    }
-    command
+    format!("python {tool} {} --skip-kernel-check", target.address)
 }
 
 /// What the SSH phases need: this computer's key, the host key file and the Harmony-NG folder.
@@ -504,6 +510,108 @@ pub fn system_stop(error: &SystemError) -> Stop {
     }
 }
 
+/// Harmony-NG itself: the programs, the web UI, the icons, and its services started.
+fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+    let host = host(target)?;
+    let setup = ssh_setup()?;
+    let payload = deploy::Payload::in_folder(&setup.folder);
+    let request = deploy::Request {
+        backups: Some(setup.folder.join(backup::BACKUP_DIR)),
+        stock_setup: match target.old_setup {
+            OldSetup::Keep => StockSetup::Keep,
+            OldSetup::StartFresh => StockSetup::StartFresh,
+        },
+        // the switch wrote these images: nothing to compare
+        kernel_check: false,
+        known_hosts: Some(setup.known_hosts.clone()),
+    };
+
+    progress("connecting over SSH".to_owned());
+    let mut session =
+        ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
+    let mut last = None;
+    let mut words = |stage: deploy::Stage| {
+        let words = match stage {
+            deploy::Stage::Checking => "checking the Hub and the files".to_owned(),
+            deploy::Stage::BackingUp { bytes } => {
+                format!("backing up its setup, {:.1} MB", bytes as f64 / 1_000_000.0)
+            }
+            deploy::Stage::Stopping => "stopping its services".to_owned(),
+            deploy::Stage::Sending { file, .. } => format!("copying {file}"),
+            deploy::Stage::Restarting => "starting Harmony-NG".to_owned(),
+        };
+        if last.as_ref() != Some(&words) {
+            progress(words.clone());
+            last = Some(words);
+        }
+    };
+    let done = deploy::deploy(
+        &mut session,
+        &payload,
+        &request,
+        &mut std::thread::sleep,
+        &mut words,
+    )
+    .map_err(|e| deploy_stop(&e))?;
+    let version = done
+        .version
+        .as_ref()
+        .map_or_else(|| "Harmony-NG".to_owned(), |v| format!("Harmony-NG {v}"));
+    let mut ran = Ran::done(match &done.stock_setup {
+        StockOutcome::LeftOut { .. } | StockOutcome::LeftOutBefore => {
+            format!("{version}, started fresh")
+        }
+        StockOutcome::HasSetup => format!("{version}, with the Hub's setup"),
+        StockOutcome::NotBroughtIn { .. } => format!("{version}, your setup still to bring in"),
+        StockOutcome::None => version,
+    });
+    if let StockOutcome::NotBroughtIn { activities } = &done.stock_setup {
+        ran.follow_up = Some(setup_not_in_app(activities, target, Some(&setup.folder)));
+    }
+    Ok(ran)
+}
+
+fn deploy_stop(error: &DeployError) -> Stop {
+    let unchanged = " Nothing on the Hub was changed.";
+    match error {
+        DeployError::Ssh(ssh) => ssh_stop(ssh),
+        DeployError::NotAHub { .. } | DeployError::NotSwitched { .. } => {
+            Stop::new("The Hub is not ready for Harmony-NG", format!("{error}."))
+        }
+        DeployError::Files { .. }
+        | DeployError::NotForTheHub { .. }
+        | DeployError::NoPlatform { .. }
+        | DeployError::Local { .. } => Stop::new(
+            "Harmony-NG's files are missing or damaged",
+            format!(
+                "{error}. Download the Harmony-NG release again and start this app from its \
+                 folder.{}",
+                if error.hub_changed() { "" } else { unchanged }
+            ),
+        ),
+        DeployError::PlatformUnread => Stop::new("The Hub did not answer", format!("{error}.")),
+        DeployError::PlatformDiffers { .. } | DeployError::SystemDiffers { .. } => Stop::new(
+            "The Hub's system does not match this release",
+            format!("{error}."),
+        ),
+        DeployError::Backup(_) => Stop::new(
+            "The backup before the install failed",
+            format!("{error}.{unchanged}"),
+        ),
+        DeployError::ServicesNotBack { .. } => {
+            Stop::new("Harmony-NG did not start", format!("{error}."))
+        }
+        DeployError::NotAllDeployed { .. } => Stop::new(
+            "Some files were not installed",
+            format!("{error}. Try again."),
+        ),
+        DeployError::EndedEarly { .. } => Stop::new(
+            "The install stopped part way",
+            format!("{error}. Try again."),
+        ),
+    }
+}
+
 fn backup_stop(error: &BackupError) -> Stop {
     match error {
         BackupError::Ssh(ssh) => ssh_stop(ssh),
@@ -610,6 +718,11 @@ fn find_on_network(target: &Target) -> Result<Ran, Stop> {
     };
     match found.system {
         System::Stock { .. } => Ok(Ran::done(format!("at {}", target.address))),
+        // Try again after the deploy: Harmony-NG runs, and the install goes on to its end
+        System::HarmonyNg if target.resume => Ok(Ran::done(format!(
+            "at {}, Harmony-NG running",
+            target.address
+        ))),
         System::HarmonyNg => Err(Stop::new(
             "This Hub runs Harmony-NG already",
             "There is nothing to install. Its web UI updates it.",
@@ -656,6 +769,7 @@ fn check_installed(target: &Target) -> Result<Ran, Stop> {
             version: found.version,
             web_ui: found.web_ui,
         }),
+        follow_up: None,
     })
 }
 
@@ -683,6 +797,18 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         }
         progress("waiting for SSH, up to two minutes".to_owned());
     }
+    if phase == Phase::Deploy {
+        for words in [
+            "backing up its setup, 0.4 MB",
+            "stopping its services",
+            "copying hub_daemon",
+            "copying index.html.gz",
+            "starting Harmony-NG",
+        ] {
+            progress(words.to_owned());
+            std::thread::sleep(Duration::from_millis(1000));
+        }
+    }
     if phase == Phase::System {
         for words in [
             "backing up its kernel partition",
@@ -700,7 +826,11 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         version: Some("4.0.0".to_owned()),
         web_ui: Some(format!("http://{}:8089/", target.address)),
     });
-    Ok(Ran { summary, installed })
+    Ok(Ran {
+        summary,
+        installed,
+        follow_up: None,
+    })
 }
 
 #[cfg(test)]
@@ -711,24 +841,23 @@ mod tests {
         Target {
             address: "192.168.1.50".to_owned(),
             old_setup,
+            resume: false,
         }
     }
 
     #[test]
-    fn starting_fresh_reaches_the_deploy() {
-        let commands = not_in_app_yet_in(&target(OldSetup::StartFresh), None).commands;
+    fn the_setup_is_brought_in_by_the_deploy_tool() {
+        let activities = ["Watch TV".to_owned(), "Listen to Music".to_owned()];
+        let stop = setup_not_in_app(&activities, &target(OldSetup::Keep), None);
         assert_eq!(
-            commands,
-            ["python deploy_hub.py 192.168.1.50 --skip-kernel-check --start-fresh"]
-        );
-    }
-
-    #[test]
-    fn keeping_the_setup_is_the_deploy_as_it_is() {
-        let commands = not_in_app_yet_in(&target(OldSetup::Keep), None).commands;
-        assert_eq!(
-            commands,
+            stop.commands,
             ["python deploy_hub.py 192.168.1.50 --skip-kernel-check"]
+        );
+        assert!(stop.not_in_app);
+        assert!(
+            stop.detail.contains("(Watch TV, Listen to Music)"),
+            "{}",
+            stop.detail
         );
     }
 
@@ -737,7 +866,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("hng-deploy-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("build")).unwrap();
         std::fs::write(folder.join("build").join("deploy_hub.py"), "").unwrap();
-        let commands = not_in_app_yet_in(&target(OldSetup::Keep), Some(&folder)).commands;
+        let commands = setup_not_in_app(&[], &target(OldSetup::Keep), Some(&folder)).commands;
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(
             commands,

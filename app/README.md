@@ -8,7 +8,8 @@ reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
 Wi-Fi over USB with `hng hub wifi`, and `hng hub ssh-key` installs an SSH key
 on a Harmony-NG Hub over USB, and `hng hub root` roots a stock Hub over USB
 (SSH with this computer's key), `hng hub backup` saves the rooted stock Hub
-over SSH and `hng hub system` switches it to the Linux 6.18 system; the first step of M3 checks a downloaded release
+over SSH, `hng hub system` switches it to the Linux 6.18 system and
+`hng hub deploy` installs Harmony-NG on it; the first step of M3 checks a downloaded release
 with `hng release verify`. The other device modules are still
 empty stubs until their port from the Python tools.
 
@@ -16,7 +17,7 @@ empty stubs until their port from the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `hub::system` (the switch to Linux 6.18), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `hub::system` (the switch to Linux 6.18), `hub::config_backup` (the setup backup before a deploy, from `tools/backup_hub.py`), `hub::deploy` (the deploy, from `build/deploy_hub.py`), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -77,6 +78,7 @@ hng hub ssh-key <file.pub>
 hng hub root --yes [--pubkey <file.pub>] [--ip <addr>] [--no-reboot]
 hng hub backup <addr> [--dir <dir>] [--key <private key>] [--busybox <file>] [--update-latest]
 hng hub system <addr> --yes [--files <dir>] [--dir <dir>] [--key <private key>]
+hng hub deploy <addr> [--from <dir>] [--key <private key>] [--start-fresh] [--no-backup] [--skip-kernel-check]
 hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
 ```
 
@@ -203,8 +205,35 @@ files come from `kernel6/` of the Harmony-NG folder (a release), or
 `build/output/kernel6` and `build/kernel6` of a checkout, or `--files`. Without
 `--yes` nothing is sent (exit code 2). A Hub on 6.18 already is refused: its
 update stays `tools/install_kernel6.py` and the web UI. Harmony-NG itself comes
-after it, with `build/deploy_hub.py --skip-kernel-check` (the design's
-`hng hub install` will run both once the deploy is ported).
+after it, with `hng hub deploy <addr> --skip-kernel-check` (the design's
+`hng hub install` will run both).
+
+`hng hub deploy <addr>` installs Harmony-NG on a Hub on the Linux 6.18 system,
+as `build/deploy_hub.py <addr>` does (the same commands: a test replays the
+Python tool's command transcript, recorded by
+`core/tests/fixtures/deploy_hub_transcript.py` from the `deploy_hub.py` with
+`--start-fresh`, against the same fake Hub). Before anything changes it checks
+that the Hub is a MIPS Hub on 6.18 (a Hub on the stock kernel is refused: switch
+it first), that the programs are complete and built for the Hub, that
+`bin/platform` matches the Hub's, and, without `--skip-kernel-check`, that the
+Hub's kernel and root file system are the images in `kernel6/` (exit code 9
+otherwise, nothing changed). It then backs up the Hub's setup to `backups/` of
+the Harmony-NG folder (the golden backup once, from a stock Hub, then a rolling
+one named by the Hub's MAC; 5 kept, and one a week for 8 weeks; `--no-backup`
+skips it), stops the services, copies each file only when its MD5 differs from
+the Hub's copy, and starts the services again (exit code 10 when they do not
+come back within a minute). Whatever ends it after the services stopped, they
+are started again (exit code 4). With `--start-fresh` the Logitech setup on the
+Hub (a second-hand Hub's devices and activities) is left out, now and in later
+deploys; without it a Hub with a Logitech setup and no Harmony-NG setup yet is
+deployed and `hng` says to run `deploy_hub.py` once to bring that setup in (its
+conversion, `build/migrate_hub_configs.py`, is not ported yet). The files come
+from the Harmony-NG folder (a release, or a checkout's `payload/`), or `--from`.
+Differences from the Python tool: files go up with `cat` over SSH rather than
+scp, a folder without `www/` keeps the Hub's web UI, backup names and weeks are
+UTC, and the Python tool's web UI build, icon repack, `--reboot`,
+`--webui-only`, `--dry-run` and the offer to run `install_kernel6.py` are not
+in `hng`.
 
 `hng hub status --ip <addr>` asks the Hub at that address (an IP address or a
 host name, without a port) over the local network. It needs no token: it reads

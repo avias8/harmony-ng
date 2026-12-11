@@ -295,25 +295,54 @@ impl Setup {
                     };
                 }
             }
-            "install-stopped" | "install-stopped-fresh" => {
-                self.old_setup = Some(if state == "install-stopped" {
-                    OldSetup::Keep
-                } else {
-                    OldSetup::StartFresh
-                });
+            "install-stopped" => {
+                self.old_setup = Some(OldSetup::Keep);
                 self.go_to(INSTALL, window, cx);
-                let mut phases = vec![PhaseState::Pending; PHASES.len()];
-                phases[0] = PhaseState::Done("at 192.168.1.50".to_owned());
-                phases[1] = PhaseState::Done("using harmony_owner_ed25519.pub".to_owned());
-                phases[2] = PhaseState::Done("SSH open at 192.168.1.50".to_owned());
-                phases[3] = PhaseState::Done("2.1 MB saved".to_owned());
-                phases[4] = PhaseState::Done("Linux 6.18.65".to_owned());
-                phases[5] = PhaseState::NotInApp;
-                // what a real Hub shows today, after the switch
+                let phases = [
+                    "at 192.168.1.50",
+                    "using harmony_owner_ed25519.pub",
+                    "SSH open at 192.168.1.50",
+                    "2.1 MB saved",
+                    "Linux 6.18.65",
+                    "Harmony-NG 4.1.0, your setup still to bring in",
+                    "version 4.1.0",
+                ]
+                .iter()
+                .map(|s| PhaseState::Done((*s).to_owned()))
+                .collect();
+                // what a real Hub shows today when the setup on it is kept
                 let target = self.install_target().expect("on Wi-Fi");
                 self.install = InstallStep {
                     phases,
-                    stop: Some(install::not_in_app_yet(&target)),
+                    stop: Some(install::setup_not_in_app(
+                        &["Watch TV".to_owned(), "Listen to Music".to_owned()],
+                        &target,
+                        None,
+                    )),
+                    ..InstallStep::default()
+                };
+            }
+            "install-deploying" => {
+                self.old_setup = Some(OldSetup::StartFresh);
+                self.go_to(INSTALL, window, cx);
+                let mut phases = vec![PhaseState::Pending; PHASES.len()];
+                for (i, summary) in [
+                    "at 192.168.1.50",
+                    "using harmony_owner_ed25519.pub",
+                    "SSH open at 192.168.1.50",
+                    "2.1 MB saved",
+                    "Linux 6.18.65",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    phases[i] = PhaseState::Done((*summary).to_owned());
+                }
+                phases[5] = PhaseState::Running;
+                self.install = InstallStep {
+                    phases,
+                    running: true,
+                    doing: Arc::new(Mutex::new(Some("copying hub_daemon".to_owned()))),
                     ..InstallStep::default()
                 };
             }
@@ -909,7 +938,11 @@ impl Setup {
         let old_setup = self.old_setup?;
         self.hub_network()
             .and_then(|wifi| wifi.address.clone())
-            .map(|address| install::Target { address, old_setup })
+            .map(|address| install::Target {
+                address,
+                old_setup,
+                resume: false,
+            })
     }
 
     fn on_wifi(&self) -> bool {
@@ -919,18 +952,25 @@ impl Setup {
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
     fn start_install(&mut self, cx: &mut Context<Self>) {
-        let Some(target) = self.install_target() else {
+        let Some(mut target) = self.install_target() else {
             return;
         };
         if self.install.running {
             return;
         }
+        // Try again: the phases run again, each knowing its work done
+        target.resume = self
+            .install
+            .phases
+            .iter()
+            .any(|p| matches!(p, PhaseState::Done(_)));
         let doing = Arc::new(Mutex::new(None));
         self.install = InstallStep {
             phases: vec![PhaseState::Pending; PHASES.len()],
             running: true,
             stop: None,
             installed: None,
+            follow_up: None,
             doing: doing.clone(),
         };
         let backend = self.backend;
@@ -975,14 +1015,13 @@ impl Setup {
                             if ran.installed.is_some() {
                                 this.install.installed = ran.installed;
                             }
+                            if ran.follow_up.is_some() {
+                                this.install.follow_up = ran.follow_up;
+                            }
                             true
                         }
                         Err(stop) => {
-                            this.install.phases[i] = if stop.not_in_app {
-                                PhaseState::NotInApp
-                            } else {
-                                PhaseState::Failed
-                            };
+                            this.install.phases[i] = PhaseState::Failed;
                             this.install.stop = Some(stop);
                             this.install.running = false;
                             false
@@ -995,7 +1034,11 @@ impl Setup {
             }
             this.update(cx, |this, cx| {
                 this.install.running = false;
-                this.step = DONE;
+                // every phase went through; a step left for the command line is said first
+                match this.install.follow_up.take() {
+                    Some(left) => this.install.stop = Some(left),
+                    None => this.step = DONE,
+                }
                 cx.notify();
             })
             .ok();
@@ -1053,21 +1096,17 @@ impl Setup {
                     },
                     false,
                 ),
-                "The install stopped",
+                if stop.not_in_app {
+                    "Almost done"
+                } else {
+                    "The install stopped"
+                },
                 if stop.urgent {
                     "The new kernel may be half written. Keep the Hub plugged in and powered, \
                      and press Try again now."
-                } else if stop.not_in_app && self.install.done(Phase::System) {
-                    "The Hub runs its new system and is backed up on this computer. Harmony-NG \
-                     itself is not installed yet."
-                } else if stop.not_in_app && self.install.done(Phase::Backup) {
-                    "The Hub is open for the install and backed up on this computer. Nothing \
-                     else on it was changed."
-                } else if stop.not_in_app && self.install.done(Phase::Root) {
-                    "The Hub is open for the install: it lets this computer in over SSH. \
-                     Nothing else on it was changed."
                 } else if stop.not_in_app {
-                    "Nothing on the Hub was changed."
+                    "Harmony-NG is installed and answers. One step is left: bringing in the \
+                     setup already on the Hub."
                 } else {
                     "The steps after the one marked did not run."
                 },
@@ -1193,19 +1232,10 @@ struct InstallStep {
     running: bool,
     stop: Option<install::Stop>,
     installed: Option<install::Installed>,
+    /// A step left for the command line, said once every phase went through.
+    follow_up: Option<install::Stop>,
     /// The running phase's progress, written from its thread; `None` shows its `doing` line.
     doing: Arc<Mutex<Option<String>>>,
-}
-
-impl InstallStep {
-    /// Whether the root went through: from there on the Hub has changed.
-    fn done(&self, phase: Phase) -> bool {
-        PHASES
-            .iter()
-            .position(|&p| p == phase)
-            .and_then(|i| self.phases.get(i))
-            .is_some_and(|state| matches!(state, PhaseState::Done(_)))
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -1214,8 +1244,6 @@ enum PhaseState {
     Running,
     Done(String),
     Failed,
-    /// Did not run: still the command-line tools.
-    NotInApp,
 }
 
 /// The phases with their state; `reached_only` leaves out those that did not start.
@@ -1287,14 +1315,6 @@ fn phase_row(phase: Phase, state: PhaseState, doing: Option<String>) -> impl Int
                 .into_any_element(),
             theme::text(),
             summary.clone(),
-        ),
-        PhaseState::NotInApp => (
-            mark.bg(theme::key_raised())
-                .text_color(theme::text_variant())
-                .child("–")
-                .into_any_element(),
-            theme::text_variant(),
-            "not in this app yet".to_owned(),
         ),
         PhaseState::Failed => (
             mark.bg(theme::error())
