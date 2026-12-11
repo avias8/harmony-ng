@@ -2,13 +2,13 @@
   {
     "id": "harmony-matter",
     "name": "Matter bridge (Apple Home, Google Home)",
-    "version": "0.1.0",
+    "version": "0.3.1",
     "description": "Shows the Hub's activities in Apple Home and Google Home as on/off devices, and the remote's keys as buttons, locally, with no cloud.",
     "homepage": "https://github.com/avias8/harmony-matter",
-    "download_url": "https://github.com/avias8/harmony-matter/releases/download/v0.1.0/harmony-matter.tar.gz",
-    "sha256": "3458e84b633e242297a686354d66e715d543cae619ced50e08258a4061466960",
-    "download_bytes": 912773,
-    "unpacked_bytes": 2400000,
+    "download_url": "https://github.com/avias8/harmony-matter/releases/download/v0.3.1/harmony-matter.tar.gz",
+    "sha256": "e7d99a938537f8f4fb61ca4b8f3adf66d35e93ca1c0c06fbc035d161c4971e9d",
+    "download_bytes": 943561,
+    "unpacked_bytes": 2169005,
     "pairing": "matter"
   }
 ]
