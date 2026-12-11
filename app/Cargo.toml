@@ -17,5 +17,11 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 
+# USB: the HID API of Windows and macOS through hidapi (its pure-Rust Windows
+# backend); on Linux, usbfs through nusb, since the kernel ignores the Harmony
+# HID range and gives these devices no hidraw node.
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+nusb = "0.2"
+
 assert_cmd = "2.0"
 predicates = "3.1"
