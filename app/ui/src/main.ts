@@ -10,7 +10,9 @@ initTheme();
 
 // Inside the Tauri shell the Hub is not the page's origin: the API goes through the shell's
 // plugins, to the Hub chosen on the connect screen.
-const shell = isTauriShell() ? await loadShellTransport() : null;
+// Constant in each build: the Hub's build drops the shell code and the Tauri plugins entirely.
+const shellBuild = import.meta.env.VITE_HNG_SHELL === '1';
+const shell = shellBuild && isTauriShell() ? await loadShellTransport() : null;
 const hubOrigin = shell ? (savedHubOrigin() ?? (await shell.hubOverride())) : null;
 if (hubOrigin) appHubHttp.setBaseUrl(hubOrigin);
 
