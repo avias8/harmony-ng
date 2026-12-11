@@ -333,6 +333,32 @@ impl From<crate::hub::backup::BackupError> for Error {
     }
 }
 
+impl From<crate::hub::system::SystemError> for Error {
+    fn from(error: crate::hub::system::SystemError) -> Self {
+        use crate::hub::system::SystemError;
+        let message = error.to_string();
+        match error {
+            SystemError::Ssh(ssh) => ssh.into(),
+            SystemError::Local { error, .. } => Self::Io(error),
+            SystemError::Files { .. }
+            | SystemError::BadFile { .. }
+            | SystemError::UnknownKernel(_)
+            | SystemError::NotStock { .. }
+            | SystemError::UpdateRunning
+            | SystemError::NoPskey
+            | SystemError::Room(_) => Self::PreconditionFailed { message },
+            SystemError::Command { .. }
+            | SystemError::NoPartition(_)
+            | SystemError::Mismatch(_)
+            | SystemError::KernelNotWritten { .. }
+            | SystemError::KernelIncomplete { .. } => Self::Device { message },
+            SystemError::NotBack | SystemError::BackWrong { .. } => {
+                Self::VerificationFailed { message }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

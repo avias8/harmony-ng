@@ -10,4 +10,5 @@ pub mod backup;
 pub mod root;
 pub mod ssh_key;
 pub mod status;
+pub mod system;
 pub mod wifi;

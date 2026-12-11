@@ -502,7 +502,7 @@ fn count_entries(path: &Path) -> Result<usize, BackupError> {
 }
 
 /// `YYYYmmdd_HHMMSS` in UTC, the Python tool's name pattern.
-fn timestamp(at: SystemTime) -> String {
+pub(crate) fn timestamp(at: SystemTime) -> String {
     let secs = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (days, rest) = (secs / 86_400, secs % 86_400);
     // days since 1970-01-01 to a civil date (Howard Hinnant's algorithm)

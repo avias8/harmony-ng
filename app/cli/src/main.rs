@@ -3,8 +3,8 @@
 //! The tool shares every device operation with the desktop app through
 //! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; from
 //! M2, `hub wifi` sets its Wi-Fi, `hub ssh-key` installs an SSH key and
-//! `hub root` roots a stock Hub, all over USB, and `hub backup` saves a rooted
-//! stock Hub over SSH. The other device commands report
+//! `hub root` roots a stock Hub, all over USB, `hub backup` saves a rooted
+//! stock Hub over SSH and `hub system` switches it to the Linux 6.18 system. The other device commands report
 //! themselves as not implemented yet.
 
 use std::io::{self, Write};
@@ -153,6 +153,39 @@ enum HubCommand {
         /// Replace stock_hub_backup_latest.tar with this backup.
         #[arg(long)]
         update_latest: bool,
+    },
+
+    /// Switch a rooted stock Hub to the Linux 6.18 system, over SSH.
+    ///
+    /// Backs up the raw partitions to backups/<hub>-<date>/ (tools/rollback_kernel6.py
+    /// goes back with it), stages the root file system image, writes the 6.18 kernel,
+    /// restarts the Hub and waits for its first boot (a few minutes). Harmony-NG itself
+    /// comes after, with build/deploy_hub.py. Power the Hub from a laptop on battery or a
+    /// power bank: power lost while the kernel is written or at the first boot can leave
+    /// a Hub that needs the serial console. `hng` asks nothing: pass --yes to go ahead.
+    /// A Hub on 6.18 already is refused (its web UI updates it).
+    System {
+        /// The Hub's address.
+        ip: String,
+
+        /// The folder with harmony-hub-flash.uImage, harmony-hub-rootfs.sqfs and
+        /// static/hub_util; by default kernel6/ of the Harmony-NG folder (or
+        /// build/output/kernel6 of a checkout).
+        #[arg(long, value_name = "DIR")]
+        files: Option<std::path::PathBuf>,
+
+        /// Where the partition backup goes; by default backups/ of the Harmony-NG folder.
+        #[arg(long, value_name = "DIR")]
+        dir: Option<std::path::PathBuf>,
+
+        /// The private key to log in with; by default this computer's newest
+        /// harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// Go ahead: without it nothing is sent to the Hub.
+        #[arg(long)]
+        yes: bool,
     },
 
     /// Set the Wi-Fi network of a Hub on USB (2.4 GHz networks only).
@@ -332,6 +365,23 @@ fn run(cli: &Cli) -> Result<(), Error> {
         ),
         Command::Hub {
             command:
+                HubCommand::System {
+                    ip,
+                    files,
+                    dir,
+                    key,
+                    yes,
+                },
+        } => hub_system(
+            ip,
+            files.as_deref(),
+            dir.as_deref(),
+            key.as_deref(),
+            *yes,
+            cli.json,
+        ),
+        Command::Hub {
+            command:
                 HubCommand::Wifi {
                     ssid,
                     encryption,
@@ -468,6 +518,104 @@ fn hub_root(
     print_result(&rooted, json)
 }
 
+/// The private key to log in with: `--key`, or the newest harmony_owner key in ~/.ssh.
+fn private_key(key: Option<&std::path::Path>) -> Result<std::path::PathBuf, Error> {
+    if let Some(path) = key {
+        return Ok(path.to_owned());
+    }
+    let owner = hng_core::owner_key::find(&hng_core::owner_key::ssh_dir()?)?;
+    owner
+        .map(|k| k.private_path)
+        .ok_or_else(|| Error::PreconditionFailed {
+            message: "no harmony_owner key in ~/.ssh: the Hub was rooted with another key; \
+                      name its private key with --key"
+                .to_owned(),
+        })
+}
+
+fn known_hosts() -> Result<std::path::PathBuf, Error> {
+    hng_core::ssh::known_hosts_file().ok_or_else(|| Error::InvalidArguments {
+        message: "no home folder for ~/.ssh/harmony_ng_known_hosts: set HARMONY_KNOWN_HOSTS"
+            .to_owned(),
+    })
+}
+
+fn hub_system(
+    ip: &str,
+    files: Option<&std::path::Path>,
+    dir: Option<&std::path::Path>,
+    key: Option<&std::path::Path>,
+    yes: bool,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::system::{self, Files, Stage};
+    use hng_core::ssh::{Remote, Session};
+
+    let host = hng_core::net::Host::parse(ip)?;
+    if !yes {
+        return Err(Error::InvalidArguments {
+            message: "the switch writes the Hub's kernel and restarts it; power it from a laptop \
+                      on battery or a power bank until its first boot ends. Run again with --yes \
+                      to go ahead"
+                .to_owned(),
+        });
+    }
+    let folder = hng_core::hub::backup::harmony_folder();
+    let files = match (files, folder.as_deref()) {
+        (Some(files), folder) => Files::in_dir(files, folder),
+        (None, Some(folder)) => Files::in_folder(folder),
+        (None, None) => {
+            return Err(Error::PreconditionFailed {
+                message: "the Harmony-NG folder was not found (from here or from hng's own \
+                          folder): run from it, or name the system's files with --files"
+                    .to_owned(),
+            })
+        }
+    };
+    let images = files.load()?;
+    let backups = dir.map(std::path::Path::to_owned).unwrap_or_else(|| {
+        folder
+            .as_deref()
+            .unwrap_or(std::path::Path::new("."))
+            .join(hng_core::hub::backup::BACKUP_DIR)
+    });
+    let key = private_key(key)?;
+    let known_hosts = known_hosts()?;
+
+    note(json, &format!("Connecting to {}", host.as_str()));
+    let mut session = Session::connect(&host, &key, &known_hosts)?;
+    let mut last = String::new();
+    let mut progress = |stage: Stage| {
+        let words = match stage {
+            Stage::Checking => "Checking the Hub".to_owned(),
+            Stage::BackingUp { part, .. } => format!("Backing up the {part} partition"),
+            Stage::MakingRoom => "Stopping services, making room".to_owned(),
+            Stage::Sending { what, sent, total } => {
+                format!("Copying {what}: {}%", sent * 100 / total.max(1) / 25 * 25)
+            }
+            Stage::WritingKernel => "Writing the 6.18 kernel (do not cut the power)".to_owned(),
+            Stage::Restarting => "Restarting the Hub".to_owned(),
+            Stage::WaitingForHub => {
+                "Waiting for the first boot (it writes the root file system: a few minutes)"
+                    .to_owned()
+            }
+        };
+        if words != last {
+            note(json, &words);
+            last = words;
+        }
+    };
+    let switched = system::switch_from_stock(&mut session, &images, &backups, &mut progress)?;
+    drop(session);
+    let (mut back, kernel) = system::wait_back(
+        &mut || Session::connect(&host, &key, &known_hosts).map(|s| Box::new(s) as Box<dyn Remote>),
+        &mut std::thread::sleep,
+        &mut progress,
+    )?;
+    let done = system::finish(back.as_mut(), &images, switched, kernel, &mut progress);
+    print_result(&done, json)
+}
+
 fn hub_backup(
     ip: &str,
     dir: Option<&std::path::Path>,
@@ -479,19 +627,8 @@ fn hub_backup(
     use hng_core::hub::backup::{self, Stage};
 
     let host = hng_core::net::Host::parse(ip)?;
-    let key = match key {
-        Some(path) => path.to_owned(),
-        None => hng_core::owner_key::find(&hng_core::owner_key::ssh_dir()?)?
-            .ok_or_else(|| Error::PreconditionFailed {
-                message: "no harmony_owner key in ~/.ssh: the Hub was rooted with another key;                           name its private key with --key"
-                    .to_owned(),
-            })?
-            .private_path,
-    };
-    let known_hosts = hng_core::ssh::known_hosts_file().ok_or_else(|| Error::InvalidArguments {
-        message: "no home folder for ~/.ssh/harmony_ng_known_hosts: set HARMONY_KNOWN_HOSTS"
-            .to_owned(),
-    })?;
+    let key = private_key(key)?;
+    let known_hosts = known_hosts()?;
     let folder = backup::harmony_folder();
     let request = backup::Request {
         dir: dir.map(std::path::Path::to_owned).unwrap_or_else(|| {

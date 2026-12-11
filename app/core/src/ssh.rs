@@ -125,6 +125,19 @@ pub trait Remote {
     /// `timeout` bounds the whole command.
     fn exec(&mut self, command: &str, input: &[u8], timeout: Duration) -> Result<Output, SshError>;
 
+    /// [`Remote::exec`], with `progress` told the bytes of `input` sent so far: for large files.
+    fn exec_input(
+        &mut self,
+        command: &str,
+        input: &[u8],
+        timeout: Duration,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<Output, SshError> {
+        let output = self.exec(command, input, timeout)?;
+        progress(input.len() as u64);
+        Ok(output)
+    }
+
     /// Runs `command` and writes its standard output to `out` as it comes; `progress` gets the
     /// bytes written so far. `idle` bounds the time without any output. Returns the exit status
     /// and the standard error.
@@ -240,11 +253,24 @@ impl Session {
 
 impl Remote for Session {
     fn exec(&mut self, command: &str, input: &[u8], timeout: Duration) -> Result<Output, SshError> {
+        self.exec_input(command, input, timeout, &mut |_| {})
+    }
+
+    fn exec_input(
+        &mut self,
+        command: &str,
+        input: &[u8],
+        timeout: Duration,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<Output, SshError> {
         let run = async {
             let mut channel = self.handle.channel_open_session().await?;
             channel.exec(true, command).await?;
-            if !input.is_empty() {
-                channel.data(input).await?;
+            let mut sent = 0u64;
+            for chunk in input.chunks(64 * 1024) {
+                channel.data(chunk).await?;
+                sent += chunk.len() as u64;
+                progress(sent);
             }
             channel.eof().await?;
             let mut output = Output::default();
@@ -708,6 +734,19 @@ pub(crate) mod tests {
             .unwrap();
         assert!(out.success());
         assert_eq!(input.lock().unwrap().as_slice(), b"payload bytes");
+
+        input.lock().unwrap().clear();
+        let big = vec![5u8; 200_000];
+        let mut reports = Vec::new();
+        let out = session
+            .exec_input("cat > /tmp/y", &big, Duration::from_secs(5), &mut |n| {
+                reports.push(n)
+            })
+            .unwrap();
+        assert!(out.success());
+        assert_eq!(input.lock().unwrap().len(), 200_000);
+        assert_eq!(reports.last(), Some(&200_000));
+        assert!(reports.len() >= 4, "{reports:?}");
 
         let out = session.exec("fail", b"", Duration::from_secs(5)).unwrap();
         assert_eq!(out.status, Some(1));

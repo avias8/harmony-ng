@@ -27,6 +27,9 @@ base64 = "0.22"
 # SHA-256. sha2 0.11 needs Rust 1.88: 0.10 keeps the 1.85 minimum.
 ed25519-compact = { version = "2.1", default-features = false, features = ["std", "random"] }
 sha2 = "0.10"
+# MD5, the check the stock Hub can make of a file copied to it (its BusyBox 1.13.4 has md5sum, no
+# sha256sum); the RustCrypto crate of the sha2 family, sharing its dependencies.
+md-5 = "0.10"
 
 # USB: the HID API of Windows and macOS through hidapi (its pure-Rust Windows
 # backend); on Linux, usbfs through nusb, since the kernel ignores the Harmony
