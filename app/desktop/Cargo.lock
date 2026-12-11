@@ -2424,6 +2424,7 @@ dependencies = [
 name = "hng-desktop"
 version = "0.1.0"
 dependencies = [
+ "core-foundation",
  "gpui",
  "gpui_platform",
  "hng-core",

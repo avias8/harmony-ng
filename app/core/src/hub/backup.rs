@@ -216,21 +216,40 @@ pub enum BackupError {
     },
 }
 
+/// Names the Harmony-NG folder outright, ahead of the search of [`harmony_folder`]: the macOS
+/// setup app sets it when the system runs it from a copy away from its folder (App Translocation).
+pub const FOLDER_ENV: &str = "HARMONY_NG_FOLDER";
+
 /// The Harmony-NG folder: a release unpacked, or a checkout, the folder that holds
-/// `tools/root_hub_usb.py`. Looked for from the current folder and from the program's own, and
-/// up from each.
+/// `tools/root_hub_usb.py`. [`FOLDER_ENV`] when it names one; else looked for from the current
+/// folder and from the program's own, and up from each (a macOS app bundle inside the folder is
+/// found from `Contents/MacOS`).
 pub fn harmony_folder() -> Option<PathBuf> {
+    let named = std::env::var_os(FOLDER_ENV)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from);
     let starts = [
         std::env::current_dir().ok(),
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_owned)),
     ];
+    find_harmony_folder(named, starts.into_iter().flatten())
+}
+
+/// [`harmony_folder`] from `named` and `starts`.
+pub fn find_harmony_folder(
+    named: Option<PathBuf>,
+    starts: impl IntoIterator<Item = PathBuf>,
+) -> Option<PathBuf> {
+    let is_folder = |dir: &Path| dir.join("tools").join("root_hub_usb.py").is_file();
+    if let Some(dir) = named.filter(|d| is_folder(d)) {
+        return Some(dir);
+    }
     starts
         .into_iter()
-        .flatten()
         .flat_map(|start| start.ancestors().map(Path::to_owned).collect::<Vec<_>>())
-        .find(|dir| dir.join("tools").join("root_hub_usb.py").is_file())
+        .find(|dir| is_folder(dir))
 }
 
 /// The stock BusyBox on this computer: [`BUSYBOX_ENV`], else where the Python tools look in
@@ -538,6 +557,31 @@ fn failed(what: &str, out: &crate::ssh::Output) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_folder_is_found_from_an_app_bundle_or_by_name() {
+        let root = std::env::temp_dir().join(format!("hng-folder-{}", std::process::id()));
+        let tools = root.join("tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::write(tools.join("root_hub_usb.py"), b"").unwrap();
+        let macos = root
+            .join("Harmony-NG Setup.app")
+            .join("Contents")
+            .join("MacOS");
+        assert_eq!(
+            super::find_harmony_folder(None, [macos]),
+            Some(root.clone())
+        );
+        let elsewhere = std::env::temp_dir().join("AppTranslocation").join("x");
+        assert_eq!(super::find_harmony_folder(None, [elsewhere.clone()]), None);
+        assert_eq!(
+            super::find_harmony_folder(Some(root.clone()), [elsewhere.clone()]),
+            Some(root.clone())
+        );
+        // A name that is not a Harmony-NG folder is passed over
+        assert_eq!(super::find_harmony_folder(Some(elsewhere), []), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     use super::*;
     use crate::ssh::Output as Answer;
     use std::io::Write;

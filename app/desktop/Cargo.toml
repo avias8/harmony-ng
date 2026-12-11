@@ -18,3 +18,7 @@ gpui = "0.3"
 gpui_platform = "0.3"
 unicode-segmentation = "1.14"
 hng-core = { path = "../core" }
+
+# App Translocation (src/macos.rs): the Security framework takes and gives CFURLs.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"

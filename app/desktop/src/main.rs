@@ -16,6 +16,8 @@ mod detect;
 mod flows;
 mod hub_art;
 mod install;
+#[cfg(target_os = "macos")]
+mod macos;
 mod maintain;
 mod text_field;
 mod theme;
@@ -39,7 +41,7 @@ use hub_art::{hub as hub_illustration, HubLook};
 use install::{OldSetup, Phase, PHASES};
 use text_field::TextField;
 
-actions!(setup, [Submit, FocusNext, FocusPrevious]);
+actions!(setup, [Submit, FocusNext, FocusPrevious, Quit]);
 
 /// The steps, in order: the segments of the progress bar.
 const STEPS: [&str; 4] = ["Connect", "Wi-Fi", "Install", "Done"];
@@ -1906,8 +1908,16 @@ fn secondary_button(
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    macos::find_folder_when_translocated();
+    match hng_core::hub::backup::harmony_folder() {
+        Some(folder) => eprintln!("Harmony-NG folder: {}", folder.display()),
+        None => eprintln!("Harmony-NG folder: not found"),
+    }
     application().run(|cx: &mut App| {
         text_field::bind_keys(cx);
+        #[cfg(target_os = "macos")]
+        macos::menus(cx);
         cx.bind_keys([
             // Enter in a text field sends the form; on a focused button it presses the button
             KeyBinding::new("enter", Submit, Some("TextField")),

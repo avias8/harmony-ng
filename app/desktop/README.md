@@ -75,6 +75,30 @@ cargo run              # debug build, with a console for logs on Windows
 cargo build --release  # target/release/harmony-ng-setup(.exe), no console window
 ```
 
+### macOS
+
+```sh
+scripts/build-mac.sh                       # target/release/Harmony-NG Setup.app, signed ad hoc
+scripts/build-mac.sh --into <folder>       # and copies it into a Harmony-NG folder
+scripts/build-mac.sh --into <folder> --open
+```
+
+The app finds the Harmony-NG folder from inside its bundle (`Contents/MacOS` is searched up
+from, as the `.exe` is on Windows), so it sits in the folder like `harmony-ng-setup.exe` does.
+A downloaded app opened where it was unpacked is run by macOS from a random read-only copy (App
+Translocation); `src/macos.rs` then asks the Security framework where the app really is and
+names the folder to `hng-core` (`HARMONY_NG_FOLDER`, which also lets anyone name it outright).
+The app logs the folder it found on stderr. On macOS it also has a menu bar: Quit (Command-Q)
+and an Edit menu for the text fields. USB goes through the system HID API (`hidapi`), as on
+Windows; no driver or permission prompt is needed.
+
+The bundle is not notarized: on another Mac the first open needs right-click > Open. Signing
+with a Developer ID and notarizing would remove that, and would be a step on the Apple
+developer account. Checked on macOS 27 (Apple silicon): the bundle builds and launches, finds
+its folder from a release folder and from the checkout, and `hng hub status --usb` answers "no
+Hub found" with none plugged in. Not yet tried: a real Hub on USB from a Mac, and a translocated
+copy (Gatekeeper refuses an unnotarized download without a person's click).
+
 Settings for trying it and for pictures of it:
 
 | Variable | Effect |
