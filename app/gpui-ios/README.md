@@ -31,7 +31,8 @@ It has the shell's three screens, one Rust code base for both systems:
   activity switch closes the page. The state the sources report is one line under the title.
 - **Layout for the thumb**: the remote's controls sit at the bottom of the screen; the activity's
   favourites and on-screen buttons from the Hub's setup are chips above them (still in More too).
-  Under the D-pad, Home leads, a large circle, with Back and Exit (Play when no device has Exit)
+  The transport row is one pill like the Home group: Play a raised circle in the middle, Pause
+  to its left, More muted at the end. Under the D-pad, Home leads, a large circle, with Back and Exit (Play when no device has Exit)
   against it as one group; Mute sits in the middle of the volume rocker.
 - **Double presses**: the Hub drops a second press of the same key within 90 ms (its duplicate
   filter), so the sender holds such a repeat until 130 ms after the first: a double press of Home

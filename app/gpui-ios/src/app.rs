@@ -1796,20 +1796,54 @@ impl HngApp {
             Key::Menu
         };
 
+        // One pill, as the Home group below: Play a raised circle in the middle, the other
+        // transport keys flat on the pill, More muted at the end.
+        let flat = |key: Key, icon: &'static str, cx: &mut Context<Self>| {
+            let el = div()
+                .flex_1()
+                .h(px(48.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .child(ui::icon(icon, 24., theme::text()));
+            self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+        };
+        let play = {
+            let el = div()
+                .size(px(52.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(theme::key_raised())
+                .child(ui::icon("play", 28., theme::text()));
+            self.wire(el, Key::Play, |d| d.bg(theme::outline()), cx)
+        };
         let transport = div()
+            .h(px(60.))
+            .p_1()
             .flex()
-            .gap_2()
-            .child(self.icon_key(Key::Rewind, "rewind", cx))
-            .child(self.icon_key(Key::Pause, "pause", cx))
-            // Play in the middle of the row.
-            .child(self.icon_key(Key::Play, "play", cx))
-            .child(self.icon_key(Key::FastForward, "forward", cx))
+            .items_center()
+            .gap_1()
+            .rounded_full()
+            .bg(theme::key())
+            .child(flat(Key::Rewind, "rewind", cx))
+            .child(flat(Key::Pause, "pause", cx))
+            .child(play)
+            .child(flat(Key::FastForward, "forward", cx))
             .child(
-                key_base("more-keys")
+                div()
+                    .id("more-keys")
                     .flex_1()
-                    .h(px(52.))
+                    .h(px(48.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
                     .active(|s| s.bg(theme::key_raised()))
-                    .child(ui::icon("more", 24., theme::text()))
+                    .child(ui::icon("more", 22., theme::muted()))
                     .on_click(
                         cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(Sheet::More, cx)),
                     ),
@@ -2202,19 +2236,6 @@ impl HngApp {
             },
         )
         .into_any_element()
-    }
-
-    fn icon_key(&self, key: Key, icon: &'static str, cx: &mut Context<Self>) -> AnyElement {
-        let el = div()
-            .flex_1()
-            .h(px(52.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(14.))
-            .bg(theme::key())
-            .child(ui::icon(icon, 24., theme::text()));
-        self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
     }
 
     fn round_key(
@@ -3220,18 +3241,6 @@ fn sheet_title(text: impl Into<SharedString>) -> Div {
         .text_size(px(size::SHEET_TITLE))
         .font_weight(FontWeight::MEDIUM)
         .child(text.into())
-}
-
-/// A remote key: 14 px radius on the key surface, brighter while pressed.
-fn key_base(id: impl Into<ElementId>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(14.))
-        .bg(theme::key())
-        .active(|s| s.bg(theme::key_raised()))
 }
 
 /// What the middle of a rocker holds: a label, or a key of its own with its icon.
