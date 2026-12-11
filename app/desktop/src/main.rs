@@ -15,6 +15,7 @@ mod install;
 mod text_field;
 mod theme;
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -209,8 +210,10 @@ impl Setup {
                 self.go_to(INSTALL, window, cx);
                 let mut phases = vec![PhaseState::Pending; PHASES.len()];
                 phases[0] = PhaseState::Done("at 192.168.1.50".to_owned());
-                phases[1] = PhaseState::NotInApp;
-                // what a real Hub shows today, after the network check
+                phases[1] = PhaseState::Done("using harmony_owner_ed25519.pub".to_owned());
+                phases[2] = PhaseState::Done("SSH open at 192.168.1.50".to_owned());
+                phases[3] = PhaseState::NotInApp;
+                // what a real Hub shows today, after the root
                 let target = self.install_target().expect("on Wi-Fi");
                 self.install = InstallStep {
                     phases,
@@ -763,13 +766,28 @@ impl Setup {
         if self.install.running {
             return;
         }
+        let doing = Arc::new(Mutex::new(None));
         self.install = InstallStep {
             phases: vec![PhaseState::Pending; PHASES.len()],
             running: true,
             stop: None,
             installed: None,
+            doing: doing.clone(),
         };
         let backend = self.backend;
+        // redraws the running phase's progress, which the phase writes from its own thread
+        let tick = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            let running = this.update(cx, |this, cx| {
+                cx.notify();
+                this.install.running
+            });
+            if !matches!(running, Ok(true)) {
+                return;
+            }
+        });
         let task = cx.spawn(async move |this, cx| {
             for (i, phase) in PHASES.into_iter().enumerate() {
                 let started = this.update(cx, |this, cx| {
@@ -780,9 +798,15 @@ impl Setup {
                     return;
                 }
                 let on = target.clone();
+                let shared = doing.clone();
+                *shared.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 let result = cx
                     .background_executor()
-                    .spawn(async move { install::run(backend, phase, &on) })
+                    .spawn(async move {
+                        install::run(backend, phase, &on, &mut |words| {
+                            *shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(words)
+                        })
+                    })
                     .await;
                 let go_on = this.update(cx, |this, cx| {
                     cx.notify();
@@ -817,7 +841,7 @@ impl Setup {
             })
             .ok();
         });
-        self._work = vec![task];
+        self._work = vec![task, tick];
         cx.notify();
     }
 
@@ -868,7 +892,10 @@ impl Setup {
                     false,
                 ),
                 "The install stopped",
-                if stop.not_in_app {
+                if stop.not_in_app && self.install.rooted() {
+                    "The Hub is open for the install: it lets this computer in over SSH. \
+                     Nothing else on it was changed."
+                } else if stop.not_in_app {
                     "Nothing on the Hub was changed."
                 } else {
                     "The steps after the one marked did not run."
@@ -983,6 +1010,19 @@ struct InstallStep {
     running: bool,
     stop: Option<install::Stop>,
     installed: Option<install::Installed>,
+    /// The running phase's progress, written from its thread; `None` shows its `doing` line.
+    doing: Arc<Mutex<Option<String>>>,
+}
+
+impl InstallStep {
+    /// Whether the root went through: from there on the Hub has changed.
+    fn rooted(&self) -> bool {
+        PHASES
+            .iter()
+            .position(|&p| p == Phase::Root)
+            .and_then(|i| self.phases.get(i))
+            .is_some_and(|state| matches!(state, PhaseState::Done(_)))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1006,7 +1046,16 @@ fn phase_list(install: &InstallStep, reached_only: bool) -> impl IntoElement {
         if reached_only && matches!(state, PhaseState::Pending) {
             return None;
         }
-        Some(phase_row(phase, state))
+        let doing = matches!(state, PhaseState::Running)
+            .then(|| {
+                install
+                    .doing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone()
+            })
+            .flatten();
+        Some(phase_row(phase, state, doing))
     });
     div()
         .flex()
@@ -1017,7 +1066,7 @@ fn phase_list(install: &InstallStep, reached_only: bool) -> impl IntoElement {
         .children(rows)
 }
 
-fn phase_row(phase: Phase, state: PhaseState) -> impl IntoElement {
+fn phase_row(phase: Phase, state: PhaseState, doing: Option<String>) -> impl IntoElement {
     let mark = div()
         .flex_none()
         .size(px(18.0))
@@ -1046,7 +1095,7 @@ fn phase_row(phase: Phase, state: PhaseState) -> impl IntoElement {
                 )
                 .into_any_element(),
             theme::text(),
-            format!("{}…", phase.doing()),
+            format!("{}…", doing.as_deref().unwrap_or(phase.doing())),
         ),
         PhaseState::Done(summary) => (
             mark.bg(theme::live())
@@ -1143,11 +1192,20 @@ fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement 
         .gap_2()
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
-        .bg(theme::power_container())
+        // a step still on the command line is not a failure: the running colours, not red
+        .bg(if stop.not_in_app {
+            theme::running()
+        } else {
+            theme::power_container()
+        })
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::error())
+                .text_color(if stop.not_in_app {
+                    theme::primary()
+                } else {
+                    theme::error()
+                })
                 .child(stop.title.clone()),
         )
         .child(

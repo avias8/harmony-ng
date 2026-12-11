@@ -1,16 +1,19 @@
 //! The install: the phases of `docs/APP_TOOLS_DESIGN.md` 8.1 after Wi-Fi, run one after the
 //! other, each with a one-line result or a reason to stop.
 //!
-//! In the app today: the network check before anything changes, and the check at the end that
-//! Harmony-NG answers. Both only read. The phases between them change the Hub (root, backup,
-//! the Linux 6.18 system, the deploy) and are still the command-line tools: on a real Hub the
-//! install stops after the network check and gives those commands. The simulated Hub
-//! (`HNG_SIMULATE=1`) runs every phase, for trying the screens.
+//! In the app today: the network check before anything changes, this computer's key, the root
+//! (`hng_core::hub::root`, over USB, then the wait for SSH) and the check at the end that
+//! Harmony-NG answers. The backup, the Linux 6.18 system and the deploy are still the
+//! command-line tools: on a real Hub the install stops after the root and gives those
+//! commands. The simulated Hub (`HNG_SIMULATE=1`) runs every phase, for trying the screens.
 
 use std::time::Duration;
 
+use hng_core::hub::root::{self, RootError, SshWait, Stage};
 use hng_core::hub::status::{self, System};
-use hng_core::net::Host;
+use hng_core::net::{self, Host};
+use hng_core::owner_key;
+use hng_core::usb::UsbError;
 
 use crate::detect::Backend;
 
@@ -114,31 +117,165 @@ impl Stop {
     }
 }
 
-/// Runs one phase; blocking, so it runs off the UI thread.
-pub fn run(backend: Backend, phase: Phase, target: &Target) -> Result<Ran, Stop> {
+/// Runs one phase; blocking, so it runs off the UI thread. `progress` gets a few words on
+/// where a long phase is, in place of its `doing` line.
+pub fn run(
+    backend: Backend,
+    phase: Phase,
+    target: &Target,
+    progress: &mut dyn FnMut(String),
+) -> Result<Ran, Stop> {
     match backend {
-        Backend::Simulated => simulated(phase, target),
+        Backend::Simulated => simulated(phase, target, progress),
         Backend::Usb => match phase {
             Phase::Network => find_on_network(target),
+            Phase::Key => owner_key(),
+            Phase::Root => open_hub(target, progress),
             Phase::Check => check_installed(target),
             _ => Err(not_in_app_yet(target)),
         },
     }
 }
 
-/// The phases that change the Hub are still the command-line tools.
+/// The phases after the root are still the command-line tools.
 pub fn not_in_app_yet(target: &Target) -> Stop {
+    // no --pubkey: the backup picks the newest harmony_owner key in ~/.ssh, the one used here
     Stop {
         title: "The next steps are not in this app yet".to_owned(),
-        detail: "Opening the Hub, the backup and the install are being moved into this app. \
-                 Until then, finish with these commands, run in the Harmony-NG folder on this \
-                 computer, one after the other. Keep the Hub plugged in."
+        detail: "The backup and the install are being moved into this app. Until then, finish \
+                 with these commands, run in the Harmony-NG folder on this computer, one after \
+                 the other. Keep the Hub plugged in."
             .to_owned(),
         commands: vec![
-            format!("python tools/root_hub_usb.py --hub-ip {}", target.address),
+            format!(
+                "python tools/root_hub_usb.py --backup-only --hub-ip {}",
+                target.address
+            ),
             format!("python tools/install_kernel6.py {}", target.address),
         ],
         not_in_app: true,
+    }
+}
+
+/// This computer's key for its Hubs, the one the Python tools use too; made when there is none.
+fn owner_key() -> Result<Ran, Stop> {
+    let key = owner_key::ssh_dir()
+        .and_then(|dir| owner_key::find_or_create(&dir))
+        .map_err(|e| {
+            Stop::new(
+                "This computer's key for the Hub could not be made",
+                format!("{e}."),
+            )
+        })?;
+    let name = key
+        .public_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(Ran::done(if key.created {
+        format!("made {name}")
+    } else {
+        format!("using {name}")
+    }))
+}
+
+/// The root: over USB, then the wait for the Hub's SSH on the network.
+fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+    let host = host(target)?;
+    // a Hub rooted already (a second try) answers on port 22: nothing to do again
+    if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
+        return Ok(Ran::done("SSH open already"));
+    }
+    // the Hub on USB must be the one at the address: the wait is on the network
+    let on_usb = status::over_usb().map_err(|e| usb_stop(&e))?;
+    let usb_address = on_usb.wifi.as_ref().and_then(|w| w.address.clone());
+    if usb_address.as_deref() != Some(target.address.as_str()) {
+        return Err(Stop::new(
+            "The Hub on USB is not the one on the network",
+            format!(
+                "The Hub plugged in reports {}, not {}. Keep only the Hub you are installing \
+                 plugged in, then start over from the first step.",
+                usb_address.as_deref().unwrap_or("no address"),
+                target.address
+            ),
+        ));
+    }
+    let key = owner_key::ssh_dir()
+        .and_then(|dir| owner_key::find_or_create(&dir))
+        .map_err(|e| Stop::new("This computer's key is gone", format!("{e}.")))?;
+
+    let mut last = None;
+    root::root_over_usb(&key.public, true, &mut |stage| {
+        let words = match stage {
+            Stage::Staging { sent, total } => {
+                format!("sending the SSH server, {}%", sent * 100 / total.max(1))
+            }
+            Stage::Arming => "arming it".to_owned(),
+            Stage::Restarting => "the Hub restarts".to_owned(),
+        };
+        if last.as_ref() != Some(&words) {
+            progress(words.clone());
+            last = Some(words);
+        }
+    })
+    .map_err(|e| match e {
+        RootError::HarmonyNg => Stop::new(
+            "This Hub runs Harmony-NG already",
+            "There is nothing to install. Its web UI updates it.",
+        ),
+        RootError::Unknown => Stop::new(
+            "The Hub's answer is not the stock firmware's",
+            "Unplug it, plug it in again and start over.",
+        ),
+        RootError::Refused { .. } => Stop::new(
+            "The Hub did not take the SSH server",
+            format!(
+                "{e}. Nothing was armed, so the Hub restarts as it was. Unplug it, plug it in \
+                 again and try again."
+            ),
+        ),
+        RootError::Usb(usb) => usb_stop(&usb),
+    })?;
+
+    progress("waiting for SSH, up to two minutes".to_owned());
+    let wait = root::wait_for_ssh(&host).map_err(|e| {
+        Stop::new(
+            "This computer lost the Hub after its restart",
+            format!("{e}. Check that this computer is still on the Hub's network."),
+        )
+    })?;
+    match wait {
+        SshWait::Up => Ok(Ran::done(format!("SSH open at {}", target.address))),
+        SshWait::NeverWentDown => Err(Stop::new(
+            "The Hub did not restart",
+            format!(
+                "Port 22 at {} stayed open. Unplug the Hub, plug it in again and try again.",
+                target.address
+            ),
+        )),
+        SshWait::NotUp => Err(Stop::new(
+            "The Hub restarted, but SSH did not open",
+            "Give it a minute more and press Try again. If it stays closed, the stock \
+             firmware did not run the SSH server: unplug the Hub, plug it in again and try \
+             again.",
+        )),
+    }
+}
+
+fn usb_stop(error: &UsbError) -> Stop {
+    match error {
+        UsbError::NotFound | UsbError::Gone => Stop::new(
+            "The Hub is not plugged in",
+            "Plug it into this computer with the USB cable and try again.",
+        ),
+        UsbError::Busy { .. } => Stop::new(
+            "The Hub is in use by another program",
+            "Close the Logitech Harmony software, or any other Harmony tool, and try again.",
+        ),
+        other => Stop::new(
+            "The Hub did not answer as expected",
+            format!("{other}. Unplug it, wait a few seconds, plug it in again and try again."),
+        ),
     }
 }
 
@@ -204,7 +341,7 @@ fn check_installed(target: &Target) -> Result<Ran, Stop> {
     })
 }
 
-fn simulated(phase: Phase, target: &Target) -> Result<Ran, Stop> {
+fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let (seconds, summary) = match phase {
         Phase::Network => (2, format!("at {}", target.address)),
         Phase::Key => (1, "made".to_owned()),
@@ -214,6 +351,13 @@ fn simulated(phase: Phase, target: &Target) -> Result<Ran, Stop> {
         Phase::Deploy => (5, "Harmony-NG 4.0.0".to_owned()),
         Phase::Check => (2, "version 4.0.0".to_owned()),
     };
+    if phase == Phase::Root {
+        for percent in (0..=100).step_by(25) {
+            progress(format!("sending the SSH server, {percent}%"));
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        progress("waiting for SSH, up to two minutes".to_owned());
+    }
     std::thread::sleep(Duration::from_secs(seconds));
     let installed = (phase == Phase::Check).then(|| Installed {
         address: target.address.clone(),
