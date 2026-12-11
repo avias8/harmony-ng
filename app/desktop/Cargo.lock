@@ -2430,6 +2430,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "hng-core",
+ "serde_json",
  "unicode-segmentation",
 ]
 

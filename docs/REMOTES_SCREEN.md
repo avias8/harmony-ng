@@ -59,7 +59,7 @@ picture is used.
 
 ## Unchecking and pairing
 
-- Unchecking asks first (`text::unpair_question`), then `api::unpair`: `POST /api/rf/unpair
+- Unchecking asks first (`text::unpair_question`, or `text::UNPAIR_SHORT` on the remote's own card, as the setup app does), then `api::unpair`: `POST /api/rf/unpair
   {"slot": N}` (always with the slot: without one every RF remote is unpaired),
   `POST /api/remote-unpair`, or `POST /api/bt-bd-remote {"action": "forget"}`. Checking it again
   cannot undo that: the remote is paired again as usual.

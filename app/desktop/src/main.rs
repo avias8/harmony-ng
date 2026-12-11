@@ -20,6 +20,8 @@ mod install;
 mod macos;
 mod maintain;
 mod plugins;
+mod remote_art;
+mod remotes;
 mod text_field;
 mod theme;
 
@@ -86,6 +88,7 @@ struct Setup {
     maintain: MaintainStep,
     /// The plugin library.
     plugins: plugins::PluginStep,
+    remotes: remotes::RemotesStep,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
     _work: Vec<Task<()>>,
@@ -177,6 +180,7 @@ impl Setup {
             old_setup: None,
             maintain: MaintainStep::new(cx),
             plugins: plugins::PluginStep::new(cx),
+            remotes: remotes::RemotesStep::new(cx),
             _watch: watch,
             _work: Vec::new(),
         };
@@ -195,6 +199,7 @@ impl Setup {
             || state.starts_with("update")
             || state.starts_with("recover")
             || state.starts_with("plugins")
+            || state.starts_with("remotes")
         {
             self.open_flow_demo(state, window, cx);
             return;
@@ -425,12 +430,14 @@ impl Setup {
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(
             self.flow,
-            Some(Flow::Update | Flow::Recover | Flow::Plugins)
+            Some(Flow::Update | Flow::Recover | Flow::Plugins | Flow::Remotes)
         ) {
             if self.step == flows::HUB {
                 self.look_at_hub(cx);
             } else if self.flow == Some(Flow::Plugins) && self.step == flows::WORK {
                 self.plugins_sign_in(cx);
+            } else if self.flow == Some(Flow::Remotes) && self.step == flows::WORK {
+                self.remotes_sign_in(cx);
             }
             return;
         }
@@ -546,6 +553,7 @@ impl Setup {
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
+        self.remotes.viewport_h = f32::from(window.viewport_size().height);
         let body = match (self.flow, self.step) {
             (None, _) => self.start_screen(cx).into_any_element(),
             (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),
@@ -555,6 +563,7 @@ impl Render for Setup {
             (Some(flow), flows::HUB) => self.hub_step(flow, cx).into_any_element(),
             (Some(Flow::Plugins), flows::WORK) => self.plugins_step(cx),
             (Some(Flow::Plugins), _) => self.plugins_done(cx).into_any_element(),
+            (Some(Flow::Remotes), _) => self.remotes_step(cx),
             (Some(flow), flows::WORK) => self.work_step(flow, cx),
             (Some(_), _) => self.finished_step(cx).into_any_element(),
         };
@@ -1250,6 +1259,16 @@ impl Setup {
         );
         let address = installed.as_ref().map(|i| i.address.clone());
         let mut content = div().flex().flex_col().gap_4().child(details_card(rows));
+        if let Some(address) = address.clone() {
+            // the remotes the Hub knows, each key lit as it is pressed
+            content = content.child(flows::action_row(
+                "check-remotes",
+                hng_core::hub::remotes::text::AFTER_INSTALL.0,
+                hng_core::hub::remotes::text::AFTER_INSTALL.1,
+                cx,
+                move |this, window, cx| this.remotes_for(&address, window, cx),
+            ));
+        }
         if let Some(address) = address {
             // the optional step: the plugin library, for this Hub
             let offer = text::after_setup(Device::Computer);

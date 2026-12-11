@@ -145,6 +145,12 @@ Optional, at the end of the install and from the start screen: the plugins a Hub
 
 Built: `hng_core::hub::plugins` and the app's plugin library, over `app/plugins` (`hng-plugins`), the catalog, calls, checks and wording shared with the phone app (`docs/PLUGIN_LIBRARY.md`). Not built: a plugin from a file on this computer (`archive_base64`, up to 1 MB), and the plugin's own pairing dialog (`/api/plugins/pair`).
 
+### 8.4b Remotes
+
+At the end of the install and from the start screen: the remotes the Hub knows, each drawn as its kind of remote, with each key lighting as the Hub hears it (the Hub's WebSocket, `button` events) and the remote glowing. A remote detected by mistake is unchecked: that unpairs it on the Hub, after a question. A PS3 Blu-ray remote can be paired from here (`/api/bt-bd-remote`, on Hubs with it). The layouts, key names, words and API calls are in the shared crate `hng-remotes`, so the iOS and Mac app shows the same screen (`docs/REMOTES_SCREEN.md`).
+
+Built: `hng_core::hub::live` (a small WebSocket client, no new dependency), `hng_core::hub::remotes` and the app's screen. Not built: renaming a remote, and pairing a Harmony radio remote (the web UI's Remotes page does it).
+
 ### 8.5 Remote (second step)
 
 Connect over USB, HID unlock, USB network (with the Windows driver), Dropbear, backup, runtime deploy with the watchdog kept fed, pairing with the Hub over RF. The remote tools have more hardware traps (watchdog, battery, suspend); they come after the Hub flow is solid.

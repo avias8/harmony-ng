@@ -21,6 +21,8 @@ pub enum Flow {
     Recover,
     /// The plugin library (`plugins.rs`).
     Plugins,
+    /// The remotes screen (`remotes.rs`).
+    Remotes,
 }
 
 impl Flow {
@@ -30,6 +32,7 @@ impl Flow {
             Self::Update => "Update your Hub",
             Self::Recover => "Recover your Hub",
             Self::Plugins => text::FLOW_TITLE,
+            Self::Remotes => "Your Hub's remotes",
         }
     }
 
@@ -39,6 +42,7 @@ impl Flow {
             Self::Update => &UPDATE_STEPS,
             Self::Recover => &RECOVER_STEPS,
             Self::Plugins => &crate::plugins::PLUGIN_STEPS,
+            Self::Remotes => &crate::remotes::REMOTE_STEPS,
         }
     }
 }
@@ -139,7 +143,7 @@ impl MaintainStep {
                     Recovery::LogitechSetup => Job::RestoreStock { backup },
                 })
             }
-            Flow::Install | Flow::Plugins => None,
+            Flow::Install | Flow::Plugins | Flow::Remotes => None,
         }
     }
 }
@@ -150,6 +154,8 @@ impl Setup {
         self.flow = None;
         self.step = 0;
         self.plugins.after_install = false;
+        self.remotes.stop();
+        self.remotes.after_install = false;
         cx.notify();
     }
 
@@ -205,6 +211,13 @@ impl Setup {
                     text::start_choice().detail,
                     cx,
                     |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                ))
+                .child(action_row(
+                    "start-remotes",
+                    hng_core::hub::remotes::text::START_CHOICE.0,
+                    hng_core::hub::remotes::text::START_CHOICE.1,
+                    cx,
+                    |this, window, cx| this.begin(Flow::Remotes, window, cx),
                 )),
             footer(None, div()),
         )
@@ -216,6 +229,8 @@ impl Setup {
         let typed = m.address.read(cx).text().trim().to_owned();
         let (looking, problem) = if flow == Flow::Plugins {
             (self.plugins.busy.is_some(), self.plugins.problem.as_ref())
+        } else if flow == Flow::Remotes {
+            (self.remotes.busy.is_some(), self.remotes.problem.as_ref())
         } else {
             (m.looking, m.problem.as_ref())
         };
@@ -267,10 +282,13 @@ impl Setup {
             match flow {
                 Flow::Update => "Which Hub should be updated?".into(),
                 Flow::Plugins => text::which_hub(Device::Computer).title,
+                Flow::Remotes => hng_core::hub::remotes::text::HUB_QUESTION.into(),
                 _ => "Which Hub needs help?".into(),
             },
             if flow == Flow::Plugins {
                 text::which_hub(Device::Computer).detail
+            } else if flow == Flow::Remotes {
+                "A Hub that runs Harmony-NG, on the same network as this computer.".into()
             } else {
                 "It must be on the same network as this computer, and this computer must have \
                  installed Harmony-NG on it (or have its key)."
@@ -297,6 +315,10 @@ impl Setup {
     pub fn look_at_hub(&mut self, cx: &mut Context<Self>) {
         if self.flow == Some(Flow::Plugins) {
             self.look_for_plugins(cx);
+            return;
+        }
+        if self.flow == Some(Flow::Remotes) {
+            self.look_for_remotes(cx);
             return;
         }
         let address = self.maintain.address.read(cx).text().trim().to_owned();
@@ -836,6 +858,10 @@ impl Setup {
     pub fn open_flow_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
         if state.starts_with("plugins") {
             self.open_plugins_demo(state, window, cx);
+            return;
+        }
+        if state.starts_with("remotes") {
+            self.open_remotes_demo(state, window, cx);
             return;
         }
         if state == "start" {

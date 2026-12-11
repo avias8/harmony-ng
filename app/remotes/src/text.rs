@@ -109,6 +109,12 @@ pub fn unpair_question(remote: &Remote, device: Device) -> Message {
     )
 }
 
+/// The same question, short, for an app that asks on the remote's own card.
+pub const UNPAIR_SHORT: (&str, &str) = (
+    "Unpair this remote?",
+    "The Hub stops listening to it until it is paired again.",
+);
+
 pub const UNPAIR: &str = "Unpair";
 pub const KEEP: &str = "Keep it";
 pub const UNPAIRING: &str = "Unpairing…";
