@@ -162,6 +162,8 @@ void render_not_paired_screen(void);
 int activity_list_count(void);
 int browser_item_count(void);
 const rf_dev_cmd_t *browser_cmd(int n);
+/* The group name on row n of the browsed device (a heading row), NULL on a command */
+const char *browser_row_heading(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
 int browser_page_size(void);
 int browser_list_y(void);

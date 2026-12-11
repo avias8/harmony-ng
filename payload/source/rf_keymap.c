@@ -819,6 +819,19 @@ static bool lookup_device_cache_cmd(const char *dev_id, const char *button_name,
     return out_cmd[0] != '\0';
 }
 
+/* The command a key reaches while the remote browses dev_id, as run_remote_button() finds it: the
+ * remote map's entry for the device, else the device's own command of that name or an alias. The
+ * caller holds g_map_lock (map is that slot's, or NULL). */
+bool rf_keymap_device_key_command(cJSON *map, const char *dev_id, const char *key, char *out, size_t out_len) {
+    if (!out || !out_len) return false;
+    out[0] = '\0';
+    char cid[32], tr[16], plug[64];
+    if (lookup_device_fallback_cmd_ref(map, dev_id, key, out, out_len, cid, sizeof(cid), tr, sizeof(tr),
+                                       plug, sizeof(plug)))
+        return true;
+    return lookup_device_cache_cmd(dev_id, key, out, out_len);
+}
+
 /* Runs the button through the maps: starts or stops an activity, or, when the key is mapped to a
  * device command, writes its target to out_dev/out_cmd (dispatch_remote_button_at() sends it). */
 /* A string for a JSON body built with "%s": quote, backslash and control characters escaped.

@@ -49,7 +49,39 @@ void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
     g_rf_dev_cmds[i].cmd_idx = cmd_idx;
     strncpy(g_rf_dev_cmds[i].name, name, sizeof(g_rf_dev_cmds[0].name) - 1);
     g_rf_dev_cmds[i].name[sizeof(g_rf_dev_cmds[0].name) - 1] = '\0';
+    g_rf_dev_cmds[i].meta = DL_GROUP_NONE;
     if (i == g_rf_dev_cmd_count) g_rf_dev_cmd_count++;
+    g_rf_dev_cmds_gen++;
+}
+
+uint8_t g_rf_dev_layout[MAX_RF_DEVICES] = { [0 ... MAX_RF_DEVICES - 1] = DL_KEEP_ORDER };
+unsigned g_rf_dev_cmds_gen = 0;
+
+void reset_rf_dev_layouts(void) {
+    memset(g_rf_dev_layout, DL_KEEP_ORDER, sizeof(g_rf_dev_layout));
+    g_rf_dev_cmds_gen++;
+}
+
+/* The groups and hidden bits of count commands from first_cmd; a Hub with other layout tables
+ * (table_id) gets the Hub's order with no groups, its hidden bits still count */
+void store_rf_dev_meta(uint8_t dev_idx, uint8_t first_cmd, int count, uint8_t layout, uint8_t table_id,
+                       const uint8_t *meta) {
+    if (dev_idx >= MAX_RF_DEVICES || count <= 0 || !meta) return;
+    bool tables_ok = (table_id == dl_table_id);
+    g_rf_dev_layout[dev_idx] = (tables_ok && layout < dl_layout_count) ? layout : DL_KEEP_ORDER;
+    for (int k = 0; k < count; k++) {
+        uint8_t ci = (uint8_t)(first_cmd + k);
+        if (first_cmd + k > 255) break;
+        uint8_t m = meta[k];
+        if (!tables_ok || (m & DL_META_GROUP_MASK) >= dl_group_count) m = (uint8_t)((m & DL_META_HIDDEN) | DL_GROUP_NONE);
+        for (int i = 0; i < g_rf_dev_cmd_count; i++) {
+            if (g_rf_dev_cmds[i].dev_idx == dev_idx && g_rf_dev_cmds[i].cmd_idx == ci) {
+                g_rf_dev_cmds[i].meta = m;
+                break;
+            }
+        }
+    }
+    g_rf_dev_cmds_gen++;
 }
 rf_button_t g_rf_buttons[MAX_RF_BUTTONS];
 int g_rf_button_count = 0;

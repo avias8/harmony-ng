@@ -146,6 +146,14 @@
  *   (ASCII, NUL-padded); FINISH [1] 1 = apply the suggested replacements, 0 = none; CANCEL. */
 #define RF_MSG_PAIR_STATUS         0x37  /* Hub -> Remote: the pairing session (ACK'd) */
 #define RF_MSG_PAIR_INPUT          0x38  /* Remote -> Hub: a step of the pairing session (ACK'd) */
+/* RF_MSG_DEVICE_CMD_META, after a device's RF_MSG_DEVICE_CMD_CHUNK frames, to a remote that reports
+ * RF_CAP_DEVICE_LAYOUT: [0] device index, [1] first command index, [2] commands in this frame (up to
+ * RF_DEVICE_META_PER_FRAME), [3] the device's layout (device_layouts.h: an index into dl_layouts,
+ * DL_KEEP_ORDER for the user's own screen buttons), [4] dl_table_id of the Hub (the remote groups
+ * nothing when its own differs), [5..] one byte per command: bits 0-4 its group (DL_GROUP_NONE when
+ * none), bit 7 DL_META_HIDDEN, a hardware nav key of this remote reaches it while the device is open */
+#define RF_MSG_DEVICE_CMD_META     0x39  /* Hub -> Remote: layout, groups and hidden commands of a device (ACK'd) */
+#define RF_DEVICE_META_PER_FRAME   20
 #define RF_PAIR_ST_IDLE            0
 #define RF_PAIR_ST_DISCOVERING     1
 #define RF_PAIR_ST_CHOOSE          2
@@ -240,6 +248,7 @@
 #define RF_CAP_BUTTON_LAYOUT       0x0400  /* supports width/icon-only/confirm in BUTTON_ICON + RF_MSG_CONFIRM_KEY */
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
 #define RF_CAP_NET_PAIR            0x2000  /* the network device pairing screen: RF_MSG_PAIR_STATUS / RF_MSG_PAIR_INPUT */
+#define RF_CAP_DEVICE_LAYOUT       0x4000  /* device commands in groups, nav keys hidden: RF_MSG_DEVICE_CMD_META */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
 

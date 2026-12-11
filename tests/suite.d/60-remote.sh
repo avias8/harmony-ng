@@ -1,6 +1,6 @@
 # Remote power, watchdog and shell scripts; remote UI screens and state
 
-REMOTE_TEST_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_netpair,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
+REMOTE_TEST_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_netpair,remote_layouts,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c)
 
 # Suspend gates, the reboot decision after leaving the cradle, the last look before a suspend,
@@ -99,3 +99,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 NETPAIR_RX_DIR="$(mktemp -d /tmp/hng_netpair.XXXXXX)"
 HARMONY_MOCK_DIR="$NETPAIR_RX_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_netpair"
 rm -rf "$NETPAIR_RX_DIR"
+
+# A device's page in the Hub's layout: groups under their names, the commands on the nav keys left out
+build_test -Wall -O2 -fsanitize=address -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_device_layout" \
+    "$SCRIPT_DIR/test_remote_device_layout.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+LAYOUT_DIR="$(mktemp -d /tmp/hng_layout.XXXXXX)"
+ASAN_PRELOAD=$(ldd "$BUILD_DIR/test_remote_device_layout" 2>/dev/null | grep libasan | awk '{print $3}' || true)
+HARMONY_MOCK_DIR="$LAYOUT_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_device_layout"
+rm -rf "$LAYOUT_DIR"

@@ -228,22 +228,100 @@ void render_devices_screen(void) {
     render_gestures_pull_handle(); /* below the last row: the list ends GESTURE_PULL_H above the edge */
 }
 
-/* Inside a device the rows are its commands, below a heading with the device's name */
-int browser_item_count(void) {
-    if (g_browse_dev < 0) return g_rf_device_count;
-    int n = 0;
-    for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev) n++;
-    }
-    return n;
+/* Inside a device the rows are its commands, below a heading with the device's name. With a layout
+ * from the Hub (RF_MSG_DEVICE_CMD_META) they come in the layout's groups, each under its name, and
+ * the commands a hardware nav key reaches are left out (those keys send them while the device is
+ * open, unless the keys drive the screen: physical navigation). Without one: the Hub's order. */
+typedef struct {
+    int16_t cmd;   /* index into g_rf_dev_cmds, -1 for a group heading */
+    int8_t group;  /* the heading's group */
+} browser_row_t;
+
+static browser_row_t s_rows[256 + DL_GROUP_NONE + 1];
+static int s_row_count = 0;
+static int s_rows_dev = -2;
+static unsigned s_rows_gen = 0;
+static bool s_rows_nav = false;
+
+static bool cmd_hidden(const rf_dev_cmd_t *c) {
+    return !g_physical_nav_enabled && (c->meta & DL_META_HIDDEN);
 }
 
-/* The command on row n of the browsed device, in the order the Hub sent them */
-const rf_dev_cmd_t *browser_cmd(int n) {
-    for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev && n-- == 0) return &g_rf_dev_cmds[i];
+static void build_rows(void) {
+    if (s_rows_dev == g_browse_dev && s_rows_gen == g_rf_dev_cmds_gen && s_rows_nav == g_physical_nav_enabled) return;
+    s_rows_dev = g_browse_dev;
+    s_rows_gen = g_rf_dev_cmds_gen;
+    s_rows_nav = g_physical_nav_enabled;
+    s_row_count = 0;
+    if (g_browse_dev < 0 || g_browse_dev >= MAX_RF_DEVICES) return;
+
+    /* the device's commands in the Hub's order (by command index) */
+    int16_t cmds[256];
+    int n = 0;
+    for (int i = 0; i < g_rf_dev_cmd_count && n < 256; i++) {
+        const rf_dev_cmd_t *c = &g_rf_dev_cmds[i];
+        if (c->dev_idx != g_browse_dev || cmd_hidden(c)) continue;
+        int j = n++;
+        while (j > 0 && g_rf_dev_cmds[cmds[j - 1]].cmd_idx > c->cmd_idx) {
+            cmds[j] = cmds[j - 1];
+            j--;
+        }
+        cmds[j] = (int16_t)i;
     }
-    return NULL;
+
+    int layout = g_rf_dev_layout[g_browse_dev];
+    if (layout == DL_KEEP_ORDER || layout >= dl_layout_count) {
+        for (int k = 0; k < n; k++) s_rows[s_row_count++] = (browser_row_t){ cmds[k], -1 };
+        return;
+    }
+    /* group by group in the layout's order; commands with no group known go with "more" */
+    for (int r = 0; r < dl_group_count; r++) {
+        int grp = dl_layouts[layout].order[r];
+        bool headed = false;
+        for (int k = 0; k < n; k++) {
+            int cg = g_rf_dev_cmds[cmds[k]].meta & DL_META_GROUP_MASK;
+            if (cg >= dl_group_count) cg = dl_more_group;
+            if (cg != grp) continue;
+            if (!headed) {
+                s_rows[s_row_count++] = (browser_row_t){ -1, (int8_t)grp };
+                headed = true;
+            }
+            s_rows[s_row_count++] = (browser_row_t){ cmds[k], (int8_t)grp };
+        }
+    }
+}
+
+int browser_item_count(void) {
+    if (g_browse_dev < 0) return g_rf_device_count;
+    build_rows();
+    return s_row_count;
+}
+
+/* The command on row n of the browsed device, NULL on a group heading */
+const rf_dev_cmd_t *browser_cmd(int n) {
+    if (g_browse_dev < 0) return NULL;
+    build_rows();
+    if (n < 0 || n >= s_row_count || s_rows[n].cmd < 0) return NULL;
+    return &g_rf_dev_cmds[s_rows[n].cmd];
+}
+
+/* The group name on row n of the browsed device, NULL when the row is a command */
+const char *browser_row_heading(int n) {
+    if (g_browse_dev < 0) return NULL;
+    build_rows();
+    if (n < 0 || n >= s_row_count || s_rows[n].cmd >= 0) return NULL;
+    return dl_group_label(s_rows[n].group, (int)g_language);
+}
+
+/* The first command row at or after n going by step (+1/-1, wrapping), or n when there is none */
+static int browser_command_row(int n, int step) {
+    int total = browser_item_count();
+    if (total <= 0) return 0;
+    for (int k = 0; k < total; k++) {
+        int r = ((n + step * k) % total + total) % total;
+        if (g_browse_dev < 0 || browser_cmd(r)) return r;
+    }
+    return ((n % total) + total) % total;
 }
 
 int browser_page_size(void) {
@@ -270,7 +348,7 @@ void open_device_from_card(int dev) {
     s_card_view = (int)g_current_view;
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = dev;
-    g_browse_sel = 0;
+    g_browse_sel = browser_command_row(0, 1);
 }
 
 /* From a device back to the card it was opened from, or to the device list; from the list to
@@ -292,16 +370,19 @@ void device_browser_back(void) {
 
 void device_browser_move(int delta) {
     int n = browser_item_count();
-    if (n > 0) g_browse_sel = ((g_browse_sel + delta) % n + n) % n;
+    if (n <= 0) return;
+    int step = delta < 0 ? -1 : 1;
+    g_browse_sel = browser_command_row(((g_browse_sel + delta) % n + n) % n, step);
 }
 
 /* Open a device from the list, or send the chosen command to the Hub */
 void device_browser_activate(int n) {
     if (n < 0 || n >= browser_item_count()) return;
+    if (g_browse_dev >= 0 && !browser_cmd(n)) return; /* a group heading */
     g_browse_sel = n;
     if (g_browse_dev < 0) {
         g_browse_dev = n;
-        g_browse_sel = 0;
+        g_browse_sel = browser_command_row(0, 1);
         return;
     }
     const rf_dev_cmd_t *c = browser_cmd(n);
@@ -323,7 +404,7 @@ void render_device_browser_view(void) {
     int card_h = ui_list_row_h();
     int pitch = ui_list_row_pitch();
     int total = browser_item_count();
-    if (g_browse_sel >= total) g_browse_sel = 0;
+    if (g_browse_sel >= total || (g_browse_dev >= 0 && !browser_cmd(g_browse_sel))) g_browse_sel = browser_command_row(g_browse_sel >= total ? 0 : g_browse_sel, 1);
 
     if (g_browse_dev >= 0) {
         char fit[RF_NAME_SIZE];
@@ -348,6 +429,15 @@ void render_device_browser_view(void) {
     for (int idx = first; idx < total; idx++) {
         int y = start_y + idx * pitch - scroll;
         if (y >= g.y + g.view_h + LIST_ROW_GAP) break;
+        const char *heading = browser_row_heading(idx);
+        if (heading) {
+            /* a group's name over its commands, in the row's lower part */
+            char hfit[40];
+            fb_fit_text_aa(hfit, sizeof(hfit), heading, &g_font_main, FB_WIDTH - 32);
+            fb_draw_text_aa(14, y + card_h - g_font_main.height - 2, hfit, RGB_TEXT_MUTED, &g_font_main);
+            fb_fill_rect(14, y + card_h - 1, FB_WIDTH - 32, 1, g_theme.pal.outline);
+            continue;
+        }
         bool is_sel = (idx == g_browse_sel);
         const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
         const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? c->name : "");

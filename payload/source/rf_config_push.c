@@ -6,6 +6,7 @@
 #include "rf_sync.h"
 #include "rf_push_queue.h"
 #include "rf_button_list.h"
+#include "device_layouts.h"
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "atomic_file.h"
@@ -34,6 +35,103 @@ static volatile bool s_skipped_for_update;
  * (config_push_worker() below) */
 static uint8_t s_push_table[2 * MAX_PAIRED_REMOTES];
 static void slot_table_now(uint8_t *table);
+
+/* The name a device command list item sends: a command's name, or a screen button's command */
+static const char *meta_cmd_name(const cJSON *item, int from_sbtns) {
+    if (!item) return NULL;
+    if (from_sbtns) {
+        const cJSON *jc = cJSON_IsObject(item) ? cJSON_GetObjectItemCaseSensitive(item, "command") : NULL;
+        if (cJSON_IsString(jc) && jc->valuestring[0]) return jc->valuestring;
+        return rf_device_cmd_label(item, 1);
+    }
+    return rf_device_cmd_label(item, 0);
+}
+
+static const char *meta_str(const cJSON *obj, const char *key) {
+    const cJSON *j = obj ? cJSON_GetObjectItemCaseSensitive(obj, key) : NULL;
+    return cJSON_IsString(j) ? j->valuestring : "";
+}
+
+static bool meta_has_command(void *ctx, const char *glob) {
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, (const cJSON *)ctx) {
+        const char *n = rf_device_cmd_label(c, 0);
+        if (n && dl_glob(glob, n)) return true;
+    }
+    return false;
+}
+
+/* The keys of a touchscreen remote that move and choose in a device's own menus: while the device
+ * is open, the commands they reach leave its list (they are on the remote's keys) */
+static const char *const k_meta_nav_keys[] = {
+    "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select", "Back", "Exit",
+};
+
+/* RF_MSG_DEVICE_CMD_META frames of one device for one remote (the caller holds g_map_lock) */
+int rf_device_meta_frames(cJSON *map, uint8_t slot, int dev_index, const char *dev_id, const cJSON *dev_obj,
+                          const cJSON *dev_cmds, const cJSON *cmd_list, int from_sbtns,
+                          void (*emit)(void *ctx, const uint8_t *payload), void *ctx) {
+    (void)slot;
+    if (!cJSON_IsArray(cmd_list)) return 0;
+    int total = cJSON_GetArraySize(cmd_list);
+    if (total > 255) total = 255;
+    if (total <= 0) return 0;
+
+    uint8_t layout = DL_KEEP_ORDER;
+    if (!from_sbtns) {
+        dl_device_t d = { meta_str(dev_obj, "type"), meta_str(dev_obj, "manufacturer"), meta_str(dev_obj, "model"),
+                          meta_str(dev_obj, "name"), meta_has_command, (void *)dev_cmds };
+        layout = (uint8_t)dl_classify(&d);
+    }
+
+    char reached[sizeof(k_meta_nav_keys) / sizeof(k_meta_nav_keys[0])][64];
+    for (size_t k = 0; k < sizeof(k_meta_nav_keys) / sizeof(k_meta_nav_keys[0]); k++)
+        rf_keymap_device_key_command(map, dev_id, k_meta_nav_keys[k], reached[k], sizeof(reached[k]));
+
+    uint8_t bytes[255];
+    int c = 0;
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, cmd_list) {
+        if (c >= total) break;
+        const char *name = meta_cmd_name(item, from_sbtns);
+        uint8_t b = (uint8_t)(name ? dl_group_of(name) : DL_GROUP_NONE) & DL_META_GROUP_MASK;
+        for (size_t k = 0; name && k < sizeof(reached) / sizeof(reached[0]); k++) {
+            if (reached[k][0] && strcasecmp(reached[k], name) == 0) {
+                b |= DL_META_HIDDEN;
+                break;
+            }
+        }
+        bytes[c++] = b;
+    }
+
+    int frames = 0;
+    for (int first = 0; first < total; first += RF_DEVICE_META_PER_FRAME) {
+        int n = total - first;
+        if (n > RF_DEVICE_META_PER_FRAME) n = RF_DEVICE_META_PER_FRAME;
+        uint8_t payload[25] = {0};
+        payload[0] = (uint8_t)dev_index;
+        payload[1] = (uint8_t)first;
+        payload[2] = (uint8_t)n;
+        payload[3] = layout;
+        payload[4] = dl_table_id;
+        memcpy(&payload[5], &bytes[first], (size_t)n);
+        emit(ctx, payload);
+        frames++;
+    }
+    return frames;
+}
+
+typedef struct {
+    uint8_t slot;
+    push_queue_t *queue;
+} meta_emit_ctx_t;
+
+static void meta_emit_queue(void *ctx, const uint8_t *payload) {
+    meta_emit_ctx_t *m = ctx;
+    rf_frame_t f;
+    rf_build_frame(&f, m->slot, RF_MSG_DEVICE_CMD_META, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
+    push_queue_add(m->queue, &f);
+}
 
 /* The devices a push gives this remote: up to RF_MAX_DEVICES for a remote that reports
    RF_CAP_ACT_UI_OPTS, else the first RF_LEGACY_MAX_DEVICES (older remotes keep 16 and read
@@ -330,6 +428,7 @@ static void *config_push_once(void *arg) {
         int always_on;         /* isPowerAlwaysOn: the Hub never powers it on, so no warmup */
     } devs[RF_MAX_DEVICES];
     cJSON *dev_cmds[RF_MAX_DEVICES] = {0}; /* each device's "commands" array, owned by dev_root */
+    cJSON *dev_objs[RF_MAX_DEVICES] = {0}; /* each device's record, owned by dev_root */
     char dev_full_ids[RF_MAX_DEVICES][32] = {{0}};
     cJSON *dev_root = NULL;
     int dev_count = 0;
@@ -414,6 +513,7 @@ static void *config_push_once(void *arg) {
                                     devs[dev_count].always_on = cJSON_IsTrue(jpao) || (cJSON_IsNumber(jpao) && jpao->valueint > 0);
 
                                     dev_cmds[dev_count] = cJSON_GetObjectItem(d_obj, "commands");
+                                    dev_objs[dev_count] = d_obj;
                                     dev_count++;
                                 }
                             }
@@ -512,6 +612,13 @@ static void *config_push_once(void *arg) {
                     push_queue_add(&queue[t], &f);
                 }
                 c++;
+            }
+            /* the device's layout, its commands' groups and those on the nav keys */
+            uint32_t caps = g_remote_versions[target_slot - 1].caps;
+            if (caps & RF_CAP_DEVICE_LAYOUT) {
+                meta_emit_ctx_t mc = { target_slot, &queue[t] };
+                rf_device_meta_frames(map, target_slot, i, dev_full_ids[i], dev_objs[i], dev_cmds[i], cmd_list,
+                                      from_sbtns, meta_emit_queue, &mc);
             }
         }
         pthread_mutex_unlock(&g_map_lock);

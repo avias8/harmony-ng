@@ -269,6 +269,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
 | `0x37` | `RF_MSG_PAIR_STATUS` | Hub -> Remote | The network device pairing session's state (ACK'd); only to remotes that report `RF_CAP_NET_PAIR` |
 | `0x38` | `RF_MSG_PAIR_INPUT` | Remote -> Hub | A step of the network device pairing session (ACK'd) |
+| `0x39` | `RF_MSG_DEVICE_CMD_META` | Hub -> Remote | A device's layout, its commands' groups and the commands on the nav keys (ACK'd); only to remotes that report `RF_CAP_DEVICE_LAYOUT` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -308,10 +309,28 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `v4-time64` sends its remote image over RF only to a remote that reports it.
   - `0x20` (`RF_CAP_NET_PAIR`, `0x2000`): has the Add network device screen: understands
     `RF_MSG_PAIR_STATUS` and sends `RF_MSG_PAIR_INPUT`.
+  - `0x40` (`RF_CAP_DEVICE_LAYOUT`, `0x4000`): draws a device's commands in groups and leaves out
+    those on its nav keys: understands `RF_MSG_DEVICE_CMD_META`.
 
   The Hub stores both bytes as one 16-bit `caps`.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
+
+#### `RF_MSG_DEVICE_CMD_META` (`0x39`)
+
+Follows a device's `RF_MSG_DEVICE_CMD_CHUNK` frames in a config push, to a remote that reports
+`RF_CAP_DEVICE_LAYOUT`, one frame per 20 commands: `[0]` the device's index, `[1]` the first
+command's index, `[2]` the commands in this frame, `[3]` the device's layout (an index into the
+layouts of `docs/device_layouts.json`, `0xFF` for the user's own screen buttons, kept in their
+order), `[4]` the Hub's table id (one byte of a hash of the group and layout ids: a remote whose own
+differs groups nothing), `[5..]` one byte per command: bits 0-4 its group (`0x1F` none), bit 7 set
+when one of the remote's nav keys (`DirectionUp`, `DirectionDown`, `DirectionLeft`,
+`DirectionRight`, `Select`, `Back`, `Exit`) reaches it while the device is open, found as a key
+press finds it (the remote map's entry for the device, then the device's command of the key's name
+or an alias). The remote leaves those commands out of the device's page, unless its keys drive the
+screen (physical navigation), and draws the others in the layout's group order under the group's
+name. The Hub and the remote compile the same tables (`tools/gen_device_layouts.py`); the phone apps
+read the JSON.
 
 #### `RF_MSG_PAIR_STATUS` (`0x37`) and `RF_MSG_PAIR_INPUT` (`0x38`)
 The network device pairing session of hub_daemon (`/api/pair-session`, docs/API.md 3.11) on a
