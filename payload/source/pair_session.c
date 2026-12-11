@@ -201,7 +201,11 @@ static cJSON *rf_state_json_locked(void) {
     cJSON_ArrayForEach(it, S.candidates) {
         if (n++ >= 8) break;
         const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
-        cJSON_AddItemToArray(c, cJSON_CreateString(cJSON_IsString(nm) ? nm->valuestring : "?"));
+        const cJSON *dv = cJSON_GetObjectItemCaseSensitive(it, "device_id");
+        cJSON *co = cJSON_CreateObject();
+        cJSON_AddStringToObject(co, "name", cJSON_IsString(nm) ? nm->valuestring : "?");
+        cJSON_AddBoolToObject(co, "known", cJSON_IsString(dv) && dv->valuestring[0]);
+        cJSON_AddItemToArray(c, co);
     }
     /* The activities the remote may offer: id, name and the suggestion */
     cJSON *acts = cJSON_AddArrayToObject(o, "activities");
@@ -211,6 +215,7 @@ static cJSON *rf_state_json_locked(void) {
         cJSON *a = cJSON_CreateObject();
         cJSON_AddItemToObject(a, "id", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(it, "id"), 1));
         cJSON_AddItemToObject(a, "name", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(it, "name"), 1));
+        cJSON_AddItemToObject(a, "replaces", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(it, "replaces"), 1));
         cJSON_AddItemToArray(acts, a);
     }
     return o;

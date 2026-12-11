@@ -1180,8 +1180,14 @@ static int send_key_event(uint8_t slot, const char *button, const char *action,
 
 /* Sends a key: the mapped device command and the button event, as one event on the key
  * channel. ts_ms is when hub_rf received the key (hub_daemon skips a stale press or hold). */
+/* rf_netpair.c, in hub_rf; weak, so the tests that build this file alone need no stub */
+extern bool rf_netpair_key(uint8_t slot, const char *button, const char *action) __attribute__((weak));
+
 static void dispatch_remote_button_at(uint8_t slot, const char *button_name, const char *action_state,
                                       const char *dev_id, uint64_t ts_ms) {
+    /* a pairing session waiting for a code takes the number keys (and OK/Back of a screenless
+     * remote); OK held with no activity running starts one */
+    if (rf_netpair_key && button_name && rf_netpair_key(slot, button_name, action_state ? action_state : "press")) return;
     char mapped_dev[64] = {0};
     char mapped_cmd[64] = {0};
     char mapped_cid[32] = {0};

@@ -137,6 +137,35 @@
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
 #define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (numpad_disabled, favorites, ACK'd) */
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
+/* Network device pairing session (pair_session.c, rf_netpair.c), to remotes reporting RF_CAP_NET_PAIR.
+ * RF_MSG_PAIR_STATUS payload[0] = RF_PAIR_ST_*, [1] = PIN length, [2] = RF_PAIR_PART_*:
+ *   HEAD: [3..24] the device name; TEXT: [3..24] the message;
+ *   CAND: [3] index, [4] count, [5..24] a found device's name;
+ *   ACT:  [3] index, [4] count, [5..24] an activity the device would replace a device in.
+ * RF_MSG_PAIR_INPUT payload[0] = RF_PAIR_IN_*: DISCOVER; PICK [1] candidate; PIN [1..8] digits
+ *   (ASCII, NUL-padded); FINISH [1] 1 = apply the suggested replacements, 0 = none; CANCEL. */
+#define RF_MSG_PAIR_STATUS         0x37  /* Hub -> Remote: the pairing session (ACK'd) */
+#define RF_MSG_PAIR_INPUT          0x38  /* Remote -> Hub: a step of the pairing session (ACK'd) */
+#define RF_PAIR_ST_IDLE            0
+#define RF_PAIR_ST_DISCOVERING     1
+#define RF_PAIR_ST_CHOOSE          2
+#define RF_PAIR_ST_PAIRING         3
+#define RF_PAIR_ST_PIN             4
+#define RF_PAIR_ST_CONFIRM         5
+#define RF_PAIR_ST_LISTEN          6
+#define RF_PAIR_ST_PAIRED          7
+#define RF_PAIR_ST_APPLYING        8
+#define RF_PAIR_ST_DONE            9
+#define RF_PAIR_ST_ERROR           10
+#define RF_PAIR_PART_HEAD          0
+#define RF_PAIR_PART_TEXT          1
+#define RF_PAIR_PART_CAND          2
+#define RF_PAIR_PART_ACT           3
+#define RF_PAIR_IN_DISCOVER        1
+#define RF_PAIR_IN_PICK            2
+#define RF_PAIR_IN_PIN             3
+#define RF_PAIR_IN_FINISH          4
+#define RF_PAIR_IN_CANCEL          5
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 
@@ -210,6 +239,7 @@
 #define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
 #define RF_CAP_BUTTON_LAYOUT       0x0400  /* supports width/icon-only/confirm in BUTTON_ICON + RF_MSG_CONFIRM_KEY */
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
+#define RF_CAP_NET_PAIR            0x2000  /* the network device pairing screen: RF_MSG_PAIR_STATUS / RF_MSG_PAIR_INPUT */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
 
