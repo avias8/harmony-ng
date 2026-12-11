@@ -1,6 +1,7 @@
 //! A one-line text field. GPUI has no ready-made text field: this is GPUI's own example
 //! (`crates/gpui/examples/input.rs`, Apache-2.0, github.com/zed-industries/gpui) with a password
-//! mode, a placeholder, theme colors and a `Submitted` event added.
+//! mode, a placeholder, theme colors and a `Submitted` event added. The field tells the system
+//! what it holds (`TextContentType`), which is what turns on Password AutoFill on iOS.
 //!
 //! On iOS the keyboard talks to GPUI through UIKit's text input protocol, so typing, deleting and
 //! the predictive bar reach `EntityInputHandler`. The Return key arrives there as a "\n" insert
@@ -12,8 +13,9 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div,
-    fill, point, prelude::*, px, relative, size,
+    ShapedLine, SharedString, Style, TextContentType, TextInputConfiguration, TextRun,
+    UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px, relative,
+    size,
 };
 use unicode_segmentation::*;
 
@@ -66,6 +68,8 @@ pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
+    /// What the field holds; a password is drawn as bullets.
+    content_type: TextContentType,
     masked: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -78,11 +82,13 @@ pub struct TextInput {
 impl EventEmitter<Submitted> for TextInput {}
 
 impl TextInput {
-    pub fn new(placeholder: &str, masked: bool, cx: &mut Context<Self>) -> Self {
+    pub fn new(placeholder: &str, content_type: TextContentType, cx: &mut Context<Self>) -> Self {
+        let masked = content_type.is_secure();
         TextInput {
             focus_handle: cx.focus_handle(),
             content: "".into(),
             placeholder: placeholder.to_string().into(),
+            content_type,
             masked,
             selected_range: 0..0,
             selection_reversed: false,
@@ -354,6 +360,19 @@ impl TextInput {
 }
 
 impl EntityInputHandler for TextInput {
+    /// Tells the system what the field holds, so iOS offers Password AutoFill for the user name
+    /// and password and keeps the password out of keyboard learning.
+    fn text_input_configuration(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> TextInputConfiguration {
+        TextInputConfiguration {
+            content_type: self.content_type,
+            ..Default::default()
+        }
+    }
+
     fn text_for_range(
         &mut self,
         range_utf16: Range<usize>,

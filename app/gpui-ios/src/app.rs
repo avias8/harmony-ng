@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, Focusable, FontWeight, Hsla, SharedString,
-    Subscription, Task, Window, div, prelude::*, px,
+    Subscription, Task, TextContentType, Window, div, prelude::*, px,
 };
 
 use crate::discovery::{self, DiscoveredHub};
@@ -58,9 +58,10 @@ pub struct HngApp {
 
 impl HngApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let address = cx.new(|cx| TextInput::new("10.0.0.245 or hub.local", false, cx));
-        let username = cx.new(|cx| TextInput::new("User name", false, cx));
-        let password = cx.new(|cx| TextInput::new("Password", true, cx));
+        let address = cx
+            .new(|cx| TextInput::new("10.0.0.245 or hub.local", TextContentType::Unspecified, cx));
+        let username = cx.new(|cx| TextInput::new("User name", TextContentType::Username, cx));
+        let password = cx.new(|cx| TextInput::new("Password", TextContentType::Password, cx));
         let subscriptions = vec![
             cx.subscribe_in(&address, window, |this, _, _: &Submitted, _, cx| {
                 this.connect_typed(cx)

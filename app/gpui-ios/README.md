@@ -59,8 +59,10 @@ Gaps met while building it:
   field here is GPUI's own example code (about 600 lines) with a password mode added. Every control
   the Svelte app already has would need writing again.
 - **Text input is young on iOS:**
-  - GPUI cannot mark a field as a password for iOS, so Password AutoFill does not offer saved
-    passwords and the keyboard may learn what is typed.
+  - GPUI could not mark a field as a password for iOS, so Password AutoFill did not offer saved
+    passwords and the keyboard could learn what was typed. Fixed here with a GPUI change
+    (`TextContentType`) on avias8/gpui, branch `ios-text-content-type`, which `Cargo.toml` now
+    uses; to be proposed to zed-industries/gpui.
   - The Return key arrives as typed text, not a key event; the field turns it into submit.
   - Typing straight after Return moved focus to the next field lost the first character once (the
     Hub received `emo-pass` for `demo-pass`); tapping into the field first did not. It could not be

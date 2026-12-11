@@ -6,6 +6,10 @@ publish = false
 license = "MIT"
 description = "Experiment: the Harmony-NG remote in Rust and GPUI, for iOS and macOS"
 
+# GPUI comes from avias8/gpui, branch ios-text-content-type: upstream main plus
+# `TextContentType` (password AutoFill on iOS), proposed upstream. Go back to
+# zed-industries/gpui once it is merged there.
+#
 # Its own workspace: GPUI needs the newest stable Rust (rust-toolchain.toml) and edition 2024,
 # which the app workspace (core, cli) does not.
 [workspace]
@@ -16,8 +20,8 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-gpui = { git = "https://github.com/zed-industries/gpui", rev = "cb549019fb2982acbfc92f86cf8db6347cf2a188" }
-gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "cb549019fb2982acbfc92f86cf8db6347cf2a188", default-features = false }
+gpui = { git = "https://github.com/avias8/gpui", rev = "fdf4955f" }
+gpui_platform = { git = "https://github.com/avias8/gpui", rev = "fdf4955f", default-features = false }
 libc = "0.2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -27,7 +31,7 @@ unicode-segmentation = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-gpui_platform_ios = { git = "https://github.com/zed-industries/gpui", rev = "cb549019fb2982acbfc92f86cf8db6347cf2a188" }
+gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "fdf4955f" }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 security-framework = { version = "3", default-features = false }
