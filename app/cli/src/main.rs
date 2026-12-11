@@ -3,7 +3,8 @@
 //! The tool shares every device operation with the desktop app through
 //! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; from
 //! M2, `hub wifi` sets its Wi-Fi, `hub ssh-key` installs an SSH key and
-//! `hub root` roots a stock Hub, all over USB. The other device commands report
+//! `hub root` roots a stock Hub, all over USB, and `hub backup` saves a rooted
+//! stock Hub over SSH. The other device commands report
 //! themselves as not implemented yet.
 
 use std::io::{self, Write};
@@ -121,6 +122,37 @@ enum HubCommand {
         /// Go ahead: without it nothing is sent to the Hub.
         #[arg(long)]
         yes: bool,
+    },
+
+    /// Back up everything of a rooted stock Hub (/cache and /data), over SSH.
+    ///
+    /// Saves backups/stock_hub_backup_<date>.tar (UTC) in the Harmony-NG folder,
+    /// where tools/restore_stock.py finds it, and makes golden_hub_backup.tar when
+    /// there is none. An existing stock_hub_backup_latest.tar is kept unless
+    /// --update-latest. Changes nothing on the Hub: a BusyBox staged in /tmp for
+    /// the copy is removed at the end. A Hub that is not stock any more is refused.
+    Backup {
+        /// The Hub's address.
+        ip: String,
+
+        /// Where to save; by default backups/ of the Harmony-NG folder (found from
+        /// here or from hng's own folder), else ./backups.
+        #[arg(long, value_name = "DIR")]
+        dir: Option<std::path::PathBuf>,
+
+        /// The private key to log in with; by default this computer's newest
+        /// harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// The stock BusyBox to stage when the Hub has none that works; by default
+        /// HNG_STOCK_BUSYBOX, else tools/bin/busybox of the Harmony-NG folder.
+        #[arg(long, value_name = "FILE")]
+        busybox: Option<std::path::PathBuf>,
+
+        /// Replace stock_hub_backup_latest.tar with this backup.
+        #[arg(long)]
+        update_latest: bool,
     },
 
     /// Set the Wi-Fi network of a Hub on USB (2.4 GHz networks only).
@@ -283,6 +315,23 @@ fn run(cli: &Cli) -> Result<(), Error> {
         } => hub_root(pubkey.as_deref(), ip.as_deref(), *no_reboot, *yes, cli.json),
         Command::Hub {
             command:
+                HubCommand::Backup {
+                    ip,
+                    dir,
+                    key,
+                    busybox,
+                    update_latest,
+                },
+        } => hub_backup(
+            ip,
+            dir.as_deref(),
+            key.as_deref(),
+            busybox.as_deref(),
+            *update_latest,
+            cli.json,
+        ),
+        Command::Hub {
+            command:
                 HubCommand::Wifi {
                     ssid,
                     encryption,
@@ -417,6 +466,65 @@ fn hub_root(
         }
     }
     print_result(&rooted, json)
+}
+
+fn hub_backup(
+    ip: &str,
+    dir: Option<&std::path::Path>,
+    key: Option<&std::path::Path>,
+    busybox: Option<&std::path::Path>,
+    update_latest: bool,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::backup::{self, Stage};
+
+    let host = hng_core::net::Host::parse(ip)?;
+    let key = match key {
+        Some(path) => path.to_owned(),
+        None => hng_core::owner_key::find(&hng_core::owner_key::ssh_dir()?)?
+            .ok_or_else(|| Error::PreconditionFailed {
+                message: "no harmony_owner key in ~/.ssh: the Hub was rooted with another key;                           name its private key with --key"
+                    .to_owned(),
+            })?
+            .private_path,
+    };
+    let known_hosts = hng_core::ssh::known_hosts_file().ok_or_else(|| Error::InvalidArguments {
+        message: "no home folder for ~/.ssh/harmony_ng_known_hosts: set HARMONY_KNOWN_HOSTS"
+            .to_owned(),
+    })?;
+    let folder = backup::harmony_folder();
+    let request = backup::Request {
+        dir: dir.map(std::path::Path::to_owned).unwrap_or_else(|| {
+            folder
+                .as_deref()
+                .unwrap_or(std::path::Path::new("."))
+                .join(backup::BACKUP_DIR)
+        }),
+        busybox: busybox
+            .map(std::path::Path::to_owned)
+            .or_else(|| backup::find_stock_busybox(folder.as_deref())),
+        keep_latest: !update_latest,
+    };
+
+    note(json, &format!("Connecting to {}", host.as_str()));
+    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut last_mb = None;
+    let taken = backup::backup_stock(&mut session, &request, &mut |stage| match stage {
+        Stage::Checking => note(json, "Checking that the Hub is stock"),
+        Stage::StagingBusybox { bytes } => note(
+            json,
+            &format!("Staging BusyBox ({bytes} bytes) to /tmp/busybox"),
+        ),
+        Stage::Copying { bytes } => {
+            let mb = bytes / (4 * 1024 * 1024) * 4;
+            if last_mb != Some(mb) {
+                last_mb = Some(mb);
+                note(json, &format!("Copying /cache and /data: {mb} MB"));
+            }
+        }
+        Stage::Verifying => note(json, "Reading the archive back"),
+    })?;
+    print_result(&taken, json)
 }
 
 /// Progress on stderr, in text mode only: stdout carries only the result.

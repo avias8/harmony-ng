@@ -291,6 +291,48 @@ impl ErrorReport {
     }
 }
 
+impl From<crate::ssh::SshError> for Error {
+    fn from(error: crate::ssh::SshError) -> Self {
+        use crate::ssh::SshError;
+        let message = error.to_string();
+        match error {
+            SshError::Connect { .. } => Self::NoHub {
+                message: format!(
+                    "{message}. Is the Hub rooted (SSH open), and this computer on its network?"
+                ),
+            },
+            SshError::HostKeyChanged { .. } => Self::VerificationFailed { message },
+            SshError::NotAuthorized { .. } | SshError::Key { .. } => {
+                Self::PreconditionFailed { message }
+            }
+            SshError::KnownHostsFile { .. } => Self::InvalidArguments { message },
+            SshError::Broken { .. } | SshError::Timeout { .. } => Self::Device { message },
+            SshError::Local(error) => Self::Io(error),
+        }
+    }
+}
+
+impl From<crate::hub::backup::BackupError> for Error {
+    fn from(error: crate::hub::backup::BackupError) -> Self {
+        use crate::hub::backup::BackupError;
+        let message = error.to_string();
+        match error {
+            BackupError::Ssh(ssh) => ssh.into(),
+            BackupError::NotStock { .. }
+            | BackupError::NoBusybox
+            | BackupError::BusyboxFile { .. }
+            | BackupError::BusyboxDoesNotRun { .. } => Self::PreconditionFailed { message },
+            BackupError::Empty { .. } | BackupError::NoEntries | BackupError::Damaged(_) => {
+                Self::VerificationFailed { message }
+            }
+            BackupError::CheckIncomplete(_) | BackupError::Staging(_) | BackupError::Tar { .. } => {
+                Self::Device { message }
+            }
+            BackupError::Local { error, .. } => Self::Io(error),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
