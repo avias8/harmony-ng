@@ -144,8 +144,8 @@
  *   ACT:  [3] index, [4] count, [5..24] an activity the device would replace a device in.
  * RF_MSG_PAIR_INPUT payload[0] = RF_PAIR_IN_*: DISCOVER; PICK [1] candidate; PIN [1..8] digits
  *   (ASCII, NUL-padded); FINISH [1] 1 = apply the suggested replacements, 0 = none; CANCEL. */
-#define RF_MSG_PAIR_STATUS         0x37  /* Hub -> Remote: the pairing session (ACK'd) */
-#define RF_MSG_PAIR_INPUT          0x38  /* Remote -> Hub: a step of the pairing session (ACK'd) */
+#define RF_MSG_PAIR_STATUS         0x3A  /* Hub -> Remote: the pairing session (ACK'd) */
+#define RF_MSG_PAIR_INPUT          0x3B  /* Remote -> Hub: a step of the pairing session (ACK'd) */
 /* RF_MSG_DEVICE_CMD_META, after a device's RF_MSG_DEVICE_CMD_CHUNK frames, to a remote that reports
  * RF_CAP_DEVICE_LAYOUT: [0] device index, [1] first command index, [2] commands in this frame (up to
  * RF_DEVICE_META_PER_FRAME), [3] the device's layout (device_layouts.h: an index into dl_layouts,
@@ -247,8 +247,8 @@
 #define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
 #define RF_CAP_BUTTON_LAYOUT       0x0400  /* supports width/icon-only/confirm in BUTTON_ICON + RF_MSG_CONFIRM_KEY */
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
-#define RF_CAP_NET_PAIR            0x2000  /* the network device pairing screen: RF_MSG_PAIR_STATUS / RF_MSG_PAIR_INPUT */
-#define RF_CAP_DEVICE_LAYOUT       0x4000  /* device commands in groups, nav keys hidden: RF_MSG_DEVICE_CMD_META */
+#define RF_CAP_NET_PAIR            0x4000  /* the network device pairing screen: RF_MSG_PAIR_STATUS / RF_MSG_PAIR_INPUT */
+#define RF_CAP_DEVICE_LAYOUT       0x8000  /* device commands in groups, nav keys hidden: RF_MSG_DEVICE_CMD_META */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
 
