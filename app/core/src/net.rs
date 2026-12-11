@@ -144,7 +144,11 @@ pub struct Response {
 }
 
 /// Opens a connection to the first address of `host` that answers.
-fn connect(host: &Host, port: u16, timeout: Duration) -> Result<(TcpStream, SocketAddr), NetError> {
+pub(crate) fn connect(
+    host: &Host,
+    port: u16,
+    timeout: Duration,
+) -> Result<(TcpStream, SocketAddr), NetError> {
     let mut last = None;
     for addr in host.resolve(port)? {
         match TcpStream::connect_timeout(&addr, timeout) {

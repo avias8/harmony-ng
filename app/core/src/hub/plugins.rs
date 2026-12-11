@@ -108,6 +108,11 @@ impl Session {
         self.token.is_some()
     }
 
+    /// The session token, for another of the Hub's routes or its WebSocket. Never log it.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref().filter(|t| !t.is_empty())
+    }
+
     fn send(&self, request: Request<'_>, timeout: Duration) -> Result<Response, PluginError> {
         Ok(net::request(
             &self.host,

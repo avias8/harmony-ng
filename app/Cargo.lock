@@ -926,6 +926,7 @@ dependencies = [
  "base64",
  "ed25519-compact",
  "hidapi",
+ "hng-remotes",
  "md-5",
  "nusb",
  "russh",
@@ -935,6 +936,13 @@ dependencies = [
  "tar",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "hng-remotes"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
