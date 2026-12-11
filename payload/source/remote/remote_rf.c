@@ -227,6 +227,7 @@ void rf_perform_unpair_cleanup(bool notify_hub) {
     g_rf_activity_count = 0;
     g_rf_device_count = 0;
     g_rf_dev_cmd_count = 0;
+    reset_rf_dev_layouts();
     g_rf_button_count = 0;
     memset(g_activities, 0, sizeof(g_activities));
     memset(g_rf_activities, 0, sizeof(g_rf_activities));
@@ -554,7 +555,7 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS | RF_CAP_NET_PAIR) >> 8); /* the second byte of the capabilities */
+    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS | RF_CAP_NET_PAIR | RF_CAP_DEVICE_LAYOUT) >> 8); /* the second byte of the capabilities */
     /* RF_CAP_TIME64_KERNEL tells the Hub this remote's kernel has the 64-bit time system calls
      * (release 5 or newer), so it may send a "v4-time64" remote_ui over RF (the stock 2.6.37
      * kernel cannot run one). From the running kernel, not the build: a remote back on stock

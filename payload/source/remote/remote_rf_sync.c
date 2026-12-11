@@ -261,6 +261,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_activity_count = 0;
                 g_rf_device_count = 0;
                 g_rf_dev_cmd_count = 0;
+                reset_rf_dev_layouts();
                 g_rf_button_count = 0;
                 g_rf_step_count = 0;
                 g_confirm_key_count = 0;
@@ -474,6 +475,19 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             rf_frame_t ack;
             rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
             rf_send_frame(&ack);
+            break;
+        }
+
+        case RF_MSG_DEVICE_CMD_META: {
+            /* [0] device index, [1] first command, [2] count, [3] layout, [4] table id, [5..] one byte each */
+            sync_touch_chunk();
+            int n = f->payload[2];
+            if (n > RF_DEVICE_META_PER_FRAME) n = RF_DEVICE_META_PER_FRAME;
+            store_rf_dev_meta(f->payload[0], f->payload[1], n, f->payload[3], f->payload[4], &f->payload[5]);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            g_screen_dirty = true;
             break;
         }
 

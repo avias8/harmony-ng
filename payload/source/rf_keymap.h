@@ -25,6 +25,8 @@ void handle_companion_packet(const uint8_t *pkt, size_t len);
 void check_companion_timeouts(void);
 
 cJSON *get_remote_map_unlocked(uint8_t slot);
+/* The command a key reaches while the remote browses dev_id (caller holds g_map_lock) */
+bool rf_keymap_device_key_command(cJSON *map, const char *dev_id, const char *key, char *out, size_t out_len);
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
 bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);
 bool get_remote_favorite_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);

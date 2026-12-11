@@ -583,16 +583,28 @@ void save_rf_config(void) {
         }
         /* One pass over the table per device: it holds up to MAX_RF_DEV_CMDS names */
         const char *names[256] = {0};
+        uint8_t metas[256];
+        memset(metas, DL_GROUP_NONE, sizeof(metas));
+        bool metas_known = false;
         int max_idx = -1;
         for (int c = 0; c < g_rf_dev_cmd_count; c++) {
             if (g_rf_dev_cmds[c].dev_idx != i) continue;
             names[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].name;
+            metas[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].meta;
+            if (g_rf_dev_cmds[c].meta != DL_GROUP_NONE) metas_known = true;
             if (g_rf_dev_cmds[c].cmd_idx > max_idx) max_idx = g_rf_dev_cmds[c].cmd_idx;
         }
         if (max_idx >= 0) {
             cJSON *cmds = cJSON_AddArrayToObject(d, "commands");
             for (int k = 0; k <= max_idx; k++) {
                 cJSON_AddItemToArray(cmds, cJSON_CreateString(names[k] ? names[k] : ""));
+            }
+            /* RF_MSG_DEVICE_CMD_META: the layout and one byte per command, as the Hub sent them */
+            if (g_rf_dev_layout[i] != DL_KEEP_ORDER || metas_known) {
+                cJSON_AddNumberToObject(d, "layout", g_rf_dev_layout[i]);
+                cJSON_AddNumberToObject(d, "layout_tables", dl_table_id);
+                cJSON *jm = cJSON_AddArrayToObject(d, "meta");
+                for (int k = 0; k <= max_idx; k++) cJSON_AddItemToArray(jm, cJSON_CreateNumber(metas[k]));
             }
         }
         cJSON_AddItemToArray(devs, d);
@@ -742,6 +754,7 @@ void load_rf_config(void) {
     cJSON *devs = cJSON_GetObjectItem(root, "devices");
     g_rf_device_count = 0;
     g_rf_dev_cmd_count = 0;
+    reset_rf_dev_layouts();
     if (devs && cJSON_IsArray(devs)) {
         cJSON *d = NULL;
         cJSON_ArrayForEach(d, devs) {
@@ -773,6 +786,21 @@ void load_rf_config(void) {
                     if (k > 255) break;
                     if (cJSON_IsString(jc) && jc->valuestring[0]) store_rf_dev_cmd(g_rf_device_count, k, jc->valuestring);
                     k++;
+                }
+                cJSON *jlay = cJSON_GetObjectItem(d, "layout");
+                cJSON *jmeta = cJSON_GetObjectItem(d, "meta");
+                if (cJSON_IsNumber(jlay) && cJSON_IsArray(jmeta)) {
+                    uint8_t mb[256];
+                    int mn = 0;
+                    cJSON *jx = NULL;
+                    cJSON_ArrayForEach(jx, jmeta) {
+                        if (mn >= 256) break;
+                        mb[mn++] = cJSON_IsNumber(jx) ? (uint8_t)jx->valueint : DL_GROUP_NONE;
+                    }
+                    /* saved with the tables of the remote that saved it (an update may bring others) */
+                    cJSON *jtab = cJSON_GetObjectItem(d, "layout_tables");
+                    store_rf_dev_meta((uint8_t)g_rf_device_count, 0, mn, (uint8_t)jlay->valueint,
+                                      cJSON_IsNumber(jtab) ? (uint8_t)jtab->valueint : (uint8_t)~dl_table_id, mb);
                 }
                 g_rf_device_count++;
             }

@@ -27,6 +27,7 @@
 
 #include "cJSON.h"
 #include "rf_proto.h"
+#include "device_layouts.h"
 #include "font_aa.h"
 #include "remote_theme.h"
 #include "harmony_version.h"
@@ -160,6 +161,7 @@ typedef struct {
     uint8_t dev_idx;  /* index into g_rf_devices */
     uint8_t cmd_idx;  /* index into the device's commands on the Hub */
     char name[23];
+    uint8_t meta;     /* RF_MSG_DEVICE_CMD_META: group bits | DL_META_HIDDEN; DL_GROUP_NONE before it */
 } rf_dev_cmd_t;
 
 typedef struct {
@@ -241,6 +243,13 @@ extern int g_rf_activity_count;
 extern rf_device_t g_rf_devices[MAX_RF_DEVICES];
 extern int g_rf_device_count;
 extern rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
+/* Each device's layout from RF_MSG_DEVICE_CMD_META (device_layouts.h), DL_KEEP_ORDER before it */
+extern uint8_t g_rf_dev_layout[MAX_RF_DEVICES];
+/* Steps whenever a device command, its meta or a layout changes (the device page's rows follow) */
+extern unsigned g_rf_dev_cmds_gen;
+void store_rf_dev_meta(uint8_t dev_idx, uint8_t first_cmd, int count, uint8_t layout, uint8_t table_id,
+                       const uint8_t *meta);
+void reset_rf_dev_layouts(void);
 extern int g_rf_dev_cmd_count;
 extern int g_browse_dev;
 extern int g_browse_sel;
