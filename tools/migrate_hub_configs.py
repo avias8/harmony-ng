@@ -34,7 +34,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 # Logitech "Transport" is a bitmask: 1 = IR, 32 = Bluetooth (33 = both, e.g. a TV with a BT keyboard)
 TRANSPORT_IR = 1
+TRANSPORT_PLAYSTATION = 8  # Sony's BD Remote over Bluetooth: the PS3
 TRANSPORT_BT = 32
+
+# The BD Remote key codes the Hub sends to a host paired with the PS3 profile
+# (payload/source/hub_btstack/bt_ps3.c)
+PS3_KEY_CODES = frozenset(list(range(0x00, 0x0A)) + [
+    0x0B, 0x0E, 0x0F, 0x16, 0x1A, 0x28, 0x30, 0x31, 0x32, 0x33, 0x34, 0x38, 0x39, 0x40, 0x43,
+    0x60, 0x61, 0x63, 0x64, 0x65, 0x70, 0x80, 0x81, 0x82, 0x83] + list(range(0x50, 0x60)))
 
 # The Hub's RF remote slots (payload/source/remote_slots.h REMOTE_SLOT_MAX)
 REMOTE_SLOT_MAX = 6
@@ -171,6 +178,19 @@ def convert_hid_code(code: str) -> str:
     return code
 
 
+def playstation_key(code: str) -> Optional[str]:
+    """The Hub's "PS3:<hex>" for a stock PlayStation Bluetooth command that is one key press.
+
+    Stock sends the BD Remote's input report: G:PlayStationBT 26 Bit:(0xa101 <3 bytes of gamepad
+    keys> <key code> ...)()(<the release>):3. The Hub builds the gamepad bytes from the key code.
+    None for a key held for a time or a sequence of keys (the report list starts with a delay),
+    and for a key code the Hub does not send."""
+    m = re.match(r"G:PlayStationBT\b[^(]*\(0xa101[0-9a-fA-F]{6}([0-9a-fA-F]{2})", code or "")
+    if not m or int(m.group(1), 16) not in PS3_KEY_CODES:
+        return None
+    return f"PS3:{m.group(1).upper()}"
+
+
 def _write_secret(path: str, data: bytes) -> None:
     """Write a file that holds a password or key readable by the owner only (0600)."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -274,12 +294,17 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         is_mqtt = "mqtt" in disp_type.lower()
         if transport & (TRANSPORT_IR | TRANSPORT_BT):
             is_bt = not (transport & TRANSPORT_IR)
+        elif transport & TRANSPORT_PLAYSTATION:
+            # a PS3: harmony-ng drives it over Bluetooth, as a host paired with the PS3 profile
+            is_bt = True
         else:
             is_bt = "bluetooth" in disp_type.lower()
             if not is_mqtt:
                 warnings.append(f"device '{name}': unsupported stock transport {transport}, migrated as {'BT' if is_bt else 'IR'}")
         clean_type = "BT" if is_bt else ("MQTT" if is_mqtt else "IR")
         cmd_transport = TRANSPORT_BT if is_bt else TRANSPORT_IR
+        if is_bt and transport & TRANSPORT_PLAYSTATION:
+            cmd_transport |= TRANSPORT_PLAYSTATION
 
         cp = d.get("ControlPort")
         control_port = _int(cp, 7, keep_zero=True)
@@ -298,6 +323,7 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         clean_cmds = []
         has_connect, has_disconnect = False, False
         skipped_cmds: List[str] = []
+        not_one_key: List[str] = []
 
         for idx, c in enumerate(raw_cmds):
             cname = c.get("Name") or ""
@@ -316,6 +342,12 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
 
             key_code = convert_hid_code(c.get("KeyCode") or "")
             raw_str = convert_hid_code(c.get("Raw") or "")
+            if is_bt and key_code.startswith("G:PlayStationBT"):
+                key_code = playstation_key(key_code)
+                if key_code is None:
+                    not_one_key.append(cname)
+                    continue
+                raw_str = key_code
 
             cmd_obj: Dict[str, Any] = {
                 "name": cname,
@@ -340,6 +372,10 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         if skipped_cmds:
             warnings.append(f"device '{name}': {len(skipped_cmds)} {'IR' if is_bt else 'Bluetooth'} commands not migrated "
                             f"(device migrated as {clean_type}): {', '.join(skipped_cmds)}")
+        if not_one_key:
+            warnings.append(f"device '{name}': {len(not_one_key)} PlayStation commands not migrated "
+                            f"(a held key, a key sequence or a key the Hub does not send): "
+                            f"{', '.join(not_one_key)}")
 
         # Power: stock keeps it in the PowerFeature. Discrete on/off actions become the device's
         # power sequences; a toggle-only device keeps empty sequences so harmony-ng falls back to
