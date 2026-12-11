@@ -1,10 +1,14 @@
-//! The switch to the Linux 6.18 system: a rooted Hub on the stock firmware gets the Harmony-NG
-//! kernel and root file system, over SSH.
+//! The Linux 6.18 system over SSH: the switch of a rooted Hub on the stock firmware to the
+//! Harmony-NG kernel and root file system, the switch of a 6.18 Hub on the old two-partition flash
+//! layout to one data partition, and the update of a Hub on the 6.18 system.
 //!
-//! Port of the stock mode of `tools/install_kernel6.py` (`Installer.from_stock`, and `wait_back`
-//! and `push_rescue_busybox` after it), command for command: a test replays the Python tool's
-//! transcript against the same fake Hub (`tests/fixtures/install_kernel6_transcript.py`). The
-//! steps:
+//! Port of the three modes of `tools/install_kernel6.py` (`Installer.from_stock`,
+//! `Installer.from_old_layout`, `Installer.update`, and `wait_back` and `push_rescue_busybox`
+//! after them), command for command: a test replays the Python tool's transcript of each mode
+//! against the same fake Hub (`tests/fixtures/install_kernel6_transcript.py`).
+//! [`switch_from_stock`] runs the stock mode only; [`install`] runs the mode the Hub is in.
+//!
+//! The stock mode's steps:
 //!
 //! 1. Checks, before anything changes: the Hub runs the stock 2.6.31 kernel, no update or restart
 //!    runs, the stock Bluetooth PSKEY files are there, and the data partition can make room for
@@ -23,9 +27,29 @@
 //! 6. [`wait_back`]: the Hub back on 6.18 with one data partition, booted from the root file
 //!    system; then [`finish`] copies a rescue BusyBox there was no room for.
 //!
-//! Not ported: the update of a Hub on 6.18 and the switch of the old two-partition layout (both
-//! `tools/install_kernel6.py`, and the update also the Hub's web UI): a Hub that is not stock is
-//! refused before anything changes. Differences: the backup folder's date is UTC.
+//! The old flash layout (6.18 with a "cache" partition), [`install`]: the data partition found
+//! (the running overlay root's `/overlay`, `/mnt/data`, or mounted at `/tmp/k6data` when data and
+//! cache are on a USB stick), the services stopped, what a deploy puts back removed only when room
+//! is short (the services start again when the room is not there), the image, the scripts, the
+//! boot flags (`usb-storage`, `serial-console`) and missing PSKEY files staged in the data
+//! partition, the kernel written, the restart. The kernel's init erases the old cache file system.
+//!
+//! The update (6.18), [`install`]: the kernel partitions and the root partition are read and
+//! compared with the images (SHA-256 on the Hub); what they hold already is not written again,
+//! and when both match (and no failed kernel write is marked) nothing is stopped or written and
+//! the Hub does not restart. Else the root file system image (when it differs) and the rescue
+//! scripts are staged in `/cache/kernel6`, the kernel written when it differs, the restart. A
+//! kernel write that wrote nothing removes the staged image again and starts Harmony-NG: never a
+//! new root under the old kernel. [`Request::force`] writes both (Python's `--force`). After a
+//! restart the caller waits with [`wait_back`], copies a rescue BusyBox there was no room for with
+//! [`finish_update`], then deploys.
+//!
+//! Missing PSKEY files come from [`Request::stock_root`] (Python's `--stock-root`; the Python
+//! tool defaults to `background/hub_firmware_extracted/squashfs-root`, here only when given).
+//!
+//! Not ported: the questions (the caller asks, [`Plan::warning`] has the Python tool's text) and
+//! the deploy after the restart. Differences: the backup folder's date is UTC; the old layout and
+//! the update report the MakingRoom stage while the services stop (the stock switch does too).
 
 use std::fs;
 use std::io::BufWriter;
@@ -34,8 +58,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use md5::{Digest, Md5};
 use serde::Serialize;
+use sha2::Sha256;
 use thiserror::Error;
 
+use crate::hub::deploy::{hub_images_cmd, parse_hub_images};
 use crate::output::Output;
 use crate::ssh::{Remote, SshError};
 
@@ -77,6 +103,14 @@ const KERNEL_MARKS: &str = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_
 const BACKUP_MARK: &str = "/tmp/k6_backup_done";
 /// Where the switch stages, in the data partition's top: the kernel's init moves it to /cache.
 const STAGE_DIR: &str = "/cache-import/kernel6";
+/// Where the update stages, on a 6.18 Hub.
+const CACHE_STAGE: &str = "/cache/kernel6";
+/// The root file system image the update stages: the kernel's init writes it at any boot.
+const CACHE_ROOTFS: &str = "/cache/kernel6/rootfs.sqfs";
+/// Where a 6.18 Hub has the PSKEY files (data partition).
+const FIRMWARE_DIR: &str = "/kernel6/firmware";
+/// Boot flags that survive the switch to one data partition (`build/kernel6/init.c`, `rc.sh`).
+const KEEP_FLAGS: [&str; 2] = ["usb-storage", "serial-console"];
 const HUB_UTIL_TMP: &str = "/tmp/k6_hub_util";
 const KERNEL_IN_RAM: &str = "/tmp/k6_flash.uImage";
 const KERNEL_IN_CACHE: &str = "/cache/k6_flash.uImage";
@@ -312,6 +346,138 @@ impl Output for OnSystem {
     }
 }
 
+/// What [`install`] is asked to do besides the images.
+#[derive(Debug, Clone, Default)]
+pub struct Request {
+    /// The Harmony-NG folder's `backups`: the stock switch backs the Hub up there.
+    pub backups: PathBuf,
+    /// Update: write the kernel and the root file system also when the Hub's partitions hold
+    /// them (Python's `--force`).
+    pub force: bool,
+    /// An extracted stock root file system (Python's `--stock-root`): PSKEY files the Hub lacks
+    /// come from its `lib/firmware`. Only the old layout and the update use it.
+    pub stock_root: Option<PathBuf>,
+}
+
+/// What [`install`] is about to do, for the caller's question. Asked before anything changes; the
+/// update asks only when something differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "plan", rename_all = "kebab-case")]
+pub enum Plan {
+    /// The stock switch.
+    Switch,
+    /// The switch of the old flash layout to one data partition.
+    OneDataPartition,
+    /// The update: what differs from the Hub's partitions (written again).
+    Update { kernel: bool, root: bool },
+}
+
+impl Plan {
+    /// The Python tool's warning before it goes on (`confirm_install`).
+    pub fn warning(&self) -> String {
+        let mut text = "Powering off or disconnecting the Hub during kernel installation or its \
+                        first reboot can soft-brick the device and require serial UART recovery \
+                        (docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md). Strongly advised: only proceed \
+                        when the Hub is powered from a battery-backed device (such as a power bank \
+                        or a laptop) until the installation and reboot finish."
+            .to_owned();
+        match self {
+            Self::OneDataPartition => text.push_str(
+                " Everything in /cache except the boot flags goes (the deploy afterwards puts \
+                 Harmony-NG's files back).",
+            ),
+            Self::Switch => text.push_str(
+                " Everything in /cache goes (the 6.18 system makes a new one; the deploy \
+                 afterwards puts Harmony-NG's files back).",
+            ),
+            Self::Update { .. } => {}
+        }
+        text
+    }
+}
+
+/// An update, or a switch to one data partition, done up to the restart.
+#[derive(Debug, Clone, Serialize)]
+pub struct Updated {
+    pub host: String,
+    /// [`Mode::Current`]: an update; [`Mode::OldLayout`]: the switch to one data partition.
+    pub mode: Mode,
+    /// The kernel was written.
+    pub kernel_written: bool,
+    /// A root file system image is staged: the kernel's init writes it at the restart.
+    pub root_staged: bool,
+    /// The Hub restarts: wait with [`wait_back`], then deploy. False: nothing was stopped or
+    /// written (the Hub held these images already).
+    pub restarts: bool,
+    /// PSKEY files copied from [`Request::stock_root`].
+    pub firmware_added: usize,
+    /// The rescue BusyBox had no room: [`finish_update`] copies it after the restart.
+    pub busybox_later: bool,
+    /// What the Python tool prints along the way.
+    pub notes: Vec<String>,
+}
+
+impl Output for Updated {
+    fn render_text(&self) -> String {
+        let mut text = if !self.restarts {
+            format!(
+                "{}: the kernel and root file system partitions hold these images: nothing to \
+                 write (force writes them again).",
+                self.host
+            )
+        } else {
+            let what = match (self.kernel_written, self.root_staged) {
+                (true, true) => "the kernel was written and the root file system image staged",
+                (true, false) => "the kernel was written",
+                (false, true) => "the root file system image was staged",
+                (false, false) => "the rescue scripts were staged",
+            };
+            format!(
+                "{}: {}{what}; the Hub restarts (the first boot writes the root file system: a \
+                 few minutes).",
+                self.host,
+                if self.mode == Mode::OldLayout {
+                    "switched to one data partition: "
+                } else {
+                    ""
+                }
+            )
+        };
+        for note in &self.notes {
+            text.push_str(&format!("\nNote: {note}"));
+        }
+        text
+    }
+}
+
+/// What [`install`] did, by the Hub's mode.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "result", rename_all = "kebab-case")]
+pub enum Installed {
+    /// The stock switch, up to the restart: [`wait_back`], then [`finish`].
+    Switched(Switched),
+    /// The update or the switch to one data partition: when it restarts, [`wait_back`], then
+    /// [`finish_update`].
+    Updated(Updated),
+    /// The caller's question was answered no: nothing was changed.
+    Declined { mode: Mode },
+}
+
+impl Output for Installed {
+    fn render_text(&self) -> String {
+        match self {
+            Self::Switched(s) => format!(
+                "{}: the 6.18 kernel was written; the Hub restarts.\nBackup for \
+                 tools/rollback_kernel6.py: {}",
+                s.host,
+                s.backup.display()
+            ),
+            Self::Updated(u) => u.render_text(),
+            Self::Declined { .. } => "Nothing changed.".to_owned(),
+        }
+    }
+}
+
 /// Why the switch stopped. Each says what was changed and what to do.
 #[derive(Debug, Error)]
 pub enum SystemError {
@@ -359,19 +525,13 @@ pub enum SystemError {
     #[error("{0} on the Hub does not match the file on this computer")]
     Mismatch(String),
 
-    #[error(
-        "flash-image wrote nothing (exit {code}): the old kernel is whole.{} The Hub may be \
-         restarted (files removed for room come back with a deploy). The staged files stay \
-         (the next run uses them). Run this again",
-        backup.as_ref().map_or_else(String::new, |b| format!(
-            " The backup for tools/rollback_kernel6.py is {}: keep it (a run after a restart \
-             backs up the Hub as it is now).",
-            b.display()
-        ))
-    )]
+    #[error("{}", not_written(code, backup.as_deref(), *root_removed))]
     KernelNotWritten {
         code: String,
         backup: Option<PathBuf>,
+        /// The update: the staged root file system image was removed again (never a new root
+        /// under the old kernel) and Harmony-NG started again.
+        root_removed: bool,
     },
 
     #[error(
@@ -391,6 +551,25 @@ pub enum SystemError {
 
     #[error("the Hub is back but not as expected ({kernel}; root file system boot: no). Over SSH: cat /tmp/rc.log, ls /cache/kernel6")]
     BackWrong { kernel: String },
+}
+
+fn not_written(code: &str, backup: Option<&Path>, root_removed: bool) -> String {
+    if root_removed {
+        return format!(
+            "flash-image wrote nothing (exit {code}): the old kernel is whole, the staged root \
+             file system image was removed again and Harmony-NG started again. Run this again"
+        );
+    }
+    format!(
+        "flash-image wrote nothing (exit {code}): the old kernel is whole.{} The Hub may be \
+         restarted (files removed for room come back with a deploy). The staged files stay (the \
+         next run uses them). Run this again",
+        backup.map_or_else(String::new, |b| format!(
+            " The backup for tools/rollback_kernel6.py is {}: keep it (a run after a restart \
+             backs up the Hub as it is now).",
+            b.display()
+        ))
+    )
 }
 
 fn list(paths: &[PathBuf]) -> String {
@@ -417,6 +596,11 @@ impl SystemError {
 
 fn md5_hex(bytes: &[u8]) -> String {
     let digest = Md5::digest(bytes);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -594,6 +778,33 @@ struct Switch<'a, 'p> {
     kernel_path: &'static str,
     busybox_later: bool,
     notes: Vec<String>,
+    force: bool,
+    stock_root: Option<PathBuf>,
+}
+
+impl<'a, 'p> Switch<'a, 'p> {
+    fn new(
+        hub: Hub<'a>,
+        images: &'a Images,
+        backups: &Path,
+        progress: &'p mut dyn FnMut(Stage),
+    ) -> Self {
+        Switch {
+            hub,
+            images,
+            backups: backups.to_owned(),
+            progress,
+            rootfs_staged: false,
+            stale: Vec::new(),
+            stale_kb: 0,
+            backup_dir: None,
+            kernel_path: KERNEL_IN_RAM,
+            busybox_later: false,
+            notes: Vec::new(),
+            force: false,
+            stock_root: None,
+        }
+    }
 }
 
 impl Switch<'_, '_> {
@@ -728,10 +939,13 @@ impl Switch<'_, '_> {
         Ok(need)
     }
 
+    /// Runs `first`, removes `always`, then what a deploy puts back (`if_short`) until `top` has
+    /// `need` KB free. `prefix`: where /data is seen from here ("" through the running root).
     fn make_room(
         &mut self,
         top: &str,
         need: i64,
+        prefix: &str,
         always: &[&str],
         if_short: &[&str],
         first: &str,
@@ -748,7 +962,8 @@ impl Switch<'_, '_> {
             self.hub.run(first)?;
         }
         if !always.is_empty() {
-            self.hub.run(&format!("rm -rf {}; true", quoted(always)))?;
+            let paths = always.iter().map(|p| format!("{prefix}{p}"));
+            self.hub.run(&format!("rm -rf {}; true", quoted(paths)))?;
         }
         for path in if_short {
             if self.room_kb(top)? >= need {
@@ -756,7 +971,7 @@ impl Switch<'_, '_> {
             }
             self.notes
                 .push(format!("removed {path} for room (the deploy puts it back)"));
-            self.hub.run(&format!("rm -rf '{path}'; true"))?;
+            self.hub.run(&format!("rm -rf '{prefix}{path}'; true"))?;
             removed = true;
         }
         let free = self.room_kb(top)?;
@@ -859,8 +1074,10 @@ impl Switch<'_, '_> {
     }
 
     /// flash-image: 0 written; 3 nothing written (the old kernel is whole; 2, 126 and 127: it did
-    /// not run); anything else, the kernel partition may be incomplete.
-    fn write_kernel(&mut self) -> Result<(), SystemError> {
+    /// not run); anything else, the kernel partition may be incomplete. `staged_root`: the image
+    /// the old 6.18 kernel would write at its next boot (the update); it goes when nothing was
+    /// written, and Harmony-NG starts again.
+    fn write_kernel(&mut self, staged_root: Option<&str>) -> Result<(), SystemError> {
         let images = self.images;
         self.push(&images.hub_util, HUB_UTIL_TMP, "hub_util")?;
         if let Err(e) = self.push(&images.flash, self.kernel_path, "the kernel") {
@@ -906,9 +1123,15 @@ impl Switch<'_, '_> {
             .trim()
             == "y";
         if ["2", "3", "126", "127"].contains(&code.as_str()) && !incomplete {
+            if let Some(root) = staged_root {
+                // never a new root under the old kernel (its init writes it at any boot)
+                self.hub.run_quietly(&format!("rm -f '{root}'; true"), RUN);
+                self.start_services();
+            }
             return Err(SystemError::KernelNotWritten {
                 code,
                 backup: self.backup_dir.clone(),
+                root_removed: staged_root.is_some(),
             });
         }
         self.hub
@@ -929,6 +1152,261 @@ impl Switch<'_, '_> {
              /bin/sh -c true && (sleep 1; echo b > /proc/sysrq-trigger 2>/dev/null; reboot -f) >/dev/null 2>&1 &",
             Duration::from_secs(30),
         );
+    }
+
+    /// After a refusal on a 6.18 Hub: Harmony-NG back (best effort).
+    fn start_services(&mut self) {
+        self.hub.run_quietly(
+            "rm -f /tmp/harmony_stop; (/data/harmony/init.sh start >/dev/null 2>&1 &); true",
+            RUN,
+        );
+    }
+
+    /// (The kernel partitions hold this kernel and no failed write is marked, the root partition
+    /// holds this root file system), read from the flash; both false with `force`.
+    fn same_as_hub(&mut self) -> (bool, bool) {
+        if self.force {
+            return (false, false);
+        }
+        let images = self.images;
+        let out = self.hub.run_quietly(
+            &hub_images_cmd(images.flash.len(), images.rootfs.len()),
+            RUN,
+        );
+        let (marked, kernel, root) = parse_hub_images(&out);
+        (
+            !marked && kernel == sha256_hex(&images.flash),
+            root == sha256_hex(&images.rootfs),
+        )
+    }
+
+    /// PSKEY files from the stock root folder, for a Hub whose stock root is gone: how many were
+    /// added.
+    fn firmware_from_stock_root(&mut self, target: &str) -> Result<usize, SystemError> {
+        self.hub.run(&format!("mkdir -p '{target}'"))?;
+        let have = self.hub.run(&format!("ls '{target}' 2>/dev/null; true"))?;
+        let have: Vec<&str> = have.split_whitespace().collect();
+        let mut added = 0;
+        for name in STOCK_FIRMWARE {
+            if have.contains(&name) {
+                continue;
+            }
+            let src = self
+                .stock_root
+                .as_ref()
+                .map(|r| r.join("lib").join("firmware").join(name))
+                .filter(|p| p.is_file());
+            let Some(src) = src else {
+                self.notes.push(format!(
+                    "{name} is not on the Hub and no stock root folder has it: Bluetooth will not \
+                     start"
+                ));
+                continue;
+            };
+            let data = fs::read(&src).map_err(|error| SystemError::Local { path: src, error })?;
+            self.push(&data, &format!("{target}/{name}"), "the PSKEY files")?;
+            added += 1;
+        }
+        Ok(added)
+    }
+
+    /// The stock switch, after the mode and update checks (`Installer.from_stock`).
+    fn switch_stock(mut self, host: String) -> Result<Switched, SystemError> {
+        let pskeys = STOCK_FIRMWARE
+            .iter()
+            .map(|n| format!("/lib/firmware/{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if self
+            .hub
+            .run(&format!("ls {pskeys} >/dev/null 2>&1 && echo ok; true"))?
+            .trim()
+            != "ok"
+        {
+            return Err(SystemError::NoPskey);
+        }
+        self.prepare_staged(STAGE_DIR)?;
+        let need = self.room_for_the_switch()?;
+        let (backup, reused) = self.backup()?;
+        self.backup_dir = Some(backup.clone());
+
+        (self.progress)(Stage::MakingRoom);
+        self.stop_services()?;
+        let first = format!("{STOCK_ERA_BIN}; {}", stock_copies_rm());
+        self.make_room("/data", need, "", &STOCK_ERA, &REDEPLOYABLE, &first)?;
+        // the 6.18 system makes a new /cache: empty the stock one, so the kernel image is staged
+        // there and not in RAM; /cache/bin (BusyBox: sync for the restart) stays until the restart
+        self.hub.run_quietly(
+            "for p in /cache/* /cache/.[!.]*; do [ \"$p\" = /cache/bin ] || rm -rf \"$p\"; done; true",
+            RUN,
+        );
+        self.stage(STAGE_DIR, "/data")?;
+        self.hub.run(&format!(
+            "mkdir -p /kernel6/firmware && cp {pskeys} /kernel6/firmware/"
+        ))?;
+        self.kernel_path = KERNEL_IN_CACHE;
+        self.write_kernel(None)?;
+        (self.progress)(Stage::Restarting);
+        self.restart();
+        Ok(Switched {
+            host,
+            backup,
+            backup_reused: reused,
+            busybox_later: self.busybox_later,
+            notes: self.notes,
+        })
+    }
+
+    /// The switch of the old flash layout to one data partition (`Installer.from_old_layout`).
+    fn switch_old_layout(mut self, host: String) -> Result<Updated, SystemError> {
+        let mounts = self.hub.run("cat /proc/mounts")?;
+        let (top, prefix) = if mounts.contains(" /overlay jffs2 ") {
+            ("/overlay", "") // the running overlay root shows /data
+        } else if mounts.contains(" /mnt/data jffs2 ") {
+            let no_upper = self
+                .hub
+                .run("[ -d /mnt/data/upper ] && echo y; true")?
+                .trim()
+                .is_empty();
+            let prefix = if no_upper {
+                "/mnt/data"
+            } else {
+                "/mnt/data/upper"
+            };
+            ("/mnt/data", prefix)
+        } else if mounts.contains(" /tmp/k6data jffs2 ") {
+            ("/tmp/k6data", "/tmp/k6data/upper") // mounted by a run before this one
+        } else {
+            // data and cache on a USB stick: the flash data partition is not mounted
+            self.hub
+                .run("mkdir -p /tmp/k6data && mount -t jffs2 mtd:data /tmp/k6data")?;
+            ("/tmp/k6data", "/tmp/k6data/upper")
+        };
+        let dir = format!("{top}/cache-import/kernel6");
+        self.prepare_staged(&dir)?;
+        let need = self.need_kb();
+        if self.free_kb(top)? < 0 {
+            return Err(SystemError::Room(
+                "the free space of the data partition could not be measured: nothing was changed"
+                    .to_owned(),
+            ));
+        }
+        (self.progress)(Stage::MakingRoom);
+        self.stop_services()?;
+        // the 6.18 binaries in /data/harmony/bin work: they go only when room is short
+        let mut if_short = REDEPLOYABLE.to_vec();
+        if_short.push("/data/harmony/bin");
+        if let Err(e) = self.make_room(top, need, prefix, &[], &if_short, "") {
+            self.start_services();
+            return Err(e);
+        }
+        self.stage(&dir, top)?;
+        for flag in KEEP_FLAGS {
+            self.hub.run(&format!(
+                "[ -f /cache/kernel6/{flag} ] && cp /cache/kernel6/{flag} '{dir}/'; true"
+            ))?;
+        }
+        let firmware_added = self.firmware_from_stock_root(&format!("{prefix}{FIRMWARE_DIR}"))?;
+        self.write_kernel(None)?;
+        (self.progress)(Stage::Restarting);
+        self.restart();
+        Ok(Updated {
+            host,
+            mode: Mode::OldLayout,
+            kernel_written: true,
+            root_staged: true,
+            restarts: true,
+            firmware_added,
+            busybox_later: self.busybox_later,
+            notes: self.notes,
+        })
+    }
+
+    /// The update of a 6.18 Hub (`Installer.update`): what differs from its partitions, then the
+    /// restart; nothing stopped or written when nothing differs. `None`: `confirm` said no.
+    fn update(
+        mut self,
+        host: String,
+        confirm: &mut dyn FnMut(Plan) -> bool,
+    ) -> Result<Option<Updated>, SystemError> {
+        let (kernel_same, root_same) = self.same_as_hub();
+        let mut done = Updated {
+            host,
+            mode: Mode::Current,
+            kernel_written: false,
+            root_staged: false,
+            restarts: false,
+            firmware_added: 0,
+            busybox_later: false,
+            notes: Vec::new(),
+        };
+        if kernel_same && root_same {
+            self.notes.push(
+                "the Hub's kernel and root file system partitions hold these images: nothing to \
+                 write (force writes them again)"
+                    .to_owned(),
+            );
+            // the firmware files are no part of the images: a stock root still adds missing ones
+            done.firmware_added = self.firmware_from_stock_root(FIRMWARE_DIR)?;
+            if done.firmware_added > 0 {
+                self.notes.push(
+                    "firmware files added from the stock root folder: restart the Hub for \
+                     Bluetooth to use them"
+                        .to_owned(),
+                );
+            }
+            done.notes = self.notes;
+            return Ok(Some(done));
+        }
+        if !confirm(Plan::Update {
+            kernel: !kernel_same,
+            root: !root_same,
+        }) {
+            return Ok(None);
+        }
+        // measured before the services stop: a refusal leaves the Hub running
+        self.prepare_staged(CACHE_STAGE)?;
+        if root_same {
+            // the root partition holds this image: only the rescue scripts are staged (a
+            // different image staged earlier is removed by stage(), counted as stale)
+            self.rootfs_staged = true;
+        }
+        let need = if self.rootfs_staged {
+            32
+        } else {
+            self.images.rootfs.len() as i64 / 1024 + 128
+        };
+        let free = self.room_kb(CACHE_STAGE)?;
+        if free < need {
+            return Err(SystemError::Room(if free >= 0 {
+                format!(
+                    "/cache has {free} KB free, the root file system image needs {need} KB. \
+                     Nothing was changed"
+                )
+            } else {
+                "the free space of /cache could not be measured. Nothing was changed".to_owned()
+            }));
+        }
+        (self.progress)(Stage::MakingRoom);
+        self.stop_services()?;
+        self.stage(CACHE_STAGE, CACHE_STAGE)?;
+        done.firmware_added = self.firmware_from_stock_root(FIRMWARE_DIR)?;
+        if kernel_same {
+            self.notes.push(
+                "the Hub's kernel partitions hold this kernel: not written again (force writes it)"
+                    .to_owned(),
+            );
+        } else {
+            self.write_kernel(Some(CACHE_ROOTFS))?;
+        }
+        (self.progress)(Stage::Restarting);
+        self.restart();
+        done.kernel_written = !kernel_same;
+        done.root_staged = !root_same;
+        done.restarts = true;
+        done.busybox_later = self.busybox_later;
+        done.notes = self.notes;
+        Ok(Some(done))
     }
 
     fn backup(&mut self) -> Result<(PathBuf, bool), SystemError> {
@@ -1063,68 +1541,57 @@ pub fn switch_from_stock(
     progress(Stage::Checking);
     let host = remote.host().to_owned();
     let mut hub = Hub { remote };
-    let uname = hub.run("uname -r")?;
-    let mtd = hub.run("cat /proc/mtd")?;
-    let mode = detect_mode(&uname, &mtd)?;
+    let mode = hub_mode(&mut hub)?;
     if mode != Mode::Stock {
         return Err(SystemError::NotStock { mode });
     }
-    let mut switch = Switch {
-        hub,
-        images,
-        backups: backups.to_owned(),
-        progress,
-        rootfs_staged: false,
-        stale: Vec::new(),
-        stale_kb: 0,
-        backup_dir: None,
-        kernel_path: KERNEL_IN_RAM,
-        busybox_later: false,
-        notes: Vec::new(),
-    };
+    let mut switch = Switch::new(hub, images, backups, progress);
     switch.refuse_during_update()?;
-    let pskeys = STOCK_FIRMWARE
-        .iter()
-        .map(|n| format!("/lib/firmware/{n}"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    if switch
-        .hub
-        .run(&format!("ls {pskeys} >/dev/null 2>&1 && echo ok; true"))?
-        .trim()
-        != "ok"
-    {
-        return Err(SystemError::NoPskey);
-    }
-    switch.prepare_staged(STAGE_DIR)?;
-    let need = switch.room_for_the_switch()?;
-    let (backup, reused) = switch.backup()?;
-    switch.backup_dir = Some(backup.clone());
+    switch.switch_stock(host)
+}
 
-    (switch.progress)(Stage::MakingRoom);
-    switch.stop_services()?;
-    let first = format!("{STOCK_ERA_BIN}; {}", stock_copies_rm());
-    switch.make_room("/data", need, &STOCK_ERA, &REDEPLOYABLE, &first)?;
-    // the 6.18 system makes a new /cache: empty the stock one, so the kernel image is staged there
-    // and not in RAM; /cache/bin (BusyBox: sync for the restart) stays until the restart
-    switch.hub.run_quietly(
-        "for p in /cache/* /cache/.[!.]*; do [ \"$p\" = /cache/bin ] || rm -rf \"$p\"; done; true",
-        RUN,
-    );
-    switch.stage(STAGE_DIR, "/data")?;
-    switch.hub.run(&format!(
-        "mkdir -p /kernel6/firmware && cp {pskeys} /kernel6/firmware/"
-    ))?;
-    switch.kernel_path = KERNEL_IN_CACHE;
-    switch.write_kernel()?;
-    (switch.progress)(Stage::Restarting);
-    switch.restart();
-    Ok(Switched {
-        host,
-        backup,
-        backup_reused: reused,
-        busybox_later: switch.busybox_later,
-        notes: switch.notes,
+fn hub_mode(hub: &mut Hub<'_>) -> Result<Mode, SystemError> {
+    let uname = hub.run("uname -r")?;
+    let mtd = hub.run("cat /proc/mtd")?;
+    detect_mode(&uname, &mtd)
+}
+
+/// What the Python tool does for the mode the Hub is in, up to the restart: the stock switch (as
+/// [`switch_from_stock`]), the switch of the old flash layout to one data partition, or the
+/// update of a Hub on 6.18. `confirm` is asked before anything changes (the update: only when
+/// something differs); no leaves the Hub as it was ([`Installed::Declined`]). Nothing changes
+/// when no update or restart runs on the Hub.
+pub fn install(
+    remote: &mut dyn Remote,
+    images: &Images,
+    request: &Request,
+    confirm: &mut dyn FnMut(Plan) -> bool,
+    progress: &mut dyn FnMut(Stage),
+) -> Result<Installed, SystemError> {
+    progress(Stage::Checking);
+    let host = remote.host().to_owned();
+    let mut hub = Hub { remote };
+    let mode = hub_mode(&mut hub)?;
+    let mut switch = Switch::new(hub, images, &request.backups, progress);
+    switch.force = request.force;
+    switch.stock_root = request.stock_root.clone();
+    switch.refuse_during_update()?;
+    let plan = match mode {
+        Mode::Stock => Plan::Switch,
+        Mode::OldLayout => Plan::OneDataPartition,
+        Mode::Current => {
+            return Ok(match switch.update(host, confirm)? {
+                Some(updated) => Installed::Updated(updated),
+                None => Installed::Declined { mode },
+            });
+        }
+    };
+    if !confirm(plan) {
+        return Ok(Installed::Declined { mode });
+    }
+    Ok(match mode {
+        Mode::Stock => Installed::Switched(switch.switch_stock(host)?),
+        _ => Installed::Updated(switch.switch_old_layout(host)?),
     })
 }
 
@@ -1177,22 +1644,47 @@ pub fn finish(
 ) -> OnSystem {
     let mut notes = switched.notes;
     if switched.busybox_later {
-        if let Some(busybox) = &images.rescue_busybox {
-            let mut hub = Hub { remote };
-            match push_busybox(&mut hub, busybox, "/cache/kernel6", progress) {
-                Ok(()) => notes.push("rescue BusyBox in /cache/kernel6".to_owned()),
-                Err(e) => notes.push(format!(
-                    "the rescue BusyBox could not be copied ({e}): build/deploy_hub.py puts it in \
-                     /cache/kernel6; until then the fallback boot has no rescue shell"
-                )),
-            }
-        }
+        rescue_busybox_later(remote, images, &mut notes, progress);
     }
     OnSystem {
         host: switched.host,
         kernel,
         backup: switched.backup,
         notes,
+    }
+}
+
+/// [`finish`] for [`Installed::Updated`], after [`wait_back`]: the rescue BusyBox there was no
+/// room for, to `/cache/kernel6`; a failure is a note.
+pub fn finish_update(
+    remote: &mut dyn Remote,
+    images: &Images,
+    mut updated: Updated,
+    progress: &mut dyn FnMut(Stage),
+) -> Updated {
+    if updated.busybox_later {
+        rescue_busybox_later(remote, images, &mut updated.notes, progress);
+        updated.busybox_later = false;
+    }
+    updated
+}
+
+fn rescue_busybox_later(
+    remote: &mut dyn Remote,
+    images: &Images,
+    notes: &mut Vec<String>,
+    progress: &mut dyn FnMut(Stage),
+) {
+    let Some(busybox) = &images.rescue_busybox else {
+        return;
+    };
+    let mut hub = Hub { remote };
+    match push_busybox(&mut hub, busybox, CACHE_STAGE, progress) {
+        Ok(()) => notes.push("rescue BusyBox in /cache/kernel6".to_owned()),
+        Err(e) => notes.push(format!(
+            "the rescue BusyBox could not be copied ({e}): build/deploy_hub.py puts it in \
+             /cache/kernel6; until then the fallback boot has no rescue shell"
+        )),
     }
 }
 
@@ -1216,6 +1708,10 @@ mod tests {
         name.as_bytes().repeat(1000)
     }
 
+    /// A PSKEY file of the stock root folder (the update case).
+    const PSKEY: &[u8] = b"&0001 = 0000\n";
+    const HARMONY: &str = "6.18.65-harmony";
+
     /// The fake Hub of `tests/fixtures/install_kernel6_transcript.py`: the same answers.
     struct FakeHub {
         tight: bool,
@@ -1226,6 +1722,15 @@ mod tests {
         flash_answer: &'static str,
         backup_mark: Option<String>,
         incomplete: bool,
+        /// A 6.18 Hub on the old flash layout, its mounts ("overlay", "usb").
+        old_layout: bool,
+        mounts: &'static str,
+        /// The 6.18 Hub's partitions hold these images; a failed kernel write is marked.
+        kernel_same: bool,
+        root_same: bool,
+        marked: bool,
+        /// The PSKEY files a 6.18 Hub has.
+        firmware: Vec<&'static str>,
     }
 
     impl FakeHub {
@@ -1239,6 +1744,12 @@ mod tests {
                 flash_answer: "flash-image: wrote 2000 bytes\nrc=0\n",
                 backup_mark: None,
                 incomplete: false,
+                old_layout: false,
+                mounts: "",
+                kernel_same: false,
+                root_same: false,
+                marked: false,
+                firmware: STOCK_FIRMWARE.to_vec(),
             }
         }
 
@@ -1249,7 +1760,7 @@ mod tests {
                 20000
             };
             for (path, data) in &self.sent {
-                if path.starts_with("/cache-import/") {
+                if path.contains("cache-import/") || path.starts_with("/cache/kernel6/") {
                     free -= data.len() as i64 / 1024;
                 }
             }
@@ -1270,12 +1781,50 @@ mod tests {
                 let mut out = "dev:    size   erasesize  name\n".to_owned();
                 for (n, m) in MTD {
                     // the 6.18 layout has one data partition
-                    if n == "cache" && self.kernel.contains("harmony") {
+                    if n == "cache" && self.kernel.contains("harmony") && !self.old_layout {
                         continue;
                     }
                     out.push_str(&format!("{m}: 00100000 00010000 \"{n}\"\n"));
                 }
                 return out;
+            }
+            if cmd == "cat /proc/mounts" {
+                return match self.mounts {
+                    "overlay" => {
+                        "overlay / overlay rw 0 0\n/dev/mtdblock5 /overlay jffs2 rw 0 0\n\
+                         /dev/mtdblock6 /cache jffs2 rw 0 0\n"
+                    }
+                    "usb" => "overlay / overlay rw 0 0\n/dev/sda1 /cache vfat rw 0 0\n",
+                    _ => "",
+                }
+                .to_owned();
+            }
+            if cmd.starts_with("for f in /tmp/harmony_kernel_incomplete") {
+                // hub_images_cmd: the marks, then what the kernel and root partitions hold
+                let i = images();
+                let kernel = if self.kernel_same {
+                    i.flash
+                } else {
+                    b"an older kernel".to_vec()
+                };
+                let root = if self.root_same {
+                    i.rootfs
+                } else {
+                    b"an older root".to_vec()
+                };
+                let mark = if self.marked { "mark\n" } else { "" };
+                return format!(
+                    "{mark}{}  -\n{}  -\n",
+                    sha256_hex(&kernel),
+                    sha256_hex(&root)
+                );
+            }
+            if let Some(rest) = cmd.strip_prefix("ls '") {
+                if let Some(dir) = rest.strip_suffix("' 2>/dev/null; true") {
+                    if dir.ends_with("/kernel6/firmware") {
+                        return self.firmware.iter().map(|n| format!("{n}\n")).collect();
+                    }
+                }
             }
             if cmd.starts_with("ps | grep -c") {
                 return "0\n".to_owned();
@@ -1299,7 +1848,7 @@ mod tests {
                 }
                 return String::new();
             }
-            if cmd.starts_with("for f in '/cache-import/kernel6/rootfs.sqfs.new'") {
+            if cmd.starts_with("for f in '") && cmd.contains("/rootfs.sqfs.new'") {
                 return "0\n".to_owned();
             }
             if cmd.starts_with("(/cache/bin/busybox df -k") {
@@ -1308,10 +1857,16 @@ mod tests {
             if cmd.starts_with("walk() {") {
                 return if self.tight { "3000\n" } else { "500\n" }.to_owned();
             }
-            if REDEPLOYABLE
-                .iter()
-                .any(|p| cmd.starts_with(&format!("rm -rf '{p}'")))
-            {
+            let removes = cmd
+                .strip_prefix("rm -rf '")
+                .and_then(|r| r.split('\'').next())
+                .is_some_and(|path| {
+                    REDEPLOYABLE
+                        .iter()
+                        .chain(&["/data/harmony/bin"])
+                        .any(|p| path.ends_with(p))
+                });
+            if removes {
                 self.removed += 1;
                 return String::new();
             }
@@ -1539,7 +2094,7 @@ mod tests {
         let mut hub = FakeHub::new(false);
         hub.flash_answer = "flash-image: the image does not fit\nrc=3\n";
         match switch_from_stock(&mut hub, &images(), &dir.0, &mut |_| {}) {
-            Err(SystemError::KernelNotWritten { code, backup }) => {
+            Err(SystemError::KernelNotWritten { code, backup, .. }) => {
                 assert_eq!(code, "3");
                 assert!(backup.is_some_and(|b| complete_backup(&b)));
             }
@@ -1643,6 +2198,294 @@ mod tests {
         let loaded = files.load().unwrap();
         assert!(loaded.rescue_busybox.is_none());
         assert_eq!(loaded.scripts.len(), 4);
+    }
+
+    /// The 6.18 Hubs of the transcript's cases (`CASES` in the recorder).
+    fn case(name: &str) -> FakeHub {
+        let mut hub = FakeHub::new(false);
+        hub.kernel = HARMONY;
+        match name {
+            "update" => hub.firmware.truncate(2),
+            "update-root" => hub.kernel_same = true,
+            "update-same" => (hub.kernel_same, hub.root_same) = (true, true),
+            "update-marked" => (hub.kernel_same, hub.root_same, hub.marked) = (true, true, true),
+            "old-layout" => (hub.old_layout, hub.mounts) = (true, "overlay"),
+            "old-layout-usb" => (hub.old_layout, hub.mounts, hub.tight) = (true, "usb", true),
+            _ => panic!("{name}"),
+        }
+        hub
+    }
+
+    /// [`install`] against a fake Hub, saying yes; the stock root folder has the PSKEY file the
+    /// Hub of the update case lacks.
+    fn install_on(
+        hub: &mut dyn Remote,
+        dir: &Dir,
+        force: bool,
+    ) -> (Result<Installed, SystemError>, Vec<Plan>) {
+        let stock_root = dir.0.join("stock");
+        fs::create_dir_all(stock_root.join("lib").join("firmware")).unwrap();
+        fs::write(
+            stock_root
+                .join("lib")
+                .join("firmware")
+                .join(STOCK_FIRMWARE[2]),
+            PSKEY,
+        )
+        .unwrap();
+        let request = Request {
+            backups: dir.0.join("backups"),
+            force,
+            stock_root: Some(stock_root),
+        };
+        let mut asked = Vec::new();
+        let r = install(
+            hub,
+            &images(),
+            &request,
+            &mut |plan| {
+                asked.push(plan);
+                true
+            },
+            &mut |_| {},
+        );
+        (r, asked)
+    }
+
+    #[test]
+    fn the_update_and_the_old_layout_send_what_the_python_tool_sends() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/install_kernel6_transcript.json"
+        ))
+        .unwrap();
+        let names = [
+            "update",
+            "update-root",
+            "update-same",
+            "update-marked",
+            "old-layout",
+            "old-layout-usb",
+        ];
+        for name in names {
+            let dir = Dir::new(name);
+            let mut hub = case(name);
+            let (result, _) = install_on(&mut hub, &dir, false);
+            let Ok(Installed::Updated(done)) = result else {
+                panic!("{name}: {result:?}");
+            };
+            let mut log = hub.log.clone();
+            log.push(serde_json::json!(["changed", done.restarts]));
+            log.push(serde_json::json!(["busybox_later", done.busybox_later]));
+            let want = fixture[name].as_array().unwrap();
+            for (i, (got, want)) in log.iter().zip(want).enumerate() {
+                assert_eq!(got, want, "{name}: entry {i} differs");
+            }
+            assert_eq!(log.len(), want.len(), "{name}: not as many entries");
+        }
+    }
+
+    #[test]
+    fn what_the_update_writes() {
+        let dir = Dir::new("update-what");
+        let check = |name: &str, kernel: bool, root: bool, restarts: bool, asked: usize| {
+            let mut hub = case(name);
+            let (r, plans) = install_on(&mut hub, &dir, false);
+            let Ok(Installed::Updated(u)) = r else {
+                panic!("{name}: {r:?}");
+            };
+            assert_eq!(u.mode, Mode::Current);
+            assert_eq!(
+                (u.kernel_written, u.root_staged, u.restarts),
+                (kernel, root, restarts),
+                "{name}"
+            );
+            assert_eq!(plans.len(), asked, "{name}");
+            assert_eq!(hub.ran("touch /tmp/harmony_stop"), restarts, "{name}");
+            assert_eq!(hub.ran("(/data/harmony/bin/hub_sync"), restarts, "{name}");
+            assert_eq!(
+                hub.ran("cat > '/cache/kernel6/rootfs.sqfs.new'"),
+                root,
+                "{name}"
+            );
+            assert_eq!(
+                hub.ran("chmod 755 /tmp/k6_hub_util; killall"),
+                kernel,
+                "{name}"
+            );
+            (u, plans)
+        };
+        let (u, plans) = check("update", true, true, true, 1);
+        assert_eq!(
+            plans,
+            [Plan::Update {
+                kernel: true,
+                root: true
+            }]
+        );
+        assert_eq!(u.firmware_added, 1);
+        check("update-root", false, true, true, 1);
+        let (u, _) = check("update-same", false, false, false, 0);
+        assert!(u.render_text().contains("nothing to write"));
+        // a failed kernel write is marked: the kernel goes again, the root does not
+        check("update-marked", true, false, true, 1);
+
+        // force writes both, without reading the partitions
+        let mut hub = case("update-same");
+        let (r, _) = install_on(&mut hub, &dir, true);
+        assert!(matches!(r, Ok(Installed::Updated(u)) if u.kernel_written && u.root_staged));
+        assert!(!hub.ran("for f in /tmp/harmony_kernel_incomplete"));
+
+        // no to the question: nothing stopped or written
+        let mut hub = case("update");
+        let r = install(
+            &mut hub,
+            &images(),
+            &Request::default(),
+            &mut |_| false,
+            &mut |_| {},
+        );
+        assert!(matches!(
+            r,
+            Ok(Installed::Declined {
+                mode: Mode::Current
+            })
+        ));
+        assert!(!hub.ran("touch /tmp/harmony_stop"));
+        assert!(!hub.ran("cat > "));
+    }
+
+    #[test]
+    fn an_update_that_wrote_no_kernel_removes_the_staged_root() {
+        let dir = Dir::new("update-rc3");
+        let mut hub = case("update");
+        hub.flash_answer = "flash-image: the image does not fit\nrc=3\n";
+        let (r, _) = install_on(&mut hub, &dir, false);
+        let e = r.unwrap_err();
+        assert!(matches!(
+            &e,
+            SystemError::KernelNotWritten {
+                root_removed: true,
+                backup: None,
+                ..
+            }
+        ));
+        assert!(e.to_string().contains("removed again"), "{e}");
+        assert!(hub.ran("rm -f '/cache/kernel6/rootfs.sqfs'; true"));
+        assert!(hub.ran("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start"));
+        assert!(!hub.ran("(/data/harmony/bin/hub_sync"), "restarted");
+    }
+
+    #[test]
+    fn an_update_without_room_in_cache_changes_nothing() {
+        let dir = Dir::new("update-full");
+        let mut hub = case("update");
+        hub.tight = true; // 3000 KB, the image needs 3800
+        let (r, _) = install_on(&mut hub, &dir, false);
+        let e = r.unwrap_err();
+        assert!(
+            matches!(&e, SystemError::Room(m) if m.contains("/cache has 3000 KB free")),
+            "{e}"
+        );
+        assert!(e.to_string().contains("Nothing was changed"));
+        assert!(!hub.ran("touch /tmp/harmony_stop"));
+        assert!(!hub.ran("cat > "));
+    }
+
+    #[test]
+    fn the_old_layout_without_room_starts_the_services_again() {
+        struct Full(FakeHub);
+        impl Remote for Full {
+            fn exec(&mut self, c: &str, i: &[u8], t: Duration) -> Result<Answer, SshError> {
+                if c.starts_with("(/cache/bin/busybox df -k") {
+                    self.0.log.push(serde_json::json!(["run", c]));
+                    return Ok(Answer {
+                        status: Some(0),
+                        stdout: b"100\n".to_vec(),
+                        stderr: Vec::new(),
+                    });
+                }
+                self.0.exec(c, i, t)
+            }
+            fn exec_to(
+                &mut self,
+                c: &str,
+                o: &mut dyn Write,
+                t: Duration,
+                p: &mut dyn FnMut(u64),
+            ) -> Result<(Option<u32>, Vec<u8>), SshError> {
+                self.0.exec_to(c, o, t, p)
+            }
+            fn host(&self) -> &str {
+                "10.0.0.9"
+            }
+        }
+        let dir = Dir::new("old-full");
+        let mut hub = Full(case("old-layout"));
+        let (r, plans) = install_on(&mut hub, &dir, false);
+        assert_eq!(plans, [Plan::OneDataPartition]);
+        let e = r.unwrap_err();
+        assert!(
+            matches!(&e, SystemError::Room(m) if m.contains("100 KB free")),
+            "{e}"
+        );
+        // the 6.18 binaries went too, then the services were started again
+        assert!(hub.0.ran("rm -rf '/data/harmony/bin'"));
+        assert!(hub
+            .0
+            .ran("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start"));
+        assert!(!hub.0.ran("cat > "));
+        assert!(!hub.0.ran("chmod 755 /tmp/k6_hub_util; killall"));
+    }
+
+    #[test]
+    fn install_runs_the_stock_switch_on_a_stock_hub() {
+        let dir = Dir::new("install-stock");
+        let mut hub = FakeHub::new(false);
+        let (r, plans) = install_on(&mut hub, &dir, false);
+        assert_eq!(plans, [Plan::Switch]);
+        let Ok(Installed::Switched(s)) = r else {
+            panic!("{r:?}");
+        };
+        assert!(complete_backup(&s.backup));
+        // the same commands as switch_from_stock: the Python tool's transcript
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/install_kernel6_transcript.json"
+        ))
+        .unwrap();
+        let log = fixture["roomy"].as_array().unwrap();
+        let undated_log: Vec<serde_json::Value> = hub
+            .log
+            .iter()
+            .map(|e| {
+                let mut e = e.clone();
+                if let Some(c) = e[1].as_str() {
+                    e[1] = serde_json::Value::String(undated(c));
+                }
+                e
+            })
+            .collect();
+        assert_eq!(undated_log, log[..log.len() - 1]);
+    }
+
+    #[test]
+    fn after_the_update_the_rescue_busybox() {
+        let mut hub = case("update");
+        let updated = Updated {
+            host: "10.0.0.9".into(),
+            mode: Mode::OldLayout,
+            kernel_written: true,
+            root_staged: true,
+            restarts: true,
+            firmware_added: 0,
+            busybox_later: true,
+            notes: Vec::new(),
+        };
+        let done = finish_update(&mut hub, &images(), updated, &mut |_| {});
+        assert!(hub.ran("cat > '/cache/kernel6/busybox.new'"));
+        assert!(!done.busybox_later);
+        assert_eq!(done.notes, ["rescue BusyBox in /cache/kernel6"]);
+        assert!(done.render_text().contains("one data partition"));
+        assert!(Plan::OneDataPartition.warning().contains("boot flags"));
     }
 
     #[test]
