@@ -1,11 +1,23 @@
-//! Watching for a Hub on USB: what the first screen shows, read once a second.
+//! The Hub, as the screens see it: found on USB, read, and given its Wi-Fi.
 //!
 //! Each look opens the Hub, reads its status (`hng_core::hub::status::over_usb`, the code of
 //! `hng hub status --usb`) and lets it go again, so a Hub plugged in, unplugged or restarting
-//! is seen within a second or two. Only reads: nothing is written to the Hub here.
+//! is seen within a second or two. Looks only read; the one write is the Wi-Fi settings, after
+//! the person pressed Connect.
+//!
+//! `HNG_SIMULATE=1` puts a made-up Hub in place of USB: a factory-reset stock Hub without
+//! Wi-Fi, which joins any network but one with "5G" in its name (a Hub has 2.4 GHz only). It is
+//! for trying the screens and taking pictures of them without a Hub, or without changing one.
 
-use hng_core::hub::status::{self, HubStatus};
+use std::time::Duration;
+
+use hng_core::hub::status::{self, HubStatus, System, Wifi};
+use hng_core::hub::wifi::{self, Credentials, Outcome, WifiChange, WifiError};
+use hng_core::usb::device::Model;
 use hng_core::usb::UsbError;
+
+/// How long the Hub may take to join a network, as `hng hub wifi --wait` and the root tool.
+pub const WIFI_WAIT: Duration = Duration::from_secs(40);
 
 /// What the last look found.
 #[derive(Debug, Clone)]
@@ -23,8 +35,86 @@ pub enum Detection {
     },
 }
 
-/// One look; blocking (a few USB reports), so it runs off the UI thread.
-pub fn look() -> Detection {
+/// Where the Hub is: on USB, or simulated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    Usb,
+    Simulated,
+}
+
+impl Backend {
+    pub fn from_env() -> Self {
+        if std::env::var_os("HNG_SIMULATE").is_some_and(|v| v == "1") {
+            Self::Simulated
+        } else {
+            Self::Usb
+        }
+    }
+
+    /// One look; blocking (a few USB reports), so it runs off the UI thread.
+    pub fn look(self) -> Detection {
+        match self {
+            Self::Usb => look_usb(),
+            Self::Simulated => Detection::Found(simulated_hub(None)),
+        }
+    }
+
+    /// Sends the settings and waits for the Hub's attempt; blocking, up to [`WIFI_WAIT`] and a
+    /// little more.
+    pub fn set_wifi(self, credentials: &Credentials) -> Result<WifiChange, WifiError> {
+        match self {
+            Self::Usb => wifi::set_over_usb(credentials, WIFI_WAIT, || {}),
+            Self::Simulated => {
+                std::thread::sleep(Duration::from_secs(4));
+                Ok(simulated_change(credentials.ssid()))
+            }
+        }
+    }
+}
+
+/// What the simulated Hub answers to a network: it joins any but one named "…5G…".
+pub fn simulated_change(ssid: &str) -> WifiChange {
+    let joins = !ssid.contains("5G");
+    WifiChange {
+        model: Model::Hub,
+        system: simulated_hub(None).system,
+        requested: ssid.to_owned(),
+        outcome: if joins {
+            Outcome::Connected
+        } else {
+            Outcome::Failed
+        },
+        wifi: simulated_hub(joins.then(|| ssid.to_owned())).wifi,
+    }
+}
+
+/// The simulated Hub: stock firmware, on `network` or on none (just reset).
+pub fn simulated_hub(network: Option<String>) -> HubStatus {
+    HubStatus {
+        model: Model::Hub,
+        system: System::Stock {
+            version: Some("4.15.330".to_owned()),
+            skin: Some(106),
+        },
+        wifi: Some(match network {
+            Some(name) => Wifi {
+                network: Some(name),
+                state: "connected".to_owned(),
+                address: Some("192.168.1.50".to_owned()),
+                last_error: None,
+            },
+            None => Wifi {
+                network: None,
+                state: "inactive".to_owned(),
+                address: None,
+                last_error: None,
+            },
+        }),
+        ssh_key: None,
+    }
+}
+
+fn look_usb() -> Detection {
     match status::over_usb() {
         Ok(found) => Detection::Found(found),
         // a Hub restarting, or unplugged half-way through a read, is "not there yet"
@@ -43,5 +133,18 @@ pub fn look() -> Detection {
             title: "The Hub did not answer as expected",
             detail: format!("{other}. Unplug it, wait a few seconds and plug it in again."),
         },
+    }
+}
+
+/// A Wi-Fi failure, in a sentence for the screen.
+pub fn wifi_error_text(error: &WifiError) -> String {
+    match error {
+        WifiError::NotOffered(_) => "This Hub does not take Wi-Fi settings over USB: an older \
+                                     Harmony-NG, or its USB setup is turned off in its settings."
+            .to_owned(),
+        WifiError::Usb(UsbError::NotFound | UsbError::Gone) => {
+            "The Hub was unplugged before it answered. Plug it in and try again.".to_owned()
+        }
+        WifiError::Usb(other) => format!("The Hub did not take the settings: {other}."),
     }
 }

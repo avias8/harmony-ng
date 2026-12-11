@@ -2079,6 +2079,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "hng-core",
+ "unicode-segmentation",
 ]
 
 [[package]]

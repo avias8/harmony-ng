@@ -26,11 +26,16 @@ GPUI is before 1.0 and changes between releases, so the version is pinned (`gpui
 | Step | Screen |
 |---|---|
 | 1. Connect | Done: looks for the Hub on USB every second; shows its system, Wi-Fi, address and SSH key when found; explains a Hub that is busy or not allowed; Continue when found |
-| 2. Wi-Fi | Placeholder (`hng hub wifi` has the code) |
+| 2. Wi-Fi | Done: keeps the Hub's network or joins another over USB (the code of `hng hub wifi`, stock and Harmony-NG alike); shows the Hub's 40-second test, then its address or why it failed |
 | 3. Install | Placeholder (root, backup and install still run from the Python tools) |
 | 4. Done | Placeholder |
 
-The first screen only reads the Hub (`hng_core::hub::status::over_usb`): nothing is written.
+The first screen only reads the Hub (`hng_core::hub::status::over_usb`). The one write so far is
+the Wi-Fi settings, when Connect is pressed; the password leaves the screen once the Hub has
+joined, and the field never copies it to the clipboard.
+
+The text fields are GPUI's `examples/input.rs` (Apache-2.0) adapted in `src/text_field.rs`,
+with a password mode: GPUI has no ready-made field.
 
 ## Build and run
 
@@ -43,6 +48,14 @@ cd app/desktop
 cargo run              # debug build, with a console for logs on Windows
 cargo build --release  # target/release/harmony-ng-setup(.exe), no console window
 ```
+
+Settings for trying it and for pictures of it:
+
+| Variable | Effect |
+|---|---|
+| `HNG_SIMULATE=1` | A made-up Hub in place of USB: stock firmware without Wi-Fi, joins any network but one with "5G" in its name |
+| `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi`, `wifi-filled`, `wifi-connecting`, `wifi-failed`, `wifi-joined`, `wifi-keep` or `install` |
+| `HNG_SCREENSHOT=1` | A real Hub's Wi-Fi name is drawn as "MyHomeWiFi" |
 
 Needs the current stable Rust; on Windows the MSVC toolchain and the Windows SDK, on macOS
 Xcode. On Linux GPUI also builds (with the X11 and Wayland development libraries) and the app
