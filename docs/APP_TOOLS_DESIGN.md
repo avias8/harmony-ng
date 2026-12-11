@@ -128,6 +128,8 @@ Rules:
 
 Over the LAN: compare what the Hub runs with the chosen release, back up the configuration, apply what changed (kernel and root image only when they differ, as `install_kernel6.py` does), restart, check.
 
+Built (`hng hub update`, and the app's Update): the setup backup, `hub::system::install` (the update writes only what differs; no restart when nothing does), the wait, the deploy with its system check on, the check. The release is the Harmony-NG folder the tool runs from: choosing or downloading a release is not built.
+
 ### 8.3 Recovery
 
 - A Hub that boots but misbehaves: restore the configuration backup, or reinstall the release.
@@ -135,13 +137,15 @@ Over the LAN: compare what the Hub runs with the chosen release, back up the con
 - Back to stock: restore the stock backup (`restore_stock.py`).
 - Each with the journal of the failed run as the starting point.
 
+Built: the configuration backup put back (`hub::setup_restore`, `hng hub restore-setup`: new, no Python tool did it; only the setup files go back, the current setup is backed up first), the roll back (`hub::rollback`, `hng hub rollback`) and the stock backup put back over SSH (`hub::restore_stock`, `hng hub restore-stock`; the root over USB before it is `hng hub root`). The app's Recover offers what the Hub can have with the backups found for it. "Reinstall the release" is the update (the deploy copies what differs). Not built: the journal of a failed run.
+
 ### 8.4 Remote (second step)
 
 Connect over USB, HID unlock, USB network (with the Windows driver), Dropbear, backup, runtime deploy with the watchdog kept fed, pairing with the Hub over RF. The remote tools have more hardware traps (watchdog, battery, suspend); they come after the Hub flow is solid.
 
 ## 9. App screens (first version)
 
-- **Start:** "Install on a new Hub", "Update a Hub", "Install on a remote" (later), "Recover".
+- **Start:** "Install on a new Hub", "Update a Hub", "Install on a remote" (later), "Recover". Built without the remote: install, update and recover.
 - **Install wizard:** one screen per step of 8.1, each with what it will do, a progress bar, and a plain result. A step that needs the user (plug the cable, enter the Wi-Fi password) says so and waits.
 - **Done:** the Hub's address, a button to open its web UI, where the backups are.
 - **Log and report:** the redacted log of the run, and the report file.
@@ -155,11 +159,13 @@ hng hub status [--usb | --ip <addr>]
 hng hub wifi --ssid <name>                  (asks the password)
 hng hub root --yes [--pubkey FILE] [--ip ADDR] [--no-reboot]   # no firmware check: Logitech's update server is gone; --yes because rooting changes the Hub
 hng hub backup <ip>
-hng hub system <ip> --yes                   # the switch to Linux 6.18 alone
+hng hub system <ip> --yes                   # the switch to Linux 6.18, or the update of a Hub on it (only what differs)
 hng hub deploy <ip> [--start-fresh]         # Harmony-NG on a Hub on 6.18, with its Logitech setup brought in or left out
-hng hub install <ip> [--release <ver> | --bundle <zip>] [--dry-run]
-hng hub rollback <ip> --backup <dir>
-hng hub restore-stock <ip> --backup <file>
+hng hub update <ip> --yes                   # setup backup, system where it differs, deploy (built; in place of install for a Hub on Harmony-NG)
+hng hub install <ip> [--release <ver> | --bundle <zip>] [--dry-run]   # not built
+hng hub restore-setup <ip> [--backup <tar>] # a setup backup put back
+hng hub rollback <ip> --yes [--backup <dir>]
+hng hub restore-stock <ip> --yes [--backup <file>]   # the Hub must answer SSH: hng hub root first
 hng remote ...                              (second step)
 hng release verify <zip>
 ```

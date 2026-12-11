@@ -8,8 +8,10 @@ reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
 Wi-Fi over USB with `hng hub wifi`, and `hng hub ssh-key` installs an SSH key
 on a Harmony-NG Hub over USB, and `hng hub root` roots a stock Hub over USB
 (SSH with this computer's key), `hng hub backup` saves the rooted stock Hub
-over SSH, `hng hub system` switches it to the Linux 6.18 system and
-`hng hub deploy` installs Harmony-NG on it; the first step of M3 checks a downloaded release
+over SSH, `hng hub system` switches it to the Linux 6.18 system (or updates a
+Hub on it) and `hng hub deploy` installs Harmony-NG on it; `hng hub update`
+updates a Hub, and `hng hub restore-setup`, `hng hub rollback` and
+`hng hub restore-stock` recover one; the first step of M3 checks a downloaded release
 with `hng release verify`. The other device modules are still
 empty stubs until their port from the Python tools.
 
@@ -17,7 +19,7 @@ empty stubs until their port from the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `hub::system` (the switch to Linux 6.18), `hub::config_backup` (the setup backup before a deploy, from `tools/backup_hub.py`), `hub::deploy` (the deploy, from `build/deploy_hub.py`), `hub::stock_setup` (the Logitech setup brought into Harmony-NG, from the stock import of `tools/migrate_hub_configs.py`), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `hub::system` (the switch to Linux 6.18 and its update, from `tools/install_kernel6.py`), `hub::config_backup` (the setup backup before a deploy, from `tools/backup_hub.py`), `hub::deploy` (the deploy, from `build/deploy_hub.py`), `hub::setup_restore` (a setup backup put back), `hub::rollback` (back to the stock firmware, from `tools/rollback_kernel6.py`), `hub::restore_stock` (a stock backup put back, from `tools/restore_stock.py`), `hub::stock_setup` (the Logitech setup brought into Harmony-NG, from the stock import of `tools/migrate_hub_configs.py`), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -77,8 +79,12 @@ hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
 hng hub ssh-key <file.pub>
 hng hub root --yes [--pubkey <file.pub>] [--ip <addr>] [--no-reboot]
 hng hub backup <addr> [--dir <dir>] [--key <private key>] [--busybox <file>] [--update-latest]
-hng hub system <addr> --yes [--files <dir>] [--dir <dir>] [--key <private key>]
+hng hub system <addr> [--yes] [--force] [--files <dir>] [--dir <dir>] [--key <private key>]
 hng hub deploy <addr> [--from <dir>] [--key <private key>] [--start-fresh | --import-stock-setup] [--no-backup] [--skip-kernel-check]
+hng hub update <addr> [--yes] [--key <private key>]
+hng hub restore-setup <addr> [--backup <tar>] [--dir <dir>] [--network] [--other-hub] [--key <private key>]
+hng hub rollback <addr> [--yes] [--backup <dir>] [--factory-fresh] [--key <private key>]
+hng hub restore-stock <addr> [--yes] [--backup <tar>] [--stock-resources <tar>] [--pure-stock] [--key <private key>]
 hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
 ```
 
@@ -189,10 +195,10 @@ than 1000 bytes, with no entries, or cut off, is deleted (exit code 10). The
 archive is written as `.part` and renamed once checked, and its date is UTC.
 
 `hng hub system <addr> --yes` switches a rooted stock Hub to the Linux 6.18
-system, as `tools/install_kernel6.py` does on a stock Hub (its stock mode, the
-same commands: a test replays the Python tool's command transcript, recorded by
-`core/tests/fixtures/install_kernel6_transcript.py`, against the same fake
-Hub). Before anything changes it checks the stock kernel, that no update runs,
+system, as `tools/install_kernel6.py` does on a stock Hub (the same commands, in
+each of its modes: a test replays the Python tool's command transcripts,
+recorded by `core/tests/fixtures/install_kernel6_transcript.py`, against the
+same fake Hub). Before anything changes it checks the stock kernel, that no update runs,
 the Bluetooth PSKEY files and the room in the data partition (exit code 9
 otherwise, nothing changed). It then backs up the raw partitions to
 `backups/<hub>-<date>/` (UTC) for `tools/rollback_kernel6.py`, stops the
@@ -203,10 +209,52 @@ static `hub_util flash-image`, restarts the Hub and waits for its first boot on
 to restart or unplug the Hub and to run it again at once (exit code 4). The
 files come from `kernel6/` of the Harmony-NG folder (a release), or
 `build/output/kernel6` and `build/kernel6` of a checkout, or `--files`. Without
-`--yes` nothing is sent (exit code 2). A Hub on 6.18 already is refused: its
-update stays `tools/install_kernel6.py` and the web UI. Harmony-NG itself comes
-after it, with `hng hub deploy <addr> --skip-kernel-check` (the design's
-`hng hub install` will run both).
+`--yes` the Hub is checked and what would change is said (exit code 2). On a
+Hub on 6.18 it is the update: the kernel and root partitions are read and
+compared with the images, and only what differs is written (nothing, and no
+restart, when both match; `--force` writes both); on the old flash layout (a
+"cache" partition), the move to one data partition. Harmony-NG itself comes
+after it, with `hng hub deploy <addr>`.
+
+`hng hub update <addr> --yes` updates a Hub that runs Harmony-NG to the release
+it runs from: the setup backed up, the system updated where it differs (the
+restart and the wait), then the deploy with its system check on. A Hub on the
+stock firmware or the old flash layout is refused (exit code 9). Without
+`--yes` it says what the system update would write.
+
+`hng hub restore-setup <addr>` puts a Hub's setup back from one of its rolling
+setup backups (the newest of this Hub by default, by its MAC in the names): the
+files of the Hub's own bundle export (devices, activities, settings, users, the
+remote maps and slot table, the Bluetooth keys and profiles, MQTT, the web UI's
+sign-in and layouts, the Hub's id), custom icons and the plugins' data; the
+network settings only with `--network`. Never the programs, the plugins
+themselves or `/etc/passwd` and `/etc/dropbear`, and nothing is deleted. The
+archive, the Hub (Harmony-NG installed), the backup's Hub (`--other-hub` for
+another's) and the room are checked first (exit code 9); then the current setup
+is backed up (that backup undoes the restore), the setup goes over as one
+archive checked with MD5, Harmony-NG stops, the files are extracted and it
+starts again, also after a failed extraction (exit code 4). No Python tool does
+this; it is tested against a fake Hub.
+
+`hng hub rollback <addr> --yes` puts a Hub on 6.18 back on the stock firmware,
+as `tools/rollback_kernel6.py` does (the same commands: a test replays its
+transcripts, recorded by `core/tests/fixtures/rollback_kernel6_transcript.py`):
+the partitions the switch saved (the newest complete backup of the Hub by
+default) go to the Hub's RAM, checked with MD5 and by a dry run of the static
+`hub_util restore`, which then writes them and restarts the Hub (about 15
+minutes). `--factory-fresh` erases data and cache for a backup without them.
+Without `--yes` the files and the Hub are checked. Stricter than the Python
+tool: the data and cache images must each be 5 MiB, the kernel a U-Boot image
+and `hub_util` a MIPS program.
+
+`hng hub restore-stock <addr> --yes` puts a stock backup back on a Hub on the
+stock firmware that answers SSH (root a Hub reset to its factory state with
+`hng hub root` first), as `tools/restore_stock.py` does after its root (the same
+commands: `core/tests/fixtures/restore_stock_transcript.py`): every program but
+Dropbear stopped, `/cache` emptied, the backup's `/cache` and `/data` written
+(and a copy of the stock files for a Hub whose `/data/resources` was emptied),
+a sync and the restart. `--pure-stock` removes Dropbear too. A `.tar.gz` backup
+must be unpacked first (no gzip in `hng`), and a cut-off archive is refused.
 
 `hng hub deploy <addr>` installs Harmony-NG on a Hub on the Linux 6.18 system,
 as `build/deploy_hub.py <addr>` does (the same commands: a test replays the

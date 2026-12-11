@@ -23,12 +23,30 @@ GPUI is before 1.0 and changes between releases, so the version is pinned (`gpui
 
 ## Status
 
+The app opens on a start screen: install Harmony-NG on a Hub (the steps below), update a Hub, or
+recover one.
+
 | Step | Screen |
 |---|---|
+| 0. Start | Done: "What would you like to do?" with the three choices; the install's first step has a Back button to it |
 | 1. Connect | Done: looks for the Hub on USB every second; shows its system, Wi-Fi, address and SSH key when found; explains a Hub that is busy or not allowed; Continue when found |
 | 2. Wi-Fi | Done: keeps the Hub's network or joins another over USB (the code of `hng hub wifi`, stock and Harmony-NG alike); shows the Hub's 40-second test, then its address or why it failed |
 | 3. Install | The screen and its seven phases are done, each with a live state and a one-line result. In the app: the network check before anything changes (`hng_core::hub::status::over_network`, read-only); this computer's key (`hng_core::owner_key`, the `harmony_owner` key the Python tools use, made when there is none); the root (`hng_core::hub::root`: it checks that the Hub on USB is the one at the address, stages Dropbear with live progress, arms the boot trigger, restarts the Hub and waits for SSH; a second try skips it when port 22 answers); the stock backup (`hng_core::hub::backup` over SSH, into `backups` of the Harmony-NG folder the app is started from, with the MB copied as it goes; the folder must be found, since the BusyBox the backup stages is in it); the switch to the Linux 6.18 system (`hng_core::hub::system`: the partition backup, the staging, the kernel write, the restart and the wait for the first boot, with what it is doing shown; a kernel write that may be incomplete gets an urgent stop that says to keep the Hub powered and try again at once); and the check at the end that Harmony-NG answers. Try again runs every phase again, and each knows its work done: a Hub answering only SSH is mid-install, a backup taken before the switch stands, a Hub on 6.18 needs no switch. The deploy runs in the app too (`hng_core::hub::deploy`, from the Harmony-NG folder, after a setup backup into `backups`, with the file being copied shown); "Start fresh" leaves the Logitech setup out; "Keep" brings it in (`hng_core::hub::stock_setup`), and the Done screen shows the devices and activities brought in and how many buttons or steps were left out, listed in `backups/setup-import-<address>.txt`. The root, the backup, the switch and the deploy are not yet tried from the app on a stock Hub |
 | 4. Done | Done: the version, address and web UI, and a button that opens it |
+
+The update and the recovery (`src/flows.rs` for the screens, `src/maintain.rs` for the work) work
+over the network, with this computer's SSH key:
+
+| Step | Screen |
+|---|---|
+| 1. Hub | Done: the Hubs in this computer's SSH host key file, or an address; Continue looks at the Hub over SSH (its system, Harmony-NG's version, its MAC) |
+| 2. Update | Done: the Hub's version and system against this release's, the power warning, then five phases: reach the Hub, back up its setup (`hng_core::hub::config_backup`), update its system where it differs from the release (`hng_core::hub::system::install`, then the restart and the wait), bring Harmony-NG to the release (`hng_core::hub::deploy`, its system check on) and check that it answers |
+| 2. Recover | Done: the ways this Hub can have, with the backups this computer holds for it, newest first: put back a setup backup (`hng_core::hub::setup_restore`, optionally with the network settings), go back to the Logitech firmware from the partitions the switch saved (`hng_core::hub::rollback`, about 20 minutes), or put back the Logitech setup on a Hub on the Logitech firmware that answers SSH (`hng_core::hub::restore_stock`, Dropbear kept) |
+| 3. Done | Done: what was done, from which backup, and the web UI when Harmony-NG answers |
+
+None of these has run from the app on a real Hub yet. A Hub reset to its factory state needs the
+root over USB before its Logitech setup can go back: `hng hub root`, then the recovery here or
+`hng hub restore-stock`.
 
 The first screen only reads the Hub (`hng_core::hub::status::over_usb`). The one write so far is
 the Wi-Fi settings, when Connect is pressed; the password leaves the screen once the Hub has
@@ -54,7 +72,7 @@ Settings for trying it and for pictures of it:
 | Variable | Effect |
 |---|---|
 | `HNG_SIMULATE=1` | A made-up Hub in place of USB: stock firmware without Wi-Fi, joins any network but one with "5G" in its name |
-| `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi`, `wifi-filled`, `wifi-connecting`, `connect-none` (no Hub ever shows up), `wifi-failed`, `wifi-not-joined`, `wifi-joined`, `wifi-keep`, `install` (the old-setup question not answered yet), `install-fresh` ("Start fresh" picked), `install-running`, `install-switching` (the kernel being written), `install-kernel-incomplete` (the stop after a kernel write that may be incomplete), `install-deploying` (the deploy copying a file), `done` (the setup brought in, with buttons left out) or `done-fresh`; `install-run` presses Start and runs every simulated phase |
+| `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi`, `wifi-filled`, `wifi-connecting`, `connect-none` (no Hub ever shows up), `wifi-failed`, `wifi-not-joined`, `wifi-joined`, `wifi-keep`, `install` (the old-setup question not answered yet), `install-fresh` ("Start fresh" picked), `install-running`, `install-switching` (the kernel being written), `install-kernel-incomplete` (the stop after a kernel write that may be incomplete), `install-deploying` (the deploy copying a file), `done` (the setup brought in, with buttons left out) or `done-fresh`; `install-run` presses Start and runs every simulated phase. `connect` opens the install's first step (no state opens the start screen; `start` too). The update and the recovery: `update-hub`, `update`, `update-running`, `update-done`, `recover-hub`, `recover` (a setup backup chosen), `recover-firmware`, `recover-running`, `recover-done` |
 | `HNG_SCREENSHOT=1` | A real Hub's Wi-Fi name is drawn as "MyHomeWiFi" |
 
 Needs the current stable Rust; on Windows the MSVC toolchain and the Windows SDK, on macOS

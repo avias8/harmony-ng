@@ -1,5 +1,6 @@
-//! Hub operations: status, Wi-Fi, the SSH key and the root over USB; the stock
-//! backup over SSH; the system switch and the deploy later.
+//! Hub operations: status, Wi-Fi, the SSH key and the root over USB; over SSH the
+//! stock backup, the system switch and its update, the deploy, and the recovery
+//! (a setup backup put back, back to the stock firmware, a stock backup put back).
 //!
 //! Port targets: `tools/root_hub_usb.py`, `tools/set_wifi_usb.py`,
 //! `tools/backup_hub.py`, `tools/restore_stock.py`, `tools/install_kernel6.py`,
