@@ -20,6 +20,11 @@ thiserror = "2.0"
 # Checks SSH public keys before they are sent to a Hub.
 base64 = "0.22"
 
+# Release verification: the Ed25519 signature of sha256sums.txt (no dependencies of its own), and
+# SHA-256. sha2 0.11 needs Rust 1.88: 0.10 keeps the 1.85 minimum.
+ed25519-compact = { version = "2.1", default-features = false, features = ["std"] }
+sha2 = "0.10"
+
 # USB: the HID API of Windows and macOS through hidapi (its pure-Rust Windows
 # backend); on Linux, usbfs through nusb, since the kernel ignores the Harmony
 # HID range and gives these devices no hidraw node.

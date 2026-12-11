@@ -6,7 +6,8 @@ Rust workspace for the device tools of the Harmony-NG app: the library
 the error and output contract, the command-line skeleton) is done; M1 (USB)
 reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
 Wi-Fi over USB with `hng hub wifi`, and `hng hub ssh-key` installs an SSH key
-on a Harmony-NG Hub over USB. The other device modules are
+on a Harmony-NG Hub over USB; the first step of M3 checks a downloaded release
+with `hng release verify`. The other device modules are still
 empty stubs until their port from the Python tools.
 
 ## Crates
@@ -71,6 +72,7 @@ hng hub status --usb
 hng hub status --ip 192.168.1.10
 hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
 hng hub ssh-key <file.pub>
+hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
 ```
 
 `hng hub status --usb` reads the first Hub on USB (a micro-USB data cable to
@@ -162,6 +164,26 @@ error is one JSON object on stderr:
 ```json
 {"kind":"not_implemented","message":"hub status without an address: finding Hubs on the network (give --usb or --ip <addr>)","exit_code":3}
 ```
+
+`hng release verify <file>` checks a downloaded release file, such as
+`harmony-hub-v4.2.0.zip` for an offline install, against `sha256sums.txt` and
+`sha256sums.txt.sig` from the same release, found next to the file. The release
+workflow signs the checksum list with the release key (the key that signs the
+OTA `manifest.json`, in `payload/source/ota_keys.h`; the development keys are
+never accepted), so one signature covers every file of a release:
+
+```text
+harmony-hub-v4.2.0.zip: OK
+SHA-256: 5f0c...
+Signed:  yes, with a Harmony-NG release key (sha256sums.txt.sig)
+```
+
+A release from before signed lists has no `.sig`: the file is still checked
+against the list, and the result says it is not damaged but does not show who
+made it (`"trust": "unsigned_list"`); `--require-signature` makes that a
+failure. A wrong signature, a file the list does not name or a SHA-256 that
+differs exits with code 10, and a signature that is present but wrong is never
+treated as missing. No `sha256sums.txt` next to the file exits with code 9.
 
 `hng hub status --usb --ip <addr>` is rejected by the argument parser (exit
 code 2).

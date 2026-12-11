@@ -195,6 +195,73 @@ fn hub_ssh_key_needs_a_readable_file() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
 
+fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../core/tests/fixtures")
+        .join(name)
+}
+
+#[test]
+fn release_verify_refuses_a_list_signed_with_another_key() {
+    // the fixtures are signed with a public test key, not a release key
+    let output = hng()
+        .args(["--json", "release", "verify"])
+        .arg(fixture("harmony-hub-v9.9.9.zip"))
+        .output()
+        .expect("run hng");
+    assert_eq!(output.status.code(), Some(10), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "verification_failed");
+    assert!(value["message"].as_str().unwrap().contains("release key"));
+}
+
+#[test]
+fn release_verify_reports_an_unsigned_list() {
+    // a list given without its signature: the check of a release from before
+    // signed lists
+    let dir = std::env::temp_dir().join(format!("hng-cli-unsigned-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in ["harmony-hub-v9.9.9.zip", "sha256sums.txt"] {
+        std::fs::copy(fixture(name), dir.join(name)).expect("copy fixture");
+    }
+    let output = hng()
+        .args(["--json", "release", "verify"])
+        .arg(dir.join("harmony-hub-v9.9.9.zip"))
+        .output()
+        .expect("run hng");
+    let strict = hng()
+        .args(["release", "verify", "--require-signature"])
+        .arg(dir.join("harmony-hub-v9.9.9.zip"))
+        .output()
+        .expect("run hng");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stdout).expect("output is JSON");
+    assert_eq!(value["file"], "harmony-hub-v9.9.9.zip");
+    assert_eq!(value["trust"], "unsigned_list");
+    assert_eq!(strict.status.code(), Some(10), "{strict:?}");
+}
+
+#[test]
+fn release_verify_without_a_list_says_what_to_download() {
+    let dir = std::env::temp_dir().join(format!("hng-cli-nolist-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::write(dir.join("a.zip"), b"x").expect("write");
+    let output = hng()
+        .args(["--json", "release", "verify"])
+        .arg(dir.join("a.zip"))
+        .output()
+        .expect("run hng");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(output.status.code(), Some(9), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert!(value["message"]
+        .as_str()
+        .unwrap()
+        .contains("sha256sums.txt"));
+}
+
 #[test]
 fn hub_wifi_needs_a_network_name() {
     hng().args(["hub", "wifi"]).assert().code(2);

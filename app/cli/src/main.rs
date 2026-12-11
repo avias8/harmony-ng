@@ -38,6 +38,39 @@ enum Command {
         #[command(subcommand)]
         command: HubCommand,
     },
+
+    /// Release files: check a download.
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ReleaseCommand {
+    /// Check a downloaded release file against the release's signed SHA-256 list.
+    ///
+    /// Looks for sha256sums.txt and sha256sums.txt.sig next to the file:
+    /// download them from the same release. A list without a signature (a
+    /// release from before signed lists) shows the file is not damaged, not
+    /// who made it; the result says so.
+    Verify {
+        /// The downloaded file, such as harmony-hub-v4.2.0.zip.
+        #[arg(value_name = "FILE")]
+        file: std::path::PathBuf,
+
+        /// The checksum list, when it is not next to the file.
+        #[arg(long, value_name = "PATH")]
+        sums: Option<std::path::PathBuf>,
+
+        /// The signature, when it is not the list's path with .sig.
+        #[arg(long, value_name = "PATH")]
+        signature: Option<std::path::PathBuf>,
+
+        /// Fail when the list is not signed.
+        #[arg(long)]
+        require_signature: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -170,6 +203,23 @@ fn first_error_line(error: &clap::Error) -> String {
 fn run(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
         Command::Version => print_result(&VersionInfo::current(), cli.json),
+        Command::Release {
+            command:
+                ReleaseCommand::Verify {
+                    file,
+                    sums,
+                    signature,
+                    require_signature,
+                },
+        } => {
+            let verified = hng_core::release::verify(&hng_core::release::Request {
+                asset: file.clone(),
+                sums: sums.clone(),
+                signature: signature.clone(),
+                require_signature: *require_signature,
+            })?;
+            print_result(&verified, cli.json)
+        }
         Command::Hub {
             command: HubCommand::Status { usb, ip },
         } => {

@@ -168,6 +168,20 @@ impl Error {
     }
 }
 
+impl From<crate::release::VerifyError> for Error {
+    fn from(error: crate::release::VerifyError) -> Self {
+        use crate::release::VerifyError;
+        let message = error.to_string();
+        if error.is_verification_failure() {
+            return Self::VerificationFailed { message };
+        }
+        match error {
+            VerifyError::NoSums(_) => Self::PreconditionFailed { message },
+            _ => Self::InvalidArguments { message },
+        }
+    }
+}
+
 impl From<crate::net::NetError> for Error {
     fn from(error: crate::net::NetError) -> Self {
         use crate::net::NetError;
