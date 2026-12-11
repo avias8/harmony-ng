@@ -311,15 +311,18 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
     return (uint8_t)(c >= 255 ? 1 : c + 1);
 }
 
-/* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
+/* The highest message type in use. A new message type moves this to itself, or the Hub and the
+   remote drop it in rf_is_valid_frame() before any handler sees it. */
+#define RF_MSG_LAST                RF_MSG_PAIR_INPUT
+
+/* Helper: validate received frame (types up to RF_MSG_LAST). */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_LAST) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -329,7 +332,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             uint8_t t = raw[3];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_LAST) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
