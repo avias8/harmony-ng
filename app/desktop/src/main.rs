@@ -19,9 +19,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    actions, div, ease_in_out, prelude::*, px, size, Animation, AnimationExt as _, AnyElement, App,
-    Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, Rgba,
-    Role, SharedString, Task, TitlebarOptions, Toggled, Window, WindowBounds, WindowOptions,
+    actions, div, ease_in_out, prelude::*, px, relative, size, Animation, AnimationExt as _,
+    AnyElement, App, Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight,
+    KeyBinding, Rgba, Role, SharedString, Task, TitlebarOptions, Toggled, Window, WindowBounds,
+    WindowOptions,
 };
 use gpui_platform::application;
 use hng_core::hub::status::{HubStatus, System, Wifi};
@@ -39,6 +40,11 @@ const CONNECT: usize = 0;
 const WIFI: usize = 1;
 const INSTALL: usize = 2;
 const DONE: usize = 3;
+
+/// Below this window width the steps leave the Hub drawing out.
+const NARROW_BELOW: f32 = 780.0;
+/// The smallest window: every step still fits its words, scrolling where it is tall.
+const MIN_WINDOW: (f32, f32) = (560.0, 520.0);
 
 /// How often the first screen looks for the Hub.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -59,6 +65,8 @@ struct Setup {
     focus: FocusHandle,
     wifi: WifiStep,
     install: InstallStep,
+    /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
+    narrow: bool,
     /// What to do with the setup made in Logitech's app; asked before the install starts.
     old_setup: Option<OldSetup>,
     _watch: Task<()>,
@@ -147,6 +155,7 @@ impl Setup {
                 attempt: Attempt::None,
             },
             install: InstallStep::default(),
+            narrow: false,
             old_setup: None,
             _watch: watch,
             _work: Vec::new(),
@@ -441,6 +450,7 @@ impl Setup {
 
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.narrow = window.viewport_size().width < px(NARROW_BELOW);
         let body = match self.step {
             CONNECT => self.connect_step(cx).into_any_element(),
             WIFI => self.wifi_step(window, cx).into_any_element(),
@@ -467,6 +477,7 @@ impl Render for Setup {
 /// A screen of the wizard: the illustration, the question with its help line and content,
 /// and the buttons at the bottom.
 fn step_layout(
+    narrow: bool,
     illustration: impl IntoElement,
     question: impl Into<SharedString>,
     help: impl Into<SharedString>,
@@ -489,7 +500,8 @@ fn step_layout(
                 .flex()
                 .items_center()
                 .gap(px(48.0))
-                .child(illustration)
+                // the Hub drawing takes about 290 px: in a narrow window the words need them
+                .when(!narrow, |row| row.child(illustration))
                 .child(
                     div()
                         .id("step-content")
@@ -617,6 +629,7 @@ impl Setup {
     fn connect_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let found = self.found().is_some();
         step_layout(
+            self.narrow,
             hub_illustration(
                 if found {
                     theme::live()
@@ -710,6 +723,7 @@ impl Setup {
         if let Attempt::Running { ssid, started } = &self.wifi.attempt {
             let seconds = started.elapsed().as_secs();
             return step_layout(
+                self.narrow,
                 hub_illustration(theme::primary(), true),
                 format!("Connecting your Hub to {}", shown_network(ssid)),
                 "The Hub tests the network before it switches to it. This takes up to 40 \
@@ -726,6 +740,7 @@ impl Setup {
 
         if let Attempt::Joined { ssid, address } = &self.wifi.attempt {
             return step_layout(
+                self.narrow,
                 hub_illustration(theme::live(), false),
                 format!("Your Hub is on {}", shown_network(ssid)),
                 "It keeps this network from now on, also after a restart.",
@@ -750,6 +765,7 @@ impl Setup {
                 .unwrap_or_default();
             let address = wifi.and_then(|w| w.address).unwrap_or_default();
             return step_layout(
+                self.narrow,
                 hub_illustration(theme::live(), false),
                 format!("Your Hub is on {network}"),
                 "Keep this network, or move the Hub to another one.",
@@ -778,6 +794,7 @@ impl Setup {
 
         let can_connect = !self.wifi.ssid.read(cx).text().is_empty();
         step_layout(
+            self.narrow,
             hub_illustration(theme::primary(), false),
             "Which Wi-Fi should your Hub use?",
             "The Hub only uses 2.4 GHz Wi-Fi. If your router has a separate 2.4 GHz network, \
@@ -854,7 +871,8 @@ impl Setup {
     }
 
     fn on_wifi(&self) -> bool {
-        self.hub_network().is_some_and(|wifi| wifi.address.is_some())
+        self.hub_network()
+            .is_some_and(|wifi| wifi.address.is_some())
     }
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
@@ -955,6 +973,7 @@ impl Setup {
         };
         if matches!(self.found().map(|s| &s.system), Some(System::HarmonyNg)) {
             return step_layout(
+                self.narrow,
                 hub_illustration(theme::live(), false),
                 "This Hub runs Harmony-NG already",
                 "There is nothing to install. Its web UI updates it.",
@@ -967,6 +986,7 @@ impl Setup {
 
         if self.install.running {
             return step_layout(
+                self.narrow,
                 hub_illustration(theme::primary(), true),
                 "Installing Harmony-NG",
                 "Keep the Hub plugged in and this window open. Each step is checked before the \
@@ -982,6 +1002,7 @@ impl Setup {
 
         if let Some(stop) = &self.install.stop {
             return step_layout(
+                self.narrow,
                 hub_illustration(
                     if stop.not_in_app {
                         theme::primary()
@@ -1040,6 +1061,7 @@ impl Setup {
             .into_any_element()
         };
         step_layout(
+            self.narrow,
             hub_illustration(theme::primary(), false),
             "Install Harmony-NG on your Hub?",
             "About 10 minutes, with two restarts. Everything on the Hub is backed up to this \
@@ -1084,6 +1106,7 @@ impl Setup {
             None => Vec::new(),
         };
         step_layout(
+            self.narrow,
             hub_illustration(theme::live(), false),
             "Your Hub runs Harmony-NG",
             if self.old_setup == Some(OldSetup::StartFresh) {
@@ -1231,22 +1254,28 @@ fn phase_row(phase: Phase, state: PhaseState, doing: Option<String>) -> impl Int
             "stopped".to_owned(),
         ),
     };
+    // the title and its result both wrap in a narrow window, rather than run past the card
     div()
         .flex()
         .items_center()
         .gap_3()
-        .h(px(34.0))
+        .min_h(px(34.0))
+        .py(px(6.0))
         .px(px(20.0))
         .child(mark)
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .text_size(px(14.0))
                 .text_color(title_colour)
                 .child(phase.title()),
         )
         .child(
             div()
+                .min_w(px(0.0))
+                .max_w(relative(0.45))
+                .text_right()
                 .text_size(px(13.0))
                 .text_color(theme::text_variant())
                 .child(note),
@@ -1383,7 +1412,11 @@ fn choice_row(
         .id(id)
         .role(Role::RadioButton)
         .aria_label(title)
-        .aria_toggled(if chosen { Toggled::True } else { Toggled::False })
+        .aria_toggled(if chosen {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
         .focusable()
         .tab_stop(true)
         .flex()
@@ -1598,10 +1631,23 @@ fn details_card(rows: Vec<(&'static str, String)>) -> impl IntoElement {
                         .flex()
                         .justify_between()
                         .items_center()
+                        .gap_4()
                         .px(px(20.0))
                         .py(px(14.0))
-                        .child(div().text_color(theme::text_variant()).child(label))
-                        .child(div().font_weight(FontWeight::MEDIUM).child(value));
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(theme::text_variant())
+                                .child(label),
+                        )
+                        // a long value (the web UI's address) wraps inside the card
+                        .child(
+                            div()
+                                .min_w(px(0.0))
+                                .text_right()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(value),
+                        );
                     if i + 1 < count {
                         row.border_b_1().border_color(theme::divider())
                     } else {
@@ -1784,6 +1830,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Harmony-NG Setup".into()),
                     ..Default::default()
