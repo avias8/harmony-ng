@@ -10,11 +10,13 @@
     "download_bytes": 943561,
     "unpacked_bytes": 2169005,
     "pairing": "matter",
+    "needs": ["ipv6"],
     "platform": "v4",
     "min_harmony_version": "4.0.0"
   },
   {
     "id": "apple-tv",
+    "require_known_source": true,
     "name": "Apple TV (Companion Link)",
     "version": "1.1.0",
     "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",

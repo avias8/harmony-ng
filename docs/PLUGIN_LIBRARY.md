@@ -111,6 +111,12 @@ against that digest. The built-in identity and pairing instructions stay in plac
 An Apple TV installation with missing or conflicting source information cannot be
 updated from the card. This protection applies to Setup. Other clients may differ.
 
+Only the bundled catalog defines the platform, required capabilities and source policy.
+The release tag must end in v followed by the pinned version. Only that suffix can
+change on update. The repository, tag prefix and file name stay fixed. Matter declares
+IPv6 in its needs list. Apple TV requires a known source because two incompatible
+plugins share that ID. A network catalog cannot remove these requirements.
+
 Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
 
 ## What do you have? (the device-first choice)
@@ -153,7 +159,7 @@ pairing when the manifest has one, then `ADD_DEVICE`.
   Install button.
 - **One id, two plugins:** an offer and an installed plugin of the same id are one plugin only
   when `same_source` says so: the repository of their homepages (`github.com/owner/repo`), else
-  their authors; with neither on both sides they count as one. Otherwise the entry is
+  their authors. Missing evidence is accepted only when the bundled entry allows it. Otherwise the entry is
   `State::OtherSource`: "Installed from another source", the installed plugin's own
   description, no Update, and on a suggested row no role or recommendation
   (`suggested_line` → `None`). Example: our apple-tv-companion (id `apple-tv`) against the
