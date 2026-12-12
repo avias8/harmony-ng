@@ -1,9 +1,12 @@
 //! The 2.4 GHz Wi-Fi networks near this computer, for the list on the Wi-Fi step.
 //!
-//! The Hub's radio is 2.4 GHz only, and it joins open, WPA and WPA2 networks (`Encryption`
-//! in `hng_core::hub::wifi`). So the list keeps the access points this computer hears on
-//! 2.4 GHz, one row per name, and says which of them the Hub cannot join (WPA3 only, or a
-//! work network that asks for a user name).
+//! At this step the Hub still runs Logitech's firmware, and the settings go to it over USB:
+//! its built-in radio is 2.4 GHz only, and it joins open, WPA and WPA2 networks
+//! (`Encryption` in `hng_core::hub::wifi`). Harmony-NG itself joins WPA3-Personal too (and
+//! 5 GHz with a USB adapter), but only once it is installed, from its own network settings.
+//! So the list keeps the access points this computer hears on 2.4 GHz, one row per name, and
+//! says which of them the Hub cannot join for setup (WPA3 only, or a work network that asks
+//! for a user name).
 //!
 //! Windows: the WLAN API (`wlanapi.dll`, through `windows-sys`, already in the build for
 //! GPUI). Since Windows 11 24H2 it answers "access denied" to apps without location access;
@@ -47,7 +50,8 @@ pub enum Security {
     Open,
     /// WPA or WPA2 with a password, also a WPA2/WPA3 network: the Hub joins with WPA2.
     Personal,
-    /// WPA3 (SAE) or Enhanced Open only: the Hub's radio cannot.
+    /// WPA3 (SAE) or Enhanced Open only: Logitech's firmware cannot, so not for setup;
+    /// Harmony-NG can, once installed.
     Wpa3Only,
     /// 802.1X: a user name and a password, as at work.
     Enterprise,
@@ -64,7 +68,7 @@ impl Security {
     pub fn why_not(self) -> Option<&'static str> {
         match self {
             Self::Open | Self::Personal => None,
-            Self::Wpa3Only => Some("WPA3 only: the Hub needs WPA2"),
+            Self::Wpa3Only => Some("WPA3 only: not for setup"),
             Self::Enterprise => Some("Asks for a user name: the Hub can't"),
             Self::Wep => Some("Old WEP security: the Hub can't"),
         }
