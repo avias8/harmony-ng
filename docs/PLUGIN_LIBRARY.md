@@ -7,7 +7,7 @@ app is used. This page is the spec both follow. The Hub side is `docs/PLUGINS.md
 
 ## Shared code: `app/plugins` (crate `hng-plugins`)
 
-serde only, no network code: each app sends the requests with its own HTTP client (the setup app
+serde (and qrcodegen, which has no dependencies, for the Matter QR code), no network code: each app sends the requests with its own HTTP client (the setup app
 with `hng-core`'s, the phone app with `ureq`).
 
 | Part | What it holds |
@@ -16,7 +16,7 @@ with `hng-core`'s, the phone app with `ureq`).
 | `api` | The Hub calls (`Call`: method, path, JSON body, timeout) and the readers of their answers (`Problem`) |
 | `library`, `Entry::state`, `missing` | The list shown, and what each entry can do |
 | `fits` | The free-space check |
-| `matter_code`, `MATTER_CODE_COMMAND` | The Matter pairing code from the bridge's log (SSH, setup app only) |
+| `matter` | The Matter bridge's codes and the homes it is in (`PAIRING_COMMAND`, `HOMES_COMMAND` over SSH, setup app only; `pairing`, `status`), and its QR code (`qr`) |
 | `text` | Every sentence and label of the screens; `Device::Computer` or `Device::Phone` where they differ |
 
 An app changes no wording and adds no check of its own: it changes this crate.
@@ -75,7 +75,8 @@ for an admin.
 | Hub | `which_hub(Computer)`: an address | The Hub the app is connected to |
 | Sign-in | As above | As above |
 | Library | `library_heading`; the Hub and `FREE_FOR_PLUGINS`; one row per entry: its name, `row_line`, its description, `incompatible`, the `install_button` and `REMOVE`; `INSTALLING` or `REMOVING` on the row that runs | The same |
-| Done | `done(pairing, updated)`; the plugin, version and Hub; for Matter, `matter_steps(code, Computer)` | `matter_steps(code, Phone)` |
+| Done | `done(pairing, updated)`; the plugin, version and Hub; for a new Matter bridge, the Matter screen | The same |
+| Matter | After its install, and from the bridge's row (`PAIR`): `matter_heading`; `WHICH_HOME_APP` with one choice per `HomeApp`; the QR code (`SCAN_HINT`) and `SETUP_CODE`; `home_steps(app, Computer)`; `pairing_status`; `PAIR_AGAIN` and `PAIR_AGAIN_DETAIL` while it waits; `no_codes(Computer)` without SSH | `home_steps(app, Phone)` (types the code: the QR code is on the same screen); `no_codes(Phone)` until the codes come over the REST API |
 
 The library's order: the built-in catalog first (the Matter bridge first), then the Hub's
 marketplace, then what the Hub has that neither lists (Remove only). An id appears once: the
@@ -95,17 +96,31 @@ first list wins. Versions compare part by part as numbers (`0.10.0` after `0.9.1
 
 ## Pairing help (Matter)
 
-After the Matter bridge is installed, `matter_steps`: where to add it in Apple Home and Google
-Home, the setup code, and the 15-minute pairing window (restart the bridge from the web UI's
-Plugins page, or `restart`). An update keeps its pairings (`done(Matter, true)`).
+The Matter screen comes after the bridge's install and from its row in the library. The user
+picks Apple Home or Google Home (`HomeApp`, Apple first, nothing preselected for good: either
+works, and both can share the bridge) and sees that app's steps (`home_steps`), beside the QR code
+and the 11-digit setup code. Google Home needs a one-time Developer Console project for this
+uncertified bridge (the first Google step says how).
 
-The code is printed in the bridge's log on the Hub, `/tmp/plugins/harmony-matter.log`. The setup
-app reads it over SSH with the Hub's owner key (`MATTER_CODE_COMMAND`, `matter_code`). The phone
-app has no SSH, so it cannot show it yet.
+- **The codes:** the bridge prints them only at its first start, so the setup app asks the
+  bridge over SSH, with the Hub's owner key: `matter::PAIRING_COMMAND` runs
+  `harmony-matter pairing-code` (it changes nothing) and counts the homes. `matter::qr` draws the
+  `MT:` text (error correction M, a 4-module light border).
+- **Seeing it pair:** the screen runs `HOMES_COMMAND` every few seconds; the homes are rs-matter's
+  fabric files in the bridge's state folder, less its own controller fabric.
+  `matter::status(before, now)`: `Waiting`, `JustPaired` (more homes than when the screen
+  opened), `AlreadyPaired`. Apple Home may count as two.
+- **The 15 minutes:** a bridge in no home accepts one for 15 minutes after it starts. The app
+  counts them from the start it knows of (its install or its restart); otherwise it says 15
+  minutes from the start. `PAIR_AGAIN` restarts the bridge (`api::restart`), which opens them
+  again with the same code. A bridge already in a home takes another only from that home app's
+  own pairing mode (`pairing_status(AlreadyPaired, _)` says where).
+- An update keeps the pairings (`done(Matter, true)`); there is no Matter screen after one.
 
 **Open:** the bridge could answer `POST /api/plugins/pair {"id":"harmony-matter","action":"start"}`
 as a `listen` pairing (`docs/PLUGINS.md`) whose status carries the code; both apps would then
-show it over the REST API. That needs a harmony-matter release, which needs the owner's OK.
+show it over the REST API, and the phone could show the QR code. That needs a harmony-matter
+release, which needs the owner's OK.
 
 ## Changing it together
 

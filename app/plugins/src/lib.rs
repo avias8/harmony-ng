@@ -19,6 +19,7 @@ use std::cmp::Ordering;
 use serde::Deserialize;
 
 pub mod api;
+pub mod matter;
 pub mod text;
 
 /// What the Hub keeps free on `/data` beyond a plugin's files (`PLUGIN_FLASH_RESERVE`).
@@ -75,7 +76,7 @@ pub struct OnHub {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Pairing {
-    /// A Matter bridge: Apple Home, Google Home (its code is in its log: [`MATTER_CODE_COMMAND`]).
+    /// A Matter bridge: Apple Home, Google Home ([`matter`]: its codes, the QR code, the homes).
     Matter,
 }
 
@@ -282,20 +283,6 @@ pub fn fits(offer: &Offer, storage: Option<Storage>) -> Result<(), NoRoom> {
     }
 }
 
-/// Over SSH: the Matter bridge's pairing code, from its log (printed at its first start, while
-/// it is not paired). Only an app with the Hub's SSH key can run it.
-pub const MATTER_CODE_COMMAND: &str =
-    "grep 'Manual pairing code:' /tmp/plugins/harmony-matter.log 2>/dev/null | tail -n 1";
-
-/// The pairing code in the output of [`MATTER_CODE_COMMAND`].
-pub fn matter_code(output: &str) -> Option<String> {
-    let code = output.rsplit("Manual pairing code:").next()?.trim();
-    let ok = output.contains("Manual pairing code:")
-        && (11..=21).contains(&code.len())
-        && code.chars().all(|c| c.is_ascii_digit() || c == '-');
-    ok.then(|| code.to_owned())
-}
-
 /// Sizes as people read them: "1.8 MB", "640 KB".
 pub fn shown_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
@@ -440,16 +427,6 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(fits(&o, None), Ok(()));
-    }
-
-    #[test]
-    fn the_matter_code_is_read_from_its_log_line() {
-        assert_eq!(
-            matter_code("[bridge] Manual pairing code: 3497-011-2332\n").as_deref(),
-            Some("3497-011-2332")
-        );
-        assert_eq!(matter_code(""), None);
-        assert_eq!(matter_code("Manual pairing code: not a code"), None);
     }
 
     #[test]
