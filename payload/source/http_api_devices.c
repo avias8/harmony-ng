@@ -191,7 +191,7 @@ static void populate_plugin_cfg_defaults(cJSON *cur_cfg, const cJSON *dev_def) {
  * never copied into config from the top level */
 static int device_key_reserved(const char *key) {
     static const char *const reserved_dev_keys[] = {
-        "id", "deviceId", "name", "type", "manufacturer", "model", "icon", "plugin", "config",
+        "id", "deviceId", "name", "type", "manufacturer", "model", "icon", "plugin", "config", "expectedPairHost",
         "commands", "controlPort", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay",
         "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
@@ -1550,6 +1550,21 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (strcmp(d_id_str, dev_id) == 0) {
                         found_dev = dev_item;
                         break;
+                    }
+                }
+                /* A PIN can take minutes. Check the target under the save lock so a
+                 * deletion or reassigned ID cannot turn a re-pair into a new device. */
+                const cJSON *expected = cJSON_GetObjectItemCaseSensitive(p, "expectedPairHost");
+                if (expected) {
+                    const cJSON *cfg = cJSON_GetObjectItemCaseSensitive(found_dev, "config");
+                    const cJSON *host = cJSON_GetObjectItemCaseSensitive(cfg, "host");
+                    char saved[64], requested[64];
+                    if (!cJSON_IsString(expected) || !cJSON_IsString(host) ||
+                        strcmp(host->valuestring, expected->valuestring) ||
+                        !plugin_mgr_device_plugin_id(found_dev, saved, sizeof(saved)) ||
+                        !plugin_mgr_device_plugin_id(p, requested, sizeof(requested)) || strcmp(saved, requested)) {
+                        snprintf(bad_msg, sizeof(bad_msg), "Pairing target changed");
+                        goto device_save_done;
                     }
                 }
                 int dev_existed = found_dev != NULL;

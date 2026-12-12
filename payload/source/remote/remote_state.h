@@ -150,6 +150,7 @@ typedef struct {
     char name[RF_NAME_SIZE];
     char icon[24];
     uint16_t icon_id;
+    bool pairable;
 } rf_device_t;
 
 /* Device command names pushed by the Hub, for browsing devices on the remote: room for every

@@ -518,15 +518,45 @@ void device_browser_back(void) {
     }
 }
 
+/* The header action is outside the command table and its scroll geometry.
+ * Up from the first command focuses Pair. Opening controls never starts it. */
+static bool can_pair(void) {
+    return g_browse_dev >= 0 && g_browse_dev < g_rf_device_count && g_rf_devices[g_browse_dev].pairable;
+}
+
+static int pair_width(void) {
+    int w = fb_text_width_aa(tr(STR_NETPAIR_ACTION), &g_font_main) + 16;
+    return w < 56 ? 56 : w;
+}
+
+bool device_browser_pair_tap(int x, int y) {
+    if (!can_pair() || y < UI_CONTENT_Y || y >= SETTINGS_LIST_Y || x < FB_WIDTH - 8 - pair_width()) return false;
+    ui_netpair_start(&g_rf_devices[g_browse_dev]);
+    return true;
+}
+
 void device_browser_move(int delta) {
     int n = browser_item_count();
     if (n <= 0) return;
     int step = delta < 0 ? -1 : 1;
+    if (can_pair()) {
+        /* Skip group headings in both directions, but stop at Pair before wrapping. */
+        if (g_browse_sel < 0) g_browse_sel = browser_command_row(step > 0 ? 0 : n - 1, step);
+        else {
+            int next = browser_command_row(g_browse_sel + step, step);
+            g_browse_sel = (next - g_browse_sel) * step > 0 ? next : -1;
+        }
+        return;
+    }
     g_browse_sel = browser_command_row(((g_browse_sel + delta) % n + n) % n, step);
 }
 
 /* Open a device from the list, or send the chosen command to the Hub */
 void device_browser_activate(int n) {
+    if (can_pair() && (n == -1 || browser_item_count() == 0)) {
+        ui_netpair_start(&g_rf_devices[g_browse_dev]);
+        return;
+    }
     /* a Bluetooth device with no commands: OK pairs the Hub with it */
     if (g_browse_dev >= 0 && browser_item_count() <= 0 && ui_btpair_device_is_bt(g_browse_dev)) {
         ui_btpair_open_for(g_browse_dev);
@@ -559,11 +589,26 @@ void render_device_browser_view(void) {
     int card_h = ui_list_row_h();
     int pitch = ui_list_row_pitch();
     int total = browser_item_count();
-    if (g_browse_sel >= total || (g_browse_dev >= 0 && !browser_cmd(g_browse_sel))) g_browse_sel = browser_command_row(g_browse_sel >= total ? 0 : g_browse_sel, 1);
+    if (!(g_browse_sel < 0 && can_pair()) &&
+        (g_browse_sel >= total || (g_browse_dev >= 0 && !browser_cmd(g_browse_sel))))
+        g_browse_sel = browser_command_row(g_browse_sel >= total || g_browse_sel < 0 ? 0 : g_browse_sel, 1);
 
     if (g_browse_dev >= 0) {
         char fit[RF_NAME_SIZE];
-        fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, FB_WIDTH - 28), RGB_CYAN, &g_font_title);
+        int width = FB_WIDTH - 28;
+        if (can_pair()) {
+            int w = pair_width(), x = FB_WIDTH - 8 - w;
+            bool sel = g_browse_sel < 0 || !total;
+            fb_fill_rect(x, UI_CONTENT_Y, w, 25, sel ? RGB_CARD_SEL : RGB_CARD);
+            fb_draw_rect(x, UI_CONTENT_Y, w, 25, sel ? RGB_TEAL : g_theme.pal.outline);
+            const char *label = tr(STR_NETPAIR_ACTION);
+            fb_draw_text_aa(x + (w - fb_text_width_aa(label, &g_font_main)) / 2,
+                            UI_CONTENT_Y + (25 - g_font_main.height) / 2, label, sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
+            width -= w;
+            if (!total) fb_draw_text_aa(14, start_y + 10, tr(STR_NETPAIR_HINT), RGB_TEXT_MUTED, &g_font_main);
+        }
+        fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, width), RGB_CYAN, &g_font_title);
+        if (total <= 0 && can_pair()) return;
         if (total <= 0) {
             if (ui_btpair_device_is_bt(g_browse_dev)) {
                 fb_draw_text_aa(14, start_y + 10, tr(STR_BTP_DEV_BT), RGB_TEXT_MUTED, &g_font_main);
