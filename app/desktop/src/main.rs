@@ -221,6 +221,10 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if state.starts_with("handset-") {
+            self.handset_demo(state);
+            return;
+        }
         if state.starts_with("start")
             || state.starts_with("update")
             || state.starts_with("recover")
@@ -1441,7 +1445,7 @@ impl Setup {
                 .child(notice_card(
                     theme::warning(),
                     "Does your remote have a touchscreen?",
-                    "Ultimate and other touchscreen remotes won’t work with this Hub until you install Harmony-NG firmware on each remote separately. This preview can’t convert a remote still running Logitech software.",
+                    "Ultimate and other touchscreen remotes won’t work with this Hub until you install Harmony-NG firmware on each remote separately. This preview needs owner-authorized USB network access and can’t switch a stock remote out of Logitech USB mode.",
                 ))
                 .child(old_setup_card(self.old_setup, cx))
                 .into_any_element()

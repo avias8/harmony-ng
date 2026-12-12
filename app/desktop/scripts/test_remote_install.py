@@ -1,5 +1,7 @@
 """Simulated remote installation. No network, external processes or hardware."""
 import hashlib
+import io
+import tarfile
 from pathlib import Path
 import sys
 import tempfile
@@ -36,6 +38,62 @@ class Remote(unittest.TestCase):
                 with self.assertRaisesRegex(r.Stop, code):
                     r.usb_link()
 
+    def test_stock_hid_is_identified_offline_without_writes(self):
+        state = Mock(mode=r.UsbMode.USB_HID, pid=r.REMOTE_PID)
+        info = dict(skin="0x64", serial_number="12345678901234-000000", fw_ver="4.15.330")
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=state) as detect,
+              patch.object(r, "HarmonyHid") as hid, patch.object(r, "run_deploy") as deploy,
+              patch.object(r, "usb_link") as link, patch.object(r, "backup") as backup):
+            hid.return_value.open.return_value = True
+            hid.return_value.get_sysinfo.return_value = info
+            result = r.install("check", "")
+            detect.assert_called_once_with(check_firmware=False, probe_services=False)
+            self.assertEqual(result["state"], "stock")
+            self.assertEqual(result["model"], "Ultimate")
+            self.assertEqual(result["stock_version"], "4.15.330")
+            self.assertNotIn(info["serial_number"], str(result))
+            self.assertEqual(result["token"], r.identity(factory(b"100"))[1])
+            hid.return_value.close.assert_called_once()
+            with self.assertRaisesRegex(r.Stop, "changed"):
+                r.install("check", "2" * 64)
+            for action in ("install", "first-install"):
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install(action, result["token"])
+            for override in [dict(skin="97"), dict(skin=""), dict(serial_number=""), dict(fw_ver="bad")]:
+                hid.return_value.get_sysinfo.return_value = info | override
+                with self.assertRaises(r.Stop):
+                    r.install("check", "")
+            deploy.assert_not_called()
+            link.assert_not_called()
+            backup.assert_not_called()
+
+    def test_archive_must_include_real_files_and_end_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "backup.tar"
+            for roots in [("etc", "data"), ("etc", "data", "opt/luadraws")]:
+                with tarfile.open(archive, "w") as out:
+                    for root in roots:
+                        item = tarfile.TarInfo(root + "/file")
+                        item.size = 4
+                        out.addfile(item, io.BytesIO(b"test"))
+                if len(roots) == 2:
+                    with self.assertRaisesRegex(r.Stop, "backup"):
+                        r.verify_backup(archive)
+            r.verify_backup(archive)
+            archive.write_bytes(archive.read_bytes()[:3584])
+            with self.assertRaisesRegex(r.Stop, "backup"):
+                r.verify_backup(archive)
+
+    def test_runtime_classification(self):
+        for reply, kind in [(b"first_install", "first_install"), (b"update", "update"), (b"", None)]:
+            with patch.object(r, "read_ssh", return_value=reply):
+                if kind:
+                    self.assertEqual(r.runtime_state([]), kind)
+                else:
+                    with self.assertRaisesRegex(r.Stop, "preflight"):
+                        r.runtime_state([])
+
     def test_only_verified_handset_can_install(self):
         unit = r.identity(factory(b"100"))
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,8 +101,12 @@ class Remote(unittest.TestCase):
             (folder / "bin").mkdir()
             for name in ("remote_ui", "remote_sync"):
                 (folder / "bin" / name).write_bytes(name.encode())
-            hashes = b" ".join(hashlib.md5(n).hexdigest().encode() for n in (b"remote_ui", b"remote_sync"))
+            hashes = b"\n".join(hashlib.md5(n).hexdigest().encode() + b"  /data/" + n
+                                 for n in (b"remote_ui", b"remote_sync"))
             with (patch.object(r, "ROOT", folder), patch.object(r, "check_files", return_value="4.0.2"),
+                  patch.object(r, "detect_remote_usb_state", return_value=Mock(mode=r.UsbMode.USB_ETHERNET)),
+                  patch.object(r, "backup_folder", return_value=folder),
+                  patch.object(r, "runtime_state", return_value="update") as mode,
                   patch.object(r, "usb_link"), patch.object(r.shutil, "which", return_value=True),
                   patch.object(r.deploy, "default_ssh_key", return_value="fake"),
                   patch.object(r.ssh_hostkeys, "ssh_options", return_value=[]),
@@ -71,6 +133,31 @@ class Remote(unittest.TestCase):
                 inspect.side_effect = None
                 self.assertEqual(r.install("install", token)["model"], "Ultimate")
                 deploy.assert_called_with("fake", False)
+                deploy.reset_mock()
+                mode.return_value = "first_install"
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("check", "2"*64)
+                deploy.assert_not_called()
+                self.assertEqual(r.install("check", "")["state"], "first_install")
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("install", token)
+                backup.side_effect = r.Stop("backup")
+                with self.assertRaisesRegex(r.Stop, "backup"):
+                    r.install("first-install", token)
+                backup.side_effect = None
+                inspect.side_effect = [unit, unit, ("Elite", "0"*64)]
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("first-install", token)
+                inspect.side_effect = None
+                self.assertTrue(all(call.args[1] for call in deploy.call_args_list))
+                mode.side_effect = ["first_install", "update"]
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("first-install", token)
+                mode.side_effect = None
+                self.assertTrue(all(call.args[1] for call in deploy.call_args_list))
+                self.assertEqual(r.install("first-install", token)["state"], "installed")
+                deploy.assert_called_with("fake", False)
+                mode.return_value = "update"
                 read.return_value = b""
                 with self.assertRaisesRegex(r.Stop, "unconfirmed"):
                     r.install("install", token)

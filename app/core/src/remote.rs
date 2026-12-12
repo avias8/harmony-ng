@@ -7,8 +7,21 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[derive(Deserialize, Default, Copy, Clone, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    #[default]
+    Bundle,
+    Stock,
+    FirstInstall,
+    Update,
+    Installed,
+}
+
 #[derive(Deserialize, Default)]
 pub struct Handset {
+    pub state: State,
+    pub stock_version: Option<String>,
     pub model: String,
     pub token: String,
 }
@@ -20,8 +33,8 @@ pub fn run(
     action: &str,
     target: &str,
 ) -> Result<Handset, String> {
-    if !matches!(action, "check" | "install" | "bundle")
-        || (action == "install" && !valid_token(target))
+    if !matches!(action, "check" | "install" | "first-install" | "bundle")
+        || (matches!(action, "install" | "first-install") && !valid_token(target))
     {
         return Err("request".into());
     }
@@ -43,7 +56,8 @@ pub fn run(
     }
     let reply = command
         .arg(action)
-        .arg(target)
+        // Keep the local unit fingerprint out of the command line, including on retries.
+        .env("HNG_HANDSET_EXPECTED", target)
         .stdin(Stdio::null())
         .output()
         .map_err(|_| "interrupted")?;
@@ -81,7 +95,21 @@ fn parse(
     if !valid_token(&handset.token) || handset.model.is_empty() {
         return Err("identity".into());
     }
-    if action == "install" && handset.token != target {
+    match (action, handset.state) {
+        ("check", State::Stock)
+            if handset
+                .stock_version
+                .as_deref()
+                .is_some_and(|v| !v.is_empty()) =>
+        {
+            ()
+        }
+        ("check", State::FirstInstall | State::Update) => (),
+        ("first-install" | "install", State::Installed) if !target.is_empty() => (),
+        _ => return Err("unconfirmed".into()),
+    }
+    // A reconnect after reading the stock USB serial must match the factory unit ID.
+    if !target.is_empty() && handset.token != target {
         return Err("changed".into());
     }
     Ok(handset)
@@ -91,9 +119,28 @@ fn parse(
 mod tests {
     use super::*;
     #[test]
+    fn a_stock_check_never_authorizes_an_install_or_a_different_remote() {
+        let id = "1".repeat(64);
+        let reply = |state, action, token: &str| {
+            let data = serde_json::json!({"version":"4.0.2","model":"Ultimate","token":id,
+                "state":state,"stock_version":"4.15.330"})
+            .to_string();
+            parse(data.as_bytes(), true, "4.0.2", action, token)
+        };
+        assert!(reply("stock", "check", "").is_ok());
+        assert!(reply("first_install", "check", &id).is_ok());
+        assert!(reply("first_install", "check", &"2".repeat(64)).is_err());
+        assert!(reply("installed", "check", "").is_err());
+        for state in ["stock", "first_install", "update"] {
+            assert!(reply(state, "first-install", &id).is_err());
+        }
+        assert!(reply("installed", "first-install", &id).is_ok());
+    }
+
+    #[test]
     fn requires_same_unit_version_and_success() {
         let id = "1".repeat(64);
-        let data = serde_json::json!({"version":"4.0.2","model":"Ultimate","token":id}).to_string();
+        let data = serde_json::json!({"version":"4.0.2","model":"Ultimate","token":id,"state":"installed"}).to_string();
         let reply = |ok, ver, token| parse(data.as_bytes(), ok, ver, "install", token);
         assert!(reply(true, "4.0.2", &id).is_ok());
         assert!(reply(false, "4.0.2", &id).is_err());

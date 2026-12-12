@@ -211,12 +211,22 @@ Wake it and watch the Remotes screen before deciding whether to install anything
 **USB update needed** means the Hub reports older software that needs a USB update before
 wireless updates are possible. Neither warning starts an install.
 
-Choose **Set up a remote** or **Remotes > Install remote software**. Use a direct USB
-data cable with a charged remote that already has authorized USB network access.
-The helper checks the route, owner key, hardware ID, storage and runtime. Setup asks
-before it backs up the handset and installs. It checks the same handset again and
-verifies the running UI and installed files after restart. A stock Logitech HID-only
-device requires separate initial provisioning. Screenless remotes pair with the Hub.
+Choose **Set up a remote** or **Remotes → Install remote software**. Connect one
+charged handset directly with a USB data cable and choose **Check remote**.
+
+- **Logitech USB mode** supports a read-only check. Setup shows the model and firmware
+  when the handset provides valid identity information. It cannot enable USB network
+  access on a factory-stock handset. Do not reset a working remote to test this path.
+- **First install** requires an already authorized USB network connection and owner key.
+  Setup checks the identity again after reconnecting. Choose **Back up and install**
+  to replace the Logitech interface with Harmony-NG.
+- **Update** is a separate confirmation for an existing installation.
+
+Setup verifies the backup before replacing the interface, checks the same unit and
+installation type again, then verifies both files and the running UI. Screenless remotes
+pair with the Hub. To preview these screens without hardware, use HNG_SIMULATE=1 with
+HNG_DEMO set to handset-stock, handset-first-install or handset-update.
+
 Remote backups live in Harmony-NG/Backups/Remotes under LocalAppData on Windows or
 Library/Application Support on macOS. Keep these files private.
 

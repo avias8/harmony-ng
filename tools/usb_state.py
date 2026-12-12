@@ -269,16 +269,17 @@ def _query_macos_network() -> tuple[Optional[str], Optional[str], bool]:
     return None, None, False
 
 
-def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
+def detect_remote_usb_state(check_firmware: bool = True, *, probe_services: bool = True) -> UsbState:
     """Detect remote connection state across Windows, Linux, and macOS.
 
     Returns a UsbState object describing USB mode, network, drivers, and firmware.
     """
     state = UsbState(mode=UsbMode.DISCONNECTED)
 
-    # 1. Quick probe for active network reachability (Ethernet mode already running)
-    state.http_reachable = probe_tcp(REMOTE_IP, REMOTE_HTTP_PORT, timeout_s=0.3)
-    state.ssh_reachable = probe_tcp(REMOTE_IP, REMOTE_SSH_PORT, timeout_s=0.3)
+    # Setup checks local USB and routing before making any network request.
+    if probe_services:
+        state.http_reachable = probe_tcp(REMOTE_IP, REMOTE_HTTP_PORT, timeout_s=0.3)
+        state.ssh_reachable = probe_tcp(REMOTE_IP, REMOTE_SSH_PORT, timeout_s=0.3)
 
     # 2. Check for USB HID mode
     repo_dir = pathlib.Path(__file__).resolve().parent.parent
