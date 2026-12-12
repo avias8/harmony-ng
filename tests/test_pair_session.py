@@ -13,6 +13,7 @@ Discovery (multicast) is covered by tests/test_net_discover.c.
 import json
 import os
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -104,11 +105,13 @@ MAP2 = {"remote": "Harmony Companion", "activities": {"2": {
 
 def main():
     print("[-] Pairing session...")
-    with HubHarness(port=PORT, extra_config_files={"devices.json": DEVICES, "activities.json": ACTIVITIES},
-                    extra_data_files={"remote_slot1_map.json": MAP1, "remote_slot2_map.json": MAP2}) as hub:
+    with tempfile.TemporaryDirectory() as tmp, HubHarness(
+            port=PORT, log_path=os.path.join(tmp, "hub.log"), extra_config_files={"devices.json": DEVICES, "activities.json": ACTIVITIES},
+            extra_data_files={"remote_slot1_map.json": MAP1, "remote_slot2_map.json": MAP2}) as hub:
         install(hub, "streamer", MANIFEST)
         install(hub, "plain", {"id": "plain", "version": "1.0.0", "entrypoint": "bin/drv",
-                               "device_definition": {"display_name": "Plain box", "config_fields": [{"key": "host", "type": "string"}],
+                               "device_definition": {"display_name": "Plain box", "config_fields": [{"key": "host", "type": "string"},
+                                                                                               {"key": "port", "type": "number"}],
                                                      "default_commands": cmds(["Select"], "plain")}})
         sock = PluginSocket("streamer")
 
@@ -201,16 +204,44 @@ def main():
               os.path.exists(os.path.join(hub.data_dir, "remote_slot1_map.json.before-pair")),
               "backups of the files it changed")
 
+        # The target must be connected before the first start command, even
+        # while the public activity state still names the previous activity.
+        def activity_commands(until):
+            end = time.monotonic() + 5
+            while True:
+                with open(os.path.join(tmp, "hub.log"), errors="replace") as f:
+                    commands = [line.split(" cmd=")[1].split()[0] for line in f
+                                if "Plugin command simulated: plugin=streamer " in line and " cmd=" in line]
+                if until in commands or time.monotonic() > end:
+                    return commands
+                time.sleep(0.05)
+
+        hub.http_post("/api/activity", {"activity": "2"})
+        commands = activity_commands("Home")
+        check(commands[:2] == ["connect", "Home"], "connect before start sequence", str(commands))
+        hub.http_post("/api/activity", {"activity": "-1"})
+        commands = activity_commands("disconnect")
+        check(commands.count("connect") == 1 and commands[-1] == "disconnect",
+              "one connection and a disconnect after power off", str(commands))
+
         # re-pair: the same plugin and host updates that device
         st, res = hub.http_post("/api/pair-session", {"action": "start", "plugin": "streamer", "host": "10.9.8.7"})
         check(st == 200 and res.get("device_id") == str(new_id), "a pairing for the same host names its device", str(res))
+        dg = sock.recv()
+        check(dg.get("action") == "start_pair", "re-pair request reached plugin", str(dg))
         st, res = hub.http_post("/api/pair-session", {"action": "cancel"})
         check(st == 200 and res.get("stage") == "idle", "cancel ends it", str(res))
 
-        # a plugin without pairing: straight to paired; "add" keeps the activity's own keys
-        st, res = hub.http_post("/api/pair-session", {"action": "start", "plugin": "plain", "host": "10.9.8.9"})
+        # Start a no-PIN plugin before the old worker returns. The replacement
+        # session goes straight to paired and must stay there.
+        st, res = hub.http_post("/api/pair-session", {"action": "start", "plugin": "plain", "host": "10.9.8.9", "port": 7621})
         res = wait_stage(hub, ("paired", "error"))
         check(res.get("stage") == "paired", "no pairing block: paired at once", str(res))
+        write_status("streamer", {"ok": True, "action": "start_pair", "stage": "confirm_on_device"})
+        time.sleep(0.5)  # the waiting status reader polls every 100 ms
+        _, res = hub.http_get("/api/pair-session")
+        check(res.get("stage") == "paired" and res.get("plugin") == "plain",
+              "cancelled worker cannot overwrite replacement session", str(res))
         st, res = hub.http_post("/api/pair-session", {"action": "finish", "activities": [{"id": "5", "mode": "add"}]})
         res = wait_stage(hub, ("done", "error"), timeout=15)
         pid = (res.get("result") or {}).get("device_id")
@@ -218,6 +249,17 @@ def main():
             a5 = next(a for a in json.load(f)["activities"] if a["id"] == "5")
         check(res.get("stage") == "done" and str(pid) in a5["deviceIds"] and "4" in a5["deviceIds"],
               "add: the device joins the activity", str((res.get("stage"), a5["deviceIds"])))
+        # A manual re-pair omitting the port must preserve the saved value.
+        hub.http_post("/api/pair-session", {"action": "start", "plugin": "plain", "host": "10.9.8.9"})
+        res = wait_stage(hub, ("paired", "error"))
+        check(res.get("device_id") == str(pid), "re-pair selects existing device", str(res))
+        hub.http_post("/api/pair-session", {"action": "finish", "activities": []})
+        res = wait_stage(hub, ("done", "error"), timeout=15)
+        _, devs = hub.http_get("/api/devices")
+        saved = next(d for d in devs["devices"] if str(d["id"]) == str(pid))
+        check(res.get("stage") == "done" and saved["config"].get("port") == 7621,
+              "re-pair preserves existing port", str(saved["config"]))
+
         # Block the last existing map's backup even when the harness runs as root.
         # A late failure must precede the first write to the live configuration.
         paths = [os.path.join(hub.data_dir, rel) for rel in
