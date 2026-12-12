@@ -16,6 +16,7 @@ mod connect_app;
 mod detect;
 mod device_setup;
 mod flows;
+mod handset;
 mod hub_art;
 mod install;
 #[cfg(target_os = "macos")]
@@ -73,6 +74,7 @@ struct Setup {
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
     managing: bool,
+    handset: Option<handset::Page>,
     /// The step of the flow shown, from 0.
     step: usize,
     /// The last look for a Hub.
@@ -179,6 +181,7 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
+            handset: None,
             step: CONNECT,
             detection: Detection::Looking,
             found_count: 0,
@@ -405,7 +408,8 @@ impl Setup {
     /// The start screen and the install's first step watch USB; elsewhere a look would get in
     /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
     fn looks_on_usb(&self) -> bool {
-        self.flow.is_none() || (self.flow == Some(Flow::Install) && self.step == CONNECT)
+        self.handset.is_none()
+            && (self.flow.is_none() || (self.flow == Some(Flow::Install) && self.step == CONNECT))
     }
 
     fn found(&self) -> Option<&HubStatus> {
@@ -493,6 +497,9 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.handset.is_some() {
+            return;
+        }
         if matches!(
             self.flow,
             Some(Flow::Update | Flow::Recover | Flow::Plugins | Flow::Remotes)
@@ -620,6 +627,7 @@ impl Render for Setup {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
         self.remotes.viewport_h = f32::from(window.viewport_size().height);
         let body = match (self.flow, self.step) {
+            _ if self.handset.is_some() => self.handset_view(cx),
             (None, _) => self.start_screen(cx).into_any_element(),
             (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),
             (Some(Flow::Install), WIFI) => self.wifi_step(window, cx).into_any_element(),
@@ -644,7 +652,11 @@ impl Render for Setup {
             .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(15.0))
-            .child(top_bar(self.flow, self.step, self.backend))
+            .child(top_bar(
+                self.flow.filter(|_| self.handset.is_none()),
+                self.step,
+                self.backend,
+            ))
             .child(body)
     }
 }
@@ -2353,7 +2365,11 @@ fn main() {
             .ok()
             .and_then(|exe| hng_core::hub::backup::packaged_folder(exe.parent()?))
             .ok_or_else(|| "Missing Hub files".to_owned())
-            .and_then(|folder| hng_core::hub::preflight::validate_files(&folder));
+            .and_then(|folder| {
+                hng_core::hub::preflight::validate_files(&folder)?;
+                install::verify_bundle(&folder)?;
+                handset::run(&folder, "bundle", "").map(|_| ())
+            });
         if let Err(error) = result {
             eprintln!("{error}");
             std::process::exit(1);

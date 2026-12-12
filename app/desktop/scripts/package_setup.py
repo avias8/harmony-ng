@@ -20,7 +20,7 @@ VERSION = tomllib.loads((DESKTOP / "Cargo.toml").read_text("utf8"))["package"]["
 HUB_VERSION = (DESKTOP / "assets/hub-version.txt").read_text("ascii").strip()
 HUB_URL = (f"https://github.com/avias8/harmony-ng/releases/download/hub-v{HUB_VERSION}/"
            f"harmony-hub-v{HUB_VERSION}.zip")
-HUB_SHA = "7bf1da379589cdae68965b02b218d8a2be603a6a0fe884e11ac6446af3ee0370"
+HUB_SHA = "b5f837ded4f04d8d2ac54fc436016550e70a5eaef80efd51a1a952fad08e9b57"
 APP = "Harmony-NG Setup"
 MAC_EXE = Path(APP + ".app/Contents/MacOS/harmony-ng-setup")
 WIN_EXE = Path(APP + ".exe")
@@ -74,7 +74,19 @@ def smoke_test(archive, work, name, mac):
         env.pop(var, None)
     check = [root / (MAC_EXE if mac else WIN_EXE), "--check-bundle"]
     subprocess.run(check, cwd=work, env=env, timeout=30, check=True)
+    helper = root / ("hng-remote" if mac else "hng-remote.exe")
+    with helper.open("ab") as f:
+        f.write(b"damaged")
+    if subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True).returncode != 1:
+        raise RuntimeError("Setup did not reject a modified remote installer")
+    shutil.copy2(DESKTOP / "target/remote" / helper.name, helper)
     # Only damage the throwaway extraction. An incomplete package must fail closed.
+    rf = root / "Hub files/bin/hub_rf"
+    original = rf.read_bytes()
+    rf.write_bytes(original + b"wrong build")
+    if subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True).returncode != 1:
+        raise RuntimeError("Setup accepted a different Hub RF binary")
+    rf.write_bytes(original)
     (root / "Hub files/tools/bin/busybox").unlink()
     rejected = subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True)
     if rejected.returncode != 1:
@@ -94,14 +106,20 @@ def package(output, data):
         root = work / name
         unpack_hub(data, root / "Hub files")
         copy_app(root, mac)
+        helper = "hng-remote" if mac else "hng-remote.exe"
+        shutil.copy2(DESKTOP / "target/remote" / helper, root / helper)
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
             f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
-            "The Hub's online firmware updater follows upstream. Use Setup to stay on this fork.\n\n"
+            "Hub and touchscreen updates use avias8 signing and download sources.\n"
+            "This local preview has no live update feed yet.\n\n"
+            "Touchscreen remote software is included. Use Set up a remote with an owner-authorized\n"
+            "USB Ethernet connection and OpenSSH. Stock USB conversion is not available in this build.\n"
+            "A backup is required before installation. Keep the computer awake and the handset connected.\n\n"
             "Extract the entire ZIP into a private, writable folder outside cloud sync.\n"
-            "Keep Harmony-NG Setup and Hub files together. Open Harmony-NG Setup.\n"
+            "Keep Harmony-NG Setup, hng-remote and Hub files together. Open Harmony-NG Setup.\n"
             "Connect one Hub by USB data cable. Check the Hub and network before you install.\n"
             "Start install enables SSH, then saves backups before replacing the firmware.\n"
             "Keep the USB cable connected and the computer awake until Setup finishes.\n\n"

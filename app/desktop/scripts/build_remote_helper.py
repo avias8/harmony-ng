@@ -1,0 +1,50 @@
+"""Embed the exact, reviewed USB package into a self-contained host helper."""
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+import io
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+VERSION = (HERE.parent / "assets/hub-version.txt").read_text().strip()
+REMOTE_SHA = "e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb"
+REMOTE_URL = (f"https://github.com/avias8/harmony-ng/releases/download/hub-v{VERSION}/"
+              f"harmony-remote-v{VERSION}.zip")
+
+
+def build(data):
+    if sha256(data).hexdigest() != REMOTE_SHA:
+        raise ValueError("Remote ZIP checksum mismatch")
+    dest = HERE.parent / "target/remote"
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        content = Path(tmp) / "runtime"
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if z.read("VERSION").decode().strip() != VERSION or z.read("bin/platform").strip() != b"v4":
+                raise ValueError("Wrong remote version or platform")
+            z.extractall(content)
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm",
+                        "--name", "hng-remote", "--paths", str(ROOT), "--paths", str(ROOT / "tools"),
+                        "--paths", str(ROOT / "remote"), "--distpath", str(dest),
+                        "--add-data", f"{content}:.", str(HERE / "remote_install.py")], cwd=tmp, check=True)
+    binary = dest / ("hng-remote.exe" if sys.platform == "win32" else "hng-remote")
+    subprocess.run([binary, "bundle"], timeout=60, check=True)
+    digest = sha256(binary.read_bytes()).hexdigest()
+    (dest / "sha256").write_text(digest, encoding="ascii")
+    print("Remote helper ready", VERSION, digest)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--remote-zip", type=Path)
+    args = parser.parse_args()
+    if args.remote_zip:
+        build(args.remote_zip.read_bytes())
+    else:
+        with urllib.request.urlopen(REMOTE_URL, timeout=90) as response:
+            build(response.read())

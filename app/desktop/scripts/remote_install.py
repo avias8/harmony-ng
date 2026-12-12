@@ -1,0 +1,196 @@
+"""Owner-authorized touchscreen install through the remote's USB network adapter."""
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+import deploy_remote as deploy
+import ssh_hostkeys
+from tools.usb_state import detect_remote_usb_state, UsbMode, REMOTE_IP
+
+MODELS = {99: "Touch", 100: "Ultimate", 102: "Ultimate One", 105: "Ultimate Home",
+          108: "Ultimate Home", 111: "Elite", 112: "950", 116: "Pro 2400"}
+ROOT = Path(deploy.__file__).resolve().parent
+
+
+class Stop(Exception):
+    pass
+
+
+def check_files():
+    version = (ROOT / "VERSION").read_text().strip()
+    if deploy.runtime_platform() != "v4" or deploy.wrong_arch_files() or not deploy.theme_dirs():
+        raise Stop("bundle")
+    for path in [*deploy.DEPLOY_FILES, deploy.RCS_LOCAL_FILE]:
+        if not path.is_file() or not path.stat().st_size:
+            raise Stop("bundle")
+    return version
+
+
+def identity(blob):
+    # Same length-prefixed records as payload/source/mfg_id.c.
+    pos = 0x9000 if blob[0x9000:0x9008] == b"harmony!" else 0
+    if blob[pos:pos+8] != b"harmony!":
+        raise Stop("identity")
+    pos += 8
+
+    def record():
+        nonlocal pos
+        n = int.from_bytes(blob[pos:pos+4], "big")
+        pos += 4
+        if n > 4096 or pos+n > len(blob):
+            raise Stop("identity")
+        pos += n
+        return blob[pos-n:pos].strip(b"\0 \r\n\t")
+
+    fields = {}
+    while pos + 8 <= len(blob):
+        name = record()
+        if not name:
+            break
+        value = record()
+        if name in (b"skin", b"unitid"):
+            fields[name] = value
+        if len(fields) == 2:
+            break
+    unit = fields.get(b"unitid", b"")
+    raw = fields.get(b"skin", b"").lower()
+    if not re.fullmatch(rb"[0-9]{14}-[0-9]{6}", unit) or not re.fullmatch(rb"(?:0x[0-9a-f]+|[0-9]+)", raw):
+        raise Stop("identity")
+    skin = int(raw, 16 if raw.startswith(b"0x") else 10)
+    if skin not in MODELS:
+        raise Stop("unsupported")
+    return MODELS[skin], hashlib.sha256(unit).hexdigest()
+
+
+def usb_link():
+    state = detect_remote_usb_state(check_firmware=False)
+    if state.mode == UsbMode.USB_HID:
+        raise Stop("stock")
+    if state.mode == UsbMode.DRIVER_ERROR:
+        raise Stop("driver")
+    if state.mode != UsbMode.USB_ETHERNET or not state.adapter_name or not state.ip_valid:
+        raise Stop("usb")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect((REMOTE_IP, 22))
+        if sock.getsockname()[0] != state.ip_address:
+            raise Stop("route")
+    if not state.ssh_reachable:
+        raise Stop("owner")
+
+
+def read_ssh(ssh, cmd):
+    result = subprocess.run([*ssh, cmd], capture_output=True, timeout=20)
+    if result.returncode:
+        raise Stop("owner")
+    return result.stdout
+
+
+def inspect(ssh):
+    usb_link()
+    if not read_ssh(ssh, "uname -m").strip().startswith(b"arm"):
+        raise Stop("identity")
+    blob = read_ssh(ssh, """for n in /sys/class/ubi/ubi*_*; do
+        if [ "$(cat "$n/name" 2>/dev/null)" = mfg ]; then dd if="/dev/$(basename "$n")" bs=4096 count=11 2>/dev/null; exit; fi
+        done
+        d=$(awk '/"mfg"/ {sub(":","",$1); print $1; exit}' /proc/mtd)
+        [ -n "$d" ] && dd if="/dev/$d" bs=4096 count=11 2>/dev/null""")
+    return identity(blob)
+
+
+def backup(ssh, token):
+    local = os.environ.get("LOCALAPPDATA")
+    root = Path(local) if local else Path.home() / "Library/Application Support"
+    directory = root / "Harmony-NG/Backups/Remotes" / token
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if shutil.disk_usage(directory).free < 512 * 1024**2:
+        raise Stop("space")
+    tmp = "/tmp/hng-backup-" + os.urandom(8).hex()
+    fd, name = tempfile.mkstemp(dir=directory, suffix=".partial")
+    path = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as archive:
+            ssh_hostkeys.stage_busybox(ssh, ROOT / "bin/busybox", tmp, check=True)
+            subprocess.run([*ssh, f"cd / && {tmp} tar -cf - data opt/luadraws etc"],
+                           stdout=archive, stderr=subprocess.PIPE, timeout=900, check=True)
+        with tarfile.open(path, "r:") as archive:
+            names = archive.getnames()
+            if not all(any(n.startswith(prefix) for n in names) for prefix in ("data/", "opt/luadraws/", "etc/")):
+                raise Stop("backup")
+        path.rename(path.with_suffix(".tar"))
+    except (OSError, subprocess.SubprocessError, tarfile.TarError) as error:
+        raise Stop("backup") from error
+    finally:
+        path.unlink(missing_ok=True)
+        subprocess.run([*ssh, "rm -f " + tmp], capture_output=True, timeout=20)
+
+
+def run_deploy(key, check):
+    sys.argv = ["deploy_remote.py", "--key", str(key)] + (["--check"] if check else [])
+    try:
+        deploy.main()
+    except SystemExit as result:
+        if result.code:
+            raise Stop("preflight" if check else "deploy") from result
+
+
+def install(action, expected):
+    version = check_files()
+    if action == "bundle":
+        return {"version": version}
+    if action not in ("check", "install"):
+        raise Stop("request")
+    if not all(shutil.which(cmd) for cmd in ("ssh", "scp")):
+        raise Stop("tools")
+    usb_link()
+    key = deploy.default_ssh_key()
+    if not key:
+        raise Stop("owner")
+    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+           *ssh_hostkeys.ssh_options(REMOTE_IP), "-i", str(key), "root@" + REMOTE_IP]
+    model, token = inspect(ssh)
+    if action == "install" and expected != token:
+        raise Stop("changed")
+    run_deploy(key, True)
+    if action == "install":
+        backup(ssh, token)
+        if inspect(ssh) != (model, token):
+            raise Stop("changed")
+        run_deploy(key, False)
+        for _ in range(20):
+            time.sleep(3)
+            try:
+                if inspect(ssh) != (model, token):
+                    raise Stop("changed")
+                hashes = read_ssh(ssh, "pidof remote_ui >/dev/null && md5sum /data/remote_ui /data/remote_sync")
+                if all(hashlib.md5((ROOT / "bin" / name).read_bytes()).hexdigest().encode() in hashes
+                       for name in ("remote_ui", "remote_sync")):
+                    break
+            except (OSError, subprocess.SubprocessError, Stop) as err:
+                if isinstance(err, Stop) and str(err) == "changed":
+                    raise
+        else:
+            raise Stop("unconfirmed")
+    return {"version": version, "model": model, "token": token}
+
+
+if __name__ == "__main__":
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            result = install(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "")
+    except Stop as error:
+        result = {"error": str(error)}
+    except (Exception, SystemExit):
+        result = {"error": "interrupted"}
+    print(json.dumps(result))
+    sys.exit(int("error" in result))

@@ -103,12 +103,16 @@ The Mac build is signed ad hoc and has no notarization. Review signing, licensin
 real-device results before public distribution.
 
 To reproduce a candidate, run the native build and packaging commands from this directory
-with Python 3.11 or newer on the build machine.
+with Python 3.14 and PyInstaller 6.22.0 on the build machine.
 
 ```sh
-# Windows x64
+# Build the bundled remote helper first (add --remote-zip PATH for local testing).
+python -B scripts/build_remote_helper.py
+# Windows x64, PowerShell
+$env:HNG_REMOTE_SHA256 = (Get-Content target/remote/sha256 -Raw).Trim()
 cargo build --locked --release
 # On Apple Silicon use this instead
+export HNG_REMOTE_SHA256="$(cat target/remote/sha256)"
 sh scripts/build-mac.sh
 
 # Both platforms
@@ -122,7 +126,7 @@ pass `--hub-zip PATH` pointing to the original ZIP. Both paths check the SHA-256
 extraction. Update `assets/hub-version.txt` and the digest together when changing payloads. Keep
 `Cargo.toml` and the Mac short version in `macos/Info.plist` in sync.
 
-Only the native app, license, instructions and verified Hub files go into a clean staging
+Only the native app, bundled remote helper, license, instructions and verified Hub files go into a clean staging
 directory. Setup runs `--check-bundle` from a fresh extraction without starting the UI,
 USB or network discovery. It must accept the full bundle and reject a copy missing the
 stock backup utility. Verify the sidecar against the ZIP before sharing. Extract the full
@@ -139,7 +143,26 @@ Use test data only. The simulator does not contact a Hub.
 Install and Update require the final Hub version to match the unpacked release.
 Restore checks that the Hub is running again without expecting a firmware change.
 Download the next Setup build from the fork's releases to update Hub firmware.
-The Hub's built-in online updater still uses the upstream channel.
+The Hub and remote use the avias8 update channels and release public key.
+This candidate requires a signed feed before wireless updates will be available.
+Apple TV and Matter are reserved for the avias8 catalog. Other devices use community catalogs.
+
+### Touchscreen installation
+
+Choose **Set up a remote** or **Remotes > Install remote software**. Use a direct USB
+data cable with a charged remote that already has authorized USB network access.
+The helper checks the route, owner key, hardware ID, storage and runtime. Setup asks
+before it backs up the handset and installs. It checks the same handset again and
+verifies the running UI and installed files after restart. A stock Logitech HID-only
+device requires separate initial provisioning. Screenless remotes pair with the Hub.
+Remote backups live in Harmony-NG/Backups/Remotes under LocalAppData on Windows or
+Library/Application Support on macOS. Keep these files private.
+
+Before building a distributable Setup, run scripts/build_remote_helper.py using
+Python 3.14 with PyInstaller 6.22.0. Use --remote-zip for an offline build.
+Set HNG_REMOTE_SHA256 to the contents of target/remote/sha256 when compiling Setup.
+The app checks the embedded digest before starting the helper. The helper bundles
+the runtime, so the user needs OpenSSH but no Python installation.
 
 ## Build and run
 

@@ -643,6 +643,14 @@ impl Setup {
             )
             .child(top)
             .child(row)
+            .when(r.busy.is_none(), |v| {
+                v.child(div().flex().child(secondary_button(
+                    "remote-install",
+                    "Install remote software",
+                    cx,
+                    |this, _, cx| this.open_handset(cx),
+                )))
+            })
             .child(footer(
                 Some(back),
                 primary_button(

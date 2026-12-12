@@ -28,7 +28,15 @@ jobs:
           components: clippy
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.14'
+      - name: Build pinned USB installer
+        shell: bash
+        run: |
+          python -m pip install pyinstaller==6.22.0
+          python -B app/desktop/scripts/build_remote_helper.py
+          echo "HNG_REMOTE_SHA256=$(cat app/desktop/target/remote/sha256)" >> "$GITHUB_ENV"
+      - name: Check USB install safeguards without hardware
+        run: python -B app/desktop/scripts/test_remote_install.py
       - name: Test shared libraries
         run: cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --lib
       - name: Test Setup

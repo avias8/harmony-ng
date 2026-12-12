@@ -173,25 +173,20 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     arm_target = output_dir / "bin" / "arm"
     arm_target.mkdir(parents=True, exist_ok=True)
     for bname in REMOTE_BINARIES:
+        # Publish the exact ARM build. Repacking just remote_ui loses remote_sync and themes.
         if bname == "remote_ui.ota.gz":
-            remote_bin = find_candidate_file("remote_ui", ARM_SEARCH_PATHS)
-            if remote_bin and remote_bin.is_file():
-                ota_tar = arm_target / bname
-                print(f"[*] Packaging remote OTA bundle (binary + scripts) into {ota_tar.name}...")
-                with tarfile.open(ota_tar, "w:gz") as tar:
-                    # no "elite_ui": a remote older than 2.4.0 is updated over USB (needs_usb)
-                    tar.add(remote_bin, arcname="remote_ui")
-                    for sf in ["rcS.local", "init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh"]:
-                        sp = REPO_ROOT / "remote" / sf
-                        if sp.is_file():
-                            tar.add(sp, arcname=sf)
-                md5, sha = get_file_hashes(ota_tar)
-                manifest_files[f"bin/arm/{bname}"] = {
-                    "size": ota_tar.stat().st_size,
-                    "md5": md5,
-                    "sha256": sha
-                }
-                continue
+            bundle = find_candidate_file(bname, ARM_SEARCH_PATHS)
+            if not bundle:
+                raise ValueError("Missing remote OTA bundle")
+            with tarfile.open(bundle, "r:gz") as archive:
+                files = {m.name.removeprefix("./"): m for m in archive if m.isfile()}
+                for name in ("remote_ui", "remote_sync", "init.sh", "rcS.local", "remote_watchdog.sh",
+                             "safe_reboot.sh", "factory_reset.sh", "themes/dark/theme.json"):
+                    if name not in files:
+                        raise ValueError(f"Incomplete remote OTA bundle: {name}")
+                binary = find_candidate_file("remote_ui", ARM_SEARCH_PATHS)
+                if not binary or archive.extractfile(files["remote_ui"]).read() != binary.read_bytes():
+                    raise ValueError("Mismatched remote runtime")
 
         src = find_candidate_file(bname, ARM_SEARCH_PATHS)
         if src and src.exists():

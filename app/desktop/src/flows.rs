@@ -261,7 +261,20 @@ impl Setup {
                 .flex_col()
                 .gap_6()
                 .child(self.usb_card(cx))
-                .child(div().flex().items_center().child(button)),
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .items_center()
+                        .child(button)
+                        .child(secondary_button(
+                            "setup-remote",
+                            "Set up a remote",
+                            cx,
+                            |this, _, cx| this.open_handset(cx),
+                        )),
+                ),
             div(),
         )
         .into_any_element()
