@@ -30,6 +30,7 @@ use crate::ui::{self, Tone};
 use serde_json::Value;
 
 mod device_panel;
+mod home_screen;
 mod hubs_screen;
 mod navigation;
 mod plugin_screen;
@@ -174,8 +175,7 @@ pub struct HngApp {
     device_page: Option<String>,
 
     /// The system menu (the ☰ drawer) is open; it opens once when the app starts.
-    menu_open: bool,
-    menu_on_launch: bool,
+    home_open: bool,
     /// The tab under the remote.
     tab: Tab,
     /// A favourite of another activity, sent once that activity runs.
@@ -275,8 +275,7 @@ impl HngApp {
             coast: None,
             swiping: None,
             device_page: None,
-            menu_open: false,
-            menu_on_launch: true,
+            home_open: false,
             tab: Tab::Activity,
             after_start: None,
             plugins: plugin_screen::Plugins::new(cx),
@@ -481,10 +480,9 @@ impl HngApp {
         self.leave_remote();
         self.screen = Screen::Remote;
         self.remote_error = None;
-        if self.menu_on_launch {
-            self.menu_on_launch = false;
-            self.menu_open = true;
-        }
+        // every way into a Hub lands on its home
+        self.home_open = true;
+        self.peek_update(cx);
         self.reload(true, cx);
 
         let (live, events) = live::follow(&hub);
@@ -1260,7 +1258,7 @@ impl HngApp {
         held: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.screen != Screen::Remote || self.sheet.is_some() || self.menu_open || held {
+        if self.screen != Screen::Remote || self.sheet.is_some() || self.home_open || held {
             return;
         }
         let Some(key) = keyboard_key(keystroke) else {
@@ -2949,7 +2947,8 @@ impl HngApp {
     // ---- Frame ----------------------------------------------------------------------------------
 
     fn top_bar(&mut self, cx: &mut Context<Self>) -> Div {
-        let on_remote = self.screen == Screen::Remote;
+        let on_home = self.screen == Screen::Remote && self.home_open;
+        let on_remote = self.screen == Screen::Remote && !on_home;
         let back = self.has_back();
         let (dot, title): (Option<Hsla>, SharedString) = match self.screen {
             Screen::Remote => (
@@ -2970,9 +2969,9 @@ impl HngApp {
             .px_4()
             .when(on_remote, |d| {
                 d.child(
-                    ui::round_button("menu", "menu", theme::key(), theme::text())
+                    ui::round_button("home", "home", theme::key(), theme::text())
                         .size(px(40.))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(cx))),
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_home(cx))),
                 )
             })
             .when(back, |d| {
@@ -2992,9 +2991,13 @@ impl HngApp {
                     .when_some(dot, |d, c| d.child(ui::dot(c)))
                     .child(
                         div()
-                            .text_size(px(size::ROW))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(if on_remote || back {
+                            .text_size(px(if on_home {
+                                size::SHEET_TITLE
+                            } else {
+                                size::ROW
+                            }))
+                            .text_color(if on_remote || on_home || back {
                                 theme::text()
                             } else {
                                 theme::muted()
@@ -3003,7 +3006,7 @@ impl HngApp {
                             .child(title),
                     )
                     // the Hub's name opens the Hubs screen: another Hub is a tap away
-                    .when(on_remote, |d| {
+                    .when(on_remote || on_home, |d| {
                         d.child(ui::icon("chevron-down", 16., theme::muted()))
                             .active(|s| s.opacity(0.7))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
@@ -3083,7 +3086,8 @@ impl Render for HngApp {
         let bottom = safe_bottom.max(insets.ime.bottom);
         let width = f32::from(window.viewport_size().width);
 
-        let remote = self.screen == Screen::Remote;
+        let home = self.screen == Screen::Remote && self.home_open;
+        let remote = self.screen == Screen::Remote && !home;
         // The remote takes the keyboard whenever no text field is being typed in.
         if remote && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
@@ -3092,6 +3096,7 @@ impl Render for HngApp {
             Screen::Loading => ui::subtitle("Connecting…").into_any_element(),
             Screen::Hubs => self.hubs_view(cx),
             Screen::SignIn => self.sign_in_view(cx),
+            Screen::Remote if home => self.home_view(width, cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
             Screen::Remotes => self.remotes_view(width, cx),
@@ -3110,7 +3115,6 @@ impl Render for HngApp {
         } else {
             None
         };
-        let menu = (remote && self.menu_open).then(|| self.menu_view(top, safe_bottom, width, cx));
         let snack_bottom = if tabs_shown {
             safe_bottom + px(68.)
         } else {
@@ -3200,7 +3204,6 @@ impl Render for HngApp {
             .children(dock)
             .children(tab_bar)
             .children(sheet)
-            .children(menu)
             .children(snack)
     }
 }

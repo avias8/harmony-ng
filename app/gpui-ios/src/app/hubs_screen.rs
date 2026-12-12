@@ -84,6 +84,23 @@ pub struct HubsState {
 }
 
 impl HubsState {
+    pub fn update_known(&self) -> bool {
+        self.update.is_some()
+    }
+
+    pub fn set_update(&mut self, update: UpdateStatus) {
+        self.update = Some(update);
+    }
+
+    /// The release an admin can install from this phone, if there is one.
+    pub fn update_ready(&self) -> Option<String> {
+        self.update.as_ref().filter(|u| u.installable()).map(|u| {
+            u.remote_version
+                .clone()
+                .unwrap_or_else(|| "the new release".into())
+        })
+    }
+
     pub fn new() -> Self {
         HubsState {
             saved: Vec::new(),
@@ -147,7 +164,7 @@ impl HngApp {
         self.leave_remote();
         self.hubs.back_to_remote = from_remote || (self.hubs.back_to_remote && self.hub.is_some());
         self.screen = Screen::Hubs;
-        self.menu_open = false;
+        self.home_open = false;
         self.hubs.saved = store::saved_hubs();
         self.probe_hubs(cx);
         self.search(cx);
@@ -452,7 +469,7 @@ impl HngApp {
 
     pub(super) fn open_hub_page(&mut self, cx: &mut Context<Self>) {
         self.leave_remote();
-        self.menu_open = false;
+        self.home_open = false;
         self.screen = Screen::HubPage;
         let h = &mut self.hubs;
         h.confirm = None;
