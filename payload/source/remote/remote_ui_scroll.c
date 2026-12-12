@@ -241,8 +241,10 @@ bool list_geometry(list_geom_t *g) {
         int rows = browser_page_size();
         int pitch = ui_list_row_pitch();
         int cnt = browser_item_count();
+        int total_h = 0;
+        browser_item_y(g_browse_sel, NULL, NULL, &total_h);
         *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel,
-                            rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
+                            rows * pitch - LIST_ROW_GAP, pitch, total_h };
     } else if (g_current_view == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
@@ -274,6 +276,7 @@ static bool list_sync(list_geom_t *g) {
         int top = 0, bot = 0;
         if (g->key == 1) screen_btns_item_y(g->sel, &top, &bot, NULL);
         else if (g->key == 100) favorites_item_y(g->sel, &top, &bot, NULL);
+        else if (g_current_view == VIEW_DEVICE_BROWSER) browser_item_y(g->sel, &top, &bot, NULL);
         else top = g->sel * g->row_pitch;
         l.scroll = clamp_scroll(g, (top / (g->view_h > 0 ? g->view_h : 1)) * g->view_h);
     } else if (!l.dragging && !l.settling) {
@@ -392,6 +395,7 @@ void list_scroll_reveal(uint64_t ms) {
     int top = 0, bot = 0;
     if (g.key == 1) screen_btns_item_y(g.sel, &top, &bot, NULL);
     else if (g.key == 100) favorites_item_y(g.sel, &top, &bot, NULL);
+    else if (g_current_view == VIEW_DEVICE_BROWSER) browser_item_y(g.sel, &top, &bot, NULL);
     else { top = g.sel * g.row_pitch; bot = top + g.row_pitch - LIST_ROW_GAP; }
     int target = l.scroll;
     if (top < l.scroll) target = top;
@@ -433,6 +437,10 @@ int list_item_at(int x, int y) {
     if (!list_sync(&g)) return -1;
     if (g.key == 1) return screen_btns_hit(x, y, l.scroll);
     if (g.key == 100) return favorites_item_at(x, y, l.scroll);
+    if (g_current_view == VIEW_DEVICE_BROWSER) {
+        if (y < g.y || y >= g.y + g.view_h + LIST_ROW_GAP) return -1;
+        return browser_item_at(x, y - g.y + l.scroll);
+    }
     if (y < g.y || y >= g.y + g.rows * g.row_pitch) return -1;
     int idx = (y - g.y + l.scroll) / g.row_pitch;
     return idx >= 0 && idx < g.count ? idx : -1;

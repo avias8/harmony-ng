@@ -140,6 +140,57 @@ int main(void) {
     frame(RF_MSG_CONFIG_END, clr); /* phase 0: clear */
     CHECK(g_rf_dev_layout[0] == DL_KEEP_ORDER && g_rf_dev_cmd_count == 0, "a config push starts with no layouts");
 
+    printf("[-] names as the page shows them\n");
+    {
+        static const char *const cases[][2] = {
+            { "VolumeDown", "Volume Down" }, { "CinemaMaster", "Cinema Master" }, { "HDMIInput", "HDMI Input" },
+            { "Input2", "Input 2" }, { "3D", "3D" }, { "2Ch/Multi", "2Ch/Multi" }, { "eARC", "eARC" },
+            { "iPhone", "iPhone" }, { "HDR", "HDR" }, { "Power_Off", "Power Off" }, { "Mute", "Mute" },
+        };
+        bool ok = true;
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            char out[64];
+            browser_label(cases[i][0], out, sizeof(out));
+            if (strcmp(out, cases[i][1]) != 0) { printf("    %s -> \"%s\", not \"%s\"\n", cases[i][0], out, cases[i][1]); ok = false; }
+        }
+        CHECK(ok, "words run together are spaced; acronyms, digits and a lone lower-case letter stay");
+    }
+
+    printf("[-] the number keys as a keypad, two commands to a line\n");
+    {
+        static const char *const KEYS[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Play", "Pause", "FrontSurroundMovieMode" };
+        g_rf_device_count = 3;
+        snprintf(g_rf_devices[2].id, sizeof(g_rf_devices[2].id), "7");
+        snprintf(g_rf_devices[2].name, sizeof(g_rf_devices[2].name), "Player");
+        uint8_t km[13];
+        for (int i = 0; i < 13; i++) {
+            cmd(2, i, 13, KEYS[i]);
+            km[i] = i < 10 ? grp("numbers") : grp("playback");
+        }
+        meta(2, layout_id("bluray"), dl_table_id, km, 13);
+        g_current_view = VIEW_DEVICE_BROWSER;
+        g_browse_dev = -1;
+        open_device_from_card(2);
+        CHECK(strcmp(rows(), "H:Playback|Play|Pause|FrontSurroundMovieMode|H:Numbers|1|2|3|4|5|6|7|8|9|0") == 0,
+              "1 to 9, then 0");
+        int t1, t2, t3, tl, tot;
+        browser_item_y(1, &t1, NULL, &tot);     /* Play */
+        browser_item_y(2, &t2, NULL, NULL);    /* Pause */
+        browser_item_y(3, &t3, NULL, NULL);    /* the long one */
+        CHECK(t1 == t2 && t3 > t1, "two short commands share a line, a long one takes its own");
+        int r1, r3, r4, r7;
+        browser_item_y(5, &r1, NULL, NULL);    /* 1 */
+        browser_item_y(7, &r3, NULL, NULL);    /* 3 */
+        browser_item_y(8, &r4, NULL, NULL);    /* 4 */
+        browser_item_y(14, &r7, NULL, NULL);   /* 0 */
+        browser_item_y(14, NULL, &tl, NULL);
+        CHECK(r1 == r3 && r4 > r3 && r7 > r4 && tl == tot, "three number keys to a line, 0 on the last");
+        /* a tap lands on the command drawn there: the right half of Play's line is Pause */
+        CHECK(browser_item_at(FB_WIDTH / 4, t1 + 5) == 1 && browser_item_at(FB_WIDTH * 3 / 4, t1 + 5) == 2,
+              "a tap on either half of a line picks its command");
+        CHECK(browser_item_at(FB_WIDTH * 3 / 4, t3 + 5) == 3, "a tap anywhere on a whole-line command picks it");
+    }
+
     if (s_fail) {
         printf("FAILED\n");
         return 1;
