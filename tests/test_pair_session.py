@@ -140,7 +140,7 @@ def main():
         check(st == 409, "a finish before pairing is refused", str((st, res)))
         st, res = hub.http_post("/api/pair-session", {"action": "pin", "pin": "12 4"})
         check(st == 400, "a PIN with other characters is refused", str((st, res)))
-        st, res = hub.http_post("/api/pair-session", {"action": "pin", "pin": "4652", "client": "app"})
+        st, res = hub.http_post("/api/pair-session", {"action": "pin", "pin": "4652", "client": "remote:2"})
         check(st == 200, "the PIN is taken", str((st, res)))
         dg = sock.recv()
         check(dg.get("action") == "finish_pair" and dg.get("pin") == "4652", "the plugin gets finish_pair with the PIN", str(dg))

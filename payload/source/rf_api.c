@@ -146,8 +146,12 @@ static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
            route_is(buf, "GET /api/rf/unpair") || route_is(buf, "POST /api/rf/unpair") ||
            route_is(buf, "GET /api/rf/sleep") || route_is(buf, "POST /api/rf/sleep") ||
-           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon");
+           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon") ||
+           route_is(buf, "POST /api/rf/pair-state");
 }
+
+/* rf_netpair.c; weak, so the tests that build this file alone need no stub */
+extern int rf_netpair_set_state(const char *json) __attribute__((weak));
 
 /* An icon transfer takes from a second (a remote asleep) to half a minute (a 16 KB icon): it runs
  * on its own thread, so the RF API answers other requests meanwhile */
@@ -518,6 +522,14 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":%s}",
                     bad ? "400 Bad Request" : "200 OK", g_log_level, bad ? "false" : "true");
                 write(cli, res, rlen);
+            } else if (route_is(buf, "POST /api/rf/pair-state")) {
+                /* hub_daemon's pairing session (pair_session.c): shown on the remotes */
+                const char *b = strstr(buf, "\r\n\r\n");
+                int bad = !b || !rf_netpair_set_state || rf_netpair_set_state(b + 4) != 0;
+                const char *res = bad
+                    ? "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false}"
+                    : "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
+                write(cli, res, strlen(res));
             } else if (layer_route) {
                 /* The key layers (rf_keymap.h): POST ?slot=N&on=0|1[&name=] turns one off, or on in
                  * the running activity (the activity's own, or the named one), without sending

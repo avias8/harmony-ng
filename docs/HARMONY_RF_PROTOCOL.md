@@ -267,6 +267,8 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
 | `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
+| `0x3A` | `RF_MSG_PAIR_STATUS` | Hub -> Remote | The network device pairing session's state (ACK'd); only to remotes that report `RF_CAP_NET_PAIR` |
+| `0x3B` | `RF_MSG_PAIR_INPUT` | Remote -> Hub | A step of the network device pairing session (ACK'd) |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -304,10 +306,37 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
     build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
     `v4-time64` sends its remote image over RF only to a remote that reports it.
+  - `0x40` (`RF_CAP_NET_PAIR`, `0x4000`): has the Add network device screen: understands
+    `RF_MSG_PAIR_STATUS` and sends `RF_MSG_PAIR_INPUT`.
 
   The Hub stores both bytes as one 16-bit `caps`.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
+
+#### `RF_MSG_PAIR_STATUS` (`0x3A`) and `RF_MSG_PAIR_INPUT` (`0x3B`)
+The network device pairing session of hub_daemon (`/api/pair-session`, docs/API.md 3.11) on a
+remote with a screen. hub_daemon posts each state change to hub_rf (`POST /api/rf/pair-state` on
+port 8092), which sends it to every remote that reports `RF_CAP_NET_PAIR`, in 25-byte parts:
+- `payload[0]`: Stage: `0` idle, `1` discovering, `2` choose, `3` pairing, `4` PIN wanted,
+  `5` confirm on the device, `6` listening, `7` paired, `8` applying, `9` done, `10` error
+- `payload[1]`: PIN length (0 when not known)
+- `payload[2]`: Part: `0` head (`[3..24]` the device name), `1` text (`[3..24]` the message),
+  `2` a found device (`[3]` index, `[4]` count, `[5..24]` name; stage choose), `3` an activity
+  the device would replace a device in (`[3]` index, `[4]` count, `[5..24]` name; stage paired)
+
+`RF_MSG_PAIR_INPUT` `payload[0]`: `1` search, `2` pick (`[1]` the found device's index), `3` PIN
+(`[1..8]` ASCII letters or digits, NUL-padded), `4` finish (`[1]` 1: apply the replacements the Hub
+suggests, 0: just add the device), `5` cancel. hub_rf passes each to `/api/pair-session` with
+`client` `remote:<slot>` and answers with the state as it is.
+
+A remote without a screen (Companion, Smart Control) has no frames of its own. While the session
+waits for a PIN, hub_rf takes the number keys of every remote before the key map; on a screenless
+remote OK sends the code and Back takes a digit back, or cancels when none is typed. The code goes
+out by itself at the PIN length. With no activity running, OK held 5 s on a screenless remote
+starts a search; the Hub then pairs the first found device not set up yet and, once paired,
+applies the suggested replacements. The Hub light shows the stage: fast green while it works,
+alternating while it waits for a code or a confirmation, amber when there is a choice, the failure
+flash on an error.
 
 #### `RF_MSG_UNIT_ID` (`0x31`)
 - `payload[0]`: Length `n` of the id, at most 24 (`RF_UNIT_ID_MAX`); 0 when the remote has no id

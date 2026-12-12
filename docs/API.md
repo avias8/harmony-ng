@@ -1492,14 +1492,15 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 Adds a network device in one flow: the Hub searches the network for devices an installed plugin
 knows, pairs the one picked through the plugin's own pairing (the same step as
 `POST /api/plugins/pair`), saves it as a device and, for the activities chosen, puts it in place of
-the device it replaces, with its keys on every remote. One session at a time, shared by all setup
-clients. The session expires after 5 minutes without a step.
+the device it replaces, with its keys on every remote. One session at a time, shared by the web
+UIs, the apps and the remotes (docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_PAIR_STATUS`); it ends by
+itself after 5 minutes without a step.
 
 Plugins take part through their manifest (docs/PLUGINS.md, Network Pairing Fields): `discovery`
 (mDNS services or SSDP targets and a filter), `replaces` / `replaces_match` (which devices the new
 one replaces and how their command names map) and `remote_keys` (its keys on the remotes).
 
-`POST` bodies, each with an optional `client` (who sent it: `web`, `app`, shown
+`POST` bodies, each with an optional `client` (who sent it: `web`, `app`, `remote:<slot>`, shown
 as `started_by`):
 
 | `action` | Body | Does |
@@ -1540,6 +1541,9 @@ The state:
   matching command stays on the old device and is listed in `result` (`kept`). `add` mode adds the
   device and fills only free keys from `remote_keys`. Remotes without a screen (Companion, Smart
   Control) get no on-screen buttons and no touchpad keys.
+
+hub_rf (port 8092, loopback) takes the state as `POST /api/rf/pair-state` to show it on the
+remotes; it is not a client route.
 
 ---
 

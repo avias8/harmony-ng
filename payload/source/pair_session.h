@@ -3,7 +3,7 @@
 
 /*
  * The pairing session (docs/API.md 3.11, docs/PLUGINS.md "Network Pairing Fields"): one guided setup
- * of a network device at a time, shared by all setup clients.
+ * of a network device at a time, shared by every client and remote.
  *
  *   discover -> choose -> pair (PIN, confirm on the device, or none) -> paired ->
  *   finish (create or update the device, replace a device in activities or add it, map keys,
@@ -11,7 +11,8 @@
  *
  * Slow steps (discovery, a pairing step, the finish) run on the session's own thread; the
  * route answers at once with the state and every change goes out as the event "pair_session"
- * (WebSocket, MQTT).
+ * (WebSocket, MQTT) and to hub_rf (POST /api/rf/pair-state), which shows it on screen remotes
+ * and takes PIN digits from the number keys of screenless ones.
  */
 
 #include "cJSON.h"

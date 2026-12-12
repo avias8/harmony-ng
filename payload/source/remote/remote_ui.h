@@ -220,6 +220,16 @@ void render_help(void);
 bool ui_help_handle_key(int code);
 void ui_help_handle_tap(int x, int y);
 
+/* Add network device (remote_ui_netpair.c): the Hub's pairing session, started from the menu */
+void ui_netpair_start(void);
+void ui_netpair_close(void);
+bool ui_netpair_active(void);
+void ui_netpair_on_status(const rf_frame_t *f);
+void ui_netpair_tick(uint64_t now);
+void render_netpair(void);
+bool ui_netpair_handle_key(int code);
+void ui_netpair_handle_tap(int x, int y);
+
 /* Sleep Timer (remote_ui_sleep.c, issue #338): opened by a screen button or a key bound to the
  * Hub's sleep timer; the durations and Cancel, the pick goes to the Hub */
 void ui_sleep_open(void);

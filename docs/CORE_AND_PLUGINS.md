@@ -11,7 +11,7 @@ to justify its cost on Hubs that never install the plugin.
 | Plugin manifest | Device matching, discovery filters, commands, default keys and declared capability requirements | Choose the mDNS service, map Menu to Home and specify which commands replace IR commands. |
 | Plugin process | Vendor protocols, authentication, session secrets, reconnects and protocol-specific retries | Apple TV Companion Link and its credentials, or the Matter bridge and its fabric state. |
 | Setup, web and mobile clients | User choices, status, progress and recovery instructions | Select a device and activities, enter a PIN, or show the Matter pairing QR code. |
-| Remote firmware | Normal operation after setup | Send keys and display the saved activity layout. |
+| Remote firmware | Normal operation and optional setup controls | Send keys, display the saved activity layout and relay pairing input on capable remotes. |
 
 ## Network device setup
 
@@ -26,8 +26,10 @@ to justify its cost on Hubs that never install the plugin.
    configuration. They cannot undo an external pairing or make multiple saves
    atomic.
 4. The Hub applies the chosen activity and key changes and uses the existing
-   remote configuration sync. Pairing requires no new remote firmware or RF
-   message. The Hub can request a connection when an activity starts. The
+   remote configuration sync. Web and app setup work with existing remotes.
+   This branch also lets capable remotes use the same session through the
+   [RF protocol](HARMONY_RF_PROTOCOL.md). The Hub can request a connection
+   when an activity starts. The
    plugin decides how to establish it.
 
 ## Review boundaries

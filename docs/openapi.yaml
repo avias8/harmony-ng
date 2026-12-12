@@ -5134,7 +5134,7 @@ paths:
                   enum: [discover, start, pin, finish, cancel]
                 client:
                   type: string
-                  description: Who sends it (web, app); shown as started_by
+                  description: Who sends it (web, app, remote:N); shown as started_by
                 force:
                   type: boolean
                   description: discover and start end a session another client runs

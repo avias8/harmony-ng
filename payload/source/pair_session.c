@@ -30,6 +30,7 @@
 #define PS_SSDP_MS         2000
 #define PS_LOOP_RESP_MAX   (300 * 1024)
 #define PS_MAP_MAX         (262144 + 4096)
+#define PS_RF_API_PORT     8092
 #define PS_MAX_SLOTS       6
 #define PS_BACKUP_SUFFIX   ".before-pair"
 
@@ -185,13 +186,60 @@ cJSON *pair_session_state(void) {
     return o;
 }
 
-/* Publish a snapshot to WebSocket and MQTT subscribers outside the session lock. */
+/* What hub_rf needs to show the session on a remote: small, no activity list */
+static cJSON *rf_state_json_locked(void) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddStringToObject(o, "stage", S.stage);
+    cJSON_AddStringToObject(o, "plugin_name", S.plugin_name);
+    cJSON_AddStringToObject(o, "device_name", S.device_name[0] ? S.device_name : S.plugin_name);
+    cJSON_AddNumberToObject(o, "pin_length", S.pin_length);
+    cJSON_AddStringToObject(o, "message", S.error[0] ? S.error : S.message);
+    cJSON_AddStringToObject(o, "started_by", S.started_by);
+    cJSON *c = cJSON_AddArrayToObject(o, "candidates");
+    const cJSON *it = NULL;
+    int n = 0;
+    cJSON_ArrayForEach(it, S.candidates) {
+        if (n++ >= 8) break;
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
+        const cJSON *dv = cJSON_GetObjectItemCaseSensitive(it, "device_id");
+        cJSON *co = cJSON_CreateObject();
+        cJSON_AddStringToObject(co, "name", cJSON_IsString(nm) ? nm->valuestring : "?");
+        cJSON_AddBoolToObject(co, "known", cJSON_IsString(dv) && dv->valuestring[0]);
+        cJSON_AddItemToArray(c, co);
+    }
+    /* The activities the remote may offer: id, name and the suggestion */
+    cJSON *acts = cJSON_AddArrayToObject(o, "activities");
+    cJSON_ArrayForEach(it, S.activities) {
+        const cJSON *sg = cJSON_GetObjectItemCaseSensitive(it, "suggest");
+        if (!cJSON_IsString(sg) || strcmp(sg->valuestring, "replace") != 0) continue;
+        cJSON *a = cJSON_CreateObject();
+        cJSON_AddItemToObject(a, "id", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(it, "id"), 1));
+        cJSON_AddItemToObject(a, "name", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(it, "name"), 1));
+        cJSON_AddItemToObject(a, "replaces", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(it, "replaces"), 1));
+        cJSON_AddItemToArray(acts, a);
+    }
+    return o;
+}
+
+/* Sends the state out: the event bus (WebSocket, MQTT) and hub_rf. Without the lock. */
 static void publish(void) {
     pthread_mutex_lock(&S.lock);
     S.updated = time(NULL);
     cJSON *ev = state_json_locked();
+    cJSON *rf = rf_state_json_locked();
     pthread_mutex_unlock(&S.lock);
     if (ev) hub_events_emit(HUB_EV_PAIR_SESSION, ev);
+    if (rf) {
+        char *t = cJSON_PrintUnformatted(rf);
+        cJSON_Delete(rf);
+        if (t) {
+            char *resp = NULL;
+            (void)loop_http(PS_RF_API_PORT, "POST", "/api/rf/pair-state", t, &resp, 500);
+            free(resp);
+            free(t);
+        }
+    }
 }
 
 /* Caller holds the lock */

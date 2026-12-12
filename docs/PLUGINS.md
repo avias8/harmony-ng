@@ -332,7 +332,7 @@ For a device that asks the user to accept the Hub on its own screen (a Samsung o
 See [Core and plugins](CORE_AND_PLUGINS.md) for the responsibility of each layer.
 
 The Hub's network pairing session (`/api/pair-session`, docs/API.md 3.11; "Add network device" in
-setup clients) reads five more manifest fields. All are optional; a
+the web UIs and the apps, and on the remotes) reads five more manifest fields. All are optional; a
 Hub without the session ignores them. The Apple TV plugin as an example:
 
 ```json
