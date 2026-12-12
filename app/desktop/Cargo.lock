@@ -2427,6 +2427,7 @@ name = "hng-desktop"
 version = "0.2.0"
 dependencies = [
  "core-foundation",
+ "embed-resource",
  "gpui",
  "gpui_platform",
  "hng-core",

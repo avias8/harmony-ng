@@ -7,11 +7,22 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import build_remote_helper
 import package_setup as setup
 import sign_windows_test as local
 
 
 class PackagingTests(unittest.TestCase):
+    def test_windows_helper_identifies_setup_version(self):
+        text = build_remote_helper.windows_version("1.23.4-beta.1+local")
+        self.assertIn("filevers=(1, 23, 4, 0), prodvers=(1, 23, 4, 0)", text)
+        for name, value in (("ProductName", "Harmony-NG"), ("ProductVersion", "1.23.4.0"),
+                            ("FileVersion", "1.23.4.0"), ("OriginalFilename", "hng-remote.exe")):
+            self.assertIn(f"StringStruct('{name}', '{value}')", text)
+        for invalid in ("1.2", "1.2.65536", "1.2.x", "1.2.3.4"):
+            with self.assertRaises(ValueError):
+                build_remote_helper.windows_version(invalid)
+
     def test_digest_checked_before_extracting(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(ValueError, "SHA-256"):

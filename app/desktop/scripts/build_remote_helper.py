@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import urllib.request
 import zipfile
 import io
@@ -15,6 +16,25 @@ VERSION = (HERE.parent / "assets/hub-version.txt").read_text().strip()
 REMOTE_SHA = "e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb"
 REMOTE_URL = (f"https://github.com/avias8/harmony-ng/releases/download/hub-v{VERSION}/"
               f"harmony-remote-v{VERSION}.zip")
+
+
+def windows_version(version):
+    """PyInstaller version resource matching the native Windows Setup application."""
+    parts = tuple(int(field) for field in version.split("-", 1)[0].split("+", 1)[0].split("."))
+    if len(parts) != 3 or any(v < 0 or v > 65535 for v in parts):
+        raise ValueError("Expected a three-part Setup version")
+    numeric = (*parts, 0)
+    text = ".".join(map(str, numeric))
+    return f"""VSVersionInfo(
+      ffi=FixedFileInfo(filevers={numeric}, prodvers={numeric}),
+      kids=[StringFileInfo([StringTable('040904B0', [
+        StringStruct('ProductName', 'Harmony-NG'),
+        StringStruct('ProductVersion', '{text}'),
+        StringStruct('FileVersion', '{text}'),
+        StringStruct('FileDescription', 'Harmony-NG Remote Helper'),
+        StringStruct('InternalName', 'hng-remote'),
+        StringStruct('OriginalFilename', 'hng-remote.exe')])]),
+        VarFileInfo([VarStruct('Translation', [1033, 1200])])])"""
 
 
 def build(data):
@@ -28,7 +48,13 @@ def build(data):
             if z.read("VERSION").decode().strip() != VERSION or z.read("bin/platform").strip() != b"v4":
                 raise ValueError("Wrong remote version or platform")
             z.extractall(content)
-        subprocess.run([sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm",
+        version_args = []
+        if sys.platform == "win32":
+            cargo = tomllib.loads((ROOT / "app/desktop/Cargo.toml").read_text("utf8"))
+            resource = Path(tmp) / "version.txt"
+            resource.write_text(windows_version(cargo["package"]["version"]), encoding="utf8")
+            version_args = ["--version-file", str(resource)]
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm", *version_args,
                         "--name", "hng-remote", "--paths", str(ROOT), "--paths", str(ROOT / "tools"),
                         "--paths", str(ROOT / "remote"), "--distpath", str(dest),
                         "--add-data", f"{content}:.", str(HERE / "remote_install.py")], cwd=tmp, check=True)
