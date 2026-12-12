@@ -13,6 +13,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod detect;
+mod device_setup;
 mod flows;
 mod hub_art;
 mod install;

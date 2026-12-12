@@ -10,8 +10,8 @@
 
 pub use hng_plugins::api::Problem;
 pub use hng_plugins::{
-    api, built_in, compare_versions, fits, library, matter, missing, shown_size, text, Auth, Entry,
-    Installed, NoRoom, Offer, OnHub, Pairing, Source, State, Storage, RESERVE,
+    api, built_in, compare_versions, devices, fits, library, matter, missing, pair, shown_size,
+    text, Auth, Entry, Installed, Manifest, NoRoom, Offer, OnHub, Pairing, Source, State, Storage, RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};
@@ -94,6 +94,16 @@ impl Session {
 }
 
 /// Sends `call` and reads its answer with `reader`.
+/// Sends any of the shared crate's calls and reads the answer with its reader: for the calls
+/// that need no function of their own here (the pairing, the device save, the repositories).
+pub fn request<T>(
+    session: &Session,
+    call: Call,
+    reader: impl FnOnce(u16, &[u8]) -> Result<T, Problem>,
+) -> Result<T, PluginError> {
+    ask(session, call, reader)
+}
+
 fn ask<T>(
     session: &Session,
     call: Call,

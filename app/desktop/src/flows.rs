@@ -155,6 +155,7 @@ impl Setup {
         self.step = 0;
         self.plugins.after_install = false;
         self.plugins.close_matter();
+        self.close_device();
         self.remotes.stop();
         self.remotes.after_install = false;
         cx.notify();
