@@ -10,9 +10,8 @@
 
 pub use hng_plugins::api::Problem;
 pub use hng_plugins::{
-    api, built_in, compare_versions, fits, library, matter_code, missing, shown_size, text, Auth,
-    Entry, Installed, NoRoom, Offer, OnHub, Pairing, Source, State, Storage, MATTER_CODE_COMMAND,
-    RESERVE,
+    api, built_in, compare_versions, fits, library, matter, missing, shown_size, text, Auth, Entry,
+    Installed, NoRoom, Offer, OnHub, Pairing, Source, State, Storage, RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};
@@ -161,6 +160,11 @@ pub fn install(session: &Session, offer: &Offer) -> Result<(), PluginError> {
 /// uses it.
 pub fn remove(session: &Session, id: &str) -> Result<(), PluginError> {
     ask(session, api::remove(id), api::read).map(done)
+}
+
+/// Restarts a plugin (stop, then start). For the Matter bridge it opens the pairing window again.
+pub fn restart(session: &Session, id: &str) -> Result<(), PluginError> {
+    ask(session, api::restart(id), api::read).map(done)
 }
 
 #[cfg(test)]

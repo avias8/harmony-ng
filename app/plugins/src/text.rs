@@ -388,11 +388,7 @@ pub fn done(pairing: Option<Pairing>, updated: bool) -> Message {
             "It kept its pairings: Apple Home and Google Home find it again by themselves \
              within a minute.",
         ),
-        (Some(Pairing::Matter), false) => Message::new(
-            "Pair the Matter bridge",
-            "It runs on the Hub now. Add it in Apple Home or Google Home once: its activities \
-             show as switches and the remote's keys as buttons.",
-        ),
+        (Some(Pairing::Matter), false) => matter_heading(),
         (None, updated) => Message::new(
             if updated {
                 "The plugin is updated"
@@ -404,31 +400,154 @@ pub fn done(pairing: Option<Pairing>, updated: bool) -> Message {
     }
 }
 
-/// How to add the Matter bridge, three numbered steps. With `code`, the second ends with a
-/// colon and the app shows the code under it.
-pub fn matter_steps(code: Option<&str>, device: Device) -> [String; 3] {
-    let second = match (code, device) {
-        (Some(_), _) => "When it asks for the setup code, type this one:".to_owned(),
-        (None, Device::Computer) => "When it asks for the setup code: the bridge writes it in \
-             its log on the Hub when it starts, the line \"Manual pairing code\" of \
-             /tmp/plugins/harmony-matter.log. This computer could not read it (it needs the \
-             Hub's SSH key, which the install leaves here)."
+/// The Matter pairing screen's heading.
+pub fn matter_heading() -> Message {
+    Message::new(
+        "Add your Hub to your home app",
+        "The Matter bridge runs on the Hub now. Add it to Apple Home or Google Home once: each \
+         activity becomes a switch you can ask Siri or Google for, and the remote's smart-home \
+         keys become buttons.",
+    )
+}
+
+/// The home apps the bridge pairs with. The user picks one; either works, and both can share
+/// the bridge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeApp {
+    Apple,
+    Google,
+}
+
+impl HomeApp {
+    pub const ALL: [HomeApp; 2] = [HomeApp::Apple, HomeApp::Google];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Apple => "Apple Home",
+            Self::Google => "Google Home",
+        }
+    }
+}
+
+/// Above the choice of home app.
+pub const WHICH_HOME_APP: &str = "Which home app do you use?";
+/// The label of the code under the QR code.
+pub const SETUP_CODE: &str = "Setup code";
+/// While the codes are read from the bridge.
+pub const READING_CODE: &str = "Reading the bridge's code…";
+/// Under the QR code, on a computer.
+pub const SCAN_HINT: &str = "Scan it with your phone's home app.";
+
+/// How to add the bridge in `app`, numbered steps. On a phone the QR code cannot be scanned (it
+/// is on the same screen), so the steps say to type the code.
+pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
+    let scan = device == Device::Computer;
+    match app {
+        HomeApp::Apple => vec![
+            "On your iPhone or iPad, open the Home app and tap + › Add Accessory.".to_owned(),
+            if scan {
+                "Point the camera at the QR code. Or tap More options… and type the setup code."
+            } else {
+                "Tap More options…, then type the setup code below."
+            }
             .to_owned(),
-        (None, Device::Phone) => "When it asks for the setup code: the bridge writes it in its \
-             log on the Hub when it starts, the line \"Manual pairing code\" of \
-             /tmp/plugins/harmony-matter.log. This phone cannot read that log: the Harmony-NG \
-             setup app shows the code, on the computer that installed the Hub."
+            "It says Uncertified Accessory: tap Add Anyway. The bridge is open source and not \
+             certified by the Connectivity Standards Alliance; it talks only to your Hub, on \
+             your network."
+                .to_owned(),
+            "Choose a room and finish. Each activity is a switch: \u{201c}Hey Siri, turn on Watch \
+             TV.\u{201d} Away from home and in automations, Apple Home needs a home hub: an Apple \
+             TV or a HomePod."
+                .to_owned(),
+        ],
+        HomeApp::Google => vec![
+            "Once, before the first pairing: Google Home adds an uncertified bridge only for an \
+             account that declares it. At console.home.google.com, signed in with your Google \
+             account, create a project and add a Matter integration: Control Bridge, Vendor ID \
+             0xFFF1, Product ID 0x8001."
+                .to_owned(),
+            "In the Google Home app, tap + › Device › New device, choose your home, then \
+             Matter-enabled device."
+                .to_owned(),
+            if scan {
+                "Scan the QR code, or tap Set up without QR code and type the setup code."
+            } else {
+                "Tap Set up without QR code and type the setup code below."
+            }
             .to_owned(),
-    };
-    [
-        "Apple Home: + › Add Accessory › More options, and choose the Matter bridge. Google \
-         Home: Devices › Add › Matter-enabled device."
-            .to_owned(),
-        second,
-        "The bridge accepts a new pairing for 15 minutes after it starts. If that time has \
-         passed, restart it from the web UI's Plugins page and try again."
-            .to_owned(),
-    ]
+            "Google pairs it through a Google Matter hub on your network, such as a Nest Hub, \
+             Nest Hub Max or Nest Mini. Then each activity is a switch: \u{201c}Hey Google, turn on \
+             Watch TV.\u{201d}"
+                .to_owned(),
+        ],
+    }
+}
+
+/// How the pairing stands, under the steps.
+pub fn pairing_status(status: crate::matter::Status, minutes_left: Option<u64>) -> Message {
+    use crate::matter::Status;
+    match status {
+        Status::Unknown => Message::new(
+            "Checking the bridge…",
+            "This screen asks the Hub every few seconds whether the bridge has joined a home.",
+        ),
+        Status::Waiting => match minutes_left {
+            Some(0) => Message::new(
+                "The 15 minutes have passed",
+                "The bridge accepts a home only for 15 minutes after it starts. Start pairing \
+                 again, then add it in your home app.",
+            ),
+            Some(n) => Message::new(
+                "Waiting for your home app",
+                format!(
+                    "The bridge accepts a home for {n} more minute{}. This screen notices when \
+                     it joins.",
+                    if n == 1 { "" } else { "s" }
+                ),
+            ),
+            None => Message::new(
+                "Waiting for your home app",
+                "The bridge accepts a home for 15 minutes after it starts. If your home app \
+                 cannot find it, start pairing again. This screen notices when it joins.",
+            ),
+        },
+        Status::JustPaired => Message::new(
+            "Your Hub is in your home",
+            "The bridge joined it. The activities show as switches within a minute, and the \
+             remote's smart-home keys as buttons.",
+        ),
+        Status::AlreadyPaired => Message::new(
+            "The bridge is in a home already",
+            "To add it to another app as well, open pairing from the one it is in: in Apple \
+             Home, the bridge's settings › Turn On Pairing Mode; in Google Home, its settings › \
+             Linked Matter apps & services. Type the code that shows in the other app.",
+        ),
+    }
+}
+
+/// Restarts the bridge, which opens the 15 minutes again.
+pub const PAIR_AGAIN: &str = "Start pairing again";
+pub const PAIRING_AGAIN: &str = "Restarting the bridge…";
+/// Under that button.
+pub const PAIR_AGAIN_DETAIL: &str =
+    "Restarts the bridge on the Hub: it accepts a home for 15 more minutes. The code stays the same.";
+/// On the library's row of an installed Matter bridge.
+pub const PAIR: &str = "Add to home app";
+
+/// When the codes cannot be read.
+pub fn no_codes(device: Device) -> Message {
+    match device {
+        Device::Computer => Message::new(
+            "This computer cannot read the bridge's code",
+            "It needs the Hub's SSH key, which the install leaves on the computer that set up \
+             the Hub. Open this screen in the setup app on that computer.",
+        ),
+        Device::Phone => Message::new(
+            "This phone cannot read the bridge's code",
+            "Only the computer that set up the Hub holds its SSH key. Open Plugins in the \
+             Harmony-NG setup app on that computer: it shows the QR code and the setup code.",
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -503,11 +622,30 @@ mod tests {
         let m = problem(&refused, Doing::Remove, Device::Computer);
         assert_eq!(m.title, "The Hub did not remove it");
         assert_eq!(m.detail, "Currently in use by device 'Lamp'.");
-        let [_, phone, _] = matter_steps(None, Device::Phone);
-        let [_, computer, _] = matter_steps(None, Device::Computer);
-        assert!(phone.contains("This phone") && computer.contains("SSH key"));
-        let [_, shown, _] = matter_steps(Some("3497-011-2332"), Device::Phone);
-        assert!(shown.ends_with(':'));
+        assert!(no_codes(Device::Computer).detail.contains("SSH key"));
+        assert!(no_codes(Device::Phone).title.contains("phone"));
+    }
+
+    #[test]
+    fn the_home_app_steps_fit_the_device() {
+        for app in HomeApp::ALL {
+            let computer = home_steps(app, Device::Computer);
+            let phone = home_steps(app, Device::Phone);
+            assert_eq!(computer.len(), 4);
+            assert!(computer.iter().any(|s| s.contains("QR code")), "{app:?}");
+            assert!(!phone
+                .iter()
+                .any(|s| s.contains("Scan") || s.contains("Point the camera")));
+        }
+        assert!(home_steps(HomeApp::Google, Device::Computer)[0].contains("0xFFF1"));
+        use crate::matter::Status;
+        assert!(pairing_status(Status::Waiting, Some(1))
+            .detail
+            .contains("1 more minute."));
+        assert!(pairing_status(Status::Waiting, Some(0))
+            .title
+            .contains("passed"));
+        assert_eq!(matter_heading(), done(Some(Pairing::Matter), false));
     }
 
     #[test]
