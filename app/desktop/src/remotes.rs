@@ -8,6 +8,8 @@
 //! and redraws while something is lit. The list, the drawings, the lighting and the words are
 //! `hng_remotes`, the same in the phone app.
 
+mod radio;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -163,6 +165,8 @@ pub struct RemotesStep {
     pub after_install: bool,
     /// When the Hub's search for a PS3 remote is over.
     pub ps3_until: Option<u64>,
+    radio: Option<radio::Screen>,
+    radio_task: Option<Task<()>>,
     link: Option<Link>,
     /// The window's height, for the drawings' size.
     pub viewport_h: f32,
@@ -188,6 +192,8 @@ impl RemotesStep {
             link_lost: false,
             after_install: false,
             ps3_until: None,
+            radio: None,
+            radio_task: None,
             link: None,
             viewport_h: 820.0,
             started: Instant::now(),
@@ -203,6 +209,9 @@ impl RemotesStep {
     /// Leaves the screen: the WebSocket's thread ends.
     pub fn stop(&mut self) {
         self.link = None;
+        self.radio_task = None;
+        self.radio = None;
+        self.ps3_until = None;
         self.busy = None;
         self.confirm = None;
     }
@@ -629,6 +638,9 @@ impl Setup {
         if r.needs_sign_in() {
             return self.remotes_sign_in_view(back, cx);
         }
+        if let Some(screen) = &r.radio {
+            return self.radio_view(screen, cx);
+        }
         let now = r.now();
         let list = r.remotes.list();
         let mut top = div().flex().flex_col().gap_3().max_w(px(640.0));
@@ -674,7 +686,7 @@ impl Setup {
             row = row.child(div().max_w(px(420.0)).child(notice_card(
                 theme::text_variant(),
                 text::NO_REMOTES.0,
-                text::NO_REMOTES.1,
+                "Choose Pair remote for a Harmony remote. Touchscreen models need Harmony-NG software first.",
             )));
         }
         for (i, remote) in list.iter().enumerate() {
@@ -716,10 +728,16 @@ impl Setup {
                     .flex_col()
                     .gap_2()
                     .child(
-                        div()
-                            .text_size(px(26.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(text::TITLE),
+                        div().flex().flex_wrap().items_center().justify_between().gap_2()
+                            .child(div().text_size(px(26.0)).font_weight(FontWeight::MEDIUM).child(text::TITLE))
+                            .when(r.busy.is_none() && r.confirm.is_none(), |row| row.child(
+                                secondary_button("pair-radio", "Pair remote", cx, |this, _, cx| {
+                                    let r = &mut this.remotes;
+                                    if r.busy.is_none() && r.confirm.is_none() && r.session.is_some() {
+                                        r.radio = Some(radio::Screen::Review);
+                                        cx.notify();
+                                    }
+                                }))),
                     )
                     .child(
                         div()
@@ -825,6 +843,7 @@ impl Setup {
             source,
         };
         match state {
+            "remotes-pair" => r.radio = Some(radio::Screen::Review),
             "remotes-lit" => {
                 let keys = [
                     (press(Some(1), "VolumeUp", KeySource::Rf), at - 80),
@@ -1229,7 +1248,30 @@ mod sim {
     }
 
     fn rf_status(h: &SimHub) -> Value {
-        json!({"type": "rf_status", "running": true, "ok": true, "slots": h.rf})
+        let slots: Vec<_> = (1..=6)
+            .map(|slot| {
+                h.rf.iter()
+                    .find(|row| row["slot"] == slot)
+                    .cloned()
+                    .unwrap_or_else(|| json!({"slot":slot,"active":false}))
+            })
+            .collect();
+        json!({"type": "rf_status", "running": true, "ok": true,
+            "pairing_active": false, "ota":{"in_progress":false}, "slots": slots})
+    }
+
+    pub fn radio_status() -> Value {
+        rf_status(&hub())
+    }
+
+    pub fn add_remote(slot: u8) {
+        let mut h = hub();
+        if remotes::available_slot(&rf_status(&h)).ok() == Some(slot) {
+            h.rf.push(json!({"slot":slot,"model":"ultimate","active":true,
+                "model_name":"Harmony Ultimate","remote_id":format!("sim-added-{slot}"),
+                "sw_version":"4.0.2","link":{"last_seen_s":0}}));
+            h.version += 1;
+        }
     }
 
     fn bt_status(h: &SimHub) -> Value {
@@ -1498,6 +1540,16 @@ mod tests {
         assert!(r.ps3_supported && r.ps3.is_none());
         sim::unpair(&r.rf[1]);
         assert_eq!(sim::remotes().rf.len(), 2);
+        assert_eq!(remotes::available_slot(&sim::radio_status()).unwrap(), 2);
+        sim::add_remote(1);
+        assert_eq!(sim::remotes().rf.len(), 2, "occupied slot was preserved");
+        sim::add_remote(2);
+        let after = sim::remotes();
+        assert_eq!(after.rf.len(), 3);
+        assert_eq!(after.rf[0].id, r.rf[0].id);
+        assert_eq!(after.rf[1].id, "sim-added-2");
+        assert_eq!(after.rf[2].id, r.rf[2].id);
+        assert!(after.bluetooth.is_some());
         sim::reset(true);
         assert!(sim::remotes().list().is_empty());
     }
