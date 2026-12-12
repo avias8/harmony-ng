@@ -80,12 +80,12 @@ static int wanted_devices(const char *act_id, char devs[][32], char plugins[][64
     return n;
 }
 
-static void apply(const char *act_id) {
+static void apply(const char *act_id, int keep_previous) {
     char devs[PC_MAX][32], plugins[PC_MAX][64];
     int n = wanted_devices(act_id, devs, plugins, PC_MAX);
     pthread_mutex_lock(&s_lock);
-    /* disconnect what is no longer wanted */
-    for (int i = 0; i < s_n;) {
+    /* Keep the previous activity connected until its stop sequence ends. */
+    for (int i = 0; !keep_previous && i < s_n;) {
         int keep = 0;
         for (int k = 0; k < n; k++) keep |= strcmp(s_conn[i].dev, devs[k]) == 0;
         if (keep) {
@@ -107,22 +107,15 @@ static void apply(const char *act_id) {
     pthread_mutex_unlock(&s_lock);
 }
 
-void plugin_connect_event_sink(const hub_event_t *ev, void *user) {
-    (void)user;
-    if (!ev || ev->type != HUB_EV_ACTIVITY_STATE || !ev->payload) return;
-    const cJSON *st = cJSON_GetObjectItemCaseSensitive(ev->payload, "stateName");
-    const cJSON *act = cJSON_GetObjectItemCaseSensitive(ev->payload, "activity");
-    if (!cJSON_IsString(st)) return;
-    /* connect as the start begins (the start sequence may already send keys); a stop or another
-     * activity disconnects what the new state does not use */
-    if (strcmp(st->valuestring, "starting") == 0 || strcmp(st->valuestring, "running") == 0) {
-        apply(cJSON_IsString(act) ? act->valuestring : NULL);
-    } else if (strcmp(st->valuestring, "idle") == 0) {
-        apply(NULL);
-    }
+void plugin_connect_activity(const char *target, orch_state_t state) {
+    if (state == ORCH_STATE_STARTING || state == ORCH_STATE_RUNNING)
+        apply(target, state == ORCH_STATE_STARTING);
+    else if (state == ORCH_STATE_IDLE)
+        apply(NULL, 0);
 }
 
 void plugin_connect_refresh(void) {
-    orch_state_t s = orch_get_state();
-    if (s == ORCH_STATE_RUNNING || s == ORCH_STATE_STARTING) apply(orch_get_current_activity());
+    orch_status_t status;
+    orch_get_status(&status);
+    plugin_connect_activity(status.target, status.state);
 }
