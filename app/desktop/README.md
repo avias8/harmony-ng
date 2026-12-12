@@ -221,8 +221,10 @@ Choose **Check remote**. Checking does not start an installation. If Setup offer
 software for now. The review describes the last remote checked. Check each one separately.
 
 - **Logitech USB mode** supports a read-only check. Setup shows the model and firmware
-  when the handset provides valid identity information. It cannot enable USB network
-  access on a factory-stock handset. Do not reset a working remote to test this path.
+  when the handset provides valid identity information. The separate stock conversion
+  is unverified on physical remotes and changes the remote before any backup. Setup
+  does not automatically update older Logitech firmware. If you rely on a stock
+  remote, keep the Hub and remote on Logitech software. Do not reset a working remote.
 - **First install** requires an already authorized USB network connection and owner key.
   Setup checks the identity again after reconnecting. Choose **Back up and install**
   to replace the Logitech interface with Harmony-NG.

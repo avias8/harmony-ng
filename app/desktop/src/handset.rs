@@ -48,7 +48,7 @@ impl Review {
     pub fn card(&self, cx: &mut Context<Setup>) -> impl IntoElement {
         let (title, detail) = match self {
             Self::Unchecked => ("Does your remote have a touchscreen?".to_owned(),
-                "Check it before changing your Hub. A touchscreen remote needs its own Harmony-NG installation. Setup can’t convert a remote in Logitech USB mode. Companion and Smart Control can pair directly."),
+                "Check it before changing your Hub. Touchscreen remotes need Harmony-NG installed separately. Conversion from Logitech software is unverified. Companion and Smart Control can pair directly."),
             Self::Stock(model) => (format!("Your {model} still runs Logitech software"),
                 "It won’t work with the converted Hub. If you rely on it, go back and keep Logitech for now. Only continue if you have another way to control the Hub."),
             Self::Pending(model) => (format!("Your {model} still needs software"),
@@ -357,11 +357,11 @@ impl Setup {
                     _ => None,
                 }, |v, version| v.child(notice_card(
                     theme::warning(), format!("Logitech firmware {version}"),
-                    "If this remote already has owner access, reconnect it using its USB network connection and check again. Otherwise go back and keep your Hub on Logitech software if you depend on this remote.",
+                    "Setup hasn’t been tested on factory-stock remotes. It won’t update older Logitech firmware automatically. If you rely on this remote, go back and keep your Hub on Logitech software.",
                 )))
                 .when(stock, |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
-                        "Converting restarts the remote and changes its software. An interruption can leave it unable to start. Only the remote is changed, not your Hub.")))
+                        "This unverified step changes the remote before any backup. An interruption can leave it unable to start. Setup won’t update older Logitech firmware first.")))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
