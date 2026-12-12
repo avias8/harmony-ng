@@ -37,7 +37,7 @@ GPUI is before 1.0 and changes between releases, so the version is pinned (`gpui
 ## Status
 
 The start screen detects the USB Hub. **Set up Hub** opens the wizard for a Hub running
-Logitech firmware. **Manage an existing Hub** opens Plugins, Remotes, Update and Recovery
+Logitech firmware. **Manage an existing Hub** opens Matter, Plugins, Remotes, Update and Recovery
 over Wi-Fi. Management becomes the primary action when Harmony-NG is already installed.
 
 | Step | Screen |
@@ -46,7 +46,7 @@ over Wi-Fi. Management becomes the primary action when Harmony-NG is already ins
 | 1. Connect | Confirm the Hub, then choose **Check Wi-Fi**. |
 | 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Only **Start install** starts firmware installation. |
 | 3. Install | Setup checks the local release, backup destination, selected USB Hub and network before enabling SSH. It then saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
-| 4. Done | Done: the version, address and web UI, and a button that opens it; "Check your remotes" opens the remotes screen and "Add plugins? (optional)" the plugin library, for this Hub |
+| 4. Done | Done: the version, address and web UI, and a button that opens it; "Check your remotes" opens the remotes screen and "Connect a home app" opens Matter. "Add device plugins" opens the plugin library for this Hub |
 
 The installer stores stock archives and partition directories in `backups/hub-<fingerprint>/` under the unpacked release (inside `Hub files` in a Setup download). Keep this folder private and preserve it when upgrading. Recovery checks the factory ID in each partition backup, including older flat directories, independently of the network address. Unidentified legacy stock archives stay on disk and are excluded from automatic selection. The original CLI tools may need the explicit path to a scoped archive.
 
@@ -169,8 +169,10 @@ The command line offers this option with `hng hub update <ip> --yes --use-icon-s
 
 ### Matter after a Hub update
 
-Open **Manage an existing Hub** → **Plugins**. Install the Matter bridge, or
-choose **Update** if the Hub still has 0.3.0. The fork's Matter 0.3.1 requests
+Choose **Manage Hub** → **Matter**, or **Connect a home app** when the Hub installation finishes.
+Select your Hub and sign in. Install the bridge if prompted. If the Hub has 0.3.0, use **Plugins** to update it.
+On the computer that installed the Hub, use Apple Home or Google Home to scan the QR code.
+If the bridge is already paired, use the first home app to share it with another home. The fork's Matter 0.3.1 requests
 IPv6 from the Hub when it starts. Setup checks for an IPv6 address on a network
 interface and verifies the bridge owns its UDP 5540 socket before offering a
 QR code. If Wi-Fi is still reconnecting, wait a few seconds and choose
