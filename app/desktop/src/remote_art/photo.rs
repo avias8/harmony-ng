@@ -226,6 +226,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn photo_markers_are_distinct_and_exclude_touch_controls() {
+        use hng_core::hub::remotes::design::DecorKind;
+        for model in Model::ALL {
+            let Some(photo) = Photo::for_model(model) else {
+                continue;
+            };
+            let mut centres = std::collections::HashSet::new();
+            for &(name, x, y) in photo.keys {
+                assert!(centres.insert((x, y)), "{model:?} {name}");
+            }
+            let design = model.design();
+            for touch in design
+                .decor
+                .iter()
+                .filter(|d| d.kind == DecorKind::TouchKey)
+            {
+                assert!(
+                    design
+                        .keys
+                        .iter()
+                        .flat_map(|k| k.names.iter())
+                        .all(|name| !name.eq_ignore_ascii_case(touch.caption)),
+                    "{model:?} {}",
+                    touch.caption
+                );
+            }
+        }
+    }
+
+    #[test]
     fn every_identified_handset_has_a_bundled_photo_and_all_its_keys() {
         for model in Model::ALL {
             let Some(photo) = Photo::for_model(model) else {

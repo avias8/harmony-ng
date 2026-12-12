@@ -1201,13 +1201,18 @@ impl Setup {
                     }
                     s if s.starts_with("plugins-device-") => {
                         let id = match s {
+                            "plugins-device-apple-tv" => "apple-tv",
                             "plugins-device-pin" => "android-tv",
                             "plugins-device-confirm" => "lg-webos",
                             "plugins-device-wol" => "wol",
                             "plugins-device-ps5" => "ps5-remote",
                             _ => "sony-bravia",
                         };
-                        if let Some(offer) = sim::offer(id) {
+                        let offer = plugins::built_in()
+                            .into_iter()
+                            .find(|o| o.id == id)
+                            .or_else(|| sim::offer(id));
+                        if let Some(offer) = offer {
                             let _ = sim::install(&offer);
                         }
                         let (on_hub, entries) = sim::lists();
@@ -1250,8 +1255,9 @@ impl Setup {
             }
         };
         match state {
-            "plugins-device-pin" => {
-                set(d, "host", "192.168.1.60", cx);
+            "plugins-device-apple-tv" | "plugins-device-pin" => {
+                d.pairing_host = "192.0.2.42".into();
+                set(d, "host", &d.pairing_host, cx);
                 d.pairing = crate::device_setup::PairState::EnterCode;
             }
             "plugins-device-confirm" => {

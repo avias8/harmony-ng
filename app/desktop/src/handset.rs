@@ -12,6 +12,27 @@ pub enum Page {
     Problem(String),
 }
 
+fn simulated_ultimate() -> Handset {
+    Handset {
+        model: "Ultimate".to_owned(),
+        token: "0".repeat(64),
+    }
+}
+
+impl Page {
+    pub(super) fn demo(state: &str) -> Self {
+        match state {
+            "handset-checking" => Self::Checking,
+            "handset-ready" => Self::Ready(simulated_ultimate()),
+            "handset-installing" => Self::Installing(simulated_ultimate().model),
+            "handset-done" => Self::Done(simulated_ultimate()),
+            "handset-stock" => Self::Problem("stock".into()),
+            "handset-owner" => Self::Problem("owner".into()),
+            _ => Self::Connect,
+        }
+    }
+}
+
 pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, String> {
     let folder = hub.parent().ok_or("bundle")?;
     hng_core::remote::run(
@@ -65,10 +86,7 @@ impl Setup {
                 .background_executor()
                 .spawn(async move {
                     if preview {
-                        return Ok(Handset {
-                            model: "Ultimate".to_owned(),
-                            token: "0".repeat(64),
-                        });
+                        return Ok(simulated_ultimate());
                     }
                     let folder =
                         hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;

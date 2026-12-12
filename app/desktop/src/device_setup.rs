@@ -33,7 +33,7 @@ pub struct DeviceSetup {
     pub name: Entity<TextField>,
     pub fields: Vec<(ConfigField, Entity<TextField>)>,
     pub code: Entity<TextField>,
-    pairing_host: String,
+    pub(super) pairing_host: String,
     /// The settings that are not essential, shown.
     pub more: bool,
     pub pairing: PairState,

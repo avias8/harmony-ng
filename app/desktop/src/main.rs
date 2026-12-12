@@ -219,6 +219,10 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if state.starts_with("handset-") {
+            self.handset = Some(handset::Page::demo(state));
+            return;
+        }
         if state.starts_with("start")
             || state.starts_with("update")
             || state.starts_with("recover")
@@ -296,8 +300,12 @@ impl Setup {
                 );
             }
             "install" => self.go_to(INSTALL, window, cx),
-            "install-fresh" => {
-                self.old_setup = Some(OldSetup::StartFresh);
+            "install-fresh" | "install-keep" => {
+                self.old_setup = Some(if state == "install-keep" {
+                    OldSetup::Keep
+                } else {
+                    OldSetup::StartFresh
+                });
                 self.go_to(INSTALL, window, cx);
             }
             "install-run" => {
@@ -395,7 +403,7 @@ impl Setup {
                 });
                 self.install.installed = Some(install::Installed {
                     address: "192.168.1.50".to_owned(),
-                    version: Some("4.0.0".to_owned()),
+                    version: Some(install::preview_version().to_owned()),
                     web_ui: Some("http://192.168.1.50:8089/".to_owned()),
                 });
                 self.go_to(DONE, window, cx);

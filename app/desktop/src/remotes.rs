@@ -31,7 +31,7 @@ pub const REMOTE_STEPS: [&str; 2] = ["Hub", "Remotes"];
 /// How tall a remote is drawn, for a window `viewport` pixels tall: the cards fill what the
 /// title and the footer leave.
 fn drawing_height(viewport: f32) -> f32 {
-    (viewport - 470.0).clamp(144.0, 460.0)
+    (viewport - 482.0).clamp(86.0, 460.0)
 }
 /// How long the Hub looks for a PS3 remote, and a little more.
 const PS3_SEARCH_MS: u64 = 20_000;
@@ -571,6 +571,7 @@ impl Setup {
         } else if let Some(notice) = &r.notice {
             top = top.child(status_chip(theme::live(), notice, false));
         }
+        let compact = r.viewport_h < 600.0;
         let mut row = div()
             .id("remote-row")
             .flex_1()
@@ -579,8 +580,7 @@ impl Setup {
             .flex()
             .items_start()
             .gap(px(14.0))
-            .pt(px(8.0))
-            .pb(px(8.0));
+            .py(px(if compact { 0.0 } else { 8.0 }));
         if list.is_empty() {
             row = row.child(div().max_w(px(420.0)).child(notice_card(
                 theme::text_variant(),
@@ -588,7 +588,15 @@ impl Setup {
                 text::NO_REMOTES.1,
             )));
         }
+        // Keep pairing in reach alongside the first remote when the row overflows.
+        let mut pair = (r.remotes.ps3_supported && r.remotes.ps3.is_none())
+            .then(|| ps3_card(r.busy == Some(Busy::Pairing), r.busy.is_some(), height, cx));
         for (i, remote) in list.iter().enumerate() {
+            if i == 1 && (self.narrow || list.len() > 3) {
+                if let Some(card) = pair.take() {
+                    row = row.child(card);
+                }
+            }
             let unpairing = matches!(&r.busy, Some(Busy::Unpairing(id)) if *id == remote.id);
             let confirming = r.confirm.as_deref() == Some(remote.id.as_str());
             row = row.child(remote_card(
@@ -604,13 +612,8 @@ impl Setup {
                 cx,
             ));
         }
-        if r.remotes.ps3_supported && r.remotes.ps3.is_none() {
-            row = row.child(ps3_card(
-                r.busy == Some(Busy::Pairing),
-                r.busy.is_some(),
-                height,
-                cx,
-            ));
+        if let Some(card) = pair {
+            row = row.child(card);
         }
         let finish = if r.after_install { "Finish" } else { "Done" };
         div()
@@ -618,17 +621,17 @@ impl Setup {
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .gap_2()
+            .gap(px(if compact { 4.0 } else { 8.0 }))
             .px(px(28.0))
-            .py(px(14.0))
+            .py(px(if compact { 6.0 } else { 14.0 }))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
+                    .gap(px(if compact { 2.0 } else { 8.0 }))
                     .child(
                         div()
-                            .text_size(px(26.0))
+                            .text_size(px(if compact { 22.0 } else { 26.0 }))
                             .font_weight(FontWeight::MEDIUM)
                             .child(text::TITLE),
                     )
@@ -727,7 +730,33 @@ impl Setup {
         if state != "remotes-live" {
             self.remotes.demo_clock = Some(at);
         }
-        self.remotes_open(Session::simulated(host), sim::remotes(), cx);
+        let mut list = sim::remotes();
+        // Small groups keep each product visible at the default preview size.
+        let models: &[&str] = match state {
+            "remotes-elite" => &["elite", "950", "pro_2400"],
+            "remotes-ultimate" => &["ultimate", "ultimate_one", "ultimate_home"],
+            "remotes-buttons" => &["touch", "companion", "smart_control"],
+            "remotes-fallback" => &["unknown"],
+            "remotes-ps3-lit" => {
+                list.rf.clear();
+                list.apply_bt_status(&serde_json::json!({
+                    "bd_remote": {"addr":"00:11:22:33:44:55", "connected":true}
+                }));
+                &[]
+            }
+            _ => &[],
+        };
+        if !models.is_empty() {
+            list.bluetooth = None;
+            list.rf.truncate(models.len());
+            for (remote, id) in list.rf.iter_mut().zip(models) {
+                let model = remotes::Model::from_rf_id(id);
+                remote.model = model;
+                remote.family = model.family();
+                remote.name = model.name().to_owned();
+            }
+        }
+        self.remotes_open(Session::simulated(host), list, cx);
         let r = &mut self.remotes;
         let press = |slot: Option<u8>, button: &str, source| KeyPress {
             slot,
@@ -736,6 +765,21 @@ impl Setup {
             source,
         };
         match state {
+            "remotes-elite" | "remotes-ultimate" | "remotes-buttons" => {
+                for remote in &r.remotes.rf {
+                    r.lights
+                        .key(remote, &press(None, "Select", KeySource::Rf), at - 80);
+                }
+            }
+            "remotes-ps3-lit" => {
+                if let Some(remote) = &r.remotes.ps3 {
+                    r.lights.key(
+                        remote,
+                        &press(None, "select", KeySource::Bluetooth),
+                        at - 80,
+                    );
+                }
+            }
             "remotes-lit" => {
                 let keys = [
                     (press(Some(1), "VolumeUp", KeySource::Rf), at - 80),
@@ -793,7 +837,7 @@ fn remote_card(
         heard,
         faded,
     );
-    let width = (design.aspect() * height).max(150.0) + 48.0;
+    let width = (design.aspect() * height).max(146.0) + 48.0;
     // the key heard last, in words: lit on the drawing too, or not on it at all
     let said = lights
         .unplaced(&remote.id, now)
@@ -841,6 +885,9 @@ fn remote_card(
                 .pt(px(4.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_center()
+                .text_size(px(14.0))
+                .line_height(px(18.0))
+                .min_h(px(40.0))
                 .child(remote.name.clone()),
         )
         .when(!confirming, |card| {
@@ -1015,7 +1062,7 @@ fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> 
     };
     div()
         .flex_none()
-        .w(px(width.max(220.0)))
+        .w(px(width.max(212.0)))
         .flex()
         .flex_col()
         .items_center()

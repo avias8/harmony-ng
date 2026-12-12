@@ -18,6 +18,19 @@ image, as on iOS. Unidentified remotes use the shared drawings.
 Leave `HNG_REMOTE_PHOTOS` unset for distribution until image rights are confirmed.
 Cargo rebuilds when the variable changes. The default build uses drawings.
 
+### Simulated walkthroughs
+
+Run `HNG_SIMULATE=1 HNG_DEMO=handset-ready cargo run --locked` in this directory.
+Change the demo name to preview a different step without connecting any hardware.
+
+- `install-keep` selects the import option before installation.
+- `handset-connect`, `handset-checking`, `handset-ready`, `handset-installing` and
+  `handset-done` show the Ultimate installer. Use `handset-stock` and `handset-owner`
+  to check the USB access and owner key messages.
+- `remotes-elite`, `remotes-ultimate`, `remotes-buttons` and `remotes-ps3-lit` show
+  each model group with Select pressed. Try `remotes-fallback` for an unidentified remote.
+- `plugins-device-apple-tv` shows PIN entry for a simulated Apple TV.
+
 ## Why GPUI
 
 - **One language with the Hub code.** The screens call `hng-core`, the code of the `hng`
