@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Harmony-NG • Hub API</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+  <style>
+    body {margin:0;background:#fafafa;font:16px/1.5 system-ui,sans-serif}
+    header {background:#111c29;color:#edf4fa;padding:1.25rem max(5%,(100% - 1160px)/2)}
+    header a {color:#79e4cc}
+    header p {margin:.75rem 0 0}
+    #swagger-ui {max-width:1200px;margin:auto}
+    .swagger-ui .topbar,.swagger-ui .auth-wrapper {display:none}
+  </style>
+</head>
+<body>
+  <header>
+    <a href="./">← Harmony-NG guide</a>
+    <p>Read-only API reference. Use your local Hub console for sign-in and commands.</p>
+    <p><a href="openapi.yaml">OpenAPI specification</a> · <a href="https://github.com/avias8/harmony-ng/blob/main/docs/API.md">API guide on GitHub</a></p>
+  </header>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    SwaggerUIBundle({
+      url: './openapi.yaml',
+      dom_id: '#swagger-ui',
+      deepLinking: true,
+      supportedSubmitMethods: [],
+      persistAuthorization: false,
+      validatorUrl: null,
+      filter: true
+    });
+  </script>
+</body>
+</html>

@@ -1,209 +1,135 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Harmony Hub API — Swagger UI</title>
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
-  <link rel="icon" type="image/png" href="https://unpkg.com/swagger-ui-dist@5/favicon-32x32.png">
-  <style>
-    body {
-      margin: 0;
-      padding: 0;
-      background: #fafafa;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-    .topbar-custom {
-      background: #1a1e24;
-      color: #fff;
-      padding: 12px 24px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-    }
-    .topbar-brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 600;
-      font-size: 16px;
-      letter-spacing: -0.2px;
-    }
-    .topbar-brand svg {
-      width: 24px;
-      height: 24px;
-      fill: #49cc90;
-    }
-    .topbar-controls {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .topbar-label {
-      font-size: 13px;
-      color: #94a3b8;
-    }
-    .hub-ip-input {
-      background: #2d3748;
-      border: 1px solid #4a5568;
-      color: #fff;
-      padding: 6px 12px;
-      border-radius: 6px;
-      font-size: 13px;
-      outline: none;
-      width: 200px;
-      font-family: monospace;
-    }
-    .hub-ip-input:focus {
-      border-color: #49cc90;
-    }
-    .btn-apply {
-      background: #49cc90;
-      color: #fff;
-      border: none;
-      padding: 6px 14px;
-      border-radius: 6px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.2s;
-    }
-    .btn-apply:hover {
-      background: #3bb67e;
-    }
-    .mixed-content-banner {
-      background: #fffbeb;
-      border-left: 4px solid #f59e0b;
-      padding: 10px 20px;
-      font-size: 13px;
-      color: #92400e;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .mixed-content-banner a {
-      color: #b45309;
-      font-weight: 600;
-      text-decoration: underline;
-    }
-    .banner-close {
-      background: none;
-      border: none;
-      cursor: pointer;
-      font-size: 16px;
-      color: #92400e;
-    }
-    #swagger-ui {
-      max-width: 1200px;
-      margin: 0 auto;
-    }
-    .swagger-ui .topbar {
-      display: none !important;
-    }
-    .swagger-ui .info {
-      margin: 24px 0 16px 0;
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Set up a Harmony-NG Hub, pair network devices, keep your remote buttons working, and check plugin compatibility. Documentation for the avias8 fork.">
+  <title>Harmony-NG • Setup guide</title>
+  <link rel="stylesheet" href="guide.css">
 </head>
-<body>
-  <div class="topbar-custom">
-    <div class="topbar-brand">
-      <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5v-9l6 4.5-6 4.5z"/></svg>
-      <span>Harmony Hub API</span>
-    </div>
-    <div class="topbar-controls">
-      <span class="topbar-label">Target Hub URL:</span>
-      <input type="text" id="hub-url-input" class="hub-ip-input" value="http://harmony.local:8089" placeholder="http://<hub-ip>:8089" />
-      <button class="btn-apply" id="apply-hub-btn">Set Active Server</button>
-    </div>
+<body id="top">
+<a href="#guide" class="skip">Skip to guide</a>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#79e4cc"/><path d="M9 9v14m14-14v14M9 16h14" stroke="#0c2326" stroke-width="3.5" stroke-linecap="round"/><circle cx="16" cy="9" r="2" fill="#0c2326"/></svg>Harmony-NG</a>
+    <span class="edition">avias8 fork</span>
+    <nav aria-label="Project"><a href="api.html">API reference</a><a href="https://github.com/avias8/harmony-ng">GitHub ↗</a></nav>
   </div>
-
-  <div id="mixed-content-warning" class="mixed-content-banner" style="display: none;">
-    <div>
-      <strong>⚠️ Testing against a local HTTP hub from HTTPS (GitHub Pages):</strong>
-      Web browsers block HTTP requests from HTTPS sites (Mixed Content). To execute "Try it out" calls against your local Hub directly:
-      allow <em>Insecure content</em> in your browser's site settings for this domain, or run Swagger UI locally over HTTP.
+</header>
+<div class="wrap layout">
+  <nav class="sections" aria-label="In this guide">
+    <strong>Setup guide</strong>
+    <a href="#start">Before you start</a>
+    <a href="#console">Open the console</a>
+    <a href="#pair">Pair a device</a>
+    <a href="#activities">Activities &amp; keys</a>
+    <a href="#plugins">Apple TV &amp; Matter</a>
+    <a href="#help">Troubleshooting</a>
+    <a href="#developers">For developers</a>
+  </nav>
+  <main id="guide">
+    <div class="hero">
+      <div>
+        <div class="eyebrow">Harmony-NG / User guide</div>
+        <h1>Set up your<br>Harmony Hub</h1>
+        <p>Control your devices over your home network. Start with a Hub, add one device, then test it in an activity.</p>
+        <a class="action" href="#start">Get started <span aria-hidden="true">↓</span></a>
+      </div>
+      <svg class="art" viewBox="0 0 260 240" aria-hidden="true" fill="none">
+        <defs>
+          <linearGradient id="body" x2=".8" y2="1"><stop stop-color="#405466"/><stop offset=".45" stop-color="#182634"/><stop offset="1" stop-color="#07111c"/></linearGradient>
+          <linearGradient id="face" x2=".6" y2="1"><stop stop-color="#70e2c5"/><stop offset="1" stop-color="#276c91"/></linearGradient>
+        </defs>
+        <g stroke="#6ddbc7" opacity=".18"><circle cx="142" cy="120" r="72"/><circle cx="142" cy="120" r="94"/><circle cx="142" cy="120" r="116"/></g>
+        <g transform="translate(146 16) rotate(15 37 100)">
+          <rect width="74" height="202" rx="30" fill="url(#body)" stroke="#6f8798"/>
+          <rect x="9" y="4" width="56" height="192" rx="24" fill="#101a27"/>
+          <rect x="14" y="24" width="46" height="55" rx="6" fill="url(#face)"/>
+          <path d="M24 39h26M24 50h18M24 61h23" stroke="#d6fff4" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="37" cy="110" r="21" stroke="#415567" stroke-width="6"/>
+          <circle cx="37" cy="110" r="12" fill="#293c4c" stroke="#6b899a"/>
+          <g fill="#495f70"><rect x="17" y="141" width="12" height="32" rx="6"/><rect x="45" y="141" width="12" height="32" rx="6"/></g>
+        </g>
+        <path d="M22 162Q24 147 45 143L115 140Q138 139 149 151L176 185Q182 211 155 213H45Q19 213 20 192Z" fill="#070e17" stroke="#617888"/>
+        <path d="M22 164Q24 149 45 145L115 142Q136 141 147 152L173 182Q175 197 154 197H46Q20 197 22 182Z" fill="url(#body)"/>
+        <path d="M89 204h17" stroke="#74f4c5" stroke-width="4" stroke-linecap="round"/>
+        <path d="M56 102q23-24 46 0M64 112q15-16 30 0M73 122q6-7 12 0" stroke="#79e4cc" stroke-width="4" stroke-linecap="round"/>
+      </svg>
     </div>
-    <button class="banner-close" onclick="document.getElementById('mixed-content-warning').style.display='none'">&times;</button>
-  </div>
-
-  <div id="swagger-ui"></div>
-
-  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js"></script>
-  <script>
-    if (window.location.protocol === 'https:') {
-      document.getElementById('mixed-content-warning').style.display = 'flex';
-    }
-
-    const savedHubUrl = localStorage.getItem('harmony_hub_url') || 'http://harmony.local:8089';
-    document.getElementById('hub-url-input').value = savedHubUrl;
-
-    let ui;
-
-    function initSwagger(hubUrl) {
-      ui = SwaggerUIBundle({
-        url: './openapi.yaml',
-        dom_id: '#swagger-ui',
-        deepLinking: true,
-        presets: [
-          SwaggerUIBundle.presets.apis,
-          SwaggerUIStandalonePreset
-        ],
-        plugins: [
-          SwaggerUIBundle.plugins.DownloadUrl
-        ],
-        layout: 'StandaloneLayout',
-        tryItOutEnabled: true,
-        persistAuthorization: true,
-        displayRequestDuration: true,
-        filter: true,
-        onComplete: function() {
-          if (hubUrl) {
-            updateServerUrl(hubUrl);
-          }
-        }
-      });
-    }
-
-    function updateServerUrl(url) {
-      const serverSelect = document.querySelector('.servers select');
-      if (serverSelect) {
-        let matched = false;
-        for (let i = 0; i < serverSelect.options.length; i++) {
-          if (serverSelect.options[i].value.includes(url) || serverSelect.options[i].text.includes(url)) {
-            serverSelect.selectedIndex = i;
-            matched = true;
-            break;
-          }
-        }
-        serverSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }
-
-    document.getElementById('apply-hub-btn').addEventListener('click', () => {
-      let target = document.getElementById('hub-url-input').value.trim();
-      if (!target.startsWith('http://') && !target.startsWith('https://')) {
-        target = 'http://' + target;
-      }
-      document.getElementById('hub-url-input').value = target;
-      localStorage.setItem('harmony_hub_url', target);
-      updateServerUrl(target);
-    });
-
-    document.getElementById('hub-url-input').addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') {
-        document.getElementById('apply-hub-btn').click();
-      }
-    });
-
-    window.onload = () => {
-      initSwagger(savedHubUrl);
-    };
-  </script>
+    <section id="start">
+      <h2>Before you start</h2>
+      <p>Which software is on your Hub?</p>
+      <div class="choices">
+        <article><h3>Original Logitech firmware</h3><p>The local web console requires Harmony-NG firmware. Read the installation and recovery instructions for your model before changing the Hub.</p><a href="https://github.com/avias8/harmony-ng/blob/main/docs/FIRST_INSTALL_HUB.md">First installation guide ↗</a></article>
+        <article><h3>Harmony-NG already installed</h3><p>Use a phone or computer on the same home network as the Hub. Have your Hub administrator sign-in ready.</p><a href="#console">Open your Hub’s console ↓</a></article>
+      </div>
+      <p class="note"><strong>Looking for a download?</strong> This guide covers the avias8 fork. Its desktop Setup app and combined firmware are still in development. Check <a href="https://github.com/avias8/harmony-ng/releases">fork releases</a> for published builds. The installation guide also links to <a href="https://github.com/iranl/harmony-ng/releases">upstream releases</a>, which can have different features.</p>
+    </section>
+    <section id="console">
+      <h2>Open the console</h2>
+      <ol>
+        <li>Find the Hub’s IP address in your router’s connected devices list. If you have several Hubs, match the room name before making changes.</li>
+        <li>In a new tab, type <code>http://&lt;hub-ip&gt;:8089</code> using the actual address in place of <code>&lt;hub-ip&gt;</code>. For example, a Hub at <code>192.168.1.50</code> opens at <code>http://192.168.1.50:8089</code>.</li>
+        <li>Sign in as an administrator. Open <strong>Backup &amp; Restore</strong> and choose <strong>Download Full Backup (JSON)</strong>. Keep the file private. It covers your activities, devices and remote mappings. Preserve plugin pairing data separately.</li>
+      </ol>
+      <p>The console runs on your Hub. This documentation site does not connect to it or need your credentials.</p>
+    </section>
+    <section id="pair">
+      <h2>Pair a network device</h2>
+      <p>The Hub looks for devices supported by installed plugins that advertise network discovery. A plugin supplies the commands and pairing steps for a particular device.</p>
+      <ol>
+        <li>Wake the device. In the Hub menu, open <strong>Plugins &amp; Marketplace</strong>. Look under <strong>Installed</strong> first. If you need a plugin, verify its source and compatibility before installing it from <strong>Marketplace</strong>. Installation requires authentication and an administrator account.</li>
+        <li>Open <strong>Devices Studio</strong>, choose <strong>+ Add network device</strong>, then <strong>Search the network</strong>. Select the device in the correct room. If it is already listed, check the saved name.</li>
+        <li>Follow the prompt on the device. If a code appears, enter it in the Hub console and choose <strong>Send code</strong>. Other devices may ask you to approve the connection on the TV.</li>
+        <li>Give the device a name you can recognize. Review each activity before choosing <strong>Save</strong>.</li>
+      </ol>
+      <p>Only one pairing session can run at a time. Finish or cancel it before starting another. A session expires after five minutes without a step.</p>
+    </section>
+    <section id="activities">
+      <h2>Choose what changes on your remote</h2>
+      <p>Suppose you already control a streaming box by infrared and want to switch to Wi-Fi. Start with a single activity, such as <strong>Watch TV</strong>.</p>
+      <dl class="modes">
+        <div><dt>Replace the old device</dt><dd>Use the network device in this activity. The Hub translates matching commands and keys. Review any commands left on the old device before removing it.</dd></div>
+        <div><dt>Add it</dt><dd>Keep the existing devices. Add the new one and fill only unassigned keys.</dd></div>
+        <div><dt>Leave as is</dt><dd>Save the device without changing this activity. This is a good first choice when you want to test commands individually.</dd></div>
+      </dl>
+      <p>After saving, test navigation, the first command when the activity starts, volume and power off. Confirm that the receiver still handles volume if that was your original setup.</p>
+      <p><a href="https://github.com/avias8/harmony-ng/blob/main/docs/REMOTE.md">Remote controls and layouts ↗</a></p>
+    </section>
+    <section id="plugins">
+      <h2>Apple TV &amp; Matter</h2>
+      <h3>Apple TV <span class="tag">In review</span></h3>
+      <p>The fork’s <a href="https://github.com/avias8/harmony-ng-plugins/pull/1">Apple TV 1.1.0 plugin</a> adds App Switcher, separate Play and Pause commands and 10-second skips. It has no published download on this fork yet.</p>
+      <p class="note"><strong>Already paired?</strong> Different implementations can share the <code>apple-tv</code> ID. Check the publisher and repository before selecting Update. If the origin is unclear, leave the working installation in place. Uninstalling a plugin removes its stored pairing data.</p>
+      <h3>Matter bridge <span class="tag ready">Prerelease</span></h3>
+      <p>The bridge exposes activities to Apple Home and Google Home. It requires compatible Hub firmware with IPv6 support. A matching version number alone does not confirm that the Hub can load IPv6.</p>
+      <ol>
+        <li>Check the <a href="https://github.com/avias8/harmony-matter/releases/tag/v0.3.1">Matter 0.3.1 release</a> and the <a href="https://github.com/avias8/harmony-matter/blob/v0.3.1/README.md">bridge requirements</a> before downloading.</li>
+        <li>On a compatible Hub, install the verified bridge archive through <strong>Plugins &amp; Marketplace</strong>. Start the bridge. Its first pairing QR code appears in <code>/tmp/plugins/harmony-matter.log</code> on the Hub. Keep this log private.</li>
+        <li>In Apple Home, choose <strong>Add Accessory</strong> and scan the bridge QR code. To add Google Home too, read the <a href="https://github.com/avias8/harmony-matter/blob/v0.3.1/README.md#adding-it-to-google-home-as-well">Google Home prerequisites</a> for this uncertified bridge before sharing it. In Apple Home, open the bridge settings and choose <strong>Turn On Pairing Mode</strong> to get a new one-time code.</li>
+      </ol>
+    </section>
+    <section id="help">
+      <h2>Troubleshooting</h2>
+      <details><summary>The console won’t open</summary><p>Confirm the Hub is running Harmony-NG and check its current IP address. Include the port <code>8089</code>. A guest Wi-Fi network can prevent your phone from reaching the Hub.</p></details>
+      <details><summary>I can’t find Add network device</summary><p>Older firmware may lack the pairing session. In <strong>Devices Studio</strong>, choose <strong>Add Device</strong>, select the installed plugin under <strong>Community Plugins</strong>, and use the device’s <strong>Pair</strong> button if available.</p></details>
+      <details><summary>Search finds nothing</summary><p>Check that the device is awake, the plugin is installed and the device and Hub are on the same local network. Some plugins require manual setup. Check the plugin guide before changing network settings.</p></details>
+      <details><summary>The TV shows a code but the Hub keeps waiting</summary><p>Cancel the session. Check whether your firmware includes the <a href="https://github.com/avias8/harmony-ng/pull/9">PIN prompt fix</a>. If it does not, try the device’s own Pair button. Use a fresh code when you restart pairing.</p></details>
+      <details><summary>A button still controls the old device</summary><p>Check the commands listed after saving. An infrared command with no network equivalent may still point to the old device. Test the command on the new device and update that key’s mapping before removing the old one.</p></details>
+    </section>
+    <section id="developers">
+      <h2>For developers</h2>
+      <p>Use <code>GET /api/pair-session</code> to inspect the current session on a compatible Hub. The Hub coordinates discovery and configuration. Plugins own device protocols and credentials.</p>
+      <div class="resources">
+        <a href="api.html">Browse the API <span>→</span></a>
+        <a href="openapi.yaml">OpenAPI specification <span>↓</span></a>
+        <a href="https://github.com/avias8/harmony-ng/blob/main/docs/CORE_AND_PLUGINS.md">Core and plugin responsibilities <span>↗</span></a>
+        <a href="https://github.com/avias8/harmony-ng/blob/main/docs/PLUGINS.md#network-pairing-fields">Plugin manifest fields <span>↗</span></a>
+      </div>
+    </section>
+    <footer><a href="#top">Back to top ↑</a><a href="https://github.com/iranl/harmony-ng">Upstream Harmony-NG ↗</a></footer>
+  </main>
+</div>
 </body>
 </html>
