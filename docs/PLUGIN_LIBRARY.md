@@ -53,6 +53,7 @@ which needs IPv6 in the Hub's kernel), 943,561 bytes, 2,169,005 unpacked, SHA-25
 | `install` | `POST /api/plugins/install {url, sha256}`, 180 s | `read_install`: `403` "Enable authentication…" is `SignInOff` |
 | `remove` | `POST /api/plugins/uninstall {id}` | `read`: refused while a device uses the plugin (the Hub's sentence is shown) |
 | `restart` | `POST /api/plugins/action {id, "action":"restart"}` | `read` |
+| `create_token` | `POST /api/auth/tokens {name, "role":"admin"}` | `read_new_token` → `NewToken` (its `Debug` hides the key); `409` with sign-in off or too many tokens (the Hub's sentence) |
 
 Every call but `auth_me` and `turn_on` carries `Authorization: Bearer <token>` once signed in.
 The Hub downloads and checks the archive itself: no archive passes through an app.
@@ -64,10 +65,29 @@ for an admin.
 
 - **Sign-in off:** the app offers to turn it on with an admin account made there (`sign_in_off`,
   `sign_in_heading(address, true)`): a user name, a password of 8 characters or more, typed twice
-  (`check_account`). Then it signs in with that account. From then on the web UI asks for it too.
+  (`check_account`). Then it signs in with that account. Under the form, `sign_in_effects` says
+  what changes: every client without a credential gets `401` from then on, so the web UI asks
+  to log in, the phone apps ask to sign in once, and anything set up earlier (Home Assistant, a
+  script) needs a key from Connect another app. Keep the password somewhere safe.
 - **Sign-in on:** the app asks for the admin account (`sign_in_heading(address, false)`).
 - The token stays in memory (the phone app may keep it in the Keychain, as for the remote).
   Password fields are emptied once used. No token or password goes into a log.
+- **The Matter bridge needs no key:** it runs on the Hub and calls `127.0.0.1`, which the Hub
+  treats as admin. The casual Matter path is sign-in on, install, pair.
+
+## Connect another app (a key for Home Assistant or a script)
+
+A card at the end of the library (`connect_app_offer`, button `CONNECT_APP`) opens a step for a
+client that cannot sign in itself:
+
+1. The app's name (`APP_NAME`, checked by `check_app_name`: 1–63 characters), then `MAKE_KEY`:
+   `create_token(name)`, always role admin (Home Assistant's update, sync and IR capture need it).
+2. The key, once (`key_made(name)`): shown in full with `COPY`, said plainly to be shown only
+   once. The app does not save it anywhere: not in its settings, not in the Harmony-NG folder
+   (it may be synced, e.g. OneDrive). If an app ever keeps one, only in the OS keychain.
+   Leaving the step forgets it.
+3. `keys_in_web_ui`: where to delete a key (web UI: Settings › System & Services › Open System ›
+   User Accounts & Access Control › Personal Access Tokens). `ANOTHER_KEY` starts over.
 
 ## The screens
 
