@@ -31,6 +31,8 @@
 		<integer>1</integer>
 		<integer>2</integer>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock your saved sign-in for the Harmony Hub you choose.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Harmony-NG finds and controls your Harmony Hubs on this network.</string>
 	<key>NSBonjourServices</key>

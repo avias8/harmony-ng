@@ -1,8 +1,8 @@
-//! A remote drawn from its design (`hng_remotes::design`), as the setup app draws it
-//! (`app/desktop/src/remote_art.rs`): its body, touchscreen, D-pad ring,
-//! rockers and keys, all rounded rectangles placed in the design's units times the scale. A key
-//! the Hub just heard is lit; the whole remote glows while it is heard, its screen brightening
-//! with it.
+//! Product photos for known models, with the shared key names and feedback.
+//! Unidentified RF and Bluetooth remotes use the shared schematic.
+
+mod photo;
+pub use photo::remote_image;
 
 use gpui::{
     BoxShadow, Div, FontWeight, Hsla, Rgba, div, linear_color_stop, linear_gradient, point,
@@ -210,13 +210,13 @@ fn screen_view(rect: Rect, s: f32, heard: f32) -> impl IntoElement {
 
 /// `design` drawn `height` pixels tall. `lit` says which keys the Hub just heard; `heard` (0 to
 /// 1) is how strongly the remote glows; a remote being unpaired is drawn faded.
-pub fn remote_drawing(
+fn remote_drawing(
     design: &Design,
     height: f32,
     lit: impl Fn(&Key) -> bool,
     heard: f32,
     faded: bool,
-) -> impl IntoElement {
+) -> Div {
     let s = height / design.height;
     let (w, h) = (design.width * s, height);
     let rim = mix(rgb(0x3b4c6b), theme::primary(), heard);

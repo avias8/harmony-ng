@@ -1,8 +1,6 @@
 //! The Hubs screen and the Hub page.
 //!
-//! The Hubs screen is the app's home: the Hubs this phone knows, each with whether it answers and
-//! its version, the Hubs found on this Wi-Fi, and a field for an address. A Hub is used by
-//! tapping it; its page comes from the ☰ menu or the button beside it.
+//! Discovery and reachability checks never use saved credentials.
 //!
 //! The Hub page is what the setup app does for a Hub on the network (`app/desktop/src/flows.rs`),
 //! as far as a phone can: what it runs, its online update (the Hub downloads, checks and installs
@@ -18,7 +16,7 @@ use gpui::{
     Task, div, prelude::*, px,
 };
 
-use super::remotes_screen::{note_card, status_line};
+use super::remotes_screen::status_line;
 use super::{CONFIRM_WINDOW, HngApp, Screen, row, row_text};
 use crate::hub::{Hub, HubError, HubStatus, UpdateStatus};
 use crate::store::{self, SavedHub};
@@ -38,11 +36,7 @@ pub enum AfterOpen {
 #[derive(Debug, Clone, PartialEq)]
 enum Look {
     Looking,
-    Up {
-        version: Option<String>,
-        /// The phone holds no working sign-in for it.
-        signed_out: bool,
-    },
+    Up,
     Away,
 }
 
@@ -60,8 +54,7 @@ pub struct HubsState {
     saved: Vec<SavedHub>,
     looks: HashMap<String, Look>,
     probes: Vec<Task<()>>,
-    /// The Hubs screen has a remote to go back to.
-    back_to_remote: bool,
+    pub(super) manual: bool,
     /// What opening a Hub leads to.
     pub after_open: AfterOpen,
 
@@ -106,7 +99,7 @@ impl HubsState {
             saved: Vec::new(),
             looks: HashMap::new(),
             probes: Vec::new(),
-            back_to_remote: false,
+            manual: false,
             after_open: AfterOpen::Remote,
             status: None,
             update: None,
@@ -158,11 +151,39 @@ fn start_problem(e: &HubError) -> String {
 impl HngApp {
     // ---- The Hubs screen -------------------------------------------------------------------------
 
-    /// The Hubs screen; from the remote, it can go back.
+    /// Switching hubs ends the local session, including any pending reads.
     pub(super) fn show_hubs(&mut self, cx: &mut Context<Self>) {
-        let from_remote = self.screen == Screen::Remote;
         self.leave_remote();
-        self.hubs.back_to_remote = from_remote || (self.hubs.back_to_remote && self.hub.is_some());
+        self.hub = None;
+        self.login = None;
+        self.signing_in = false;
+        self.password.update(cx, |p, cx| p.set_text("", cx));
+        self.hubs = HubsState::new();
+        self.home = Default::default();
+        self.plugins = super::plugin_screen::Plugins::new(cx);
+        self.remotes = super::remotes_screen::RemotesScreen::new();
+        self.activities.clear();
+        self.devices.clear();
+        self.current = Default::default();
+        self.device_states.clear();
+        self.loaded = false;
+        self.pending = None;
+        self.target = None;
+        self.steps.clear();
+        self.device_page = None;
+        self.typed.clear();
+        self.tv_text.update(cx, |t, cx| t.set_text("", cx));
+        self.remote_map = None;
+        self.after_start = None;
+        self.keymap = Default::default();
+        self.help = None;
+        self.coast = None;
+        self.swiping = None;
+        self.confirm = None;
+        self.last_sent = None;
+        self.snack = None;
+        self.tab = super::Tab::Activity;
+        self.mode = super::Mode::Buttons;
         self.screen = Screen::Hubs;
         self.home_open = false;
         self.hubs.saved = store::saved_hubs();
@@ -171,78 +192,28 @@ impl HngApp {
         cx.notify();
     }
 
-    /// Asks each known Hub whether it answers, and what it runs.
     fn probe_hubs(&mut self, cx: &mut Context<Self>) {
         self.hubs.probes.clear();
         for saved in self.hubs.saved.clone() {
-            let origin = saved.origin.clone();
-            let token = store::load_login(&origin).map(|l| l.token);
-            self.hubs
-                .looks
-                .entry(origin.clone())
-                .or_insert(Look::Looking);
-            let hub = Hub::new(&origin, token);
-            let task = cx.spawn(async move |this, cx| {
+            let origin = saved.origin;
+            self.hubs.looks.insert(origin.clone(), Look::Looking);
+            let hub = Hub::new(&origin, None);
+            self.hubs.probes.push(cx.spawn(async move |this, cx| {
                 let look = cx
                     .background_spawn(async move {
-                        match hub.status() {
-                            Ok(status) => (
-                                Look::Up {
-                                    version: status.version,
-                                    signed_out: false,
-                                },
-                                status.hub_name,
-                            ),
-                            Err(HubError::Unauthorized) => {
-                                let version = hub
-                                    .get("/health")
-                                    .ok()
-                                    .and_then(|v| v.get("version")?.as_str().map(str::to_string));
-                                (
-                                    Look::Up {
-                                        version,
-                                        signed_out: true,
-                                    },
-                                    None,
-                                )
-                            }
-                            Err(_) => (Look::Away, None),
+                        match hub.get("/health") {
+                            Ok(_) | Err(HubError::Unauthorized | HubError::Status(..)) => Look::Up,
+                            Err(_) => Look::Away,
                         }
                     })
                     .await;
                 this.update(cx, |this, cx| {
-                    let (look, name) = look;
-                    if let Some(name) = name {
-                        store::name_hub(&origin, &name);
-                        if let Some(h) = this.hubs.saved.iter_mut().find(|h| h.origin == origin) {
-                            h.name = name;
-                        }
-                    }
                     this.hubs.looks.insert(origin, look);
                     cx.notify();
                 })
                 .ok();
-            });
-            self.hubs.probes.push(task);
+            }));
         }
-    }
-
-    /// Uses a Hub as the remote.
-    fn use_hub(&mut self, origin: String, name: Option<String>, cx: &mut Context<Self>) {
-        self.hubs.after_open = AfterOpen::Remote;
-        if self.hub.as_ref().is_some_and(|h| h.origin == origin) && self.hubs.back_to_remote {
-            return self.show_remote(cx);
-        }
-        self.open_hub(origin, name, cx);
-    }
-
-    /// The page of a Hub: the one in use, or opened first.
-    fn manage_hub(&mut self, origin: String, cx: &mut Context<Self>) {
-        if self.hub.as_ref().is_some_and(|h| h.origin == origin) && self.hubs.back_to_remote {
-            return self.open_hub_page(cx);
-        }
-        self.hubs.after_open = AfterOpen::HubPage;
-        self.open_hub(origin, None, cx);
     }
 
     /// Where a Hub that let the phone in goes.
@@ -256,7 +227,6 @@ impl HngApp {
 
     pub(super) fn hubs_back(&mut self, cx: &mut Context<Self>) {
         match self.screen {
-            Screen::Hubs if self.hubs.back_to_remote && self.hub.is_some() => self.show_remote(cx),
             Screen::HubPage => self.show_remote(cx),
             Screen::Remotes => self.close_remotes(cx),
             _ => {}
@@ -265,203 +235,193 @@ impl HngApp {
 
     /// Whether the top bar has a back button.
     pub(super) fn has_back(&self) -> bool {
-        match self.screen {
-            Screen::Hubs => self.hubs.back_to_remote && self.hub.is_some(),
-            Screen::HubPage | Screen::Remotes => true,
-            _ => false,
-        }
+        matches!(self.screen, Screen::HubPage | Screen::Remotes)
+    }
+
+    fn hub_card(
+        &self,
+        id: (&'static str, usize),
+        hub: SavedHub,
+        look: &Look,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (dot, state, tint) = match look {
+            Look::Up => (theme::live(), "Online", 0x175672),
+            Look::Away => (theme::muted(), "Unavailable", 0x344256),
+            Look::Looking => (theme::warning(), "Checking…", 0x2b4367),
+        };
+        let address = store::shown_address(&hub.origin);
+        ui::hub_panel(tint)
+            .id(id)
+            .active(|d| d.opacity(0.78))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .pb_2()
+                            .text_size(px(size::SUBTITLE))
+                            .text_color(dot)
+                            .child(ui::dot(dot))
+                            .child(state),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(size::SHEET_TITLE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(hub.name.clone()),
+                    )
+                    .when(address != hub.name, |d| {
+                        d.child(ui::subtitle(address).truncate())
+                    }),
+            )
+            .child(ui::hub_art(100.))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.open_hub(hub.origin.clone(), Some(hub.name.clone()), cx)
+            }))
     }
 
     pub(super) fn hubs_view(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let current = self.hub.as_ref().map(|h| h.origin.clone());
-        let saved = self.hubs.saved.clone();
-        let mut body = div().flex().flex_col().gap_4().child(
-            div()
+        if self.hubs.manual {
+            return div()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .child(ui::screen_title("Your Hubs"))
-                .child(ui::subtitle(if saved.is_empty() {
-                    "Hubs on this Wi-Fi show up here. Tap one to use it."
-                } else {
-                    "Tap a Hub to use it as your remote."
-                })),
-        );
-
-        if !saved.is_empty() {
-            let mut list = div()
-                .flex()
-                .flex_col()
-                .rounded(px(20.))
-                .bg(theme::card())
-                .overflow_hidden();
-            for (i, h) in saved.iter().enumerate() {
-                let in_use = current.as_deref() == Some(h.origin.as_str());
-                let look = self
-                    .hubs
-                    .looks
-                    .get(&h.origin)
-                    .cloned()
-                    .unwrap_or(Look::Looking);
-                let (dot, state): (Hsla, String) = match &look {
-                    Look::Looking => (theme::warning(), "Looking…".into()),
-                    Look::Up {
-                        version,
-                        signed_out,
-                    } => (
-                        theme::live(),
-                        match (version, signed_out) {
-                            (Some(v), false) => format!("Harmony-NG {v}"),
-                            (Some(v), true) => format!("Harmony-NG {v} · sign in"),
-                            (None, _) => "Answers".into(),
-                        },
-                    ),
-                    Look::Away => (theme::error(), "Not answering".into()),
-                };
-                let mut detail = format!("{} · {state}", store::shown_address(&h.origin));
-                if in_use {
-                    detail = format!("In use · {detail}");
-                }
-                let open = h.origin.clone();
-                let name = h.name.clone();
-                let manage = h.origin.clone();
-                list = list.child(
-                    row(("saved-hub", i), i > 0)
+                .gap_4()
+                .child(ui::screen_title("Add a Hub"))
+                .child(
+                    ui::hub_panel(0x175672)
                         .child(
-                            div().relative().child(ui::icon_tile("hub", in_use)).child(
-                                div()
-                                    .absolute()
-                                    .right(px(-2.))
-                                    .bottom(px(-2.))
-                                    .p(px(2.))
-                                    .rounded_full()
-                                    .bg(theme::card())
-                                    .child(ui::dot(dot)),
+                            div().flex_1().min_w_0().text_size(px(size::BODY)).child(
+                                "Enter the address shown in Harmony-NG Setup on your computer.",
                             ),
                         )
-                        .child(row_text(h.name.clone(), detail))
-                        .child(
-                            ui::round_button(
-                                ("hub-manage", i),
-                                "more",
-                                theme::key(),
-                                theme::text(),
-                            )
-                            .size(px(40.))
-                            .on_click(cx.listener(
-                                move |this, _: &ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    this.manage_hub(manage.clone(), cx)
-                                },
-                            )),
-                        )
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.use_hub(open.clone(), Some(name.clone()), cx)
-                        })),
-                );
-            }
-            body = body.child(list);
+                        .child(ui::hub_art(84.)),
+                )
+                .child(self.address.clone())
+                .when_some(self.connect_error.clone(), |d, e| {
+                    d.child(self.error_row(e, cx))
+                })
+                .child(
+                    ui::button("connect", "Connect", Tone::Filled).on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            window.dismiss_virtual_keyboard();
+                            this.connect_typed(cx)
+                        },
+                    )),
+                )
+                .child(ui::subtitle(
+                    "USB installation and recovery are available in the desktop app.",
+                ))
+                .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
+                .into_any_element();
         }
-
-        // Found on the Wi-Fi, not known yet
-        let new: Vec<_> = self
-            .found
-            .iter()
-            .filter(|f| !saved.iter().any(|s| s.origin == f.origin))
-            .cloned()
-            .collect();
-        body = body.child(ui::section_label("On this Wi-Fi"));
-        if !new.is_empty() {
-            let mut list = div()
-                .flex()
-                .flex_col()
-                .rounded(px(20.))
-                .bg(theme::card())
-                .overflow_hidden();
-            for (i, h) in new.into_iter().enumerate() {
-                let detail = format!(
-                    "{}{}",
-                    store::shown_address(&h.origin),
-                    h.version
-                        .as_deref()
-                        .map(|v| format!(" · Harmony-NG {v}"))
-                        .unwrap_or_default()
-                );
-                list = list.child(
-                    row(("found-hub", i), i > 0)
-                        .child(ui::icon_tile("hub", false))
-                        .child(row_text(h.name.clone(), detail))
-                        .child(ui::icon("plus", 20., theme::muted()))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.use_hub(h.origin.clone(), Some(h.name.clone()), cx)
-                        })),
-                );
-            }
-            body = body.child(list);
-        }
-        let status: Option<SharedString> = if self.searching {
-            Some("Looking for Hubs on this Wi-Fi…".into())
-        } else if let Some(e) = &self.search_error {
-            Some(format!("The search failed: {e}").into())
-        } else if self.found.is_empty() {
-            Some("No Hub found on this Wi-Fi.".into())
-        } else if saved
-            .iter()
-            .all(|s| self.found.iter().any(|f| f.origin == s.origin))
-            && self.found.len() == saved.len()
-        {
-            Some("Every Hub found here is in your list.".into())
-        } else {
-            None
-        };
-        body = body.when_some(status, |d, s| {
-            d.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(self.searching, |d| d.child(ui::dot(theme::warning())))
-                    .child(div().flex_1().min_w_0().child(ui::subtitle(s)))
-                    .child(
-                        div()
-                            .id("search-again")
-                            .flex_none()
-                            .px_3()
-                            .py_2()
-                            .rounded_full()
-                            .bg(theme::key())
-                            .text_size(px(size::CAPTION + 1.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .when(self.searching, |d| d.opacity(0.5))
-                            .active(|s| s.opacity(0.7))
-                            .child("Search again")
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx))),
-                    ),
-            )
-        });
-
-        body = body
-            .child(ui::section_label("Add a Hub by its address"))
-            .child(self.address.clone())
+        let saved = &self.hubs.saved;
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(ui::screen_title("Choose a Hub"))
             .when_some(self.connect_error.clone(), |d, e| {
                 d.child(self.error_row(e, cx))
-            })
-            .child(
-                ui::button("connect", "Connect", Tone::Filled).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        this.hubs.after_open = AfterOpen::Remote;
-                        this.connect_typed(cx)
-                    },
-                )),
-            )
-            .child(note_card(
-                "fix",
-                "Installing and recovering",
-                "Putting Harmony-NG on a Hub, and taking one back to Logitech's firmware, \
-                 need the Harmony-NG Setup app on a Mac or PC: they work over USB and keep the \
-                 backups on the computer.",
-            ))
-            .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)));
+            });
+
+        if !saved.is_empty() {
+            let mut list = div().flex().flex_col().gap_3();
+            for (i, h) in saved.iter().cloned().enumerate() {
+                let look = self.hubs.looks.get(&h.origin).unwrap_or(&Look::Looking);
+                list = list.child(self.hub_card(("saved-hub", i), h, look, cx));
+            }
+            body = body.child(ui::section_label("Saved")).child(list);
+        }
+
+        let mut nearby = div().flex().flex_col().gap_3();
+        let mut found = false;
+        for (i, hub) in self.found.iter().enumerate() {
+            if self.hubs.saved.iter().any(|s| s.origin == hub.origin) {
+                continue;
+            }
+            found = true;
+            let h = SavedHub {
+                name: hub.name.clone(),
+                origin: hub.origin.clone(),
+            };
+            nearby = nearby.child(self.hub_card(("nearby-hub", i), h, &Look::Up, cx));
+        }
+        if found {
+            body = body.child(ui::section_label("Nearby")).child(nearby);
+        }
+        if saved.is_empty() && self.found.is_empty() {
+            let (title, detail) = if self.searching {
+                ("Looking for Hubs…", "Searching your Wi-Fi network.")
+            } else if self.search_error.is_some() {
+                (
+                    "Search unavailable",
+                    "Check local network access or enter the Hub address.",
+                )
+            } else {
+                (
+                    "No Hubs found",
+                    "Connect to the same Wi-Fi as your Hub and try again.",
+                )
+            };
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_3()
+                    .py_8()
+                    .px_5()
+                    .rounded(px(22.))
+                    .bg(theme::card())
+                    .text_center()
+                    .child(ui::hub_photo(136.))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                    .child(ui::subtitle(detail)),
+            );
+        }
+        let status = if self.searching {
+            "Searching…"
+        } else {
+            "Search again"
+        };
+        body = body.child(
+            div()
+                .flex()
+                .gap_2()
+                .child(
+                    ui::button("search", status, Tone::Tonal)
+                        .flex_1()
+                        .px_2()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            if !this.searching {
+                                this.probe_hubs(cx);
+                                this.search(cx);
+                            }
+                        })),
+                )
+                .child(
+                    ui::button("manual", "Enter address", Tone::Tonal)
+                        .flex_1()
+                        .px_2()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.hubs.manual = true;
+                            this.connect_error = None;
+                            cx.notify();
+                        })),
+                ),
+        );
+        if self.connect_error.is_some() {
+            body = body.when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)));
+        }
         body.into_any_element()
     }
 
@@ -665,7 +625,6 @@ impl HngApp {
         self.hubs.looks.remove(&hub.origin);
         self.hub_name = "".into();
         self.loaded = false;
-        self.hubs.back_to_remote = false;
         self.show_hubs(cx);
     }
 
@@ -689,21 +648,7 @@ impl HngApp {
             .and_then(|u| u.current_version.clone())
             .or_else(|| h.status.as_ref().and_then(|s| s.version.clone()));
 
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_4()
-            .child(
-                div()
-                    .size(px(64.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(20.))
-                    .bg(theme::accent_container())
-                    .child(ui::icon("hub", 34., theme::on_accent_container())),
-            )
+        let header = ui::hub_panel(0x175672)
             .child(
                 div()
                     .flex_1()
@@ -716,7 +661,8 @@ impl HngApp {
                         Some(v) => format!("{} · Harmony-NG {v}", store::shown_address(&origin)),
                         None => store::shown_address(&origin),
                     })),
-            );
+            )
+            .child(ui::hub_art(80.));
 
         let mut facts: Vec<(&str, String)> = vec![("Address", store::shown_address(&origin))];
         if let Some(v) = &version {
@@ -803,6 +749,7 @@ impl HngApp {
             .child(self.update_card(cx))
             .child(details(facts))
             .child(actions)
+            .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
             .into_any_element()
     }
 

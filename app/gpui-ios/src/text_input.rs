@@ -72,6 +72,7 @@ pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
+    leading_icon: Option<&'static str>,
     /// What the field holds; a password is drawn as bullets.
     content_type: TextContentType,
     /// What the field that goes with this one holds, such as the password for a user name.
@@ -99,6 +100,7 @@ impl TextInput {
             focus_handle: cx.focus_handle(),
             content: "".into(),
             placeholder: placeholder.to_string().into(),
+            leading_icon: None,
             content_type,
             companion: TextContentType::Unspecified,
             masked,
@@ -109,6 +111,11 @@ impl TextInput {
             last_bounds: None,
             is_selecting: false,
         }
+    }
+
+    pub fn with_icon(mut self, icon: &'static str) -> Self {
+        self.leading_icon = Some(icon);
+        self
     }
 
     pub fn text(&self) -> String {
@@ -795,6 +802,29 @@ impl Render for TextInput {
             .text_color(theme::text())
             .text_size(px(17.))
             .line_height(px(24.))
+            .when_some(self.leading_icon, |d, icon| {
+                d.items_center()
+                    .gap_3()
+                    .rounded(px(16.))
+                    .bg(theme::card())
+                    .px_4()
+                    .py_4()
+                    .overflow_hidden()
+                    .border_color(if focused {
+                        theme::accent()
+                    } else {
+                        theme::border()
+                    })
+                    .child(crate::ui::icon(
+                        icon,
+                        21.,
+                        if focused {
+                            theme::accent()
+                        } else {
+                            theme::muted()
+                        },
+                    ))
+            })
             .child(TextElement { input: cx.entity() })
     }
 }

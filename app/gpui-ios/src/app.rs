@@ -35,6 +35,7 @@ mod hubs_screen;
 mod navigation;
 mod plugin_screen;
 mod remotes_screen;
+mod sign_in_screen;
 
 use navigation::Tab;
 
@@ -134,6 +135,7 @@ pub struct HngApp {
     username: Entity<TextInput>,
     password: Entity<TextInput>,
     signing_in: bool,
+    login_locked: bool,
     sign_in_error: Option<String>,
 
     // Remote
@@ -174,8 +176,9 @@ pub struct HngApp {
     /// The device whose page is open (the Ultimate's Device Browser): the keys go to it alone.
     device_page: Option<String>,
 
-    /// The system menu (the ☰ drawer) is open; it opens once when the app starts.
+    /// The selected Hub’s overview is open above the remote controls.
     home_open: bool,
+    home: home_screen::Home,
     /// The tab under the remote.
     tab: Tab,
     /// A favourite of another activity, sent once that activity runs.
@@ -195,13 +198,17 @@ pub struct HngApp {
 
 impl HngApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let address = cx
-            .new(|cx| TextInput::new("10.0.0.245 or hub.local", TextContentType::Unspecified, cx));
+        let address = cx.new(|cx| {
+            TextInput::new("IP address or hostname", TextContentType::Unspecified, cx)
+                .with_icon("hub")
+        });
         let username = cx.new(|cx| {
-            TextInput::new("User name", TextContentType::Username, cx)
+            TextInput::new("Username", TextContentType::Username, cx)
+                .with_icon("account")
                 .with_companion(TextContentType::Password)
         });
-        let password = cx.new(|cx| TextInput::new("Password", TextContentType::Password, cx));
+        let password = cx
+            .new(|cx| TextInput::new("Password", TextContentType::Password, cx).with_icon("lock"));
         let tv_text = cx.new(|cx| TextInput::new("Type here", TextContentType::Unspecified, cx));
         let subscriptions = vec![
             cx.subscribe_in(&tv_text, window, |this, _, _: &Edited, _, cx| {
@@ -210,7 +217,8 @@ impl HngApp {
             cx.subscribe_in(&tv_text, window, |this, _, _: &Submitted, _, cx| {
                 this.tv_enter(cx)
             }),
-            cx.subscribe_in(&address, window, |this, _, _: &Submitted, _, cx| {
+            cx.subscribe_in(&address, window, |this, _, _: &Submitted, window, cx| {
+                window.dismiss_virtual_keyboard();
                 this.connect_typed(cx)
             }),
             cx.subscribe_in(&username, window, |this, _, _: &Submitted, window, cx| {
@@ -226,7 +234,8 @@ impl HngApp {
                         .update(cx, |password, cx| password.set_text(&filled.0, cx));
                 },
             ),
-            cx.subscribe_in(&password, window, |this, _, _: &Submitted, _, cx| {
+            cx.subscribe_in(&password, window, |this, _, _: &Submitted, window, cx| {
+                window.dismiss_virtual_keyboard();
                 this.sign_in(cx)
             }),
         ];
@@ -245,6 +254,7 @@ impl HngApp {
             username,
             password,
             signing_in: false,
+            login_locked: false,
             sign_in_error: None,
             activities: Vec::new(),
             devices: Vec::new(),
@@ -276,6 +286,7 @@ impl HngApp {
             swiping: None,
             device_page: None,
             home_open: false,
+            home: Default::default(),
             tab: Tab::Activity,
             after_start: None,
             plugins: plugin_screen::Plugins::new(cx),
@@ -286,10 +297,7 @@ impl HngApp {
             snack_timer: None,
             _subscriptions: subscriptions,
         };
-        match store::saved_hub() {
-            Some(origin) => app.open_hub(origin, None, cx),
-            None => app.show_hubs(cx),
-        }
+        app.show_hubs(cx);
         app
     }
 
@@ -331,6 +339,9 @@ impl HngApp {
     }
 
     fn connect_typed(&mut self, cx: &mut Context<Self>) {
+        if self.screen != Screen::Hubs {
+            return;
+        }
         let typed = self.address.read(cx).text();
         match hub::normalize_origin(&typed) {
             Some(origin) => self.open_hub(origin, None, cx),
@@ -343,8 +354,11 @@ impl HngApp {
 
     /// Opens a Hub: uses its saved token, and asks the Hub whether that is enough.
     fn open_hub(&mut self, origin: String, name: Option<String>, cx: &mut Context<Self>) {
-        let login = store::load_login(&origin);
-        let hub = Hub::new(&origin, login.as_ref().map(|l| l.token.clone()));
+        if self.screen != Screen::Hubs
+            && !(self.screen == Screen::SignIn && self.login_locked && !self.signing_in)
+        {
+            return;
+        }
         let saved_name = store::saved_hubs()
             .into_iter()
             .find(|h| h.origin == origin)
@@ -354,14 +368,30 @@ impl HngApp {
             .or(saved_name)
             .unwrap_or_else(|| store::shown_address(&origin))
             .into();
-        self.login = login;
-        self.hub = Some(hub.clone());
+
+        self.password.update(cx, |p, cx| p.set_text("", cx));
         self.screen = Screen::Loading;
         self.connect_error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let me = cx.background_spawn(async move { hub.me() }).await;
+            let address = origin.clone();
+            let result = cx
+                .background_spawn(async move {
+                    let login = store::load_login(&address)?;
+                    let hub = Hub::new(&address, login.as_ref().map(|l| l.token.clone()));
+                    let me = hub.me();
+                    Ok::<_, String>((hub, login, me))
+                })
+                .await;
             this.update(cx, |this, cx| {
+                let Ok((hub, login, me)) = result else {
+                    this.hub = Some(Hub::new(&origin, None));
+                    this.show_sign_in(cx);
+                    this.login_locked = true;
+                    return;
+                };
+                this.hub = Some(hub);
+                this.login = login;
                 match me {
                     Ok(me) if !me.auth_enabled || me.authenticated => {
                         store::save_hub(Some(&origin));
@@ -397,6 +427,10 @@ impl HngApp {
 
     fn show_sign_in(&mut self, cx: &mut Context<Self>) {
         self.leave_remote();
+        self.home = Default::default();
+        self.loaded = false;
+        self.home_open = false;
+        self.login_locked = false;
         self.screen = Screen::SignIn;
         self.sign_in_error = None;
         self.password.update(cx, |p, cx| p.set_text("", cx));
@@ -405,13 +439,13 @@ impl HngApp {
 
     fn sign_in(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
-        if self.signing_in {
+        if self.signing_in || self.screen != Screen::SignIn {
             return;
         }
         let username = self.username.read(cx).text().trim().to_string();
         let password = self.password.read(cx).text();
         if username.is_empty() || password.is_empty() {
-            self.sign_in_error = Some("Type your user name and password.".into());
+            self.sign_in_error = Some("Enter your username and password.".into());
             cx.notify();
             return;
         }
@@ -420,7 +454,7 @@ impl HngApp {
         cx.notify();
         let name = hub::token_name(&store::device_name(), &store::today());
         let previous = self.login.clone();
-        cx.spawn(async move |this, cx| {
+        self.tasks.push(cx.spawn(async move |this, cx| {
             let attempt = hub.clone();
             let result = cx
                 .background_spawn(async move { attempt.sign_in(&username, &password, &name) })
@@ -433,19 +467,25 @@ impl HngApp {
                             && let Err(e) = store::save_login(&hub.origin, login)
                         {
                             log::warn!("could not keep the token: {e}");
+                            this.show_snack(
+                                "Signed in for this session only. Couldn't save the login.",
+                                false,
+                                cx,
+                            );
                         }
                         // A token from an earlier sign-in on this Hub is no longer needed.
                         if let Some(old) = previous {
                             let h = hub.clone();
                             cx.background_spawn(async move { h.revoke(&old) }).detach();
                         }
+                        store::remember_hub(&hub.origin, Some(&this.hub_name));
                         this.hub = Some(hub.with_token(login.as_ref().map(|l| l.token.clone())));
                         this.login = login;
                         this.password.update(cx, |p, cx| p.set_text("", cx));
                         this.hub_opened(cx);
                     }
                     Err(HubError::Unauthorized) => {
-                        this.sign_in_error = Some("Wrong user name or password.".into())
+                        this.sign_in_error = Some("Check your username and password.".into())
                     }
                     Err(e) => {
                         this.note_problem(
@@ -458,8 +498,7 @@ impl HngApp {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
@@ -553,7 +592,8 @@ impl HngApp {
     /// Reads the activities and devices (and, the first time, the current activity) again.
     fn reload(&mut self, with_current: bool, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
-        cx.spawn(async move |this, cx| {
+        self.tasks.retain(|t| !t.is_ready());
+        self.tasks.push(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     let current = if with_current {
@@ -594,8 +634,7 @@ impl HngApp {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
@@ -1227,7 +1266,8 @@ impl HngApp {
         what: &'static str,
         call: impl FnOnce() -> Result<(), HubError> + Send + 'static,
     ) {
-        cx.spawn(async move |this, cx| {
+        self.tasks.retain(|t| !t.is_ready());
+        self.tasks.push(cx.spawn(async move |this, cx| {
             let result = cx.background_spawn(async move { call() }).await;
             if let Err(e) = result {
                 this.update(cx, |this, cx| {
@@ -1240,8 +1280,7 @@ impl HngApp {
                 })
                 .ok();
             }
-        })
-        .detach();
+        }));
     }
 
     fn note_sent(&mut self, label: &str, binding: &Binding) {
@@ -1348,54 +1387,6 @@ impl HngApp {
     fn open_sheet(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
         self.sheet = Some(sheet);
         cx.notify();
-    }
-
-    // ---- Views: Connect and Sign in -------------------------------------------------------------
-
-    fn sign_in_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .pb_2()
-                    .child(ui::screen_title("Sign in"))
-                    .child(ui::subtitle(format!(
-                        "{} asks for a user name and password.",
-                        self.hub_name
-                    ))),
-            )
-            .child(self.username.clone())
-            .child(self.password.clone())
-            .when_some(self.sign_in_error.clone(), |d, e| {
-                d.child(self.error_row(e, cx))
-            })
-            .child(
-                ui::button(
-                    "sign-in",
-                    if self.signing_in {
-                        "Signing in…"
-                    } else {
-                        "Sign in"
-                    },
-                    Tone::Filled,
-                )
-                .mt_2()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_in(cx))),
-            )
-            .child(
-                ui::button("other-hub", "Choose another Hub", Tone::Tonal).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another_hub(cx)),
-                ),
-            )
-            .when(self.problems.len() > 0, |d| {
-                d.child(self.problems_row(cx).mt_4())
-            })
-            .into_any_element()
     }
 
     // ---- Views: Remote --------------------------------------------------------------------------
@@ -2678,7 +2669,7 @@ impl HngApp {
         self.help = Some(Help::Sending);
         self.sheet = Some(Sheet::Help);
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        self.tasks.push(cx.spawn(async move |this, cx| {
             let result = cx.background_spawn(async move { hub.help() }).await;
             this.update(cx, |this, cx| {
                 this.help = Some(match result {
@@ -2700,8 +2691,7 @@ impl HngApp {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn answer_help(&mut self, device: String, on: bool, cx: &mut Context<Self>) {
@@ -2711,7 +2701,7 @@ impl HngApp {
         }
         cx.notify();
         let device_again = device.clone();
-        cx.spawn(async move |this, cx| {
+        self.tasks.push(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { hub.help_answer(&device, on) })
                 .await;
@@ -2729,8 +2719,7 @@ impl HngApp {
                 })
                 .ok();
             }
-        })
-        .detach();
+        }));
     }
 
     fn help_sheet(&mut self, cx: &mut Context<Self>) -> Div {
@@ -2947,8 +2936,11 @@ impl HngApp {
     // ---- Frame ----------------------------------------------------------------------------------
 
     fn top_bar(&mut self, cx: &mut Context<Self>) -> Div {
-        let on_home = self.screen == Screen::Remote && self.home_open;
-        let on_remote = self.screen == Screen::Remote && !on_home;
+        if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading) {
+            return self.welcome_bar(cx);
+        }
+        let on_home = self.screen == Screen::Remote && self.home_open && self.home.editor.is_none();
+        let on_remote = self.screen == Screen::Remote && !self.home_open;
         let back = self.has_back();
         let (dot, title): (Option<Hsla>, SharedString) = match self.screen {
             Screen::Remote => (
@@ -3012,6 +3004,18 @@ impl HngApp {
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
                     }),
             )
+            .when(on_home, |d| {
+                d.child(div().flex_1()).child(
+                    ui::round_button("settings", "more", theme::key(), theme::text())
+                        .size(px(44.))
+                        .when(self.hubs.update_ready().is_some(), |d| {
+                            d.border_1().border_color(theme::accent())
+                        })
+                        .on_click(
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.open_hub_page(cx)),
+                        ),
+                )
+            })
     }
 
     fn banner(&self) -> Option<Div> {
@@ -3092,11 +3096,33 @@ impl Render for HngApp {
         if remote && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
         }
+        // A long list must not leave the next page or editor scrolled off screen.
+        let scroll_id = match self.screen {
+            Screen::Remote if home => self.home.scroll_id(),
+            Screen::Remote => "remote",
+            Screen::Hubs if self.hubs.manual => "manual",
+            Screen::Hubs => "hubs",
+            Screen::HubPage => "hub-page",
+            Screen::Remotes => "remotes",
+            Screen::Plugins => "plugins",
+            _ => "login",
+        };
         let body = match self.screen {
-            Screen::Loading => ui::subtitle("Connecting…").into_any_element(),
+            Screen::Loading => div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_4()
+                .pt_12()
+                .child(ui::hub_photo(128.))
+                .child(ui::screen_title(self.hub_name.clone()))
+                .child(ui::subtitle("Connecting…"))
+                .into_any_element(),
             Screen::Hubs => self.hubs_view(cx),
-            Screen::SignIn => self.sign_in_view(cx),
-            Screen::Remote if home => self.home_view(width, cx),
+            Screen::SignIn => {
+                self.sign_in_view(f32::from(window.viewport_size().height - top - bottom), cx)
+            }
+            Screen::Remote if home => self.home_view(cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
             Screen::Remotes => self.remotes_view(width, cx),
@@ -3179,13 +3205,23 @@ impl Render for HngApp {
             .flex()
             .flex_col()
             .bg(theme::canvas())
+            .when(
+                matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading),
+                |d| {
+                    d.bg(gpui::linear_gradient(
+                        180.,
+                        gpui::linear_color_stop(gpui::rgb(0x102b42), 0.),
+                        gpui::linear_color_stop(theme::canvas(), 0.58),
+                    ))
+                },
+            )
             .text_color(theme::text())
             .text_size(px(size::ROW))
             .pt(top)
             .child(self.top_bar(cx))
             .children(self.banner())
             .child(
-                div().id("content").flex_1().overflow_y_scroll().child(
+                div().id(scroll_id).flex_1().overflow_y_scroll().child(
                     // At least the screen's height, so the remote can sit at its bottom.
                     div()
                         .min_h_full()

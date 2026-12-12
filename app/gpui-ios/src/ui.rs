@@ -165,3 +165,55 @@ pub fn activity_icon(activity: &Activity) -> &'static str {
         "tv"
     }
 }
+
+/// The same hardware silhouette at each step from selection to control.
+/// The image is Logitech's 280 × 232 transparent product shot.
+pub fn hub_photo(width: f32) -> impl IntoElement {
+    gpui::img(assets::HUB_PHOTO)
+        .flex_none()
+        .w(px(width))
+        .h(px(width * 232. / 280.))
+}
+
+/// Keep the radio rings behind the product so they never obscure the label.
+pub fn hub_art(width: f32) -> Div {
+    let mut art = div()
+        .relative()
+        .flex_none()
+        .w(px(width))
+        .h(px(width * 232. / 280.));
+    for scale in [1.78, 1.45, 1.15] {
+        let diameter = width * scale;
+        art = art.child(
+            div()
+                .absolute()
+                .left(px((width - diameter) / 2.))
+                .top(px((width * 232. / 280. - diameter) / 2.))
+                .size(px(diameter))
+                .rounded_full()
+                .border_1()
+                .border_color(gpui::rgba(0xbdeaff16))
+                .bg(gpui::rgba(0x92dfff08)),
+        );
+    }
+    art.child(hub_photo(width))
+}
+
+pub fn hub_panel(tint: u32) -> Div {
+    use gpui::{linear_color_stop, linear_gradient, rgb};
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_5()
+        .py_5()
+        .rounded(px(24.))
+        .overflow_hidden()
+        .bg(linear_gradient(
+            110.,
+            linear_color_stop(rgb(0x152135), 0.),
+            linear_color_stop(rgb(tint), 1.),
+        ))
+        .border_1()
+        .border_color(gpui::rgba(0xd3edff14))
+}

@@ -4,12 +4,16 @@ A native Rust app for iOS and macOS, drawn with [GPUI](https://github.com/zed-in
 built to compare with the Tauri + Svelte shell in `app/shell`. Branch `spike/gpui-ios`; not part of
 any build or CI.
 
-It has the shell's three screens, one Rust code base for both systems:
+One Rust code base handles the Hub picker, setup and remote controls on both systems.
 
 - **Connect:** Hubs found over Bonjour (DNS-SD, the code from `app/shell/src/bonjour.rs`) or an
-  address typed in.
+  address typed in. Launch always opens the picker. Saved Hubs are checked via public
+  `/health` without reading any sign-in token.
 - **Sign in:** the password is used once to make a personal access token, then the session is ended,
-  as in `app/ui/src/lib/services/auth.ts`. The token is kept in the Keychain; the password never is.
+  as in `app/ui/src/lib/services/auth.ts`. Only the token goes into Keychain. On iOS the
+  selected Hub’s saved login requires Face ID, Touch ID or device passcode. Existing tokens
+  migrate on selection. Cancelling unlock offers Hub password sign-in. Hubs configured without
+  authentication stay open. Switching Hubs ends the local session.
 - **Remote:** the screens of `docs/UI_DESIGN.md` 7.1 to 7.3: "Everything's off" with activity
   cards; the switch with a progress bar and each step as it runs; and the running remote, with
   device state chips, transport row, VOL and CH rockers, a D-pad with OK, Back, Home, Exit and Mute,
@@ -39,11 +43,23 @@ It has the shell's three screens, one Rust code base for both systems:
   X (Exit), M (Mute), I (Info), G (Guide), = and - (volume), Page Up and Down (channel) and the
   digits work the remote. Arrows and volume repeat while held, as on screen. Not on iOS: GPUI's
   iOS platform delivers no hardware keys (no `pressesBegan`), so an iPad keyboard does nothing.
-- **Getting around**: the ☰ menu opens when the app starts. *This Hub* holds its setup
-  (Activities and devices on the Hub's web page, Plugins, Help while an activity runs); *App*
-  holds this phone's side (who is signed in, kept problems, Choose another Hub, Sign out). Tabs
-  under the remote: *Activity* (the running remote, or the list), *Favorites* (every activity's
-  favourites; one in another activity starts it, then sends), *Devices* (any device's own remote).
+- **Hub overview** opens after sign-in. Tap an activity to start it, a device to control it,
+  or Remotes to manage paired handsets. Activities scroll vertically in two columns.
+  Seven or more activities use shorter tiles.
+  Admins tap Edit, then an activity to change its name or display order. In smaller
+  collections and the device list, tap the sliders to edit an item. Changes save directly to the Hub. Full
+  setup opens the Hub web UI for creation and sequence editing. The top-right menu contains
+  updates, plugins, sign-out and diagnostics. Tap the Hub name to switch Hubs.
+- **Remotes** shows the Hub’s paired handsets. Press a physical key to light it up
+  and see its name. To pair a Sony PS3 Blu-ray remote, hold START and ENTER together
+  until the light blinks, tap Pair, and keep holding until registration completes.
+  This requires Hub firmware with the BD Remote input bridge (`fix/bd-remote-input`),
+  Bluetooth enabled and admin access when authentication is on. The Hub registers
+  the handset as an input. This is separate from pairing a PlayStation console.
+  The app offers first-time pairing even if Bluetooth status omits `bd_remote`.
+  It checks for a registered address via WebSocket and `GET /api/bt-status` after
+  `POST /api/bt-bd-remote`. A 404 on that POST indicates unsupported firmware.
+- **Remote tabs** include Activity, Favorites and Devices. The home button returns to the overview.
 - **Layouts per device**: a chosen device (a chip in one sideways-scrolling row, or from Devices)
   gets a remote for its kind (`src/profiles.rs` sorts and ranks its commands,
   `src/app/device_panel.rs` lays them out). Each reads the same way: a card with what the device is,
@@ -55,7 +71,7 @@ It has the shell's three screens, one Rust code base for both systems:
   sheet of every command by group. A receiver's page scrolls through sound modes, sources (the
   reported one lit), levels, options, zones and a setup-menu pad, with volume and mute docked above
   the tabs.
-- **Plugins** (☰ › Plugins): the desktop setup app's plugin library, in step with it:
+- **Plugins** (… › Plugins): the desktop setup app's plugin library, in step with it:
   the same catalog file (`app/core/src/hub/plugins.json`, the Matter bridge, harmony-matter 0.3.1,
   pinned URL and SHA-256), then the Hub's marketplace, then what the Hub has that neither lists;
   Install, Update and Remove, the free-space check with the Hub's 256 KB reserve, and the desktop
@@ -178,3 +194,28 @@ Gaps met while building it:
 Allow Local Network when asked, check that both Hubs appear, sign in, and compare how the Remote
 screen feels against the Tauri app. Unanswered: scrolling and touch on the device at 120 Hz, memory,
 and launch time.
+
+## Product images
+
+The Hub picker, sign-in and overview use the [Harmony Ultimate Hub product image](https://cdn-cx-images.dynamite.myharmony.com/mh/ssv2/products/hero-ultimatehub-280-232-v1.png)
+from [Logitech Harmony support](https://support.myharmony.com/en-us/hub). The bundled PNG
+is unchanged and represents all Hubs. Discovery does not report the enclosure model.
+Logitech owns the artwork. Redistribution rights have not been verified.
+
+The Remotes screen uses local product photos. `src/remote_art/photo.rs` maps the
+Hub's model IDs to images and key positions. Unknown RF models and generic Bluetooth
+remotes keep the shared drawing until the Hub can identify a specific model.
+
+- Logitech Harmony support supplies the [Elite](https://cdn-cx-images.dynamite.myharmony.com/mh/ssv2/products/hero-elite-160x515-v2.png)
+  (also used for the Pro 2400 handset), [950](https://cdn-cx-images.dynamite.myharmony.com/mh/ssv2/products/hero-950-160x515-v1.png),
+  [Ultimate and Ultimate One](https://cdn-cx-images.dynamite.myharmony.com/mh/ssv2/products/hero-ultimate-152-503-v1.png),
+  [Ultimate Home](https://cdn-cx-images.dynamite.myharmony.com/mh/ssv2/products/hero-ultimatehome-160x515-v1.png),
+  [Touch](https://cdn-cx-images.dynamite.myharmony.com/mh/ssv2/products/hero-touch-154-512-v1.png)
+  and [Companion](https://cdn-cx-images.dynamite.myharmony.com/mh/ssv2/products/hero-homecontrol-160-508-v1.png)
+  product PNGs. These files are unchanged. The Hub does not report handset colour.
+- The [Smart Control handset](https://c1.neweggimages.com/ProductImageCompressAll1280/80-111-078-09.jpg)
+  is framed separately from the Hub in [Newegg's product photo](https://www.newegg.com/logitech-915-000194-universal/p/N82E16880111078).
+  Redistribution rights for the Logitech and Newegg images have not been verified.
+- The [PS3 Bluetooth remote photo by Evan-Amos](https://commons.wikimedia.org/wiki/File:PS3-Bluetooth-Remote.jpg)
+  is public domain. The app shows the original BD remote upright against transparency.
+  Both JPEG photos use a clipped SVG layout exported to PNG for fast display.

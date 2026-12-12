@@ -36,7 +36,7 @@ impl Tab {
 }
 
 /// The outline icon for a device, from its kind.
-fn device_icon(device: &Device) -> &'static str {
+pub(super) fn device_icon(device: &Device) -> &'static str {
     match profiles::kind(device) {
         Kind::Receiver => "volume",
         Kind::Disc => "movie",

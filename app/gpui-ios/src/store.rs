@@ -128,41 +128,86 @@ fn without_hub(list: Vec<SavedHub>, origin: &str) -> Vec<SavedHub> {
 
 #[cfg(target_vendor = "apple")]
 mod keychain {
-    use security_framework::passwords::{
-        delete_generic_password, get_generic_password, set_generic_password,
-    };
+    use security_framework::passwords::{delete_generic_password, get_generic_password};
 
     /// `errSecItemNotFound`
     const NOT_FOUND: i32 = -25300;
 
-    pub fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
-        match get_generic_password(super::SERVICE, account) {
+    #[cfg(target_os = "ios")]
+    const LOCKED: &str = "com.harmony.hubcontrol.hub-token.user-presence";
+
+    fn read(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
+        match get_generic_password(service, account) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.code() == NOT_FOUND => Ok(None),
             Err(e) => Err(format!("keychain error {}", e.code())),
         }
     }
 
+    #[cfg(target_os = "ios")]
+    pub fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
+        // Migrate older tokens before use. Never return the unprotected copy,
+        // including after cancellation of the system authentication prompt.
+        if let Some(bytes) = read(LOCKED, account)? {
+            return Ok(Some(bytes));
+        }
+        if let Some(old) = read(super::SERVICE, account)? {
+            set(account, &old)?;
+            return read(LOCKED, account);
+        }
+        Ok(None)
+    }
+
+    #[cfg(target_os = "ios")]
     pub fn set(account: &str, value: &[u8]) -> Result<(), String> {
-        set_generic_password(super::SERVICE, account, value)
+        use security_framework::{
+            access_control::{ProtectionMode, SecAccessControl},
+            passwords::{AccessControlOptions, PasswordOptions, set_generic_password_options},
+        };
+        let mut options = PasswordOptions::new_generic_password(LOCKED, account);
+        let acl = SecAccessControl::create_with_protection(
+            Some(ProtectionMode::AccessibleWhenPasscodeSetThisDeviceOnly),
+            AccessControlOptions::USER_PRESENCE.bits(),
+        )
+        .map_err(|e| e.to_string())?;
+        options.set_access_control(acl);
+        // Replace the previous item with a fresh access control policy.
+        let _ = delete_generic_password(LOCKED, account);
+        set_generic_password_options(value, options).map_err(|e| e.to_string())?;
+        let _ = delete_generic_password(super::SERVICE, account);
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    pub fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
+        read(super::SERVICE, account)
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    pub fn set(account: &str, value: &[u8]) -> Result<(), String> {
+        security_framework::passwords::set_generic_password(super::SERVICE, account, value)
             .map_err(|e| format!("keychain error {}", e.code()))
     }
 
     pub fn delete(account: &str) {
+        #[cfg(target_os = "ios")]
+        let _ = delete_generic_password(LOCKED, account);
         let _ = delete_generic_password(super::SERVICE, account);
     }
 }
 
-pub fn load_login(origin: &str) -> Option<StoredLogin> {
+/// May display the system Face ID / passcode prompt. Call off the UI thread.
+pub fn load_login(origin: &str) -> Result<Option<StoredLogin>, String> {
     #[cfg(target_vendor = "apple")]
     {
-        let bytes = keychain::get(origin).ok()??;
-        serde_json::from_slice(&bytes).ok()
+        keychain::get(origin)?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()))
+            .transpose()
     }
     #[cfg(not(target_vendor = "apple"))]
     {
         let _ = origin;
-        None
+        Ok(None)
     }
 }
 

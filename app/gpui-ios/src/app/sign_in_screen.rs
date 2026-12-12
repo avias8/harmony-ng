@@ -1,0 +1,195 @@
+//! Shared entry navigation and the selected Hub's password or Keychain sign-in.
+use super::{HngApp, Screen};
+use crate::{
+    store,
+    theme::{self, size},
+    ui,
+};
+use gpui::{
+    AnyElement, ClickEvent, Context, Div, FontWeight, div, linear_color_stop, linear_gradient,
+    prelude::*, px, rgb,
+};
+
+impl HngApp {
+    pub(super) fn welcome_bar(&self, cx: &mut Context<Self>) -> Div {
+        let back =
+            self.screen == Screen::SignIn || (self.screen == Screen::Hubs && self.hubs.manual);
+        div()
+            .h(px(52.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px_4()
+            .when(back, |d| {
+                d.child(
+                    div()
+                        .id("other-hub")
+                        .flex()
+                        .items_center()
+                        .h(px(44.))
+                        .text_color(theme::accent())
+                        .gap_1()
+                        .child(ui::icon("chevron-left", 18., theme::accent()))
+                        .child("Hubs")
+                        .active(|s| s.opacity(0.65))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            window.dismiss_virtual_keyboard();
+                            if this.screen == Screen::Hubs {
+                                this.hubs.manual = false;
+                                this.connect_error = None;
+                                cx.notify();
+                            } else {
+                                this.choose_another_hub(cx)
+                            }
+                        })),
+                )
+                .child(div().flex_1())
+            })
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .text_color(theme::on_accent_container())
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(size::BODY))
+                    .child(ui::icon("signal", 22., theme::accent()))
+                    .child("Harmony-NG"),
+            )
+    }
+
+    pub(super) fn sign_in_view(&self, available: f32, cx: &mut Context<Self>) -> AnyElement {
+        // Leave both fields and the submit button visible above the software keyboard.
+        let compact = available < 570.;
+        let address = self
+            .hub
+            .as_ref()
+            .map(|h| store::shown_address(&h.origin))
+            .filter(|addr| addr.as_str() != self.hub_name.as_ref());
+        let mut form = div()
+            .w_full()
+            .max_w(px(440.))
+            .flex()
+            .flex_col()
+            .gap_3()
+            .px(if compact { px(0.) } else { px(8.) });
+        if !compact {
+            let width = ((available - 452.) / 2.1).clamp(82., 150.);
+            form = form.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .py(px(width * 0.49))
+                    .child(ui::hub_art(width)),
+            );
+        }
+        form = form
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .when(!compact, |d| d.pb_4().pt_1())
+                    .child(
+                        div()
+                            .max_w_full()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(if compact {
+                                size::SHEET_TITLE
+                            } else {
+                                size::SCREEN_TITLE
+                            }))
+                            .child(self.hub_name.clone()),
+                    )
+                    .when(!compact, |d| {
+                        d.when_some(address, |d, addr| d.child(ui::subtitle(addr)))
+                    }),
+            )
+            .child(self.username.clone())
+            .child(self.password.clone())
+            .when_some(self.sign_in_error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .rounded(px(14.))
+                        .p_3()
+                        .bg(theme::power())
+                        .child(ui::error_text(error)),
+                )
+            })
+            .child(
+                div()
+                    .id("sign-in")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .mt_1()
+                    .h(px(54.))
+                    .rounded(px(16.))
+                    .bg(linear_gradient(
+                        100.,
+                        linear_color_stop(rgb(0x65e1ef), 0.),
+                        linear_color_stop(rgb(0x4bb4ff), 1.),
+                    ))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(17.))
+                    .text_color(theme::on_accent())
+                    .active(|d| d.opacity(0.8))
+                    .when(self.signing_in, |d| d.opacity(0.65).child("Signing in…"))
+                    .when(!self.signing_in, |d| {
+                        d.child("Sign in")
+                            .child(ui::icon("arrow-right", 20., theme::on_accent()))
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        window.dismiss_virtual_keyboard();
+                        this.sign_in(cx)
+                    })),
+            );
+        if self.login_locked {
+            form = form.child(
+                ui::button("retry-unlock", "Unlock saved sign-in", ui::Tone::Tonal)
+                    .child(ui::icon("unlock", 18., theme::text()))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        if let Some(hub) = &this.hub {
+                            window.dismiss_virtual_keyboard();
+                            this.open_hub(hub.origin.clone(), Some(this.hub_name.to_string()), cx);
+                        }
+                    })),
+            );
+        } else if cfg!(target_os = "ios") && !compact {
+            let message = "Next time, use Face ID, Touch ID or your passcode to unlock this Hub.";
+            form = form.child(
+                div()
+                    .mt_2()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .child(ui::icon("lock", 18., theme::muted()))
+                    .child(
+                        div()
+                            .max_w(px(290.))
+                            .text_center()
+                            .text_size(px(size::SUBTITLE))
+                            .text_color(theme::muted())
+                            .child(message),
+                    ),
+            );
+        }
+        if self.sign_in_error.is_some() && self.problems.len() > 0 {
+            form = form.child(self.problems_row(cx));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(form)
+            .into_any_element()
+    }
+}

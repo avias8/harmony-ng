@@ -1,31 +1,22 @@
-//! The remotes screen, from the Hub page: the remotes the Hub knows, each drawn as its kind of
-//! remote. A key pressed on a real remote lights up on its drawing and the remote glows; a remote
-//! can be unpaired, and a PS3 Blu-ray remote paired. The list, the drawings, the lighting and the
-//! words are `hng_remotes`, shared with the setup app (docs/REMOTES_SCREEN.md); this file sends
-//! the requests with the phone's client and lays the cards out for a phone.
+//! Handset management for the Hub overview and settings. The shared remotes
+//! crate supplies the models, drawings, key feedback and Bluetooth requests.
+
+mod pairing;
+mod view;
 
 use std::time::{Duration, Instant};
 
-use gpui::{
-    ClickEvent, Context, Div, FontWeight, IntoElement, ParentElement, Styled, Task, div,
-    prelude::*, px,
-};
+use gpui::{Context, Div, FontWeight, ParentElement, Styled, Task, div, prelude::*, px};
 use hng_remotes::api::{self, Problem};
-use hng_remotes::text::{self, Device};
-use hng_remotes::{Event as RemoteEvent, Lights, Remote, Remotes};
+use hng_remotes::text;
+use hng_remotes::{Event as RemoteEvent, Lights, Remotes};
 
 use super::{HngApp, Screen};
 use crate::hub::Hub;
 use crate::live::{self, Event, Live};
-use crate::remote_art::{key_words, remote_drawing};
-use crate::theme::{self, size};
-use crate::ui::{self, Tone};
-
-const DEVICE: Device = Device::Phone;
-/// How long the Hub looks for a PS3 remote, and a little more.
-const PS3_SEARCH_MS: u64 = 20_000;
-/// How tall a remote is drawn.
-const DRAWING_H: f32 = 300.;
+use crate::remote_art::key_words;
+use crate::theme;
+use crate::ui;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Busy {
@@ -53,8 +44,11 @@ pub struct RemotesScreen {
     notice: Option<String>,
     /// The remote whose unpairing waits for an answer.
     confirm: Option<String>,
-    link_lost: bool,
-    ps3_until: Option<u64>,
+    link: Option<bool>,
+    bt_issue: Option<Stop>,
+    pair_started: Option<u64>,
+    pair_task: Option<Task<()>>,
+    last_keys: std::collections::HashMap<String, String>,
     started: Instant,
     live: Option<Live>,
     tasks: Vec<Task<()>>,
@@ -72,8 +66,11 @@ impl RemotesScreen {
             problem: None,
             notice: None,
             confirm: None,
-            link_lost: false,
-            ps3_until: None,
+            link: None,
+            bt_issue: None,
+            pair_started: None,
+            pair_task: None,
+            last_keys: Default::default(),
             started: Instant::now(),
             live: None,
             tasks: Vec::new(),
@@ -92,7 +89,8 @@ impl RemotesScreen {
         self.ticker = None;
         self.busy = None;
         self.confirm = None;
-        self.ps3_until = None;
+        self.pair_started = None;
+        self.pair_task = None;
     }
 }
 
@@ -120,16 +118,18 @@ fn send(hub: &Hub, call: api::Call, doing: &str) -> Result<serde_json::Value, St
 }
 
 /// The remotes the Hub knows: its RF and Bluetooth status.
-fn list(hub: &Hub) -> Result<Remotes, Stop> {
+fn list(hub: &Hub) -> Result<(Remotes, Option<Stop>), Stop> {
     let mut remotes = Remotes::default();
     remotes.apply_rf_status(&send(hub, api::rf_status(), "list its remotes")?);
-    match send(hub, api::bt_status(), "list its remotes") {
-        Ok(bt) => remotes.apply_bt_status(&bt),
-        // a Hub without Bluetooth still has its RF remotes
+    let issue = match pairing::status(hub) {
+        Ok(bt) => {
+            remotes.apply_bt_status(&bt);
+            None
+        }
         Err(stop) if stop.sign_in => return Err(stop),
-        Err(_) => {}
-    }
-    Ok(remotes)
+        Err(stop) => Some(stop),
+    };
+    Ok((remotes, issue))
 }
 
 impl HngApp {
@@ -138,11 +138,7 @@ impl HngApp {
         self.leave_remote();
         self.screen = Screen::Remotes;
         let r = &mut self.remotes;
-        r.stop();
-        r.loaded = false;
-        r.problem = None;
-        r.notice = None;
-        r.lights = Lights::default();
+        *r = RemotesScreen::new();
         r.busy = Some(Busy::Looking);
         cx.notify();
 
@@ -153,9 +149,13 @@ impl HngApp {
                 let r = &mut this.remotes;
                 r.busy = None;
                 match found {
-                    Ok(list) => {
+                    Ok((list, issue)) => {
                         r.remotes = list;
+                        r.bt_issue = issue;
                         r.loaded = true;
+                        if r.remotes.ps3_pairing && r.remotes.ps3.is_none() {
+                            this.watch_pairing(cx);
+                        }
                     }
                     Err(stop) => r.problem = Some(stop),
                 }
@@ -181,17 +181,35 @@ impl HngApp {
 
     pub(super) fn close_remotes(&mut self, cx: &mut Context<Self>) {
         self.remotes.stop();
-        self.open_hub_page(cx);
+        if std::mem::take(&mut self.home.remotes_from_home) {
+            self.show_remote(cx);
+        } else {
+            self.open_hub_page(cx);
+        }
     }
 
     fn remotes_event(&mut self, event: Event, cx: &mut Context<Self>) {
         let r = &mut self.remotes;
         let now = r.now();
         match event {
-            Event::Connected => r.link_lost = false,
-            Event::Disconnected => r.link_lost = true,
+            Event::Connected => r.link = Some(true),
+            Event::Disconnected => r.link = Some(false),
+            Event::Unauthorized => {
+                r.stop();
+                r.problem = Some(stop_for(&Problem::SignInNeeded, "follow the remotes"));
+                r.loaded = false;
+            }
             Event::Remotes(RemoteEvent::Key(key)) => {
                 if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
+                    if key.press {
+                        let name =
+                            if remote.kind == hng_remotes::Kind::Ps3 && key.button == "select" {
+                                "Enter".into()
+                            } else {
+                                key_words(&key.button)
+                            };
+                        r.last_keys.insert(remote.id.clone(), name);
+                    }
                     r.lights.key(&remote, &key, now);
                     self.remotes_tick(cx);
                 }
@@ -199,12 +217,38 @@ impl HngApp {
             Event::Remotes(event) => {
                 // the snapshot of a session that cannot read the remotes holds none
                 if r.loaded {
+                    let had_ps3 = r.remotes.ps3.is_some();
+                    let was_pairing = r.remotes.ps3_pairing;
                     r.remotes.apply(&event);
+                    if !had_ps3 && r.remotes.ps3.is_some() {
+                        r.bt_issue = None;
+                        if r.busy == Some(Busy::Pairing)
+                            || r.busy.is_none()
+                                && !r.problem.as_ref().is_some_and(|stop| stop.sign_in)
+                        {
+                            r.finish_pair(Ok(()));
+                        }
+                    } else if had_ps3 && r.remotes.ps3.is_none() {
+                        r.last_keys.remove("ps3");
+                        r.notice = None;
+                    }
+                    if r.confirm
+                        .as_ref()
+                        .is_some_and(|id| r.remotes.get(id).is_none())
+                    {
+                        r.confirm = None;
+                    }
+                    // Another client can start the same discovery. Follow it
+                    // without sending a second pairing request.
+                    if !was_pairing && r.remotes.ps3_pairing && r.can_pair() {
+                        r.problem = None;
+                        r.notice = None;
+                        self.watch_pairing(cx);
+                    }
                 }
             }
             _ => return,
         }
-        self.remotes_ps3_check();
         cx.notify();
     }
 
@@ -223,9 +267,8 @@ impl HngApp {
                     let now = r.now();
                     // one more frame after the last light, to draw it dark
                     let going = r.lights.active(now.saturating_sub(100));
-                    this.remotes_ps3_check();
                     cx.notify();
-                    going || this.remotes.ps3_until.is_some()
+                    going
                 });
                 if !matches!(going, Ok(true)) {
                     if let Ok(()) = this.update(cx, |this, _| this.remotes.ticker = None) {}
@@ -235,27 +278,8 @@ impl HngApp {
         }));
     }
 
-    /// The end of the Hub's search for a PS3 remote.
-    fn remotes_ps3_check(&mut self) {
-        let r = &mut self.remotes;
-        let Some(until) = r.ps3_until else { return };
-        if r.remotes.ps3.is_some() {
-            r.ps3_until = None;
-            r.busy = None;
-            r.notice = Some(text::PS3_PAIRED.to_owned());
-        } else if r.now() > until && !r.remotes.ps3_pairing {
-            r.ps3_until = None;
-            r.busy = None;
-            r.problem = Some(Stop {
-                title: text::PS3_NOT_FOUND.0.into(),
-                detail: text::PS3_NOT_FOUND.1.into(),
-                sign_in: false,
-            });
-        }
-    }
-
     fn remote_uncheck(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.remotes.busy.is_none() {
+        if self.remotes.busy.is_none() && self.remotes.confirm.is_none() {
             self.remotes.confirm = Some(id);
             self.remotes.notice = None;
             cx.notify();
@@ -265,10 +289,14 @@ impl HngApp {
     fn remote_unpair(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
         let r = &mut self.remotes;
+        if r.busy.is_some() {
+            return;
+        }
         let Some(id) = r.confirm.take() else { return };
         let Some(remote) = r.remotes.get(&id).cloned() else {
             return;
         };
+        r.tasks.retain(|t| !t.is_ready());
         r.busy = Some(Busy::Unpairing(id));
         r.problem = None;
         let gone = remote.clone();
@@ -283,8 +311,10 @@ impl HngApp {
                 let r = &mut this.remotes;
                 r.busy = None;
                 match result {
-                    Ok(list) => {
+                    Ok((list, issue)) => {
                         r.remotes = list;
+                        r.bt_issue = issue;
+                        r.last_keys.remove(&remote.id);
                         r.notice = Some(text::unpaired(&remote.name));
                     }
                     Err(stop) => r.problem = Some(stop),
@@ -299,39 +329,26 @@ impl HngApp {
     fn remote_pair_ps3(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
         let r = &mut self.remotes;
-        if r.busy.is_some() {
+        if !r.can_pair() {
             return;
         }
         r.busy = Some(Busy::Pairing);
         r.problem = None;
         r.notice = None;
-        r.tasks.push(cx.spawn(async move |this, cx| {
+        crate::haptics::tap();
+        r.pair_task = Some(cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move {
-                    let (status, body) = hub.raw(&api::pair_ps3()).map_err(|e| unreachable(&e))?;
-                    match api::read(status, &body) {
-                        Ok(_) => Ok(true),
-                        Err(Problem::NotSupported) => Ok(false),
-                        Err(p) => Err(stop_for(&p, "look for the remote")),
-                    }
-                })
+                .background_spawn(async move { pairing::start(&hub) })
                 .await;
             this.update(cx, |this, cx| {
-                let r = &mut this.remotes;
                 match result {
-                    Ok(true) => {
-                        r.ps3_until = Some(r.now() + PS3_SEARCH_MS);
-                        this.remotes_tick(cx);
+                    Ok(pairing::Start::Searching) => this.watch_pairing(cx),
+                    Ok(pairing::Start::Unavailable(issue)) => {
+                        this.remotes.pair_task = None;
+                        this.remotes.busy = None;
+                        this.remotes.bt_issue = Some(issue);
                     }
-                    Ok(false) => {
-                        r.busy = None;
-                        r.remotes.ps3_supported = false;
-                        r.notice = Some(text::PS3_UNSUPPORTED.to_owned());
-                    }
-                    Err(stop) => {
-                        r.busy = None;
-                        r.problem = Some(stop);
-                    }
+                    Err(stop) => this.remotes.finish_pair(Err(stop)),
                 }
                 cx.notify();
             })
@@ -340,253 +357,31 @@ impl HngApp {
         cx.notify();
     }
 
-    pub(super) fn remotes_view(&mut self, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let r = &self.remotes;
-        let now = r.now();
-        let list = r.remotes.list();
-        let mut body = div().flex().flex_col().gap_4().child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(ui::screen_title(text::TITLE))
-                .child(ui::subtitle(if r.loaded {
-                    text::help(list.len())
-                } else {
-                    format!("Looking at {}…", self.hub_name)
-                })),
-        );
-        if r.link_lost {
-            let m = text::link_lost(DEVICE);
-            body = body.child(note_card("alert", m.title, m.detail));
-        }
-        if let Some(stop) = r.problem.clone() {
-            body = body.child(note_card("alert", stop.title.clone(), stop.detail.clone()));
-            if stop.sign_in {
-                body = body.child(
-                    ui::button("remotes-sign-in", "Sign in as an admin", Tone::Filled).on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.sign_in_for(super::hubs_screen::AfterOpen::Remotes, cx)
-                        }),
-                    ),
-                );
-            } else if !r.loaded {
-                body = body.child(
-                    ui::button("remotes-retry", "Try again", Tone::Tonal)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_remotes(cx))),
-                );
+    /// A Hub may send no WebSocket updates while searching. Poll only during
+    /// registration. Leaving the page or receiving a successful event drops the task.
+    fn watch_pairing(&mut self, cx: &mut Context<Self>) {
+        let Some(hub) = self.hub.clone() else { return };
+        let r = &mut self.remotes;
+        r.busy = Some(Busy::Pairing);
+        r.pair_started = Some(r.now());
+        r.pair_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let reader = hub.clone();
+                let result = cx
+                    .background_spawn(async move { pairing::status(&reader) })
+                    .await;
+                let waiting = this.update(cx, |this, cx| {
+                    let r = &mut this.remotes;
+                    r.check_pair(r.now(), result);
+                    cx.notify();
+                    r.busy == Some(Busy::Pairing)
+                });
+                if !matches!(waiting, Ok(true)) {
+                    break;
+                }
             }
-        }
-        if let Some(Busy::Unpairing(_)) = &r.busy {
-            body = body.child(status_line(theme::warning(), text::UNPAIRING));
-        } else if let Some(notice) = &r.notice {
-            body = body.child(status_line(theme::live(), notice));
-        }
-        if !r.loaded {
-            return body.into_any_element();
-        }
-        if list.is_empty() {
-            body = body.child(note_card("remote", text::NO_REMOTES.0, text::NO_REMOTES.1));
-        }
-        let height = DRAWING_H.min(width * 0.9);
-        for (i, remote) in list.iter().enumerate() {
-            let unpairing = matches!(&r.busy, Some(Busy::Unpairing(id)) if *id == remote.id);
-            let confirming = r.confirm.as_deref() == Some(remote.id.as_str());
-            body = body.child(self.remote_card(i, remote, now, unpairing, confirming, height, cx));
-        }
-        if r.remotes.ps3_supported && r.remotes.ps3.is_none() {
-            body = body.child(self.ps3_card(cx));
-        }
-        body = body.child(
-            ui::button("remotes-done", "Done", Tone::Tonal)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_remotes(cx))),
-        );
-        body.into_any_element()
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn remote_card(
-        &self,
-        i: usize,
-        remote: &Remote,
-        now: u64,
-        unpairing: bool,
-        confirming: bool,
-        height: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let lights = &self.remotes.lights;
-        let heard = lights.glow(&remote.id, now);
-        let id = remote.id.clone();
-        let drawing = remote_drawing(
-            remote.family.design(),
-            height,
-            |key| key.names.iter().any(|n| lights.lit(&remote.id, n, now)),
-            heard,
-            unpairing || confirming,
-        );
-        let status: String = if heard > 0.0 {
-            text::HEARD.into()
-        } else {
-            text::status_line(remote)
-        };
-        let unplaced = lights
-            .unplaced(&remote.id, now)
-            .map(|k| text::unplaced_key(&key_words(k)));
-        let busy = self.remotes.busy.is_some();
-
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded(px(24.))
-            .bg(theme::card())
-            .border_1()
-            .border_color(if heard > 0.0 {
-                theme::accent()
-            } else {
-                theme::border()
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .truncate()
-                                    .child(remote.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(ui::dot(if heard > 0.0 {
-                                        theme::accent()
-                                    } else if remote.connected {
-                                        theme::live()
-                                    } else {
-                                        theme::muted()
-                                    }))
-                                    .child(ui::subtitle(status)),
-                            ),
-                    )
-                    .when(!confirming && !unpairing, |d| {
-                        d.child(
-                            div()
-                                .id(("remote-unpair", i))
-                                .flex_none()
-                                .px_3()
-                                .py_2()
-                                .rounded_full()
-                                .bg(theme::key())
-                                .text_size(px(size::CAPTION + 1.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .when(busy, |d| d.opacity(0.5))
-                                .active(|s| s.opacity(0.7))
-                                .child(text::UNPAIR)
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.remote_uncheck(id.clone(), cx)
-                                })),
-                        )
-                    }),
-            )
-            .child(div().flex().justify_center().py_2().child(drawing))
-            .children(unplaced.map(|line| div().flex().justify_center().child(ui::subtitle(line))));
-        if confirming {
-            card = card.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .rounded(px(16.))
-                    .bg(theme::key())
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(text::UNPAIR_SHORT.0),
-                    )
-                    .child(ui::subtitle(text::UNPAIR_SHORT.1))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .pt_1()
-                            .child(
-                                ui::button(("remote-keep", i), text::KEEP, Tone::Tonal)
-                                    .flex_1()
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.remotes.confirm = None;
-                                        cx.notify()
-                                    })),
-                            )
-                            .child(
-                                ui::button(("remote-yes", i), text::UNPAIR, Tone::Power)
-                                    .flex_1()
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.remote_unpair(cx)
-                                    })),
-                            ),
-                    ),
-            );
-        }
-        card
-    }
-
-    fn ps3_card(&self, cx: &mut Context<Self>) -> Div {
-        let looking = self.remotes.busy == Some(Busy::Pairing);
-        let busy = self.remotes.busy.is_some();
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded(px(24.))
-            .bg(theme::card())
-            .border_1()
-            .border_color(theme::border())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(ui::icon_tile("plus", looking))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(text::PS3_TITLE),
-                    ),
-            )
-            .child(ui::subtitle(if looking {
-                text::PS3_LOOKING
-            } else {
-                text::PS3_HOW
-            }))
-            .child(
-                ui::button(
-                    "ps3-pair",
-                    if looking {
-                        "Looking…"
-                    } else {
-                        text::PS3_PAIR
-                    },
-                    Tone::Filled,
-                )
-                .when(busy, |b| b.opacity(0.5))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.remote_pair_ps3(cx))),
-            )
+        }));
     }
 }
 
