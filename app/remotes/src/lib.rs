@@ -371,7 +371,7 @@ struct LitKey {
 impl Lights {
     /// A key event of `remote` at `now`.
     pub fn key(&mut self, remote: &Remote, key: &KeyPress, now: u64) {
-        self.forget(now);
+        self.expire(now);
         let placed = remote.family.design().key_for(&key.button).is_some();
         // The fallback caption and key history must never contain arbitrary
         // keyboard input. Only known remote controls have lighting state.
@@ -386,8 +386,12 @@ impl Lights {
                 self.unplaced
                     .push((remote.id.clone(), key.button.clone(), now + GLOW_MS));
             }
-            self.keys
-                .retain(|k| !(k.remote == remote.id && k.key == key.button));
+            // RF keyboard dispatch has one active control. Do not accumulate
+            // a sequence of recent digits when the user moves to another key.
+            self.keys.retain(|k| {
+                k.remote != remote.id
+                    || (remote.family != Family::SmartKeyboard && k.key != key.button)
+            });
             self.keys.push(LitKey {
                 remote: remote.id.clone(),
                 key: key.button.clone(),
@@ -435,7 +439,8 @@ impl Lights {
         self.keys.iter().any(|k| now < k.until) || self.glows.iter().any(|(_, u)| now < *u)
     }
 
-    fn forget(&mut self, now: u64) {
+    /// Drop stale controls even if no further event arrives. Call on animation ticks.
+    pub fn expire(&mut self, now: u64) {
         self.keys.retain(|k| now < k.until);
         self.glows.retain(|(_, u)| now < *u);
         self.unplaced.retain(|(_, _, u)| now < *u);
@@ -611,7 +616,10 @@ mod tests {
             assert!(lights.lit(&keyboard.id, name, 120));
             assert!(!lights.lit(&r.rf[0].id, name, 120));
             assert!(!lights.lit(&keyboard.id, name, 100 + LIT_MIN_MS));
+            assert_eq!(lights.keys.len(), 1);
         }
+        lights.expire(100 + LIT_MIN_MS);
+        assert!(lights.keys.is_empty());
     }
 
     #[test]

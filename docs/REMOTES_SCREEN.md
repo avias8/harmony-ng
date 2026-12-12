@@ -57,6 +57,7 @@ its body, `design::Family` (`Model::family`, also `Remote::family`):
 | `Ultimate` | Harmony Ultimate, Ultimate One, Ultimate Home, Touch | Photos of a Harmony Ultimate |
 | `Companion` | Harmony Companion | The Android app's remote shell (`android-app/index.html`, `companionRemoteShell`) |
 | `SmartControl` | Harmony Smart Control | The same shell, its Smart Control rows |
+| `SmartKeyboard` | Harmony Smart Keyboard (US QWERTY) | Logitech Setup Guide, pages 2 and 10 |
 | `Bluetooth` | The Google TV style Bluetooth LE remote | |
 | `Ps3` | The PS3 Blu-ray remote | |
 | `Generic` | An RF remote the Hub does not know, or not yet (`unknown`: a touchscreen remote is until it reports its skin) | The keys every Harmony remote has |
@@ -73,7 +74,7 @@ its body, `design::Family` (`Model::family`, also `Remote::family`):
   Info, Exit and Menu, the D-pad between the rockers, Mute and Back, the transport keys, the
   number pad. **Smart Control**: the same, with the transport keys where the smart home keys are.
 
-Each `Design` is in units of its own width (100): the body (`width`, `height`, `radius`), an
+Each `Design` uses its own coordinates (100 units wide for handhelds, 600 for the keyboard): the body (`width`, `height`, `radius`), an
 optional touchscreen, decor (the D-pad ring, rocker pills, a panel, and `TouchKey`: a touch key
 printed on the body that works the remote's own screen and never reaches the Hub, so it never
 lights; its caption is printed on it) and keys (`names` the Hub reports, `label`, `rect`,
@@ -84,6 +85,45 @@ has its body, and that the drawings carry the names in `rf_keymap.c`, `bt_remote
 
 These are drawings of each kind of remote's shape and layout, made for Harmony-NG; no product
 picture is used.
+
+## Harmony Smart Keyboard
+
+The drawing follows Logitech's [US Setup Guide](https://cdn-cx-images.dynamite.myharmony.com/usermanuals/harmonysmartkeyboard-quickstartguide-en.pdf)
+and [Y-R0019 specifications](https://support.myharmony.com/en-id/harmony-smart-keyboard-specifications)
+(354 × 136 mm). It is a schematic with abbreviated primary legends. The right touchpad,
+click buttons and PC activity key have no verified event mapping. The first activity on the
+Smart Control is Music, so that event is deliberately not assigned to PC.
+
+- The product id is `smart_keyboard`. An unknown slot can also match the exact product name
+  Harmony Smart Keyboard (optionally followed by Remote), or the radio name Smart Keyboard
+  (optionally followed by its own slot suffix). Known EquadIDs take priority over these hints.
+  No keyboard EquadID has been verified. Keep `0x4024` unknown without identifying evidence.
+  In particular, firmware skin 108 is also used by Ultimate Home on Juniper.
+- For a slot whose model remains unknown, choose **Show keyboard** to try this drawing.
+  **Show remote** reverses it. This affects the open view only and survives status refreshes
+  for that slot and remote id. Identification by the Hub, slot removal or reopening the view
+  clears the choice. The Hub, pairing, button maps and model name are unchanged.
+- Both apps use `Design::fit` with the inner card width and available height, and share
+  `Design::label_size`. Small legends disappear below 5.5 px. Desktop preview uses
+  `HNG_SIMULATE=1` and `HNG_DEMO=remotes-keyboard` together, with a synthetic Up press.
+- The display matches named RF controls in the same slot. Examples include Number0–Number9,
+  NumberEnter, DirectionUp, Play and VolumeUp. Fn colour events light V/B/N/M in green,
+  red, yellow and blue order. A physical legend alone does not imply a Hub event.
+  Named editing and navigation controls require Hub support. Letters, punctuation,
+  modifiers, touchpad movement and typing through the Hub are unverified and unsupported.
+- An unmapped keyboard event is discarded before lighting or showing a caption. Only the
+  current keyboard control lights. Both apps clear expired state on ticks and reset it
+  on leaving. Existing numeric remote events can be visible to other Hub subscribers.
+  Use isolated test keys only. Never type a PIN or password to test this feature.
+
+### Verifying a real keyboard
+
+A volunteer who **already** has a Smart Keyboard paired to Harmony-NG can identify its
+active slot using a single safe test button, then share only `model`, `model_name`, `equad_id`
+and `skin` from that slot of `GET /api/rf/status`, plus the layout and version. If a safe
+test setup is available, report which individual controls light and release. No pairing
+changes, raw packets, logs, screenshots, addresses, tokens or typed samples are needed.
+Do not equate absence of a WebSocket event with absence of a radio report.
 
 ## Unchecking and pairing
 
