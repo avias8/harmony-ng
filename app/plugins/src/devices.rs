@@ -2,7 +2,7 @@
 //!
 //! The plugins come from the Hub's marketplace: its default repository is the official one
 //! (iranl/harmony-ng-plugins, [`OFFICIAL_REPOSITORY`]), whose catalog builds each plugin for the
-//! Hub's platform. Only the Matter bridge is in this app's own catalog.
+//! Hub's platform. The app pins the Matter bridge and Apple TV downloads.
 
 /// The official plugin repository, the Hub's default (`plugin_mgr.h`).
 pub const OFFICIAL_REPOSITORY: &str =

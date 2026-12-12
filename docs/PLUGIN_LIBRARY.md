@@ -37,9 +37,10 @@ marketplace) plus two:
 | `unpacked_bytes` | The files' size once unpacked, for `fits` |
 | `pairing` | `"matter"` for the Matter bridge: the help shown after its install |
 
-Today it holds one entry, the Matter bridge: harmony-matter v0.3.1 (the build tested on a Hub,
-which needs IPv6 in the Hub's kernel), 943,561 bytes, 2,169,005 unpacked, SHA-256
-`e7d99a93…1e9d`. A new bridge release changes this file, and so both apps, in one commit.
+The preview pins Matter 0.3.1 and Apple TV 1.1.0 for v4. Setup requires the Hub to
+report the correct platform and, for Matter, IPv6 availability. Older firmware that
+does not report these capabilities needs an update first. After installation, Setup
+checks that the Hub reports the expected enabled, compatible plugin version.
 
 ## Talking to the Hub (`api`)
 
@@ -102,7 +103,15 @@ client that cannot sign in itself:
 
 The library's order: the built-in catalog first (the Matter bridge first), then the Hub's
 marketplace, then what the Hub has that neither lists (Remove only). An id appears once: the
-first list wins. Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
+first list wins, with one exception. A built-in pin can advance to a newer numeric
+x.y.z release from the fork's preview catalog. The Hub sets the catalog URL and
+compatibility. Setup checks both, the v4 platform, matching homepage, exact fork
+release URL, unpacked size and SHA-256 format. The Hub checks the downloaded bytes
+against that digest. The built-in identity and pairing instructions stay in place.
+An Apple TV installation with missing or conflicting source information cannot be
+updated from the card. This protection applies to Setup. Other clients may differ.
+
+Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
 
 ## What do you have? (the device-first choice)
 
@@ -111,10 +120,10 @@ once. The picked things' plugins (`devices::suggestions`, each plugin once) show
 with its `role_name` and `suggestion_line`; a thing's `thing_note` under them (Fire TV: works
 without a plugin; PS5: what each of its three plugins is for). AVA1 is `Advanced` and never first.
 
-These plugins come from the Hub's marketplace: the Hub's default repository is the official one
-(`OFFICIAL_REPOSITORY`), whose catalog gives the build for the Hub's platform (v4, v4-time64)
-and its own compatibility check. Only the Matter bridge is pinned in `plugins.json`. A suggested
-plugin the marketplace lacks says `not_offered`; when the Hub's repositories
+The fork adds its preview catalog before the official catalog on new Hubs. Hubs with
+an explicit repository list keep it. The built-in pins cover Matter and Apple TV
+even without the preview catalog. Other devices use the Hub's marketplace.
+A suggested plugin the marketplace lacks says `not_offered`; when the Hub's repositories
 (`api::repositories`) lack the official one, `add_repository_offer` and `api::add_repository`.
 
 ## A device's setup (pairing with no web UI)
