@@ -177,6 +177,64 @@ impl Hub {
         slow.post(path, body)
     }
 
+    /// One request the remotes screen describes (`hng_remotes::api`): its status and body.
+    pub fn raw(&self, call: &hng_remotes::api::Call) -> Result<(u16, Vec<u8>), String> {
+        let agent = agent(call.timeout);
+        let url = self.url(call.path);
+        let auth = self.token.as_deref().map(|t| format!("Bearer {t}"));
+        let result = match call.method {
+            hng_remotes::api::Method::Get => {
+                let mut req = agent.get(&url);
+                if let Some(a) = &auth {
+                    req = req.header("Authorization", a);
+                }
+                req.call()
+            }
+            hng_remotes::api::Method::Post => {
+                let mut req = agent.post(&url).header("Content-Type", "application/json");
+                if let Some(a) = &auth {
+                    req = req.header("Authorization", a);
+                }
+                req.send(call.body.clone().unwrap_or_default())
+            }
+        };
+        let mut response = result.map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let body = response
+            .body_mut()
+            .read_to_vec()
+            .map_err(|e| e.to_string())?;
+        Ok((status, body))
+    }
+
+    // ---- The Hub itself (docs/API.md 1.2, 2) ---------------------------------------------------
+
+    /// `GET /api/status`: its name, version and whether an update runs. Any session.
+    pub fn status(&self) -> HubResult<HubStatus> {
+        parse(self.get("/api/status")?)
+    }
+
+    /// `GET /api/update-status`: what it runs and what it could update to. Admin.
+    pub fn update_status(&self) -> HubResult<UpdateStatus> {
+        parse(self.get("/api/update-status")?)
+    }
+
+    /// `POST /api/update-check`: asks the update source for a newer release. Admin; the Hub
+    /// downloads the release's version file first.
+    pub fn update_check(&self) -> HubResult<UpdateStatus> {
+        parse(self.post_waiting("/api/update-check", json!({}), Duration::from_secs(45))?)
+    }
+
+    /// `POST /api/update-apply`: the Hub downloads, checks and installs the release, then
+    /// restarts its services. Admin. Gives the id of this run when the Hub has one.
+    pub fn update_apply(&self) -> HubResult<Option<String>> {
+        let answer = self.post_waiting("/api/update-apply", json!({}), Duration::from_secs(20))?;
+        Ok(answer
+            .get("update_run")
+            .and_then(Value::as_str)
+            .map(str::to_string))
+    }
+
     // ---- Remote -------------------------------------------------------------------------------
 
     /// `GET /api/auth/me` with the current token.
@@ -407,6 +465,74 @@ pub struct StoredLogin {
     pub token_id: Option<String>,
     pub username: String,
     pub role: String,
+}
+
+/// What `GET /api/status` says of the Hub, as far as the Hubs screen shows it.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct HubStatus {
+    #[serde(default)]
+    pub hub_name: Option<String>,
+    /// Harmony-NG's version.
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub free_kb: Option<u64>,
+    #[serde(default)]
+    pub total_kb: Option<u64>,
+}
+
+/// `GET /api/update-status` and the answer of `POST /api/update-check` (docs/API.md 2.1, 2.2).
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UpdateStatus {
+    #[serde(default)]
+    pub current_version: Option<String>,
+    /// The newest release the update source has.
+    #[serde(default)]
+    pub remote_version: Option<String>,
+    /// The Hub's own rule: also the way back from a development build. Never compare versions.
+    #[serde(default)]
+    pub update_available: bool,
+    /// `false`: the release is shown but installs with the release bundle, from a computer.
+    #[serde(default = "yes")]
+    pub ota_installable: bool,
+    #[serde(default)]
+    pub release_url: Option<String>,
+    /// The next major version, installed from a computer only; `""` when none.
+    #[serde(default)]
+    pub next_major_version: Option<String>,
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub updating: bool,
+    /// `idle`, `running`, `restarting`, `failed`.
+    #[serde(default)]
+    pub update_state: Option<String>,
+    /// The update's last line of output while it runs.
+    #[serde(default)]
+    pub update_step: Option<String>,
+    #[serde(default)]
+    pub update_error: Option<String>,
+    #[serde(default)]
+    pub update_target: Option<String>,
+    /// The check's sentence (`POST /api/update-check` only).
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+impl UpdateStatus {
+    pub fn state(&self) -> &str {
+        self.update_state.as_deref().unwrap_or("idle")
+    }
+
+    /// A release this phone can install: newer by the Hub's rule, and an online update.
+    pub fn installable(&self) -> bool {
+        self.update_available && self.ota_installable && !self.updating
+    }
+
+    /// A newer major version, installed from a computer.
+    pub fn next_major(&self) -> Option<&str> {
+        self.next_major_version.as_deref().filter(|v| !v.is_empty())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

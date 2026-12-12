@@ -52,6 +52,9 @@ icons!(
     "stop",
     "tv",
     "volume",
+    "remote",
+    "download",
+    "trash",
 );
 
 pub struct Assets;

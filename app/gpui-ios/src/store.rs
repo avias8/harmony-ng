@@ -1,5 +1,5 @@
-//! What the app keeps between launches: the chosen Hub (a small file in Application Support) and
-//! one sign-in token per Hub (the Keychain, as `app/shell/src/credentials.rs` does). The password
+//! What the app keeps between launches: the Hubs it knows and the one in use (small files in
+//! Application Support) and one sign-in token per Hub (the Keychain, as `app/shell/src/credentials.rs` does). The password
 //! is never stored.
 
 use std::path::PathBuf;
@@ -33,6 +33,97 @@ pub fn save_hub(origin: Option<&str>) {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+/// A Hub the phone knows: the Hubs screen lists them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SavedHub {
+    /// `http://10.0.0.245:8089`
+    pub origin: String,
+    /// The Hub's own name when it gave one, else its address.
+    pub name: String,
+}
+
+/// The Hubs this phone knows, the last used first. The Hub of an older version of the app (the
+/// `hub` file alone) is one of them.
+pub fn saved_hubs() -> Vec<SavedHub> {
+    let kept = data_dir()
+        .and_then(|d| std::fs::read(d.join("hubs.json")).ok())
+        .and_then(|b| serde_json::from_slice::<Vec<SavedHub>>(&b).ok())
+        .unwrap_or_default();
+    match saved_hub() {
+        Some(origin) if !kept.iter().any(|h| h.origin == origin) => with_hub(kept, &origin, None),
+        _ => kept,
+    }
+}
+
+fn write_hubs(list: &[SavedHub]) {
+    let Some(dir) = data_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(bytes) = serde_json::to_vec_pretty(list) {
+        let _ = std::fs::write(dir.join("hubs.json"), bytes);
+    }
+}
+
+/// Keeps `origin` first in the list, with its name when one is given.
+pub fn remember_hub(origin: &str, name: Option<&str>) {
+    write_hubs(&with_hub(saved_hubs(), origin, name));
+}
+
+/// Gives a known Hub its own name, where it is in the list.
+pub fn name_hub(origin: &str, name: &str) {
+    let name = name.trim();
+    let mut list = saved_hubs();
+    let Some(hub) = list.iter_mut().find(|h| h.origin == origin) else {
+        return;
+    };
+    if name.is_empty() || hub.name == name {
+        return;
+    }
+    hub.name = name.to_string();
+    write_hubs(&list);
+}
+
+/// Forgets a Hub: out of the list, its token out of the Keychain, no longer the one in use.
+pub fn forget_hub(origin: &str) {
+    write_hubs(&without_hub(saved_hubs(), origin));
+    forget_login(origin);
+    if saved_hub().as_deref() == Some(origin) {
+        save_hub(None);
+    }
+}
+
+/// The address shown for an origin: `10.0.0.245`, with the port only when it is not 8089.
+pub fn shown_address(origin: &str) -> String {
+    let rest = origin
+        .trim_start_matches("http://")
+        .trim_start_matches("https://");
+    rest.strip_suffix(":8089").unwrap_or(rest).to_string()
+}
+
+fn with_hub(mut list: Vec<SavedHub>, origin: &str, name: Option<&str>) -> Vec<SavedHub> {
+    let old = list
+        .iter()
+        .position(|h| h.origin == origin)
+        .map(|i| list.remove(i));
+    let name = name
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .or(old.map(|h| h.name))
+        .unwrap_or_else(|| shown_address(origin));
+    list.insert(
+        0,
+        SavedHub {
+            origin: origin.to_string(),
+            name,
+        },
+    );
+    list
+}
+
+fn without_hub(list: Vec<SavedHub>, origin: &str) -> Vec<SavedHub> {
+    list.into_iter().filter(|h| h.origin != origin).collect()
 }
 
 #[cfg(target_vendor = "apple")]
@@ -139,7 +230,23 @@ pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::civil_from_days;
+    use super::*;
+
+    #[test]
+    fn the_hub_list_keeps_the_last_used_first() {
+        let list = with_hub(Vec::new(), "http://10.0.0.5:8089", None);
+        assert_eq!(list[0].name, "10.0.0.5");
+        let list = with_hub(list, "http://10.0.0.9:8089", Some("Den"));
+        let list = with_hub(list, "http://10.0.0.5:8089", Some("Living room"));
+        let names: Vec<_> = list.iter().map(|h| h.name.as_str()).collect();
+        assert_eq!(names, ["Living room", "Den"]);
+        // a later open without a name keeps the one it had
+        let list = with_hub(list, "http://10.0.0.9:8089", None);
+        assert_eq!(list[0].name, "Den");
+        let list = without_hub(list, "http://10.0.0.9:8089");
+        assert_eq!(list.len(), 1);
+        assert_eq!(shown_address("http://hub.local:8080"), "hub.local:8080");
+    }
 
     #[test]
     fn dates() {

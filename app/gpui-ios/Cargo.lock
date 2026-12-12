@@ -1980,6 +1980,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gpui_platform_ios",
+ "hng-remotes",
  "libc",
  "log",
  "objc2 0.6.5",
@@ -1990,6 +1991,13 @@ dependencies = [
  "tungstenite",
  "unicode-segmentation",
  "ureq",
+]
+
+[[package]]
+name = "hng-remotes"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -30,8 +30,10 @@ use crate::ui::{self, Tone};
 use serde_json::Value;
 
 mod device_panel;
+mod hubs_screen;
 mod navigation;
 mod plugin_screen;
+mod remotes_screen;
 
 use navigation::Tab;
 
@@ -41,9 +43,14 @@ const CONFIRM_WINDOW: Duration = Duration::from_secs(4);
 #[derive(Clone, Copy, PartialEq)]
 enum Screen {
     Loading,
-    Connect,
+    /// The app's home: the Hubs this phone knows and finds (`hubs_screen.rs`).
+    Hubs,
     SignIn,
     Remote,
+    /// One Hub: its update, remotes, plugins, sign-in (`hubs_screen.rs`).
+    HubPage,
+    /// The remotes the Hub knows (`remotes_screen.rs`).
+    Remotes,
     /// The plugin library (`plugin_screen.rs`).
     Plugins,
 }
@@ -175,6 +182,10 @@ pub struct HngApp {
     after_start: Option<(String, setup::Button)>,
     /// The plugin library's state.
     plugins: plugin_screen::Plugins,
+    /// The Hubs screen's and the Hub page's state.
+    hubs: hubs_screen::HubsState,
+    /// The remotes screen's state.
+    remotes: remotes_screen::RemotesScreen,
 
     live: Option<Live>,
     tasks: Vec<Task<()>>,
@@ -269,6 +280,8 @@ impl HngApp {
             tab: Tab::Activity,
             after_start: None,
             plugins: plugin_screen::Plugins::new(cx),
+            hubs: hubs_screen::HubsState::new(),
+            remotes: remotes_screen::RemotesScreen::new(),
             live: None,
             tasks: Vec::new(),
             snack_timer: None,
@@ -276,7 +289,7 @@ impl HngApp {
         };
         match store::saved_hub() {
             Some(origin) => app.open_hub(origin, None, cx),
-            None => app.show_connect(cx),
+            None => app.show_hubs(cx),
         }
         app
     }
@@ -292,13 +305,7 @@ impl HngApp {
         self.link = Link::Connecting;
     }
 
-    // ---- Connect --------------------------------------------------------------------------------
-
-    fn show_connect(&mut self, cx: &mut Context<Self>) {
-        self.leave_remote();
-        self.screen = Screen::Connect;
-        self.search(cx);
-    }
+    // ---- Finding Hubs (the Hubs screen is `hubs_screen.rs`) -------------------------------------
 
     fn search(&mut self, cx: &mut Context<Self>) {
         if self.searching {
@@ -339,8 +346,14 @@ impl HngApp {
     fn open_hub(&mut self, origin: String, name: Option<String>, cx: &mut Context<Self>) {
         let login = store::load_login(&origin);
         let hub = Hub::new(&origin, login.as_ref().map(|l| l.token.clone()));
+        let saved_name = store::saved_hubs()
+            .into_iter()
+            .find(|h| h.origin == origin)
+            .map(|h| h.name);
+        let given = name.clone();
         self.hub_name = name
-            .unwrap_or_else(|| origin.trim_start_matches("http://").to_string())
+            .or(saved_name)
+            .unwrap_or_else(|| store::shown_address(&origin))
             .into();
         self.login = login;
         self.hub = Some(hub.clone());
@@ -353,10 +366,12 @@ impl HngApp {
                 match me {
                     Ok(me) if !me.auth_enabled || me.authenticated => {
                         store::save_hub(Some(&origin));
-                        this.show_remote(cx);
+                        store::remember_hub(&origin, given.as_deref());
+                        this.hub_opened(cx);
                     }
                     Ok(_) | Err(HubError::Unauthorized) => {
                         store::save_hub(Some(&origin));
+                        store::remember_hub(&origin, given.as_deref());
                         this.show_sign_in(cx);
                     }
                     Err(e) => {
@@ -365,7 +380,7 @@ impl HngApp {
                             format!("GET {origin}/api/auth/me\n{e:?}"),
                         );
                         this.connect_error = Some(format!("{e} at {origin}"));
-                        this.show_connect(cx);
+                        this.show_hubs(cx);
                     }
                 }
                 cx.notify();
@@ -376,12 +391,7 @@ impl HngApp {
     }
 
     fn choose_another_hub(&mut self, cx: &mut Context<Self>) {
-        store::save_hub(None);
-        self.hub = None;
-        self.hub_name = "".into();
-        self.login = None;
-        self.loaded = false;
-        self.show_connect(cx);
+        self.show_hubs(cx);
     }
 
     // ---- Sign in --------------------------------------------------------------------------------
@@ -433,7 +443,7 @@ impl HngApp {
                         this.hub = Some(hub.with_token(login.as_ref().map(|l| l.token.clone())));
                         this.login = login;
                         this.password.update(cx, |p, cx| p.set_text("", cx));
-                        this.show_remote(cx);
+                        this.hub_opened(cx);
                     }
                     Err(HubError::Unauthorized) => {
                         this.sign_in_error = Some("Wrong user name or password.".into())
@@ -654,6 +664,8 @@ impl HngApp {
                 }
             }
             Event::ConfigChanged => self.reload(false, cx),
+            // the remotes screen follows these on its own connection
+            Event::Remotes(_) => return,
         }
         cx.notify();
     }
@@ -1341,93 +1353,6 @@ impl HngApp {
     }
 
     // ---- Views: Connect and Sign in -------------------------------------------------------------
-
-    fn connect_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .rounded(px(20.))
-            .bg(theme::card())
-            .overflow_hidden();
-        for (i, h) in self.found.clone().into_iter().enumerate() {
-            let detail = format!(
-                "{}{}",
-                h.origin.trim_start_matches("http://"),
-                h.version
-                    .as_deref()
-                    .map(|v| format!(" · version {v}"))
-                    .unwrap_or_default()
-            );
-            list = list.child(
-                row(("hub", i), i > 0)
-                    .child(ui::icon_tile("hub", false))
-                    .child(row_text(h.name.clone(), detail))
-                    .child(ui::icon("chevron-right", 20., theme::muted()))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.open_hub(h.origin.clone(), Some(h.name.clone()), cx)
-                    })),
-            );
-        }
-        let status: Option<SharedString> = if self.searching {
-            Some("Looking for Hubs on this network…".into())
-        } else if let Some(e) = &self.search_error {
-            Some(format!("Search failed: {e}").into())
-        } else if self.found.is_empty() {
-            Some("No Hub found on this network.".into())
-        } else {
-            None
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(ui::screen_title("Connect to a Hub"))
-                    .child(ui::subtitle("Hubs on this Wi-Fi show up here.")),
-            )
-            .when(!self.found.is_empty(), |d| d.child(list))
-            .when_some(status, |d, s| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .when(self.searching, |d| d.child(ui::dot(theme::warning())))
-                        .child(ui::subtitle(s)),
-                )
-            })
-            .child(
-                ui::button(
-                    "search",
-                    if self.searching {
-                        "Searching…"
-                    } else {
-                        "Search again"
-                    },
-                    Tone::Tonal,
-                )
-                .when(self.searching, |b| b.opacity(0.5))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx))),
-            )
-            .child(ui::section_label("Or type its address"))
-            .child(self.address.clone())
-            .when_some(self.connect_error.clone(), |d, e| {
-                d.child(self.error_row(e, cx))
-            })
-            .child(
-                ui::button("connect", "Connect", Tone::Filled)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect_typed(cx))),
-            )
-            .when(self.problems.len() > 0, |d| {
-                d.child(self.problems_row(cx).mt_4())
-            })
-            .into_any_element()
-    }
 
     fn sign_in_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         div()
@@ -3025,16 +2950,17 @@ impl HngApp {
 
     fn top_bar(&mut self, cx: &mut Context<Self>) -> Div {
         let on_remote = self.screen == Screen::Remote;
-        let (dot, title): (Option<Hsla>, SharedString) = if on_remote {
-            (
+        let back = self.has_back();
+        let (dot, title): (Option<Hsla>, SharedString) = match self.screen {
+            Screen::Remote => (
                 Some(match self.link {
                     Link::Live => theme::live(),
                     _ => theme::warning(),
                 }),
                 self.hub_name.clone(),
-            )
-        } else {
-            (None, "Harmony-NG".into())
+            ),
+            Screen::HubPage | Screen::Remotes => (None, self.hub_name.clone()),
+            _ => (None, "Harmony-NG".into()),
         };
         div()
             .h(px(52.))
@@ -3049,8 +2975,16 @@ impl HngApp {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(cx))),
                 )
             })
+            .when(back, |d| {
+                d.child(
+                    ui::round_button("back", "chevron-left", theme::key(), theme::text())
+                        .size(px(40.))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.hubs_back(cx))),
+                )
+            })
             .child(
                 div()
+                    .id("top-title")
                     .flex()
                     .items_center()
                     .gap_2()
@@ -3060,14 +2994,20 @@ impl HngApp {
                         div()
                             .text_size(px(size::ROW))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(if on_remote {
+                            .text_color(if on_remote || back {
                                 theme::text()
                             } else {
                                 theme::muted()
                             })
                             .truncate()
                             .child(title),
-                    ),
+                    )
+                    // the Hub's name opens the Hubs screen: another Hub is a tap away
+                    .when(on_remote, |d| {
+                        d.child(ui::icon("chevron-down", 16., theme::muted()))
+                            .active(|s| s.opacity(0.7))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
+                    }),
             )
     }
 
@@ -3150,9 +3090,11 @@ impl Render for HngApp {
         }
         let body = match self.screen {
             Screen::Loading => ui::subtitle("Connecting…").into_any_element(),
-            Screen::Connect => self.connect_view(cx),
+            Screen::Hubs => self.hubs_view(cx),
             Screen::SignIn => self.sign_in_view(cx),
             Screen::Remote => self.tab_view(width, cx),
+            Screen::HubPage => self.hub_page_view(cx),
+            Screen::Remotes => self.remotes_view(width, cx),
             Screen::Plugins => self.plugins_view(cx),
         };
         let sheet = self

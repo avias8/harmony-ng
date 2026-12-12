@@ -12,6 +12,7 @@ mod plugins;
 mod press;
 mod problems;
 mod profiles;
+mod remote_art;
 mod sender;
 mod setup;
 mod store;

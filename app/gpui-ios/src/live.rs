@@ -43,6 +43,8 @@ pub enum Event {
         detail: String,
         what: Option<String>,
     },
+    /// What the remotes screen follows: the remotes' status and the keys pressed on them.
+    Remotes(hng_remotes::Event),
 }
 
 /// Stops the thread when dropped.
@@ -294,6 +296,22 @@ fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<E
 
 /// The events of one frame the remote cares about.
 pub fn parse(v: &Value) -> Vec<Event> {
+    let mut out = parse_remote_state(v);
+    if let Some(Value::String(kind)) = v.get("type")
+        && matches!(
+            kind.as_str(),
+            "snapshot" | "rf_status" | "bt_status" | "button"
+        )
+    {
+        let event = hng_remotes::parse_event(&v.to_string());
+        if event != hng_remotes::Event::Other {
+            out.push(Event::Remotes(event));
+        }
+    }
+    out
+}
+
+fn parse_remote_state(v: &Value) -> Vec<Event> {
     let kind = v.get("type").and_then(Value::as_str).unwrap_or_default();
     let from = |v: &Value| serde_json::from_value::<CurrentActivity>(v.clone()).ok();
     let states = |v: Option<&Value>| -> Vec<DeviceState> {
@@ -399,6 +417,17 @@ mod tests {
         assert!(matches!(parse(&devices)[0], Event::ConfigChanged));
         let keys = json!({"type": "config_changed", "files": ["remote_map"]});
         assert!(matches!(parse(&keys)[0], Event::ConfigChanged));
-        assert!(parse(&json!({"type": "bt_status"})).is_empty());
+        let press = json!({"type": "button", "source": "remote_rf", "slot": 2,
+            "button": "VolumeUp", "action": "press"});
+        assert!(matches!(
+            &parse(&press)[..],
+            [Event::Remotes(hng_remotes::Event::Key(k))] if k.button == "VolumeUp" && k.slot == Some(2)
+        ));
+        // the remotes' status is the remotes screen's alone
+        assert!(matches!(
+            &parse(&json!({"type": "bt_status"}))[..],
+            [Event::Remotes(hng_remotes::Event::BtStatus(_))]
+        ));
+        assert!(parse(&json!({"type": "hub_status"})).is_empty());
     }
 }

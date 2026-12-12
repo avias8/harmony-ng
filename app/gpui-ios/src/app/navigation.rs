@@ -127,8 +127,32 @@ impl HngApp {
         hub_items = hub_items
             .child(
                 menu_row(
-                    "menu-setup",
+                    "menu-hub",
                     "hub",
+                    "This Hub",
+                    Some("Software update, sign-in, forget it"),
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.menu_open = false;
+                    this.open_hub_page(cx)
+                })),
+            )
+            .child(
+                menu_row(
+                    "menu-remotes",
+                    "remote",
+                    "Remotes",
+                    Some("The remotes it knows, live"),
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.menu_open = false;
+                    this.open_remotes(cx)
+                })),
+            )
+            .child(
+                menu_row(
+                    "menu-setup",
+                    "list",
                     "Activities and devices",
                     Some("Add and change them on the Hub's web page"),
                 )
@@ -177,12 +201,18 @@ impl HngApp {
                     .flex()
                     .flex_col()
                     .child(
-                        menu_row("menu-other-hub", "hub", "Choose another Hub", None).on_click(
-                            cx.listener(|this, _: &ClickEvent, _, cx| {
+                        menu_row(
+                            "menu-other-hub",
+                            "home",
+                            "Your Hubs",
+                            Some("Switch to another Hub, or add one"),
+                        )
+                        .on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
                                 this.menu_open = false;
                                 this.choose_another_hub(cx)
-                            }),
-                        ),
+                            },
+                        )),
                     )
                     .when(self.login.is_some(), |d| {
                         d.child(
