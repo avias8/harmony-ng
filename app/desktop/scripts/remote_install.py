@@ -177,11 +177,16 @@ def verify_backup(path):
 
 def backup(ssh, token):
     directory = backup_folder(token)
-    tmp = "/tmp/hng-backup-" + os.urandom(8).hex()
+    # BusyBox dispatches by executable name. Randomize the directory, not argv[0].
+    scratch = "/tmp/hng-backup-" + os.urandom(8).hex()
+    tmp = scratch + "/busybox"
+    created = False
     fd, name = tempfile.mkstemp(dir=directory, suffix=".partial")
     path = Path(name)
     try:
         with os.fdopen(fd, "wb") as archive:
+            subprocess.run([*ssh, "mkdir -m 700 " + scratch], capture_output=True, timeout=20, check=True)
+            created = True
             ssh_hostkeys.stage_busybox(ssh, ROOT / "bin/busybox", tmp, check=True)
             subprocess.run([*ssh, f"cd / && {tmp} tar -cf - data opt/luadraws etc"],
                            stdout=archive, stderr=subprocess.PIPE, timeout=900, check=True)
@@ -189,11 +194,13 @@ def backup(ssh, token):
             os.fsync(archive.fileno())
         verify_backup(path)
         path.rename(path.with_suffix(".tar"))
-    except (OSError, subprocess.SubprocessError, tarfile.TarError) as error:
+    except (OSError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as error:
         raise Stop("backup") from error
     finally:
         path.unlink(missing_ok=True)
-        subprocess.run([*ssh, "rm -f " + tmp], capture_output=True, timeout=20)
+        if created:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run([*ssh, f"rm -f {tmp} && rmdir {scratch}"], capture_output=True, timeout=20)
 
 
 def run_deploy(key, check):

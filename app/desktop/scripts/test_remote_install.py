@@ -85,6 +85,39 @@ class Remote(unittest.TestCase):
             with self.assertRaisesRegex(r.Stop, "backup"):
                 r.verify_backup(archive)
 
+    def test_backup_uses_busybox_dispatch_and_keeps_only_complete_archives(self):
+        def transfer(command, **kwargs):
+            if "stdout" not in kwargs:
+                return
+            self.assertIn("/busybox tar -cf - data opt/luadraws etc", command[-1])
+            with tarfile.open(fileobj=kwargs["stdout"], mode="w") as out:
+                for name in ("etc/conf", "data/file", "opt/luadraws/file"):
+                    item = tarfile.TarInfo(name)
+                    item.size = 4
+                    out.addfile(item, io.BytesIO(b"test"))
+
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(r, "backup_folder", return_value=Path(tmp)),
+              patch.object(r.ssh_hostkeys, "stage_busybox") as stage,
+              patch.object(r.subprocess, "run", side_effect=transfer) as run):
+            r.backup(["ssh"], "a"*64)
+            path = stage.call_args.args[2]
+            self.assertRegex(path, r"^/tmp/hng-backup-[a-f0-9]{16}/busybox$")
+            self.assertIn(path, run.call_args_list[1].args[0][-1])
+            self.assertIn("rm -f " + path, run.call_args.args[0][-1])
+            saved, = Path(tmp).glob("*.tar")
+            r.verify_backup(saved)
+            run.side_effect = None  # transport succeeds but produces no bytes
+            with self.assertRaisesRegex(r.Stop, "backup"):
+                r.backup(["ssh"], "a"*64)
+            self.assertEqual([saved], list(Path(tmp).iterdir()))
+            run.side_effect = OSError("cannot create scratch directory")
+            run.reset_mock()
+            with self.assertRaisesRegex(r.Stop, "backup"):
+                r.backup(["ssh"], "a"*64)
+            run.assert_called_once()
+            self.assertEqual([saved], list(Path(tmp).iterdir()))
+
     def test_runtime_classification(self):
         for reply, kind in [(b"first_install", "first_install"), (b"update", "update"), (b"", None)]:
             with patch.object(r, "read_ssh", return_value=reply):
