@@ -227,6 +227,9 @@ build_daemon() {
         payload/source/http_api_system.c \
         payload/source/http_api_plugins.c \
         payload/source/plugin_mgr.c \
+        payload/source/plugin_connect.c \
+        payload/source/pair_session.c \
+        payload/source/net_discover.c \
         payload/source/config_store.c \
         payload/source/bt_migrate.c \
         payload/source/config_sanitize.c \

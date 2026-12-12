@@ -20,6 +20,7 @@ Official plugin repository: [**https://github.com/iranl/harmony-ng-plugins**](ht
    - [Process Lifecycle & Supervisor](#process-lifecycle--supervisor)
    - [UNIX Domain Datagram IPC Protocol](#unix-domain-datagram-ipc-protocol)
    - [Pairing Protocol](#pairing-protocol)
+   - [Network Pairing Fields](#network-pairing-fields)
    - [Bluetooth Helpers (`BLEADV:`, `adv`, `bt_page`)](#bluetooth-helpers-bleadv-adv-bt_page)
    - [Action Lifecycle & Debounce Rules](#action-lifecycle--debounce-rules)
    - [Target Architecture & Cross-Compilation](#target-architecture--cross-compilation)
@@ -164,6 +165,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `entrypoint` | `string` | **Required.** Relative path of the binary or script the Hub runs (it must be in the archive). |
 | `files` | `array` | *(Dev installs)* Relative paths the dev install downloads next to `manifest.json`. |
 | `pairing` | `object` | *(Optional)* Pairing: `supported`, `type` (`pin_display`, the default, `confirm` or `listen`), `requires_host` (default true; false for `listen`), `timeout_s` (default 15, at most 60) and the dialog texts (`title`, `button_label`, `description`, `instructions`, `host_label`, `prompt`, `pin_length`). See [Pairing Protocol](#pairing-protocol). |
+| `discovery`, `connect`, `replaces`, `replaces_match`, `remote_keys` | `object` / `string` | *(Optional)* For the Hub's network pairing session: how to find the device, connect while an activity uses it, and take the place of another device. See [Network Pairing Fields](#network-pairing-fields). |
 | `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. `default_commands` are added to newly created devices and shown in the legacy web UI's device editor picker; `optional_commands` are selectable in the legacy web UI's device editor picker without being added to new devices by default. Firmware older than this feature ignores `optional_commands`, so they do not appear there; also note `manifest.json` is capped at 32 KB (a larger one is refused with "manifest.json is larger than 32 KB"; a development install downloads at most 256 KB of it, and a larger download fails with "Failed to download manifest.json from URL"). Entries in either list may have `"range": [min, max]` (see `value` below) and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
 | `requires_libs` | `array` | *(Optional)* File names of the Hub's shared libraries the binary links, e.g. `["libbearssl.so.0"]` (see "Using TLS: the shared BearSSL" below). |
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
@@ -324,6 +326,55 @@ A plugin that finds its device itself (it hears the device's own radio packets, 
 
 #### Pairing confirmed on the device (`"type": "confirm"`)
 For a device that asks the user to accept the Hub on its own screen (a Samsung or LG TV) and then gives the plugin a token: `"pairing": {"supported": true, "type": "confirm", "timeout_s": 45}`. It runs as `listen` above (the route answers within 1 s, here with `stage: confirm_on_device`, and the UIs poll `status`), but a `host` is needed (the device's `host` config field) and no PIN is asked. Keep the token the device gives in `HARMONY_PLUGIN_DATA`, not in the status `config`: `config` is for values the user may see and edit.
+
+### Network Pairing Fields
+
+See [Core and plugins](CORE_AND_PLUGINS.md) for the responsibility of each layer.
+
+The Hub's network pairing session (`/api/pair-session`, docs/API.md 3.11; "Add network device" in
+setup clients) reads five more manifest fields. All are optional; a
+Hub without the session ignores them. The Apple TV plugin as an example:
+
+```json
+"discovery": {
+  "mdns": ["_companion-link._tcp"],
+  "match": { "txt:rpMd": "AppleTV*" },
+  "name_from": "instance",
+  "model_from": "txt:rpMd"
+},
+"connect": "activity",
+"replaces": { "Menu": "Home", "Stop": "Pause", "FastForward": "SkipForward", "Rewind": "SkipBack" },
+"replaces_match": [ { "manufacturer": "Apple", "model": "*TV*" } ],
+"remote_keys": {
+  "all": { "DirectionUp": "DirectionUp", "Select": "Select", "Back": "Back", "Menu": "Home" },
+  "touchpad": { "Tap": "PlayPause", "SwipeLeft": "SkipBack", "SwipeRight": "SkipForward" },
+  "screen": [ { "label": "App Switcher", "command": "AppSwitcher" } ]
+}
+```
+
+- `discovery`: how the Hub finds the device. `mdns`: DNS-SD service types without `.local`
+  (`_companion-link._tcp`, `_googlecast._tcp`); `ssdp`: SSDP search targets (`roku:ecp`). `match`:
+  every key must match its glob (`*`, `?`, case not significant) for a result to count; a key is
+  `instance` (the mDNS instance name), `host`, `txt:<key>` (an mDNS TXT entry), `header:server` or
+  `header:location` (SSDP). `name_from` and `model_from` pick the candidate's name and model the
+  same way (default name: the instance, or for SSDP the plugin's name and the address). The
+  candidate's `host` and `port` (from the SRV record, or the SSDP `LOCATION`) go to the pairing step
+  and the new device's `host` / `port` config fields.
+- `connect: "activity"`: the Hub sends the plugin `{"command": "connect"}` (as a tap of a device
+  command, with the device's `config`) when an activity that uses the device starts, and
+  `{"command": "disconnect"}` when the device is no longer in the running activity. A plugin that
+  keeps a session open uses them so the first key needs no handshake. Any other value, or none,
+  sends neither.
+- `replaces_match`: the devices this one can take the place of, as a list of rules; a rule matches
+  when each of its fields (`manufacturer`, `model`, `name`, `type`...) matches the device's field
+  as a glob. An activity that uses such a device is suggested `replace`.
+- `replaces`: for a replacement, the old device's command name to the new one's, where they differ.
+  A name not listed is kept as it is when the new device has it; a step or key whose command the new
+  device lacks stays on the old device and is reported.
+- `remote_keys`: the new device's keys when it is added to an activity (`add` mode), filling only
+  keys the activity's remote map leaves free: `all` for every remote, `touchpad` for remotes with a
+  screen (their touch surface), `screen` for on-screen buttons (`label`, `command`) of remotes with a screen. In
+  `replace` mode the screen buttons are added as well.
 
 ---
 

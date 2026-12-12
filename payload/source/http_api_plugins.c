@@ -79,6 +79,145 @@ static cJSON *read_pair_status(const char *stat_path, const char *want, int is_p
     return NULL;
 }
 
+/* One pairing step for a plugin (POST /api/plugins/pair and the pairing session,
+ * pair_session.c): act "start", "pin" or "status". The answer: the plugin's status, its config
+ * filtered to the manifest's config_fields, "ok" false on a failure. Caller frees it. The caller
+ * checks the id, host and port first (plugin_pair_args_ok). Blocks up to 15 s. */
+cJSON *plugin_pair_step(const char *id, const char *act, const char *host, int port, const char *pin) {
+    /* The manifest's pairing block. Two pairings return at once and the UI polls action
+     * "status": "listen" (the plugin hears its device, no address to give, no host) and
+     * "confirm" (the user accepts a prompt on the device, e.g. a TV; host, no PIN) */
+    cJSON *pairing = plugin_mgr_is_safe_id(id) ? plugin_mgr_get_manifest_item(id, "pairing") : NULL;
+    const cJSON *j_ptype = pairing ? cJSON_GetObjectItemCaseSensitive(pairing, "type") : NULL;
+    int is_listen = cJSON_IsString(j_ptype) && strcmp(j_ptype->valuestring, "listen") == 0;
+    int is_confirm = cJSON_IsString(j_ptype) && strcmp(j_ptype->valuestring, "confirm") == 0;
+    int is_async = is_listen || is_confirm;
+    const cJSON *j_to = pairing ? cJSON_GetObjectItemCaseSensitive(pairing, "timeout_s") : NULL;
+    int timeout_s = cJSON_IsNumber(j_to) ? j_to->valueint : 15;
+    if (timeout_s < 1) timeout_s = 1;
+    if (timeout_s > 60) timeout_s = 60;
+    cJSON_Delete(pairing);
+
+    if (!host) host = "";
+    if (!pin) pin = "";
+    int is_status = strcasecmp(act, "status") == 0;
+    char stat_path[128];
+    snprintf(stat_path, sizeof(stat_path), HARMONY_PLUGINS_RUN_DIR "/%s.status", id);
+    int is_pin = (strcasecmp(act, "pin") == 0 || strcasecmp(act, "finish_pair") == 0);
+    cJSON *res_obj = NULL;
+
+    if (is_status) {
+        res_obj = read_pair_status(stat_path, NULL, 0);
+        if (!res_obj) {
+            res_obj = cJSON_CreateObject();
+            cJSON_AddBoolToObject(res_obj, "ok", 1);
+            cJSON_AddStringToObject(res_obj, "stage", "waiting");
+        }
+    } else {
+        /* Ensure plugin daemon is running */
+        if (!plugin_mgr_is_running(id)) {
+            plugin_mgr_start(id);
+            usleep(200000);
+        }
+
+        const char *fwd_action = is_pin ? "finish_pair" : "start_pair";
+
+        /* Clear stale status file before new attempt */
+        unlink(stat_path);
+
+        /* Forward pairing command to plugin unix socket */
+        int sent = 0;
+        char sock_path[128];
+        snprintf(sock_path, sizeof(sock_path), HARMONY_PLUGINS_RUN_DIR "/%s.sock", id);
+
+        int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (s >= 0) {
+            struct sockaddr_un sun;
+            memset(&sun, 0, sizeof(sun));
+            sun.sun_family = AF_UNIX;
+            strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
+
+            cJSON *cmd_obj = cJSON_CreateObject();
+            char hub_name[64];
+            hw_get_hub_name(hub_name, sizeof(hub_name));
+            cJSON_AddStringToObject(cmd_obj, "plugin_id", id);
+            cJSON_AddStringToObject(cmd_obj, "hub_name", hub_name);   /* the name a device shows */
+            cJSON_AddStringToObject(cmd_obj, "command", "pair");
+            cJSON_AddStringToObject(cmd_obj, "action", fwd_action);
+            if (host[0]) cJSON_AddStringToObject(cmd_obj, "host", host);
+            if (port > 0) cJSON_AddNumberToObject(cmd_obj, "port", port);
+            if (pin[0]) cJSON_AddStringToObject(cmd_obj, "pin", pin);
+            cJSON_AddNumberToObject(cmd_obj, "timeout_s", timeout_s);
+
+            char *cmd_str = cJSON_PrintUnformatted(cmd_obj);
+            if (cmd_str) {
+                /* A plugin with a full queue must not hold this request forever. One just
+                 * started binds its socket a little later (the start removed the old one):
+                 * up to 3 s for it */
+                for (int tries = 0; tries < 30 && !sent; tries++) {
+                    sent = sendto(s, cmd_str, strlen(cmd_str), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun)) >= 0;
+                    if (!sent) usleep(100000);
+                }
+                free(cmd_str);
+            }
+            cJSON_Delete(cmd_obj);
+            close(s);
+        }
+
+        /* Wait for the status file: up to timeout_s (default 15 s: the start of a pairing is
+         * a connect (5 s timeout), a TLS handshake and three exchanges; 5 s reported a timeout
+         * while the pairing went on and succeeded). A listen or confirm pairing waits 1 s at
+         * most: it runs for timeout_s and the UI polls. A start or PIN step waits 15 s at
+         * most whatever timeout_s says: both UIs give up on the request at 20 s, and the wait
+         * holds one of the HTTP workers. */
+        int polls = is_async ? 10 : (timeout_s < 15 ? timeout_s : 15) * 10;
+        if (!sent) {
+            /* not running, no socket or a full queue after 3 s of tries: nothing would answer */
+            res_obj = cJSON_CreateObject();
+            cJSON_AddBoolToObject(res_obj, "ok", 0);
+            cJSON_AddStringToObject(res_obj, "stage", "error");
+            cJSON_AddStringToObject(res_obj, "message", plugin_mgr_is_running(id)
+                                    ? "The plugin does not take commands (no socket)"
+                                    : "The plugin is not running");
+            polls = 0;
+        }
+        for (int i = 0; i < polls && !res_obj; i++) {
+            usleep(100000);
+            res_obj = read_pair_status(stat_path, act, is_pin);
+        }
+
+        if (!res_obj && is_async) {
+            res_obj = cJSON_CreateObject();
+            cJSON_AddBoolToObject(res_obj, "ok", 1);
+            cJSON_AddStringToObject(res_obj, "stage", is_listen ? "listening" : "confirm_on_device");
+        } else if (!res_obj) {
+            res_obj = cJSON_CreateObject();
+            cJSON_AddBoolToObject(res_obj, "ok", 0);
+            cJSON_AddStringToObject(res_obj, "stage", "error");
+            cJSON_AddStringToObject(res_obj, "message", "Device did not respond or pairing timed out");
+        }
+        if (is_async && !cJSON_GetObjectItemCaseSensitive(res_obj, "timeout_s")) {
+            cJSON_AddNumberToObject(res_obj, "timeout_s", timeout_s);
+        }
+    }
+
+    cJSON *dev_def = plugin_mgr_get_device_definition(id);
+    plugin_pair_filter_config(res_obj, dev_def);
+    cJSON_Delete(dev_def);
+    return res_obj;
+}
+
+int plugin_pair_args_ok(const char *id, const char *act, const char *host, int port) {
+    cJSON *pairing = plugin_mgr_is_safe_id(id) ? plugin_mgr_get_manifest_item(id, "pairing") : NULL;
+    const cJSON *j_ptype = pairing ? cJSON_GetObjectItemCaseSensitive(pairing, "type") : NULL;
+    int is_listen = cJSON_IsString(j_ptype) && strcmp(j_ptype->valuestring, "listen") == 0;
+    const cJSON *j_rh = pairing ? cJSON_GetObjectItemCaseSensitive(pairing, "requires_host") : NULL;
+    int needs_host = j_rh ? cJSON_IsTrue(j_rh) : !is_listen;
+    cJSON_Delete(pairing);
+    int is_status = strcasecmp(act, "status") == 0;
+    return plugin_mgr_is_safe_id(id) && !(needs_host && !is_status && !(host && host[0])) && port >= 0 && port <= 65535;
+}
+
 int http_api_plugins_handle(int client_fd, const char *method, const char *path,
                             const char *query, const char *body, const char *req) {
     (void)req;
@@ -303,132 +442,12 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
         int port = (j_port && cJSON_IsNumber(j_port)) ? j_port->valueint : 0;
         cJSON_Delete(json);
 
-        /* The manifest's pairing block. Two pairings return at once and the UI polls action
-         * "status": "listen" (the plugin hears its device, no address to give, no host) and
-         * "confirm" (the user accepts a prompt on the device, e.g. a TV; host, no PIN) */
-        cJSON *pairing = plugin_mgr_is_safe_id(id) ? plugin_mgr_get_manifest_item(id, "pairing") : NULL;
-        const cJSON *j_ptype = pairing ? cJSON_GetObjectItemCaseSensitive(pairing, "type") : NULL;
-        int is_listen = cJSON_IsString(j_ptype) && strcmp(j_ptype->valuestring, "listen") == 0;
-        int is_confirm = cJSON_IsString(j_ptype) && strcmp(j_ptype->valuestring, "confirm") == 0;
-        int is_async = is_listen || is_confirm;
-        const cJSON *j_rh = pairing ? cJSON_GetObjectItemCaseSensitive(pairing, "requires_host") : NULL;
-        int needs_host = j_rh ? cJSON_IsTrue(j_rh) : !is_listen;
-        const cJSON *j_to = pairing ? cJSON_GetObjectItemCaseSensitive(pairing, "timeout_s") : NULL;
-        int timeout_s = cJSON_IsNumber(j_to) ? j_to->valueint : 15;
-        if (timeout_s < 1) timeout_s = 1;
-        if (timeout_s > 60) timeout_s = 60;
-        cJSON_Delete(pairing);
-
-        int is_status = strcasecmp(act, "status") == 0;
-        if (!plugin_mgr_is_safe_id(id) || (needs_host && !is_status && !host[0]) || port < 0 || port > 65535) {
+        if (!plugin_pair_args_ok(id, act, host, port)) {
             send_json_error(client_fd, 400, "Missing or invalid plugin id, host or port");
             close(client_fd);
             return 1;
         }
-
-        char stat_path[128];
-        snprintf(stat_path, sizeof(stat_path), HARMONY_PLUGINS_RUN_DIR "/%s.status", id);
-        int is_pin = (strcasecmp(act, "pin") == 0 || strcasecmp(act, "finish_pair") == 0);
-        cJSON *res_obj = NULL;
-
-        if (is_status) {
-            res_obj = read_pair_status(stat_path, NULL, 0);
-            if (!res_obj) {
-                res_obj = cJSON_CreateObject();
-                cJSON_AddBoolToObject(res_obj, "ok", 1);
-                cJSON_AddStringToObject(res_obj, "stage", "waiting");
-            }
-        } else {
-            /* Ensure plugin daemon is running */
-            if (!plugin_mgr_is_running(id)) {
-                plugin_mgr_start(id);
-                usleep(200000);
-            }
-
-            const char *fwd_action = is_pin ? "finish_pair" : "start_pair";
-
-            /* Clear stale status file before new attempt */
-            unlink(stat_path);
-
-            /* Forward pairing command to plugin unix socket */
-            int sent = 0;
-            char sock_path[128];
-            snprintf(sock_path, sizeof(sock_path), HARMONY_PLUGINS_RUN_DIR "/%s.sock", id);
-
-            int s = socket(AF_UNIX, SOCK_DGRAM, 0);
-            if (s >= 0) {
-                struct sockaddr_un sun;
-                memset(&sun, 0, sizeof(sun));
-                sun.sun_family = AF_UNIX;
-                strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
-
-                cJSON *cmd_obj = cJSON_CreateObject();
-                char hub_name[64];
-                hw_get_hub_name(hub_name, sizeof(hub_name));
-                cJSON_AddStringToObject(cmd_obj, "plugin_id", id);
-                cJSON_AddStringToObject(cmd_obj, "hub_name", hub_name);   /* the name a device shows */
-                cJSON_AddStringToObject(cmd_obj, "command", "pair");
-                cJSON_AddStringToObject(cmd_obj, "action", fwd_action);
-                if (host[0]) cJSON_AddStringToObject(cmd_obj, "host", host);
-                if (port > 0) cJSON_AddNumberToObject(cmd_obj, "port", port);
-                if (pin[0]) cJSON_AddStringToObject(cmd_obj, "pin", pin);
-                cJSON_AddNumberToObject(cmd_obj, "timeout_s", timeout_s);
-
-                char *cmd_str = cJSON_PrintUnformatted(cmd_obj);
-                if (cmd_str) {
-                    /* A plugin with a full queue must not hold this request forever. One just
-                     * started binds its socket a little later (the start removed the old one):
-                     * up to 3 s for it */
-                    for (int tries = 0; tries < 30 && !sent; tries++) {
-                        sent = sendto(s, cmd_str, strlen(cmd_str), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun)) >= 0;
-                        if (!sent) usleep(100000);
-                    }
-                    free(cmd_str);
-                }
-                cJSON_Delete(cmd_obj);
-                close(s);
-            }
-
-            /* Wait for the status file: up to timeout_s (default 15 s: the start of a pairing is
-             * a connect (5 s timeout), a TLS handshake and three exchanges; 5 s reported a timeout
-             * while the pairing went on and succeeded). A listen or confirm pairing waits 1 s at
-             * most: it runs for timeout_s and the UI polls. A start or PIN step waits 15 s at
-             * most whatever timeout_s says: both UIs give up on the request at 20 s, and the wait
-             * holds one of the HTTP workers. */
-            int polls = is_async ? 10 : (timeout_s < 15 ? timeout_s : 15) * 10;
-            if (!sent) {
-                /* not running, no socket or a full queue after 3 s of tries: nothing would answer */
-                res_obj = cJSON_CreateObject();
-                cJSON_AddBoolToObject(res_obj, "ok", 0);
-                cJSON_AddStringToObject(res_obj, "stage", "error");
-                cJSON_AddStringToObject(res_obj, "message", plugin_mgr_is_running(id)
-                                        ? "The plugin does not take commands (no socket)"
-                                        : "The plugin is not running");
-                polls = 0;
-            }
-            for (int i = 0; i < polls && !res_obj; i++) {
-                usleep(100000);
-                res_obj = read_pair_status(stat_path, act, is_pin);
-            }
-
-            if (!res_obj && is_async) {
-                res_obj = cJSON_CreateObject();
-                cJSON_AddBoolToObject(res_obj, "ok", 1);
-                cJSON_AddStringToObject(res_obj, "stage", is_listen ? "listening" : "confirm_on_device");
-            } else if (!res_obj) {
-                res_obj = cJSON_CreateObject();
-                cJSON_AddBoolToObject(res_obj, "ok", 0);
-                cJSON_AddStringToObject(res_obj, "stage", "error");
-                cJSON_AddStringToObject(res_obj, "message", "Device did not respond or pairing timed out");
-            }
-            if (is_async && !cJSON_GetObjectItemCaseSensitive(res_obj, "timeout_s")) {
-                cJSON_AddNumberToObject(res_obj, "timeout_s", timeout_s);
-            }
-        }
-
-        cJSON *dev_def = plugin_mgr_get_device_definition(id);
-        plugin_pair_filter_config(res_obj, dev_def);
-        cJSON_Delete(dev_def);
+        cJSON *res_obj = plugin_pair_step(id, act, host, port, pin);
 
         int resp_code = 200;
         cJSON *j_ok = cJSON_GetObjectItemCaseSensitive(res_obj, "ok");
