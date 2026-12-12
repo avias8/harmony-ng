@@ -37,10 +37,10 @@ def windows_version(version):
         VarFileInfo([VarStruct('Translation', [1033, 1200])])])"""
 
 
-def build(data):
+def build(data, *, upgrade_only=False):
     if sha256(data).hexdigest() != REMOTE_SHA:
         raise ValueError("Remote ZIP checksum mismatch")
-    dest = HERE.parent / "target/remote"
+    dest = HERE.parent / "target" / ("upgrade-helper" if upgrade_only else "remote")
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         content = Path(tmp) / "runtime"
@@ -57,7 +57,7 @@ def build(data):
         subprocess.run([sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm", *version_args,
                         "--name", "hng-remote", "--paths", str(ROOT), "--paths", str(ROOT / "tools"),
                         "--paths", str(ROOT / "remote"), "--distpath", str(dest),
-                        "--add-data", f"{content}:.", str(HERE / "remote_install.py")], cwd=tmp, check=True)
+                        "--add-data", f"{content}:.", str(HERE / ("remote_update.py" if upgrade_only else "remote_install.py"))], cwd=tmp, check=True)
     binary = dest / ("hng-remote.exe" if sys.platform == "win32" else "hng-remote")
     subprocess.run([binary, "bundle"], timeout=60, check=True)
     digest = sha256(binary.read_bytes()).hexdigest()
@@ -68,9 +68,10 @@ def build(data):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--remote-zip", type=Path)
+    parser.add_argument("--upgrade-only", action="store_true")
     args = parser.parse_args()
     if args.remote_zip:
-        build(args.remote_zip.read_bytes())
+        build(args.remote_zip.read_bytes(), upgrade_only=args.upgrade_only)
     else:
         with urllib.request.urlopen(REMOTE_URL, timeout=90) as response:
-            build(response.read())
+            build(response.read(), upgrade_only=args.upgrade_only)

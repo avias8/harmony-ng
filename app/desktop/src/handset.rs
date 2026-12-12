@@ -168,8 +168,9 @@ impl Setup {
             Some(Page::Problem(_, token)) => ("check", token.clone(), Page::Checking),
             _ => return,
         };
-        let upgrading =
-            self.upgrade.is_some() || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1");
+        let upgrading = cfg!(feature = "upgrade-only")
+            || self.upgrade.is_some()
+            || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1");
         if upgrading && !matches!(action, "check" | "install") {
             return;
         }

@@ -440,7 +440,8 @@ impl Setup {
     /// The start screen and the install's first step watch USB; elsewhere a look would get in
     /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
     fn looks_on_usb(&self) -> bool {
-        self.handset.is_none()
+        !cfg!(feature = "upgrade-only")
+            && self.handset.is_none()
             && (self.flow.is_none() || (self.flow == Some(Flow::Install) && self.step == CONNECT))
     }
 
@@ -1296,6 +1297,9 @@ impl Setup {
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
     fn start_install(&mut self, cx: &mut Context<Self>) {
+        if cfg!(feature = "upgrade-only") {
+            return;
+        }
         let Some(mut target) = self.install_target() else {
             return;
         };
@@ -2484,6 +2488,11 @@ fn secondary_button(
 fn main() {
     // Packaging smoke test. Only accept the adjacent payload, never a checkout or the CWD.
     if std::env::args_os().any(|arg| arg == "--check-bundle") {
+        if std::env::args_os().any(|arg| arg == "--require-upgrade-only")
+            && !cfg!(feature = "upgrade-only")
+        {
+            std::process::exit(1);
+        }
         let result = std::env::current_exe()
             .ok()
             .and_then(|exe| hng_core::hub::backup::packaged_folder(exe.parent()?))

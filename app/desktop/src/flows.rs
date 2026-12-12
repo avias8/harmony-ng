@@ -174,6 +174,9 @@ impl Setup {
     }
 
     pub fn begin(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<Self>) {
+        if cfg!(feature = "upgrade-only") && flow == Flow::Install {
+            return;
+        }
         self.flow = Some(flow);
         self.step = 0;
         if flow == Flow::Update {
@@ -268,6 +271,22 @@ impl Setup {
             this.managing = true;
             cx.notify();
         };
+        if cfg!(feature = "upgrade-only") {
+            return step_layout(
+                self.narrow,
+                hub_illustration(HubLook::Idle),
+                "Upgrade your Harmony-NG Hub",
+                "Use the PC with your owner key on the same Wi-Fi network as your Hub. Keep your devices and activities.",
+                div().flex().flex_col().gap_4()
+                    .child(div().text_color(theme::text_variant()).child("For Hubs and remotes already running Harmony-NG. This preview cannot convert Logitech devices."))
+                    .child(div().flex().child(primary_button("upgrade", "Upgrade Harmony-NG", true, cx,
+                        |this, window, cx| this.begin(Flow::Update, window, cx))))
+                    .child(div().flex().flex_wrap().gap_2()
+                        .child(secondary_button("manage", "Manage a Hub", cx, manage))
+                        .child(secondary_button("setup-remote", "Update a remote", cx, |this, _, cx| this.open_handset(cx)))),
+                div(),
+            ).into_any_element();
+        }
         let stock = matches!(
             self.found().map(|hub| &hub.system),
             Some(System::Stock { .. })

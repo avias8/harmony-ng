@@ -228,10 +228,15 @@ pub fn packaged_folder(program_dir: &Path) -> Option<PathBuf> {
         program_dir
     };
     let folder = root.join("Hub files");
-    folder
-        .join("tools/root_hub_usb.py")
-        .is_file()
-        .then_some(folder)
+    is_release_folder(&folder).then_some(folder)
+}
+
+fn is_release_folder(folder: &Path) -> bool {
+    folder.join("tools/root_hub_usb.py").is_file()
+        || (folder.join("VERSION").is_file()
+            && folder.join("bin/hub_daemon").is_file()
+            && folder.join("bin/hub_rf").is_file()
+            && folder.join("tools/bin/busybox").is_file())
 }
 
 /// An explicit folder takes precedence over a packaged download, then a legacy
@@ -259,7 +264,7 @@ pub fn find_harmony_folder(
     named: Option<PathBuf>,
     starts: impl IntoIterator<Item = PathBuf>,
 ) -> Option<PathBuf> {
-    let is_folder = |dir: &Path| dir.join("tools").join("root_hub_usb.py").is_file();
+    let is_folder = is_release_folder;
     if let Some(dir) = named.filter(|d| is_folder(d)) {
         return Some(dir);
     }
@@ -583,6 +588,25 @@ mod tests {
         assert_eq!(super::packaged_folder(&root), Some(payload.clone()));
         let mac = root.join("Harmony-NG Setup.app/Contents/MacOS");
         assert_eq!(super::packaged_folder(&mac), Some(payload));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn packaged_setup_finds_upgrade_data_without_host_scripts() {
+        let root = std::env::temp_dir().join(format!("hng-upgrade-{}", std::process::id()));
+        let payload = root.join("Hub files");
+        std::fs::create_dir_all(payload.join("tools/bin")).unwrap();
+        std::fs::create_dir_all(payload.join("bin")).unwrap();
+        for name in ["VERSION", "bin/hub_daemon", "bin/hub_rf"] {
+            std::fs::write(payload.join(name), b"test").unwrap();
+        }
+        assert_eq!(super::packaged_folder(&root), None);
+        std::fs::write(payload.join("tools/bin/busybox"), b"test").unwrap();
+        assert_eq!(super::packaged_folder(&root), Some(payload.clone()));
+        assert_eq!(
+            super::find_harmony_folder(None, [payload.clone()]),
+            Some(payload)
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -181,6 +181,12 @@ pub fn run(
     target: &Target,
     progress: &mut dyn FnMut(String),
 ) -> Result<Ran, Stop> {
+    if cfg!(feature = "upgrade-only") {
+        return Err(Stop::new(
+            "Existing Hubs only",
+            "Choose Upgrade Harmony-NG.",
+        ));
+    }
     match backend {
         Backend::Simulated => simulated(phase, target, progress),
         Backend::Usb => match phase {
@@ -333,7 +339,16 @@ fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
-    hng_core::hub::preflight::verify_pins(folder, include_str!("../assets/hub-files.json"))
+    let manifest = include_str!("../assets/hub-files.json");
+    if cfg!(feature = "upgrade-only") {
+        let mut pins: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(manifest).map_err(|e| e.to_string())?;
+        // The upgrade archive never includes host Python tools. All deployed files stay pinned.
+        pins.retain(|path, _| !path.ends_with(".py"));
+        let filtered = serde_json::to_string(&pins).map_err(|e| e.to_string())?;
+        return hng_core::hub::preflight::verify_pins(folder, &filtered);
+    }
+    hng_core::hub::preflight::verify_pins(folder, manifest)
 }
 
 pub(crate) fn verify_update_bundle() -> Result<(), Stop> {

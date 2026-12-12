@@ -13,6 +13,9 @@ publish = false
 name = "harmony-ng-setup"
 path = "src/main.rs"
 
+[features]
+upgrade-only = []
+
 [dependencies]
 gpui = "0.3"
 gpui_platform = "0.3"
