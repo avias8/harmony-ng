@@ -124,6 +124,7 @@ impl RemotesStep {
 
     /// Leaves the screen: the WebSocket's thread ends.
     pub fn stop(&mut self) {
+        self.lights = Lights::default();
         self.link = None;
         self.busy = None;
         self.confirm = None;
@@ -427,6 +428,7 @@ impl Setup {
         if changed || r.lights.active(now) || r.lights.active(now.saturating_sub(100)) {
             cx.notify();
         }
+        r.lights.expire(now);
         true
     }
 
@@ -536,7 +538,7 @@ impl Setup {
     }
 
     /// The sign-in, or the remotes.
-    pub fn remotes_step(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub fn remotes_step(&self, viewport_width: f32, cx: &mut Context<Self>) -> AnyElement {
         let r = &self.remotes;
         let back = secondary_button("back", "Back", cx, |this, window, cx| {
             this.remotes_back(window, cx)
@@ -600,7 +602,12 @@ impl Setup {
                 Card {
                     faded: unpairing || confirming,
                     confirming,
-                    height,
+                    // The row has 32 px padding per side. Allow 24 px per side on the card.
+                    height: remote
+                        .family
+                        .design()
+                        .fit(viewport_width - 64.0 - 48.0, height)
+                        .1,
                 },
                 cx,
             ));
@@ -705,6 +712,9 @@ impl Setup {
     /// `HNG_DEMO` states of the remotes screen, with the simulated Hub.
     pub fn open_remotes_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
         sim::reset(state == "remotes-empty");
+        if state == "remotes-keyboard" {
+            sim::keyboard();
+        }
         self.begin(Flow::Remotes, window, cx);
         if state == "remotes-hub" {
             return;
@@ -733,6 +743,12 @@ impl Setup {
             source,
         };
         match state {
+            "remotes-keyboard" => {
+                let key = press(Some(4), "DirectionUp", KeySource::Rf);
+                if let Some(remote) = r.remotes.who_pressed(&key) {
+                    r.lights.key(remote, &key, at - 80);
+                }
+            }
             "remotes-lit" => {
                 let keys = [
                     (press(Some(1), "VolumeUp", KeySource::Rf), at - 80),
@@ -786,27 +802,55 @@ fn remote_card(
     let drawing = remote_drawing(
         design,
         height,
-        |key| key.names.iter().any(|n| lights.lit(&id, n, now)),
+        |key| key.names.iter().any(|n| lights.lit(&remote.id, n, now)),
         heard,
         faded,
     );
     let width = (design.aspect() * height).max(150.0) + 48.0;
     // the key heard last, in words: lit on the drawing too, or not on it at all
-    let said = lights
-        .unplaced(&remote.id, now)
-        .map(text::unplaced_key)
-        .or_else(|| {
-            design
-                .keys
-                .iter()
-                .flat_map(|k| k.names.iter())
-                .find(|n| lights.lit(&remote.id, n, now))
-                .map(|n| key_words(n))
-        });
+    let said = if remote.family == remotes::Family::SmartKeyboard {
+        // The key itself lights. Do not repeat digits in the caption.
+        None
+    } else {
+        lights
+            .unplaced(&remote.id, now)
+            .map(text::unplaced_key)
+            .or_else(|| {
+                design
+                    .keys
+                    .iter()
+                    .flat_map(|k| k.names.iter())
+                    .find(|n| lights.lit(&remote.id, n, now))
+                    .map(|n| key_words(n))
+            })
+    };
     let chip_line = div().h(px(26.0)).flex().items_center().justify_center();
     let chip_line = match said {
         Some(words) if heard > 0.0 => chip_line.child(status_chip(theme::primary(), &words, false)),
         _ if heard > 0.0 => chip_line.child(status_chip(theme::primary(), text::HEARD, false)),
+        _ => chip_line,
+    };
+    // Reuse the idle feedback line so the switch costs no extra card height.
+    let chip_line = match text::layout_switch(remote) {
+        Some(label) if !faded && heard == 0.0 => chip_line.child(
+            div()
+                .id(("remote-layout", index))
+                .role(Role::Button)
+                .aria_label(label)
+                .focusable()
+                .tab_stop(true)
+                .cursor_pointer()
+                .px_2()
+                .rounded_full()
+                .text_size(px(13.0))
+                .text_color(theme::primary())
+                .hover(|s| s.bg(theme::key()))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.remotes.remotes.toggle_keyboard(&id);
+                    cx.notify();
+                })),
+        ),
         _ => chip_line,
     };
     let unpair_id = remote.id.clone();
@@ -1093,6 +1137,16 @@ mod sim {
         h.version += 1;
     }
 
+    pub fn keyboard() {
+        let mut h = hub();
+        h.rf.insert(
+            0,
+            json!({"slot":4, "active":true, "model":"smart_keyboard",
+            "remote_id":"sim-keyboard", "link":{"last_seen_s":1}}),
+        );
+        h.version += 1;
+    }
+
     pub fn auth() -> Auth {
         Auth {
             auth_enabled: true,
@@ -1219,6 +1273,11 @@ mod tests {
         assert!(r.ps3_supported && r.ps3.is_none());
         sim::unpair(&r.rf[1]);
         assert_eq!(sim::remotes().rf.len(), 2);
+        sim::keyboard();
+        let r = sim::remotes();
+        let keyboard = &r.rf[0];
+        assert_eq!(keyboard.family, remotes::Family::SmartKeyboard);
+        assert_eq!(keyboard.kind, Kind::Rf { slot: 4 });
         sim::reset(true);
         assert!(sim::remotes().list().is_empty());
     }

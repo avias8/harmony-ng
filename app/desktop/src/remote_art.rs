@@ -112,18 +112,13 @@ fn decor_view(d: &Decor, s: f32) -> impl IntoElement {
     div().child(shape).children(caption)
 }
 
-fn key_view(key: &Key, s: f32, lit: bool) -> impl IntoElement {
+fn key_view(key: &Key, s: f32, label_size: f32, lit: bool) -> impl IntoElement {
     let (rest, bright) = tone_colours(key.tone);
     let radius = if key.round {
         key.rect.w.min(key.rect.h) * s / 2.0
     } else {
         KEY_RADIUS * s
     };
-    // as large as the key's height allows, smaller for a long label; none when unreadable
-    let chars = key.label.chars().count().max(1) as f32;
-    let label_size = (key.rect.h * s * 0.45)
-        .min(key.rect.w * s * 0.88 / (chars * 0.62))
-        .min(12.0);
     let mut view = placed(key.rect, s)
         .rounded(px(radius))
         .flex()
@@ -252,7 +247,7 @@ pub fn remote_drawing(
         drawing = drawing.child(decor_view(d, s));
     }
     for key in &design.keys {
-        drawing = drawing.child(key_view(key, s, lit(key)));
+        drawing = drawing.child(key_view(key, s, design.label_size(key, s), lit(key)));
     }
     drawing.opacity(if faded { 0.35 } else { 1.0 })
 }

@@ -626,7 +626,9 @@ impl Render for Setup {
             (Some(flow), flows::HUB) => self.hub_step(flow, cx).into_any_element(),
             (Some(Flow::Plugins), flows::WORK) => self.plugins_step(cx),
             (Some(Flow::Plugins), _) => self.plugins_done(cx).into_any_element(),
-            (Some(Flow::Remotes), _) => self.remotes_step(cx),
+            (Some(Flow::Remotes), _) => {
+                self.remotes_step(f32::from(window.viewport_size().width), cx)
+            }
             (Some(flow), flows::WORK) => self.work_step(flow, cx),
             (Some(_), _) => self.finished_step(cx).into_any_element(),
         };
