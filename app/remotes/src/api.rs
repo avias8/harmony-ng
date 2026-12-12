@@ -133,6 +133,7 @@ mod tests {
         Remote {
             id: "x".into(),
             kind,
+            model: crate::Model::Unknown,
             family: Family::Generic,
             name: "x".into(),
             battery: None,

@@ -1082,6 +1082,9 @@ mod sim {
                 json!({"slot": 2, "model": "elite", "model_name": "Harmony Elite",
                        "active": true, "remote_id": "sim-elite",
                        "battery": {"percent": 54, "charging": true}, "link": {"last_seen_s": 40}}),
+                json!({"slot": 3, "model": "ultimate", "model_name": "Harmony Ultimate",
+                       "active": true, "remote_id": "sim-ultimate",
+                       "battery": {"percent": 88, "charging": false}, "link": {"last_seen_s": 12}}),
             ]
         };
         h.bluetooth = !empty;
@@ -1212,10 +1215,10 @@ mod tests {
     fn the_simulated_hub_unpairs_and_pairs() {
         sim::reset(false);
         let r = sim::remotes();
-        assert_eq!(r.list().len(), 3, "two RF remotes and the Bluetooth one");
+        assert_eq!(r.list().len(), 4, "three RF remotes and the Bluetooth one");
         assert!(r.ps3_supported && r.ps3.is_none());
         sim::unpair(&r.rf[1]);
-        assert_eq!(sim::remotes().rf.len(), 1);
+        assert_eq!(sim::remotes().rf.len(), 2);
         sim::reset(true);
         assert!(sim::remotes().list().is_empty());
     }

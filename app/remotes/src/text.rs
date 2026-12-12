@@ -186,6 +186,7 @@ mod tests {
         let r = Remote {
             id: "x".into(),
             kind: Kind::Rf { slot: 2 },
+            model: crate::Model::Companion,
             family: Family::Companion,
             name: "Harmony Companion".into(),
             battery: Some(Battery {
