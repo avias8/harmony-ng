@@ -176,6 +176,36 @@ int main(void) {
     /* /tmp has no size here (statfs of /proc, as ramfs on the Hub): free RAM is read from this */
     write_file(PLUGIN_MEMINFO_PATH, MEMINFO_PLENTY, 0);
 
+    /* The fork pin can work with an offline feed. Never overwrite an
+     * unidentified installation, even when the version appears older. */
+    {
+        const char *apple = "{\"id\":\"apple-tv\",\"version\":\"1.1.0\",\"platform\":\"v4\","
+            "\"repository\":\"" HARMONY_FORK_REPO_URL "\","
+            "\"download_url\":\"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.0/apple-tv-plugin.tar.gz\","
+            "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}";
+        cJSON *e = cJSON_Parse(apple);
+        assert(plugin_mgr_offer_ok(e, err, sizeof(err)) == 0);
+        sh("mkdir -p " ROOT "/plugins/apple-tv " RUN);
+        write_file(ROOT "/plugins/apple-tv/manifest.json", "{\"id\":\"apple-tv\",\"version\":\"1.0.0\"}", 0);
+        assert(plugin_mgr_offer_ok(e, err, sizeof(err)) != 0 && strstr(err, "source"));
+        write_file(ROOT "/plugins/apple-tv/.source.json",
+                   "{\"url\":\"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.0.0/apple-tv-plugin.tar.gz\"}", 0);
+        assert(plugin_mgr_offer_ok(e, err, sizeof(err)) == 0);
+        cJSON_Delete(e);
+        e = cJSON_Parse("{\"id\":\"harmony-matter\"}");
+        assert(plugin_mgr_offer_ok(e, err, sizeof(err)) != 0 && strstr(err, "IPv6"));
+        cJSON_Delete(e);
+        char list[1200];
+        snprintf(list, sizeof(list), "[%s,{\"id\":\"apple-tv\",\"repository\":\"" HARMONY_DEFAULT_REPO_URL
+                 "\"},{\"id\":\"harmony-matter\"},{\"id\":\"community\"}]", apple);
+        write_file(RUN "/marketplace_cache.json", list, 0);
+        cJSON *cat = plugin_mgr_get_marketplace_catalog(0);
+        assert(cJSON_GetArraySize(cat) == 2);
+        cJSON_Delete(cat);
+        unlink(RUN "/marketplace_cache.json");
+        sh("rm -rf " ROOT "/plugins/apple-tv");
+    }
+
     /* 1. Unreadable and corrupt archives */
     assert(plugin_mgr_install_archive("/tmp/non_existent_archive.tar.gz", NULL, err, sizeof(err)) == -1 && err[0]);
     write_file("/tmp/test_corrupt.tar.gz", "This is garbage data, not a gzip archive\n", 0);
@@ -993,6 +1023,13 @@ int main(void) {
     assert(wait_port(9990));
     int rc_twin = plugin_mgr_install_from_url("http://127.0.0.1:9990/b.tar.gz", NULL, err, sizeof(err));
     int had_b = manifest_has("twin", "1.0.0");
+    /* The Update action uses install_from_url, not pull. A matching id
+     * alone must not let the other repository replace the plugin. */
+    assert(plugin_mgr_install_from_url("http://127.0.0.1:9990/a.tar.gz", NULL, err, sizeof(err)) == -1);
+    assert(strstr(err, "source") && manifest_has("twin", "1.0.0"));
+    char proxy_sha[65];
+    file_sha("/tmp/test_repo_srv/b.tar.gz", proxy_sha);
+    assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
     int rc_twin_pull = plugin_mgr_pull("twin", err, sizeof(err));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_repo_srv");
     if (rc_twin != 0 || rc_twin_pull != 0) fprintf(stderr, "twin: %d %d %s\n", rc_twin, rc_twin_pull, err);
