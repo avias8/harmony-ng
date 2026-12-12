@@ -96,6 +96,25 @@ fn decor_view(d: &Decor, s: f32) -> impl IntoElement {
             .border_1()
             .border_color(alpha(rgb(0x3b4c6b), 0.45)),
         DecorKind::Panel => shape.bg(alpha(rgb(0x2b3a54), 0.35)),
+        // printed on the body, never lit: it works the remote's own screen and never reaches the
+        // Hub. Sized to fit, as on the phone, and left out when too small to read.
+        DecorKind::TouchKey => {
+            let chars = d.caption.chars().count().max(1) as f32;
+            let size = (d.rect.h * s * 0.7)
+                .min(d.rect.w * s * 0.92 / (chars * 0.62))
+                .min(11.0);
+            return div().child(
+                shape
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(size))
+                    .line_height(px(size + 1.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(alpha(theme::text_variant(), 0.8))
+                    .when(size >= 5.0, |v| v.child(d.caption)),
+            );
+        }
     };
     let caption = (!d.caption.is_empty()).then(|| {
         // under the rocker, small
@@ -113,18 +132,13 @@ fn decor_view(d: &Decor, s: f32) -> impl IntoElement {
     div().child(shape).children(caption)
 }
 
-fn key_view(key: &Key, s: f32, lit: bool) -> impl IntoElement {
+fn key_view(key: &Key, s: f32, label_size: f32, lit: bool) -> impl IntoElement {
     let (rest, bright) = tone_colours(key.tone);
     let radius = if key.round {
         key.rect.w.min(key.rect.h) * s / 2.0
     } else {
         KEY_RADIUS * s
     };
-    // as large as the key's height allows, smaller for a long label; none when unreadable
-    let chars = key.label.chars().count().max(1) as f32;
-    let label_size = (key.rect.h * s * 0.45)
-        .min(key.rect.w * s * 0.88 / (chars * 0.62))
-        .min(12.0);
     let mut view = placed(key.rect, s)
         .rounded(px(radius))
         .flex()
@@ -253,7 +267,7 @@ pub fn remote_drawing(
         drawing = drawing.child(decor_view(d, s));
     }
     for key in &design.keys {
-        drawing = drawing.child(key_view(key, s, lit(key)));
+        drawing = drawing.child(key_view(key, s, design.label_size(key, s), lit(key)));
     }
     drawing.opacity(if faded { 0.35 } else { 1.0 })
 }

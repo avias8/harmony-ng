@@ -3099,7 +3099,11 @@ impl Render for HngApp {
             Screen::Remote if home => self.home_view(width, cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
-            Screen::Remotes => self.remotes_view(width, cx),
+            Screen::Remotes => self.remotes_view(
+                width,
+                f32::from(window.viewport_size().height - top - bottom),
+                cx,
+            ),
             Screen::Plugins => self.plugins_view(cx),
         };
         let sheet = self

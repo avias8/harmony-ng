@@ -87,6 +87,7 @@ impl RemotesScreen {
 
     /// Leaves the screen: the socket and the work end.
     fn stop(&mut self) {
+        self.lights = Lights::default();
         self.live = None;
         self.tasks.clear();
         self.ticker = None;
@@ -223,6 +224,7 @@ impl HngApp {
                     let now = r.now();
                     // one more frame after the last light, to draw it dark
                     let going = r.lights.active(now.saturating_sub(100));
+                    r.lights.expire(now);
                     this.remotes_ps3_check();
                     cx.notify();
                     going || this.remotes.ps3_until.is_some()
@@ -340,7 +342,12 @@ impl HngApp {
         cx.notify();
     }
 
-    pub(super) fn remotes_view(&mut self, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn remotes_view(
+        &mut self,
+        width: f32,
+        viewport_h: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let r = &self.remotes;
         let now = r.now();
         let list = r.remotes.list();
@@ -388,10 +395,13 @@ impl HngApp {
         if list.is_empty() {
             body = body.child(note_card("remote", text::NO_REMOTES.0, text::NO_REMOTES.1));
         }
-        let height = DRAWING_H.min(width * 0.9);
+        // The content and card each have 16 px on each side, plus a 1 px border.
+        // Leave room for the card header and navigation in a short landscape window.
+        let max_height = DRAWING_H.min(width * 0.9).min((viewport_h - 150.).max(80.));
         for (i, remote) in list.iter().enumerate() {
             let unpairing = matches!(&r.busy, Some(Busy::Unpairing(id)) if *id == remote.id);
             let confirming = r.confirm.as_deref() == Some(remote.id.as_str());
+            let (_, height) = remote.family.design().fit(width - 66., max_height);
             body = body.child(self.remote_card(i, remote, now, unpairing, confirming, height, cx));
         }
         if r.remotes.ps3_supported && r.remotes.ps3.is_none() {
@@ -502,6 +512,17 @@ impl HngApp {
             )
             .child(div().flex().justify_center().py_2().child(drawing))
             .children(unplaced.map(|line| div().flex().justify_center().child(ui::subtitle(line))));
+        if let Some(label) = text::layout_switch(remote).filter(|_| !confirming && !unpairing) {
+            let id = remote.id.clone();
+            card = card.child(
+                ui::button(("remote-layout", i), label, Tone::Tonal).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.remotes.remotes.toggle_keyboard(&id);
+                        cx.notify();
+                    },
+                )),
+            );
+        }
         if confirming {
             card = card.child(
                 div()
