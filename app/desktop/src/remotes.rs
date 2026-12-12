@@ -804,7 +804,12 @@ fn remote_card(
                 .iter()
                 .flat_map(|k| k.names.iter())
                 .find(|n| lights.lit(&remote.id, n, now))
-                .map(|n| key_words(n))
+                .map(|n| {
+                    remote
+                        .model
+                        .companion_home_label(n)
+                        .map_or_else(|| key_words(n), String::from)
+                })
         });
     let chip_line = div().h(px(26.0)).flex().items_center().justify_center();
     let chip_line = match said {

@@ -175,6 +175,20 @@ pub enum Model {
 }
 
 impl Model {
+    /// The Companion reports lights first, then plugs. Keep the raw ID visible for mapping.
+    pub fn companion_home_label(self, key: &str) -> Option<&'static str> {
+        if self != Self::Companion {
+            return None;
+        }
+        match key {
+            "Ha1" => Some("Light 1 · HA1"),
+            "Ha2" => Some("Light 2 · HA2"),
+            "Ha3" => Some("Plug 1 · HA3"),
+            "Ha4" => Some("Plug 2 · HA4"),
+            _ => None,
+        }
+    }
+
     /// Every model, in the order of the Hub's table.
     pub const ALL: [Model; 12] = [
         Self::Ultimate,
@@ -682,7 +696,7 @@ fn harmony_keys(smart_home: bool) -> Design {
     };
     let mut y = 54.0;
     if smart_home {
-        // lights left, the dimmer in the middle, plugs right: Ha1 and Ha2 the top row
+        // The Companion numbers down the lights, then down the plugs.
         decor.push(Decor {
             rect: Rect::new(8.0, y - 3.0, 84.0, 34.0),
             radius: 6.0,
@@ -690,8 +704,8 @@ fn harmony_keys(smart_home: bool) -> Design {
             caption: "",
         });
         keys.push(plain(&["Ha1"], "LIGHT 1", (12.0, y, 25.0, 12.0)));
-        keys.push(plain(&["Ha2"], "PLUG 1", (63.0, y, 25.0, 12.0)));
-        keys.push(plain(&["Ha3"], "LIGHT 2", (12.0, y + 16.0, 25.0, 12.0)));
+        keys.push(plain(&["Ha3"], "PLUG 1", (63.0, y, 25.0, 12.0)));
+        keys.push(plain(&["Ha2"], "LIGHT 2", (12.0, y + 16.0, 25.0, 12.0)));
         keys.push(plain(&["Ha4"], "PLUG 2", (63.0, y + 16.0, 25.0, 12.0)));
         rocker(
             &mut decor,
@@ -1155,6 +1169,32 @@ mod tests {
             names.dedup();
             assert_eq!(names.len(), all, "{f:?}");
         }
+    }
+
+    #[test]
+    fn companion_home_keys_are_numbered_down_each_column() {
+        assert_eq!(
+            Model::Companion.companion_home_label("Ha2"),
+            Some("Light 2 · HA2")
+        );
+        assert_eq!(
+            Model::Companion.companion_home_label("Ha3"),
+            Some("Plug 1 · HA3")
+        );
+        assert_eq!(Model::Elite.companion_home_label("Ha2"), None);
+        let key = |name| companion().key_for(name).unwrap();
+        for (name, label) in [
+            ("Ha1", "LIGHT 1"),
+            ("Ha2", "LIGHT 2"),
+            ("Ha3", "PLUG 1"),
+            ("Ha4", "PLUG 2"),
+        ] {
+            assert_eq!(key(name).label, label);
+        }
+        assert_eq!(key("Ha1").rect.x, key("Ha2").rect.x);
+        assert_eq!(key("Ha3").rect.x, key("Ha4").rect.x);
+        assert!(key("Ha2").rect.x < key("Ha3").rect.x);
+        assert!(key("Ha2").rect.y > key("Ha3").rect.y);
     }
 
     #[test]

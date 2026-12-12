@@ -69,7 +69,8 @@ its body, `design::Family` (`Model::family`, also `Remote::family`):
   keys above it; Exit and Menu, the D-pad between Vol and Ch/Pg, Mute and Back, DVR, Guide, Info
   and the colour keys below it. No smart home keys.
 - **Companion**: Off, the Music, TV and Movie activity keys, the smart home keys (lights left,
-  the dimmer in the middle, plugs right: `Ha1`, `Ha2` the top row), the colour keys, DVR, Guide,
+  the dimmer in the middle, plugs right). The Companion reports `Ha1` and `Ha2` down the left
+  column and `Ha3` and `Ha4` down the right. Below them are the colour keys, DVR, Guide,
   Info, Exit and Menu, the D-pad between the rockers, Mute and Back, the transport keys, the
   number pad. **Smart Control**: the same, with the transport keys where the smart home keys are.
 
