@@ -69,10 +69,13 @@ pub enum Blocked {
 /// passcode file if it has none yet, as at its first start).
 pub const PAIRING_COMMAND: &str = concat!(
     ready!(),
+    homes!(),
+    // Once commissioned, only an existing controller can open multi-admin pairing.
+    // Do not even request the initial setup secret for a commissioned bridge.
+    "; [ \"$n\" = 0 ] || exit 0; ",
     "/data/harmony/plugins/harmony-matter/bin/harmony-matter pairing-code --state-dir ",
     state!(),
-    " 2>/dev/null | grep -E 'Manual pairing code:|QR code text:'; ",
-    homes!()
+    " 2>/dev/null | grep -E 'Manual pairing code:|QR code text:'"
 );
 
 /// Over SSH: only the homes the bridge is in (`homes: N`), for polling. Read with [`pairing`].
@@ -120,6 +123,10 @@ pub fn pairing(output: &str) -> Pairing {
         } else if let Some(n) = line.strip_prefix("homes:") {
             found.homes = n.trim().parse().ok();
         }
+    }
+    if found.homes != Some(0) {
+        found.manual = None;
+        found.qr = None;
     }
     found
 }
@@ -196,7 +203,9 @@ mod tests {
             "/data/harmony/plugins/harmony-matter/bin/harmony-matter pairing-code --state-dir \
              /data/harmony/plugin-data/harmony-matter 2>/dev/null"
         ));
-        assert!(PAIRING_COMMAND.ends_with(homes!()));
+        let (before, _) = PAIRING_COMMAND.split_once(" pairing-code ").unwrap();
+        assert!(before.contains(homes!()));
+        assert!(before.contains("[ \"$n\" = 0 ] || exit 0"));
         assert!(HOMES_COMMAND.contains("/data/harmony/plugin-data/harmony-matter/kv "));
         assert!(HOMES_COMMAND.contains("/data/harmony/plugin-data/harmony-matter/controller.json"));
     }
@@ -233,6 +242,15 @@ mod tests {
             Some("3497-011-2332")
         );
         assert_eq!(manual_code("123"), None);
+    }
+
+    #[test]
+    fn a_paired_or_unknown_bridge_never_returns_the_initial_secret() {
+        for tail in ["homes: 1", "homes: 2", "homes: -1", ""] {
+            let output = format!("Manual pairing code: 34970112332\nQR code text: MT:TEST\n{tail}");
+            let result = pairing(&output);
+            assert!(result.manual.is_none() && result.qr.is_none());
+        }
     }
 
     #[test]
