@@ -88,6 +88,7 @@ pub struct HubInfo {
     /// Its Wi-Fi MAC as 12 hex digits (the setup backups' names), else its address.
     pub tag: String,
     pub mode: Mode,
+    pub platform: String,
     /// `uname -r`.
     pub kernel: String,
     /// Harmony-NG's version; `None` when it is not installed.
@@ -95,6 +96,46 @@ pub struct HubInfo {
 }
 
 impl HubInfo {
+    /// Refuse unknown or incompatible installs before a system image can be written.
+    /// Equal versions are intentional: upstream and the fork can have the same number.
+    pub fn upgrade_issue(&self, backend: Backend, release: Option<&str>) -> Option<&'static str> {
+        if self.mode != Mode::Current {
+            return Some("Use an existing Harmony-NG Hub with the current partition layout.");
+        }
+        if backend != Backend::Simulated && self.unit.is_none() {
+            return Some(
+                "Setup couldn't identify this Hub. Check the owner key and select it again.",
+            );
+        }
+        if release != Some(install::preview_version()) {
+            return Some("This download is incomplete or mixed with another release. Extract a fresh copy of Setup.");
+        }
+        if self.platform != "v4" {
+            return Some("This package requires the v4 platform. Setup couldn't confirm a match. Keep your current firmware.");
+        }
+        let Some(current) = self.version.as_deref() else {
+            return Some("Setup couldn't read the installed Harmony-NG version. Check this Hub before upgrading.");
+        };
+        let base = current
+            .trim_start_matches('v')
+            .split(['-', '+'])
+            .next()
+            .unwrap_or_default();
+        let parts: Vec<_> = base.split('.').collect();
+        if parts.len() != 3
+            || parts[0] != "4"
+            || parts.iter().any(|part| part.parse::<u32>().is_err())
+        {
+            return Some(
+                "This upgrade supports Harmony-NG 4.x on v4 Hubs. Keep your current installation.",
+            );
+        }
+        if hng_core::hub::plugins::compare_versions(base, install::preview_version()).is_gt() {
+            return Some("This Hub is newer than the bundled release. Use a newer Setup download to avoid a downgrade.");
+        }
+        None
+    }
+
     pub fn runs_harmony_ng(&self) -> bool {
         self.version.is_some()
     }
@@ -125,6 +166,10 @@ pub fn release_version(backend: Backend) -> Option<String> {
     deploy::Payload::in_folder(&folder).version()
 }
 
+fn compatible_markers(markers: &str) -> bool {
+    markers.split_whitespace().eq(["v4", "v4"])
+}
+
 /// Looks at the Hub over SSH: what it runs. Blocking.
 pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
     if backend == Backend::Simulated {
@@ -134,6 +179,7 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
             address: address.to_owned(),
             tag: "001122aabbcc".to_owned(),
             mode: Mode::Current,
+            platform: "v4".into(),
             kernel: "6.18.65-harmony".to_owned(),
             version: Some("4.0.0".to_owned()),
         });
@@ -161,6 +207,18 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
         "[ -x /data/harmony/init.sh ] && cat /data/harmony/VERSION 2>/dev/null; true",
     )?;
     let version = (!version.is_empty()).then_some(version);
+    let platform = if mode == Mode::Current {
+        // init.sh defines *absent* platform markers as legacy v4. Never
+        // treat an unreadable or contradictory marker as an absent one.
+        let markers=run(&mut session, "for p in /rom/etc/harmony/platform /data/harmony/platform; do if [ -e \"$p\" ]; then cat \"$p\" || exit 1; else echo v4; fi; echo; done")?;
+        if compatible_markers(&markers) {
+            "v4".into()
+        } else {
+            "unknown".into()
+        }
+    } else {
+        String::new()
+    };
     let tag = config_backup::hub_tag(&mut session)
         .map_err(|e| Stop::new("The Hub did not answer", format!("{e}.")))?;
     Ok(HubInfo {
@@ -168,6 +226,7 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
         address: address.to_owned(),
         tag,
         mode,
+        platform,
         kernel,
         version,
     })
@@ -322,7 +381,13 @@ pub fn run(
         Phase::SetupBackup => back_up_setup(target, progress),
         Phase::SystemUpdate => update_system(target, progress),
         Phase::Update => update_harmony(target, progress),
-        Phase::Check => install::check_at(&target.address, target.job == Job::Update),
+        Phase::Check => {
+            let checked = install::check_at(&target.address, target.job == Job::Update)?;
+            if target.job == Job::Update {
+                verify_fork(target)?;
+            }
+            Ok(checked)
+        }
         Phase::Restore => restore_setup(target, progress),
         Phase::Rollback => roll_back(target, progress),
         Phase::StockRestore => restore_stock(target, progress),
@@ -341,12 +406,64 @@ pub(crate) fn connect(address: &str) -> Result<(ssh::Session, install::SshSetup)
     Ok((session, setup))
 }
 
+/// A version string alone cannot distinguish a fork from an upstream release.
+fn fork_files_match(report: &str) -> bool {
+    let Ok(pins) =
+        serde_json::from_str::<serde_json::Value>(include_str!("../assets/hub-files.json"))
+    else {
+        return false;
+    };
+    let mut rows = report.lines();
+    for name in ["hub_daemon", "hub_rf"] {
+        let Some(pin) = pins[format!("bin/{name}")].as_str() else {
+            return false;
+        };
+        let Some(line) = rows.next() else {
+            return false;
+        };
+        let mut fields = line.split_whitespace();
+        if fields.next() != Some(pin)
+            || fields.next() != Some(format!("/data/harmony/bin/{name}").as_str())
+            || fields.next().is_some()
+        {
+            return false;
+        }
+    }
+    rows.next().is_none()
+}
+
+pub(crate) fn verify_fork(target: &Target) -> Result<(), Stop> {
+    let (mut session, _) = connect(&target.address)?;
+    if Some(recovery_unit(&mut session)?) != target.unit {
+        return Err(install::identity_stop());
+    }
+    let report = session
+        .exec(
+            "sha256sum /data/harmony/bin/hub_daemon /data/harmony/bin/hub_rf",
+            b"",
+            Duration::from_secs(30),
+        )
+        .map_err(|e| install::ssh_stop(&e))?;
+    if !report.success() || !fork_files_match(&report.stdout_text()) {
+        return Err(Stop::new("Couldn’t verify the avias8 release",
+            "The Hub answered, but Setup couldn’t confirm both Hub and radio files. Your local backup is preserved."));
+    }
+    Ok(())
+}
+
 /// The Hub answers SSH and runs what the job needs: the 6.18 system (and Harmony-NG for the
 /// setup restore).
 fn reach(target: &Target) -> Result<Ran, Stop> {
     let info = look(Backend::Usb, &target.address)?;
     if target.job == Job::Update && (info.unit.is_none() || info.unit != target.unit) {
         return Err(install::identity_stop());
+    }
+    if target.job == Job::Update {
+        if let Some(reason) =
+            info.upgrade_issue(Backend::Usb, release_version(Backend::Usb).as_deref())
+        {
+            return Err(Stop::new("This Hub cannot use this upgrade", reason));
+        }
     }
     if matches!(target.job, Job::RestoreStock { .. }) {
         return match info.mode {
@@ -789,6 +906,58 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_platforms_must_match() {
+        assert!(compatible_markers("v4\n\nv4\n"));
+        for markers in ["", "v4", "v4-time64 v4", "v4 v4-time64", "v4 v4 v4"] {
+            assert!(!compatible_markers(markers));
+        }
+    }
+
+    #[test]
+    fn equal_version_is_not_proof_of_fork() {
+        let pins: serde_json::Value =
+            serde_json::from_str(include_str!("../assets/hub-files.json")).unwrap();
+        let lines = ["hub_daemon", "hub_rf"].map(|n| {
+            format!(
+                "{}  /data/harmony/bin/{n}",
+                pins[format!("bin/{n}")].as_str().unwrap()
+            )
+        });
+        let report = lines.join("\n");
+        assert!(fork_files_match(&report));
+        assert!(!fork_files_match(&lines[0]));
+        assert!(!fork_files_match(&report.replace("hub_rf", "hub_daemon")));
+        assert!(!fork_files_match(&format!("x{report}")));
+    }
+
+    #[test]
+    fn upgrade_requires_compatible_platform_identity_and_version() {
+        let mut hub = HubInfo {
+            unit: None,
+            address: String::new(),
+            tag: String::new(),
+            mode: Mode::Current,
+            platform: "v4".into(),
+            kernel: String::new(),
+            version: Some(install::preview_version().into()),
+        };
+        let release = Some(install::preview_version());
+        assert!(hub.upgrade_issue(Backend::Usb, release).is_some());
+        assert!(hub.upgrade_issue(Backend::Simulated, None).is_some());
+        assert!(hub.upgrade_issue(Backend::Simulated, release).is_none());
+        for bad in ["4.99.0", "3.1.0", "unknown", "4.0"] {
+            hub.version = Some(bad.into());
+            assert!(hub.upgrade_issue(Backend::Simulated, release).is_some());
+        }
+        hub.version = Some("v4.0.0".into());
+        assert!(hub.upgrade_issue(Backend::Simulated, release).is_none());
+        for other in ["v4-time64", ""] {
+            hub.platform = other.into();
+            assert!(hub.upgrade_issue(Backend::Simulated, release).is_some());
+        }
+    }
 
     #[test]
     fn days_from_file_times() {
