@@ -446,13 +446,17 @@ pub fn removed(name: &str) -> String {
     format!("{name} was removed. Its settings stay on the Hub, for a later install.")
 }
 
-/// Whether the Hub's sign-in is on (`GET /api/auth/me`, with no token).
+/// Whether the Hub's sign-in is on (`GET /api/auth/me`, with no token). With its sign-in on, the
+/// Hub answers `401` to every `/api/` request without a credential, `/api/auth/me` included: that
+/// means "on", not "signed out" (as `hng_plugins::api::read_auth` reads it). The phone's own token
+/// then lists the plugins.
 pub fn sign_in_on(hub: &Hub) -> Result<bool, PluginError> {
     match hub.with_token(None).get("/api/auth/me") {
         Ok(me) => Ok(me
             .get("auth_enabled")
             .and_then(Value::as_bool)
             .unwrap_or(true)),
+        Err(HubError::Unauthorized) => Ok(true),
         Err(HubError::Status(404, _)) => Err(PluginError::NoPlugins),
         Err(e) => Err(e.into()),
     }
