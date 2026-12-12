@@ -218,6 +218,32 @@ def main():
             a5 = next(a for a in json.load(f)["activities"] if a["id"] == "5")
         check(res.get("stage") == "done" and str(pid) in a5["deviceIds"] and "4" in a5["deviceIds"],
               "add: the device joins the activity", str((res.get("stage"), a5["deviceIds"])))
+        # Block the last existing map's backup even when the harness runs as root.
+        # A late failure must precede the first write to the live configuration.
+        paths = [os.path.join(hub.data_dir, rel) for rel in
+                 ("config/devices.json", "config/activities.json",
+                  "remote_slot1_map.json", "remote_slot2_map.json")]
+
+        def snapshot():
+            files = []
+            for path in paths:
+                with open(path, "rb") as f:
+                    files.append(f.read())
+            return files
+
+        before = snapshot()
+        blocked = paths[-1] + ".before-pair"
+        os.unlink(blocked)
+        os.mkdir(blocked)
+        hub.http_post("/api/pair-session", {"action": "start", "plugin": "plain", "host": "10.9.8.10"})
+        res = wait_stage(hub, ("paired", "error"))
+        check(res.get("stage") == "paired", "ready for failed backup test", str(res))
+        hub.http_post("/api/pair-session", {"action": "finish", "activities": [{"id": "5", "mode": "add"}]})
+        res = wait_stage(hub, ("done", "error"), timeout=15)
+        check(res.get("stage") == "error" and "backup" in res.get("error", "").lower(),
+              "failed backup aborts finish", str(res))
+        check(snapshot() == before, "failed backup leaves all live files unchanged")
+        os.rmdir(blocked)
         sock.close()
 
     if failed:

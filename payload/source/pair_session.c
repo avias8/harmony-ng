@@ -20,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -802,13 +803,31 @@ static cJSON *device_command_names(const char *dev_id) {
     return out;
 }
 
-static void backup_file(const char *path) {
-    char *txt = read_file_text(path, PS_MAP_MAX * 4);
-    if (!txt) return;
+/* A new Hub or an unused slot may have no file yet. Never treat an
+ * unreadable, truncated or oversized existing file as an empty slot. */
+static int backup_file(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return errno == ENOENT;
+    if (!S_ISREG(st.st_mode) || st.st_size <= 0) return 0;
+    size_t len = 0;
+    char *txt = read_file_text_alloc(path, PS_MAP_MAX * 4, &len);
     char bak[256];
-    snprintf(bak, sizeof(bak), "%s" PS_BACKUP_SUFFIX, path);
-    if (write_file_atomic(bak, txt) != 0) printf("[-] Pairing: could not back up %s\n", path);
+    int n = snprintf(bak, sizeof(bak), "%s" PS_BACKUP_SUFFIX, path);
+    int ok = txt && len == (size_t)st.st_size && n > 0 && (size_t)n < sizeof(bak)
+             && write_file_atomic_sized(bak, txt, len) == 0;
     free(txt);
+    return ok;
+}
+
+static int backup_pairing_files(void) {
+    if (!backup_file(HARMONY_DATA_DIR "/config/devices.json") ||
+        !backup_file(HARMONY_DATA_DIR "/config/activities.json")) return 0;
+    for (int slot = 1; slot <= PS_MAX_SLOTS; slot++) {
+        char path[160];
+        snprintf(path, sizeof(path), HARMONY_DATA_DIR "/remote_slot%d_map.json", slot);
+        if (!backup_file(path)) return 0;
+    }
+    return 1;
 }
 
 /* A remote with a screen: anything but the Companion and the Smart Control */
@@ -830,16 +849,13 @@ static void job_finish(cJSON *req, unsigned gen) {
     if (rname && rname[0]) copy_s(name, sizeof(name), rname);
 
     set_stage("applying", "Saving the device and its activities");
-    cJSON *result = cJSON_CreateObject();
-
-    /* Backups of what this changes: one per file, the last pairing's */
-    char path[160];
-    backup_file(HARMONY_DATA_DIR "/config/devices.json");
-    backup_file(HARMONY_DATA_DIR "/config/activities.json");
-    for (int slot = 1; slot <= PS_MAX_SLOTS; slot++) {
-        snprintf(path, sizeof(path), HARMONY_DATA_DIR "/remote_slot%d_map.json", slot);
-        backup_file(path); /* nothing when the slot has no map */
+    if (!backup_pairing_files()) {
+        cJSON_Delete(config);
+        set_error("Backup failed. No device, activity or remote changes were saved.");
+        return;
     }
+    char path[160];
+    cJSON *result = cJSON_CreateObject();
 
     /* 1. The device */
     cJSON *dev_def = plugin_mgr_get_device_definition(plugin);
