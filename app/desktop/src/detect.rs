@@ -16,6 +16,8 @@ use hng_core::hub::wifi::{self, Credentials, Outcome, WifiChange, WifiError};
 use hng_core::usb::device::Model;
 use hng_core::usb::UsbError;
 
+use crate::wifi_scan::{self, Scan, Security};
+
 /// How long the Hub may take to join a network, as `hng hub wifi --wait` and the root tool.
 pub const WIFI_WAIT: Duration = Duration::from_secs(40);
 
@@ -71,6 +73,38 @@ impl Backend {
             Self::Simulated => {
                 std::thread::sleep(Duration::from_secs(4));
                 Ok(simulated_change(credentials.ssid()))
+            }
+        }
+    }
+}
+
+impl Backend {
+    /// The 2.4 GHz networks near this computer; blocking, a few seconds. Simulated: made-up
+    /// neighbours, this computer on a 5 GHz network (`HNG_DEMO=wifi-pick-location`: Windows
+    /// without location access).
+    pub fn scan_wifi(self) -> Scan {
+        match self {
+            Self::Usb => wifi_scan::scan(),
+            Self::Simulated => {
+                std::thread::sleep(Duration::from_millis(1500));
+                if std::env::var("HNG_DEMO").is_ok_and(|d| d == "wifi-pick-location") {
+                    return Scan::LocationOff;
+                }
+                let row = |ssid: &str, rssi, security| wifi_scan::Network {
+                    ssid: ssid.to_owned(),
+                    rssi,
+                    security,
+                    current: false,
+                };
+                Scan::Networks {
+                    rows: vec![
+                        row("MyHomeWiFi", -48, Security::Personal),
+                        row("Neighbours", -71, Security::Personal),
+                        row("Cafe Guest", -78, Security::Open),
+                        row("Upstairs", -62, Security::Wpa3Only),
+                    ],
+                    own_not_on_2_4: true,
+                }
             }
         }
     }

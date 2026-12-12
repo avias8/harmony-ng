@@ -24,6 +24,7 @@ mod remote_art;
 mod remotes;
 mod text_field;
 mod theme;
+mod wifi_scan;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -104,6 +105,19 @@ struct WifiStep {
     /// What is wrong with the form, found before anything was sent.
     form_error: Option<String>,
     attempt: Attempt,
+    /// The 2.4 GHz networks near this computer, for the list.
+    nearby: Nearby,
+    /// "Another network" was picked in the list: the name is typed.
+    typing: bool,
+    /// The look around, while it runs.
+    _scan: Option<Task<()>>,
+}
+
+/// The list of networks on the Wi-Fi step.
+enum Nearby {
+    NotLooked,
+    Looking,
+    Found(wifi_scan::Scan),
 }
 
 enum Attempt {
@@ -174,6 +188,9 @@ impl Setup {
                 changing: false,
                 form_error: None,
                 attempt: Attempt::None,
+                nearby: Nearby::NotLooked,
+                typing: false,
+                _scan: None,
             },
             install: InstallStep::default(),
             narrow: false,
@@ -228,7 +245,11 @@ impl Setup {
                 .update(cx, |field, cx| field.set_text(password, cx));
         };
         match state {
-            "wifi" | "wifi-keep" => self.go_to(WIFI, window, cx),
+            "wifi" | "wifi-keep" | "wifi-pick-location" => self.go_to(WIFI, window, cx),
+            "wifi-pick" => {
+                fill(self, "MyHomeWiFi", "", cx);
+                self.go_to(WIFI, window, cx);
+            }
             "wifi-filled" => {
                 fill(self, "MyHomeWiFi", "correct horse", cx);
                 self.go_to(WIFI, window, cx);
@@ -404,6 +425,7 @@ impl Setup {
             }
             if self.wifi_form_shown() {
                 self.focus_wifi_form(window, cx);
+                self.look_around(cx);
             }
         }
         cx.notify();
@@ -425,6 +447,43 @@ impl Setup {
             &self.wifi.password
         };
         window.focus(&field.read(cx).focus_handle(cx), cx);
+    }
+
+    /// Lists the 2.4 GHz networks near this computer, off the UI thread; once per visit to the
+    /// form, and again on "Look again".
+    fn look_around(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.wifi.nearby, Nearby::Looking | Nearby::Found(_)) {
+            return;
+        }
+        self.wifi.nearby = Nearby::Looking;
+        let backend = self.backend;
+        self.wifi._scan = Some(cx.spawn(async move |this, cx| {
+            let scan = cx
+                .background_executor()
+                .spawn(async move { backend.scan_wifi() })
+                .await;
+            this.update(cx, |this, cx| {
+                // a name typed while the list was coming stays in view
+                let typed = this.wifi.ssid.read(cx).text().to_owned();
+                if let wifi_scan::Scan::Networks { rows, .. } = &scan {
+                    if !typed.is_empty() && !rows.iter().any(|row| row.ssid == typed) {
+                        this.wifi.typing = true;
+                    }
+                }
+                this.wifi.nearby = Nearby::Found(scan);
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// The list has rows to pick from (and the name field waits for "Another network").
+    fn has_nearby_rows(&self) -> bool {
+        matches!(
+            &self.wifi.nearby,
+            Nearby::Found(wifi_scan::Scan::Networks { rows, .. }) if !rows.is_empty()
+        )
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
@@ -901,6 +960,7 @@ impl Setup {
                         |this, window, cx| {
                             this.wifi.changing = true;
                             this.focus_wifi_form(window, cx);
+                            this.look_around(cx);
                             cx.notify();
                         },
                     ))),
@@ -914,8 +974,7 @@ impl Setup {
             self.narrow,
             hub_illustration(HubLook::Idle),
             "Which Wi-Fi should your Hub use?",
-            "The Hub only uses 2.4 GHz Wi-Fi. If your router has a separate 2.4 GHz network, \
-             pick that one.",
+            self.wifi_help(),
             self.wifi_form(window, cx),
             footer(
                 back(cx),
@@ -932,9 +991,13 @@ impl Setup {
         if let Attempt::Failed { title, detail } = &self.wifi.attempt {
             form = form.child(problem_card(title.clone(), detail.clone()));
         }
-        form = form
-            .child(field_label("Network name"))
-            .child(self.wifi.ssid.clone());
+        let typed = self.wifi.typing || !self.has_nearby_rows();
+        form = form.child(self.nearby_list(cx));
+        if typed {
+            form = form
+                .child(field_label("Network name"))
+                .child(self.wifi.ssid.clone());
+        }
         if !self.wifi.open_network {
             let shown = self.wifi.show_password;
             form = form.child(field_label("Password")).child(
@@ -958,16 +1021,19 @@ impl Setup {
                     )),
             );
         }
-        form = form.child(switch(
-            "open-network",
-            "This network has no password",
-            self.wifi.open_network,
-            cx,
-            |this, cx| {
-                this.wifi.open_network = !this.wifi.open_network;
-                cx.notify();
-            },
-        ));
+        // a network picked in the list says itself whether it has a password
+        form = form.when(typed, |form| {
+            form.child(switch(
+                "open-network",
+                "This network has no password",
+                self.wifi.open_network,
+                cx,
+                |this, cx| {
+                    this.wifi.open_network = !this.wifi.open_network;
+                    cx.notify();
+                },
+            ))
+        });
         if let Some(problem) = &self.wifi.form_error {
             form = form.child(
                 div()
@@ -977,6 +1043,128 @@ impl Setup {
             );
         }
         form
+    }
+
+    /// The words under the Wi-Fi step's question: with the list, what it holds.
+    fn wifi_help(&self) -> &'static str {
+        match &self.wifi.nearby {
+            Nearby::Found(wifi_scan::Scan::Networks {
+                rows,
+                own_not_on_2_4,
+            }) if !rows.is_empty() => {
+                if *own_not_on_2_4 {
+                    "The Hub only uses 2.4 GHz Wi-Fi. This computer is on a 5 GHz network, so \
+                     that one isn't listed: your router may show its 2.4 GHz network under \
+                     another name."
+                } else {
+                    "The Hub only uses 2.4 GHz Wi-Fi. These are the 2.4 GHz networks this \
+                     computer hears."
+                }
+            }
+            _ => {
+                "The Hub only uses 2.4 GHz Wi-Fi. If your router has a separate 2.4 GHz \
+                 network, pick that one."
+            }
+        }
+    }
+
+    /// The networks near this computer the Hub could use, as rows to pick; or why there are
+    /// none. Nothing on a system without a list (the name field is enough there).
+    fn nearby_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let note = |text: String| {
+            div()
+                .text_size(px(13.0))
+                .line_height(px(19.0))
+                .text_color(theme::text_variant())
+                .child(text)
+        };
+        let look_again = |cx: &mut Context<Self>| {
+            secondary_button("look-again", "Look again", cx, |this, _, cx| {
+                this.wifi.nearby = Nearby::NotLooked;
+                this.look_around(cx);
+            })
+        };
+        let scan = match &self.wifi.nearby {
+            Nearby::NotLooked | Nearby::Found(wifi_scan::Scan::Unavailable) => {
+                return div().into_any_element()
+            }
+            Nearby::Looking => {
+                return status_chip(
+                    theme::primary(),
+                    "Looking for 2.4 GHz networks near this computer…",
+                    true,
+                )
+                .into_any_element()
+            }
+            Nearby::Found(scan) => scan,
+        };
+        match scan {
+            wifi_scan::Scan::Networks { rows, .. } if !rows.is_empty() => {
+                let hub_on = self
+                    .found()
+                    .and_then(|status| status.wifi.as_ref())
+                    .and_then(|wifi| wifi.network.clone());
+                let picked = self.wifi.ssid.read(cx).text().to_owned();
+                let mut list = div().flex().flex_col().gap_1();
+                for (index, row) in rows.iter().enumerate() {
+                    let chosen = !self.wifi.typing && row.ssid == picked;
+                    list = list.child(network_row(
+                        index,
+                        row,
+                        shown_nearby(row, index, hub_on.as_deref()),
+                        hub_on.as_deref() == Some(row.ssid.as_str()),
+                        chosen,
+                        cx,
+                    ));
+                }
+                list.child(another_network_row(self.wifi.typing, cx))
+                    .into_any_element()
+            }
+            wifi_scan::Scan::Networks { .. } => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(note(
+                    "This computer hears no 2.4 GHz network. Type your network's name below, \
+                     or move closer to the router and look again."
+                        .to_owned(),
+                ))
+                .child(div().flex().child(look_again(cx)))
+                .into_any_element(),
+            wifi_scan::Scan::LocationOff => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(note(
+                    "Windows shows nearby networks to apps only when location access is on. \
+                     Turn on \"Let desktop apps access your location\" to pick from a list, or \
+                     type your network's name below."
+                        .to_owned(),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(secondary_button(
+                            "location-settings",
+                            "Open location settings",
+                            cx,
+                            |_, _, _| wifi_scan::open_location_settings(),
+                        ))
+                        .child(look_again(cx)),
+                )
+                .into_any_element(),
+            wifi_scan::Scan::NoWifi => note(
+                "This computer has no Wi-Fi to look around with: type your network's name."
+                    .to_owned(),
+            )
+            .into_any_element(),
+            wifi_scan::Scan::Failed(problem) => note(format!(
+                "The list of networks is not available ({problem}): type your network's name."
+            ))
+            .into_any_element(),
+            wifi_scan::Scan::Unavailable => div().into_any_element(),
+        }
     }
 
     /// The Hub to install, once it is on Wi-Fi and the old setup question is answered.
@@ -1709,6 +1897,184 @@ fn shown_network(name: &str) -> String {
     } else {
         name.to_owned()
     }
+}
+
+/// A nearby network's name as drawn: in screenshots for others, the Hub's or this computer's
+/// network is "MyHomeWiFi" and the neighbours' are numbered.
+fn shown_nearby(row: &wifi_scan::Network, index: usize, hub_on: Option<&str>) -> String {
+    if !screenshot_mode() {
+        row.ssid.clone()
+    } else if row.current || hub_on == Some(row.ssid.as_str()) {
+        "MyHomeWiFi".to_owned()
+    } else {
+        format!("Nearby Wi-Fi {}", index + 1)
+    }
+}
+
+/// The last row of the Wi-Fi step's list: a network not in it (hidden, or too far for this
+/// computer), whose name is typed.
+fn another_network_row(chosen: bool, cx: &mut Context<Setup>) -> impl IntoElement {
+    list_row("another-network-row", "Another network", chosen)
+        .focusable()
+        .tab_stop(true)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::primary_container()))
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.wifi.typing = true;
+            this.wifi.open_network = false;
+            this.wifi.form_error = None;
+            this.wifi
+                .ssid
+                .update(cx, |field, cx| field.set_text("", cx));
+            window.focus(&this.wifi.ssid.read(cx).focus_handle(cx), cx);
+            cx.notify();
+        }))
+        .child(radio_mark(chosen))
+        .child(
+            div()
+                .flex_1()
+                .font_weight(FontWeight::MEDIUM)
+                .child("Another network"),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(13.0))
+                .text_color(theme::text_variant())
+                .child("Type its name"),
+        )
+}
+
+/// A row of the Wi-Fi step's list, before its parts: a radio button, lit when chosen.
+fn list_row(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    chosen: bool,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .role(Role::RadioButton)
+        .aria_label(label.into())
+        .aria_toggled(if chosen {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .flex()
+        .items_center()
+        .gap_3()
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(theme::RADIUS_FIELD))
+        .bg(if chosen {
+            theme::primary_container()
+        } else {
+            theme::canvas()
+        })
+}
+
+/// The round mark of a radio button.
+fn radio_mark(chosen: bool) -> impl IntoElement {
+    div()
+        .flex_none()
+        .size(px(18.0))
+        .rounded_full()
+        .border_2()
+        .border_color(if chosen {
+            theme::primary()
+        } else {
+            theme::text_variant()
+        })
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(chosen, |mark| {
+            mark.child(div().size(px(8.0)).rounded_full().bg(theme::primary()))
+        })
+}
+
+/// One network of the Wi-Fi step's list: a radio mark, its name, and its signal or why the Hub
+/// can't join it. Picking it fills the name and asks for the password, if it has one.
+fn network_row(
+    index: usize,
+    row: &wifi_scan::Network,
+    shown: String,
+    hub_is_on_it: bool,
+    chosen: bool,
+    cx: &mut Context<Setup>,
+) -> impl IntoElement {
+    let joinable = row.security.joinable();
+    let ssid = row.ssid.clone();
+    let open = row.security == wifi_scan::Security::Open;
+    let tag = if hub_is_on_it {
+        Some("Your Hub is on it")
+    } else if row.current {
+        Some("This computer's network")
+    } else {
+        None
+    };
+    let right = match row.security.why_not() {
+        Some(why) => why.to_owned(),
+        None if open => format!("{} · no password", row.signal()),
+        None => row.signal().to_owned(),
+    };
+    list_row(("network", index), shown.clone(), chosen)
+        .when(joinable, |row| {
+            row.focusable().tab_stop(true).cursor_pointer()
+        })
+        .when(joinable, |row| {
+            row.hover(|style| style.bg(theme::primary_container()))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.wifi.typing = false;
+                    this.wifi.open_network = open;
+                    this.wifi.form_error = None;
+                    this.wifi
+                        .ssid
+                        .update(cx, |field, cx| field.set_text(&ssid, cx));
+                    if !open {
+                        window.focus(&this.wifi.password.read(cx).focus_handle(cx), cx);
+                    }
+                    cx.notify();
+                }))
+        })
+        .child(radio_mark(chosen))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if joinable {
+                            theme::text()
+                        } else {
+                            theme::text_variant()
+                        })
+                        .truncate()
+                        .child(shown),
+                )
+                .when_some(tag, |column, tag| {
+                    column.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme::primary())
+                            .child(tag),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(13.0))
+                .text_color(if joinable {
+                    theme::text_variant()
+                } else {
+                    theme::warning()
+                })
+                .child(right),
+        )
 }
 
 /// An error message from `hng-core` as a sentence: a capital first, a full stop last.
