@@ -789,7 +789,7 @@ impl Setup {
             content = content.child(field_label(text::ALL_PLUGINS));
         }
         for (i, entry) in p.entries.iter().enumerate() {
-            content = content.child(plugin_row(i, entry, None, p.busy.as_ref(), cx));
+            content = content.child(plugin_row(i, entry, None, p.busy.as_ref(), self.narrow, cx));
         }
         let offer = text::connect_app_offer();
         content = content.child(
@@ -1088,6 +1088,30 @@ impl Setup {
                         p.entries = entries;
                         self.plugin_install(0, cx);
                     }
+                    "plugins-other-source" | "plugins-crowded" => {
+                        if state == "plugins-other-source" {
+                            sim::install_other_apple_tv();
+                            p.picked = vec![Thing::AppleTv];
+                            p.official_listed = Some(true);
+                        } else if let Some(mut offer) = sim::offer("ps5-remote") {
+                            // an older copy of an official plugin: Update, Set up a device, Remove
+                            offer.version = "0.9.0".to_owned();
+                            let _ = sim::install(&offer);
+                        }
+                        let (on_hub, mut entries) = sim::lists();
+                        // the one row in question first, in view
+                        let id = if state == "plugins-other-source" {
+                            "apple-tv"
+                        } else {
+                            "ps5-remote"
+                        };
+                        if let Some(i) = entries.iter().position(|e| e.id() == id) {
+                            let row = entries.remove(i);
+                            entries.insert(0, row);
+                        }
+                        p.on_hub = Some(on_hub);
+                        p.entries = entries;
+                    }
                     "plugins-short" => {
                         // the built-in plugins alone: the end of the library in view
                         sim::unlist_official();
@@ -1264,6 +1288,7 @@ impl Setup {
                             &p.entries[i],
                             Some(s),
                             p.busy.as_ref(),
+                            self.narrow,
                             cx,
                         ))
                     }
@@ -1469,6 +1494,7 @@ fn plugin_row(
     entry: &Entry,
     suggested: Option<&Suggestion>,
     busy: Option<&Busy>,
+    narrow: bool,
     cx: &mut Context<Setup>,
 ) -> impl IntoElement {
     let key = index + if suggested.is_some() { 1000 } else { 0 };
@@ -1479,8 +1505,10 @@ fn plugin_row(
         _ => None,
     });
     let free_hand = busy.is_none();
-    let mut buttons = div().flex().gap_2().flex_none();
+    let mut buttons = div().flex().flex_wrap().gap_2().flex_none();
+    let mut count = 0;
     if let Some(label) = text::install_button(entry) {
+        count += 1;
         // an Advanced suggestion (AVA1) is never pressed by a casual glance
         let quiet = suggested.is_some_and(|s| s.role == devices::Role::Advanced);
         buttons = buttons.child(row_button(
@@ -1493,6 +1521,7 @@ fn plugin_row(
         ));
     }
     if entry.installed.is_some() && entry.id() == matter::MATTER_ID {
+        count += 1;
         buttons = buttons.child(row_button(
             ("plugin-pair", key),
             text::PAIR,
@@ -1508,6 +1537,7 @@ fn plugin_row(
         .is_some_and(|i| i.device_definition.is_some());
     if defines_device && entry.id() != matter::MATTER_ID {
         let id = entry.id().to_owned();
+        count += 1;
         buttons = buttons.child(row_button(
             ("plugin-device", key),
             text::SET_UP_DEVICE,
@@ -1519,6 +1549,7 @@ fn plugin_row(
     }
     // a suggested row is for setting things up; removing is on the full list
     if entry.installed.is_some() && suggested.is_none() {
+        count += 1;
         buttons = buttons.child(row_button(
             ("plugin-remove", key),
             text::REMOVE,
@@ -1545,17 +1576,8 @@ fn plugin_row(
                 .text_color(theme::text_variant())
                 .child(line),
         );
-    if let Some(s) = suggested {
-        text = text.child(
-            div()
-                .text_size(px(13.0))
-                .line_height(px(20.0))
-                .child(format!(
-                    "{} · {}",
-                    text::role_name(s.role),
-                    text::suggestion_line(s)
-                )),
-        );
+    if let Some(line) = suggested.and_then(|s| text::suggested_line(entry, s)) {
+        text = text.child(div().text_size(px(13.0)).line_height(px(20.0)).child(line));
     } else if !entry.description().is_empty() {
         text = text.child(
             div()
@@ -1582,15 +1604,19 @@ fn plugin_row(
             true,
         ));
     }
-    div()
+    // beside the text while they leave it room; under it once they would squeeze it
+    let under = count >= 3 || (narrow && count >= 2);
+    let card = div()
         .flex()
-        .items_start()
         .gap_4()
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
-        .bg(theme::card())
-        .child(text)
-        .child(buttons)
+        .bg(theme::card());
+    if under {
+        card.flex_col().gap_3().child(text).child(buttons)
+    } else {
+        card.items_start().child(text).child(buttons)
+    }
 }
 
 /// A button on a plugin's row.
@@ -1802,7 +1828,13 @@ pub(crate) mod sim {
             part("pairing").map(|v| serde_json::from_value(v).expect("a simulated pairing"));
         let definition = part("device_definition")
             .map(|v| serde_json::from_value(v).expect("a simulated device"));
-        (definition, Some(plugins::Manifest { pairing }))
+        (
+            definition,
+            Some(plugins::Manifest {
+                pairing,
+                ..plugins::Manifest::default()
+            }),
+        )
     }
 
     /// The marketplace's offer for `id`.
@@ -1867,6 +1899,10 @@ pub(crate) mod sim {
                     incompatible_reason: None,
                     unpacked_bytes: None,
                     pairing: None,
+                    homepage: Some(format!(
+                        "https://github.com/iranl/harmony-ng-plugins/tree/main/{id}"
+                    )),
+                    author: Some("Harmony-NG Community".to_owned()),
                     source: plugins::Source::Hub,
                 })
                 .collect()
@@ -1886,6 +1922,8 @@ pub(crate) mod sim {
                 incompatible_reason: None,
                 unpacked_bytes: Some(40_000),
                 pairing: None,
+                homepage: None,
+                author: None,
                 source: plugins::Source::Hub,
             },
         );
@@ -1943,7 +1981,12 @@ pub(crate) mod sim {
         {
             let mut h = hub();
             h.installed.retain(|p| p.id != offer.id);
-            let (device_definition, manifest) = manifest(&offer.id);
+            let (device_definition, mut manifest) = manifest(&offer.id);
+            // the archive's manifest says where it is published, as the catalog does
+            if let Some(m) = &mut manifest {
+                m.homepage = offer.homepage.clone();
+                m.author = offer.author.clone();
+            }
             h.installed.push(plugins::Installed {
                 id: offer.id.clone(),
                 name: offer.name.clone(),
@@ -1958,6 +2001,30 @@ pub(crate) mod sim {
             h.free = h.free.saturating_sub(offer.unpacked_bytes.unwrap_or(0));
         }
         Ok(lists())
+    }
+
+    /// Another plugin under the official apple-tv's id: our apple-tv-companion, as on the Theatre
+    /// Hub (version 0.2.0, published elsewhere).
+    pub fn install_other_apple_tv() {
+        let (device_definition, manifest) = manifest("apple-tv");
+        hub().installed.push(plugins::Installed {
+            id: "apple-tv".to_owned(),
+            name: "Apple TV Companion".to_owned(),
+            version: "0.2.0".to_owned(),
+            description: Some(
+                "Controls an Apple TV over the Companion protocol, as Watch Apple TV uses it."
+                    .to_owned(),
+            ),
+            enabled: true,
+            running: true,
+            compatible: true,
+            device_definition,
+            manifest: manifest.map(|m| plugins::Manifest {
+                homepage: Some("https://github.com/avias8/apple-tv-companion".to_owned()),
+                author: Some("harmony-ng contributors".to_owned()),
+                ..m
+            }),
+        });
     }
 
     /// How the simulated Matter bridge behaves.
