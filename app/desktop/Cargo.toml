@@ -1,0 +1,32 @@
+[package]
+name = "hng-desktop"
+version = "0.1.1"
+edition = "2021"
+license = "MIT"
+description = "The Harmony-NG installer: a desktop app for Windows and macOS (GPUI)"
+publish = false
+
+# its own workspace: see the exclude in ../Cargo.toml
+[workspace]
+
+[[bin]]
+name = "harmony-ng-setup"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3"
+gpui_platform = "0.3"
+unicode-segmentation = "1.14"
+hng-core = { path = "../core" }
+# the simulated Hub's status objects (already in the build through hng-core)
+serde_json = "1"
+
+# The Wi-Fi step's list of nearby networks (src/wifi_scan.rs): the WLAN API. Already in the
+# build through GPUI; only the feature is new.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi"] }
+
+# App Translocation (src/macos.rs): the Security framework takes and gives CFURLs.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+gpui_platform = { version = "0.3", features = ["font-kit"] }

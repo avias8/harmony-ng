@@ -89,7 +89,7 @@ The library talks HID through the `hidapi` crate where the operating system expo
 ## 6. SSH, files and releases
 
 - **SSH client:** `russh` (pure Rust): Ed25519 keys, works with the Hub's and remote's Dropbear. Dropbear has no SFTP server, so files go over plain `exec` channels (`cat > file`, `sha256sum`, the way the Python tools already work with BusyBox), never `scp` from the system.
-- **Keys:** the app makes one Ed25519 key per installation, kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. Host keys are pinned per device (by unit id) on first contact; a change is shown, not ignored.
+- **Keys:** the app makes one Ed25519 key per installation, kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. *For now* (`hng_core::owner_key`, December 2026): while the backup and the install still run through the Python tools, the app and `hng` use the key those tools use, the newest Ed25519 `~/.ssh/harmony_owner_*.pub` (made as `harmony_owner_ed25519` when there is none, owner-only: mode 600, or on Windows no inherited permissions), so that one key opens the Hub for every tool. The key in the app's data folder comes when the last of those steps is ported. Host keys are pinned per device (by unit id) on first contact; a change is shown, not ignored.
 - **Releases:** the app downloads the release assets from GitHub (or a mirror, as the update source setting allows), and checks them before use: the SHA-256 list and the Ed25519 signature of the release manifest with the project's release key (the same key the Hub's own updater trusts). An offline bundle (a release zip on disk) works the same way, for Hubs without internet during the install.
 - **Archives:** `tar` and `flate2` crates for bundles and backups.
 
@@ -128,6 +128,8 @@ Rules:
 
 Over the LAN: compare what the Hub runs with the chosen release, back up the configuration, apply what changed (kernel and root image only when they differ, as `install_kernel6.py` does), restart, check.
 
+Built (`hng hub update`, and the app's Update): the setup backup, `hub::system::install` (the update writes only what differs; no restart when nothing does), the wait, the deploy with its system check on, the check. The release is the Harmony-NG folder the tool runs from: choosing or downloading a release is not built.
+
 ### 8.3 Recovery
 
 - A Hub that boots but misbehaves: restore the configuration backup, or reinstall the release.
@@ -135,13 +137,27 @@ Over the LAN: compare what the Hub runs with the chosen release, back up the con
 - Back to stock: restore the stock backup (`restore_stock.py`).
 - Each with the journal of the failed run as the starting point.
 
-### 8.4 Remote (second step)
+Built: the configuration backup put back (`hub::setup_restore`, `hng hub restore-setup`: new, no Python tool did it; only the setup files go back, the current setup is backed up first), the roll back (`hub::rollback`, `hng hub rollback`) and the stock backup put back over SSH (`hub::restore_stock`, `hng hub restore-stock`; the root over USB before it is `hng hub root`). The app's Recover offers what the Hub can have with the backups found for it. "Reinstall the release" is the update (the deploy copies what differs). Not built: the journal of a failed run.
+
+### 8.4 Plugins
+
+Optional, at the end of the install and from the start screen: the plugins a Hub can have, to install, update or remove. Over the LAN through the Hub's REST API (`docs/PLUGINS.md`), with its admin account: the Hub installs plugins only with its sign-in on, so a Hub with it off is offered to turn it on first. The library is the plugins built into the app (pinned archive URLs and SHA-256s), then the Hub's marketplace. The Hub downloads and checks each archive itself, so the app needs no TLS client; the app checks the free space first. After the Matter bridge, it shows how to pair it.
+
+Built: `hng_core::hub::plugins` and the app's plugin library, over `app/plugins` (`hng-plugins`), the catalog, calls, checks and wording shared with the phone app (`docs/PLUGIN_LIBRARY.md`). Not built: a plugin from a file on this computer (`archive_base64`, up to 1 MB), and the plugin's own pairing dialog (`/api/plugins/pair`).
+
+### 8.4b Remotes
+
+At the end of the install and from the start screen: the remotes the Hub knows, each drawn as its kind of remote, with each key lighting as the Hub hears it (the Hub's WebSocket, `button` events) and the remote glowing. A remote detected by mistake is unchecked: that unpairs it on the Hub, after a question. A PS3 Blu-ray remote can be paired from here (`/api/bt-bd-remote`, on Hubs with it). The layouts, key names, words and API calls are in the shared crate `hng-remotes`, so the iOS and Mac app shows the same screen (`docs/REMOTES_SCREEN.md`).
+
+Built: `hng_core::hub::live` (a small WebSocket client, no new dependency), `hng_core::hub::remotes` and the app's screen. Not built: renaming a remote, and pairing a Harmony radio remote (the web UI's Remotes page does it).
+
+### 8.5 Remote (second step)
 
 Connect over USB, HID unlock, USB network (with the Windows driver), Dropbear, backup, runtime deploy with the watchdog kept fed, pairing with the Hub over RF. The remote tools have more hardware traps (watchdog, battery, suspend); they come after the Hub flow is solid.
 
 ## 9. App screens (first version)
 
-- **Start:** "Install on a new Hub", "Update a Hub", "Install on a remote" (later), "Recover".
+- **Start:** "Install on a new Hub", "Update a Hub", "Install on a remote" (later), "Recover", "Add plugins". Built without the remote: install, update, recover and plugins.
 - **Install wizard:** one screen per step of 8.1, each with what it will do, a progress bar, and a plain result. A step that needs the user (plug the cable, enter the Wi-Fi password) says so and waits.
 - **Done:** the Hub's address, a button to open its web UI, where the backups are.
 - **Log and report:** the redacted log of the run, and the report file.
@@ -153,11 +169,15 @@ The look follows `docs/UI_DESIGN.md` (palette, type, components), so the tools a
 ```
 hng hub status [--usb | --ip <addr>]
 hng hub wifi --ssid <name>                  (asks the password)
-hng hub root [--no-firmware-check]
+hng hub root --yes [--pubkey FILE] [--ip ADDR] [--no-reboot]   # no firmware check: Logitech's update server is gone; --yes because rooting changes the Hub
 hng hub backup <ip>
-hng hub install <ip> [--release <ver> | --bundle <zip>] [--dry-run]
-hng hub rollback <ip> --backup <dir>
-hng hub restore-stock <ip> --backup <file>
+hng hub system <ip> --yes                   # the switch to Linux 6.18, or the update of a Hub on it (only what differs)
+hng hub deploy <ip> [--start-fresh]         # Harmony-NG on a Hub on 6.18, with its Logitech setup brought in or left out
+hng hub update <ip> --yes                   # setup backup, system where it differs, deploy (built; in place of install for a Hub on Harmony-NG)
+hng hub install <ip> [--release <ver> | --bundle <zip>] [--dry-run]   # not built
+hng hub restore-setup <ip> [--backup <tar>] # a setup backup put back
+hng hub rollback <ip> --yes [--backup <dir>]
+hng hub restore-stock <ip> --yes [--backup <file>]   # the Hub must answer SSH: hng hub root first
 hng remote ...                              (second step)
 hng release verify <zip>
 ```

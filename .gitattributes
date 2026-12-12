@@ -32,3 +32,7 @@ build/vendor/bearssl/** -text
 build/vendor/*.tar.bz2 binary
 # the fonts, icons and licence texts of the remote themes (the Phosphor licence has CRLF lines)
 build/vendor/theme-sources/** -text
+
+# Signed test fixtures of app/core: byte-exact, or the signature no longer matches on a checkout
+# that converts line endings.
+app/core/tests/fixtures/** binary
