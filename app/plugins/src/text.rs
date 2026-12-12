@@ -614,12 +614,18 @@ pub fn pairing_wait(spec: &crate::pair::PairSpec) -> Message {
     )
 }
 
-/// The pairing worked.
-pub fn paired() -> Message {
-    Message::new(
-        "Paired",
-        "The plugin can control it now. Add it to the Hub to use it in your activities.",
-    )
+/// The pairing worked. A `listen` one found settings rather than pairing.
+pub fn paired(kind: crate::pair::PairKind) -> Message {
+    match kind {
+        crate::pair::PairKind::Listen => Message::new(
+            "Found",
+            "What it found is filled in above. Add it to the Hub to use it in your activities.",
+        ),
+        _ => Message::new(
+            "Paired",
+            "The plugin can control it now. Add it to the Hub to use it in your activities.",
+        ),
+    }
 }
 
 /// The pairing did not work.
