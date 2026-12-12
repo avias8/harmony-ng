@@ -190,6 +190,11 @@ def main():
               "screen remote: Home button moved, App Switcher added", str(sb))
         check(m2["Menu"]["deviceId"] == str(new_id) and "screen_buttons" not in m2,
               "screenless remote: keys moved, no screen buttons", str(m2))
+        with open(os.path.join(hub.data_dir, "remote_slot1_map.json")) as f:
+            d1 = json.load(f)["devices"].get(str(new_id), {})
+        check(d1.get("Menu", {}).get("command") == "Home" and d1["Menu"].get("deviceId") == str(new_id) and
+              d1.get("Select", {}).get("command") == "Select",
+              "the device's own page: Menu -> Home too, as in its activity", str(d1))
         rep = next((a for a in result.get("activities", []) if a.get("id") == "2"), {})
         check("Rewind" in rep.get("kept", []) and rep.get("keys", 0) >= 6, "the result lists the kept key and the count", str(rep))
         check(os.path.exists(os.path.join(hub.data_dir, "config", "activities.json.before-pair")) and
