@@ -167,8 +167,86 @@ pub fn sign_in_off() -> Message {
     Message::new(
         "Sign-in is off on this Hub",
         "Anyone on your network can change it, and a plugin runs with full rights on it, so the \
-         Hub installs plugins only with sign-in on. Make its admin account here: the web UI \
-         asks for it from then on.",
+         Hub installs plugins only with sign-in on. Make its admin account here.",
+    )
+}
+
+/// Under [`sign_in_off`]: what turning sign-in on changes for everything else that talks to the
+/// Hub (each one without a credential gets `401` from then on).
+pub fn sign_in_effects() -> Message {
+    Message::new(
+        "Everything else will need this account too",
+        "Once sign-in is on, the Hub answers only what signs in. The web UI asks you to log in, \
+         and the phone apps ask you to sign in once. Anything set up earlier, such as Home \
+         Assistant or a script, stops working until you give it a key: make one with Connect \
+         another app, after this. Keep the password somewhere safe, such as a password manager: \
+         you will type it on each of them.",
+    )
+}
+
+// Connect another app: an admin access token for a client that cannot sign in itself.
+
+/// The card that opens it, at the end of the library.
+pub fn connect_app_offer() -> Message {
+    Message::new(
+        "Home Assistant or a script?",
+        "With sign-in on, an app on another computer needs a key to control the Hub. The Matter \
+         bridge and the other plugins need none: they run on the Hub itself.",
+    )
+}
+pub const CONNECT_APP: &str = "Connect another app";
+
+/// The step's heading.
+pub fn connect_app_heading() -> Message {
+    Message::new(
+        "Connect another app",
+        "Make a key for one app, such as Home Assistant. It can do everything the admin account \
+         can, so give each app its own key: you can then take one away without the others.",
+    )
+}
+pub const APP_NAME: &str = "Which app is it for?";
+pub const APP_NAME_HINT: &str = "For example Home Assistant";
+pub const MAKE_KEY: &str = "Make the key";
+pub const MAKING_KEY: &str = "Making the key…";
+pub const COPY: &str = "Copy";
+pub const COPIED: &str = "Copied";
+pub const ANOTHER_KEY: &str = "Make another key";
+
+/// The form, checked before anything is sent.
+pub fn check_app_name(name: &str) -> Result<(), Message> {
+    if name.trim().is_empty() {
+        Err(Message::new(
+            "Name the app",
+            "The name tells the keys apart in the web UI, when you take one away.",
+        ))
+    } else if name.trim().chars().count() > 63 {
+        Err(Message::new(
+            "Use a shorter name",
+            "The Hub keeps up to 63 characters.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Above the key, once made.
+pub fn key_made(name: &str) -> Message {
+    Message::new(
+        "Copy the key now: it is shown only once",
+        format!(
+            "Paste it into {name}. The Hub keeps only a fingerprint of it, so neither the Hub nor \
+             this app can show it again, and this app does not save it. Lost it? Make a new one, \
+             and delete the old one in the web UI."
+        ),
+    )
+}
+
+/// Where the keys are listed, to take one away.
+pub fn keys_in_web_ui() -> Message {
+    Message::new(
+        "To take a key away",
+        "In the web UI: Settings › System & Services › Open System › User Accounts & Access \
+         Control › Personal Access Tokens.",
     )
 }
 
@@ -897,6 +975,11 @@ mod tests {
             .unwrap()
             .title
             .contains("without a plugin"));
+        assert!(check_app_name(" ").is_err());
+        assert!(check_app_name(&"x".repeat(64)).is_err());
+        assert!(check_app_name("Home Assistant").is_ok());
+        assert!(key_made("Home Assistant").title.contains("only once"));
+        assert!(sign_in_effects().detail.contains("Home Assistant"));
         assert!(device_heading("PlayStation 5")
             .title
             .contains("PlayStation 5"));

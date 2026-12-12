@@ -99,6 +99,48 @@ pub fn turn_on(username: &str, password: &str) -> Call {
     )
 }
 
+/// A personal access token of role admin, for a client that cannot sign in itself (Home
+/// Assistant, a script). The Hub makes one only with its sign-in on (`409` otherwise) and shows
+/// the key only in this answer: it keeps its SHA-256. Read with [`read_new_token`].
+pub fn create_token(name: &str) -> Call {
+    post(
+        "/api/auth/tokens",
+        json!({ "name": name.trim(), "role": "admin" }),
+    )
+}
+
+/// A token just made. `Debug` leaves the key out: it is shown once, on screen, never logged.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct NewToken {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub token: String,
+}
+
+impl fmt::Debug for NewToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewToken")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("role", &self.role)
+            .field("token", &"<hidden>")
+            .finish()
+    }
+}
+
+/// The answer to [`create_token`]. A `409` says why in its text (sign-in off, too many tokens).
+pub fn read_new_token(status: u16, body: &[u8]) -> Result<NewToken, Problem> {
+    let token: NewToken = read(status, body)?;
+    if token.token.starts_with("pat_") {
+        Ok(token)
+    } else {
+        Err(Problem::BadAnswer(
+            "no access token in the answer".to_owned(),
+        ))
+    }
+}
+
 /// What the Hub has, and its free space. Read with [`read::<OnHub>`](read).
 pub fn on_hub() -> Call {
     get("/api/plugins")
@@ -288,6 +330,34 @@ pub fn read_install(status: u16, body: &[u8]) -> Result<(), Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_token_is_read_and_never_printed() {
+        let call = create_token("  Home Assistant ");
+        assert_eq!(call.path, "/api/auth/tokens");
+        assert!(call
+            .body
+            .as_deref()
+            .unwrap()
+            .contains(r#""name":"Home Assistant""#));
+        assert!(call.body.as_deref().unwrap().contains(r#""role":"admin""#));
+        let body = br#"{"ok":true,"id":"tok_1","name":"Home Assistant","role":"admin","token":"pat_made-up"}"#;
+        let token = read_new_token(200, body).unwrap();
+        assert_eq!(token.token, "pat_made-up");
+        assert!(!format!("{token:?}").contains("pat_"));
+        let off = read_new_token(
+            409,
+            br#"{"ok":false,"error":"Turn on authentication before creating access tokens"}"#,
+        );
+        assert!(
+            matches!(off, Err(Problem::Refused { status: 409, ref message }) if message.contains("Turn on"))
+        );
+        assert!(read_new_token(
+            200,
+            br#"{"ok":true,"id":"x","name":"x","role":"admin","token":""}"#
+        )
+        .is_err());
+    }
     use crate::built_in;
 
     #[test]
