@@ -41,7 +41,7 @@ int main(void) {
     /* A first: its host comes before the SRV that names it */
     size_t a_name = o;
     o = put_name(pkt, o, "Theatre-Apple-TV.local");
-    unsigned char ip[4] = { 10, 0, 0, 78 };
+    unsigned char ip[4] = { 192, 168, 1, 50 };
     o = rr(pkt, o, 1, ip, 4);
     /* PTR _companion-link._tcp.local -> Theatre Apple TV._companion-link._tcp.local */
     size_t svc_off = o;
@@ -78,7 +78,7 @@ int main(void) {
     const net_disc_result_t *r = &list.r[0];
     CHECK(strcmp(r->instance, "Theatre Apple TV") == 0, "instance label from a compressed PTR");
     CHECK(r->port == 49153 && r->have_srv, "SRV port");
-    CHECK(strcmp(r->host, "10.0.0.78") == 0, "A record before the SRV gives the address");
+    CHECK(strcmp(r->host, "192.168.1.50") == 0, "A record before the SRV gives the address");
     char v[64];
     CHECK(net_disc_txt_get(r, "rpMd", v, sizeof(v)) && strcmp(v, "AppleTV14,1") == 0, "TXT value");
     CHECK(!net_disc_txt_get(r, "rpM", v, sizeof(v)), "a TXT key prefix does not match");
