@@ -12,6 +12,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod connect_app;
 mod detect;
 mod device_setup;
 mod flows;

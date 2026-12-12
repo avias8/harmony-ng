@@ -24,6 +24,7 @@ use hng_core::net::Host;
 use hng_core::ssh;
 
 use super::*;
+use crate::connect_app::ConnectApp;
 use crate::device_setup::DeviceSetup;
 use crate::flows::{FINISHED, HUB, WORK};
 use crate::install::Stop;
@@ -116,6 +117,8 @@ pub struct PluginStep {
     pub after_install: bool,
     pub matter: Option<MatterScreen>,
     pub device: Option<DeviceSetup>,
+    /// Connect another app: a key for Home Assistant or a script.
+    pub connect: Option<ConnectApp>,
     /// "What do you have?": what was picked.
     pub picked: Vec<Thing>,
     /// Whether the Hub's repositories list the official one; asked when a thing is first picked.
@@ -148,6 +151,7 @@ impl PluginStep {
             after_install: false,
             matter: None,
             device: None,
+            connect: None,
             picked: Vec::new(),
             official_listed: None,
             adding_repository: false,
@@ -787,6 +791,32 @@ impl Setup {
         for (i, entry) in p.entries.iter().enumerate() {
             content = content.child(plugin_row(i, entry, None, p.busy.as_ref(), cx));
         }
+        let offer = text::connect_app_offer();
+        content = content.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p(px(16.0))
+                .rounded(px(theme::RADIUS_SMALL_CARD))
+                .bg(theme::card())
+                .child(div().font_weight(FontWeight::MEDIUM).child(offer.title))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .line_height(px(20.0))
+                        .text_color(theme::text_variant())
+                        .child(offer.detail),
+                )
+                .child(div().flex().child(row_button(
+                    ("connect-app", 0),
+                    text::CONNECT_APP,
+                    false,
+                    !busy,
+                    cx,
+                    |this, cx| this.open_connect_app(cx),
+                ))),
+        );
         let finish = if p.after_install {
             text::FINISH
         } else {
@@ -822,7 +852,10 @@ impl Setup {
         let mut content = div().flex().flex_col().gap_3();
         if turn_on {
             let off = text::sign_in_off();
-            content = content.child(notice_card(theme::warning(), off.title, off.detail));
+            let effects = text::sign_in_effects();
+            content = content
+                .child(notice_card(theme::warning(), off.title, off.detail))
+                .child(notice_card(theme::primary(), effects.title, effects.detail));
         }
         content = content
             .child(field_label(text::USER_NAME))
@@ -884,6 +917,9 @@ impl Setup {
         if let Some(d) = &p.device {
             return self.device_view(d, cx);
         }
+        if let Some(c) = &p.connect {
+            return self.connect_app_view(c, cx);
+        }
         let Some(done) = &p.installed else {
             return div().into_any_element();
         };
@@ -916,6 +952,7 @@ impl Setup {
                 secondary_button("more-plugins", text::MORE_PLUGINS, cx, |this, _, cx| {
                     this.plugins.close_matter();
                     this.close_device();
+                    this.close_connect_app();
                     this.step = WORK;
                     cx.notify();
                 })
@@ -1011,6 +1048,21 @@ impl Setup {
         self.step = WORK;
         match state {
             "plugins-sign-in-off" | "plugins-sign-in" => {}
+            "plugins-connect-app" | "plugins-connect-app-made" => {
+                let Ok((session, on_hub, entries)) = sim::sign_in(host, false) else {
+                    return;
+                };
+                p.session = Some(session);
+                p.on_hub = Some(on_hub);
+                p.entries = entries;
+                self.open_connect_app(cx);
+                if let Some(c) = &mut self.plugins.connect {
+                    c.name.update(cx, |f, cx| f.set_text("Home Assistant", cx));
+                    if state == "plugins-connect-app-made" {
+                        c.made = Some(crate::connect_app::sim_key("Home Assistant"));
+                    }
+                }
+            }
             "plugins-turn-on-short" => {
                 p.username.update(cx, |f, cx| f.set_text("admin", cx));
                 p.password.update(cx, |f, cx| f.set_text("short", cx));
@@ -1035,6 +1087,13 @@ impl Setup {
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
                         self.plugin_install(0, cx);
+                    }
+                    "plugins-short" => {
+                        // the built-in plugins alone: the end of the library in view
+                        sim::unlist_official();
+                        let (on_hub, entries) = sim::lists();
+                        p.on_hub = Some(on_hub);
+                        p.entries = entries;
                     }
                     s if s.starts_with("plugins-devices") || s == "plugins-no-official" => {
                         p.picked = vec![Thing::Ps5, Thing::FireTv, Thing::SonyTv];
