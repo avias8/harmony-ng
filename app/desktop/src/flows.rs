@@ -156,6 +156,7 @@ impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
         self.flow = None;
+        self.remote_review = Default::default();
         self.step = 0;
         self.plugins.after_install = false;
         self.plugins.resume_devices = false;
@@ -317,7 +318,7 @@ impl Setup {
                         "start-remotes",
                         mini_remote(),
                         "Remotes",
-                        "Check batteries and test buttons.",
+                        "Pair remotes and test buttons.",
                         cx,
                         |this, window, cx| this.begin(Flow::Remotes, window, cx),
                     )

@@ -211,8 +211,14 @@ Wake it and watch the Remotes screen before deciding whether to install anything
 **USB update needed** means the Hub reports older software that needs a USB update before
 wireless updates are possible. Neither warning starts an install.
 
-Choose **Set up a remote** or **Remotes → Install remote software**. Connect one
-charged handset directly with a USB data cable and choose **Check remote**.
+On the Hub installation review screen, choose **Check a remote** before changing the Hub.
+Leave the Hub connected and use a second USB data cable for one charged touchscreen remote.
+With only one USB port, check the remote first from **Set up a remote** on the start screen.
+You can also choose **Remotes → Install remote software** for an existing installation.
+
+Choose **Check remote**. Checking does not start an installation. If Setup offers
+**Install Hub only** and you rely on the remote, go back and keep the Hub on Logitech
+software for now. The review describes the last remote checked. Check each one separately.
 
 - **Logitech USB mode** supports a read-only check. Setup shows the model and firmware
   when the handset provides valid identity information. It cannot enable USB network
@@ -223,12 +229,30 @@ charged handset directly with a USB data cable and choose **Check remote**.
 - **Update** is a separate confirmation for an existing installation.
 
 Setup verifies the backup before replacing the interface, checks the same unit and
-installation type again, then verifies both files and the running UI. Screenless remotes
-pair with the Hub. To preview these screens without hardware, use HNG_SIMULATE=1 with
-HNG_DEMO set to handset-stock, handset-first-install or handset-update.
+installation type again, then verifies both files and the running UI. Return to the Hub
+review or use **Choose a Hub** to test your remote on an existing Harmony-NG Hub.
 
 Remote backups live in Harmony-NG/Backups/Remotes under LocalAppData on Windows or
 Library/Application Support on macOS. Keep these files private.
+
+### Pairing in Setup
+
+Open **Manage an existing Hub → Remotes** and select the Hub. Sign in if asked.
+Press a button first. If it lights up on the remote card, you are finished.
+
+1. Choose **Pair remote** and check the Hub address. Put only the intended handset in pairing mode.
+2. On a touchscreen running Harmony-NG, open **Settings → System → RF Pairing & Link →
+   Start Pairing to Hub**, then choose **Start search** in Setup. For Companion or Smart
+   Control, choose **Start search** first, then hold **Menu** and **Mute** until the light
+   flashes rapidly. These two models need no USB installation.
+3. The Hub listens for 30 seconds. Setup checks for a free slot and waits for that slot to
+   become active. Test a button to confirm which handset was added. If the search times
+   out, check the list before retrying. Setup never removes a remote to make room.
+
+To preview without hardware, use HNG_SIMULATE=1 and set HNG_DEMO to handset-stock,
+handset-first-install, handset-update, install-stock-remote or remotes-pair.
+
+### Packaging remote software
 
 Before building a distributable Setup, run scripts/build_remote_helper.py using
 Python 3.14 with PyInstaller 6.22.0. Use --remote-zip for an offline build.

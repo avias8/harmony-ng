@@ -77,6 +77,7 @@ struct Setup {
     flow: Option<Flow>,
     managing: bool,
     handset: Option<handset::Page>,
+    remote_review: handset::Review,
     /// The step of the flow shown, from 0.
     step: usize,
     /// The last look for a Hub.
@@ -184,6 +185,7 @@ impl Setup {
             flow: None,
             managing: false,
             handset: None,
+            remote_review: handset::Review::default(),
             step: CONNECT,
             detection: Detection::Looking,
             found_count: 0,
@@ -302,6 +304,10 @@ impl Setup {
                 );
             }
             "install" => self.go_to(INSTALL, window, cx),
+            "install-stock-remote" => {
+                self.go_to(INSTALL, window, cx);
+                self.remote_review = handset::Review::Stock("Ultimate".to_owned());
+            }
             "install-fresh" => {
                 self.old_setup = Some(OldSetup::StartFresh);
                 self.go_to(INSTALL, window, cx);
@@ -531,7 +537,10 @@ impl Setup {
                 self.look_at_hub(cx);
             } else if self.flow == Some(Flow::Plugins) && self.step == flows::WORK {
                 self.plugins_sign_in(cx);
-            } else if self.flow == Some(Flow::Remotes) && self.step == flows::WORK {
+            } else if self.flow == Some(Flow::Remotes)
+                && self.step == flows::WORK
+                && self.remotes.session.is_none()
+            {
                 self.remotes_sign_in(cx);
             }
             return;
@@ -1442,11 +1451,7 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(notice_card(
-                    theme::warning(),
-                    "Does your remote have a touchscreen?",
-                    "Ultimate and other touchscreen remotes won’t work with this Hub until you install Harmony-NG firmware on each remote separately. This preview needs owner-authorized USB network access and can’t switch a stock remote out of Logitech USB mode.",
-                ))
+                .child(self.remote_review.card(cx))
                 .child(old_setup_card(self.old_setup, cx))
                 .into_any_element()
         } else {
@@ -1476,7 +1481,7 @@ impl Setup {
                     back(cx),
                     primary_button(
                         "start",
-                        "Start install",
+                        self.remote_review.install_label(),
                         target.is_some(),
                         cx,
                         |this, _, cx| this.start_install(cx),
@@ -1601,7 +1606,7 @@ impl Setup {
                 if warning.is_some() {
                     "Wake the remote to refresh its status. Choose Install remote software for a USB update."
                 } else {
-                    "Ultimate and other touchscreen remotes need a separate Harmony-NG firmware install. Check each remote here."
+                    "Test a button or pair a remote. Touchscreen remotes need their own Harmony-NG installation."
                 },
                 cx,
                 move |this, window, cx| this.remotes_for(&address, window, cx),

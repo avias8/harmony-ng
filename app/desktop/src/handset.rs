@@ -12,6 +12,76 @@ pub enum Page {
     Problem(String, String),
 }
 
+/// A note about the last check from Start or the current Hub review. Never reuse a handset token
+/// when opening a fresh check, or infer readiness for other remotes.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub enum Review {
+    #[default]
+    Unchecked,
+    Stock(String),
+    Pending(String),
+    Existing(String),
+    Verified(String),
+    Unknown,
+}
+
+impl Review {
+    fn record(&mut self, page: &Page) {
+        *self = match page {
+            Page::Ready(h) if h.state == State::Stock => Self::Stock(h.model.clone()),
+            Page::Ready(h) if h.state == State::Update => Self::Existing(h.model.clone()),
+            Page::Ready(h) => Self::Pending(h.model.clone()),
+            Page::Done(h) => Self::Verified(h.model.clone()),
+            Page::Problem(..) => Self::Unknown,
+            _ => return,
+        };
+    }
+
+    pub fn install_label(&self) -> &'static str {
+        match self {
+            Self::Stock(_) | Self::Pending(_) | Self::Unknown => "Install Hub only",
+            _ => "Start install",
+        }
+    }
+
+    pub fn card(&self, cx: &mut Context<Setup>) -> impl IntoElement {
+        let (title, detail) = match self {
+            Self::Unchecked => ("Does your remote have a touchscreen?".to_owned(),
+                "Check it before changing your Hub. A touchscreen remote needs its own Harmony-NG installation. Setup can’t convert a remote in Logitech USB mode. Companion and Smart Control can pair directly."),
+            Self::Stock(model) => (format!("Your {model} still runs Logitech software"),
+                "It won’t work with the converted Hub. If you rely on it, go back and keep Logitech for now. Only continue if you have another way to control the Hub."),
+            Self::Pending(model) => (format!("Your {model} still needs software"),
+                "Check the remote again and finish its separate installation before you switch the Hub if you rely on this remote."),
+            Self::Existing(model) => (format!("Harmony-NG detected on your {model}"),
+                "The update was skipped. Test this remote in Remotes after installing the Hub."),
+            Self::Verified(model) => (format!("Harmony {model} installation verified"),
+                "After the Hub restarts, open Remotes to test it. Check any other touchscreen remotes separately."),
+            Self::Unknown => ("Remote compatibility unconfirmed".to_owned(),
+                "Check the remote again before changing the Hub if you depend on it."),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .items_start()
+            .child(notice_card(
+                if matches!(self, Self::Verified(_)) {
+                    theme::live()
+                } else {
+                    theme::warning()
+                },
+                title,
+                detail,
+            ))
+            .child(secondary_button(
+                "check-before-hub",
+                "Check a remote",
+                cx,
+                |this, _, cx| this.open_handset(cx),
+            ))
+    }
+}
+
 fn next_action(state: State) -> Option<&'static str> {
     match state {
         State::Stock => Some("check"),
@@ -120,6 +190,11 @@ impl Setup {
                     Ok(h) => Page::Ready(h),
                     Err(code) => Page::Problem(code, previous),
                 });
+                if this.flow.is_none() || this.flow == Some(Flow::Install) {
+                    if let Some(page) = &this.handset {
+                        this.remote_review.record(page);
+                    }
+                }
                 cx.notify();
             })
             .ok();
@@ -146,38 +221,66 @@ impl Setup {
             "" | "Ultimate" => Model::Ultimate,
             _ => Model::Unknown,
         };
+        let review = self.flow == Some(Flow::Install);
+        let standalone = self.flow.is_none();
+        let stock = matches!(page, Page::Ready(h) if h.state == State::Stock);
+        let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
+            Page::Connect if review => ("Check your touchscreen remote".to_owned(),
+                "Keep the Hub plugged in. Use a second USB data cable to connect one charged remote directly to this computer. Checking won’t install anything.", "Check remote"),
             Page::Connect => ("Set up a touchscreen remote".to_owned(),
                 "Connect one charged remote directly with a USB data cable. Setup will check the model and whether it can install Harmony-NG. Leave the charging dock disconnected.", "Check remote"),
             Page::Checking => ("Checking your remote".to_owned(),
                 "Setup is checking the model, USB connection and available space.", "Checking…"),
             Page::Ready(h) if h.state == State::Stock => (format!("Harmony {model} detected"),
-                "This remote is in Logitech USB mode. Setup can read its details, but can’t switch it to authorized USB network access. No software has been installed.", "Check again"),
+                "This remote is in Logitech USB mode. Setup can read its details, but can’t switch it to authorized USB network access. No software has been installed.", return_label),
             Page::Ready(h) if h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
                 "This replaces the Logitech interface on the remote. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
             Page::Ready(_) => (format!("Update your Harmony {model}?"),
                 "Setup will back up this remote on your computer, install the matching software and restart it. Keep it connected until verification finishes.", "Install on remote"),
             Page::Installing(_) => ("Installing remote software".to_owned(),
                 "Backing up, installing and verifying. Leave Setup open, keep the cable connected and keep your computer awake.", "Installing…"),
+            Page::Done(_) if review => (format!("Harmony {model} installed"),
+                "Setup verified the remote software. You can now disconnect the remote. Keep the Hub connected and review its installation.", "Review Hub install"),
             Page::Done(_) => (format!("Harmony {model} is ready"),
-                "Setup verified both files and the running remote software. Pair the remote with your Hub and test its buttons.", "Done"),
+                "Setup verified the remote software. Press a button on the Remotes screen to test it. Choose Pair remote only if it isn’t already paired.", if standalone {"Choose a Hub"} else {"Test buttons"}),
             Page::Problem(code, _) => ("Check the remote".to_owned(),help(code),"Check again"),
         };
-        let back = (!busy && !done).then(|| {
-            secondary_button("remote-usb-back", "Back", cx, |this, _, cx| {
-                this.handset = None;
-                cx.notify();
+        let back = (!busy && (!done || standalone)).then(|| {
+            let label = if stock {
+                "Check again"
+            } else if done {
+                "Finish later"
+            } else {
+                return_label
+            };
+            secondary_button("remote-usb-back", label, cx, move |this, _, cx| {
+                if stock {
+                    this.run_handset(cx);
+                } else {
+                    this.handset = None;
+                    cx.notify();
+                }
             })
             .into_any_element()
         });
-        let button = primary_button("remote-usb-next", label, !busy, cx, move |this, _, cx| {
-            if done {
-                this.handset = None;
-                cx.notify();
-            } else {
-                this.run_handset(cx);
-            }
-        });
+        let button = primary_button(
+            "remote-usb-next",
+            label,
+            !busy,
+            cx,
+            move |this, window, cx| {
+                if done || stock {
+                    this.handset = None;
+                    if done && standalone {
+                        this.begin(Flow::Remotes, window, cx);
+                    }
+                    cx.notify();
+                } else {
+                    this.run_handset(cx);
+                }
+            },
+        );
         step_layout(
             self.narrow,
             remote_art::remote_image(
@@ -203,13 +306,26 @@ impl Setup {
                     _ => None,
                 }, |v, version| v.child(notice_card(
                     theme::warning(), format!("Logitech firmware {version}"),
-                    "Installation requires a USB network connection and the owner key for this remote. If you already have access, reconnect this same remote and check again. Otherwise, choose Back.",
+                    "If this remote already has owner access, reconnect it using its USB network connection and check again. Otherwise go back and keep your Hub on Logitech software if you depend on this remote.",
                 )))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
                 .when(matches!(page, Page::Connect), |v| {
                     v.child("Ultimate, Ultimate One, Ultimate Home, Touch, Elite, 950 and Pro 2400")
+                })
+                .when(matches!(page, Page::Connect) && standalone, |v| {
+                    v.child(notice_card(theme::primary(), "Companion or Smart Control?",
+                        "These remotes pair directly with a Harmony-NG Hub. Skip USB and choose Pair remote on the Remotes screen."))
+                    .child(div().flex().child(secondary_button("radio-only","Choose a Hub",cx,|this,window,cx|{
+                        this.handset = None;
+                        this.begin(Flow::Remotes,window,cx);
+                    })))
+                })
+                .when(done && self.backend != Backend::Simulated, |v| {
+                    v.child(notice_card(theme::live(),"Backup saved on this computer",
+                        if cfg!(windows) {r"Keep the folder %LOCALAPPDATA%\Harmony-NG\Backups\Remotes private."}
+                        else {"Keep the folder ~/Library/Application Support/Harmony-NG/Backups/Remotes private."}))
                 }),
             footer(back, button),
         )
@@ -220,6 +336,25 @@ impl Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hub_review_distinguishes_a_check_from_a_verified_install() {
+        let mut review = Review::default();
+        assert_eq!(review.install_label(), "Start install");
+        review.record(&Page::Ready(simulated(State::Stock)));
+        review.record(&Page::Connect);
+        assert!(matches!(review, Review::Stock(_)));
+        assert_eq!(review.install_label(), "Install Hub only");
+        review.record(&Page::Ready(simulated(State::FirstInstall)));
+        assert_eq!(review.install_label(), "Install Hub only");
+        review.record(&Page::Problem("changed".into(), String::new()));
+        assert_eq!(review.install_label(), "Install Hub only");
+        review.record(&Page::Ready(simulated(State::Update)));
+        assert!(matches!(review, Review::Existing(_)));
+        review.record(&Page::Done(simulated(State::Installed)));
+        assert!(matches!(review, Review::Verified(_)));
+        assert_eq!(review.install_label(), "Start install");
+    }
 
     #[test]
     fn stock_can_only_recheck_and_install_requires_an_authorized_review() {
