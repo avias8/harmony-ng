@@ -15,6 +15,7 @@
 //! for an admin session.
 
 use std::cmp::Ordering;
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
@@ -161,9 +162,60 @@ pub struct Offer {
 /// The catalog built into the apps, as JSON (`plugins.json`).
 pub const CATALOG: &str = include_str!("../plugins.json");
 
+// Only the embedded catalog sets trust and compatibility rules. Marketplace
+// metadata is deserialized as Offer and cannot relax these requirements.
+#[derive(Deserialize)]
+struct Pin {
+    #[serde(flatten)]
+    offer: Offer,
+    platform: String,
+    #[serde(default)]
+    require_known_source: bool,
+    #[serde(default)]
+    needs: Vec<Capability>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Capability {
+    Ipv6,
+}
+
+static PINS: LazyLock<Vec<Pin>> =
+    LazyLock::new(|| serde_json::from_str(CATALOG).expect("plugins.json is valid"));
+
+fn policy(id: &str) -> Option<&'static Pin> {
+    PINS.iter().find(|pin| pin.offer.id == id)
+}
+
+impl Pin {
+    fn incompatibility(&self, hub: &OnHub) -> Option<String> {
+        if hub.platform.as_deref() != Some(self.platform.as_str()) {
+            return Some(format!(
+                "This download needs a {} Hub running the Harmony-NG fork. Check for a Hub update in Setup",
+                self.platform
+            ));
+        }
+        self.needs.iter().find_map(|need| match need {
+            Capability::Ipv6 if !hub.ipv6_available => Some(
+                "This plugin needs IPv6. Update the Hub with the IPv6-enabled firmware in Setup first".to_owned()
+            ),
+            Capability::Ipv6 => None,
+        })
+    }
+
+    // Only substitute the version suffix of the release tag. The repository,
+    // tag prefix and filename come exclusively from the bundled URL.
+    fn release_url(&self, version: &str) -> Option<String> {
+        let (tag, file) = self.offer.download_url.rsplit_once('/')?;
+        let prefix = tag.strip_suffix(&format!("v{}", self.offer.version))?;
+        Some(format!("{prefix}v{version}/{file}"))
+    }
+}
+
 /// The plugins built into the apps.
 pub fn built_in() -> Vec<Offer> {
-    serde_json::from_str(CATALOG).expect("plugins.json is valid")
+    PINS.iter().map(|pin| pin.offer.clone()).collect()
 }
 
 /// Compares two versions part by part (`0.10.0` after `0.9.1`); a part that is not a number
@@ -214,7 +266,7 @@ pub enum State {
 
 /// Whether an installed plugin and an offer of the same id are one plugin: their homepages'
 /// repositories (`github.com/owner/repo`, whatever the path after it), else their authors.
-/// Without source metadata the Apple TV entry is protected from replacement.
+/// Pins that require a known source cannot be updated without matching metadata.
 /// (The Hub records where it installed a plugin from in `.source.json`, but `GET /api/plugins`
 /// does not report it.)
 pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
@@ -248,9 +300,7 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     ) {
         return person(a) == person(b);
     }
-    // Two incompatible Apple TV implementations share this id. An unknown origin
-    // must not turn the private Companion plugin into a catalog update.
-    installed.id != "apple-tv"
+    !policy(&installed.id).is_some_and(|pin| pin.require_known_source)
 }
 
 impl Entry {
@@ -337,12 +387,10 @@ fn fork_update(pin: &Offer, candidate: &Offer) -> bool {
     {
         return false;
     }
-    let expected = match pin.id.as_str() {
-        "apple-tv" => format!("https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v{v}/apple-tv-plugin.tar.gz"),
-        matter::MATTER_ID => format!("https://github.com/avias8/harmony-matter/releases/download/v{v}/harmony-matter.tar.gz"),
-        _ => return false,
-    };
-    candidate.download_url == expected
+    policy(&pin.id).is_some_and(|trusted| {
+        trusted.offer.homepage == pin.homepage
+            && trusted.release_url(v).as_deref() == Some(candidate.download_url.as_str())
+    })
 }
 
 /// Built-in entries keep their position. Only a newer compatible fork release can
@@ -363,18 +411,9 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
         }
     }
     for mut offer in pins.into_iter().chain(market) {
-        if matches!(offer.id.as_str(), "apple-tv" | matter::MATTER_ID) {
-            let reason = if on_hub.platform.as_deref() != Some("v4") {
-                Some("This download needs a v4 Hub running the Harmony-NG fork. Check for a Hub update in Setup")
-            } else if offer.id == matter::MATTER_ID && !on_hub.ipv6_available {
-                Some("Matter needs IPv6. Update the Hub with the IPv6-enabled firmware in Setup first")
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                offer.compatible = false;
-                offer.incompatible_reason = Some(reason.to_owned());
-            }
+        if let Some(reason) = policy(&offer.id).and_then(|p| p.incompatibility(on_hub)) {
+            offer.compatible = false;
+            offer.incompatible_reason = Some(reason);
         }
         if entries.iter().any(|e| e.id() == offer.id) {
             continue;
@@ -513,6 +552,8 @@ pub(crate) mod tests {
             row["repository"] = json!(api::PREVIEW_CATALOG);
             row["compatible"] = json!(true);
             row["pairing"] = json!(null);
+            row["needs"] = json!([]);
+            row["require_known_source"] = json!(false);
             let select = |row: &serde_json::Value, hub: &OnHub| {
                 let body = json!({"marketplace": [row]}).to_string();
                 let market = api::read_marketplace(200, body.as_bytes()).unwrap();
@@ -525,6 +566,9 @@ pub(crate) mod tests {
             let next = entry.offer.as_ref().unwrap();
             assert_eq!(next.version, "3.1.2");
             assert_eq!(next.sha256, "f".repeat(64));
+            if next.id == "apple-tv" {
+                assert!(!same_source(&installed(&next.id, "0.2.0"), next));
+            }
             if next.id == matter::MATTER_ID {
                 assert_eq!(next.pairing, Some(Pairing::Matter));
                 assert!(matches!(entry.state(), State::UpdateAvailable { .. }));
@@ -553,6 +597,20 @@ pub(crate) mod tests {
                 assert_eq!(select(&other, &hub).offer.unwrap().version, old, "{key}");
             }
         }
+    }
+
+    #[test]
+    fn only_the_release_tag_version_can_change() {
+        let mut pin: Pin = serde_json::from_str(r#"{
+            "id":"example","name":"Example","version":"1.0.0","platform":"v4",
+            "sha256":"unused","download_url":"https://example.org/v1.0.0/example-v1.0.0/pkg-v1.0.0.tar.gz"
+        }"#).unwrap();
+        assert_eq!(
+            pin.release_url("2.0.0").unwrap(),
+            "https://example.org/v1.0.0/example-v2.0.0/pkg-v1.0.0.tar.gz"
+        );
+        pin.offer.download_url = "https://example.org/latest/plugin.tar.gz".into();
+        assert_eq!(pin.release_url("2.0.0"), None);
     }
 
     #[test]
