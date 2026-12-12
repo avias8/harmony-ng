@@ -2,6 +2,7 @@
 #include "hw_action.h"
 #include "http_api_plugins.h"
 #include "plugin_mgr.h"
+#include "ota_source.h"
 #include "http_util.h"
 #include "http_auth.h"
 #include "cJSON.h"
@@ -228,6 +229,9 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
     if (strcmp(path, "/api/plugins") == 0 && strcmp(method, "GET") == 0) {
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
+        /* Report capability without loading a module or changing the Hub. */
+        cJSON_AddStringToObject(resp, "platform", HARMONY_OTA_PLATFORM);
+        cJSON_AddBoolToObject(resp, "ipv6_available", plugin_mgr_ipv6_available());
         cJSON *plugs = plugin_mgr_get_installed_json();
         cJSON_AddItemToObject(resp, "plugins", plugs ? plugs : cJSON_CreateArray());
         cJSON *storage = plugin_mgr_get_storage_json();
