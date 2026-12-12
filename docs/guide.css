@@ -42,6 +42,10 @@ h1 { font-size: clamp(2.3rem, 4.3vw, 3.65rem); letter-spacing: -.055em; line-hei
 .hero p { margin: 1.1rem 0 1.55rem; max-width: 39ch }
 .action { display: inline-flex; align-items: center; gap: 1.5rem; padding: .66rem 1.15rem; background: var(--mint); color: #0b2226; font-weight: 700; border-radius: .7rem }
 .action:hover { background: #b2f6e8; color: #0b2226 }
+.windows-download { margin-top: 1.2rem; padding: 1.25rem; background: var(--panel); border: 1px solid var(--rule); border-radius: 14px }
+.windows-download > a { display: inline-block; font-size: .9rem; margin-top: .8rem }
+#setup-status { font-weight: 600; color: var(--ink) }
+#setup-links:not([hidden]) { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 1rem }
 section { padding: 2.4rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere }
 h2 { font-size: clamp(1.65rem, 3vw, 2.04rem); margin-bottom: 1rem }
 h3 { font-size: 1.23rem; margin: 1.5rem 0 .7rem }

@@ -7,6 +7,7 @@
   <meta name="description" content="Set up a Harmony-NG Hub, pair network devices, keep your remote buttons working, and check plugin compatibility. Documentation for the avias8 fork.">
   <title>Harmony-NG • Setup guide</title>
   <link rel="stylesheet" href="guide.css">
+  <script defer src="windows-setup.js"></script>
 </head>
 <body id="top">
 <a href="#guide" class="skip">Skip to guide</a>
@@ -20,6 +21,7 @@
 <div class="wrap layout">
   <nav class="sections" aria-label="In this guide">
     <strong>Setup guide</strong>
+    <a href="#windows">Windows download</a>
     <a href="#start">Before you start</a>
     <a href="#console">Open the console</a>
     <a href="#pair">Pair a device</a>
@@ -57,6 +59,21 @@
         <path d="M56 102q23-24 46 0M64 112q15-16 30 0M73 122q6-7 12 0" stroke="#79e4cc" stroke-width="4" stroke-linecap="round"/>
       </svg>
     </div>
+    <section id="windows" aria-labelledby="windows-title">
+      <div class="eyebrow">Windows x64 · Unsigned preview</div>
+      <h2 id="windows-title">Upgrade an existing Harmony-NG Hub</h2>
+      <p>Use the PC with your owner key. Setup backs up your settings, updates the Hub, and guides you through Matter and remote setup. This preview is for compatible v4 Hubs and remotes already on Harmony-NG.</p>
+      <div class="windows-download">
+        <p id="setup-status" role="status">Find published Windows previews on GitHub.</p>
+        <div id="setup-links" hidden>
+          <a class="action" id="setup-zip">Download Setup for Windows <span aria-hidden="true">↓</span></a>
+          <a id="setup-sha">SHA-256 checksum</a>
+          <a id="setup-notes">Release notes</a>
+        </div>
+        <a href="https://github.com/avias8/harmony-ng/releases">All GitHub releases ↗</a>
+      </div>
+      <p class="note">Windows may warn about the publisher. Check the ZIP checksum against the release notes, extract the whole ZIP, then open <strong>Harmony-NG Setup.exe</strong>. Choose <strong>Upgrade Harmony-NG</strong>. Use a spare Hub and keep it powered.</p>
+    </section>
     <section id="start">
       <h2>Before you start</h2>
       <p>Which software is on your Hub?</p>
@@ -64,7 +81,6 @@
         <article><h3>Original Logitech firmware</h3><p>The local web console requires Harmony-NG firmware. Read the installation and recovery instructions for your model before changing the Hub.</p><a href="https://github.com/avias8/harmony-ng/blob/main/docs/FIRST_INSTALL_HUB.md">First installation guide ↗</a></article>
         <article><h3>Harmony-NG already installed</h3><p>Use a phone or computer on the same home network as the Hub. Have your Hub administrator sign-in ready.</p><a href="#console">Open your Hub’s console ↓</a></article>
       </div>
-      <p class="note"><strong>Looking for a download?</strong> This guide covers the avias8 fork. Its desktop Setup app and combined firmware are still in development. Check <a href="https://github.com/avias8/harmony-ng/releases">fork releases</a> for published builds. The installation guide also links to <a href="https://github.com/iranl/harmony-ng/releases">upstream releases</a>, which can have different features.</p>
     </section>
     <section id="console">
       <h2>Open the console</h2>
@@ -100,7 +116,7 @@
     <section id="plugins">
       <h2>Apple TV &amp; Matter</h2>
       <h3>Apple TV <span class="tag">In review</span></h3>
-      <p>The fork’s <a href="https://github.com/avias8/harmony-ng-plugins/pull/1">Apple TV 1.1.0 plugin</a> adds App Switcher, separate Play and Pause commands and 10-second skips. It has no published download on this fork yet.</p>
+      <p>Check compatibility and pairing requirements on the <a href="https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0">Apple TV 1.1.0 release</a> before replacing an existing plugin.</p>
       <p class="note"><strong>Already paired?</strong> Different implementations can share the <code>apple-tv</code> ID. Check the publisher and repository before selecting Update. If the origin is unclear, leave the working installation in place. Uninstalling a plugin removes its stored pairing data.</p>
       <h3>Matter bridge <span class="tag ready">Prerelease</span></h3>
       <p>The bridge exposes activities to Apple Home and Google Home. It requires compatible Hub firmware with IPv6 support. A matching version number alone does not confirm that the Hub can load IPv6.</p>

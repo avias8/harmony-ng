@@ -1,5 +1,7 @@
 # Harmony-NG
 
+**Windows x64 preview for existing Harmony-NG Hubs** · [Check the avias8 fork for Setup downloads](https://github.com/avias8/harmony-ng/releases). Look for **Harmony-NG Setup**. The unsigned preview includes a ZIP and SHA-256 checksum. Firmware inputs are for builders only. The badges below refer to upstream.
+
 [![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
 [![GitHub Downloads](https://img.shields.io/github/downloads/iranl/harmony-ng/total?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
