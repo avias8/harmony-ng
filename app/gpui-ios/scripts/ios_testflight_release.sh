@@ -1,5 +1,5 @@
 #!/bin/bash
-# Package Harmony-NG for internal TestFlight, or just validate an unsigned archive.
+# Package Harmony-NG for TestFlight, or just validate an unsigned archive.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,7 +9,8 @@ Usage: TEAM=<Apple team ID> scripts/ios_testflight_release.sh [options]
   --build-name X.Y.Z    Marketing version (default 1.0.0)
   --build-number N      Positive build number (default 1)
   --no-codesign         Archive locally without signing or contacting Apple
-  --upload              Send to App Store Connect for internal TestFlight only
+  --upload              Send to App Store Connect (internal-only by default)
+  --external            Allow external beta review and App Store distribution
 By default, export a signed local IPA. Signing allows Xcode to manage provisioning.
 HELP
 }
@@ -17,10 +18,12 @@ HELP
 version=1.0.0
 build=1
 mode=export
+internal=true
 while (($#)); do
   case "$1" in
     --build-name) version=${2:?Missing version}; shift 2 ;;
     --build-number) build=${2:?Missing build number}; shift 2 ;;
+    --external) internal=false; shift ;;
     --no-codesign|--upload)
       if [[ $mode != export ]]; then usage >&2; exit 2; fi
       if [[ $1 == --upload ]]; then mode=upload; else mode=unsigned; fi
@@ -78,7 +81,7 @@ echo "Verified archive $archive"
 if [[ $mode == unsigned ]]; then exit 0; fi
 codesign --verify --strict "$app"
 
-# Keep Apple's internal-only restriction on both local exports and uploads.
+# External builds must be explicitly requested. This never submits to review.
 cat >"$run/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -86,7 +89,7 @@ cat >"$run/ExportOptions.plist" <<PLIST
   <key>destination</key><string>$mode</string>
   <key>teamID</key><string>$TEAM</string>
   <key>signingStyle</key><string>automatic</string>
-  <key>testFlightInternalTestingOnly</key><true/>
+  <key>testFlightInternalTestingOnly</key><$internal/>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>uploadSymbols</key><true/>
 </dict></plist>
@@ -95,7 +98,7 @@ xcodebuild -exportArchive -allowProvisioningUpdates -archivePath "$archive" \
   -exportPath "$run/export" -exportOptionsPlist "$run/ExportOptions.plist"
 if [[ $mode == export ]]; then
   test -s "$run/export/Harmony-NG.ipa"
-  echo "Internal TestFlight IPA $run/export/Harmony-NG.ipa"
+  echo "TestFlight IPA (internal only: $internal) $run/export/Harmony-NG.ipa"
 else
-  echo "Uploaded $version ($build) for internal testing. Check processing in App Store Connect."
+  echo "Uploaded $version ($build) for TestFlight (internal only: $internal). Check processing in App Store Connect."
 fi

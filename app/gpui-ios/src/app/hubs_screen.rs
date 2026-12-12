@@ -23,6 +23,32 @@ use crate::store::{self, SavedHub};
 use crate::theme::{self, size};
 use crate::ui::{self, Tone};
 
+/// Public help and privacy information must also be reachable without a paired Hub.
+fn help_links(cx: &mut Context<HngApp>) -> Div {
+    let mut links = div().flex().justify_center().gap_2();
+    for (title, url) in [
+        ("Support", "https://www.avivarma.ca/harmony-ng-ios/#contact"),
+        (
+            "Privacy Policy",
+            "https://www.avivarma.ca/harmony-ng-ios/privacy/",
+        ),
+    ] {
+        links = links.child(
+            div()
+                .id(title)
+                .flex()
+                .h(px(44.))
+                .px_3()
+                .items_center()
+                .text_size(px(size::CAPTION))
+                .text_color(theme::accent())
+                .child(title)
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(url))),
+        );
+    }
+    links
+}
+
 /// What opening a Hub leads to once it lets the phone in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AfterOpen {
@@ -422,7 +448,7 @@ impl HngApp {
         if self.connect_error.is_some() {
             body = body.when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)));
         }
-        body.into_any_element()
+        body.child(help_links(cx)).into_any_element()
     }
 
     // ---- The Hub page ----------------------------------------------------------------------------
@@ -750,6 +776,7 @@ impl HngApp {
             .child(details(facts))
             .child(actions)
             .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
+            .child(help_links(cx))
             .child(ui::subtitle("Harmony-NG © 2026 iranl and contributors").text_center())
             .into_any_element()
     }

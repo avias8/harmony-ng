@@ -134,7 +134,7 @@ with no alpha channel. The Hub picker and sign-in bar use the small version of t
 The build compiles the catalog with Xcode's `actool`, merges the iPhone and iPad icon metadata
 and includes the project [license](../../LICENSE) before signing.
 
-## Internal TestFlight builds
+## TestFlight builds
 
 Run these commands from `app/gpui-ios` with Xcode, Rust via rustup and XcodeGen
 (`brew install xcodegen`). The script generates `ios/Harmony-NG.xcodeproj` from
@@ -165,8 +165,10 @@ app and creates the archive. Outputs go to a fresh directory in `target/testflig
    scripts/ios_testflight_release.sh --build-name 1.0.0 --build-number 1 --upload
    ```
 
-Both export and upload set `testFlightInternalTestingOnly` and keep the specified
-version and build number. The upload does not submit the app for review or invite
+Both export and upload default to internal testing and keep the specified version and build
+number. Add `--external` to produce a build eligible for external TestFlight and App Store review.
+For example, `scripts/ios_testflight_release.sh --build-number 4 --external --upload` uploads
+build 4. Use a new build number each time. The upload does not submit the app for review or invite
 testers. Check Apple's processing results in App Store Connect before testing.
 Verify the [product image permissions](#product-images) before wider distribution.
 
