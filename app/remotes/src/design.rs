@@ -1,5 +1,5 @@
-//! Each remote's drawing: its body, its screen, its keys, in units of the remote's own width
-//! (100). Every shape is a rounded rectangle, so any app draws it with what it has. The keys carry
+//! Each remote's drawing: its body, its screen, its keys, in its own units.
+//! Every shape is a rounded rectangle, so any app draws it with what it has. The keys carry
 //! the names the Hub reports for them (`payload/source/rf_keymap.c` for RF remotes,
 //! `hub_btstack/bt_remote.c` for the Bluetooth LE remote, `bt_bdr.c` for the PS3 remote).
 //!
@@ -7,6 +7,9 @@
 //! pictures of the products.
 
 use std::sync::OnceLock;
+
+mod keyboard;
+pub use keyboard::smart_keyboard;
 
 /// A rectangle in the remote's units: its top left corner, width and height.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,6 +46,7 @@ pub enum Tone {
 /// where it is, and whether it is round (else a rounded rectangle with [`KEY_RADIUS`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Key {
+    /// Empty for a physical key with no supported Hub event.
     pub names: &'static [&'static str],
     pub label: &'static str,
     pub rect: Rect,
@@ -93,6 +97,14 @@ impl Design {
         self.keys.iter().find(|k| k.names.contains(&name))
     }
 
+    /// Largest (width, height) that fits both limits without stretching the drawing.
+    pub fn fit(&self, max_width: f32, max_height: f32) -> (f32, f32) {
+        let scale = (max_width / self.width)
+            .min(max_height / self.height)
+            .max(0.0);
+        (self.width * scale, self.height * scale)
+    }
+
     /// The width over the height, for laying the drawing out.
     pub fn aspect(&self) -> f32 {
         self.width / self.height
@@ -113,6 +125,7 @@ pub enum Family {
     /// The Harmony Smart Control: the Companion's keys, the transport keys where its smart home
     /// keys are.
     SmartControl,
+    SmartKeyboard,
     /// A Bluetooth LE remote of the Google TV kind.
     Bluetooth,
     /// The PlayStation 3 Blu-ray remote.
@@ -130,6 +143,7 @@ impl Family {
             Self::Ultimate => "Harmony Ultimate",
             Self::Companion => "Harmony Companion",
             Self::SmartControl => "Harmony Smart Control",
+            Self::SmartKeyboard => "Harmony Smart Keyboard",
             Self::Bluetooth => "Bluetooth remote",
             Self::Ps3 => "PS3 Blu-ray remote",
             Self::Generic => "Harmony remote",
@@ -142,6 +156,7 @@ impl Family {
             Self::Ultimate => ultimate(),
             Self::Companion => companion(),
             Self::SmartControl => smart_control(),
+            Self::SmartKeyboard => smart_keyboard(),
             Self::Bluetooth => bluetooth(),
             Self::Ps3 => ps3(),
             Self::Generic => generic(),
@@ -168,6 +183,7 @@ pub enum Model {
     Touch,
     Companion,
     SmartControl,
+    SmartKeyboard,
     Bluetooth,
     Ps3,
     /// `unknown`, or a model id this crate does not know.
@@ -176,7 +192,7 @@ pub enum Model {
 
 impl Model {
     /// Every model, in the order of the Hub's table.
-    pub const ALL: [Model; 12] = [
+    pub const ALL: [Model; 13] = [
         Self::Ultimate,
         Self::UltimateOne,
         Self::UltimateHome,
@@ -186,6 +202,7 @@ impl Model {
         Self::Touch,
         Self::Companion,
         Self::SmartControl,
+        Self::SmartKeyboard,
         Self::Bluetooth,
         Self::Ps3,
         Self::Unknown,
@@ -203,6 +220,7 @@ impl Model {
             "touch" => Self::Touch,
             "companion" => Self::Companion,
             "smart_control" => Self::SmartControl,
+            "smart_keyboard" => Self::SmartKeyboard,
             _ => Self::Unknown,
         }
     }
@@ -219,6 +237,7 @@ impl Model {
             Self::Touch => "Harmony Touch",
             Self::Companion => "Harmony Companion",
             Self::SmartControl => "Harmony Smart Control",
+            Self::SmartKeyboard => "Harmony Smart Keyboard",
             Self::Bluetooth => Family::Bluetooth.name(),
             Self::Ps3 => Family::Ps3.name(),
             Self::Unknown => Family::Generic.name(),
@@ -234,6 +253,7 @@ impl Model {
             }
             Self::Companion => Family::Companion,
             Self::SmartControl => Family::SmartControl,
+            Self::SmartKeyboard => Family::SmartKeyboard,
             Self::Bluetooth => Family::Bluetooth,
             Self::Ps3 => Family::Ps3,
             Self::Unknown => Family::Generic,
@@ -1094,11 +1114,12 @@ pub fn generic() -> &'static Design {
 mod tests {
     use super::*;
 
-    const ALL: [Family; 7] = [
+    const ALL: [Family; 8] = [
         Family::Elite,
         Family::Ultimate,
         Family::Companion,
         Family::SmartControl,
+        Family::SmartKeyboard,
         Family::Bluetooth,
         Family::Ps3,
         Family::Generic,
@@ -1119,7 +1140,7 @@ mod tests {
             let d = f.design();
             for k in &d.keys {
                 assert!(inside(k.rect, d), "{f:?}: {:?} off the body", k.names);
-                assert!(!k.names.is_empty(), "{f:?}");
+                assert!(f == Family::SmartKeyboard || !k.names.is_empty(), "{f:?}");
             }
             for (i, a) in d.keys.iter().enumerate() {
                 for b in &d.keys[i + 1..] {
@@ -1138,6 +1159,20 @@ mod tests {
                     "{f:?}: a key on the screen"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn fits_phone_and_desktop_in_both_orientations() {
+        for f in ALL {
+            let d = f.design();
+            for (w, h) in [(254., 288.), (324., 300.), (710., 170.), (920., 460.)] {
+                let (x, y) = d.fit(w, h);
+                assert!(x <= w + 0.001 && y <= h + 0.001);
+                assert!((x - w).abs() < 0.001 || (y - h).abs() < 0.001);
+                assert!((x / y - d.aspect()).abs() < 0.001);
+            }
+            assert_eq!(d.fit(-1., 200.), (0., 0.));
         }
     }
 
