@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the GPUI experiment as an iOS app bundle, then installs and launches it.
+# Builds the Harmony-NG iOS app bundle, then installs and launches it.
 #
 #   scripts/build-ios.sh sim [SIMULATOR_UDID]      simulator (default: the booted one), debug build
 #   TEAM=ABCDE12345 PROFILE=<path>.mobileprovision IDENTITY=<sha1> DEVICE=<udid> \
@@ -10,25 +10,48 @@
 # does) and lists the device. Nothing is created on the Apple developer account.
 set -eu
 cd "$(dirname "$0")/.."
+# Keep development installs separate from the TestFlight app.
 BUNDLE_ID=com.harmony.hubcontrol.gpui
 mode=${1:-sim}
 export IPHONEOS_DEPLOYMENT_TARGET=15.0
 
 case "$mode" in
   sim)
-    target=aarch64-apple-ios-sim; profile=debug; flags= ;;
+    target=aarch64-apple-ios-sim; platform=iphonesimulator; profile=debug; flags= ;;
   device)
     : "${TEAM:?}" "${PROFILE:?}" "${IDENTITY:?}" "${DEVICE:?}"
-    target=aarch64-apple-ios; profile=release; flags=--release ;;
+    target=aarch64-apple-ios; platform=iphoneos; profile=release; flags=--release ;;
   *) echo "usage: $0 sim [udid] | device" >&2; exit 2 ;;
 esac
 
-cargo build --target "$target" $flags
-app="target/$target/$profile/HNG GPUI.app"
+cargo build --locked --target "$target" $flags
+app="target/$target/$profile/Harmony-NG.app"
 rm -rf "$app"
 mkdir -p "$app"
 cp "target/$target/$profile/hng-gpui" "$app/hng-gpui"
 cp ios/Info.plist "$app/Info.plist"
+cp ios/PrivacyInfo.xcprivacy "$app/"
+cp ../../LICENSE "$app/LICENSE.txt"
+
+# The development installer doesn't use Xcode's Info.plist build phase.
+plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$app/Info.plist"
+plutil -replace CFBundleExecutable -string hng-gpui "$app/Info.plist"
+plutil -replace CFBundleShortVersionString -string 0.1.0 "$app/Info.plist"
+plutil -replace CFBundleVersion -string 1 "$app/Info.plist"
+plutil -insert MinimumOSVersion -string "$IPHONEOS_DEPLOYMENT_TARGET" "$app/Info.plist"
+plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
+plutil -insert CFBundleSupportedPlatforms -json '["iPhoneOS"]' "$app/Info.plist"
+
+# Compile the iPhone, iPad and marketing icons before signing. actool supplies
+# the platform-specific CFBundleIcons dictionaries for the finished bundle.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+xcrun actool --compile "$PWD/$app" --platform "$platform" \
+  --minimum-deployment-target "$IPHONEOS_DEPLOYMENT_TARGET" \
+  --target-device iphone --target-device ipad --app-icon AppIcon \
+  --output-partial-info-plist "$work/assets.plist" \
+  --output-format human-readable-text --warnings --notices "$PWD/ios/Assets.xcassets"
+/usr/libexec/PlistBuddy -c "Merge '$work/assets.plist'" "$app/Info.plist"
 
 if [ "$mode" = sim ]; then
   sim=${2:-booted}
@@ -40,7 +63,6 @@ if [ "$mode" = sim ]; then
   exit 0
 fi
 
-work=$(mktemp -d)
 cat > "$work/ent.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -54,7 +76,6 @@ PLIST
 cp "$PROFILE" "$app/embedded.mobileprovision"
 codesign --force --sign "$IDENTITY" --entitlements "$work/ent.plist" --timestamp=none "$app"
 codesign --verify --strict "$app"
-rm -rf "$work"
 for attempt in 1 2 3; do
   xcrun devicectl device install app --device "$DEVICE" "$app" && break
   [ "$attempt" = 3 ] && exit 1

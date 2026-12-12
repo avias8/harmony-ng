@@ -53,7 +53,11 @@ impl HngApp {
                     .text_color(theme::on_accent_container())
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(px(size::BODY))
-                    .child(ui::icon("signal", 22., theme::accent()))
+                    .child(
+                        gpui::img(crate::assets::APP_ICON)
+                            .size(px(28.))
+                            .rounded(px(6.)),
+                    )
                     .child("Harmony-NG"),
             )
     }

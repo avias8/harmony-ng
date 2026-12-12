@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use gpui::{AssetSource, SharedString};
 
 pub const HUB_PHOTO: &str = "products/harmony-hub.png";
+pub const APP_ICON: &str = "brand/harmony-ng.png";
 
 macro_rules! product {
     ($file:literal) => {
@@ -19,6 +20,7 @@ macro_rules! product {
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         const ASSETS: &[(&str, &[u8])] = &[
+            (APP_ICON, include_bytes!("../../shell/icons/ios/AppIcon-40x40@2x.png")),
             product!("harmony-hub.png"),
             product!("harmony-elite.png"),
             product!("harmony-950.png"),

@@ -1,8 +1,8 @@
-# Experiment: the Harmony-NG remote in Rust and GPUI
+# Harmony-NG remote for iOS and macOS
 
 A native Rust app for iOS and macOS, drawn with [GPUI](https://github.com/zed-industries/gpui),
-built to compare with the Tauri + Svelte shell in `app/shell`. Branch `spike/gpui-ios`; not part of
-any build or CI.
+built to compare with the Tauri + Svelte shell in `app/shell`. The iOS release process
+runs locally on a Mac and is independent of the desktop release workflow.
 
 One Rust code base handles the Hub picker, setup and remote controls on both systems.
 
@@ -126,6 +126,49 @@ cargo test
 The device build is signed like `app/shell/scripts/ios-device-install.sh`: an existing wildcard
 development profile, nothing created on the Apple developer account. Bundle id
 `com.harmony.hubcontrol.gpui`, so it installs next to the Tauri app.
+
+The iOS bundle is `Harmony-NG.app`. Its blue icon matches the
+[Android companion](../../android-app/icon.png). The [1024 px master](ios/Assets.xcassets/AppIcon.appiconset/Harmony-NG.png)
+uses the RGB channels of the [shared iOS artwork](../shell/icons/ios/AppIcon-512@2x.png)
+with no alpha channel. The Hub picker and sign-in bar use the small version of the same artwork.
+The build compiles the catalog with Xcode's `actool`, merges the iPhone and iPad icon metadata
+and includes the project [license](../../LICENSE) before signing.
+
+## Internal TestFlight builds
+
+Run these commands from `app/gpui-ios` with Xcode, Rust via rustup and XcodeGen
+(`brew install xcodegen`). The script generates `ios/Harmony-NG.xcodeproj` from
+[`ios/project.yml`](ios/project.yml). Cargo links the ARM64 executable and creates
+crash symbols. Xcode packages the icons, license and privacy manifest, signs the
+app and creates the archive. Outputs go to a fresh directory in `target/testflight/`.
+
+1. Validate a local archive without signing or accessing the Apple account.
+
+   ```sh
+   scripts/ios_testflight_release.sh --no-codesign
+   ```
+
+2. For signed builds, sign in under Xcode → Settings → Apple Accounts and set
+   `TEAM` to your developer team ID. Xcode can manage the App ID, profiles and
+   certificates. The default operation exports a local IPA without uploading.
+
+   ```sh
+   export TEAM=YOURTEAMID
+   scripts/ios_testflight_release.sh --build-name 1.0.0 --build-number 1
+   ```
+
+3. Confirm that the iOS app record in App Store Connect uses `com.avias8.harmonyng`.
+   This ID has separate storage and Keychain access from the development app.
+   To upload, use a build number that has not already been uploaded for this version.
+
+   ```sh
+   scripts/ios_testflight_release.sh --build-name 1.0.0 --build-number 1 --upload
+   ```
+
+Both export and upload set `testFlightInternalTestingOnly` and keep the specified
+version and build number. The upload does not submit the app for review or invite
+testers. Check Apple's processing results in App Store Connect before testing.
+Verify the [product image permissions](#product-images) before wider distribution.
 
 ## Results (11 December 2026)
 

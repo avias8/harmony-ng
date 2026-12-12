@@ -750,6 +750,7 @@ impl HngApp {
             .child(details(facts))
             .child(actions)
             .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
+            .child(ui::subtitle("Harmony-NG © 2026 iranl and contributors").text_center())
             .into_any_element()
     }
 
