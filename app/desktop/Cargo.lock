@@ -2432,6 +2432,7 @@ dependencies = [
  "hng-core",
  "serde_json",
  "unicode-segmentation",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
