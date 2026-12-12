@@ -1,0 +1,104 @@
+import Foundation
+
+public enum HubError: LocalizedError, Equatable {
+    case invalidAddress, unauthorized, http(Int), invalidResponse, rejected(String)
+    public var errorDescription: String? {
+        switch self {
+        case .invalidAddress: "Enter a Hub host name or IP address, optionally followed by a port."
+        case .unauthorized: "Sign in with your Hub username and password."
+        case .http(403): "Administrator access is required."
+        case .http(let code): "The Hub returned HTTP \(code)."
+        case .invalidResponse: "Unexpected response. Check the Hub address and firmware."
+        case .rejected(let reason): reason
+        }
+    }
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+/// A session for a single Hub. Use a fresh instance when changing addresses.
+public actor HubClient {
+    public nonisolated let origin: URL
+    private let session: URLSession
+    private var token: String?
+
+    public init(address: String, session: URLSession = URLSession(configuration: .ephemeral)) throws {
+        let raw = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var parts = URLComponents(string: raw.contains("://") ? raw : "http://" + raw),
+              ["http","https"].contains(parts.scheme?.lowercased()), let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              ["","/"].contains(parts.path), (1...65535).contains(parts.port ?? 8089) else { throw HubError.invalidAddress }
+        parts.path = ""
+        if parts.port == nil && parts.scheme?.lowercased() == "http" { parts.port = 8089 }
+        guard let url = parts.url else { throw HubError.invalidAddress }
+        origin = url
+        self.session = session
+    }
+
+    private func request(_ route: String, _ body: [String: Any]? = nil) async throws -> Object {
+        guard let url = URL(string: "/api/" + route, relativeTo: origin) else { throw HubError.invalidAddress }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        req.httpShouldHandleCookies = false
+        if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let body {
+            req.httpMethod = "POST"
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: req, delegate: NoRedirect())
+        guard let http = response as? HTTPURLResponse else { throw HubError.invalidResponse }
+        if http.statusCode == 401 { throw HubError.unauthorized }
+        guard (200...299).contains(http.statusCode) else { throw HubError.http(http.statusCode) }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else { throw HubError.invalidResponse }
+        if json["ok"] as? Bool == false { throw HubError.rejected(json["error"] as? String ?? "Hub rejected the request.") }
+        return json
+    }
+
+    public func login(username: String, password: String) async throws {
+        let result = try await request("auth/token", ["username": username, "password": password])
+        guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
+        token = value
+    }
+    public func logout() async throws {
+        guard token != nil else { return }
+        defer { token = nil }
+        _ = try await request("auth/logout", [:])
+    }
+    public func status() async throws -> HubStatus {
+        let json = try await request("status")
+        guard let name = json["hub_name"] as? String else { throw HubError.invalidResponse }
+        return HubStatus(name: name, isAdmin: json["role"] as? String == "admin" || json["auth_enabled"] as? Bool == false)
+    }
+    public func activities() async throws -> [Activity] {
+        guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
+        return list.compactMap(Activity.init)
+    }
+    public func devices() async throws -> [Device] {
+        guard let list = try await request("inventory")["devices"] as? [Object] else { throw HubError.invalidResponse }
+        return list.compactMap(Device.init)
+    }
+    public func currentActivity() async throws -> ActivityState {
+        let json = try await request("activity")
+        guard let id = identifier(json["activity"]), let state = json["state"] as? Int else { throw HubError.invalidResponse }
+        return ActivityState(id: id, state: state)
+    }
+    public func start(activityID: String) async throws { _ = try await request("activity", ["activity": activityID]) }
+    public func powerOff() async throws { _ = try await request("poweroff", [:]) }
+    public func send(deviceID: String, command: String) async throws {
+        _ = try await request("ir-send", ["deviceId": deviceID, "command": command, "live": true])
+    }
+    public func remotes() async throws -> [Remote] {
+        let slots = try await request("rf/status")["slots"] as? [Object] ?? []
+        return slots.compactMap(Remote.init)
+    }
+    public func bluetooth() async throws -> BluetoothStatus { BluetoothStatus(try await request("bt-status")) }
+    public func pairPS3() async throws { _ = try await request("bt-bd-remote", ["action": "pair"]) }
+    public func mapping(slot: Int) async throws -> RemoteMapping {
+        RemoteMapping(try await request("rf-mapping?slot=\(slot)"))
+    }
+}

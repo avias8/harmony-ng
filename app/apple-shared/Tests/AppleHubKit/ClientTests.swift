@@ -1,0 +1,112 @@
+import Foundation
+import Testing
+@testable import AppleHubKit
+
+private final class Fixture: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let url = request.url!
+        var response = #"{"ok":true}"#
+        var status = 200
+        if request.httpMethod == "POST" {
+            var data = request.httpBody ?? Data()
+            if let stream = request.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 512)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    if count <= 0 { break }
+                    data.append(contentsOf: buffer.prefix(count))
+                }
+            }
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? Object
+            #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+            switch url.path {
+            case "/api/auth/token":
+                #expect(json?["username"] as? String == "alex")
+                #expect(json?["password"] as? String == "fixture")
+                response = #"{"access_token":"token"}"#
+            case "/api/activity": #expect(json?["activity"] as? String == "42")
+            case "/api/ir-send":
+                #expect(json?["deviceId"] as? String == "5")
+                #expect(json?["command"] as? String == "Select")
+                #expect(json?["live"] as? Bool == true)
+            case "/api/bt-bd-remote": #expect(json?["action"] as? String == "pair")
+            case "/api/poweroff", "/api/auth/logout": #expect(json?.isEmpty == true)
+            default: Issue.record("Unexpected POST")
+            }
+        } else {
+            switch url.path {
+            case "/api/status":
+                if request.value(forHTTPHeaderField: "Authorization") != "Bearer token" { status = 401 }
+                response = #"{"hub_name":"Den","role":"user"}"#
+            case "/api/activities": response = #"{"activities":[{"id":42,"name":"Watch","deviceIds":[5,"7"]}]}"#
+            case "/api/activity": response = #"{"activity":42,"state":1}"#
+            case "/api/bt-status": response = #"{"bd_remote":{"addr":"00:00:00:00:00:00","pairing":true}}"#
+            case "/api/rf/status": status = 403
+            case "/api/inventory": response = #"{"ok":false,"error":"busy"}"#
+            default: Issue.record("Unexpected GET")
+            }
+        }
+        let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(response.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+private func fixture() throws -> HubClient {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [Fixture.self]
+    return try HubClient(address: "hub.invalid", session: URLSession(configuration: config))
+}
+
+@Test func addresses() throws {
+    #expect(try fixture().origin.absoluteString == "http://hub.invalid:8089")
+    #expect(try HubClient(address: " https://hub.local/ ").origin.absoluteString == "https://hub.local")
+    for value in ["", "ftp://example.org", "host:70000", "host/test", "user@host", "host?secret"] {
+        #expect(throws: HubError.invalidAddress) { try HubClient(address: value) }
+    }
+}
+
+@Test func sessionLifetime() async throws {
+    let client = try fixture()
+    await #expect(throws: HubError.unauthorized) { try await client.status() }
+    try await client.login(username: "alex", password: "fixture")
+    let hub = try await client.status()
+    #expect(!hub.isAdmin && hub.name == "Den")
+    try await client.logout()
+    await #expect(throws: HubError.unauthorized) { try await client.status() }
+}
+
+@Test func commandsAndPairing() async throws {
+    let client = try fixture()
+    let activity = try await client.activities().first
+    #expect(activity?.id == "42" && activity?.deviceIDs == ["5", "7"])
+    try await client.start(activityID: "42")
+    #expect(try await client.currentActivity().transitioning)
+    try await client.send(deviceID: "5", command: "Select")
+    try await client.powerOff()
+    try await client.pairPS3()
+    let bt = try await client.bluetooth()
+    #expect(bt.pairing && !bt.paired)
+    #expect(BluetoothStatus(["bd_remote": ["addr": "10:20:30:40:50:60"]]).paired)
+    await #expect(throws: HubError.http(403)) { try await client.remotes() }
+    await #expect(throws: HubError.rejected("busy")) { try await client.devices() }
+}
+
+@Test func mappingPriorities() {
+    let devices = [Device(["id":5,"type":"Television","commands":["Vol Up","Up","OK"]])!,
+                   Device(["id":"7","type":"Receiver","commands":[["name":"VolumeUp"]]])!]
+    let map = RemoteMapping(["activities": ["42": ["Select":[:], "Back":["deviceId":5,"command":"Return"]],
+                                             "-1":["Back":["deviceId":"7","command":"Exit"]]]])
+    func key(_ name: String, _ id: String = "42") -> Command? { map.command(for: name, activityID: id, devices: devices) }
+    #expect(key("Select") == nil)
+    #expect(key("Back")?.name == "Return")
+    #expect(key("Back","20")?.name == "Exit")
+    #expect(key("VolumeUp")?.deviceID == "7")
+    #expect(key("DirectionUp")?.name == "Up")
+}
