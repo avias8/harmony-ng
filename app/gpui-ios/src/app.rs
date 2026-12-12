@@ -53,6 +53,8 @@ enum Sheet {
     Switch,
     More,
     Help,
+    /// Every command of the chosen device, by group.
+    Device,
 }
 
 /// Help, as the Harmony remote has it (docs/API.md 4.11): the Hub sends the activity's
@@ -686,7 +688,7 @@ impl HngApp {
             self.refresh_keymap();
             self.last_sent = None;
             self.held = None;
-            if matches!(self.sheet, Some(Sheet::More | Sheet::Help)) {
+            if matches!(self.sheet, Some(Sheet::More | Sheet::Help | Sheet::Device)) {
                 self.sheet = None;
             }
             self.help = None;
@@ -946,7 +948,7 @@ impl HngApp {
             .running_activity()
             .map(ui::activity_icon)
             .unwrap_or("tv");
-        let mut row = div().flex().flex_wrap().gap_1p5().child(
+        let mut row = div().flex().flex_none().gap_1p5().child(
             chip("page-activity".into(), String::new(), activity_on)
                 .px_2p5()
                 .child(ui::icon(
@@ -967,41 +969,18 @@ impl HngApp {
             row = row.child(
                 chip(
                     format!("page-{}", d.id).into(),
-                    d.name.clone(),
+                    crate::profiles::chip_name(&d.name),
                     open.as_deref() == Some(d.id.as_str()),
                 )
+                .flex_none()
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let again = this.device_page.as_deref() == Some(id.as_str());
                     this.open_device_page((!again).then(|| id.clone()), cx)
                 })),
             );
         }
-        row
-    }
-
-    /// The open device's page: its screen buttons from the Hub's setup when it has some, else
-    /// every command it has, as the Ultimate lists them. Scrolls within a few rows; More has
-    /// them all too.
-    fn device_commands(&self, device: &Device, width: f32, cx: &mut Context<Self>) -> AnyElement {
-        let setup = self.keymap.setup();
-        let mut grid = div().flex().flex_wrap().gap_2();
-        if !setup.buttons.is_empty() {
-            for (i, b) in setup.buttons.iter().enumerate() {
-                if let Some(button) = self.setup_button("dbtn", i, b, Some(44.), width, cx) {
-                    grid = grid.child(button);
-                }
-            }
-        } else {
-            for (i, command) in device.command_names().into_iter().enumerate() {
-                grid = grid.child(self.command_chip(device, i, command, cx));
-            }
-        }
-        div()
-            .id("device-commands")
-            .max_h(px(44. * 2.5 + 8. * 2.))
-            .overflow_y_scroll()
-            .child(grid)
-            .into_any_element()
+        // One line that scrolls sideways when the names do not fit.
+        div().child(div().id("device-row").overflow_x_scroll().child(row))
     }
 
     fn command_chip(
@@ -1970,7 +1949,11 @@ impl HngApp {
                     cx,
                 )
             } else {
-                div().w(px(rocker_w))
+                div()
+                    .w(px(rocker_w))
+                    .flex()
+                    .justify_center()
+                    .children(self.keypad_side(true, cx))
             })
             .child(
                 div()
@@ -1991,7 +1974,11 @@ impl HngApp {
                     cx,
                 )
             } else {
-                div().w(px(rocker_w))
+                div()
+                    .w(px(rocker_w))
+                    .flex()
+                    .justify_center()
+                    .children(self.keypad_side(false, cx))
             });
 
         (transport, keypad)
@@ -2972,6 +2959,7 @@ impl HngApp {
             Sheet::Switch => self.switch_sheet(cx),
             Sheet::More => self.more_sheet(width, cx),
             Sheet::Help => self.help_sheet(cx),
+            Sheet::Device => self.device_sheet(width, cx),
         };
         let panel = div()
             .id("sheet")

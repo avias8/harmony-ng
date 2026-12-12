@@ -44,13 +44,17 @@ It has the shell's three screens, one Rust code base for both systems:
   holds this phone's side (who is signed in, kept problems, Choose another Hub, Sign out). Tabs
   under the remote: *Activity* (the running remote, or the list), *Favorites* (every activity's
   favourites; one in another activity starts it, then sends), *Devices* (any device's own remote).
-- **Layouts per device**: a chosen device (a chip, or from Devices) gets a remote for its kind
-  (`src/profiles.rs` sorts its commands, `src/app/device_panel.rs` lays them out). A receiver:
-  power, sound modes, sources (the reported one lit), level steppers (bass, treble, subwoofer,
-  centre), options (Dynamic EQ, night, dimmer), zones, a setup-menu pad, with its volume and mute
-  docked above the tabs. A disc player: disc menus, a transport with chapters, Pause, Stop, Eject.
-  A display: inputs and picture. A streamer or tuner: its apps and quick keys (Guide, DVR, Live TV,
-  123) over the D-pad. Rockers a device lacks are left out; leftovers go under More commands.
+- **Layouts per device**: a chosen device (a chip in one sideways-scrolling row, or from Devices)
+  gets a remote for its kind (`src/profiles.rs` sorts and ranks its commands,
+  `src/app/device_panel.rs` lays them out). Each reads the same way: a card with what the device is,
+  what a source reports and its power (On | Off, the reported one lit), then the kind's most used
+  controls as even tiles, then the keypad, all above the tabs without clipping. A display: its
+  inputs as one segmented row, then picture mode, HDR, light mode and the like. A disc player: disc
+  menus, a transport with chapters, Pause and Stop beside the D-pad, Eject on the card. A streamer
+  or tuner: apps and quick keys (Guide, DVR, Live TV, 123). Whatever does not fit is under More, a
+  sheet of every command by group. A receiver's page scrolls through sound modes, sources (the
+  reported one lit), levels, options, zones and a setup-menu pad, with volume and mute docked above
+  the tabs.
 - **Plugins** (☰ › Plugins): the desktop setup app's plugin library, in step with it:
   the same catalog file (`app/core/src/hub/plugins.json`, the Matter bridge, harmony-matter 0.3.1,
   pinned URL and SHA-256), then the Hub's marketplace, then what the Hub has that neither lists;

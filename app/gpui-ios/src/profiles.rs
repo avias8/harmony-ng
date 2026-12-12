@@ -650,6 +650,137 @@ pub fn panel(d: &Device, kind: Kind) -> Panel {
     p
 }
 
+/// How a display's picture and setup commands rank, most used first.
+const DISPLAY_RANK: &[&str] = &[
+    "mode",
+    "picturemode",
+    "picmode",
+    "aspect",
+    "ratio",
+    "hdr",
+    "lightmode",
+    "lampmode",
+    "ecoblank",
+    "blank",
+    "game",
+    "gamemode",
+    "freeze",
+    "3d",
+    "sleep",
+    "keystone",
+    "zoom",
+];
+
+impl Panel {
+    /// The controls a kind's layout puts first after power (and a display's inputs), most
+    /// important first; the layout shows as many as fit and keeps the rest for More.
+    pub fn primary(&self, kind: Kind) -> Vec<Choice> {
+        let mut out: Vec<Choice> = Vec::new();
+        let mut add = |list: &[Choice]| out.extend(list.iter().cloned());
+        match kind {
+            Kind::Display => {
+                let mut pool: Vec<Choice> = Vec::new();
+                pool.extend(self.modes.iter().cloned());
+                pool.extend(self.options.iter().cloned());
+                pool.extend(self.rest.iter().cloned());
+                let rank = |c: &Choice| {
+                    let n = normalized(&c.command);
+                    DISPLAY_RANK
+                        .iter()
+                        .position(|r| *r == n)
+                        .unwrap_or(DISPLAY_RANK.len())
+                };
+                pool.sort_by_key(rank);
+                for c in &mut pool {
+                    if c.label == "Mode" {
+                        c.label = "Picture mode".into();
+                    }
+                }
+                add(&pool);
+                add(&self.apps);
+            }
+            Kind::Disc => {
+                add(&self.disc);
+                add(&self.apps);
+                add(&self.rest);
+            }
+            Kind::Streamer => {
+                add(&self.apps);
+                add(&self.rest);
+                add(&self.disc);
+            }
+            Kind::Tuner => {
+                add(&self.quick);
+                add(&self.apps);
+                add(&self.rest);
+            }
+            Kind::Receiver => {
+                add(&self.modes);
+                add(&self.inputs);
+            }
+            Kind::Game | Kind::Other => {
+                add(&self.apps);
+                add(&self.modes);
+                add(&self.options);
+                add(&self.rest);
+                add(&self.disc);
+            }
+        }
+        out
+    }
+
+    /// Every group with something in it, titled for the kind, for the sheet of all commands.
+    pub fn groups(&self, kind: Kind) -> Vec<(&'static str, Vec<Choice>)> {
+        let receiver = kind == Kind::Receiver;
+        let mut out = vec![
+            (
+                if receiver { "Source" } else { "Input" },
+                self.inputs.clone(),
+            ),
+            (
+                if receiver { "Sound mode" } else { "Picture" },
+                self.modes.clone(),
+            ),
+            ("Quick keys", self.quick.clone()),
+            ("Disc", self.disc.clone()),
+            ("Apps", self.apps.clone()),
+            ("Options", self.options.clone()),
+            ("Zones", self.zones.clone()),
+            (
+                if kind == Kind::Display {
+                    "Picture & setup"
+                } else {
+                    "More commands"
+                },
+                self.rest.clone(),
+            ),
+        ];
+        out.retain(|(_, list)| !list.is_empty());
+        out
+    }
+}
+
+/// What a device is, in a word or two, for the head of its remote.
+pub fn kind_label(d: &Device, kind: Kind) -> &'static str {
+    let text = format!("{} {}", d.kind, d.name).to_lowercase();
+    match kind {
+        Kind::Receiver => "Receiver",
+        Kind::Disc => "Disc player",
+        Kind::Streamer => "Streamer",
+        Kind::Display if text.contains("projector") => "Projector",
+        Kind::Display => "TV",
+        Kind::Tuner => "Cable box",
+        Kind::Game => "Console",
+        Kind::Other => "Device",
+    }
+}
+
+/// A device's name for the switcher: without a note in brackets ("Apple TV (network)").
+pub fn chip_name(name: &str) -> String {
+    let cut = name.split('(').next().unwrap_or(name).trim();
+    if cut.is_empty() { name.trim() } else { cut }.to_string()
+}
+
 /// Whether a source's choice is the one a state source reports as current.
 pub fn is_current(choice: &Choice, reported: Option<&str>) -> bool {
     let Some(r) = reported.map(normalized).filter(|r| !r.is_empty()) else {
@@ -854,6 +985,36 @@ mod tests {
         let labels: Vec<_> = p.quick.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["Guide", "Live TV", "DVR", "Last", "Record"]);
         assert!(p.rest.is_empty());
+    }
+
+    #[test]
+    fn a_projector_ranks_its_controls() {
+        let d = device(
+            "BenQ Projector",
+            "",
+            "",
+            &[
+                "PowerOn",
+                "PowerOff",
+                "InputHdmi1",
+                "InputHdmi2",
+                "Color Temp",
+                "Contrast",
+                "Eco Blank",
+                "Light Mode",
+                "Mode",
+                "HDR",
+                "Gamma",
+            ],
+        );
+        let k = kind(&d);
+        assert_eq!(kind_label(&d, k), "Projector");
+        let p = panel(&d, k);
+        let top: Vec<String> = p.primary(k).into_iter().take(4).map(|c| c.label).collect();
+        assert_eq!(top, ["Picture mode", "HDR", "Light Mode", "Eco Blank"]);
+        let titles: Vec<&str> = p.groups(k).iter().map(|(t, _)| *t).collect();
+        assert_eq!(titles[0], "Input");
+        assert_eq!(chip_name("Apple TV (network)"), "Apple TV");
     }
 
     #[test]

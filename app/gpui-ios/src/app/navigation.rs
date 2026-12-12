@@ -42,7 +42,7 @@ impl Tab {
 fn device_icon(device: &Device) -> &'static str {
     match profiles::kind(device) {
         Kind::Receiver => "volume",
-        Kind::Disc => "eject",
+        Kind::Disc => "movie",
         Kind::Streamer => "start",
         Kind::Tuner => "list",
         Kind::Game => "game",
