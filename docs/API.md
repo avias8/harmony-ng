@@ -1519,9 +1519,9 @@ The state:
 ```json
 {
   "ok": true, "stage": "paired",
-  "plugin": "apple-tv", "plugin_name": "Apple TV (network)", "host": "10.0.0.78", "port": 49153,
+  "plugin": "apple-tv", "plugin_name": "Apple TV (network)", "host": "192.168.1.50", "port": 49153,
   "candidates": [{"index": 0, "plugin": "apple-tv", "plugin_name": "Apple TV (network)",
-                  "name": "Theatre", "model": "AppleTV14,1", "host": "10.0.0.78", "port": 49153,
+                  "name": "Theatre", "model": "AppleTV14,1", "host": "192.168.1.50", "port": 49153,
                   "device_id": null}],
   "pin_length": 4, "message": "Paired", "device_id": "", "device_name": "Theatre",
   "activities": [{"id": "2", "name": "Watch Apple TV", "uses": ["3", "1"], "suggest": "replace", "replaces": "3"}],
@@ -3820,7 +3820,7 @@ The state of the pairing session (3.11) at each change, its fields flat as `GET 
 answers them. Also on MQTT as `<base>/pair_session/state` (not retained).
 ```json
 {"type": "pair_session", "seq": 92, "ts": 1797005942, "ok": true, "stage": "pin_required",
- "plugin": "apple-tv", "plugin_name": "Apple TV (network)", "host": "10.0.0.78", "port": 49153,
+ "plugin": "apple-tv", "plugin_name": "Apple TV (network)", "host": "192.168.1.50", "port": 49153,
  "pin_length": 4, "message": "Enter the 4-digit code shown on the Apple TV", "started_by": "web", "...": "..."}
 ```
 

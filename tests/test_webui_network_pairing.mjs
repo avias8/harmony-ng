@@ -51,7 +51,7 @@ await t.check('opening the dialog starts a search', async () => {
 
 await t.check('the found devices are listed; a known one says so; a click picks it', async () => {
   state = { ...state, stage: 'choose', candidates: [
-    { index: 0, plugin: 'apple-tv', plugin_name: 'Apple TV (network)', name: 'Theatre', model: 'AppleTV14,1', host: '10.0.0.78', port: 49153, device_id: null },
+    { index: 0, plugin: 'apple-tv', plugin_name: 'Apple TV (network)', name: 'Theatre', model: 'AppleTV14,1', host: '192.168.1.50', port: 49153, device_id: null },
     { index: 1, plugin: 'roku', plugin_name: 'Roku', name: 'Bedroom Roku', model: '', host: '10.0.0.90', port: 8060, device_id: '9', device_name: 'Roku' },
   ] };
   store.set('pairSession', { type: 'pair_session', ...state });
