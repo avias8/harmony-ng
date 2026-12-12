@@ -235,6 +235,48 @@ def main():
                   prompt + " produces the session PIN prompt", str(res))
             hub.http_post("/api/pair-session", {"action": "cancel"})
 
+        # The Pair action in saved device controls is scoped to one remote and one ID.
+        st, ids = hub.http_get("/api/pair-session/devices")
+        check(st == 200 and ids == [str(new_id)], "only saved pairable IDs reach the remote", str(ids))
+        target = {"client": "device:1:123", "device_id": str(new_id)}
+        for bad in ("3", "", "9999", "12345"):
+            st, _ = hub.http_post("/api/pair-session", {"action": "pair_device", "device_id": bad})
+            check(st == 400, "reject missing, IR or out-of-range device " + bad)
+        paths = [os.path.join(hub.data_dir, p) for p in ("config/activities.json", "remote_slot1_map.json")]
+        def snapshots():
+            out = []
+            for path in paths:
+                with open(path, "rb") as f:
+                    out.append(f.read())
+            return out
+        before = snapshots()
+        for did in (str(new_id), "9999"):
+            st, _ = hub.http_post("/api/device-save", {"deviceId": did, "plugin": "streamer",
+                                                         "expectedPairHost": "10.9.8.6", "name": "wrong"})
+            check(st == 400, "refuse a missing or reassigned pairing target")
+        st, res = hub.http_post("/api/pair-session", dict(target, action="pair_device", host="10.9.8.6"))
+        dg = sock.recv()
+        check(st == 200 and dg.get("action") == "start_pair" and dg.get("host") == "10.9.8.7"
+              and dg.get("port") == 49153, "saved host and port override input", str(dg))
+        write_status("streamer", {"ok": True, "action": "start_pair", "stage": "pin"})
+        wait_stage(hub, ("pin_required", "error"))
+        for bad in (dict(target, action="cancel", client="device:2:123"),
+                    dict(target, action="pin", pin="1234", device_id="4"), dict(target, action="pair_device")):
+            st, _ = hub.http_post("/api/pair-session", bad)
+            check(st == 409, "other sessions cannot take over the device")
+        st, _ = hub.http_post("/api/pair-session", dict(target, action="pin", pin="1234"))
+        dg = sock.recv()
+        check(st == 200 and dg.get("action") == "finish_pair", "device PIN forwarded")
+        write_status("streamer", {"ok": True, "action": "finish_pair", "stage": "done", "config": {"model": "updated"}})
+        res = wait_stage(hub, ("done", "error", "paired"))
+        check(res.get("stage") == "done" and res["result"]["created"] is False
+              and res["result"]["device_id"] == str(new_id), "saved directly in place", str(res))
+        _, after = hub.http_get("/api/devices")
+        updated = next(d for d in after["devices"] if str(d["id"]) == str(new_id))
+        check(len(after["devices"]) == len(dlist) and updated["name"] == nd["name"]
+              and updated["commands"] == nd["commands"] and updated["config"]["model"] == "updated"
+              and before == snapshots(), "no duplicate device or command, activity or mapping edits")
+
         # re-pair: the same plugin and host updates that device
         st, res = hub.http_post("/api/pair-session", {"action": "start", "plugin": "streamer", "host": "10.9.8.7"})
         check(st == 200 and res.get("device_id") == str(new_id), "a pairing for the same host names its device", str(res))

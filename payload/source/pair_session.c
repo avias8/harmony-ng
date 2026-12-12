@@ -52,6 +52,7 @@ static struct {
     char message[192], error[192];
     char started_by[24];
     char device_id[32], device_name[128];
+    int device_only; /* Pair from saved device controls: no creation or activity edits */
     cJSON *candidates;   /* array */
     cJSON *config;       /* the device's config: host, port and what the pairing learned */
     cJSON *activities;   /* suggestions */
@@ -247,6 +248,7 @@ static void reset_locked(void) {
     copy_s(S.stage, sizeof(S.stage), "idle");
     S.plugin[0] = S.plugin_name[0] = S.host[0] = '\0';
     S.port = 0;
+    S.device_only = 0;
     S.pin_length = 0;
     S.message[0] = S.error[0] = S.started_by[0] = '\0';
     S.device_id[0] = S.device_name[0] = '\0';
@@ -561,6 +563,67 @@ static cJSON *suggest_activities(const char *plugin, const char *dev_id) {
 
 /* ---- pairing ---- */
 
+/* A saved device is eligible only while its plugin offers a pairing exchange.
+ * The remote gets an ID, never the address, credentials or manifest. */
+static int pair_target(const cJSON *dev, char plugin[64], const char **host) {
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev, "hideOnRemote")) ||
+        !plugin_mgr_device_plugin_id(dev, plugin, 64) || !plugin_mgr_is_safe_id(plugin)) return 0;
+    *host = json_str(cJSON_GetObjectItemCaseSensitive(dev, "config"), "host");
+    if (!*host || !**host || strlen(*host) >= sizeof(S.host)) return 0;
+    cJSON *pairing = plugin_mgr_get_manifest_item(plugin, "pairing");
+    const cJSON *sup = cJSON_GetObjectItemCaseSensitive(pairing, "supported");
+    int ok = cJSON_IsObject(pairing) && (!sup || cJSON_IsTrue(sup));
+    cJSON_Delete(pairing);
+    return ok;
+}
+
+static cJSON *pairable_ids(void) {
+    cJSON *ids = cJSON_CreateArray();
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *dev;
+    cJSON_ArrayForEach(dev, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
+        char id[32], plugin[64];
+        const char *host;
+        id_of(cJSON_GetObjectItemCaseSensitive(dev, "id"), id, sizeof(id));
+        if (id[0] && strlen(id) <= 4 && strspn(id, "0123456789") == strlen(id) && pair_target(dev, plugin, &host))
+            cJSON_AddItemToArray(ids, cJSON_CreateString(id));
+    }
+    config_store_release(&snap);
+    return ids;
+}
+
+/* Resolve by exact ID, even if two saved devices have the same display name. */
+static int load_target_locked(const char *wanted) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *dev;
+    cJSON_ArrayForEach(dev, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
+        char id[32], plugin[64];
+        const char *host;
+        id_of(cJSON_GetObjectItemCaseSensitive(dev, "id"), id, sizeof(id));
+        if (strcmp(id, wanted)) continue;
+        if (!pair_target(dev, plugin, &host)) break;
+        cJSON *cfg = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(dev, "config"), 1);
+        if (!cfg) break;
+        reset_locked();
+        S.device_only = 1;
+        S.config = cfg;
+        copy_s(S.device_id, sizeof(S.device_id), id);
+        copy_s(S.device_name, sizeof(S.device_name), json_str(dev, "name"));
+        copy_s(S.plugin, sizeof(S.plugin), plugin);
+        copy_s(S.host, sizeof(S.host), host);
+        const cJSON *port = cJSON_GetObjectItemCaseSensitive(cfg, "port");
+        if (cJSON_IsNumber(port) && port->valueint > 0 && port->valueint <= 65535) S.port = port->valueint;
+        config_store_release(&snap);
+        return 1;
+    }
+    config_store_release(&snap);
+    return 0;
+}
+
+static void job_finish(cJSON *req, unsigned gen);
+
 static void enter_paired(const cJSON *learned, unsigned gen) {
     pthread_mutex_lock(&S.lock);
     if (gen != S.gen) {
@@ -581,12 +644,17 @@ static void enter_paired(const cJSON *learned, unsigned gen) {
         cJSON_AddItemToObject(S.config, it->string, cJSON_Duplicate(it, 1));
     }
     const cJSON *h = cJSON_GetObjectItemCaseSensitive(S.config, "host");
-    if (cJSON_IsString(h)) copy_s(S.host, sizeof(S.host), h->valuestring);
+    if (!S.device_only && cJSON_IsString(h)) copy_s(S.host, sizeof(S.host), h->valuestring);
     char plugin[64], dev_id[32];
     copy_s(plugin, sizeof(plugin), S.plugin);
     copy_s(dev_id, sizeof(dev_id), S.device_id);
+    int device_only = S.device_only;
     pthread_mutex_unlock(&S.lock);
 
+    if (device_only) {
+        job_finish(NULL, gen); /* keep name, commands and every activity as-is */
+        return;
+    }
     cJSON *acts = suggest_activities(plugin, dev_id);
     pthread_mutex_lock(&S.lock);
     if (gen == S.gen) {
@@ -608,6 +676,7 @@ static void job_start(unsigned gen) {
     copy_s(plugin, sizeof(plugin), S.plugin);
     copy_s(host, sizeof(host), S.host);
     int port = S.port;
+    int device_only = S.device_only;
     pthread_mutex_unlock(&S.lock);
 
     cJSON *pairing = plugin_mgr_get_manifest_item(plugin, "pairing");
@@ -615,7 +684,8 @@ static void job_start(unsigned gen) {
     if (!pairing || (sup && !cJSON_IsTrue(sup))) {
         /* nothing to pair (a Roku answers anyone on the network) */
         cJSON_Delete(pairing);
-        enter_paired(NULL, gen);
+        if (device_only) set_stage(gen, "error", "Device unavailable");
+        else enter_paired(NULL, gen);
         return;
     }
     const cJSON *pl = cJSON_GetObjectItemCaseSensitive(pairing, "pin_length");
@@ -849,13 +919,16 @@ static void job_finish(cJSON *req, unsigned gen) {
     copy_s(plugin, sizeof(plugin), S.plugin);
     copy_s(dev_id, sizeof(dev_id), S.device_id);
     cJSON *config = S.config ? cJSON_Duplicate(S.config, 1) : cJSON_CreateObject();
+    char expected_host[64] = "";
+    if (S.device_only) copy_s(expected_host, sizeof(expected_host), S.host);
     char name[128];
     copy_s(name, sizeof(name), S.device_name[0] ? S.device_name : S.plugin_name);
     pthread_mutex_unlock(&S.lock);
     const char *rname = json_str(req, "name");
     if (rname && rname[0]) copy_s(name, sizeof(name), rname);
 
-    if (!set_stage(gen, "applying", "Saving the device and its activities")) {
+    if (!config || !set_stage(gen, "applying", expected_host[0] ? "Saving pairing" : "Saving the device and its activities")) {
+        if (!config) set_stage(gen, "error", "Could not copy saved configuration");
         cJSON_Delete(config);
         return;
     }
@@ -872,7 +945,8 @@ static void job_finish(cJSON *req, unsigned gen) {
     cJSON *save = cJSON_CreateObject();
     int created = !dev_id[0];
     if (!created) cJSON_AddStringToObject(save, "deviceId", dev_id);
-    cJSON_AddStringToObject(save, "name", name);
+    if (expected_host[0]) cJSON_AddStringToObject(save, "expectedPairHost", expected_host);
+    else cJSON_AddStringToObject(save, "name", name);
     cJSON_AddStringToObject(save, "plugin", plugin);
     cJSON_AddItemToObject(save, "config", config);
     if (created) {
@@ -1192,6 +1266,13 @@ int http_api_pair_session_handle(int client_fd, const char *method, const char *
                                  const char *query, const char *body, const char *req) {
     (void)query;
     (void)req;
+    if (!strcmp(path, "/api/pair-session/devices") && !strcmp(method, "GET")) {
+        cJSON *ids = pairable_ids();
+        send_cjson_resp(client_fd, 200, ids);
+        cJSON_Delete(ids);
+        close(client_fd);
+        return 1;
+    }
     if (strcmp(path, "/api/pair-session") != 0) return 0;
     if (strcmp(method, "GET") == 0) {
         reply_state(client_fd, 200, NULL);
@@ -1217,7 +1298,27 @@ int http_api_pair_session_handle(int client_fd, const char *method, const char *
     int changed = 0;
 
     pthread_mutex_lock(&S.lock);
-    if (strcmp(action, "cancel") == 0) {
+    const char *target = json_str(j, "device_id");
+    if (!strcmp(action, "pair_device")) {
+        if (session_busy_locked()) {
+            code = 409;
+            err = "Another pairing is running";
+        } else if (!target || !*target || strlen(target) > 4 || strspn(target, "0123456789") != strlen(target) ||
+                   !load_target_locked(target)) {
+            code = 400;
+            err = "Device unavailable";
+        } else {
+            copy_s(S.started_by, sizeof(S.started_by), who);
+            copy_s(S.stage, sizeof(S.stage), "pairing");
+            copy_s(S.message, sizeof(S.message), "Connecting");
+            queue_locked(JOB_START);
+            changed = 1;
+        }
+    } else if ((target && (!S.device_only || strcmp(target, S.device_id) || strcmp(who, S.started_by))) ||
+               (S.device_only && !target && !strcmp(action, "pin"))) {
+        code = 409;
+        err = "Pairing changed";
+    } else if (strcmp(action, "cancel") == 0) {
         reset_locked();
         changed = 1;
     } else if (strcmp(action, "discover") == 0 || strcmp(action, "start") == 0) {

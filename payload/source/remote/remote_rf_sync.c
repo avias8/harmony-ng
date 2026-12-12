@@ -382,6 +382,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 sanitize_ascii(g_rf_devices[idx].id, sizeof(g_rf_devices[idx].id));
                 sanitize_ascii(g_rf_devices[idx].name, sizeof(g_rf_devices[idx].name));
                 g_rf_devices[idx].icon_id = icon_id;
+                g_rf_devices[idx].pairable = (f->payload[1] & RF_DEVICE_PAIRABLE) != 0;
                 map_icon_type_to_str(itype, g_rf_devices[idx].name, g_rf_devices[idx].icon, sizeof(g_rf_devices[idx].icon));
                 if (idx >= g_rf_device_count) g_rf_device_count = idx + 1;
                 printf("[*] Device chunk %d: %s (%s, icon=%s, icon_id=0x%04X)\n", idx, g_rf_devices[idx].name, g_rf_devices[idx].id, g_rf_devices[idx].icon, icon_id);

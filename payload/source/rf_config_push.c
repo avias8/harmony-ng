@@ -526,6 +526,16 @@ static void *config_push_once(void *arg) {
         fclose(fd);
     }
 
+    /* One loopback lookup per sync, never a network search on opening a card.
+     * Older daemons return no list. Older remotes ignore the high count bit. */
+    cJSON *pairable = NULL;
+    for (int t = 0; dev_count && t < num_targets; t++) {
+        if (!(g_remote_versions[target_slots[t] - 1].caps & RF_CAP_NET_PAIR)) continue;
+        char ids[1024];
+        if (http_request_local(DAEMON_PORT, "GET", "/api/pair-session/devices", NULL, ids, sizeof(ids), 500) == 200)
+            pairable = cJSON_Parse(ids);
+        break;
+    }
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
         int dev_lim = push_device_limit(target_slot, dev_count);
@@ -533,6 +543,13 @@ static void *config_push_once(void *arg) {
             uint8_t payload[26] = {0};
             payload[0] = (uint8_t)i;
             payload[1] = (uint8_t)dev_lim;
+            if (g_remote_versions[target_slot - 1].caps & RF_CAP_NET_PAIR) {
+                const cJSON *id;
+                cJSON_ArrayForEach(id, pairable) {
+                    if (cJSON_IsString(id) && !strcmp(id->valuestring, dev_full_ids[i]))
+                        payload[1] |= RF_DEVICE_PAIRABLE;
+                }
+            }
             payload[2] = devs[i].icon_type;
             memcpy(&payload[3], devs[i].id, 4);
             memcpy(&payload[7], devs[i].name, 16);
@@ -543,6 +560,7 @@ static void *config_push_once(void *arg) {
             queue_name_tail(&queue[t], target_slot, 1, i, devs[i].name, 16);
         }
     }
+    cJSON_Delete(pairable);
 
     /* 3a. The devices each activity uses, as indexes into the device list, for the activity
        screen; only remotes that report RF_CAP_ACT_DEVICES understand this frame */

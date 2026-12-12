@@ -360,6 +360,10 @@ void handle_screen_touch_tap(int x, int y) {
     }
     if (ui_netpair_active()) {
         if (is_tap) ui_netpair_handle_tap(x, y);
+        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) {
+            ui_netpair_close();
+            render_screen();
+        }
         return;
     }
     if (ui_btpair_active()) {
@@ -497,8 +501,13 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
+        if (is_tap && device_browser_pair_tap(x, y)) {
+            render_screen();
+            return;
+        }
         int row = list_item_at(x, y);
-        if (row >= 0 || (g_browse_dev >= 0 && browser_item_count() <= 0)) {
+        if (row >= 0 || (is_tap && g_browse_dev >= 0 && g_browse_dev < g_rf_device_count &&
+                         !g_rf_devices[g_browse_dev].pairable && browser_item_count() <= 0)) {
             device_browser_activate(row);
             render_screen();
         }
