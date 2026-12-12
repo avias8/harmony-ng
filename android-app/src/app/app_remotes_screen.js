@@ -199,6 +199,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const compShell = document.getElementById('companionRemoteShell');
     if (remoteShell) remoteShell.style.display = isScreenless ? 'none' : 'flex';
     if (compShell) compShell.style.display = isScreenless ? 'flex' : 'none';
+    this.remoteModel = curModel;
     this.remoteIsScreenless = isScreenless;
     this.remoteGestures = slotGestureScreen(curSlotInfo);
     const viewBar = document.getElementById('remoteScreenViewBar');
@@ -441,11 +442,18 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
 
     this.remoteSelectedBtn = btnId;
+    // Both skins use the same RF IDs. Only the Companion uses these column labels.
+    let label = btnId;
     document.querySelectorAll('.remote-hotspot').forEach(b => {
-      b.classList.toggle('selected', b.getAttribute('data-btn') === btnId);
+      const selected = b.getAttribute('data-btn') === btnId;
+      b.classList.toggle('selected', selected);
+      if (selected && this.remoteModel === 'companion') {
+        const title = b.getAttribute('data-i18n-title');
+        if (title?.startsWith('companion_ha')) label = t(title);
+      }
     });
     const lbl = document.getElementById('remoteSelectedBtnLabel');
-    if (lbl) lbl.textContent = btnId;
+    if (lbl) lbl.textContent = label;
 
     const actSel = document.getElementById('remoteActivitySelect');
     if (actSel && this.remoteSelectedActivityId && actSel.value !== this.remoteSelectedActivityId) {
