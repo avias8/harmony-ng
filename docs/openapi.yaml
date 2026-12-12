@@ -5077,6 +5077,109 @@ paths:
         '400':
           description: 'Invalid JSON body, Missing or invalid plugin id, host or port, or the plugin answer with ok false. Without an answer in 15 s: {"ok": false, "stage": "error", "message": "Device did not respond or pairing timed out"}'
 
+  /api/pair-session:
+    get:
+      tags:
+        - Plugins
+      summary: Network device pairing session state
+      description: |
+        The state of the one pairing session (docs/API.md 3.11): stage, the devices found, the PIN length,
+        the activities with what to suggest, the result of the last finish, and who started it.
+        Each change is also pushed as the WebSocket event pair_session.
+      responses:
+        '200':
+          description: The session state
+          content:
+            application/json:
+              example:
+                ok: true
+                stage: idle
+                plugin: ''
+                plugin_name: ''
+                host: ''
+                port: 0
+                candidates: []
+                pin_length: 0
+                message: ''
+                device_id: ''
+                device_name: ''
+                activities: []
+                result: null
+                error: null
+                started_by: ''
+                updated: 0
+        '403':
+          description: Not an admin
+    post:
+      tags:
+        - Plugins
+      summary: A step of the network device pairing session
+      description: |
+        discover searches the network (mDNS and SSDP, from the installed plugins' discovery fields);
+        start pairs a found device (candidate) or a typed plugin, host and port; pin sends the code the
+        device shows; finish saves the device and, for each activity listed, replaces the old device
+        or adds the new one, with its remote keys; cancel ends the session. Every step answers at once
+        with the state. An idle session ends after 5 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - action
+              properties:
+                action:
+                  type: string
+                  enum: [discover, start, pin, finish, cancel]
+                client:
+                  type: string
+                  description: Who sends it (web, app); shown as started_by
+                force:
+                  type: boolean
+                  description: discover and start end a session another client runs
+                plugin:
+                  type: string
+                candidate:
+                  type: integer
+                host:
+                  type: string
+                port:
+                  type: integer
+                pin:
+                  type: string
+                name:
+                  type: string
+                activities:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      mode:
+                        type: string
+                        enum: [replace, add]
+                      replaces:
+                        type: string
+            example:
+              action: cancel
+              client: web
+      responses:
+        '200':
+          description: The session state after the step
+          content:
+            application/json:
+              example:
+                ok: true
+                stage: idle
+        '400':
+          description: Invalid JSON body, unknown action, or a bad candidate, host, port or PIN
+        '403':
+          description: Not an admin
+        '409':
+          description: Another client's session runs (force ends it), or the step does not fit the stage
+
   /api/plugins/action:
     post:
       tags:

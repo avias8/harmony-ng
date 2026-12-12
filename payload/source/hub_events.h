@@ -31,6 +31,7 @@ typedef enum {
     HUB_EV_UPDATE_STATE,  /* a firmware update started, failed, or the services restart after it */
     HUB_EV_SLEEP_TIMER,   /* the activity sleep timer started, was cancelled, warns or ran out */
     HUB_EV_DEVICE_STATE,  /* device state entries changed or left the list (docs/API.md 13.5) */
+    HUB_EV_PAIR_SESSION,  /* the network device pairing session changed (pair_session.c) */
     HUB_EV_COUNT
 } hub_event_type_t;
 
@@ -43,7 +44,7 @@ typedef struct {
 
 typedef void (*hub_event_sink_fn)(const hub_event_t *ev, void *user);
 
-#define HUB_EVENTS_MAX_SINKS 6
+#define HUB_EVENTS_MAX_SINKS 8
 #define HUB_EVENTS_RING 32
 
 int  hub_events_init(void);
