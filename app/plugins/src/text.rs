@@ -433,6 +433,8 @@ impl HomeApp {
 pub const WHICH_HOME_APP: &str = "Which home app do you use?";
 /// The label of the code under the QR code.
 pub const SETUP_CODE: &str = "Setup code";
+/// While the codes are read from the bridge.
+pub const READING_CODE: &str = "Reading the bridge's code…";
 /// Under the QR code, on a computer.
 pub const SCAN_HINT: &str = "Scan it with your phone's home app.";
 
