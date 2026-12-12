@@ -11,7 +11,8 @@
 pub use hng_plugins::api::Problem;
 pub use hng_plugins::{
     api, built_in, compare_versions, devices, fits, library, matter, missing, pair, shown_size,
-    text, Auth, Entry, Installed, Manifest, NoRoom, Offer, OnHub, Pairing, Source, State, Storage, RESERVE,
+    text, Auth, Entry, Installed, Manifest, NoRoom, Offer, OnHub, Pairing, Source, State, Storage,
+    RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};
