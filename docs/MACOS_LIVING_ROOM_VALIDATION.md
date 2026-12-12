@@ -151,3 +151,48 @@ Metal shader compilation required access to its normal compiler cache outside th
    and the owner's Install click; do not install from the terminal.
 5. After owner-approved installation, verify boot, Wi-Fi, discovery and identity, then
    conduct iPhone/Mac testing. Plugin installs still require separate explicit approval.
+
+## Follow-up on the Mac package
+
+Computer Use access now works. The owner also confirmed that the blank labels were visible on
+the Mac. Both the debug and release builds on desktop revision 7ca6e0b8 drew shapes without
+text. Running cargo tree -e features -i gpui_platform_apple showed only the default feature.
+GPUI 0.3 selects NoopTextSystem without gpui_platform/font-kit. The local Mac packaging script
+now enables that feature. Opening the rebuilt release showed all headings, instructions and
+action labels. For plain cargo run, the Windows agent can add the same feature to a macOS
+target-specific gpui_platform dependency in the shared manifest. Until then, use
+`cargo run --features gpui_platform/font-kit` for local Mac development.
+
+The owner supplied a crash from the release build about 29 seconds after launch. On the start
+screen, leave USB detection running without a Hub. The redacted failing stack was
+`Backend::look → status::over_usb → HidApi::new → hid_enumerate → IOHIDManagerSetDeviceMatching
+→ CFRunLoopAddSource → __CFCheckCFInfoPACSignature (SIGTRAP)`. This occurred on a dispatch
+worker. HIDAPI schedules its process-wide manager on the first caller's current run loop.
+The likely cause is a worker run loop expiring between scans. The local macOS startup hook
+initializes HIDAPI on the main thread before workers start. Simulation skips initialization.
+A long idle run and repeated physical reconnects are separate checks. Only the former can
+be tested with no enumerated USB device. The script and macos.rs changes are local.
+
+On the real start screen the only USB help when no device is detected is a cable suggestion.
+The longer timed troubleshooting instructions live on the Connect step, which a first-time
+user cannot open without detection. Move that help to the start card too. Say “No Hub detected”
+and include the Mac accessory approval step. The simulated Wi-Fi Continue button led to
+step 3 of 4. Neither ownership option was selected and Start install was dimmed. The power
+warning requires scrolling to read in the default window. Keep its essential advice visible
+beside the action. Avoid telling a user to switch to a power bank during USB setup.
+The screen promises a backup before anything changes even though opening the Hub precedes
+the backup. Describe the actual order and display the selected Hub identity on this screen.
+No install action was taken.
+
+The upstream 4.0.0 prerelease archive was inspected separately because it matches VERSION.
+Its SHA-256 matched GitHub's asset digest
+`357fe5e3cc4b027d663e494504d65c8991294d14e84d94ec571834c48fae766b`.
+The desktop core loaded its system images, located the backup utility and reported no missing
+or wrong-architecture deploy programs. This is a candidate only. The checkout itself still
+lacks the payload. No firmware was chosen for installation. The public stable release observed
+at the time was 3.1.2. The Mac package is still locally signed.
+
+The rebuilt release stayed running for at least 80 seconds on the USB start screen with the
+same process ID, past the reported 29-second failure. The window remained responsive.
+Strict signature verification and formatting passed. With font-kit enabled, 21 desktop tests
+passed and the live scan was ignored. Physical USB detection and reconnect remain unverified.
