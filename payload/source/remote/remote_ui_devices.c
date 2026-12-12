@@ -386,7 +386,7 @@ typedef struct { int16_t x, y, w, h; } browser_rect_t;
 #define BROWSER_HEAD_GAP 6 /* above a group's name, but the first */
 static browser_rect_t s_rects[sizeof(s_rows) / sizeof(s_rows[0])];
 static int s_rects_total_h = 0;
-static int s_layout_font_h = -1, s_layout_lang = -1, s_layout_dev = -2;
+static int s_layout_font_h = -1, s_layout_lang = -1, s_layout_dev = -2, s_layout_count = -1;
 
 static int browser_head_h(void) {
     return g_font_main.height + 8;
@@ -400,8 +400,9 @@ static int browser_group_cols(int grp) {
 static void browser_layout(void) {
     int total = browser_item_count(); /* builds the rows, which may clear s_layout_valid */
     if (s_layout_valid && s_layout_font_h == g_font_main.height && s_layout_lang == (int)g_language &&
-        s_layout_dev == g_browse_dev) return;
+        s_layout_dev == g_browse_dev && s_layout_count == total) return; /* the device list has no rows to rebuild */
     s_layout_valid = true;
+    s_layout_count = total;
     s_layout_font_h = g_font_main.height;
     s_layout_lang = (int)g_language;
     s_layout_dev = g_browse_dev;
