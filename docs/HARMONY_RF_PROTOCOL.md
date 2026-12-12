@@ -101,6 +101,22 @@ Screenless remotes (Harmony Companion and Smart Control) communicate directly vi
 - **Byte 4**: Reserved (0x00).
 - **Byte 5..10**: Up to 6 simultaneous HID keycodes (e.g. `0x1E` KEY_1..`0x27` KEY_0, `0x28` KEY_ENTER, `0x76` KEY_MENU). All zeros indicate button release.
 
+**Smart Keyboard compatibility.** The byte-5 form above is represented in
+`tests/test_rf_frame_fields.c`. The original Companion decoder reads byte 4 instead.
+Slots with an unclassified EquadID accept either position for a single unmodified
+control. A nonzero byte 4 is the compact form. Known remotes retain their original
+byte-4 interpretation. Only named remote controls are dispatched. Ordinary letters
+previously became `Unknown` at byte 4 or looked like release at byte 5. The keyboard
+filter treats text, modifiers and chords as no active control, so they cannot enter
+the hold queue or become text events. Raw keyboard reports are excluded from debug
+output. Number-row controls still produce normal remote button events, visible to
+other subscribers. Use synthetic fixtures or isolated test controls only.
+
+No capture from a confirmed Harmony Smart Keyboard establishes which form it uses,
+what reaches this radio, or whether all Fn controls report consumer usages. The
+exact name `Smart Keyboard` is a conditional match. A confirmed keyboard EquadID is
+still needed. Do not infer it from skin 108, from a USB receiver or from `0x4024`.
+
 #### 2. HID Consumer Control Reports (Sub-ID `0x03`)
 ```
 +--------+---------------+--------+------------+------------+

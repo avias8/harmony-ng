@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "json_number.h"
 #include "rf_keymap.h"
+#include "rf_hid_keyboard.h"
 #include "rf_button_list.h"
 #include "hub_key_channel.h"
 #include "hub_log.h"
@@ -1379,6 +1380,7 @@ void enqueue_remote_activity(const char *act_id) {
 static struct {
     uint16_t current_key;
     char current_name[32];
+    bool keyboard;
     uint64_t press_start_ms;
     uint64_t last_repeat_ms;
     bool hold_sent;
@@ -1398,7 +1400,8 @@ void check_companion_timeouts(void) {
             /* Safety timeout: release if the key-up was lost (link lost or stuck for >30 seconds).
              * Tested before the repeat branch, which covers every hold longer than 350 ms. */
             if (held_ms > 30000) {
-                printf("[*] Companion button AUTO-RELEASE (safety timeout): slot=%d name=%s\n",
+                if (!s_companion_state[s].keyboard)
+                    printf("[*] Companion button AUTO-RELEASE (safety timeout): slot=%d name=%s\n",
                        s + 1, s_companion_state[s].current_name);
                 enqueue_remote_button(s + 1, s_companion_state[s].current_name, "release", NULL);
                 s_companion_state[s].current_key = 0;
@@ -1433,7 +1436,7 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
         /* Consumer Control / Media / Activity */
         key_code = ((uint16_t)pkt[4] << 8) | pkt[3];
     } else if (sub_id == 0x01) {
-        /* Keyboard */
+        /* rf_spi normalizes keyboard reports to the compact control field. */
         key_code = pkt[4];
     } else {
         printf("[*] Companion RX (slot=%d sub=0x%02X unknown): len=%zu\n", slot, sub_id, len);
@@ -1441,20 +1444,23 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     }
 
     int sidx = slot - 1;
-    const char *name = key_code ? map_button_code(key_code >> 8, key_code & 0xFF) : NULL;
-    if (key_code && !name) name = "Unknown";
+    const char *name = sub_id == 0x01 ? rf_keyboard_extra_name((uint8_t)key_code) : NULL;
+    if (key_code && !name) name = map_button_code(key_code >> 8, key_code & 0xFF);
+    if (key_code && !name) {
+        if (sub_id == 0x01) key_code = 0; /* no unknown HID usage in hold state */
+        else name = "Unknown";
+    }
 
     pthread_mutex_lock(&s_companion_lock);
     uint64_t now_ms = get_monotonic_ms();
 
-    RF_LOG(LOG_LEVEL_DEBUG, "[*] Companion RX (slot=%d sub=0x%02X): raw=[%02X %02X %02X %02X %02X %02X %02X] -> key=0x%04X\n",
-           slot, sub_id, pkt[0], pkt[1], pkt[2], pkt[3], pkt[4], (len > 5 ? pkt[5] : 0), (len > 6 ? pkt[6] : 0), key_code);
-
+    /* Never dump HID reports. Even the unused array slots can contain text. */
     if (key_code == 0) {
         if (s_companion_state[sidx].current_key != 0) {
             uint64_t held_ms = now_ms - s_companion_state[sidx].press_start_ms;
-            RF_LOG(LOG_LEVEL_DEV, "[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
-                   slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms, s_companion_state[sidx].hold_sent);
+            if (!s_companion_state[sidx].keyboard)
+                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
+                       slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms, s_companion_state[sidx].hold_sent);
             enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
             s_companion_state[sidx].current_key = 0;
             s_companion_state[sidx].current_name[0] = '\0';
@@ -1469,13 +1475,15 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
             enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
         }
         s_companion_state[sidx].current_key = key_code;
+        s_companion_state[sidx].keyboard = sub_id == 0x01;
         strncpy(s_companion_state[sidx].current_name, name, sizeof(s_companion_state[sidx].current_name) - 1);
         s_companion_state[sidx].current_name[sizeof(s_companion_state[sidx].current_name) - 1] = '\0';
         s_companion_state[sidx].press_start_ms = now_ms;
         s_companion_state[sidx].last_repeat_ms = now_ms;
         s_companion_state[sidx].hold_sent = false;
 
-        RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, key_code, name);
+        if (sub_id != 0x01)
+            RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, key_code, name);
         enqueue_remote_button(slot, name, "press", NULL);
     } else {
         if (now_ms - s_companion_state[sidx].press_start_ms >= 350) {
