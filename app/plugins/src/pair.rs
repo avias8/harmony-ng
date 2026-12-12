@@ -149,6 +149,30 @@ impl DeviceDefinition {
     }
 }
 
+/// The fields that must be filled before the device is added: with no pairing, every
+/// essential one; with a `listen` pairing, those it fills (not the host it looks at); with a PIN
+/// or an accept on the device, the host (the pairing does the rest, see [`must_pair`]).
+pub fn required<'a>(
+    definition: &'a DeviceDefinition,
+    spec: Option<&PairSpec>,
+) -> Vec<&'a ConfigField> {
+    let fields = definition
+        .config_fields
+        .iter()
+        .filter(|f| f.essential(spec));
+    match spec.filter(|s| s.supported) {
+        None => fields.collect(),
+        Some(s) if s.kind == PairKind::Listen => fields.filter(|f| !is_host(&f.key)).collect(),
+        Some(_) => fields.filter(|f| is_host(&f.key)).collect(),
+    }
+}
+
+/// Whether the device must be paired before it is added: a PIN or an accept on the device makes
+/// the keys the plugin needs. A `listen` pairing only fills fields the user may type.
+pub fn must_pair(spec: Option<&PairSpec>) -> bool {
+    spec.is_some_and(|s| s.supported && matches!(s.kind, PairKind::PinDisplay | PairKind::Confirm))
+}
+
 /// Starts a pairing (`action: start`): the plugin starts if it is not running. `host` is sent
 /// whenever the spec needs one (so wol's Find MAC works).
 pub fn start(id: &str, spec: &PairSpec, host: &str) -> Call {
@@ -354,6 +378,31 @@ mod tests {
         let find = spec(r#"{"type":"listen","requires_host":true}"#);
         assert!(wol.config_fields.iter().all(|f| f.essential(Some(&find))));
         assert!(!wol.config_fields[1].essential(None));
+    }
+
+    #[test]
+    fn what_must_be_filled_depends_on_the_pairing() {
+        let keys = |d: &DeviceDefinition, s: Option<&PairSpec>| -> Vec<String> {
+            required(d, s).iter().map(|f| f.key.clone()).collect()
+        };
+        let ps5 = definition(PS5_REMOTE);
+        let pin8 = spec(r#"{"type":"pin_display","pin_length":8}"#);
+        assert_eq!(keys(&ps5, Some(&pin8)), ["host"]);
+        assert!(must_pair(Some(&pin8)));
+        let wol = definition(
+            r#"{"config_fields":[{"key":"mac","label":"MAC Address"},
+            {"key":"host","label":"Hostname / IP Address (optional, for Find MAC)"}]}"#,
+        );
+        let find = spec(r#"{"type":"listen","requires_host":true}"#);
+        assert_eq!(keys(&wol, Some(&find)), ["mac"]);
+        assert!(!must_pair(Some(&find)));
+        let bravia = definition(
+            r#"{"config_fields":[{"key":"host","label":"Hostname / IP Address"},
+            {"key":"psk","label":"Pre-Shared Key","type":"password"},
+            {"key":"mac","label":"MAC Address (optional, for Wake-on-LAN)"}]}"#,
+        );
+        assert_eq!(keys(&bravia, None), ["host", "psk"]);
+        assert!(!must_pair(None));
     }
 
     #[test]
