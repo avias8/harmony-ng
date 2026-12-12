@@ -64,6 +64,9 @@ pub struct Installed {
 /// The parts of a plugin's manifest the apps read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
+    /// Hub check of the recorded release URL for a fork pin. Older Hubs omit it.
+    #[serde(default)]
+    pub fork_source: Option<bool>,
     #[serde(default)]
     pub pairing: Option<pair::PairSpec>,
     /// Where the plugin is published, which tells two plugins of one id apart.
@@ -215,8 +218,7 @@ pub enum State {
 /// Whether an installed plugin and an offer of the same id are one plugin: their homepages'
 /// repositories (`github.com/owner/repo`, whatever the path after it), else their authors.
 /// Without source metadata the Apple TV entry is protected from replacement.
-/// (The Hub records where it installed a plugin from in `.source.json`, but `GET /api/plugins`
-/// does not report it.)
+/// Newer Hubs check fork pins against the recorded source without disclosing the URL.
 pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     fn repo(url: &str) -> String {
         let url = url.trim().to_ascii_lowercase();
@@ -236,6 +238,11 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
         s.map(String::as_str).filter(|s| !s.trim().is_empty())
     }
     let manifest = installed.manifest.as_ref();
+    if matches!(installed.id.as_str(), "apple-tv" | matter::MATTER_ID) {
+        if let Some(known) = manifest.and_then(|m| m.fork_source) {
+            return known && offer.source == Source::BuiltIn;
+        }
+    }
     if let (Some(a), Some(b)) = (
         given(manifest.and_then(|m| m.homepage.as_ref())),
         given(offer.homepage.as_ref()),
@@ -248,8 +255,7 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     ) {
         return person(a) == person(b);
     }
-    // Two incompatible Apple TV implementations share this id. An unknown origin
-    // must not turn the private Companion plugin into a catalog update.
+    // An unknown origin must not let a different Apple TV implementation replace this one.
     installed.id != "apple-tv"
 }
 
@@ -552,6 +558,21 @@ pub(crate) mod tests {
                 other[key] = value;
                 assert_eq!(select(&other, &hub).offer.unwrap().version, old, "{key}");
             }
+        }
+    }
+
+    #[test]
+    fn hub_source_check_takes_precedence_over_the_manifest_homepage() {
+        for pin in built_in() {
+            let mut plugin = installed(&pin.id, "0.0.1");
+            plugin.manifest = Some(Manifest {
+                homepage: pin.homepage.clone(),
+                fork_source: Some(false),
+                ..Default::default()
+            });
+            assert!(!same_source(&plugin, &pin));
+            plugin.manifest.as_mut().unwrap().fork_source = Some(true);
+            assert!(same_source(&plugin, &pin));
         }
     }
 

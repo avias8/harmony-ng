@@ -126,6 +126,7 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
 /* 0 when the entry's "platform" (manifest, marketplace entry or release block; none: "v4") is this
  * Hub's or "any", else -1 with the reason in err_msg */
 int plugin_mgr_ipv6_available(void);
+int plugin_mgr_offer_ok(const cJSON *entry, char *err, size_t size);
 int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
 
 #ifdef __cplusplus

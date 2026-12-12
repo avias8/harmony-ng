@@ -68,7 +68,7 @@ static int is_safe_plugin_id(const char *id) {
 }
 
 /* Download limits. /tmp is RAM (30 MB in total on the Hub, a few MB free) and /data is 5 MB of
- * flash shared with the configuration: the largest published plugin archive is 58 KB. */
+ * flash shared with the configuration. Leave room for a staged update as well. */
 #define FETCH_ARCHIVE_MAX_BYTES (1L * 1024 * 1024)
 #define FETCH_ARCHIVE_MAX_MS    120000
 #define FETCH_FILE_MAX_BYTES    (512L * 1024)
@@ -1153,6 +1153,10 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to write the plugin files (flash full?); the installed version is unchanged");
         return -1;
     }
+    /* Only the Hub records provenance. Discard any metadata in the archive. */
+    char source_path[300];
+    snprintf(source_path, sizeof(source_path), "%s/.source.json", new_dir);
+    unlink(source_path);
     write_source(new_dir, source_url, source_repo, dev);
 
     struct stat st;
@@ -1375,6 +1379,10 @@ void plugin_mgr_watchdog_tick(void) {
     closedir(d);
 }
 
+static const char *fork_format(const char *id);
+static cJSON *installed_source(const char *plugin_id);
+static int installed_fork(const char *id, const char *version, const cJSON *src);
+
 cJSON *plugin_mgr_get_installed_json(void) {
     cJSON *arr = cJSON_CreateArray();
     if (!arr) return NULL;
@@ -1426,6 +1434,14 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON *dev_def = cJSON_GetObjectItemCaseSensitive(manifest, "device_definition");
         if (dev_def) {
             cJSON_AddItemReferenceToObject(p_obj, "device_definition", dev_def);
+        }
+        /* A pin can be offered even when no catalog was fetched. Report the
+         * source check to Setup without exposing the recorded URL. */
+        if (fork_format(de->d_name)) {
+            cJSON *src = installed_source(de->d_name);
+            cJSON_DeleteItemFromObjectCaseSensitive(manifest, "fork_source");
+            cJSON_AddBoolToObject(manifest, "fork_source", installed_fork(de->d_name, cJSON_GetStringValue(j_ver), src));
+            cJSON_Delete(src);
         }
         cJSON_AddItemToObject(p_obj, "manifest", manifest);
 
@@ -1642,6 +1658,114 @@ static int check_sha256(const char *path, const char *want, char *err_msg, size_
  * down with it (OOM killer) */
 #define TMP_RAM_MARGIN (2ULL * 1024 * 1024)
 
+static cJSON *installed_source(const char *plugin_id) {
+    char src_path[300];
+    snprintf(src_path, sizeof(src_path), "%s/%s/.source.json", HARMONY_PLUGINS_DIR, plugin_id);
+    size_t flen = 0;
+    char *txt = read_file_text_alloc(src_path, 4096, &flen);
+    cJSON *src = txt ? cJSON_Parse(txt) : NULL;
+    free(txt);
+    return src;
+}
+
+static const char *fork_format(const char *id) {
+    if (!strcmp(id, "apple-tv"))
+        return "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin.tar.gz";
+    if (!strcmp(id, "harmony-matter"))
+        return "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter.tar.gz";
+    return NULL;
+}
+
+/* A pinned release works even when the marketplace is unreachable. Match the
+ * actual release URL, not the homepage shared by multiple distributions. */
+static int fork_release(const char *id, const char *version, const char *url) {
+    const char *fmt = fork_format(id);
+    if (!fmt || !url || !version || strlen(version) > 32) return 0;
+    const char *p = version;
+    for (int i = 0; i < 3; i++) {
+        size_t digits = strspn(p, "0123456789");
+        if (!digits || (digits > 1 && *p == '0')) return 0;
+        p += digits;
+        if (i < 2 && *p++ != '.') return 0;
+    }
+    char expected[192];
+    snprintf(expected, sizeof(expected), fmt, version);
+    return !*p && !strcmp(url, expected);
+}
+
+static int installed_fork(const char *id, const char *version, const cJSON *src) {
+    const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
+    const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "url"));
+    return !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(src, "dev")) &&
+           (!repo || !strcmp(repo, HARMONY_FORK_REPO_URL)) && fork_release(id, version, url);
+}
+
+/* Checked again under the install lock before replacing any files. */
+static int release_ok(const char *id, const char *version, const char *url, const char *repo,
+                      char *err, size_t size) {
+    int reserved = fork_format(id) != NULL;
+    if (reserved && (!fork_release(id, version, url) ||
+                     (repo && *repo && strcmp(repo, HARMONY_FORK_REPO_URL)))) {
+        if (err) snprintf(err, size, "This plugin requires its matching fork release");
+        return -1;
+    }
+    char path[256];
+    snprintf(path, sizeof(path), "%s/%s", HARMONY_PLUGINS_DIR, id);
+    if (access(path, F_OK) != 0) return 0;
+    cJSON *src = installed_source(id);
+    const char *old_repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
+    cJSON *old = plugin_mgr_get_manifest_item(id, "version");
+    const char *v = cJSON_GetStringValue(old);
+    int conflict = reserved ? !installed_fork(id, v, src) :
+                              (old_repo && (!repo || strcmp(old_repo, repo)));
+    int downgrade = reserved && v && harmony_version_compare(v, version) > 0;
+    cJSON_Delete(old);
+    cJSON_Delete(src);
+    if (!conflict && !downgrade) return 0;
+    if (err) snprintf(err, size, "%s", conflict ? "Installed plugin has another or unknown source" :
+                                                 "A newer fork release is already installed");
+    return -1;
+}
+
+int plugin_mgr_offer_ok(const cJSON *entry, char *err, size_t size) {
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "id"));
+    if (!is_safe_plugin_id(id)) {
+        if (err) snprintf(err, size, "Invalid plugin ID");
+        return -1;
+    }
+    if (!strcmp(id, "harmony-matter") && !plugin_mgr_ipv6_available()) {
+        if (err) snprintf(err, size, "Matter needs IPv6 support on this Hub");
+        return -1;
+    }
+    return release_ok(id,
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository")), err, size);
+}
+
+/* Browser proxy installs only carry the verified bytes and digest. Recover the
+ * matching catalog source so the next pull can use the same repository. */
+static cJSON *read_catalog_cache(const char *cache_path);
+static void proxy_source(const char *id, const char *version, const char *sha,
+                         char url[512], char repo[512]) {
+    cJSON *cat = read_catalog_cache(HARMONY_PLUGINS_RUN_DIR "/marketplace_cache.json");
+    const cJSON *e;
+    cJSON_ArrayForEach(e, cat) {
+        const char *i = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "id"));
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "version"));
+        const char *h = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "sha256"));
+        const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "download_url"));
+        const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "repository"));
+        if (i && v && h && u && r && !strcmp(id, i) && !strcmp(version, v) && !strcasecmp(sha, h) &&
+            strlen(u) < 512 && strlen(r) < 512) {
+            strcpy(url, u);
+            strcpy(repo, r);
+            break;
+        }
+    }
+    cJSON_Delete(cat);
+}
+
 static int install_archive_unlocked(const char *archive_path, const char *sha256_hex,
                                     const char *source_url, const char *source_repo, int dev,
                                     char *err_msg, size_t err_msg_sz) {
@@ -1731,7 +1855,18 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
     if (rc == 0) {
         char plug_id[64];
         snprintf(plug_id, sizeof(plug_id), "%s", cJSON_GetObjectItemCaseSensitive(manifest, "id")->valuestring);
-        rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev, err_msg, err_msg_sz);
+        char proxy_url[512] = {0}, proxy_repo[512] = {0};
+        if (!dev) {
+            const char *version = cJSON_GetObjectItemCaseSensitive(manifest, "version")->valuestring;
+            if (!source_url && sha256_hex) {
+                proxy_source(plug_id, version, sha256_hex, proxy_url, proxy_repo);
+                source_url = proxy_url;
+                source_repo = proxy_repo;
+            }
+            rc = release_ok(plug_id, version, source_url, source_repo, err_msg, err_msg_sz);
+            if (rc == 0 && fork_format(plug_id)) source_repo = HARMONY_FORK_REPO_URL;
+        }
+        if (rc == 0) rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev, err_msg, err_msg_sz);
     }
     cJSON_Delete(manifest);
     delete_dir_recursive(tmp_unpack);
@@ -1981,12 +2116,7 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Invalid plugin ID");
         return -1;
     }
-    char src_path[300];
-    snprintf(src_path, sizeof(src_path), "%s/%s/.source.json", HARMONY_PLUGINS_DIR, plugin_id);
-    size_t flen = 0;
-    char *txt = read_file_text_alloc(src_path, 4096, &flen);
-    cJSON *src = txt ? cJSON_Parse(txt) : NULL;
-    free(txt);
+    cJSON *src = installed_source(plugin_id);
     const cJSON *j_url = cJSON_GetObjectItemCaseSensitive(src, "url");
     int dev = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(src, "dev"));
     const cJSON *j_repo = cJSON_GetObjectItemCaseSensitive(src, "repository");
@@ -2207,22 +2337,14 @@ int plugin_mgr_remove_repository(const char *url) {
 static int allowed_catalog_entry(const cJSON *entry) {
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(entry, "id");
     if (!cJSON_IsString(id)) return 0;
-    const char *fmt;
-    if (!strcmp(id->valuestring, "apple-tv"))
-        fmt = "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin.tar.gz";
-    else if (!strcmp(id->valuestring, "harmony-matter"))
-        fmt = "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter.tar.gz";
-    else return 1;
-    const cJSON *repo = cJSON_GetObjectItemCaseSensitive(entry, "repository");
-    const cJSON *version = cJSON_GetObjectItemCaseSensitive(entry, "version");
-    const cJSON *url = cJSON_GetObjectItemCaseSensitive(entry, "download_url");
-    if (!cJSON_IsString(repo) || strcmp(repo->valuestring, HARMONY_FORK_REPO_URL) ||
-        !cJSON_IsString(version) || !cJSON_IsString(url)) return 0;
-    const char *v = version->valuestring;
-    if (!v[0] || strlen(v) > 32 || strspn(v, "0123456789.") != strlen(v)) return 0;
-    char expected[192];
-    snprintf(expected, sizeof(expected), fmt, v);
-    return !strcmp(url->valuestring, expected);
+    if (!fork_format(id->valuestring)) return 1;
+    const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository"));
+    const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));
+    const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url"));
+    const char *sha = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));
+    return repo && !strcmp(repo, HARMONY_FORK_REPO_URL) && !strcmp(manifest_platform(entry), "v4") &&
+           sha && strlen(sha) == 64 && strspn(sha, "0123456789abcdefABCDEF") == 64 &&
+           fork_release(id->valuestring, version, url);
 }
 
 static cJSON *read_catalog_cache(const char *cache_path) {
