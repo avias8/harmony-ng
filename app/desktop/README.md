@@ -116,8 +116,8 @@ python -B scripts/test_package_setup.py
 python -B scripts/package_setup.py --output target/downloads
 ```
 
-The script downloads the fork's Hub 4.0.1-avias8.1 prerelease ZIP from the
-`hub-v4.0.1-avias8.1` tag. Before publication or for an offline build
+The script downloads the fork's Hub 4.0.2 prerelease ZIP from the
+`hub-v4.0.2` tag. Before publication or for an offline build
 pass `--hub-zip PATH` pointing to the original ZIP. Both paths check the SHA-256 before
 extraction. Update `assets/hub-version.txt` and the digest together when changing payloads. Keep
 `Cargo.toml` and the Mac short version in `macos/Info.plist` in sync.

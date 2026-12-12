@@ -1,6 +1,6 @@
 [package]
 name = "hng-desktop"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "The Harmony-NG installer: a desktop app for Windows and macOS (GPUI)"

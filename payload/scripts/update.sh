@@ -47,15 +47,15 @@ else
   TOKEN_ARG="${3:-}"
 fi
 
-OTA_STABLE="https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
-OTA_BETA="https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
+OTA_STABLE="https://raw.githubusercontent.com/avias8/harmony-ng/ota4"
+OTA_BETA="https://raw.githubusercontent.com/avias8/harmony-ng/ota-beta"
 # The 64-bit time line ("v4-time64": uClibc-ng 1.0.59, payload/source/ota_source.h) has branches
 # of its own: a Hub whose hub_util refuses its manifests (4.0.0 and older) never sees it. Each v4
 # branch names the newest release of its time64 branch in VERSION_TIME64 (follow_time64).
 OTA_V4_STABLE="$OTA_STABLE"
 OTA_V4_BETA="$OTA_BETA"
-OTA_T64_STABLE="https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
-OTA_T64_BETA="https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta-time64"
+OTA_T64_STABLE="https://raw.githubusercontent.com/avias8/harmony-ng/ota4-time64"
+OTA_T64_BETA="https://raw.githubusercontent.com/avias8/harmony-ng/ota-beta-time64"
 # The platform of the running root file system (build/build_rootfs6.sh; in the squashfs, so no
 # file in the overlay can hide it). None: a root file system from before the marker, v4.
 ROM_PLATFORM=$(tr -d '\r\n ' 2>/dev/null < /rom/etc/harmony/platform)
@@ -82,7 +82,7 @@ if [ -x "$HUB_UTIL" ] && _och=$("$HUB_UTIL" ota-channel 2>/dev/null) && echo "$_
   if [ "$(echo "$_och" | sed -n 's/^dev=//p')" = 1 ]; then
     DEV_URL=$(echo "$_och" | sed -n 's/^url=//p')
     case "$DEV_URL" in
-      https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev/*)
+      https://raw.githubusercontent.com/avias8/harmony-ng/ota-dev/*)
         DEV_CHANNEL=1
         UPDATE_CHANNEL=$(echo "$_och" | sed -n 's/^channel=//p')
         [ "$(echo "$_och" | sed -n 's/^switch=//p')" = 1 ] && DEV_SWITCH=1 ;;
@@ -98,7 +98,7 @@ else
 fi
 [ "$UPDATE_CHANNEL" = beta ] && DEFAULT_OTA="$OTA_BETA"
 # The development builds' branch (one folder per build)
-OTA_DEV="https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev"
+OTA_DEV="https://raw.githubusercontent.com/avias8/harmony-ng/ota-dev"
 # A usable update source: http(s):// and URL characters only (it ends up in wget arguments).
 repo_ok() {
   case "$1" in
@@ -126,12 +126,13 @@ REPO="${REPO%/bin/mips}"
 REPO="${REPO%/}"
 [ -z "$REPO" ] && REPO="$DEFAULT_OTA"
 # the v3 releases' official source (a setting kept from before the migration): v4 is on ota4
-[ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$OTA_STABLE"
+[ "$REPO" = "https://raw.githubusercontent.com/avias8/harmony-ng/ota" ] && REPO="$OTA_STABLE"
 # The other platform's official branches mean this platform's: the web UI passes the v4 stable
 # URL (frontend update_source.js), the programs of a v4 Hub too (HARMONY_OTA_DEFAULT_URL), and
 # update_state.conf may hold a time64 branch that a check followed (follow_time64) while the
 # remote commands want this Hub's own release
 case "$REPO" in
+  https://raw.githubusercontent.com/iranl/harmony-ng/ota*) REPO="$OTA_STABLE" ;;
   "$OTA_V4_STABLE"|"$OTA_T64_STABLE") REPO="$OTA_STABLE" ;;
   "$OTA_V4_BETA"|"$OTA_T64_BETA") REPO="$OTA_BETA" ;;
 esac
@@ -907,15 +908,15 @@ installed_build_sha() {
 # value is the folder, "/" as "-": not a branch name GitHub knows)
 dev_channel_url() {
   case "$UPDATE_CHANNEL" in
-    pr:*) echo "https://github.com/iranl/harmony-ng/pull/${UPDATE_CHANNEL#pr:}" ;;
+    pr:*) echo "https://github.com/avias8/harmony-ng/pull/${UPDATE_CHANNEL#pr:}" ;;
     branch:*)
       _bsha=$(installed_build_sha)
       if [ -n "$_bsha" ]; then
-        echo "https://github.com/iranl/harmony-ng/commit/$_bsha"
+        echo "https://github.com/avias8/harmony-ng/commit/$_bsha"
       else
-        echo "https://github.com/iranl/harmony-ng/branches"
+        echo "https://github.com/avias8/harmony-ng/branches"
       fi ;;
-    *) echo "https://github.com/iranl/harmony-ng/commits/main" ;;
+    *) echo "https://github.com/avias8/harmony-ng/commits/main" ;;
   esac
 }
 
@@ -1070,7 +1071,7 @@ do_check() {
   # (apply decides on the signed manifest), counts only for the version found, and names no
   # page: the page is always the project's GitHub release.
   INSTALLABLE=1
-  RELEASE_URL="https://github.com/iranl/harmony-ng/releases/tag/v${REMOTE_VER}"
+  RELEASE_URL="https://github.com/avias8/harmony-ng/releases/tag/hub-v${REMOTE_VER}"
   [ "$DEV_CHANNEL" = 1 ] && RELEASE_URL=$(dev_channel_url)
   if download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
      download_retry "${REPO}/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1; then
@@ -1696,7 +1697,7 @@ do_apply() {
 
   # A release made for the release bundle only (signed: scripts/publish_ota.py --install-tool-only)
   if grep -q '"ota_installable": *false' "$TMPDIR/manifest.json" 2>/dev/null; then
-    echo "[-] v${NEW_VER} is not installed as an online update: install it with the release bundle (https://github.com/iranl/harmony-ng/releases/tag/v${NEW_VER}). Nothing was changed."
+    echo "[-] v${NEW_VER} is not installed as an online update: install it with the release bundle (https://github.com/avias8/harmony-ng/releases/tag/hub-v${NEW_VER}). Nothing was changed."
     return 1
   fi
 
@@ -1709,7 +1710,7 @@ do_apply() {
       LOCAL_MAJOR="2"
       echo "2.0.0" > /data/harmony/VERSION 2>/dev/null || true
     else
-      echo "[-] v${NEW_VER} is a new major version: install it with the release bundle (https://github.com/iranl/harmony-ng/releases/tag/v${NEW_VER}). Nothing was changed."
+      echo "[-] v${NEW_VER} is a new major version: install it with the release bundle (https://github.com/avias8/harmony-ng/releases/tag/hub-v${NEW_VER}). Nothing was changed."
       return 1
     fi
   fi

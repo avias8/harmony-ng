@@ -3,11 +3,11 @@
 
 /* The v3 (stock kernel) releases' source: its update_repo setting, carried over by a migration,
  * means the official source, and here that is the v4 one */
-#define HARMONY_OTA_V3_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
+#define HARMONY_OTA_V3_URL "https://raw.githubusercontent.com/avias8/harmony-ng/ota"
 /* The development builds (docs/DEV_BUILDS.md): branch ota-dev, one folder per build (nightly,
  * pr/<N>, branch/<name>). Used only on a development channel (ota_channel.h), and then always:
  * no update_repo setting or request source replaces it. */
-#define HARMONY_OTA_DEV_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev"
+#define HARMONY_OTA_DEV_URL "https://raw.githubusercontent.com/avias8/harmony-ng/ota-dev"
 #include <ctype.h>
 #include <string.h>   /* (and features.h: on uClibc-ng, bits/uClibc_config.h) */
 
@@ -25,10 +25,10 @@
  * stable URL for its own. */
 #ifdef __UCLIBC_USE_TIME64__
 #define HARMONY_OTA_PLATFORM "v4-time64"
-#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
+#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/avias8/harmony-ng/ota4-time64"
 #else
 #define HARMONY_OTA_PLATFORM "v4"
-#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/avias8/harmony-ng/ota4"
 /* The platform a "v4" build crosses to by an update: "v4-time64". Its signed Hub package is
  * accepted only when it also carries the Linux 6.18 kernel and root file system it needs
  * (ota_verify.c ota_manifest_accept): update.sh stages its binaries, and the new root file
@@ -62,7 +62,10 @@ static inline void ota_source_normalize(char *s) {
     while (n && s[n - 1] == '/') s[--n] = '\0';
     if (n >= 9 && strcmp(s + n - 9, "/bin/mips") == 0) s[n -= 9] = '\0';
     while (n && s[n - 1] == '/') s[--n] = '\0';
-    if (strcmp(s, HARMONY_OTA_V3_URL) == 0) strcpy(s, HARMONY_OTA_DEFAULT_URL);
+    /* An inherited upstream channel must never silently switch a fork install back. */
+    const char upstream[] = "https://raw.githubusercontent.com/iranl/harmony-ng/ota";
+    if (!strcmp(s, HARMONY_OTA_V3_URL) || !strncmp(s, upstream, sizeof(upstream) - 1))
+        strcpy(s, HARMONY_OTA_DEFAULT_URL);
 }
 
 #endif

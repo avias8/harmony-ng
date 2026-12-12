@@ -2202,12 +2202,45 @@ int plugin_mgr_remove_repository(const char *url) {
     return res;
 }
 
+/* Reserve these IDs even if the fork feed is unreachable or the cached
+ * catalog predates the migration. Other plugins can come from community feeds. */
+static int allowed_catalog_entry(const cJSON *entry) {
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(entry, "id");
+    if (!cJSON_IsString(id)) return 0;
+    const char *fmt;
+    if (!strcmp(id->valuestring, "apple-tv"))
+        fmt = "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin.tar.gz";
+    else if (!strcmp(id->valuestring, "harmony-matter"))
+        fmt = "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter.tar.gz";
+    else return 1;
+    const cJSON *repo = cJSON_GetObjectItemCaseSensitive(entry, "repository");
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(entry, "version");
+    const cJSON *url = cJSON_GetObjectItemCaseSensitive(entry, "download_url");
+    if (!cJSON_IsString(repo) || strcmp(repo->valuestring, HARMONY_FORK_REPO_URL) ||
+        !cJSON_IsString(version) || !cJSON_IsString(url)) return 0;
+    const char *v = version->valuestring;
+    if (!v[0] || strlen(v) > 32 || strspn(v, "0123456789.") != strlen(v)) return 0;
+    char expected[192];
+    snprintf(expected, sizeof(expected), fmt, v);
+    return !strcmp(url->valuestring, expected);
+}
+
 static cJSON *read_catalog_cache(const char *cache_path) {
     size_t flen = 0;
     char *cached = read_file_text_alloc(cache_path, FETCH_SMALL_MAX_BYTES * 4, &flen);
     if (!cached) return NULL;
     cJSON *c_root = cJSON_Parse(cached);
     free(cached);
+    if (!cJSON_IsArray(c_root)) {
+        cJSON_Delete(c_root);
+        return NULL;
+    }
+    cJSON *entry = c_root->child;
+    while (entry) {
+        cJSON *next = entry->next;
+        if (!allowed_catalog_entry(entry)) cJSON_Delete(cJSON_DetachItemViaPointer(c_root, entry));
+        entry = next;
+    }
     return c_root;
 }
 
@@ -2248,7 +2281,8 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                             cJSON_DeleteItemFromObjectCaseSensitive(e, "repository");
                             cJSON_AddStringToObject(e, "repository", repo_url->valuestring);
                             apply_next_release(e);
-                            cJSON_AddItemToArray(catalog, e);
+                            if (allowed_catalog_entry(e)) cJSON_AddItemToArray(catalog, e);
+                            else cJSON_Delete(e);
                         }
                     }
                     cJSON_Delete(rjson);

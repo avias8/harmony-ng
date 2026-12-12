@@ -8,7 +8,7 @@ web=$(realpath "$2")
 mkdir -p "$3"
 out=$(realpath "$3")
 version=$(tr -d '\r\n' < VERSION)
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-avias8\.[0-9]+$ ]]
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [ "$(cat build/output/platform)" = v4 ]
 echo "818d31f11fca6e11204092167288cf814e53277418f48152cbbb4adf9a2f7464  $base" | sha256sum -c -
 tmp=$(mktemp -d)

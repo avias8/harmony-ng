@@ -31,7 +31,7 @@ import {
   getAllCachedKeys
 } from '../icon-cache.js';
 
-export const APP_VERSION = '4.0.1-avias8.1';
+export const APP_VERSION = '4.0.2';
 
 export let stockIconsAvailable = false;
 export let stockIconBaseUrl = '';
