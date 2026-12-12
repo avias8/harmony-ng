@@ -148,6 +148,30 @@ stock backup utility. Verify the sidecar against the ZIP before sharing. Extract
 folder to a private writable location outside cloud sync. Preserve `Hub files/backups`
 when moving or upgrading.
 
+### Local Windows signing rehearsal
+
+Run `scripts/sign_windows_test.py` on Windows x64 for a local test of the
+existing-remote upgrade build. This opt-in command requires an untrusted,
+self-signed code signing certificate named `CN=Harmony-NG Local Test Only`
+in the current user's Personal store. Keep its key non-exportable. Never
+add it to Trusted Publishers or Trusted Root Certification Authorities.
+
+Use the Windows SDK's x64 SignTool, the certificate thumbprint, a reviewed
+existing-remote helper and its original SHA-256, and the pinned local Hub ZIP.
+From the desktop directory in PowerShell, with these values assigned, run
+
+```powershell
+python -B scripts/sign_windows_test.py --signtool $tool --thumbprint $thumbprint `
+  --helper $helper --helper-sha256 $reviewedSha256 --hub-zip $hubZip --output target/local-test
+```
+
+The script signs a temporary copy of the helper, embeds the signed hash in
+a fresh offline release build, then signs Setup. It checks both files before
+packaging and again after extraction. The normal bundle checks still run.
+The ZIP name ends in `-local-test.zip`. Windows should report an untrusted
+root. This test build has no timestamp or public publisher trust. Keep it
+local and keep the Hub firmware signing key separate.
+
 ### Fork preview checks
 
 Run `--preview` with `HNG_DEMO=plugins-fork` for both cards,

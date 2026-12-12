@@ -58,7 +58,7 @@ def copy_app(folder, mac):
         raise ValueError("Update macos/Info.plist to match Cargo.toml")
 
 
-def smoke_test(archive, work, name, mac):
+def smoke_test(archive, work, name, mac, signing=None):
     dest = work / "extracted"
     dest.mkdir()
     root = dest / name
@@ -68,6 +68,8 @@ def smoke_test(archive, work, name, mac):
     else:
         with zipfile.ZipFile(archive) as package:
             package.extractall(dest)
+        if signing:
+            signing.verify_bundle(root)
     # Never fall back to developer overrides or to another release on this machine.
     env = os.environ.copy()
     for var in ("HARMONY_NG_FOLDER", "HNG_STOCK_BUSYBOX"):
@@ -79,7 +81,7 @@ def smoke_test(archive, work, name, mac):
         f.write(b"damaged")
     if subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True).returncode != 1:
         raise RuntimeError("Setup did not reject a modified remote installer")
-    shutil.copy2(DESKTOP / "target/remote" / helper.name, helper)
+    shutil.copy2(work / name / helper.name, helper)
     # Only damage the throwaway extraction. An incomplete package must fail closed.
     rf = root / "Hub files/bin/hub_rf"
     original = rf.read_bytes()
@@ -93,24 +95,35 @@ def smoke_test(archive, work, name, mac):
         raise RuntimeError("Setup did not reject a missing stock backup utility as expected")
 
 
-def package(output, data):
+def package(output, data, *, signing=None):
     target = {("Windows", "amd64"): "windows-x64",
               ("Darwin", "arm64"): "macos-arm64"}.get((platform.system(), platform.machine().lower()))
     if not target:
         raise ValueError("Build on Windows x64 or Apple Silicon")
     mac = target.startswith("macos")
+    if signing and mac:
+        raise ValueError("Windows signing requires a Windows x64 host")
     name = f"Harmony-NG-Setup-{VERSION}-{target}"
+    warning = ""
+    if signing:
+        name += "-local-test"
+        warning = ("LOCAL TEST ONLY. Both Windows executables use an untrusted test certificate.\n"
+                   "Do not distribute this build or change Windows trust settings.\n\n")
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as scratch:
         work = Path(scratch)
         root = work / name
         unpack_hub(data, root / "Hub files")
-        copy_app(root, mac)
-        helper = "hng-remote" if mac else "hng-remote.exe"
-        shutil.copy2(DESKTOP / "target/remote" / helper, root / helper)
+        if signing:
+            signing.build(root)
+            signing.verify_bundle(root)
+        else:
+            copy_app(root, mac)
+            helper = "hng-remote" if mac else "hng-remote.exe"
+            shutil.copy2(DESKTOP / "target/remote" / helper, root / helper)
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
+            warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"
@@ -141,7 +154,7 @@ def package(output, data):
             for file in sorted(root.rglob("*")):
                 if file.is_file():
                     package_zip.write(file, file.relative_to(work))
-        smoke_test(archive, work, name, mac)
+        smoke_test(archive, work, name, mac, signing)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         checksum = work / (archive.name + ".sha256")
         checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")
