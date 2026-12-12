@@ -130,7 +130,8 @@ def main():
               "the plugin gets start_pair with the host and port", str(dg))
         st, res = hub.http_post("/api/pair-session", {"action": "start", "plugin": "streamer", "host": "10.9.8.6"})
         check(st == 409, "a second session is refused while one runs", str((st, res)))
-        write_status("streamer", {"ok": True, "action": "start_pair", "stage": "pin_required",
+        # The Apple TV and PS5 plugins use the short form.
+        write_status("streamer", {"ok": True, "action": "start_pair", "stage": "pin",
                                   "message": "Enter the 4-digit code shown on the TV"})
         res = wait_stage(hub, ("pin_required", "error"))
         check(res.get("stage") == "pin_required" and res.get("pin_length") == 4 and res.get("started_by") == "web",
@@ -223,6 +224,16 @@ def main():
         commands = activity_commands("disconnect")
         check(commands.count("connect") == 1 and commands[-1] == "disconnect",
               "one connection and a disconnect after power off", str(commands))
+
+        # Android TV uses need_pin. Other plugins use the documented pin_required.
+        for prompt in ("need_pin", "pin_required"):
+            hub.http_post("/api/pair-session", {"action": "start", "plugin": "streamer", "host": "10.9.8.7"})
+            check(sock.recv().get("action") == "start_pair", "start reached the plugin for " + prompt)
+            write_status("streamer", {"ok": True, "action": "start_pair", "stage": prompt})
+            res = wait_stage(hub, ("pin_required", "error", "confirm_on_device"))
+            check(res.get("stage") == "pin_required" and res.get("pin_length") == 4,
+                  prompt + " produces the session PIN prompt", str(res))
+            hub.http_post("/api/pair-session", {"action": "cancel"})
 
         # re-pair: the same plugin and host updates that device
         st, res = hub.http_post("/api/pair-session", {"action": "start", "plugin": "streamer", "host": "10.9.8.7"})
