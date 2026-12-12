@@ -612,7 +612,7 @@ fn details(rows: Vec<(&'static str, String)>) -> Div {
 
 /// One plugin: its name, version and state, what it does, and its buttons.
 fn plugin_row(index: usize, entry: &Entry, busy: Option<&Busy>, cx: &mut Context<HngApp>) -> Div {
-    let incompatible = entry.incompatible();
+    let incompatible = hng_plugins::text::incompatible(entry);
     let this_one = busy.and_then(|b| match b {
         Busy::Installing(id) | Busy::Removing(id) if id == entry.id() => Some(b.clone()),
         _ => None,
@@ -622,7 +622,7 @@ fn plugin_row(index: usize, entry: &Entry, busy: Option<&Busy>, cx: &mut Context
         div()
             .text_size(px(size::CAPTION))
             .text_color(theme::muted())
-            .child(entry.line()),
+            .child(hng_plugins::text::row_line(entry)),
     );
     if !entry.description().is_empty() {
         row = row.child(
@@ -646,7 +646,7 @@ fn plugin_row(index: usize, entry: &Entry, busy: Option<&Busy>, cx: &mut Context
         }));
     }
     let mut buttons = div().flex().gap_2().pt_1();
-    if let Some(label) = entry.install_label() {
+    if let Some(label) = hng_plugins::text::install_button(entry) {
         let enabled = free_hand && incompatible.is_none();
         buttons = buttons.child(
             ui::button(("plugin-install", index), label, Tone::Filled)

@@ -1,8 +1,8 @@
 //! Plugins on the Hub: what it has, what it can get, install, update and remove (docs/PLUGINS.md),
 //! in step with the desktop setup app's plugin library (`app/desktop/src/plugins.rs` and
 //! `hng_core::hub::plugins` on `app/desktop-gpui`). Both apps read the same catalog,
-//! `app/core/src/hub/plugins.json`, follow the same rules and say the same words; a change to one
-//! is made to the other in the same round.
+//! `app/plugins/plugins.json`, and use the shared library model and source checks in
+//! `hng-plugins`. The phone supplies its own HTTP transport.
 //!
 //! - **Sign-in.** A plugin runs as root, so the Hub refuses installs while its authentication is
 //!   off (`403`). The phone already holds an admin token for a Hub with sign-in on; a Hub with it
@@ -15,301 +15,22 @@
 //!   free; [`fits`] checks that first.
 //! - **Remove**: the plugin's files go; its settings stay on the Hub.
 
-use std::cmp::Ordering;
 use std::time::Duration;
 
-use serde::Deserialize;
+use crate::hub::{Hub, HubError, HubResult};
 use serde_json::{Value, json};
 
-use crate::hub::{Hub, HubError, HubResult};
+pub use hng_plugins::text::{removed, sentence};
+pub use hng_plugins::{Entry, Offer, OnHub, Pairing, State, built_in, fits, library, shown_size};
+#[cfg(test)]
+use hng_plugins::{Installed, RESERVE, Storage, compare_versions};
 
-/// The catalog the desktop app has: one file for both apps.
-const CATALOG: &str = include_str!("../../core/src/hub/plugins.json");
+/// The Hub may spend two minutes fetching an archive before unpacking it.
+pub const INSTALL_WAIT: Duration = hng_plugins::api::INSTALL_TIMEOUT;
 
-/// What the Hub keeps free on `/data` beyond a plugin's files (`PLUGIN_FLASH_RESERVE`).
-pub const RESERVE: u64 = 256 * 1024;
-
-/// An install: the Hub downloads for up to two minutes (`FETCH_ARCHIVE_MAX_MS`), then unpacks.
-pub const INSTALL_WAIT: Duration = Duration::from_secs(180);
-
-fn yes() -> bool {
-    true
-}
-
-/// A plugin the Hub has (`GET /api/plugins`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Installed {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    #[serde(default)]
-    pub description: Option<String>,
-}
-
-/// The Hub's plugin storage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct Storage {
-    pub free_bytes: u64,
-    pub total_bytes: u64,
-}
-
-/// What the Hub has.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct OnHub {
-    #[serde(default)]
-    pub plugins: Vec<Installed>,
-    #[serde(default)]
-    pub storage: Option<Storage>,
-}
-
-/// How a plugin pairs with something outside the Hub, for the help shown after its install.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Pairing {
-    /// A Matter bridge: Apple Home, Google Home.
-    Matter,
-}
-
-/// A plugin that can be installed.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Offer {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    #[serde(default)]
-    pub description: String,
-    pub download_url: String,
-    pub sha256: String,
-    /// The Hub can run it; the marketplace says.
-    #[serde(default = "yes")]
-    pub compatible: bool,
-    #[serde(default)]
-    pub incompatible_reason: Option<String>,
-    /// The files' size once unpacked, for [`fits`]; built-in entries know it.
-    #[serde(default)]
-    pub unpacked_bytes: Option<u64>,
-    #[serde(default)]
-    pub pairing: Option<Pairing>,
-}
-
-/// The plugins built into the app (`plugins.json`).
-pub fn built_in() -> Vec<Offer> {
-    serde_json::from_str(CATALOG).expect("plugins.json is valid")
-}
-
-/// The marketplace entries this app can install (a URL and a full checksum); others are left out
-/// rather than failing all.
 fn market_offers(answer: &Value) -> Vec<Offer> {
-    answer
-        .get("marketplace")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|v| serde_json::from_value::<Offer>(v.clone()).ok())
-        .filter(|o| o.sha256.len() == 64)
-        .collect()
-}
-
-/// Compares two versions part by part (`0.10.0` after `0.9.1`); a part that is not a number
-/// compares as text.
-pub fn compare_versions(a: &str, b: &str) -> Ordering {
-    let mut left = a.trim_start_matches('v').split(['.', '-', '+']);
-    let mut right = b.trim_start_matches('v').split(['.', '-', '+']);
-    loop {
-        match (left.next(), right.next()) {
-            (None, None) => return Ordering::Equal,
-            (Some(_), None) => return Ordering::Greater,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(x), Some(y)) => {
-                let order = match (x.parse::<u64>(), y.parse::<u64>()) {
-                    (Ok(x), Ok(y)) => x.cmp(&y),
-                    _ => x.cmp(y),
-                };
-                if order != Ordering::Equal {
-                    return order;
-                }
-            }
-        }
-    }
-}
-
-/// A plugin of the library: what can be installed, what the Hub has, or both.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
-    pub offer: Option<Offer>,
-    pub installed: Option<Installed>,
-}
-
-/// What can be done with an entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum State {
-    /// Not on the Hub.
-    Available,
-    /// On the Hub at the offered version or later.
-    Current,
-    /// On the Hub, older than offered.
-    UpdateAvailable { installed: String },
-    /// On the Hub, offered nowhere: it can only be removed.
-    InstalledOnly,
-}
-
-impl Entry {
-    pub fn id(&self) -> &str {
-        self.offer
-            .as_ref()
-            .map(|o| o.id.as_str())
-            .or(self.installed.as_ref().map(|i| i.id.as_str()))
-            .unwrap_or_default()
-    }
-
-    pub fn name(&self) -> &str {
-        self.installed
-            .as_ref()
-            .map(|i| i.name.as_str())
-            .or(self.offer.as_ref().map(|o| o.name.as_str()))
-            .unwrap_or_default()
-    }
-
-    pub fn description(&self) -> &str {
-        self.offer
-            .as_ref()
-            .map(|o| o.description.as_str())
-            .filter(|d| !d.is_empty())
-            .or(self
-                .installed
-                .as_ref()
-                .and_then(|i| i.description.as_deref()))
-            .unwrap_or_default()
-    }
-
-    pub fn state(&self) -> State {
-        match (&self.offer, &self.installed) {
-            (_, None) => State::Available,
-            (None, Some(_)) => State::InstalledOnly,
-            (Some(offer), Some(installed)) => {
-                if compare_versions(&installed.version, &offer.version) == Ordering::Less {
-                    State::UpdateAvailable {
-                        installed: installed.version.clone(),
-                    }
-                } else {
-                    State::Current
-                }
-            }
-        }
-    }
-
-    /// The line under its name, as the desktop app words it.
-    pub fn line(&self) -> String {
-        let offered = self.offer.as_ref().map(|o| o.version.as_str());
-        let installed = self
-            .installed
-            .as_ref()
-            .map(|i| i.version.as_str())
-            .unwrap_or_default();
-        match (self.state(), offered) {
-            (State::Available, Some(v)) => format!("Version {v} · not installed"),
-            (State::Current, _) => format!("Installed, version {installed}"),
-            (State::UpdateAvailable { installed }, Some(v)) => {
-                format!("Installed, version {installed} · {v} is available")
-            }
-            (State::InstalledOnly, _) => {
-                format!("Installed, version {installed} · not offered by any catalog")
-            }
-            _ => String::new(),
-        }
-    }
-
-    /// Why the Hub cannot run it, when the marketplace says so.
-    pub fn incompatible(&self) -> Option<String> {
-        self.offer.as_ref().filter(|o| !o.compatible).map(|o| {
-            sentence(
-                o.incompatible_reason
-                    .as_deref()
-                    .unwrap_or("This Hub cannot run it."),
-            )
-        })
-    }
-
-    /// The install button's label, when it has one.
-    pub fn install_label(&self) -> Option<&'static str> {
-        match self.state() {
-            State::Available => Some("Install"),
-            State::UpdateAvailable { .. } => Some("Update"),
-            _ => None,
-        }
-    }
-}
-
-/// The library: `built_in` first, then `market` (the first offer of an id wins), then what the
-/// Hub has that neither offers.
-pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<Entry> {
-    let mut entries: Vec<Entry> = Vec::new();
-    for offer in built_in.into_iter().chain(market) {
-        if entries.iter().any(|e| e.id() == offer.id) {
-            continue;
-        }
-        let installed = on_hub.plugins.iter().find(|p| p.id == offer.id).cloned();
-        entries.push(Entry {
-            offer: Some(offer),
-            installed,
-        });
-    }
-    for plugin in &on_hub.plugins {
-        if !entries.iter().any(|e| e.id() == plugin.id) {
-            entries.push(Entry {
-                offer: None,
-                installed: Some(plugin.clone()),
-            });
-        }
-    }
-    entries
-}
-
-/// Not enough room on the Hub for an install.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NoRoom {
-    /// The files and [`RESERVE`].
-    pub need: u64,
-    pub free: u64,
-}
-
-/// Whether `offer` fits in `storage`. An offer of unknown size passes: the Hub checks again.
-pub fn fits(offer: &Offer, storage: Option<Storage>) -> Result<(), NoRoom> {
-    let (Some(size), Some(storage)) = (offer.unpacked_bytes, storage) else {
-        return Ok(());
-    };
-    let need = size + RESERVE;
-    if need > storage.free_bytes {
-        Err(NoRoom {
-            need,
-            free: storage.free_bytes,
-        })
-    } else {
-        Ok(())
-    }
-}
-
-/// Sizes as people read them: "1.8 MB", "640 KB".
-pub fn shown_size(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    } else {
-        format!("{} KB", bytes.div_ceil(1024))
-    }
-}
-
-/// A message as a sentence: a capital first letter and a full stop.
-pub fn sentence(text: &str) -> String {
-    let text = text.trim();
-    let mut chars = text.chars();
-    let mut out: String = match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => return String::new(),
-    };
-    if !out.ends_with(['.', '!', '?']) {
-        out.push('.');
-    }
-    out
+    hng_plugins::api::read_marketplace(200, &serde_json::to_vec(answer).unwrap_or_default())
+        .unwrap_or_default()
 }
 
 // ---- The Hub ------------------------------------------------------------------------------------
@@ -405,45 +126,15 @@ pub fn wrong_password() -> Stop {
 
 /// The turn-on form checked before anything is sent.
 pub fn check_turn_on(username: &str, password: &str, confirm: &str) -> Option<Stop> {
-    let (title, detail) = if username.is_empty() {
-        ("Type a user name", "The account's name, such as admin.")
-    } else if password.is_empty() {
-        (
-            "Type the password",
-            "The sign-in needs the account's password.",
-        )
-    } else if password.chars().count() < 8 {
-        (
-            "Use a longer password",
-            "At least 8 characters: the account can install software on the Hub.",
-        )
-    } else if password != confirm {
-        (
-            "The two passwords differ",
-            "Type the same password in both fields.",
-        )
-    } else {
-        return None;
-    };
-    Some(Stop::new(title, detail))
+    hng_plugins::text::check_account(username, password, confirm, true)
+        .err()
+        .map(|m| Stop::new(m.title, m.detail))
 }
 
-/// The no-room stop, before anything is sent.
-pub fn no_room(name: &str, no_room: NoRoom) -> Stop {
-    Stop::new(
-        format!("Not enough room on the Hub for {name}"),
-        format!(
-            "It needs {} free and the Hub has {}. Remove a plugin you do not use, or the custom \
-             icons you uploaded, then try again. Nothing was changed.",
-            shown_size(no_room.need),
-            shown_size(no_room.free)
-        ),
-    )
-}
-
-/// The line after a removal.
-pub fn removed(name: &str) -> String {
-    format!("{name} was removed. Its settings stay on the Hub, for a later install.")
+/// The shared free-space message, before anything is sent.
+pub fn no_room(name: &str, no_room: hng_plugins::NoRoom) -> Stop {
+    let message = hng_plugins::text::no_room(name, no_room);
+    Stop::new(message.title, message.detail)
 }
 
 /// Whether the Hub's sign-in is on (`GET /api/auth/me`, with no token). With its sign-in on, the
@@ -514,6 +205,7 @@ pub fn turn_on_sign_in(hub: &Hub, username: &str, password: &str) -> HubResult<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
 
     fn offer(id: &str, version: &str) -> Offer {
         Offer {
@@ -527,6 +219,9 @@ mod tests {
             incompatible_reason: None,
             unpacked_bytes: None,
             pairing: None,
+            homepage: None,
+            author: None,
+            source: hng_plugins::Source::default(),
         }
     }
 
@@ -536,7 +231,43 @@ mod tests {
             name: format!("{id} on the Hub"),
             version: version.to_owned(),
             description: None,
+            enabled: true,
+            running: true,
+            compatible: true,
+            device_definition: None,
+            manifest: None,
         }
+    }
+
+    #[test]
+    fn phone_never_offers_update_from_another_repository() {
+        let mut offered = offer("example", "2.0.0");
+        offered.homepage = Some("https://github.com/new-owner/example".into());
+        let mut on_hub = installed("example", "1.0.0");
+        on_hub.manifest = Some(hng_plugins::Manifest {
+            homepage: Some("https://github.com/original-owner/example".into()),
+            ..Default::default()
+        });
+        let entries = library(
+            vec![offered],
+            vec![],
+            &OnHub {
+                plugins: vec![on_hub],
+                storage: None,
+            },
+        );
+        assert!(matches!(entries[0].state(), State::OtherSource { .. }));
+        assert_eq!(hng_plugins::text::install_button(&entries[0]), None);
+    }
+
+    #[test]
+    fn phone_marketplace_uses_shared_checksum_validation() {
+        let invalid = json!({"marketplace": [{
+            "id": "example", "name": "Example", "version": "1.0",
+            "download_url": "https://example.invalid/plugin.tar.gz",
+            "sha256": "z".repeat(64)
+        }]});
+        assert!(market_offers(&invalid).is_empty());
     }
 
     #[test]
@@ -582,17 +313,26 @@ mod tests {
         let ids: Vec<&str> = entries.iter().map(Entry::id).collect();
         assert_eq!(ids, ["harmony-matter", "hue", "local-only"]);
         assert_eq!(
-            entries[0].line(),
+            hng_plugins::text::row_line(&entries[0]),
             "Installed, version 0.0.9 · 0.1.0 is available"
         );
-        assert_eq!(entries[0].install_label(), Some("Update"));
-        assert_eq!(entries[1].line(), "Version 2.0.0 · not installed");
-        assert_eq!(entries[1].install_label(), Some("Install"));
         assert_eq!(
-            entries[2].line(),
+            hng_plugins::text::install_button(&entries[0]),
+            Some("Update")
+        );
+        assert_eq!(
+            hng_plugins::text::row_line(&entries[1]),
+            "Version 2.0.0 · not installed"
+        );
+        assert_eq!(
+            hng_plugins::text::install_button(&entries[1]),
+            Some("Install")
+        );
+        assert_eq!(
+            hng_plugins::text::row_line(&entries[2]),
             "Installed, version 1.0.0 · not offered by any catalog"
         );
-        assert_eq!(entries[2].install_label(), None);
+        assert_eq!(hng_plugins::text::install_button(&entries[2]), None);
         assert_eq!(entries[2].name(), "local-only on the Hub");
     }
 
@@ -603,7 +343,10 @@ mod tests {
             installed: Some(installed("x", "1.1.0")),
         };
         assert_eq!(entry.state(), State::Current);
-        assert_eq!(entry.line(), "Installed, version 1.1.0");
+        assert_eq!(
+            hng_plugins::text::row_line(&entry),
+            "Installed, version 1.1.0"
+        );
     }
 
     #[test]
