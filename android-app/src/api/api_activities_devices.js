@@ -145,10 +145,10 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     return { devices: normalized };
   }
 
-  async getActivities(options = {}) {
+  async getActivities(options = {}, pendingStatus = null) {
     const [data, status] = await Promise.all([
       this.request('/api/activities', options),
-      this.request('/api/status', options).catch(() => null)
+      pendingStatus ?? this.request('/api/status', options).catch(() => null)
     ]);
     if (!data) return { activities: [], currentId: '-1', currentName: 'PowerOff' };
     const rawActs = data.activities || (Array.isArray(data) ? data : []);

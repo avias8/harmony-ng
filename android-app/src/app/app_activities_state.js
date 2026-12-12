@@ -95,8 +95,12 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     } catch (err) {
       console.warn('Health check note:', err);
     }
-    await this.checkOnlineVersions();
-    await this.checkBanners();
+    // A slow Internet connection must not delay the local remote. Native
+    // profiles can change Hubs, so keep their version lookup serialized.
+    if (this.isNative) await this.checkOnlineVersions();
+    else this.checkOnlineVersions().then(() => {
+      if (!this.loadingHub && (this.onlineVersion || this.onlineNextMajor)) this.checkBanners();
+    }).catch(err => console.warn('Update check failed', err));
   }
 
   isVersionOlder(appVer, minVer) {
@@ -170,6 +174,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     if (!this.activeHub || !this.activeHub.host) {
       if (lbl) lbl.textContent = t('no_hub_selected');
       if (ovLbl) ovLbl.textContent = t('active_none');
+      this.loadingHub = false;
       this.client.updateHub(null);
       setStockIconBaseUrl('');
       this.setHubStatus(false);
@@ -184,25 +189,34 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
 
     if (lbl) lbl.textContent = this.activeHub.name || 'Harmony Hub';
     if (ovLbl) ovLbl.textContent = tf('active_name', { name: this.activeHub.name || this.activeHub.host });
-    this.client.updateHub(this.activeHub);
-    setStockIconBaseUrl(this.client.baseUrl);
-    await this.checkHealthAndVersion();
-    await this.refreshData();
+    // The first WebSocket connection can arrive while the initial inventory
+    // is loading. Let switchTab render it once, after role checks have run.
+    this.loadingHub = true;
+    try {
+      this.client.updateHub(this.activeHub);
+      setStockIconBaseUrl(this.client.baseUrl);
+      await this.checkHealthAndVersion();
+      await this.refreshData();
+    } finally {
+      this.loadingHub = false;
+    }
     this.switchTab(this.currentTab, false);
     this.startHealthMonitoring();
   }
 
   async refreshData() {
     try {
+      const status = this.client.getStatus().catch(() => null);
       const [inv, acts, stat, plugins] = await Promise.all([
         this.client.getInventory(),
-        this.client.getActivities(),
-        this.client.getStatus().catch(() => null),
+        this.client.getActivities({}, status),
+        status,
         (this.client.getPlugins ? this.client.getPlugins().catch(() => null) : Promise.resolve(null))
       ]);
       this.inventory = inv || { devices: [] };
       this.activitiesData = acts || { activities: [], currentId: '-1', currentName: 'PowerOff' };
       if (plugins) {
+        this._pluginsFetched = true;
         this.installedPlugins = Array.isArray(plugins) ? plugins : (plugins?.plugins || []);
         if (typeof this.updateDeviceStudioPluginTypes === 'function') {
           this.updateDeviceStudioPluginTypes();
@@ -215,7 +229,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
       if (hasIcons && (!this.availableIcons || this.availableIcons.length === 0)) {
         this.loadAvailableIcons();
       }
-      if (!wasAvailable && hasIcons) {
+      if (!this.loadingHub && !wasAvailable && hasIcons) {
         if (this.currentTab === 'activity-remote') this.renderActivityRemote();
         else if (this.currentTab === 'control') this.renderControlView();
       }
@@ -264,7 +278,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     }
     this.updateActivityBanner();
     this.checkBanners();
-    this.redrawDataView();
+    if (!this.loadingHub) this.redrawDataView();
   }
 
   /* After a language change. Pages drawn from the inventory or the activities are drawn again

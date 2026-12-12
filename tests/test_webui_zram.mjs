@@ -78,7 +78,7 @@ await t.check('legacy UI: renders ZRAM not available when disabled / stock kerne
 });
 
 await t.check('legacy UI: follows language selection for ZRAM labels', async () => {
-  i18n.setLanguage('de');
+  await i18n.setLanguage('de');
   const infoEl = document.createElement('pre');
   infoEl.id = 'sysInfoPre';
   body.appendChild(infoEl);

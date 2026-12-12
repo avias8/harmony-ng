@@ -2,11 +2,6 @@
 // Languages: English (en), German (de), French (fr), Dutch (nl), Spanish (es), Italian (it)
 
 import en from './i18n/en.js';
-import de from './i18n/de.js';
-import fr from './i18n/fr.js';
-import nl from './i18n/nl.js';
-import es from './i18n/es.js';
-import it from './i18n/it.js';
 import { escapeHtml } from './html_escape.js';
 
 export const SUPPORTED_LANGUAGES = [
@@ -18,21 +13,24 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'it', name: 'Italiano', label: 'IT' },
 ];
 
-export const TRANSLATIONS = {
-  en,
-  de,
-  fr,
-  nl,
-  es,
-  it,
+// Only English (the fallback) is needed on every Hub page.
+export const TRANSLATIONS = { en };
+const packs = {
+  de: () => import('./i18n/de.js'),
+  fr: () => import('./i18n/fr.js'),
+  nl: () => import('./i18n/nl.js'),
+  es: () => import('./i18n/es.js'),
+  it: () => import('./i18n/it.js'),
 };
+const supported = lang => SUPPORTED_LANGUAGES.some(item => item.code === lang);
+let selection = 0;
 
 let currentLang = 'en';
 
 export function getInitialLanguage() {
   try {
     const saved = localStorage.getItem('harmony_lang');
-    if (saved && TRANSLATIONS[saved]) return saved;
+    if (supported(saved)) return saved;
   } catch (e) {
     // Ignore storage errors
   }
@@ -40,7 +38,7 @@ export function getInitialLanguage() {
   // Detect browser/device language
   if (typeof navigator !== 'undefined' && navigator.language) {
     const code = navigator.language.substring(0, 2).toLowerCase();
-    if (TRANSLATIONS[code]) return code;
+    if (supported(code)) return code;
   }
 
   return 'en';
@@ -79,11 +77,25 @@ export function tfHtml(key, vars = {}, fallback = '') {
   return tf(key, safe, fallback);
 }
 
-export function setLanguage(lang) {
-  if (!TRANSLATIONS[lang]) lang = 'en';
+export async function setLanguage(lang) {
+  const request = ++selection;
+  if (!supported(lang)) lang = 'en';
+  let loaded = true;
+  if (!TRANSLATIONS[lang]) {
+    try {
+      TRANSLATIONS[lang] = (await packs[lang]()).default;
+    } catch (err) {
+      // A reconnect or a firmware upgrade may have interrupted the download.
+      // Keep the current language and the saved preference so a retry works.
+      loaded = false;
+      lang = currentLang;
+      console.warn('Could not load language pack', err);
+    }
+    if (request !== selection) return;
+  }
   currentLang = lang;
   try {
-    localStorage.setItem('harmony_lang', lang);
+    if (loaded) localStorage.setItem('harmony_lang', lang);
   } catch (e) {
     // Ignore storage errors
   }
@@ -96,7 +108,7 @@ export function setLanguage(lang) {
       const key = el.getAttribute('data-i18n');
       if (key) {
         const val = t(key);
-        if (val) el.textContent = val;
+        if (val && el.textContent !== val) el.textContent = val;
       }
     });
 
@@ -105,7 +117,7 @@ export function setLanguage(lang) {
       const key = el.getAttribute('data-i18n-placeholder');
       if (key) {
         const val = t(key);
-        if (val) el.setAttribute('placeholder', val);
+        if (val && el.getAttribute('placeholder') !== val) el.setAttribute('placeholder', val);
       }
     });
 
@@ -114,7 +126,7 @@ export function setLanguage(lang) {
       const key = el.getAttribute('data-i18n-title');
       if (key) {
         const val = t(key);
-        if (val) el.setAttribute('title', val);
+        if (val && el.getAttribute('title') !== val) el.setAttribute('title', val);
       }
     });
 
@@ -123,7 +135,7 @@ export function setLanguage(lang) {
       const key = el.getAttribute('data-i18n-aria-label');
       if (key) {
         const val = t(key);
-        if (val) el.setAttribute('aria-label', val);
+        if (val && el.getAttribute('aria-label') !== val) el.setAttribute('aria-label', val);
       }
     });
 

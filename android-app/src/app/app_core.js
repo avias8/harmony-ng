@@ -171,7 +171,7 @@ export class HarmonyAppCore {
       this.stopAutoReconnect();
     }
 
-    if (wasOnline !== this.isHubOnline) {
+    if (wasOnline !== this.isHubOnline && !this.loadingHub) {
       this.updateActivityBanner();
       if (this.currentTab === 'activity-remote') this.renderActivityRemote();
       else if (this.currentTab === 'overview') this.loadDashboard();
@@ -209,7 +209,7 @@ export class HarmonyAppCore {
 
         if (wasOffline) {
           this.setHubStatus(true);
-          if (!this.inventory?.devices?.length) {
+          if (!this.loadingHub && !this.inventory?.devices?.length) {
             await this.refreshData();
           }
         }
@@ -378,7 +378,7 @@ export class HarmonyAppCore {
         this.setHubStatus(true);
         /* a sleep_timer event sent while the WebSocket was down is not replayed */
         if (!this.sleepTimerUnsupported) this.loadSleepTimer();
-        if (!this.inventory?.devices?.length) {
+        if (!this.loadingHub && !this.inventory?.devices?.length) {
           this.refreshData();
         }
       } else {
@@ -439,7 +439,8 @@ export class HarmonyAppCore {
   }
 
   async init() {
-    setLanguage(getInitialLanguage());
+    this.loadingHub = true;
+    await setLanguage(getInitialLanguage());
     this.startHealthMonitoring();
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {

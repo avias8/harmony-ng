@@ -25,7 +25,7 @@ await t.check('the open view is drawn again in the new language', async () => {
   app.renderTab = (tab) => drawn.push(tab);
   app.currentTab = 'bluetooth';
   app.watchLanguage();
-  i18n.setLanguage('de');
+  await i18n.setLanguage('de');
   assert.deepEqual(drawn, ['bluetooth']);
 });
 
@@ -46,13 +46,13 @@ function appOn(tab) {
 
 await t.check('a settings form is not reloaded, only its status is drawn again', async () => {
   const mqtt = appOn('mqtt');
-  i18n.setLanguage('de');
+  await i18n.setLanguage('de');
   assert.deepEqual(mqtt.calls, ['refreshMqttStatus']);
   const net = appOn('network');
-  i18n.setLanguage('fr');
+  await i18n.setLanguage('fr');
   assert.deepEqual(net.calls, ['refreshNetworkStatus']);
   const sys = appOn('system');
-  i18n.setLanguage('nl');
+  await i18n.setLanguage('nl');
   assert.deepEqual(sys.calls, ['refreshServiceStatuses', 'refreshSystemInfo']);
 });
 
@@ -76,7 +76,7 @@ await t.check('MQTT page in Italian: the badge reads "Connesso", the typed host 
   assert.equal(badge.textContent, 'Connected');
   host.value = 'typed.example.org';
   app.watchLanguage();
-  i18n.setLanguage('it');
+  await i18n.setLanguage('it');
   await tick(5);
   assert.equal(badge.textContent, 'Connesso');
   assert.equal(host.value, 'typed.example.org');
@@ -96,7 +96,7 @@ await t.check('network page in Italian: Wi-Fi state redrawn, the Ethernet form k
   assert.equal(ethIp.value, '192.168.1.20');
   ethIp.value = '192.168.1.30';
   app.watchLanguage();
-  i18n.setLanguage('it');
+  await i18n.setLanguage('it');
   await tick(5);
   assert.match(document.getElementById('netWifiStatus').innerHTML, /Connesso/);
   assert.equal(ethIp.value, '192.168.1.30');
@@ -106,11 +106,11 @@ await t.check('network page in Italian: Wi-Fi state redrawn, the Ethernet form k
 await t.check('the remote key editor keeps an unsaved map; only its status is refreshed', async () => {
   const { app, calls } = appOn('rf-remote');
   app.remoteMapData = { unsaved: true };
-  i18n.setLanguage('fr');
+  await i18n.setLanguage('fr');
   assert.deepEqual(calls, ['refreshRfStatus']);
   assert.deepEqual(app.remoteMapData, { unsaved: true });
   const b25 = appOn('remotes');
-  i18n.setLanguage('it');
+  await i18n.setLanguage('it');
   assert.deepEqual(b25.calls, []);
 });
 
@@ -138,7 +138,7 @@ await t.check('devices studio: an unsaved blaster port stays chosen when the pag
   port.value = '3'; // chosen, not saved yet
   name.textContent = '';
   app.watchLanguage();
-  i18n.setLanguage('it');
+  await i18n.setLanguage('it');
   await tick(5);
   assert.equal(name.textContent, 'TV', 'the page was not drawn again');
   assert.equal(port.value, '3', 'the language change put the saved port back');
@@ -156,7 +156,7 @@ await t.check('the Hub status tooltip follows the language', async () => {
   app.watchLanguage();
   app.updateHubStatusTitles();
   assert.equal(dot.getAttribute('title') ?? dot.title, 'Hub is online');
-  i18n.setLanguage('it');
+  await i18n.setLanguage('it');
   assert.notEqual(dot.getAttribute('title') ?? dot.title, 'Hub is online');
   dot.remove();
 });
@@ -166,7 +166,7 @@ await t.check('a Hub that answers 401 stays "online" (login needed) in every lan
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response('{}', { status: 401 });
   try {
-    i18n.setLanguage('de');
+    await i18n.setLanguage('de');
     const client = new HarmonyClient({ host: '192.168.1.20', port: 8089 });
     const res = await client.testConnection();
     assert.equal(res.ok, false);

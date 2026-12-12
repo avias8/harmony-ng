@@ -113,7 +113,7 @@ const li18n = await import('../android-app/src/i18n.js');
 const len = li18n.TRANSLATIONS.en;
 
 await t.check('legacy UI: the lists of a refused device delete read in Italian, names shown as typed', async () => {
-  li18n.setLanguage('it');
+  await li18n.setLanguage('it');
   const { deviceUsersText } = await import('../android-app/src/app/decision_dialogs.js');
   const text = deviceUsersText(USERS_409);
   assert.equal(text.split(ODD_NAME).length - 1, 4, `a name is not shown as typed:\n${text}`);
@@ -123,7 +123,7 @@ await t.check('legacy UI: the lists of a refused device delete read in Italian, 
 });
 
 await t.check('legacy UI: a token owner holding "$&" is shown as typed', async () => {
-  li18n.setLanguage('de');
+  await li18n.setLanguage('de');
   const { showTokenOwners } = await import('../android-app/src/app/app_auth_users.js');
   const list = document.createElement('div');
   const row = document.createElement('div');
@@ -147,7 +147,7 @@ await t.check('legacy UI Bluetooth page: status and host rows read in German', a
   quiet();
   const { HarmonyApp } = await import('../android-app/src/app.js');
   loud();
-  li18n.setLanguage('de');
+  await li18n.setLanguage('de');
   const section = document.createElement('section');
   section.id = 'view-bluetooth';
   for (const id of BT_IDS) {
