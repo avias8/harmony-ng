@@ -105,6 +105,16 @@ impl Design {
         (self.width * scale, self.height * scale)
     }
 
+    /// Compact keyboard caps leave more room for a single legend. Both
+    /// renderers omit labels below 5.5 px while keeping the cap visible.
+    pub fn label_size(&self, key: &Key, scale: f32) -> f32 {
+        let chars = key.label.chars().count().max(1) as f32;
+        let fraction = if self.width > self.height { 0.60 } else { 0.45 };
+        (key.rect.h * scale * fraction)
+            .min(key.rect.w * scale * 0.88 / (chars * 0.62))
+            .min(12.0)
+    }
+
     /// The width over the height, for laying the drawing out.
     pub fn aspect(&self) -> f32 {
         self.width / self.height
@@ -1173,6 +1183,17 @@ mod tests {
                 assert!((x / y - d.aspect()).abs() < 0.001);
             }
             assert_eq!(d.fit(-1., 200.), (0., 0.));
+        }
+    }
+
+    #[test]
+    fn keyboard_letters_and_digits_remain_visible_on_a_small_phone() {
+        let d = smart_keyboard();
+        let (w, _) = d.fit(254., 288.);
+        for k in &d.keys {
+            if k.label.len() == 1 && k.label.as_bytes()[0].is_ascii_alphanumeric() {
+                assert!(d.label_size(k, w / d.width) >= 5.5, "{}", k.label);
+            }
         }
     }
 
