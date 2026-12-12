@@ -584,6 +584,13 @@ mod tests {
         }
         assert!(lights.keys.is_empty() && lights.unplaced.is_empty() && !lights.active(0));
         for (name, label) in [
+            ("Escape", "Esc"),
+            ("Tab", "Tab"),
+            ("Insert", "Ins"),
+            ("Delete", "Del"),
+            ("Backspace", "⌫"),
+            ("Home", "◀"),
+            ("End", "▶"),
             ("Number0", "0"),
             ("Number7", "7"),
             ("NumberEnter", "Enter"),

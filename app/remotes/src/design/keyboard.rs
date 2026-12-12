@@ -18,11 +18,13 @@ fn row(keys: &mut Vec<Key>, y: f32, caps: &[(&'static str, f32)]) {
             "8" => (&["Number8"], Tone::Plain),
             "9" => (&["Number9"], Tone::Plain),
             "0" => (&["Number0"], Tone::Plain),
+            "Tab" => (&["Tab"], Tone::Plain),
+            "⌫" => (&["Backspace"], Tone::Plain),
             "Enter" => (&["NumberEnter", "Select"], Tone::Accent),
             "▲" => (&["DirectionUp", "UpArrow", "ChannelUp"], Tone::Accent),
             "▼" => (&["DirectionDown", "DownArrow", "ChannelDown"], Tone::Accent),
-            "◀" => (&["DirectionLeft"], Tone::Accent),
-            "▶" => (&["DirectionRight"], Tone::Accent),
+            "◀" => (&["DirectionLeft", "Home"], Tone::Accent),
+            "▶" => (&["DirectionRight", "End"], Tone::Accent),
             // The coloured and Info legends use Fn. A letter never lights these.
             "C" => (&["Info"], Tone::Plain),
             "V" => (&["Green"], Tone::Green),
@@ -65,29 +67,24 @@ pub fn smart_keyboard() -> &'static Design {
                 Tone::Power,
             ),
         ];
-        const MEDIA: &[(&str, &str)] = &[
-            ("Exit", "Esc"),
-            ("Guide", "Guide"),
-            ("Dvr", "DVR"),
-            ("Menu", "Menu"),
-            ("Record", "●"),
-            ("Stop", "■"),
-            ("Pause", "II"),
-            ("Rewind", "◀◀"),
-            ("Play", "▶"),
-            ("FastForward", "▶▶"),
-            ("VolumeMute", "Mute"),
-            ("VolumeDown", "V−"),
-            ("VolumeUp", "V+"),
-            ("", "Ins"),
-            ("Back", "Del"),
+        const MEDIA: &[(&[&str], &str)] = &[
+            (&["Exit", "Escape"], "Esc"),
+            (&["Guide"], "Guide"),
+            (&["Dvr"], "DVR"),
+            (&["Menu"], "Menu"),
+            (&["Record"], "●"),
+            (&["Stop"], "■"),
+            (&["Pause"], "II"),
+            (&["Rewind"], "◀◀"),
+            (&["Play"], "▶"),
+            (&["FastForward"], "▶▶"),
+            (&["VolumeMute"], "Mute"),
+            (&["VolumeDown"], "V−"),
+            (&["VolumeUp"], "V+"),
+            (&["Insert"], "Ins"),
+            (&["Back", "Delete"], "Del"),
         ];
-        for (i, (name, label)) in MEDIA.iter().enumerate() {
-            let names = if name.is_empty() {
-                &[][..]
-            } else {
-                std::slice::from_ref(name)
-            };
+        for (i, (names, label)) in MEDIA.iter().enumerate() {
             keys.push(plain(names, label, (15. + i as f32 * 28., 50., 26., 18.)));
         }
         // The printed sizes of Tab and backslash balance the short backtick and Backspace.
