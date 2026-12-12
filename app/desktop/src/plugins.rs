@@ -1716,6 +1716,14 @@ fn plugin_row(
             "Installing Matter enables IPv6 on the Hub. Setup checks the bridge before pairing.",
         ));
     }
+    if entry.installed.is_some() && suggested.is_none() {
+        text = text.child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .child(text::REMOVE_WARNING),
+        );
+    }
     if let Some(why) = incompatible {
         text = text.child(
             div()
