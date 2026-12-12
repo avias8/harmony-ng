@@ -46,7 +46,7 @@ pub struct Remote {
     pub kind: Kind,
     /// The product, as the Hub tells it.
     pub model: Model,
-    /// Its body, which says how it is drawn: `model.family()`.
+    /// Its drawing. An unknown slot can be shown as a keyboard for this view.
     pub family: Family,
     /// The model's name ("Harmony Companion"), for people.
     pub name: String,
@@ -121,6 +121,20 @@ impl Remotes {
         self.list().into_iter().find(|r| r.id == id)
     }
 
+    /// Local drawing choice only. A later identification by the Hub wins.
+    pub fn toggle_keyboard(&mut self, id: &str) {
+        if let Some(remote) = self
+            .rf
+            .iter_mut()
+            .find(|r| r.id == id && r.model == Model::Unknown)
+        {
+            remote.family = match remote.family {
+                Family::SmartKeyboard => Family::Generic,
+                _ => Family::SmartKeyboard,
+            };
+        }
+    }
+
     /// From the `GET /api/rf/status` object (or the `rf_status` event, which is the same).
     pub fn apply_rf_status(&mut self, status: &Value) {
         self.rf_running = status.get("running").and_then(Value::as_bool) != Some(false);
@@ -132,7 +146,6 @@ impl Remotes {
             .filter_map(|s| {
                 let slot = u8::try_from(s.get("slot")?.as_u64()?).ok()?;
                 let model = rf_model(s, slot);
-                let family = model.family();
                 let name = s
                     .get("model_name")
                     .and_then(Value::as_str)
@@ -144,6 +157,17 @@ impl Remotes {
                     .filter(|i| !i.is_empty())
                     .map(str::to_owned)
                     .unwrap_or_else(|| format!("rf-slot-{slot}"));
+                let family = if model == Model::Unknown
+                    && self.rf.iter().any(|old| {
+                        old.id == id
+                            && old.kind == Kind::Rf { slot }
+                            && old.model == Model::Unknown
+                            && old.family == Family::SmartKeyboard
+                    }) {
+                    Family::SmartKeyboard
+                } else {
+                    model.family()
+                };
                 let battery = s.get("battery").and_then(|b| {
                     Some(Battery {
                         percent: u8::try_from(b.get("percent")?.as_u64()?.min(100)).ok()?,
@@ -511,6 +535,26 @@ mod tests {
         assert_eq!(r.rf[3].model, Model::Unknown);
         assert_eq!(r.rf[4].model, Model::Companion);
         assert_eq!(r.rf[5].model, Model::Unknown);
+    }
+
+    #[test]
+    fn manual_keyboard_view_is_local_and_only_for_unknown_slots() {
+        let mut r = Remotes::default();
+        let mut status = json!({"slots":[{"slot":3,"active":true,"model":"unknown"}]});
+        r.apply_rf_status(&status);
+        let id = "rf-slot-3";
+        r.toggle_keyboard(id);
+        r.apply_rf_status(&status);
+        assert_eq!(r.rf[0].family, Family::SmartKeyboard);
+        assert_eq!(r.rf[0].model, Model::Unknown);
+        r.toggle_keyboard(id);
+        assert_eq!(r.rf[0].family, Family::Generic);
+        r.toggle_keyboard(id);
+        status["slots"][0]["model"] = json!("ultimate_home");
+        r.apply_rf_status(&status);
+        r.toggle_keyboard(id);
+        assert_eq!(r.rf[0].family, Family::Ultimate);
+        assert!(text::layout_switch(&r.rf[0]).is_none());
     }
 
     #[test]

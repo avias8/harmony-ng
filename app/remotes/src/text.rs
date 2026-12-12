@@ -33,6 +33,17 @@ fn message(title: impl Into<String>, detail: impl Into<String>) -> Message {
     }
 }
 
+/// This changes only the drawing for an unidentified RF slot.
+pub fn layout_switch(remote: &Remote) -> Option<&'static str> {
+    (remote.model == crate::Model::Unknown).then_some(
+        if remote.family == crate::Family::SmartKeyboard {
+            "Show remote"
+        } else {
+            "Show keyboard"
+        },
+    )
+}
+
 /// The start screen's choice and the line at the end of the install.
 pub const START_CHOICE: (&str, &str) = (
     "See a Hub's remotes",
