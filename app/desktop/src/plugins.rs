@@ -1,8 +1,5 @@
-//! The plugin library: which Hub, sign in, then the plugins it can have (`hng_core::hub::plugins`):
-//! install, update or remove each, none of them needed. After the Matter bridge is installed, and
-//! from its row, the Matter screen pairs it with Apple Home or Google Home: the QR code and the
-//! setup code (read from the bridge over SSH), the chosen app's steps, and the pairing seen as it
-//! happens.
+//! Device plugins and Matter share Hub sign-in, the verified catalog and installation checks.
+//! Matter has a separate review and pairing screen. Codes are read over SSH on demand.
 //!
 //! The Hub installs plugins only with its sign-in on (a plugin runs as root), so a Hub with it
 //! off is offered to turn it on, with an admin account made here. The session token stays in
@@ -148,6 +145,10 @@ pub struct PluginStep {
     /// Opened from the end of the install: "Finish" instead of "Back".
     pub after_install: bool,
     pub matter_direct: bool,
+    /// Only set between two adjacent optional steps of the same install.
+    pub resume_devices: bool,
+    activity_names: Option<Vec<String>>,
+    confirm_remove_matter: bool,
     pub matter: Option<MatterScreen>,
     pub device: Option<DeviceSetup>,
     /// Connect another app: a key for Home Assistant or a script.
@@ -183,6 +184,9 @@ impl PluginStep {
             installed: None,
             after_install: false,
             matter_direct: false,
+            resume_devices: false,
+            activity_names: None,
+            confirm_remove_matter: false,
             matter: None,
             device: None,
             connect: None,
@@ -368,15 +372,46 @@ fn remove_plugin(
 }
 
 impl Setup {
-    /// The library for the Hub at `address`, opened from the end of the install: looks at it at
-    /// once.
-    pub fn plugins_for(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.begin(Flow::Plugins, window, cx);
+    /// Continue the optional setup on the just-installed Hub only.
+    pub fn plugins_for(&mut self, address: &str, matter: bool, cx: &mut Context<Self>) {
+        self.flow = Some(Flow::Plugins);
         self.plugins.after_install = true;
+        self.plugins.matter_direct = matter;
         self.maintain
             .address
             .update(cx, |field, cx| field.set_text(address, cx));
-        self.look_for_plugins(cx);
+        let p = &mut self.plugins;
+        if std::mem::take(&mut p.resume_devices)
+            && !matter
+            && p.session
+                .as_ref()
+                .is_some_and(|s| s.signed_in() && s.host.as_str() == address)
+        {
+            p.notice = None;
+            p.problem = None;
+            p.installed = None;
+            self.step = WORK;
+            cx.notify();
+        } else {
+            self.step = HUB;
+            self.look_for_plugins(cx);
+        }
+    }
+
+    pub fn leave_optional(&mut self, advance: bool, cx: &mut Context<Self>) {
+        if self.plugins.busy.is_some() || self.plugins.matter.as_ref().is_some_and(|m| m.restarting)
+        {
+            return;
+        }
+        let after_install = self.plugins.after_install;
+        let matter = self.plugins.matter_direct;
+        self.go_start(cx);
+        if after_install {
+            self.flow = Some(Flow::Install);
+            self.plugins.resume_devices = advance && matter && self.plugins.signed_in();
+            self.step = optional_target(matter, advance);
+        }
+        cx.notify();
     }
 
     /// Looks at the Hub typed in the Hub step.
@@ -387,6 +422,8 @@ impl Setup {
         }
         let p = &mut self.plugins;
         p.busy = Some(Busy::Looking);
+        p.activity_names = None;
+        p.confirm_remove_matter = false;
         p.problem = None;
         p.notice = None;
         p.session = None;
@@ -447,17 +484,29 @@ impl Setup {
         }
         p.problem = None;
         p.busy = Some(Busy::SigningIn);
+        let matter = p.matter_direct;
         let backend = self.backend;
         let task = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { sign_in(backend, host, &username, &password, turn_on) })
+                .spawn(async move {
+                    sign_in(backend, host, &username, &password, turn_on).map(
+                        |(session, hub, entries)| {
+                            let names = if matter {
+                                activities_for_review(backend, &session)
+                            } else {
+                                None
+                            };
+                            (session, hub, entries, names)
+                        },
+                    )
+                })
                 .await;
             this.update(cx, |this, cx| {
                 let p = &mut this.plugins;
                 p.busy = None;
                 match result {
-                    Ok((session, on_hub, entries)) => {
+                    Ok((session, on_hub, entries, names)) => {
                         // the passwords have done their work: they leave the screen and memory
                         p.password.update(cx, |f, cx| f.set_text("", cx));
                         p.confirm.update(cx, |f, cx| f.set_text("", cx));
@@ -469,9 +518,7 @@ impl Setup {
                         p.session = Some(session);
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
-                        if p.matter_direct && p.signed_in() && installed_bridge(&p.entries) {
-                            this.open_matter(None, cx);
-                        }
+                        p.activity_names = names;
                     }
                     Err(stop) => p.problem = Some(stop),
                 }
@@ -551,6 +598,12 @@ impl Setup {
         if p.busy.is_some() {
             return;
         }
+        if entry.id() == matter::MATTER_ID && !p.confirm_remove_matter {
+            p.confirm_remove_matter = true;
+            cx.notify();
+            return;
+        }
+        p.confirm_remove_matter = false;
         let id = entry.id().to_owned();
         let name = entry.name().to_owned();
         p.problem = None;
@@ -570,7 +623,11 @@ impl Setup {
                     Ok((on_hub, entries)) => {
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
-                        p.notice = Some(text::removed(&name));
+                        p.notice = Some(if id == matter::MATTER_ID {
+                            "Matter removed. Pair again after reinstalling.".to_owned()
+                        } else {
+                            text::removed(&name)
+                        });
                     }
                     Err(stop) => p.problem = Some(stop),
                 }
@@ -819,6 +876,13 @@ impl Setup {
         let back = |cx: &mut Context<Self>| {
             Some(
                 secondary_button("back", text::BACK, cx, |this, window, cx| {
+                    if this.plugins.after_install {
+                        this.leave_optional(false, cx);
+                        return;
+                    }
+                    if this.plugins.busy.is_some() {
+                        return;
+                    }
                     this.step = HUB;
                     this.plugins.problem = None;
                     let field = this.maintain.address.read(cx).focus_handle(cx);
@@ -852,8 +916,51 @@ impl Setup {
             content = content.child(status_chip(theme::primary(), notice, false));
         }
         if p.matter_direct {
+            let installed = installed_bridge(&p.entries);
+            let review = match &p.activity_names {
+                Some(names) if names.is_empty() => "No activities yet. Add your own in the Hub web interface.".to_owned(),
+                Some(names) => names.join("  ·  "),
+                None => "Couldn’t load your activities. Review them in the Hub web interface before pairing.".to_owned(),
+            };
+            content = content.child(notice_card(
+                theme::primary(),
+                "Activities on this Hub",
+                review,
+            ));
+            if let Some(host) = p
+                .host
+                .as_ref()
+                .filter(|_| self.backend != Backend::Simulated)
+            {
+                let url = format!("http://{}:{}/", host.for_url(), hng_core::net::API_PORT);
+                content = content.child(div().flex().child(row_button(
+                    ("review-hub", 0),
+                    "Review in Hub web interface",
+                    false,
+                    !busy,
+                    cx,
+                    move |_, cx| cx.open_url(&url),
+                )));
+            }
             // Reuse the trusted offer and the compatibility checks from Plugins.
-            if let Some((i, entry)) = p
+            if p.confirm_remove_matter {
+                content = content.child(notice_card(theme::warning(), "Remove Matter and delete its pairings?",
+                    "This removes saved home connections. Choose Cancel to keep them and retry pairing."))
+                    .child(row_button(("cancel-matter-remove", 0), "Cancel", false, true, cx, |this, cx| {
+                        this.plugins.confirm_remove_matter = false;
+                        cx.notify();
+                    }));
+                if let Some(i) = p.entries.iter().position(|e| e.id() == matter::MATTER_ID) {
+                    content = content.child(row_button(
+                        ("confirm-matter-remove", 0),
+                        "Delete Matter and pairings",
+                        false,
+                        !busy,
+                        cx,
+                        move |this, cx| this.plugin_remove(i, cx),
+                    ));
+                }
+            } else if let Some((i, entry)) = p
                 .entries
                 .iter()
                 .enumerate()
@@ -871,14 +978,14 @@ impl Setup {
             return step_layout(
                 self.narrow,
                 hub_illustration(if busy { HubLook::Working } else { HubLook::Live }),
-                "Set up Matter",
-                "Control Harmony activities from your home app. Install the bridge to see its pairing code.",
+                if installed { "Matter settings" } else { "Set up Matter" },
+                "Your home app will see these activities as switches. Review unfamiliar activities before pairing.",
                 content,
-                footer(back(cx), primary_button("matter-cancel", "Done", !busy, cx,
-                    |this, _, cx| this.go_start(cx))),
+                footer(back(cx), primary_button("matter-cancel", if p.after_install {"Continue to plugins"} else {"Done"}, !busy, cx,
+                    |this, _, cx| this.leave_optional(true, cx))),
             ).into_any_element();
         }
-        if p.entries.is_empty() {
+        if device_entries(&p.entries).next().is_none() {
             let empty = text::nothing_to_show();
             content = content.child(notice_card(
                 theme::text_variant(),
@@ -890,7 +997,7 @@ impl Setup {
         if !p.picked.is_empty() {
             content = content.child(field_label(text::ALL_PLUGINS));
         }
-        for (i, entry) in p.entries.iter().enumerate() {
+        for (i, entry) in device_entries(&p.entries) {
             content = content.child(plugin_row(i, entry, None, p.busy.as_ref(), self.narrow, cx));
         }
         let offer = text::connect_app_offer();
@@ -924,7 +1031,10 @@ impl Setup {
         } else {
             text::DONE
         };
-        let heading = text::library_heading();
+        let heading = Message::new(
+            "Device plugins",
+            "Choose devices to connect to this Hub. You can return here at any time.",
+        );
         step_layout(
             self.narrow,
             hub_illustration(match &p.busy {
@@ -940,7 +1050,7 @@ impl Setup {
             footer(
                 back(cx),
                 primary_button("plugins-done", finish, !busy, cx, |this, _, cx| {
-                    this.go_start(cx)
+                    this.leave_optional(true, cx)
                 }),
             ),
         )
@@ -1051,29 +1161,40 @@ impl Setup {
     fn plugins_done_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         footer(
             Some(
-                secondary_button("more-plugins", text::MORE_PLUGINS, cx, |this, _, cx| {
-                    this.plugins.close_matter();
-                    this.plugins.matter_direct = false;
-                    this.close_device();
-                    this.close_connect_app();
-                    this.step = WORK;
-                    cx.notify();
-                })
+                secondary_button(
+                    "more-plugins",
+                    if self.plugins.matter.is_some() {
+                        "Matter settings"
+                    } else {
+                        text::MORE_PLUGINS
+                    },
+                    cx,
+                    |this, _, cx| {
+                        if this.plugins.matter.as_ref().is_some_and(|m| m.restarting) {
+                            return;
+                        }
+                        this.plugins.matter_direct = this.plugins.matter.is_some();
+                        this.plugins.close_matter();
+                        this.close_device();
+                        this.close_connect_app();
+                        this.step = WORK;
+                        cx.notify();
+                    },
+                )
                 .into_any_element(),
             ),
             primary_button(
                 "plugins-finish",
-                if self.plugins.after_install {
+                if self.plugins.after_install && self.plugins.matter_direct {
+                    "Continue to plugins"
+                } else if self.plugins.after_install {
                     text::FINISH
                 } else {
                     text::DONE
                 },
-                true,
+                !self.plugins.matter.as_ref().is_some_and(|m| m.restarting),
                 cx,
-                |this, _, cx| {
-                    this.plugins.close_matter();
-                    this.go_start(cx)
-                },
+                |this, _, cx| this.leave_optional(true, cx),
             ),
         )
     }
@@ -1112,7 +1233,7 @@ impl Setup {
                 ),
                 (matter::Blocked::Offline, _) => (
                     "The Matter bridge is offline",
-                    "Wait a few seconds and check again. If the bridge stays offline, check that it is enabled in Plugins.",
+                    "Wait a few seconds and check again. If the bridge stays offline, check its settings under Matter.",
                 ),
             };
             content = content.child(notice_card(theme::warning(), title, detail));
@@ -1179,6 +1300,18 @@ impl Setup {
                 theme::primary()
             };
             content = content.child(notice_card(colour, said.title, said.detail));
+            if status == Status::Waiting {
+                content = content.child(pair_again(m.restarting, p_signed_in(self), cx));
+            } else if paired {
+                content = content.child(row_button(
+                    ("matter-status", 0),
+                    "Check pairing again",
+                    false,
+                    true,
+                    cx,
+                    |this, cx| this.open_matter(None, cx),
+                ));
+            }
             if let Some(app) = m.app.filter(|_| showing) {
                 let device = if m.qr.is_some() {
                     Device::Computer
@@ -1186,9 +1319,6 @@ impl Setup {
                     Device::Phone
                 };
                 content = content.child(numbered_steps(text::home_steps(app, device)));
-            }
-            if status == Status::Waiting {
-                content = content.child(pair_again(m.restarting, p_signed_in(self), cx));
             }
         }
         if let Some(stop) = &m.problem {
@@ -1206,8 +1336,8 @@ impl Setup {
             )
         } else if paired {
             Message::new(
-                "Matter is connected",
-                "To add another home, start in the home app that already controls this Hub.",
+                "Matter has a saved pairing",
+                "If you removed this bridge, check again. Setup can show the original code once no pairings remain.",
             )
         } else {
             Message::new(
@@ -1216,6 +1346,8 @@ impl Setup {
                     "Setup checks the Matter bridge before showing a pairing code."
                 } else if m.qr.is_none() {
                     "Use the manual setup code in your home app."
+                } else if m.app == Some(HomeApp::Alexa) {
+                    "In Amazon Alexa, add a Matter device and scan this QR code."
                 } else if m.app == Some(HomeApp::Google) {
                     "In Google Home, add a Matter device and scan this QR code."
                 } else {
@@ -1288,7 +1420,7 @@ impl Setup {
                         p.busy = Some(Busy::Installing("harmony-matter".into()))
                     }
                     "plugins-fork" | "plugins-no-ipv6" => {
-                        p.picked = vec![Thing::AppleTv, Thing::SmartHome];
+                        p.picked = vec![Thing::AppleTv];
                         p.official_listed = Some(true);
                     }
                     "plugins-no-room" => {
@@ -1322,7 +1454,19 @@ impl Setup {
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
                     }
-                    "plugins-bridge" => p.matter_direct = true,
+                    "plugins-bridge" | "plugins-bridge-existing" => {
+                        p.matter_direct = true;
+                        p.activity_names = Some(vec!["Watch TV".into(), "Play a game".into()]);
+                        if state == "plugins-bridge-existing" {
+                            let offer = plugins::built_in()
+                                .into_iter()
+                                .find(|o| o.id == matter::MATTER_ID)
+                                .unwrap();
+                            let (on_hub, entries) = sim::install(&offer).unwrap();
+                            p.on_hub = Some(on_hub);
+                            p.entries = entries;
+                        }
+                    }
                     "plugins-short" => {
                         // the built-in plugins alone: the end of the library in view
                         sim::unlist_official();
@@ -1428,6 +1572,8 @@ impl Setup {
     /// `plugins-matter` (Apple Home), `-google`, `-paired` (joins at the first check),
     /// `-passed` (the 15 minutes over), `-no-ssh`.
     fn matter_demo(&mut self, state: &str, cx: &mut Context<Self>) {
+        self.plugins.matter_direct = true;
+        self.plugins.activity_names = Some(vec!["Watch TV".into(), "Play a game".into()]);
         sim::bridge_setup(match state {
             "plugins-matter-paired" => sim::Bridge::PairsSoon,
             "plugins-matter-no-ssh" => sim::Bridge::NoSsh,
@@ -1443,6 +1589,7 @@ impl Setup {
         self.open_matter(started, cx);
         if let Some(m) = &mut self.plugins.matter {
             m.app = match state {
+                "plugins-matter-alexa" => Some(HomeApp::Alexa),
                 "plugins-matter-google" => Some(HomeApp::Google),
                 _ => Some(HomeApp::Apple),
             };
@@ -1457,7 +1604,7 @@ impl Setup {
         let p = &self.plugins;
         let ask = text::what_do_you_have();
         let mut chips = div().flex().flex_wrap().gap_2();
-        for (i, thing) in Thing::ALL.into_iter().enumerate() {
+        for (i, thing) in device_choices().enumerate() {
             chips = chips.child(row_button(
                 ("thing", i),
                 text::thing_name(thing),
@@ -1487,12 +1634,15 @@ impl Setup {
             .child(chips);
         let suggested = devices::suggestions(&p.picked);
         let mut missing = false;
-        for thing in &p.picked {
+        for thing in p.picked.iter().filter(|t| **t != Thing::SmartHome) {
             // the note first: it says what the plugins below are for
             if let Some(note) = text::thing_note(*thing) {
                 section = section.child(notice_card(theme::primary(), note.title, note.detail));
             }
-            for s in suggested.iter().filter(|s| s.thing == *thing) {
+            for s in suggested
+                .iter()
+                .filter(|s| s.thing == *thing && s.id != matter::MATTER_ID)
+            {
                 match p.entries.iter().position(|e| e.id() == s.id) {
                     Some(i) => {
                         section = section.child(plugin_row(
@@ -1570,6 +1720,40 @@ fn missing_row(s: &Suggestion, official_listed: bool) -> impl IntoElement {
                 .text_color(theme::text_variant())
                 .child(text::not_offered(official_listed)),
         )
+}
+
+fn optional_target(matter: bool, advance: bool) -> usize {
+    match (matter, advance) {
+        (true, false) => MATTER_STEP,
+        (true, true) | (false, false) => DEVICE_STEP,
+        (false, true) => DONE,
+    }
+}
+
+fn activities_for_review(backend: Backend, session: &Session) -> Option<Vec<String>> {
+    if backend == Backend::Simulated {
+        return Some(vec!["Watch TV".into(), "Play a game".into()]);
+    }
+    plugins::request(
+        session,
+        plugins::api::activities(),
+        plugins::api::read_activity_names,
+    )
+    .ok()
+}
+
+fn device_choices() -> impl Iterator<Item = Thing> {
+    Thing::ALL
+        .into_iter()
+        .filter(|thing| *thing != Thing::SmartHome)
+}
+
+fn device_entries(entries: &[Entry]) -> impl Iterator<Item = (usize, &Entry)> {
+    // Preserve the original index used by install, update and removal callbacks.
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.id() != matter::MATTER_ID)
 }
 
 fn installed_bridge(entries: &[Entry]) -> bool {
@@ -1731,7 +1915,7 @@ fn plugin_row(
         count += 1;
         buttons = buttons.child(row_button(
             ("plugin-pair", key),
-            "Matter pairing",
+            "Show pairing code",
             text::install_button(entry).is_none(),
             free_hand,
             cx,
@@ -1766,26 +1950,29 @@ fn plugin_row(
             move |this, cx| this.plugin_remove(index, cx),
         ));
     }
-    let mut text = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .child(entry.name().to_owned()),
-        )
-        .child(
-            div()
-                .text_size(px(13.0))
-                .text_color(theme::text_variant())
-                .child(line),
-        );
+    let mut text =
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(div().font_weight(FontWeight::MEDIUM).child(
+                if entry.id() == matter::MATTER_ID {
+                    "Matter bridge".to_owned()
+                } else {
+                    entry.name().to_owned()
+                },
+            ))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(theme::text_variant())
+                    .child(line),
+            );
     if let Some(line) = suggested.and_then(|s| text::suggested_line(entry, s)) {
         text = text.child(div().text_size(px(13.0)).line_height(px(20.0)).child(line));
-    } else if !entry.description().is_empty() {
+    } else if entry.id() != matter::MATTER_ID && !entry.description().is_empty() {
         text = text.child(
             div()
                 .text_size(px(13.0))
@@ -2452,6 +2639,41 @@ mod tests {
             "wol",
         ] {
             assert!(sim::offer(id).is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn matter_precedes_device_plugins_without_changing_row_indices() {
+        assert!(MATTER_STEP < DEVICE_STEP && DEVICE_STEP < DONE);
+        assert_eq!(optional_target(true, false), MATTER_STEP);
+        assert_eq!(optional_target(true, true), DEVICE_STEP);
+        assert_eq!(optional_target(false, false), DEVICE_STEP);
+        assert_eq!(optional_target(false, true), DONE);
+        let entries: Vec<Entry> = plugins::built_in()
+            .into_iter()
+            .map(|offer| Entry {
+                offer: Some(offer),
+                installed: None,
+            })
+            .collect();
+        assert!(entries.iter().any(|e| e.id() == matter::MATTER_ID));
+        assert!(!device_choices().any(|t| t == Thing::SmartHome));
+        assert!(device_entries(&entries).any(|(_, e)| e.id() == "apple-tv"));
+        for (i, entry) in device_entries(&entries) {
+            assert_ne!(entry.id(), matter::MATTER_ID);
+            assert_eq!(entries[i].id(), entry.id());
+        }
+    }
+
+    #[test]
+    fn retry_needs_the_last_saved_pairing_to_be_gone() {
+        let mut m = MatterScreen::new(None);
+        let codes = "Manual pairing code: 34970112332
+QR code text: MT:Y.K9042C00KA0648G00";
+        for count in [2, 1, 0, 1] {
+            m.read_bridge(Some(matter::pairing(&format!("{codes}\nhomes: {count}"))));
+            assert_eq!(m.show_codes(), count == 0);
+            assert_eq!(m.manual.is_some() && m.qr.is_some(), count == 0);
         }
     }
 

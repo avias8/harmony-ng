@@ -767,21 +767,22 @@ pub fn matter_heading() -> Message {
     )
 }
 
-/// The home apps the bridge pairs with. The user picks one; either works, and both can share
-/// the bridge.
+/// Apps with Matter setup guidance. Compatibility varies by controller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeApp {
     Apple,
     Google,
+    Alexa,
 }
 
 impl HomeApp {
-    pub const ALL: [HomeApp; 2] = [HomeApp::Apple, HomeApp::Google];
+    pub const ALL: [HomeApp; 3] = [HomeApp::Apple, HomeApp::Google, HomeApp::Alexa];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Apple => "Apple Home",
             Self::Google => "Google Home",
+            Self::Alexa => "Amazon Alexa",
         }
     }
 }
@@ -816,6 +817,16 @@ pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
              TV.\u{201d} Away from home and in automations, Apple Home needs a home hub: an Apple \
              TV or a HomePod."
                 .to_owned(),
+        ],
+        HomeApp::Alexa => vec![
+            "Use a compatible Matter-enabled Echo or eero on the same network. Alexa pairing is unverified.".to_owned(),
+            "In the Alexa app, open Devices, tap + and choose Add Device. Select Matter and tap Yes.".to_owned(),
+            if scan {
+                "Scan the Matter QR code or enter the numeric setup code."
+            } else {
+                "Enter the numeric setup code shown here."
+            }.to_owned(),
+            "Follow the prompts, then look for your activities in Devices.".to_owned(),
         ],
         HomeApp::Google => vec![
             "Once, before the first pairing: Google Home adds an uncertified bridge only for an \
@@ -874,10 +885,8 @@ pub fn pairing_status(status: crate::matter::Status, minutes_left: Option<u64>) 
              remote's smart-home keys as buttons.",
         ),
         Status::AlreadyPaired => Message::new(
-            "The bridge is in a home already",
-            "To add it to another app as well, open pairing from the one it is in: in Apple \
-             Home, the bridge's settings › Turn On Pairing Mode; in Google Home, its settings › \
-             Linked Matter apps & services. Type the code that shows in the other app.",
+            "Adding another home?",
+            "Use a new sharing code from the app already connected to this Hub. In Apple Home, open the bridge settings and choose Turn On Pairing Mode. In Google Home, choose Linked Matter apps & services.",
         ),
     }
 }

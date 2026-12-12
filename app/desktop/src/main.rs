@@ -52,11 +52,13 @@ use text_field::TextField;
 actions!(setup, [Submit, FocusNext, FocusPrevious, Quit]);
 
 /// The steps, in order: the segments of the progress bar.
-const STEPS: [&str; 4] = ["Connect", "Wi-Fi", "Install", "Done"];
+const STEPS: [&str; 6] = ["Connect", "Wi-Fi", "Install", "Matter", "Plugins", "Done"];
 const CONNECT: usize = 0;
 const WIFI: usize = 1;
 const INSTALL: usize = 2;
-const DONE: usize = 3;
+const MATTER_STEP: usize = 3;
+const DEVICE_STEP: usize = 4;
+const DONE: usize = 5;
 
 /// Below this window width the steps leave the Hub drawing out.
 const NARROW_BELOW: f32 = 780.0;
@@ -381,7 +383,7 @@ impl Setup {
                     ..InstallStep::default()
                 };
             }
-            "done" | "done-fresh" => {
+            "done" | "done-fresh" | "matter-step" | "device-step" => {
                 self.old_setup = Some(if state == "done" {
                     OldSetup::Keep
                 } else {
@@ -398,7 +400,15 @@ impl Setup {
                     version: Some("4.0.0".to_owned()),
                     web_ui: Some("http://192.168.1.50:8089/".to_owned()),
                 });
-                self.go_to(DONE, window, cx);
+                self.go_to(
+                    match state {
+                        "matter-step" => MATTER_STEP,
+                        "device-step" => DEVICE_STEP,
+                        _ => DONE,
+                    },
+                    window,
+                    cx,
+                );
             }
             _ => {}
         }
@@ -632,6 +642,7 @@ impl Render for Setup {
             (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),
             (Some(Flow::Install), WIFI) => self.wifi_step(window, cx).into_any_element(),
             (Some(Flow::Install), INSTALL) => self.install_step(cx).into_any_element(),
+            (Some(Flow::Install), MATTER_STEP | DEVICE_STEP) => self.optional_step(cx),
             (Some(Flow::Install), _) => self.done_step(cx).into_any_element(),
             (Some(flow), flows::HUB) => self.hub_step(flow, cx).into_any_element(),
             (Some(Flow::Plugins), flows::WORK) => self.plugins_step(cx),
@@ -656,6 +667,7 @@ impl Render for Setup {
                 self.flow.filter(|_| self.handset.is_none()),
                 self.step,
                 self.backend,
+                self.plugins.after_install,
                 self.plugins.matter_direct || self.plugins.matter.is_some(),
             ))
             .child(body)
@@ -739,7 +751,21 @@ fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoEleme
 
 /// The flow's title, "Step n of m", and one segment per step; the app's name alone on the start
 /// screen.
-fn top_bar(flow: Option<Flow>, step: usize, backend: Backend, matter: bool) -> impl IntoElement {
+fn top_bar(
+    flow: Option<Flow>,
+    step: usize,
+    backend: Backend,
+    after_install: bool,
+    matter: bool,
+) -> impl IntoElement {
+    let (flow, step) = if after_install && flow == Some(Flow::Plugins) {
+        (
+            Some(Flow::Install),
+            if matter { MATTER_STEP } else { DEVICE_STEP },
+        )
+    } else {
+        (flow, step)
+    };
     let (title, steps): (_, &[&str]) = if matter && flow == Some(Flow::Plugins) {
         ("Matter", &["Hub", "Bridge", "Home app"])
     } else {
@@ -1316,7 +1342,7 @@ impl Setup {
             }
             this.update(cx, |this, cx| {
                 this.install.running = false;
-                this.step = DONE;
+                this.step = MATTER_STEP;
                 cx.notify();
             })
             .ok();
@@ -1442,6 +1468,53 @@ impl Setup {
         .into_any_element()
     }
 
+    fn optional_step(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(hub) = self.install.installed.as_ref() else {
+            return self.done_step(cx).into_any_element();
+        };
+        let address = hub.address.clone();
+        let matter = self.step == MATTER_STEP;
+        let (heading, help, note, action, skip, next) = if matter {
+            ("Connect your home with Matter?",
+             "Control your Harmony activities from Apple Home, Google Home or Amazon Alexa. Alexa pairing is unverified.",
+             "Each activity becomes a switch. If this Hub came from someone else, skip Matter until you’ve reviewed the activities.",
+             "Set up Matter", "Skip Matter", DEVICE_STEP)
+        } else {
+            ("Add device plugins?",
+             "Connect Apple TV, Roku, game consoles and other devices over your network.",
+             "Choose only the devices you own. You can add more later from Manage Hub → Plugins.",
+             "Choose plugins", "Skip plugins", DONE)
+        };
+        step_layout(
+            self.narrow,
+            hub_illustration(HubLook::Live),
+            heading,
+            help,
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(status_chip(
+                    theme::live(),
+                    &format!("Harmony-NG installed · {address}"),
+                    false,
+                ))
+                .child(notice_card(theme::primary(), "Optional", note)),
+            footer(
+                Some(
+                    secondary_button("skip-optional", skip, cx, move |this, window, cx| {
+                        this.go_to(next, window, cx);
+                    })
+                    .into_any_element(),
+                ),
+                primary_button("optional-continue", action, true, cx, move |this, _, cx| {
+                    this.plugins_for(&address, matter, cx)
+                }),
+            ),
+        )
+        .into_any_element()
+    }
+
     fn done_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let installed = self.install.installed.clone();
         let web_ui = installed.as_ref().and_then(|i| i.web_ui.clone());
@@ -1478,7 +1551,7 @@ impl Setup {
                         .and_then(|l| l.file_name())
                         .map(|n| format!(", listed in {}", n.to_string_lossy()))
                         .unwrap_or_default();
-                    rows.push(("Left out", format!("{left_out} buttons or steps{file}")));
+                    rows.push(("Left out", format!("{left_out} import warnings{file}")));
                 }
             }
             Some(install::SetupDone::NotBroughtIn { reason }) => {
@@ -1492,18 +1565,7 @@ impl Setup {
         );
         let address = installed.as_ref().map(|i| i.address.clone());
         let mut content = div().flex().flex_col().gap_4().child(details_card(rows));
-        if let Some(address) = address.clone() {
-            let home_address = address.clone();
-            content = content.child(flows::action_row(
-                "setup-matter",
-                "Connect a home app",
-                "Set up Matter for Apple Home or Google Home.",
-                cx,
-                move |this, window, cx| {
-                    this.plugins_for(&home_address, window, cx);
-                    this.plugins.matter_direct = true;
-                },
-            ));
+        if let Some(address) = address {
             // the remotes the Hub knows, each key lit as it is pressed
             content = content.child(flows::action_row(
                 "check-remotes",
@@ -1511,16 +1573,6 @@ impl Setup {
                 hng_core::hub::remotes::text::AFTER_INSTALL.1,
                 cx,
                 move |this, window, cx| this.remotes_for(&address, window, cx),
-            ));
-        }
-        if let Some(address) = address {
-            // the optional step: the plugin library, for this Hub
-            content = content.child(flows::action_row(
-                "add-plugins",
-                "Add device plugins",
-                "Connect Apple TV, Roku and other devices.",
-                cx,
-                move |this, window, cx| this.plugins_for(&address, window, cx),
             ));
         }
         step_layout(

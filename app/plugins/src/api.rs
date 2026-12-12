@@ -141,6 +141,24 @@ pub fn read_new_token(status: u16, body: &[u8]) -> Result<NewToken, Problem> {
     }
 }
 
+/// Read-only preview of the activities a home will see when the bridge is paired.
+pub fn activities() -> Call {
+    get("/api/activities")
+}
+
+pub fn read_activity_names(status: u16, body: &[u8]) -> Result<Vec<String>, Problem> {
+    #[derive(Deserialize)]
+    struct List {
+        activities: Vec<Activity>,
+    }
+    #[derive(Deserialize)]
+    struct Activity {
+        name: String,
+    }
+    let list = read::<List>(status, body)?;
+    Ok(list.activities.into_iter().map(|a| a.name).collect())
+}
+
 /// What the Hub has, and its free space. Read with [`read::<OnHub>`](read).
 pub fn on_hub() -> Call {
     get("/api/plugins")
@@ -341,6 +359,21 @@ pub fn read_install(status: u16, body: &[u8]) -> Result<(), Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_preview_preserves_names_and_distinguishes_empty_from_unavailable() {
+        assert_eq!(activities().path, "/api/activities");
+        let body = br#"{"activities":[{"id":2,"name":"Watch TV"},{"id":1,"name":"Play"}]}"#;
+        assert_eq!(
+            read_activity_names(200, body).unwrap(),
+            ["Watch TV", "Play"]
+        );
+        assert!(read_activity_names(200, br#"{"activities":[]}"#)
+            .unwrap()
+            .is_empty());
+        assert!(read_activity_names(401, body).is_err());
+        assert!(read_activity_names(200, b"{}").is_err());
+    }
 
     #[test]
     fn a_new_token_is_read_and_never_printed() {

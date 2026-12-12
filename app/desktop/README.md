@@ -46,7 +46,9 @@ over Wi-Fi. Management becomes the primary action when Harmony-NG is already ins
 | 1. Connect | Confirm the Hub, then choose **Check Wi-Fi**. |
 | 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Only **Start install** starts firmware installation. |
 | 3. Install | Setup checks the local release, backup destination, selected USB Hub and network before enabling SSH. It then saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
-| 4. Done | Done: the version, address and web UI, and a button that opens it; "Check your remotes" opens the remotes screen and "Connect a home app" opens Matter. "Add device plugins" opens the plugin library for this Hub |
+| 4. Matter | Optional. Review the Hub’s activities, set up the bridge and pair a home app, or skip this step. |
+| 5. Plugins | Optional. Choose device plugins such as Apple TV or Roku. |
+| 6. Done | Check the version and address, open the web interface or check your remotes. |
 
 The installer stores stock archives and partition directories in `backups/hub-<fingerprint>/` under the unpacked release (inside `Hub files` in a Setup download). Keep this folder private and preserve it when upgrading. Recovery checks the factory ID in each partition backup, including older flat directories, independently of the network address. Unidentified legacy stock archives stay on disk and are excluded from automatic selection. The original CLI tools may need the explicit path to a scoped archive.
 
@@ -78,8 +80,8 @@ the phone app: `docs/PLUGIN_LIBRARY.md`) works over the network, with the Hub's 
 | Step | Screen |
 |---|---|
 | 1. Hub | Done: as above; Continue reads the Hub's sign-in state (`GET /api/auth/me`) |
-| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, Matter and Apple TV with SHA-256 pins and compatible fork updates), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
-| 3. Done | Done: what was installed; for the Matter bridge, how to add it in Apple Home or Google Home, with its pairing code when this computer has the Hub's SSH key (read with the bridge's pairing-code command) |
+| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, with SHA-256 pins for Apple TV and the separately displayed Matter bridge), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
+| 3. Done | Check what was installed. Use the separate Matter screen for home apps. |
 
 The remotes screen (`src/remotes.rs` for the screen, `src/remote_art.rs` for the drawings,
 `hng_core::hub::remotes` and `hng_core::hub::live` for the Hub; the remotes' layouts, the key
@@ -167,12 +169,24 @@ Retry Update from the same copy of Setup on that computer. A different icon
 archive on the Hub stops restoration and the saved copy stays in the backup.
 The command line offers this option with `hng hub update <ip> --yes --use-icon-space`.
 
-### Matter after a Hub update
+### Pair a home app or recover the Matter setup code
 
-Choose **Manage Hub** → **Matter**, or **Connect a home app** when the Hub installation finishes.
-Select your Hub and sign in. Install the bridge if prompted. If the Hub has 0.3.0, use **Plugins** to update it.
-On the computer that installed the Hub, use Apple Home or Google Home to scan the QR code.
-If the bridge is already paired, use the first home app to share it with another home. The fork's Matter 0.3.1 requests
+After installation, Matter comes before device plugins. Both steps are optional.
+For an existing Hub, choose **Manage Hub** (or **Manage an existing Hub**) → **Matter**.
+Select the Hub and sign in on the computer with its SSH key. Review the activities before
+sharing them. If they came from a previous owner, skip pairing and edit them in the Hub
+web interface first. Installing, updating and removing Matter are on this screen.
+
+- If prompted, install Matter. Otherwise choose **Show pairing code** to check the bridge.
+  An unpaired bridge shows the QR and numeric code when available. Select Apple Home,
+  Google Home or Amazon Alexa for instructions. Alexa compatibility is unverified.
+- If pairing failed or timed out, choose **Start pairing again**. This restarts the unpaired
+  bridge and opens a new 15-minute window. No reinstall is needed.
+- If a pairing remains after removing the bridge from your home, choose **Check pairing again**.
+  Setup withholds the original code until all pairings are gone. To add another app, get a
+  sharing code from the connected home app. Removing Matter deletes its stored data and pairings.
+
+Matter 0.3.1 requests
 IPv6 from the Hub when it starts. Setup checks for an IPv6 address on a network
 interface and verifies the bridge owns its UDP 5540 socket before offering a
 QR code. If Wi-Fi is still reconnecting, wait a few seconds and choose

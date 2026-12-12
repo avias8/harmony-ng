@@ -158,6 +158,7 @@ impl Setup {
         self.flow = None;
         self.step = 0;
         self.plugins.after_install = false;
+        self.plugins.resume_devices = false;
         self.plugins.matter_direct = false;
         self.plugins.close_matter();
         self.close_device();
@@ -295,7 +296,7 @@ impl Setup {
                 .child(action_row(
                     "start-matter",
                     "Matter",
-                    "Connect Apple Home or Google Home with a QR code.",
+                    "Pair a home app or reopen your Matter setup code.",
                     cx,
                     |this, window, cx| {
                         this.begin(Flow::Plugins, window, cx);
@@ -518,8 +519,14 @@ impl Setup {
             content,
             footer(
                 Some(
-                    secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
-                        .into_any_element(),
+                    secondary_button("back", "Back", cx, |this, _, cx| {
+                        if this.plugins.after_install && this.flow == Some(Flow::Plugins) {
+                            this.leave_optional(false, cx);
+                        } else {
+                            this.go_start(cx);
+                        }
+                    })
+                    .into_any_element(),
                 ),
                 primary_button(
                     "continue",
