@@ -1005,6 +1005,28 @@ static void job_finish(cJSON *req, unsigned gen) {
     }
     cJSON_Delete(acts_all);
 
+    /* 4. The device's own keys: what the keys do while a remote shows the device's page, outside
+     * its activities. Without them a key reaches the command of its own name, so Menu sent the
+     * Apple TV's Menu (Back) on its page and Home in its activity: a double press opened no App
+     * Switcher there. */
+    for (int slot = 1; slot <= PS_MAX_SLOTS; slot++) {
+        cJSON *m = maps[slot];
+        if (!m) continue;
+        cJSON *devs_map = cJSON_GetObjectItemCaseSensitive(m, "devices");
+        if (!cJSON_IsObject(devs_map)) {
+            cJSON_DeleteItemFromObjectCaseSensitive(m, "devices");
+            devs_map = cJSON_AddObjectToObject(m, "devices");
+        }
+        cJSON *dm = cJSON_GetObjectItemCaseSensitive(devs_map, got_id);
+        if (!cJSON_IsObject(dm)) {
+            cJSON_DeleteItemFromObjectCaseSensitive(devs_map, got_id);
+            dm = cJSON_AddObjectToObject(devs_map, got_id);
+        }
+        int k = add_keys(dm, cJSON_GetObjectItemCaseSensitive(remote_keys, "all"), got_id, new_cmds);
+        if (map_has_screen(m)) k += add_keys(dm, cJSON_GetObjectItemCaseSensitive(remote_keys, "touchpad"), got_id, new_cmds);
+        if (k) maps_changed[slot] = 1;
+    }
+
     int pushed = 0;
     for (int slot = 1; slot <= PS_MAX_SLOTS; slot++) {
         if (maps[slot] && maps_changed[slot]) {
