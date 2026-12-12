@@ -106,13 +106,14 @@ fn ask<T>(
 
 fn done(_: serde_json::Value) {}
 
-/// Whether the Hub's authentication is on, and what an unsigned caller is.
+/// Whether the Hub's authentication is on, and what an unsigned caller is. Asked without a token:
+/// the Hub's `401` then means its sign-in is on ([`api::read_auth`]).
 pub fn auth(host: &Host) -> Result<Auth, PluginError> {
     auth_with(&Session::open(host.clone()))
 }
 
 fn auth_with(open: &Session) -> Result<Auth, PluginError> {
-    ask(open, api::auth_me(), api::read)
+    ask(open, api::auth_me(), api::read_auth)
 }
 
 /// Signs in; the session lasts 24 hours on the Hub.
@@ -252,6 +253,19 @@ mod tests {
             seen[0]
         );
         assert!(seen[1].starts_with("POST /api/auth/token "), "{}", seen[1]);
+    }
+
+    #[test]
+    fn a_hub_with_sign_in_on_asks_for_it_rather_than_failing() {
+        // the Hub's gate answers an anonymous /api/auth/me with 401 when its sign-in is on
+        let (open, server) = fake_hub(
+            b"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n{\"ok\":false,\"error\":\"Authentication required\"}",
+        );
+        let a = auth_with(&open).unwrap();
+        assert!(a.auth_enabled && !a.authenticated);
+        let request = server.join().unwrap();
+        assert!(request.starts_with("GET /api/auth/me "), "{request}");
+        assert!(!request.contains("Authorization"), "{request}");
     }
 
     #[test]

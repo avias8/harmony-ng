@@ -931,14 +931,19 @@ mod sim {
         (on_hub, entries)
     }
 
+    /// As the Hub answers an anonymous `GET /api/auth/me`: `401` with its sign-in on.
     pub fn look(host: Host) -> Result<Looked, Stop> {
-        let enabled = hub().auth_enabled;
-        let auth = Auth {
-            auth_enabled: enabled,
-            authenticated: !enabled,
-            username: None,
-            role: None,
+        let (status, body): (u16, &[u8]) = if hub().auth_enabled {
+            (401, br#"{"ok":false,"error":"Authentication required"}"#)
+        } else {
+            (
+                200,
+                br#"{"ok":true,"auth_enabled":false,"authenticated":true,"username":"","role":"admin"}"#,
+            )
         };
+        let auth = plugins::api::read_auth(status, body)
+            .map_err(|p| stop_for(&PluginError::Hub(p), Doing::Answer))?;
+        let enabled = auth.auth_enabled;
         let read = (!enabled).then(|| {
             let (on_hub, entries) = lists();
             (Session::open(host.clone()), on_hub, entries)
@@ -1000,5 +1005,17 @@ mod tests {
         assert!(code.is_some());
         let (_, entries) = sim::remove(&offer.id).unwrap();
         assert_eq!(entries[0].state(), State::Available);
+        // the look at a Hub, in one test with the rest: the simulated Hub is shared
+        let host = Host::parse("192.168.1.50").unwrap();
+        let (_, auth, read) = sim::look(host.clone()).unwrap();
+        assert!(
+            auth.auth_enabled && !auth.authenticated,
+            "the sign-in form, not Signed out"
+        );
+        assert!(read.is_none());
+        sim::reset(false);
+        let (_, auth, read) = sim::look(host).unwrap();
+        assert!(!auth.auth_enabled && read.is_some());
+        sim::reset(true);
     }
 }
