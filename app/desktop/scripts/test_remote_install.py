@@ -86,6 +86,24 @@ class Remote(unittest.TestCase):
             with self.assertRaisesRegex(r.Stop, "backup"):
                 r.verify_backup(archive)
 
+    def test_backup_rejects_a_damaged_final_entry_even_with_zero_padding(self):
+        # A reader may return a partial index when it meets a bad header after valid files.
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "backup.tar"
+            with tarfile.open(archive, "w") as out:
+                for name in ("etc/conf", "data/file", "opt/luadraws/file", "data/more"):
+                    item = tarfile.TarInfo(name)
+                    item.size = 4
+                    out.addfile(item, io.BytesIO(b"test"))
+            r.verify_backup(archive)
+            with tarfile.open(archive, "r:") as source:
+                offset = source.getmember("data/more").offset
+            original = archive.read_bytes()
+            for header in (b"!" * 512, bytes(512)):
+                archive.write_bytes(original[:offset] + header + original[offset+512:])
+                with self.subTest(marker=header[:1]), self.assertRaisesRegex(r.Stop, "backup"):
+                    r.verify_backup(archive)
+
     def test_backup_uses_busybox_dispatch_and_keeps_only_complete_archives(self):
         def transfer(command, **kwargs):
             if "stdout" not in kwargs:

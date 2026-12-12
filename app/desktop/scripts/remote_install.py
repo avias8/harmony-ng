@@ -163,14 +163,19 @@ def verify_backup(path):
     size = path.stat().st_size
     if size < 2048 or size % 512:
         raise Stop("backup")
-    with path.open("rb") as stream:
-        stream.seek(-1024, os.SEEK_END)
-        if stream.read() != bytes(1024):
-            raise Stop("backup")
     with tarfile.open(path, "r:") as archive:
         names = [m.name for m in archive if m.isfile() and m.size > 0]
-        if size < archive.offset + 1024:
+        # tarfile can silently stop at a malformed later header. Check both
+        # end blocks and all padding from the last parsed entry, not just EOF.
+        remaining = size - archive.offset
+        if remaining < 1024:
             raise Stop("backup")
+        archive.fileobj.seek(archive.offset)
+        while remaining:
+            chunk = archive.fileobj.read(min(remaining, 65536))
+            if not chunk or chunk.strip(b"\x00"):
+                raise Stop("backup")
+            remaining -= len(chunk)
         if not all(any(n.startswith(prefix) for n in names) for prefix in ("data/", "opt/luadraws/", "etc/")):
             raise Stop("backup")
 
