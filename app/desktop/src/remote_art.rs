@@ -10,6 +10,21 @@ use gpui::{
 use hng_core::hub::remotes::design::{Decor, DecorKind, Design, Key, Rect, Tone, KEY_RADIUS};
 
 use crate::theme;
+#[cfg(remote_photos)]
+mod photo;
+#[cfg(remote_photos)]
+pub use photo::remote_image;
+
+#[cfg(not(remote_photos))]
+pub fn remote_image(
+    model: hng_core::hub::remotes::Model,
+    height: f32,
+    lit: impl Fn(&Key) -> bool,
+    heard: f32,
+    faded: bool,
+) -> Div {
+    remote_drawing(model.design(), height, lit, heard, faded)
+}
 
 fn alpha(color: Rgba, a: f32) -> Hsla {
     Rgba { a, ..color }.into()
@@ -190,13 +205,13 @@ fn screen_view(rect: Rect, s: f32, heard: f32) -> impl IntoElement {
 
 /// `design` drawn `height` pixels tall. `lit` says which keys the Hub just heard; `heard` (0 to
 /// 1) is how strongly the remote glows; a remote being unpaired is drawn faded.
-pub fn remote_drawing(
+fn remote_drawing(
     design: &Design,
     height: f32,
     lit: impl Fn(&Key) -> bool,
     heard: f32,
     faded: bool,
-) -> impl IntoElement {
+) -> Div {
     let s = height / design.height;
     let (w, h) = (design.width * s, height);
     let rim = mix(rgb(0x3b4c6b), theme::primary(), heard);

@@ -5,6 +5,19 @@ install one screen at a time, with no Python and no terminal. It is milestone M4
 [`docs/APP_TOOLS_DESIGN.md`](../../docs/APP_TOOLS_DESIGN.md), written in Rust with
 [GPUI](https://gpui.rs/) (the UI framework of the Zed editor).
 
+## Previewing remote photos locally
+
+For a local build, set `HNG_REMOTE_PHOTOS` to the absolute path of the iOS
+`app/gpui-ios/assets/products` directory from `spike/gpui-ios` at `69616092`.
+Run `cargo test --locked` in this directory to check the photo dimensions and key
+positions, then run `cargo run --locked -- --preview` with `HNG_DEMO=remotes-lit`.
+The eight remote PNGs are embedded at compile time and require no network access.
+The Ultimate One shares the Ultimate image and the Pro 2400 shares the Elite
+image, as on iOS. Unidentified remotes use the shared drawings.
+
+Leave `HNG_REMOTE_PHOTOS` unset for distribution until image rights are confirmed.
+Cargo rebuilds when the variable changes. The default build uses drawings.
+
 ## Why GPUI
 
 - **One language with the Hub code.** The screens call `hng-core`, the code of the `hng`

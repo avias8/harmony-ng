@@ -23,7 +23,7 @@ use hng_core::net::{self, Host};
 use super::*;
 use crate::flows::{HUB, WORK};
 use crate::install::Stop;
-use crate::remote_art::{key_words, remote_drawing};
+use crate::remote_art::{key_words, remote_image};
 
 /// The steps of the remotes screen.
 pub const REMOTE_STEPS: [&str; 2] = ["Hub", "Remotes"];
@@ -31,7 +31,7 @@ pub const REMOTE_STEPS: [&str; 2] = ["Hub", "Remotes"];
 /// How tall a remote is drawn, for a window `viewport` pixels tall: the cards fill what the
 /// title and the footer leave.
 fn drawing_height(viewport: f32) -> f32 {
-    (viewport - 570.0).clamp(160.0, 460.0)
+    (viewport - 470.0).clamp(144.0, 460.0)
 }
 /// How long the Hub looks for a PS3 remote, and a little more.
 const PS3_SEARCH_MS: u64 = 20_000;
@@ -575,13 +575,12 @@ impl Setup {
             .id("remote-row")
             .flex_1()
             .min_h(px(0.0))
-            .overflow_x_scroll()
+            .overflow_scroll()
             .flex()
-            .gap(px(20.0))
+            .items_start()
+            .gap(px(14.0))
             .pt(px(8.0))
-            .pb(px(12.0))
-            // with no remote, the PS3 card keeps its own height beside the note
-            .when(list.is_empty(), |row| row.items_start());
+            .pb(px(8.0));
         if list.is_empty() {
             row = row.child(div().max_w(px(420.0)).child(notice_card(
                 theme::text_variant(),
@@ -619,9 +618,9 @@ impl Setup {
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .gap_4()
-            .px(px(32.0))
-            .py(px(24.0))
+            .gap_2()
+            .px(px(28.0))
+            .py(px(14.0))
             .child(
                 div()
                     .flex()
@@ -635,24 +634,20 @@ impl Setup {
                     )
                     .child(
                         div()
-                            .max_w(px(640.0))
                             .text_color(theme::text_variant())
                             .line_height(px(22.0))
-                            .child(text::help(list.len())),
+                            .child(if list.is_empty() {text::help(0)} else {
+                                "Press a button to see it light up. Uncheck Listening to unpair a remote.".to_owned()
+                            }),
                     ),
             )
             .child(top)
             .child(row)
-            .when(r.busy.is_none(), |v| {
-                v.child(div().flex().child(secondary_button(
-                    "remote-install",
-                    "Install remote software",
-                    cx,
-                    |this, _, cx| this.open_handset(cx),
-                )))
-            })
             .child(footer(
-                Some(back),
+                Some(div().flex().items_center().gap_3().child(back)
+                    .when(r.busy.is_none(), |v| v.child(secondary_button(
+                        "remote-install", "Install remote software", cx, |this, _, cx| this.open_handset(cx),
+                    ))).into_any_element()),
                 primary_button(
                     "remotes-done",
                     finish,
@@ -788,11 +783,11 @@ fn remote_card(
         confirming,
         height,
     } = card;
-    let design = remote.family.design();
+    let design = remote.model.design();
     let heard = lights.glow(&remote.id, now);
     let id = remote.id.clone();
-    let drawing = remote_drawing(
-        design,
+    let drawing = remote_image(
+        remote.model,
         height,
         |key| key.names.iter().any(|n| lights.lit(&id, n, now)),
         heard,
@@ -824,9 +819,9 @@ fn remote_card(
         .flex()
         .flex_col()
         .items_center()
-        .gap_2()
-        .pt(px(22.0))
-        .pb(px(14.0))
+        .gap_1()
+        .pt(px(14.0))
+        .pb(px(10.0))
         .px(px(16.0))
         .rounded(px(theme::RADIUS_CARD))
         .bg(if heard > 0.0 {
@@ -843,7 +838,7 @@ fn remote_card(
         .child(drawing)
         .child(
             div()
-                .pt(px(10.0))
+                .pt(px(4.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_center()
                 .child(remote.name.clone()),
@@ -851,6 +846,8 @@ fn remote_card(
         .when(!confirming, |card| {
             card.child(
                 div()
+                    .min_h(px(36.0))
+                    .line_height(px(18.0))
                     .text_size(px(12.0))
                     .text_color(theme::text_variant())
                     .text_center()
@@ -1022,14 +1019,20 @@ fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> 
         .flex()
         .flex_col()
         .items_center()
-        .gap_2()
-        .pt(px(22.0))
-        .pb(px(14.0))
+        .gap_1()
+        .pt(px(14.0))
+        .pb(px(10.0))
         .px(px(16.0))
         .rounded(px(theme::RADIUS_CARD))
         .border_1()
         .border_color(theme::divider())
-        .child(remote_drawing(design, height * 0.62, |_| false, 0.0, true))
+        .child(remote_image(
+            remotes::Model::Ps3,
+            height * 0.72,
+            |key| matches!(key.names[0], "start" | "select"),
+            0.0,
+            busy && !looking,
+        ))
         .child(
             div()
                 .pt(px(8.0))

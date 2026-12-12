@@ -7,7 +7,7 @@ pub enum Page {
     Connect,
     Checking,
     Ready(Handset),
-    Installing,
+    Installing(String),
     Done(Handset),
     Problem(String),
 }
@@ -48,16 +48,16 @@ impl Setup {
     }
 
     fn run_handset(&mut self, cx: &mut Context<Self>) {
-        let (action, token) = match &self.handset {
-            Some(Page::Ready(h)) => ("install", h.token.clone()),
-            Some(Page::Connect | Page::Problem(_)) => ("check", String::new()),
+        let (action, token, next) = match &self.handset {
+            Some(Page::Ready(h)) => (
+                "install",
+                h.token.clone(),
+                Page::Installing(h.model.clone()),
+            ),
+            Some(Page::Connect | Page::Problem(_)) => ("check", String::new(), Page::Checking),
             _ => return,
         };
-        self.handset = Some(if action == "install" {
-            Page::Installing
-        } else {
-            Page::Checking
-        });
+        self.handset = Some(next);
         let preview = self.backend == Backend::Simulated;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -90,10 +90,11 @@ impl Setup {
 
     pub fn handset_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = self.handset.as_ref().expect("visible handset page");
-        let busy = matches!(page, Page::Checking | Page::Installing);
+        let busy = matches!(page, Page::Checking | Page::Installing(_));
         let done = matches!(page, Page::Done(_));
         let model = match page {
             Page::Ready(h) | Page::Done(h) => h.model.as_str(),
+            Page::Installing(model) => model.as_str(),
             _ => "",
         };
         let drawing = match model {
@@ -103,7 +104,8 @@ impl Setup {
             "Ultimate One" => Model::UltimateOne,
             "Ultimate Home" => Model::UltimateHome,
             "Pro 2400" => Model::Pro2400,
-            _ => Model::Ultimate,
+            "" | "Ultimate" => Model::Ultimate,
+            _ => Model::Unknown,
         };
         let (title, detail, label) = match page {
             Page::Connect => ("Set up a touchscreen remote".to_owned(),
@@ -112,7 +114,7 @@ impl Setup {
                 "Setup is checking the model, USB connection and available space.", "Checking…"),
             Page::Ready(_) => (format!("Harmony {model}"),
                 "Setup will back up this remote on your computer, install the matching software and restart it. Keep it connected until verification finishes.", "Install on remote"),
-            Page::Installing => ("Installing remote software".to_owned(),
+            Page::Installing(_) => ("Installing remote software".to_owned(),
                 "Backing up, installing and verifying. Leave Setup open, keep the cable connected and keep your computer awake.", "Installing…"),
             Page::Done(_) => (format!("Harmony {model} is ready"),
                 "Setup verified both files and the running remote software. Pair the remote with your Hub and test its buttons.", "Done"),
@@ -135,7 +137,13 @@ impl Setup {
         });
         step_layout(
             self.narrow,
-            remote_art::remote_drawing(drawing.design(), 360.0, |_| false, 0.0, false),
+            remote_art::remote_image(
+                drawing,
+                (self.remotes.viewport_h - 170.0).clamp(300.0, 420.0),
+                |_| false,
+                0.0,
+                false,
+            ),
             title,
             detail,
             div()
