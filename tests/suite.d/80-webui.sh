@@ -32,6 +32,7 @@ webui_node_test test_webui_form_limits.mjs
 # Renderer import versions and Android backup flags of both UIs (static checks)
 python3 "$SCRIPT_DIR/test_webui_packaging.py"
 webui_node_test test_webui_i18n.mjs
+webui_node_test test_webui_launcher.mjs
 # The Wi-Fi setup over USB switch keeps the Ethernet settings in both UIs
 webui_node_test test_webui_usb_wifi_toggle.mjs
 # Legacy UI follows a Hub update to its real end: failure, restart, version

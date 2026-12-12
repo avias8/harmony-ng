@@ -4,27 +4,43 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0c0f14">
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#10151f">
   <title data-i18n="app_title">Harmony-NG</title>
-  <link rel="icon" type="image/png" href="./favicon.png">
-  <link rel="apple-touch-icon" href="./favicon.png">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon.png">
   <link rel="stylesheet" href="./src/style.css">
 </head>
 
 <body>
 
+  <!-- Hub Updating Blocking Overlay (Blocks all usage while software update and reboot is underway) -->
+  <div id="hubUpdatingOverlay" class="hub-updating-overlay" style="display: none;">
+    <div class="hub-updating-card">
+      <div class="updating-spinner-ring"></div>
+      <h3 id="hubUpdatingTitle" style="margin: 0; font-size: 18px; font-weight: 700; color: #fff;"
+        data-i18n="hub_updating_title">Hub Software Update</h3>
+      <p id="hubUpdatingDesc" style="margin: 0; font-size: 14px; color: rgba(255, 255, 255, 0.75); line-height: 1.4;"
+        data-i18n="hub_updating_desc">The Hub installs the update and restarts its services. Please wait...</p>
+      <div class="updating-progress-badge">
+        <span class="updating-pulse-dot"></span>
+        <span id="hubUpdatingStatusText" data-i18n="hub_updating_status">Applying update...</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="console-top">
   <!-- Top App Header -->
   <header class="app-header">
     <div class="top-bar">
       <div class="brand-group">
         <button type="button" class="btn btn-sm btn-ghost" id="btnOpenDrawer" aria-label="Open Navigation" data-i18n-aria-label="aria_open_navigation"
           style="padding: 4px 8px; font-size: 16px;">☰</button>
-        <div class="brand-icon">H</div>
+        <svg class="brand-icon" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M7 14v8M14 7v22M21 12v12M28 9v18"/>
+        </svg>
         <div>
-          <div class="brand-title" data-i18n="brand_title">Harmony Hub</div>
-          <div style="font-size: 11px; color: var(--text-muted); line-height: 1;" data-i18n="local_console">Local
-            console</div>
+          <div class="brand-title" data-i18n="app_title">Harmony-NG</div>
         </div>
       </div>
 
@@ -39,7 +55,7 @@
         </select>
         <div class="hub-status-pill" id="hubStatusPill" title="Hub Status" data-i18n-title="hub_status_title">
           <span id="activeHubStatusDot" class="hub-status-dot online"></span>
-          <span id="activeHubLabel" data-i18n="brand_title">Harmony Hub</span>
+          <span id="activeHubLabel">Harmony Hub</span>
         </div>
         <button type="button" class="btn btn-xs btn-ghost" id="btnAuthSession" title="Account / Authentication"
           style="display: none; padding: 4px 8px; border: 1px solid var(--border); border-radius: 12px; font-size: 11px;" data-i18n-title="account_auth">
@@ -77,7 +93,7 @@
     </nav>
 
     <!-- Active Activity Banner -->
-    <div class="activity-banner" id="activityBanner">
+    <div class="activity-banner standby on-launcher" id="activityBanner">
       <div class="banner-activities-scroll" id="bannerActivitiesList"></div>
       <select id="bannerSleepTimer" class="form-control banner-sleep-select" style="display: none;"
         data-i18n-aria-label="map_action_sleep_timer" data-i18n-title="map_action_sleep_timer"></select>
@@ -106,21 +122,6 @@
       </div>
     </div>
   </header>
-
-  <!-- Hub Updating Blocking Overlay (Blocks all usage while software update and reboot is underway) -->
-  <div id="hubUpdatingOverlay" class="hub-updating-overlay" style="display: none;">
-    <div class="hub-updating-card">
-      <div class="updating-spinner-ring"></div>
-      <h3 id="hubUpdatingTitle" style="margin: 0; font-size: 18px; font-weight: 700; color: #fff;"
-        data-i18n="hub_updating_title">Hub Software Update</h3>
-      <p id="hubUpdatingDesc" style="margin: 0; font-size: 14px; color: rgba(255, 255, 255, 0.75); line-height: 1.4;"
-        data-i18n="hub_updating_desc">The Hub installs the update and restarts its services. Please wait...</p>
-      <div class="updating-progress-badge">
-        <span class="updating-pulse-dot"></span>
-        <span id="hubUpdatingStatusText" data-i18n="hub_updating_status">Applying update...</span>
-      </div>
-    </div>
-  </div>
 
   <!-- Hub Software Update Available Banner (Global across all views) -->
   <div id="hubUpdateBanner" class="hub-update-banner" style="display: none;">
@@ -241,6 +242,8 @@
         <span id="btnRetryConnLabel" data-i18n="retry_connection">Retry Connection</span>
       </button>
     </div>
+  </div>
+
   </div>
 
   <!-- Side Navigation Drawer (Full Options) -->
@@ -394,7 +397,7 @@
           <div class="stat-label" style="display: flex; justify-content: space-between; align-items: center;">
             <span data-i18n="flash_storage">Flash Storage</span>
             <button type="button" id="btnRefreshDisk" class="btn btn-xs btn-ghost" title="Refresh Disk Space"
-              data-i18n-title="refresh_disk" data-i18n-title="refresh_disk"
+              data-i18n-title="refresh_disk"
               style="padding: 1px 5px; font-size: 11px;">⟳</button>
           </div>
           <div class="stat-value" id="dashFlashVal">-</div>
@@ -415,9 +418,9 @@
         <div class="section-lead" style="margin-bottom: 12px;" data-i18n="hub_config_lead">Full access to Home Assistant
           MQTT, Wi-Fi, Ethernet, hardware remotes, backup, and system maintenance.</div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+        <div class="settings-links">
           <!-- 1. Activities Setup Shortcut -->
-          <div class="card settings-nav-card" data-view-target="activities"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="activities"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -437,7 +440,7 @@
           </div>
 
           <!-- 2. IR & Devices Setup Shortcut -->
-          <div class="card settings-nav-card" data-view-target="ir"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="ir"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -456,7 +459,7 @@
           </div>
 
           <!-- 3. Harmony Remote Shortcut -->
-          <div class="card settings-nav-card" data-view-target="rf-remote"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="rf-remote"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -476,7 +479,7 @@
           </div>
 
           <!-- 4. Physical Bluetooth Remote Shortcut -->
-          <div class="card settings-nav-card" data-view-target="remotes"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="remotes"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -496,7 +499,7 @@
           </div>
 
           <!-- 5. Bluetooth Settings & Hosts Shortcut -->
-          <div class="card settings-nav-card" data-view-target="bluetooth"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="bluetooth"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -516,7 +519,7 @@
           </div>
 
           <!-- 5b. Bluetooth Keyboard & Macros Shortcut -->
-          <div class="card settings-nav-card" data-view-target="bt-keyboard"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="bt-keyboard"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -536,7 +539,7 @@
           </div>
 
           <!-- 6. MQTT Bridge Shortcut -->
-          <div class="card settings-nav-card" data-view-target="mqtt"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="mqtt"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -555,7 +558,7 @@
           </div>
 
           <!-- 7. Network & Wi-Fi Shortcut -->
-          <div class="card settings-nav-card" data-view-target="network"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="network"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -574,7 +577,7 @@
           </div>
 
           <!-- 8. System Management & Services Shortcut -->
-          <div class="card settings-nav-card" data-view-target="system"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="system"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -594,7 +597,7 @@
           </div>
 
           <!-- Plugins & Marketplace Shortcut -->
-          <div class="card settings-nav-card" data-view-target="plugins"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="plugins"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -611,7 +614,7 @@
           </div>
 
           <!-- 9. Backup & Restore Shortcut -->
-          <div class="card settings-nav-card" data-view-target="backup"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="backup"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -631,7 +634,7 @@
           </div>
 
           <!-- 10. Multi-Hub Management Shortcut -->
-          <div class="card settings-nav-card" data-view-target="hubs" data-native-only="true"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="hubs" data-native-only="true"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>

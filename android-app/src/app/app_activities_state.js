@@ -377,6 +377,12 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     }
     if (!tabId || (tabId === 'hubs' && !this.isNative)) tabId = 'overview';
     this.currentTab = tabId;
+    const banner = document.getElementById('activityBanner');
+    const launcher = tabId === 'activity-remote';
+    if (banner && banner.classList.contains('on-launcher') !== launcher) {
+      banner.classList.toggle('on-launcher', launcher);
+      this.updateActivityBanner();
+    }
     if (pushHistory && typeof window !== 'undefined' && window.history) {
       if (window.location.hash !== `#${tabId}`) {
         window.history.pushState({ tab: tabId }, '', `#${tabId}`);
@@ -635,6 +641,10 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     const isTransitioning = Boolean(this.activitiesData.isTransitioning || this.wsProgress);
 
     this.updateSleepTimerControl(isOff, isTransitioning);
+    const banner = document.getElementById('activityBanner');
+    banner?.classList.toggle('standby', isOff && !isTransitioning);
+    banner?.classList.toggle('switching', isTransitioning);
+    document.querySelectorAll('.btn-start-act-idle').forEach(btn => { btn.disabled = isTransitioning; });
 
     const pwrBtn = document.getElementById('btnBannerPowerOff');
     if (pwrBtn) {
@@ -679,10 +689,16 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
       }
     }
 
+    // On the idle launcher the tiles already provide these actions. Avoid
+    // building another row of hidden buttons and fetching their icons.
+    if (isOff && !isTransitioning && banner?.classList.contains('on-launcher')) {
+      listEl.textContent = '';
+      return;
+    }
     listEl.innerHTML = acts.map(a => {
       const isActive = !isOff && String(a.id) === curId;
       const isTarget = isTransitioning && String(a.id) === String(this.activitiesData?.transitionTarget);
-      return `<button type="button" class="btn btn-xs ${isActive ? 'btn-primary' : 'btn-secondary'} banner-activity-btn ${isActive ? 'active' : ''} ${isTarget ? 'btn-switching' : ''}" data-act-id="${a.id}" ${isTransitioning ? 'disabled style="opacity:0.6;"' : ''}>${getActivityIconSvg(a.icon, a.type, 13)}${escapeHtml(a.name || a.label)}</button>`;
+      return `<button type="button" class="btn btn-xs ${isActive ? 'btn-primary' : 'btn-secondary'} banner-activity-btn ${isActive ? 'active' : ''} ${isTarget ? 'btn-switching' : ''}" data-act-id="${escapeHtml(a.id)}" ${isTransitioning ? 'disabled style="opacity:0.6;"' : ''}>${getActivityIconSvg(a.icon, a.type, 13)}${escapeHtml(a.name || a.label)}</button>`;
     }).join('');
 
     listEl.querySelectorAll('.banner-activity-btn').forEach(btn => {
