@@ -151,6 +151,7 @@ def main():
         check(acts.get("5", {}).get("suggest") == "skip", "an unrelated activity is suggested to skip", str(acts.get("5")))
 
         st, res = hub.http_post("/api/pair-session", {"action": "finish", "name": "Theatre Apple TV",
+                                                      "merge": False,
                                                       "activities": [{"id": "2", "mode": "replace", "replaces": "3"}]})
         check(st == 200, "finish is taken", str((st, res)))
         res = wait_stage(hub, ("done", "error"), timeout=15)

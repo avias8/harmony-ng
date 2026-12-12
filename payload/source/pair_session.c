@@ -8,6 +8,7 @@
 #include "config_store.h"
 #include "hub_events.h"
 #include "http_util.h"
+#include "net_device.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,12 +33,14 @@
 #define PS_RF_API_PORT     8092
 #define PS_MAX_SLOTS       6
 #define PS_BACKUP_SUFFIX   ".before-pair"
+#define PS_MERGE_SUFFIX    ".before-merge"
+#define PS_IR_WHEN         "prefer_ir"  /* the plugin setting that sends a merged command as IR */
 
 #ifndef HARMONY_DATA_DIR
 #define HARMONY_DATA_DIR "/data/harmony"
 #endif
 
-enum ps_job { JOB_NONE, JOB_DISCOVER, JOB_START, JOB_PIN, JOB_FINISH };
+enum ps_job { JOB_NONE, JOB_DISCOVER, JOB_START, JOB_PIN, JOB_FINISH, JOB_MERGE };
 
 static struct {
     pthread_mutex_t lock;
@@ -51,6 +54,7 @@ static struct {
     char message[192], error[192];
     char started_by[24];
     char device_id[32], device_name[128];
+    char merge_id[32], merge_name[128]; /* the IR device the plugin joins: one device, not two */
     cJSON *candidates;   /* array */
     cJSON *config;       /* the device's config: host, port and what the pairing learned */
     cJSON *activities;   /* suggestions */
@@ -168,6 +172,13 @@ static cJSON *state_json_locked(void) {
     cJSON_AddStringToObject(o, "message", S.message);
     cJSON_AddStringToObject(o, "device_id", S.device_id);
     cJSON_AddStringToObject(o, "device_name", S.device_name);
+    if (S.merge_id[0]) {
+        cJSON *mg = cJSON_AddObjectToObject(o, "merge_into");
+        cJSON_AddStringToObject(mg, "id", S.merge_id);
+        cJSON_AddStringToObject(mg, "name", S.merge_name);
+    } else {
+        cJSON_AddNullToObject(o, "merge_into");
+    }
     cJSON_AddItemToObject(o, "activities", S.activities ? cJSON_Duplicate(S.activities, 1) : cJSON_CreateArray());
     if (S.result) cJSON_AddItemToObject(o, "result", cJSON_Duplicate(S.result, 1));
     else cJSON_AddNullToObject(o, "result");
@@ -249,6 +260,7 @@ static void reset_locked(void) {
     S.pin_length = 0;
     S.message[0] = S.error[0] = S.started_by[0] = '\0';
     S.device_id[0] = S.device_name[0] = '\0';
+    S.merge_id[0] = S.merge_name[0] = '\0';
     cJSON_Delete(S.candidates); S.candidates = NULL;
     cJSON_Delete(S.config); S.config = NULL;
     cJSON_Delete(S.activities); S.activities = NULL;
@@ -345,9 +357,9 @@ static void device_for_host(const char *plugin, const char *host, char *out, siz
     const cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
     const cJSON *d = NULL;
     cJSON_ArrayForEach(d, devs) {
-        char pid[64];
-        if (!plugin_mgr_device_plugin_id(d, pid, sizeof(pid)) || strcmp(pid, plugin) != 0) continue;
-        const cJSON *cfg = cJSON_GetObjectItemCaseSensitive(d, "config");
+        /* a combined device holds the plugin's settings under "plugins" */
+        if (!device_has_plugin_id(d, plugin)) continue;
+        const cJSON *cfg = device_plugin_config(d, plugin);
         const char *h = json_str(cfg, "host");
         if (h && strcmp(h, host) == 0) {
             const cJSON *id = cJSON_GetObjectItemCaseSensitive(d, "id");
@@ -492,6 +504,187 @@ int pair_device_matches(const cJSON *dev, const cJSON *rules) {
     return 0;
 }
 
+static int str_eq(const cJSON *j, const char *s);
+
+/* ---- one device, not two: a network plugin joins the IR device it replaces ---- */
+
+/* A device plugin can join, so that it becomes one combined device: an IR device (no plugin, no
+ * network connection, not Bluetooth or MQTT), or a combined device without a main plugin */
+static int merge_target_ok(const cJSON *d, const char *plugin) {
+    if (!cJSON_IsObject(d) || device_has_plugin_id(d, plugin) || plugin_mgr_device_plugin_id(d, NULL, 0)) return 0;
+    if (device_is_combined(d)) return 1;
+    if (net_device_kind(d)) return 0;
+    const char *t = json_str(d, "type");
+    if (t && (strcasecmp(t, "MQTT") == 0 || strcasecmp(t, "BT") == 0 || strcasecmp(t, "BTHID") == 0 ||
+              strcasestr(t, "bluetooth"))) return 0;
+    const cJSON *jm = cJSON_GetObjectItemCaseSensitive(d, "mqttEnabled");
+    return !(cJSON_IsTrue(jm) || (cJSON_IsNumber(jm) && jm->valueint > 0));
+}
+
+/* A copy of the stored device id, or NULL */
+static cJSON *device_copy(const char *id) {
+    cJSON *out = NULL;
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *d = NULL;
+    cJSON_ArrayForEach(d, root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL) {
+        if (!out && str_eq(cJSON_GetObjectItemCaseSensitive(d, "id"), id)) out = cJSON_Duplicate(d, 1);
+    }
+    config_store_release(&snap);
+    return out;
+}
+
+/* The device a pairing of plugin merges into: one its replaces_match names that it can join,
+ * the one an activity suggestion replaces first (acts). None for a plugin without the rules. */
+static void find_merge_target(const char *plugin, const cJSON *acts, char *out, size_t out_sz,
+                              char *name, size_t name_sz) {
+    out[0] = name[0] = '\0';
+    cJSON *rules = plugin_mgr_get_manifest_item(plugin, "replaces_match");
+    if (!cJSON_IsArray(rules) || !cJSON_GetArraySize(rules)) {
+        cJSON_Delete(rules);
+        return;
+    }
+    int best = 0;
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *d = NULL;
+    cJSON_ArrayForEach(d, root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL) {
+        if (!merge_target_ok(d, plugin) || !pair_device_matches(d, rules)) continue;
+        char did[32];
+        id_of(cJSON_GetObjectItemCaseSensitive(d, "id"), did, sizeof(did));
+        if (!did[0]) continue;
+        int score = 1;
+        const cJSON *a = NULL;
+        cJSON_ArrayForEach(a, acts) {
+            if (str_eq(cJSON_GetObjectItemCaseSensitive(a, "replaces"), did)) score = 2;
+        }
+        if (score > best) {
+            best = score;
+            copy_s(out, out_sz, did);
+            copy_s(name, name_sz, json_str(d, "name") ? json_str(d, "name") : did);
+        }
+    }
+    config_store_release(&snap);
+    cJSON_Delete(rules);
+}
+
+/* The device-save that makes target the combined device of plugin: the plugin's commands first,
+ * each taking over the IR command of its name (its code stays, as the IR alternative sent while
+ * the plugin setting PS_IR_WHEN is on, and so does its id: bindings that name it still find it),
+ * then the IR commands the plugin has no command for. One command per name, so a key or step
+ * that names a command finds one. names gets the names of the plugin commands. */
+static cJSON *merged_device_save(const cJSON *target, const char *plugin, const cJSON *config,
+                                 const cJSON *plugin_cmds, cJSON *names) {
+    int combined = device_is_combined(target);
+    char tid[32];
+    id_of(cJSON_GetObjectItemCaseSensitive(target, "id"), tid, sizeof(tid));
+    cJSON *save = cJSON_CreateObject();
+    cJSON_AddStringToObject(save, "deviceId", tid);
+    cJSON_AddStringToObject(save, "type", "Combined");
+    cJSON_AddStringToObject(save, "plugin", plugin);
+    cJSON_AddItemToObject(save, "config", config ? cJSON_Duplicate(config, 1) : cJSON_CreateObject());
+    cJSON *plugins = cJSON_AddObjectToObject(save, "plugins");
+    const cJSON *pc = NULL;
+    cJSON_ArrayForEach(pc, cJSON_GetObjectItemCaseSensitive(target, "plugins")) {
+        if (pc->string && strcmp(pc->string, plugin) != 0) cJSON_AddItemToObject(plugins, pc->string, cJSON_Duplicate(pc, 1));
+    }
+    cJSON_AddItemToObject(plugins, plugin, config ? cJSON_Duplicate(config, 1) : cJSON_CreateObject());
+    cJSON *tr = cJSON_AddArrayToObject(save, "transports");
+    const cJSON *t = NULL;
+    if (combined) {
+        cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(target, "transports")) {
+            if (cJSON_IsString(t) && !list_has(tr, t->valuestring)) cJSON_AddItemToArray(tr, cJSON_CreateString(t->valuestring));
+        }
+    }
+    if (!cJSON_GetArraySize(tr)) cJSON_AddItemToArray(tr, cJSON_CreateString("ir"));
+    if (!list_has(tr, "plugin")) cJSON_AddItemToArray(tr, cJSON_CreateString("plugin"));
+
+    const cJSON *tcmds = cJSON_GetObjectItemCaseSensitive(target, "commands");
+    int n = cJSON_GetArraySize(tcmds);
+    char *used = calloc((size_t)n + 1, 1);
+    cJSON *cmds = cJSON_AddArrayToObject(save, "commands");
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, plugin_cmds) {
+        const char *cn = json_str(c, "name");
+        if (!cn || !cn[0] || list_has(names, cn)) continue;
+        cJSON *nc = cJSON_Duplicate(c, 1);
+        cJSON_DeleteItemFromObjectCaseSensitive(nc, "transport");
+        cJSON_DeleteItemFromObjectCaseSensitive(nc, "plugin");
+        cJSON_AddStringToObject(nc, "transport", "plugin");
+        cJSON_AddStringToObject(nc, "plugin", plugin);
+        const char *kc = json_str(nc, "keyCode");
+        if (kc && !cJSON_GetObjectItemCaseSensitive(nc, "raw")) cJSON_AddStringToObject(nc, "raw", kc);
+        int i = 0;
+        cJSON_ArrayForEach(t, tcmds) {
+            const char *tn = json_str(t, "name");
+            if (used && !used[i] && tn && strcmp(tn, cn) == 0 &&
+                (!combined || device_command_transport(target, t) == DEV_TR_IR)) {
+                const char *ir = json_str(t, "keyCode");
+                if (!ir || !ir[0]) ir = json_str(t, "raw");
+                if (ir && ir[0]) {
+                    used[i] = 1;
+                    static const char *const drop[] = { "id", "irKeyCode", "irWhen", "port", "repeats" };
+                    for (size_t k = 0; k < sizeof(drop) / sizeof(drop[0]); k++) cJSON_DeleteItemFromObjectCaseSensitive(nc, drop[k]);
+                    const cJSON *tid_j = cJSON_GetObjectItemCaseSensitive(t, "id");
+                    if (cJSON_IsString(tid_j)) cJSON_AddStringToObject(nc, "id", tid_j->valuestring);
+                    cJSON_AddStringToObject(nc, "irKeyCode", ir);
+                    cJSON_AddStringToObject(nc, "irWhen", PS_IR_WHEN);
+                    const cJSON *pj = cJSON_GetObjectItemCaseSensitive(t, "port");
+                    const cJSON *rj = cJSON_GetObjectItemCaseSensitive(t, "repeats");
+                    if (pj) cJSON_AddItemToObject(nc, "port", cJSON_Duplicate(pj, 1));
+                    if (rj) cJSON_AddItemToObject(nc, "repeats", cJSON_Duplicate(rj, 1));
+                    break;
+                }
+            }
+            i++;
+        }
+        cJSON_AddItemToArray(cmds, nc);
+        cJSON_AddItemToArray(names, cJSON_CreateString(cn));
+    }
+    int i = 0;
+    cJSON_ArrayForEach(t, tcmds) {
+        if (!used || !used[i]) {
+            cJSON *nc = cJSON_Duplicate(t, 1);
+            if (!combined && !cJSON_GetObjectItemCaseSensitive(nc, "transport")) cJSON_AddStringToObject(nc, "transport", "ir");
+            cJSON_AddItemToArray(cmds, nc);
+        }
+        i++;
+    }
+    free(used);
+    return save;
+}
+
+/* Points every reference to device from at device into: "deviceId", "targetDevice" and
+ * "numpadDevice" values, and "deviceIds" lists (into once). Returns how many it changed. */
+static int retarget_refs(cJSON *node, const char *from, const char *into) {
+    int n = 0;
+    cJSON *next = NULL;
+    for (cJSON *c = node ? node->child : NULL; c; c = next) {
+        next = c->next;
+        if (c->string && (strcmp(c->string, "deviceId") == 0 || strcmp(c->string, "targetDevice") == 0 ||
+                          strcmp(c->string, "numpadDevice") == 0) && str_eq(c, from)) {
+            cJSON_ReplaceItemViaPointer(node, c, cJSON_CreateString(into));
+            n++;
+        } else if (c->string && strcmp(c->string, "deviceIds") == 0 && cJSON_IsArray(c)) {
+            int has_into = 0;
+            const cJSON *e0 = NULL;
+            cJSON_ArrayForEach(e0, c) has_into |= str_eq(e0, into);
+            cJSON *en = NULL;
+            for (cJSON *e = c->child; e; e = en) {
+                en = e->next;
+                if (!str_eq(e, from)) continue;
+                if (has_into) cJSON_Delete(cJSON_DetachItemViaPointer(c, e));
+                else cJSON_ReplaceItemViaPointer(c, e, cJSON_CreateString(into));
+                has_into = 1;
+                n++;
+            }
+        } else if (cJSON_IsObject(c) || cJSON_IsArray(c)) {
+            n += retarget_refs(c, from, into);
+        }
+    }
+    return n;
+}
+
 /* Every activity, with what to suggest: "keep" (it uses the device already), "replace" (it uses a
  * device the plugin replaces, e.g. the IR Apple TV) or "skip" */
 static cJSON *suggest_activities(const char *plugin, const char *dev_id) {
@@ -529,9 +722,7 @@ static cJSON *suggest_activities(const char *plugin, const char *dev_id) {
                 char did[32];
                 id_of(cJSON_GetObjectItemCaseSensitive(d, "id"), did, sizeof(did));
                 if (strcmp(did, uid) != 0) continue;
-                char pid[64];
-                int is_same_plugin = plugin_mgr_device_plugin_id(d, pid, sizeof(pid)) && strcmp(pid, plugin) == 0;
-                if (!is_same_plugin && pair_device_matches(d, rules)) {
+                if (!device_has_plugin_id(d, plugin) && pair_device_matches(d, rules)) {
                     copy_s(replaces, sizeof(replaces), uid);
                     suggest = "replace";
                 }
@@ -577,11 +768,16 @@ static void enter_paired(const cJSON *learned, unsigned gen) {
     pthread_mutex_unlock(&S.lock);
 
     cJSON *acts = suggest_activities(plugin, dev_id);
+    /* a new device joins the IR device it replaces (unless the finish says merge: false) */
+    char merge_id[32] = "", merge_name[128] = "";
+    if (!dev_id[0]) find_merge_target(plugin, acts, merge_id, sizeof(merge_id), merge_name, sizeof(merge_name));
     pthread_mutex_lock(&S.lock);
     if (gen == S.gen) {
         cJSON_Delete(S.activities);
         S.activities = acts;
         acts = NULL;
+        copy_s(S.merge_id, sizeof(S.merge_id), merge_id);
+        copy_s(S.merge_name, sizeof(S.merge_name), merge_name);
         copy_s(S.stage, sizeof(S.stage), "paired");
         copy_s(S.message, sizeof(S.message), "Paired. Name it and choose its activities.");
         S.error[0] = '\0';
@@ -802,13 +998,17 @@ static cJSON *device_command_names(const char *dev_id) {
     return out;
 }
 
-static void backup_file(const char *path) {
+static void backup_file_as(const char *path, const char *suffix) {
     char *txt = read_file_text(path, PS_MAP_MAX * 4);
     if (!txt) return;
     char bak[256];
-    snprintf(bak, sizeof(bak), "%s" PS_BACKUP_SUFFIX, path);
+    snprintf(bak, sizeof(bak), "%s%s", path, suffix);
     if (write_file_atomic(bak, txt) != 0) printf("[-] Pairing: could not back up %s\n", path);
     free(txt);
+}
+
+static void backup_file(const char *path) {
+    backup_file_as(path, PS_BACKUP_SUFFIX);
 }
 
 /* A remote with a screen: anything but the Companion and the Smart Control */
@@ -817,11 +1017,30 @@ static int map_has_screen(const cJSON *map) {
     return !(r && (strcasestr(r, "Companion") || strcasestr(r, "Smart Control")));
 }
 
+/* The plugin's default and optional commands, one per name */
+static cJSON *plugin_command_list(const cJSON *dev_def) {
+    cJSON *cmds = cJSON_CreateArray();
+    const char *lists[2] = { "default_commands", "optional_commands" };
+    for (int l = 0; l < 2; l++) {
+        const cJSON *c = NULL;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev_def, lists[l])) {
+            const char *cn = json_str(c, "name");
+            if (!cn) continue;
+            int dup = 0;
+            const cJSON *e = NULL;
+            cJSON_ArrayForEach(e, cmds) dup |= json_str(e, "name") && strcmp(json_str(e, "name"), cn) == 0;
+            if (!dup) cJSON_AddItemToArray(cmds, cJSON_Duplicate(c, 1));
+        }
+    }
+    return cmds;
+}
+
 static void job_finish(cJSON *req, unsigned gen) {
     pthread_mutex_lock(&S.lock);
-    char plugin[64], dev_id[32];
+    char plugin[64], dev_id[32], merge_id[32];
     copy_s(plugin, sizeof(plugin), S.plugin);
     copy_s(dev_id, sizeof(dev_id), S.device_id);
+    copy_s(merge_id, sizeof(merge_id), S.merge_id);
     cJSON *config = S.config ? cJSON_Duplicate(S.config, 1) : cJSON_CreateObject();
     char name[128];
     copy_s(name, sizeof(name), S.device_name[0] ? S.device_name : S.plugin_name);
@@ -841,34 +1060,59 @@ static void job_finish(cJSON *req, unsigned gen) {
         backup_file(path); /* nothing when the slot has no map */
     }
 
-    /* 1. The device */
+    /* 1. The device: a new one, the IR device it replaces made combined (merged), or the device
+     * of an earlier pairing (re-pair) */
     cJSON *dev_def = plugin_mgr_get_device_definition(plugin);
-    cJSON *save = cJSON_CreateObject();
+    cJSON *save = NULL;
     int created = !dev_id[0];
-    if (!created) cJSON_AddStringToObject(save, "deviceId", dev_id);
-    cJSON_AddStringToObject(save, "name", name);
-    cJSON_AddStringToObject(save, "plugin", plugin);
-    cJSON_AddItemToObject(save, "config", config);
-    if (created) {
-        char type[96];
-        snprintf(type, sizeof(type), "plugin:%s", plugin);
-        cJSON_AddStringToObject(save, "type", type);
-        const char *mf = json_str(dev_def, "manufacturer");
-        if (mf) cJSON_AddStringToObject(save, "manufacturer", mf);
-        cJSON *cmds = cJSON_AddArrayToObject(save, "commands");
-        const char *lists[2] = { "default_commands", "optional_commands" };
-        for (int l = 0; l < 2; l++) {
-            const cJSON *c = NULL;
-            cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev_def, lists[l])) {
-                const char *cn = json_str(c, "name");
-                if (!cn) continue;
-                int dup = 0;
-                const cJSON *e = NULL;
-                cJSON_ArrayForEach(e, cmds) dup |= json_str(e, "name") && strcmp(json_str(e, "name"), cn) == 0;
-                if (!dup) cJSON_AddItemToArray(cmds, cJSON_Duplicate(c, 1));
+    const cJSON *jmerge = cJSON_GetObjectItemCaseSensitive(req, "merge");
+    cJSON *target = (created && merge_id[0] && !cJSON_IsFalse(jmerge)) ? device_copy(merge_id) : NULL;
+    if (target && !merge_target_ok(target, plugin)) {
+        cJSON_Delete(target);
+        target = NULL;
+    }
+    int merged = target != NULL;
+    cJSON *plugin_names = cJSON_CreateArray();
+    if (merged) {
+        created = 0;
+        cJSON *pcmds = plugin_command_list(dev_def);
+        save = merged_device_save(target, plugin, config, pcmds, plugin_names);
+        cJSON_Delete(pcmds);
+        /* the device keeps its name unless the finish gives one */
+        if (rname && rname[0]) cJSON_AddStringToObject(save, "name", rname);
+        else copy_s(name, sizeof(name), json_str(target, "name") ? json_str(target, "name") : name);
+        cJSON_Delete(target);
+    } else {
+        save = cJSON_CreateObject();
+        cJSON *known = created ? NULL : device_copy(dev_id);
+        if (!created) cJSON_AddStringToObject(save, "deviceId", dev_id);
+        cJSON_AddStringToObject(save, "name", name);
+        if (known && device_is_combined(known)) {
+            /* a combined device: only this plugin's settings change, its main plugin stays */
+            char main_pid[64] = "";
+            if (!plugin_mgr_device_plugin_id(known, main_pid, sizeof(main_pid))) copy_s(main_pid, sizeof(main_pid), plugin);
+            cJSON_AddStringToObject(save, "plugin", main_pid);
+            cJSON *pl = cJSON_AddObjectToObject(save, "plugins");
+            const cJSON *pc = NULL;
+            cJSON_ArrayForEach(pc, cJSON_GetObjectItemCaseSensitive(known, "plugins")) {
+                if (pc->string && strcmp(pc->string, plugin) != 0) cJSON_AddItemToObject(pl, pc->string, cJSON_Duplicate(pc, 1));
             }
+            cJSON_AddItemToObject(pl, plugin, cJSON_Duplicate(config, 1));
+        } else {
+            cJSON_AddStringToObject(save, "plugin", plugin);
+            cJSON_AddItemToObject(save, "config", cJSON_Duplicate(config, 1));
+        }
+        cJSON_Delete(known);
+        if (created) {
+            char type[96];
+            snprintf(type, sizeof(type), "plugin:%s", plugin);
+            cJSON_AddStringToObject(save, "type", type);
+            const char *mf = json_str(dev_def, "manufacturer");
+            if (mf) cJSON_AddStringToObject(save, "manufacturer", mf);
+            cJSON_AddItemToObject(save, "commands", plugin_command_list(dev_def));
         }
     }
+    cJSON_Delete(config);
     int code = 0;
     cJSON *resp = loop_json("POST", "/api/device-save", save, &code);
     cJSON_Delete(save);
@@ -881,18 +1125,23 @@ static void job_finish(cJSON *req, unsigned gen) {
         snprintf(msg, sizeof(msg), "The device could not be saved (%d): %s", code, e ? e : "no answer");
         cJSON_Delete(resp);
         cJSON_Delete(result);
+        cJSON_Delete(plugin_names);
         set_error(msg);
         return;
     }
     cJSON_Delete(resp);
     cJSON_AddStringToObject(result, "device_id", got_id);
     cJSON_AddBoolToObject(result, "created", created);
+    cJSON_AddBoolToObject(result, "merged", merged);
     pthread_mutex_lock(&S.lock);
     copy_s(S.device_id, sizeof(S.device_id), got_id);
     copy_s(S.device_name, sizeof(S.device_name), name);
     pthread_mutex_unlock(&S.lock);
 
     cJSON *new_cmds = device_command_names(got_id);
+    /* what a replaced key or step may move to: on a merged device only its plugin commands (a key
+     * of an IR command the plugin lacks stays as it is, on the same device) */
+    const cJSON *rw_cmds = merged ? plugin_names : new_cmds;
     cJSON *replaces = plugin_mgr_get_manifest_item(plugin, "replaces");
     cJSON *remote_keys = plugin_mgr_get_manifest_item(plugin, "remote_keys");
     cJSON *res_acts = cJSON_AddArrayToObject(result, "activities");
@@ -919,7 +1168,10 @@ static void job_finish(cJSON *req, unsigned gen) {
         const char *mode = json_str(choice, "mode");
         if (!aid[0] || !mode || (strcmp(mode, "replace") != 0 && strcmp(mode, "add") != 0)) continue;
         int is_replace = strcmp(mode, "replace") == 0;
-        if (is_replace && (!old[0] || strcmp(old, got_id) == 0)) continue;
+        /* merged: the activity keeps its device, and its keys and steps move to the plugin's
+         * commands where the plugin has one; nothing is removed */
+        int in_place = merged && is_replace && old[0] && strcmp(old, got_id) == 0;
+        if (is_replace && !in_place && (!old[0] || strcmp(old, got_id) == 0)) continue;
         cJSON *act = NULL, *a = NULL;
         cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(acts_all, "activities")) {
             if (str_eq(cJSON_GetObjectItemCaseSensitive(a, "id"), aid)) act = a;
@@ -944,8 +1196,12 @@ static void job_finish(cJSON *req, unsigned gen) {
             idx++;
         }
         int steps = 0;
-        if (is_replace) {
-            const char *seqs[2] = { "startSequence", "stopSequence" };
+        const char *seqs[2] = { "startSequence", "stopSequence" };
+        if (in_place) {
+            for (int q = 0; q < 2; q++)
+                steps += pair_replace_device_refs(cJSON_GetObjectItemCaseSensitive(act, seqs[q]), got_id, got_id,
+                                                  replaces, rw_cmds, NULL);
+        } else if (is_replace) {
             for (int q = 0; q < 2; q++) {
                 cJSON *seq = cJSON_GetObjectItemCaseSensitive(act, seqs[q]);
                 steps += pair_replace_device_refs(seq, old, got_id, replaces, new_cmds, NULL);
@@ -962,7 +1218,9 @@ static void job_finish(cJSON *req, unsigned gen) {
                 }
             }
         }
-        if (is_replace && old_idx >= 0) {
+        if (in_place) {
+            /* the device list stays */
+        } else if (is_replace && old_idx >= 0) {
             if (has_new) cJSON_DeleteItemFromArray(ids, old_idx);
             else cJSON_ReplaceItemInArray(ids, old_idx, cJSON_CreateString(got_id));
         } else if (!has_new) {
@@ -984,7 +1242,7 @@ static void job_finish(cJSON *req, unsigned gen) {
             cJSON *am = cJSON_GetObjectItemCaseSensitive(acts_map, aid);
             int k = 0;
             if (is_replace && am) {
-                k += pair_replace_device_refs(am, old, got_id, replaces, new_cmds, kept);
+                k += pair_replace_device_refs(am, old, got_id, replaces, rw_cmds, in_place ? NULL : kept);
             }
             if (!is_replace || !am) {
                 if (!am) am = cJSON_AddObjectToObject(acts_map, aid);
@@ -1022,7 +1280,9 @@ static void job_finish(cJSON *req, unsigned gen) {
             cJSON_DeleteItemFromObjectCaseSensitive(devs_map, got_id);
             dm = cJSON_AddObjectToObject(devs_map, got_id);
         }
-        int k = add_keys(dm, cJSON_GetObjectItemCaseSensitive(remote_keys, "all"), got_id, new_cmds);
+        /* merged: the device's page had the IR device's own keys; they move like an activity's */
+        int k = merged ? pair_replace_device_refs(dm, got_id, got_id, replaces, rw_cmds, NULL) : 0;
+        k += add_keys(dm, cJSON_GetObjectItemCaseSensitive(remote_keys, "all"), got_id, new_cmds);
         if (map_has_screen(m)) k += add_keys(dm, cJSON_GetObjectItemCaseSensitive(remote_keys, "touchpad"), got_id, new_cmds);
         if (k) maps_changed[slot] = 1;
     }
@@ -1047,6 +1307,7 @@ static void job_finish(cJSON *req, unsigned gen) {
     }
     cJSON_AddStringToObject(result, "backups", PS_BACKUP_SUFFIX);
     cJSON_Delete(new_cmds);
+    cJSON_Delete(plugin_names);
     cJSON_Delete(replaces);
     cJSON_Delete(remote_keys);
 
@@ -1060,6 +1321,207 @@ static void job_finish(cJSON *req, unsigned gen) {
         result = NULL;
         copy_s(S.stage, sizeof(S.stage), "done");
         copy_s(S.message, sizeof(S.message), "Done");
+    }
+    pthread_mutex_unlock(&S.lock);
+    cJSON_Delete(result);
+    publish();
+}
+
+/* Devices a network pairing split in two, before pairings merged: a plugin device and an IR
+ * device its plugin's replaces_match names that it can join. [{from, from_name, into, into_name,
+ * plugin}] */
+static cJSON *merge_offers(void) {
+    cJSON *out = cJSON_CreateArray();
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    const cJSON *p = NULL;
+    cJSON_ArrayForEach(p, devs) {
+        char pid[64];
+        if (device_is_combined(p) || !plugin_mgr_device_plugin_id(p, pid, sizeof(pid))) continue;
+        cJSON *rules = plugin_mgr_get_manifest_item(pid, "replaces_match");
+        const cJSON *d = NULL;
+        cJSON_ArrayForEach(d, (cJSON_IsArray(rules) ? devs : NULL)) {
+            if (d == p || !merge_target_ok(d, pid) || !pair_device_matches(d, rules)) continue;
+            char fid[32], iid[32];
+            id_of(cJSON_GetObjectItemCaseSensitive(p, "id"), fid, sizeof(fid));
+            id_of(cJSON_GetObjectItemCaseSensitive(d, "id"), iid, sizeof(iid));
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "from", fid);
+            cJSON_AddStringToObject(o, "from_name", json_str(p, "name") ? json_str(p, "name") : fid);
+            cJSON_AddStringToObject(o, "into", iid);
+            cJSON_AddStringToObject(o, "into_name", json_str(d, "name") ? json_str(d, "name") : iid);
+            cJSON_AddStringToObject(o, "plugin", pid);
+            cJSON_AddItemToArray(out, o);
+        }
+        cJSON_Delete(rules);
+    }
+    config_store_release(&snap);
+    return out;
+}
+
+static void merge_error(cJSON *result, const char *msg) {
+    cJSON_Delete(result);
+    set_error(msg);
+}
+
+/* Merges plugin device from into the IR device into: into becomes the combined device (from's
+ * settings, so no new pairing, and from's commands), everything that used from uses into, and
+ * from is deleted. Backups: PS_MERGE_SUFFIX. */
+static void job_merge(cJSON *req, unsigned gen) {
+    char from[32], into[32], pid[64] = "";
+    id_of(cJSON_GetObjectItemCaseSensitive(req, "from"), from, sizeof(from));
+    id_of(cJSON_GetObjectItemCaseSensitive(req, "into"), into, sizeof(into));
+    set_stage("applying", "Merging the devices");
+    cJSON *result = cJSON_CreateObject();
+    cJSON *fdev = from[0] ? device_copy(from) : NULL;
+    cJSON *idev = into[0] ? device_copy(into) : NULL;
+    int ok = fdev && idev && strcmp(from, into) != 0 && !device_is_combined(fdev) &&
+             plugin_mgr_device_plugin_id(fdev, pid, sizeof(pid)) && merge_target_ok(idev, pid);
+    if (!ok) {
+        cJSON_Delete(fdev);
+        cJSON_Delete(idev);
+        merge_error(result, "These two devices cannot be merged");
+        return;
+    }
+    char path[160];
+    backup_file_as(HARMONY_DATA_DIR "/config/devices.json", PS_MERGE_SUFFIX);
+    backup_file_as(HARMONY_DATA_DIR "/config/activities.json", PS_MERGE_SUFFIX);
+    for (int slot = 1; slot <= PS_MAX_SLOTS; slot++) {
+        snprintf(path, sizeof(path), HARMONY_DATA_DIR "/remote_slot%d_map.json", slot);
+        backup_file_as(path, PS_MERGE_SUFFIX);
+    }
+
+    /* 1. into becomes the combined device */
+    cJSON *names = cJSON_CreateArray();
+    cJSON *save = merged_device_save(idev, pid, device_plugin_config(fdev, pid),
+                                     cJSON_GetObjectItemCaseSensitive(fdev, "commands"), names);
+    cJSON_Delete(names);
+    int code = 0;
+    cJSON *resp = loop_json("POST", "/api/device-save", save, &code);
+    cJSON_Delete(save);
+    cJSON_Delete(resp);
+    cJSON_Delete(fdev);
+    cJSON_Delete(idev);
+    if (code != 200) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "The device could not be saved (%d)", code);
+        merge_error(result, msg);
+        return;
+    }
+
+    /* 2. Activities */
+    int n_acts = 0;
+    cJSON *acts_all = config_store_activities_copy();
+    cJSON *a = NULL;
+    cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(acts_all, "activities")) {
+        if (!retarget_refs(a, from, into)) continue;
+        int ac = 0;
+        cJSON_Delete(loop_json("POST", "/api/activity-save", a, &ac));
+        if (ac == 200) n_acts++;
+        else printf("[-] Merge: saving an activity failed (%d)\n", ac);
+    }
+    cJSON_Delete(acts_all);
+
+    /* 3. Other devices: power sequences and the Bluetooth trigger */
+    cJSON *devs_all = config_store_devices_copy();
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(devs_all, "devices")) {
+        char did[32];
+        id_of(cJSON_GetObjectItemCaseSensitive(d, "id"), did, sizeof(did));
+        if (!did[0] || strcmp(did, from) == 0) continue;
+        cJSON *ds = cJSON_CreateObject();
+        int changed = 0;
+        const char *seqs[2] = { "powerOnSequence", "powerOffSequence" };
+        for (int q = 0; q < 2; q++) {
+            cJSON *seq = cJSON_GetObjectItemCaseSensitive(d, seqs[q]);
+            if (seq && retarget_refs(seq, from, into)) {
+                cJSON_AddItemToObject(ds, seqs[q], cJSON_Duplicate(seq, 1));
+                changed = 1;
+            }
+        }
+        if (str_eq(cJSON_GetObjectItemCaseSensitive(d, "btTriggerDeviceId"), from)) {
+            cJSON_AddStringToObject(ds, "btTriggerDeviceId", into);
+            changed = 1;
+        }
+        if (changed) {
+            cJSON_AddStringToObject(ds, "deviceId", did);
+            int dc = 0;
+            cJSON_Delete(loop_json("POST", "/api/device-save", ds, &dc));
+            if (dc != 200) printf("[-] Merge: saving device %s failed (%d)\n", did, dc);
+        }
+        cJSON_Delete(ds);
+    }
+    cJSON_Delete(devs_all);
+
+    /* 4. The keys of every remote: from's page joins into's (from's keys win), every binding moves */
+    int n_maps = 0;
+    for (int slot = 1; slot <= PS_MAX_SLOTS; slot++) {
+        snprintf(path, sizeof(path), HARMONY_DATA_DIR "/remote_slot%d_map.json", slot);
+        char *txt = read_file_text(path, PS_MAP_MAX);
+        cJSON *m = txt ? cJSON_Parse(txt) : NULL;
+        free(txt);
+        if (!cJSON_IsObject(m)) {
+            cJSON_Delete(m);
+            continue;
+        }
+        int k = 0;
+        cJSON *dm = cJSON_GetObjectItemCaseSensitive(m, "devices");
+        cJSON *fpage = cJSON_IsObject(dm) ? cJSON_DetachItemFromObjectCaseSensitive(dm, from) : NULL;
+        if (fpage) {
+            cJSON *ipage = cJSON_GetObjectItemCaseSensitive(dm, into);
+            if (!cJSON_IsObject(ipage)) {
+                cJSON_DeleteItemFromObjectCaseSensitive(dm, into);
+                ipage = cJSON_AddObjectToObject(dm, into);
+            }
+            cJSON *kb = NULL;
+            while ((kb = fpage->child) != NULL) {
+                cJSON_DetachItemViaPointer(fpage, kb);
+                if (kb->string) cJSON_DeleteItemFromObjectCaseSensitive(ipage, kb->string);
+                cJSON_AddItemToObject(ipage, kb->string ? kb->string : "", kb);
+            }
+            cJSON_Delete(fpage);
+            k++;
+        }
+        k += retarget_refs(m, from, into);
+        if (k) {
+            char p2[64];
+            snprintf(p2, sizeof(p2), "/api/rf-mapping-save?slot=%d", slot);
+            int mc = 0;
+            cJSON_Delete(loop_json("POST", p2, m, &mc));
+            if (mc == 200) n_maps++;
+            else printf("[-] Merge: saving the keys of slot %d failed (%d)\n", slot, mc);
+        }
+        cJSON_Delete(m);
+    }
+
+    /* 5. from is unused now */
+    cJSON *del = cJSON_CreateObject();
+    cJSON_AddStringToObject(del, "deviceId", from);
+    int dcode = 0;
+    cJSON *dresp = loop_json("POST", "/api/device-delete", del, &dcode);
+    cJSON_Delete(del);
+    cJSON_Delete(dresp);
+
+    char *r = NULL;
+    (void)loop_http(S.http_port, "POST", "/api/rf/push-config", "", &r, 3000);
+    free(r);
+    plugin_connect_refresh();
+
+    cJSON_AddStringToObject(result, "device_id", into);
+    cJSON_AddStringToObject(result, "removed", from);
+    cJSON_AddBoolToObject(result, "deleted", dcode == 200);
+    cJSON_AddNumberToObject(result, "activities", n_acts);
+    cJSON_AddNumberToObject(result, "maps", n_maps);
+    cJSON_AddStringToObject(result, "backups", PS_MERGE_SUFFIX);
+    pthread_mutex_lock(&S.lock);
+    if (gen == S.gen) {
+        copy_s(S.device_id, sizeof(S.device_id), into);
+        cJSON_Delete(S.result);
+        S.result = result;
+        result = NULL;
+        copy_s(S.stage, sizeof(S.stage), "done");
+        copy_s(S.message, sizeof(S.message), dcode == 200 ? "Merged" : "Merged; the old device could not be deleted");
     }
     pthread_mutex_unlock(&S.lock);
     cJSON_Delete(result);
@@ -1083,6 +1545,7 @@ static void *job_thread(void *arg) {
         case JOB_START: job_start(j->gen); break;
         case JOB_PIN: job_pin(j->pin, j->gen); break;
         case JOB_FINISH: job_finish(j->fin, j->gen); break;
+        case JOB_MERGE: job_merge(j->fin, j->gen); break;
         default: break;
     }
     cJSON_Delete(j->fin);
@@ -1166,7 +1629,11 @@ int http_api_pair_session_handle(int client_fd, const char *method, const char *
     (void)req;
     if (strcmp(path, "/api/pair-session") != 0) return 0;
     if (strcmp(method, "GET") == 0) {
-        reply_state(client_fd, 200, NULL);
+        cJSON *o = pair_session_state();
+        if (o) cJSON_AddItemToObject(o, "merge_offers", merge_offers());
+        send_cjson_resp(client_fd, 200, o);
+        cJSON_Delete(o);
+        close(client_fd);
         return 1;
     }
     if (strcmp(method, "POST") != 0) {
@@ -1178,7 +1645,7 @@ int http_api_pair_session_handle(int client_fd, const char *method, const char *
     const char *action = json_str(j, "action");
     if (!cJSON_IsObject(j) || !action) {
         cJSON_Delete(j);
-        reply_state(client_fd, 400, "Give an action: discover, start, pin, finish or cancel");
+        reply_state(client_fd, 400, "Give an action: discover, start, pin, finish, merge or cancel");
         return 1;
     }
     int force = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "force"));
@@ -1293,6 +1760,26 @@ int http_api_pair_session_handle(int client_fd, const char *method, const char *
             copy_s(S.stage, sizeof(S.stage), "applying");
             copy_s(S.message, sizeof(S.message), "Saving");
             queue_locked(JOB_FINISH);
+            changed = 1;
+        }
+    } else if (strcmp(action, "merge") == 0) {
+        /* a device a pairing split in two becomes one: {"from": plugin device, "into": IR device} */
+        char f[32], t[32];
+        id_of(cJSON_GetObjectItemCaseSensitive(j, "from"), f, sizeof(f));
+        id_of(cJSON_GetObjectItemCaseSensitive(j, "into"), t, sizeof(t));
+        if (session_busy_locked() && !force) {
+            err = "Another pairing is running; cancel it or send force: true";
+            code = 409;
+        } else if (!f[0] || !t[0]) {
+            err = "Give from and into: the two device ids";
+            code = 400;
+        } else {
+            reset_locked();
+            copy_s(S.started_by, sizeof(S.started_by), who);
+            S.job_finish = cJSON_Duplicate(j, 1);
+            copy_s(S.stage, sizeof(S.stage), "applying");
+            copy_s(S.message, sizeof(S.message), "Merging the devices");
+            queue_locked(JOB_MERGE);
             changed = 1;
         }
     } else {
