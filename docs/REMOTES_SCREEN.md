@@ -46,13 +46,41 @@ call to start. `Remotes::apply` takes every frame; `Remotes::who_pressed` names 
 
 ## The drawings
 
-`design::Family` per kind of remote (`Remote::family`, from the RF `model`):
-Touchscreen (Ultimate, Ultimate One, Elite, 950, Touch, Pro), Companion, Smart Control,
-Bluetooth (Google TV style), PS3, Generic. Each `Design` is in units of its own width (100):
-the body (`width`, `height`, `radius`), an optional touchscreen, decor (the D-pad ring, rocker
-pills, a panel) and keys (`names` the Hub reports, `label`, `rect`, `round`, `tone`). Every shape
-is a rounded rectangle. The tests check that each key is on its body, that none overlap, and that
-the drawings carry the names in `rf_keymap.c`, `bt_remote.c` and `bt_bdr.c`.
+`design::Model` is the product, from the RF slot's `model` (`Model::from_rf_id`; the ids of
+`rf_model_id_for()` in `payload/source/rf_state.c`) or the Bluetooth remote's kind; `Remote::model`
+holds it, and `Remote::name` is the Hub's `model_name`, else `Model::name`. Each model is drawn as
+its body, `design::Family` (`Model::family`, also `Remote::family`):
+
+| Body (`Family`) | Models | Drawn from |
+|---|---|---|
+| `Elite` | Harmony Elite, Harmony 950, Harmony Pro 2400 Remote | The web UI's key editor, traced from a photo of an Elite (`frontend/src/views/setup/remote-buttons.js`) |
+| `Ultimate` | Harmony Ultimate, Ultimate One, Ultimate Home, Touch | Photos of a Harmony Ultimate |
+| `Companion` | Harmony Companion | The Android app's remote shell (`android-app/index.html`, `companionRemoteShell`) |
+| `SmartControl` | Harmony Smart Control | The same shell, its Smart Control rows |
+| `Bluetooth` | The Google TV style Bluetooth LE remote | |
+| `Ps3` | The PS3 Blu-ray remote | |
+| `Generic` | An RF remote the Hub does not know, or not yet (`unknown`: a touchscreen remote is until it reports its skin) | The keys every Harmony remote has |
+
+- **Elite**: Off above the screen; ACTIVITIES and DEVICES under it; the transport keys (Play and
+  Pause raised in the middle); Exit and Menu; the D-pad between the volume and channel rockers;
+  Mute and Back; DVR, Guide, Info; the colour keys; at the bottom two lights, two plugs and the
+  dimmer between them (`Ha1` light, `Ha2` plug, then `Ha3` light, `Ha4` plug).
+- **Ultimate**: the screen in the middle. Off, the transport keys and the star and home touch
+  keys above it; Exit and Menu, the D-pad between Vol and Ch/Pg, Mute and Back, DVR, Guide, Info
+  and the colour keys below it. No smart home keys.
+- **Companion**: Off, the Music, TV and Movie activity keys, the smart home keys (lights left,
+  the dimmer in the middle, plugs right: `Ha1`, `Ha2` the top row), the colour keys, DVR, Guide,
+  Info, Exit and Menu, the D-pad between the rockers, Mute and Back, the transport keys, the
+  number pad. **Smart Control**: the same, with the transport keys where the smart home keys are.
+
+Each `Design` is in units of its own width (100): the body (`width`, `height`, `radius`), an
+optional touchscreen, decor (the D-pad ring, rocker pills, a panel, and `TouchKey`: a touch key
+printed on the body that works the remote's own screen and never reaches the Hub, so it never
+lights; its caption is printed on it) and keys (`names` the Hub reports, `label`, `rect`,
+`round`, `tone`). Every shape is a rounded rectangle. The tests check that each key is on its
+body, that none overlap, that the touch keys are clear of the keys and the screen, that every model
+has its body, and that the drawings carry the names in `rf_keymap.c`, `bt_remote.c` and
+`bt_bdr.c`.
 
 These are drawings of each kind of remote's shape and layout, made for Harmony-NG; no product
 picture is used.
