@@ -56,7 +56,7 @@ await t.check('opening it starts a search', async () => {
 
 await t.check('the WebSocket event lists the devices; a click picks one', async () => {
   state = { ...state, stage: 'choose', candidates: [
-    { plugin: 'apple-tv', plugin_name: 'Apple TV (network)', name: 'Theatre', model: 'AppleTV14,1', host: '10.0.0.78', device_id: null },
+    { plugin: 'apple-tv', plugin_name: 'Apple TV (network)', name: 'Theatre', model: 'AppleTV14,1', host: '192.168.1.50', device_id: null },
     { plugin: 'roku', plugin_name: 'Roku', name: 'Bedroom Roku', host: '10.0.0.90', device_id: '9', device_name: 'Roku' },
   ] };
   app.onPairSession({ type: 'pair_session', ...state });
