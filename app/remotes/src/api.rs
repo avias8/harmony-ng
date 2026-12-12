@@ -136,6 +136,7 @@ mod tests {
             model: crate::Model::Unknown,
             family: Family::Generic,
             name: "x".into(),
+            touchscreen: None,
             battery: None,
             connected: false,
         }

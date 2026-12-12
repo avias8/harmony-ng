@@ -109,7 +109,7 @@ impl Setup {
         };
         let (title, detail, label) = match page {
             Page::Connect => ("Set up a touchscreen remote".to_owned(),
-                "Connect one charged remote directly to this computer with a USB data cable. This preview requires an existing owner key and USB network access.", "Check remote"),
+                "Connect one charged remote by USB data cable. This preview can update a remote with USB network access and an owner key. It can’t convert a stock Logitech remote.", "Check remote"),
             Page::Checking => ("Checking your remote".to_owned(),
                 "Setup is checking the model, USB connection and available space.", "Checking…"),
             Page::Ready(_) => (format!("Harmony {model}"),

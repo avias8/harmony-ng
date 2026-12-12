@@ -201,6 +201,16 @@ Apple TV and Matter are reserved for the avias8 catalog. Other devices use commu
 
 ### Touchscreen installation
 
+**Installing the Hub does not install remote firmware.** Ultimate, Ultimate One, Ultimate Home,
+Touch, Elite, 950 and Pro 2400 each need Harmony-NG on the handset to work with the Hub.
+Setup warns before installation and checks active RF slots after the Hub starts. If the
+Hub requires sign-in or the radio is still starting, use **Check your remotes** to check again.
+
+**Firmware unconfirmed** means the Hub has no usable software version for that remote.
+Wake it and watch the Remotes screen before deciding whether to install anything.
+**USB update needed** means the Hub reports older software that needs a USB update before
+wireless updates are possible. Neither warning starts an install.
+
 Choose **Set up a remote** or **Remotes > Install remote software**. Use a direct USB
 data cable with a charged remote that already has authorized USB network access.
 The helper checks the route, owner key, hardware ID, storage and runtime. Setup asks

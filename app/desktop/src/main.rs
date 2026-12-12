@@ -399,6 +399,15 @@ impl Setup {
                     address: "192.168.1.50".to_owned(),
                     version: Some("4.0.0".to_owned()),
                     web_ui: Some("http://192.168.1.50:8089/".to_owned()),
+                    remote_notice: if state == "done" {
+                        let mut list = hng_core::hub::remotes::Remotes::default();
+                        list.apply_rf_status(&serde_json::json!({"slots":[
+                            {"slot":1,"active":true,"model":"ultimate_one","sw_version":"unknown"}
+                        ]}));
+                        remotes::firmware_notice(&list)
+                    } else {
+                        None
+                    },
                 });
                 self.go_to(
                     match state {
@@ -1429,6 +1438,11 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_4()
+                .child(notice_card(
+                    theme::warning(),
+                    "Does your remote have a touchscreen?",
+                    "Ultimate and other touchscreen remotes won’t work with this Hub until you install Harmony-NG firmware on each remote separately. This preview can’t convert a remote still running Logitech software.",
+                ))
                 .child(old_setup_card(self.old_setup, cx))
                 .into_any_element()
         } else {
@@ -1564,17 +1578,32 @@ impl Setup {
             Some(install::SetupDone::NotBroughtIn { .. })
         );
         let address = installed.as_ref().map(|i| i.address.clone());
-        let mut content = div().flex().flex_col().gap_4().child(details_card(rows));
+        let mut content = div().flex().flex_col().gap_3();
+        let warning = installed
+            .as_ref()
+            .and_then(|hub| hub.remote_notice.as_ref());
+        if let Some(warning) = warning {
+            content = content.child(notice_card(
+                theme::warning(),
+                warning.title.clone(),
+                warning.detail,
+            ));
+        }
         if let Some(address) = address {
             // the remotes the Hub knows, each key lit as it is pressed
             content = content.child(flows::action_row(
                 "check-remotes",
                 hng_core::hub::remotes::text::AFTER_INSTALL.0,
-                hng_core::hub::remotes::text::AFTER_INSTALL.1,
+                if warning.is_some() {
+                    "Wake the remote to refresh its status. Choose Install remote software for a USB update."
+                } else {
+                    "Ultimate and other touchscreen remotes need a separate Harmony-NG firmware install. Check each remote here."
+                },
                 cx,
                 move |this, window, cx| this.remotes_for(&address, window, cx),
             ));
         }
+        content = content.child(details_card(rows));
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Live),

@@ -38,6 +38,47 @@ pub struct Battery {
     pub charging: bool,
 }
 
+/// An RF slot can be paired long before a touchscreen reports any Harmony-NG software.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchscreenFirmware {
+    Unconfirmed,
+    NeedsUsbUpdate,
+    Reported,
+}
+
+impl TouchscreenFirmware {
+    fn from_slot(model: Model, slot: &Value) -> Option<Self> {
+        // A Juniper handset can be known before its skin identifies the exact product.
+        let screen = match model {
+            Model::Unknown => match slot.get("equad_id").and_then(Value::as_u64) {
+                Some(id) => id == 0x4021,
+                None => slot.get("has_screen").and_then(Value::as_bool) == Some(true),
+            },
+            _ => matches!(model.family(), Family::Ultimate | Family::Elite),
+        };
+        if !screen {
+            return None;
+        }
+        if slot.get("needs_usb").and_then(Value::as_bool) == Some(true) {
+            return Some(Self::NeedsUsbUpdate);
+        }
+        // The Hub reports three numeric fields. Neither in_sync nor an OTA offer
+        // is evidence that a remote has actually reported its software.
+        let version = slot
+            .get("sw_version")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mut fields = version.trim().trim_start_matches('v').split('.');
+        let reported = (0..3).all(|_| fields.next().is_some_and(|s| s.parse::<u32>().is_ok()))
+            && fields.next().is_none();
+        Some(if reported {
+            Self::Reported
+        } else {
+            Self::Unconfirmed
+        })
+    }
+}
+
 /// A remote the Hub knows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Remote {
@@ -46,6 +87,8 @@ pub struct Remote {
     pub kind: Kind,
     /// The product, as the Hub tells it.
     pub model: Model,
+    /// Absent for screenless or unidentified remotes without a touchscreen indication.
+    pub touchscreen: Option<TouchscreenFirmware>,
     /// Its body, which says how it is drawn: `model.family()`.
     pub family: Family,
     /// The model's name ("Harmony Companion"), for people.
@@ -130,6 +173,7 @@ impl Remotes {
                     id,
                     kind: Kind::Rf { slot },
                     model,
+                    touchscreen: TouchscreenFirmware::from_slot(model, s),
                     family,
                     name,
                     battery,
@@ -148,6 +192,7 @@ impl Remotes {
             id: "bluetooth".to_owned(),
             kind: Kind::Bluetooth,
             model: Model::Bluetooth,
+            touchscreen: None,
             family: Family::Bluetooth,
             name: Family::Bluetooth.name().to_owned(),
             battery: None,
@@ -162,6 +207,7 @@ impl Remotes {
             id: "ps3".to_owned(),
             kind: Kind::Ps3,
             model: Model::Ps3,
+            touchscreen: None,
             family: Family::Ps3,
             name: Family::Ps3.name().to_owned(),
             battery: None,
@@ -389,6 +435,56 @@ impl Lights {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn touchscreen_firmware_follows_active_slots_and_live_version_reports() {
+        use TouchscreenFirmware::*;
+        let mut list = Remotes::default();
+        for id in [
+            "ultimate",
+            "ultimate_one",
+            "ultimate_home",
+            "touch",
+            "elite",
+            "950",
+            "pro_2400",
+        ] {
+            let mut status = json!({"slots":[{"active":true,"slot":1,"model":id,
+                "sw_version":"unknown","in_sync":true,"ota_sent":"4.0.2"}]});
+            list.apply_rf_status(&status);
+            assert_eq!(list.rf[0].touchscreen, Some(Unconfirmed), "{id}");
+            status["slots"][0]["sw_version"] = json!("4.0.2");
+            list.apply(&Event::Snapshot {
+                rf_status: Some(status.clone()),
+                bt_status: None,
+            });
+            assert_eq!(list.rf[0].touchscreen, Some(Reported));
+            status["slots"][0]["needs_usb"] = json!(true);
+            list.apply_rf_status(&status);
+            assert_eq!(list.rf[0].touchscreen, Some(NeedsUsbUpdate));
+            status["slots"][0]["active"] = json!(false);
+            list.apply_rf_status(&status);
+            assert!(list.rf.is_empty());
+        }
+    }
+
+    #[test]
+    fn touchscreen_detection_respects_model_and_hardware_evidence() {
+        use TouchscreenFirmware::*;
+        let mut list = Remotes::default();
+        list.apply_rf_status(&json!({"slots":[
+            {"active":true,"slot":1,"model":"companion","has_screen":true},
+            {"active":true,"slot":2,"model":"smart_control"},
+            {"active":true,"slot":3,"model":"unknown"},
+            {"active":true,"slot":4,"model":"unknown","equad_id":0x4021},
+            {"active":true,"slot":5,"model":"unknown","has_screen":true,"sw_version":"N/A"},
+            {"active":true,"slot":6,"model":"unknown","equad_id":1,"has_screen":true}
+        ]}));
+        assert_eq!(
+            list.rf.iter().map(|r| r.touchscreen).collect::<Vec<_>>(),
+            [None, None, None, Some(Unconfirmed), Some(Unconfirmed), None]
+        );
+    }
 
     fn rf_status() -> Value {
         json!({"running": true, "ok": true, "slots": [

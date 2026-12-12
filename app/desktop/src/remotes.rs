@@ -17,7 +17,7 @@ use hng_core::hub::live::Live;
 use hng_core::hub::plugins::{self, Auth, PluginError, Session};
 use hng_core::hub::remotes::{
     self, api::Problem, parse_event, text, Event, KeyPress, KeySource, Kind, Lights, Remote,
-    Remotes, RemotesError,
+    Remotes, RemotesError, TouchscreenFirmware,
 };
 use hng_core::net::{self, Host};
 
@@ -25,6 +25,41 @@ use super::*;
 use crate::flows::{HUB, WORK};
 use crate::install::Stop;
 use crate::remote_art::{key_words, remote_image};
+
+#[derive(Debug, Clone)]
+pub(crate) struct FirmwareNotice {
+    pub title: String,
+    pub detail: &'static str,
+}
+
+/// Recompute from the Hub snapshot, including after a sleeping remote wakes.
+/// Never infer a missing install from the battery, connection state or activity sync.
+pub(crate) fn firmware_notice(remotes: &Remotes) -> Option<FirmwareNotice> {
+    use TouchscreenFirmware::{NeedsUsbUpdate, Unconfirmed};
+    let mut pending = remotes
+        .rf
+        .iter()
+        .filter(|r| matches!(r.touchscreen, Some(Unconfirmed | NeedsUsbUpdate)));
+    let first = pending.next()?;
+    let multiple = pending.next().is_some();
+    let title = if multiple {
+        "Check your touchscreen remotes".to_owned()
+    } else if first.model == remotes::Model::Unknown {
+        "Check your touchscreen remote".to_owned()
+    } else {
+        format!("Check your {}", first.model.name())
+    };
+    let detail = if remotes
+        .rf
+        .iter()
+        .any(|r| r.touchscreen == Some(Unconfirmed))
+    {
+        "Each touchscreen remote needs its own Harmony-NG firmware to work. Wake it to check again. If it still runs Logitech software, it needs a separate installation."
+    } else {
+        "The Hub reports older Harmony-NG firmware. Update the remote once by USB before using wireless updates."
+    };
+    Some(FirmwareNotice { title, detail })
+}
 
 /// The steps of the remotes screen.
 pub const REMOTE_STEPS: [&str; 2] = ["Hub", "Remotes"];
@@ -604,6 +639,11 @@ impl Setup {
         if let Some(stop) = &r.problem {
             top = top.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
+        let warning = firmware_notice(&r.remotes);
+        let warning_height = if warning.is_some() { 132.0 } else { 0.0 };
+        if let Some(warning) = warning {
+            top = top.child(notice_card(theme::warning(), warning.title, warning.detail));
+        }
         // what the cards above take from the drawings' height
         let above = if r.link_lost { 130.0 } else { 0.0 }
             + if r.problem.is_some() { 130.0 } else { 0.0 }
@@ -614,7 +654,7 @@ impl Setup {
             }
             // the question on a card is taller than the lines it takes the place of
             + if r.confirm.is_some() { 48.0 } else { 0.0 };
-        let height = drawing_height(r.viewport_h - above);
+        let height = drawing_height(r.viewport_h - above - warning_height);
         if let Some(Busy::Unpairing(_)) = &r.busy {
             top = top.child(status_chip(theme::primary(), text::UNPAIRING, true));
         } else if let Some(notice) = &r.notice {
@@ -903,6 +943,21 @@ fn remote_card(
                 .text_center()
                 .child(remote.name.clone()),
         )
+        .when_some(
+            match remote.touchscreen {
+                Some(TouchscreenFirmware::Unconfirmed) => Some("Firmware unconfirmed"),
+                Some(TouchscreenFirmware::NeedsUsbUpdate) => Some("USB update needed"),
+                _ => None,
+            },
+            |card, label| {
+                card.child(
+                    div()
+                        .text_color(theme::warning())
+                        .text_size(px(12.0))
+                        .child(label),
+                )
+            },
+        )
         .when(!confirming, |card| {
             card.child(
                 div()
@@ -1151,7 +1206,7 @@ mod sim {
                        "active": true, "remote_id": "sim-companion",
                        "battery": {"percent": 72, "charging": false}, "link": {"last_seen_s": 3}}),
                 json!({"slot": 2, "model": "elite", "model_name": "Harmony Elite",
-                       "active": true, "remote_id": "sim-elite",
+                       "active": true, "remote_id": "sim-elite", "sw_version":"4.0.2",
                        "battery": {"percent": 54, "charging": true}, "link": {"last_seen_s": 40}}),
                 json!({"slot": 3, "model": "ultimate", "model_name": "Harmony Ultimate",
                        "active": true, "remote_id": "sim-ultimate",
@@ -1284,6 +1339,29 @@ mod sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn firmware_notice_only_flags_the_affected_remotes() {
+        let mut list = Remotes::default();
+        let mut status = serde_json::json!({"slots":[
+            {"slot":1,"active":true,"model":"companion"},
+            {"slot":2,"active":true,"model":"ultimate_one","sw_version":"unknown"},
+            {"slot":3,"active":true,"model":"elite","sw_version":"4.0.2"}
+        ]});
+        list.apply_rf_status(&status);
+        let warning = firmware_notice(&list).unwrap();
+        assert!(warning.title.contains("Ultimate One"));
+        assert!(warning.detail.contains("separate installation"));
+        status["slots"][2]["needs_usb"] = serde_json::json!(true);
+        list.apply_rf_status(&status);
+        assert!(firmware_notice(&list).unwrap().title.contains("remotes"));
+        status["slots"][1]["sw_version"] = serde_json::json!("4.0.2");
+        list.apply_rf_status(&status);
+        assert!(firmware_notice(&list).unwrap().detail.contains("USB"));
+        status["slots"][2]["needs_usb"] = serde_json::json!(false);
+        list.apply_rf_status(&status);
+        assert!(firmware_notice(&list).is_none());
+    }
 
     #[test]
     fn companion_feedback_follows_the_latest_press_and_keeps_raw_rf_keys() {
