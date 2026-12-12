@@ -28,6 +28,7 @@ python3 "$SCRIPT_DIR/test_gzip_assets_reproducible.py"
 # remote/setup_remote.py: --no-screen writes remote_settings.conf, release bundle layout, SSH key names
 python3 "$SCRIPT_DIR/test_setup_remote_no_screen.py"
 python3 "$SCRIPT_DIR/test_setup_remote_bundle.py"
+python3 "$SCRIPT_DIR/test_setup_remote_backup.py"
 python3 "$SCRIPT_DIR/test_host_tools_ssh.py"
 # remote/deploy_remote.py: stops before the restart when an upload fails (fake remote)
 python3 "$SCRIPT_DIR/test_deploy_remote_failures.py"

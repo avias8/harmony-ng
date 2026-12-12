@@ -67,9 +67,10 @@ class SetupRemoteNoScreen(unittest.TestCase):
         with mock.patch.object(mod, "rce", lambda *a, **k: None), \
              mock.patch.object(mod, "read_json_val", lambda f, key, timeout=5: sizes[f]), \
              mock.patch.object(mod.time, "sleep", lambda s: None), \
+             mock.patch.object(mod, "backup_remote", return_value=True), \
              mock.patch.object(mod.subprocess, "run", self.fake_run), \
              contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(mod.step2_install_permanent_ssh(self.pub, no_screen=no_screen, no_backup=True))
+            self.assertTrue(mod.step2_install_permanent_ssh(self.pub, no_screen=no_screen))
 
     def replay_on_host(self) -> None:
         """Run the recorded ssh commands that touch a settings file, with /data moved."""
