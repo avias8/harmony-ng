@@ -569,9 +569,10 @@ class SetupRemoteForgetsOnInstall(unittest.TestCase):
                  mock.patch.object(mod, "rce", lambda *a, **k: None), \
                  mock.patch.object(mod, "read_json_val", lambda f, key, timeout=5: sizes[f]), \
                  mock.patch.object(mod.time, "sleep", lambda s: None), \
+                 mock.patch.object(mod, "backup_remote", return_value=True), \
                  mock.patch.object(mod.subprocess, "run", fake_run), \
                  contextlib.redirect_stdout(io.StringIO()):
-                mod.step2_install_permanent_ssh(pub, no_backup=True)
+                mod.step2_install_permanent_ssh(pub)
             self.assertTrue(seen, "no ssh call")
             self.assertIn("StrictHostKeyChecking=accept-new", seen[0])
             self.assertEqual(kh.read_text(), f"192.168.1.20 ssh-ed25519 {KEY}\n")
