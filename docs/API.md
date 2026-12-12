@@ -1534,7 +1534,8 @@ The state:
 - `activities[].suggest`: `keep` (it uses this device already), `replace` (it uses a device the
   manifest's `replaces_match` matches, given in `replaces`) or `skip`.
 - `finish` backs up `devices.json`, `activities.json` and each `remote_slot<N>_map.json` as
-  `*.before-pair`, then saves through the usual routes, so the remotes get a config push. In
+  `*.before-pair`, then saves through the usual routes, so the remotes get a config push.
+  If any existing file cannot be backed up, the session reports an error before the first save. In
   `replace` mode the old device's id in the activity, its steps and the remote keys is swapped for
   the new one's, command names going through the manifest's `replaces` table; a step or key with no
   matching command stays on the old device and is listed in `result` (`kept`). `add` mode adds the
