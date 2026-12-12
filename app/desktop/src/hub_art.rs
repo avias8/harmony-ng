@@ -42,6 +42,8 @@ pub(crate) enum HubLook {
     Stopped,
     /// A stop to act on at once (a kernel that may be half written): amber, blinking.
     Urgent,
+    /// No Hub on USB: dark, no glow, a USB plug hanging just short of it.
+    Unplugged,
 }
 
 impl HubLook {
@@ -80,6 +82,7 @@ impl HubLook {
             HubLook::Writing | HubLook::Urgent => theme::warning(),
             HubLook::Live => theme::live(),
             HubLook::Stopped => theme::error(),
+            HubLook::Unplugged => theme::text_variant(),
             _ => theme::primary(),
         }
     }
@@ -97,6 +100,7 @@ impl HubLook {
             HubLook::Live => "live",
             HubLook::Stopped => "stopped",
             HubLook::Urgent => "urgent",
+            HubLook::Unplugged => "unplugged",
         }
     }
 
@@ -138,6 +142,9 @@ pub(crate) fn hub(look: HubLook) -> impl IntoElement {
         _ => {}
     }
     stage = stage.child(puck(look, light));
+    if look == HubLook::Unplugged {
+        stage = stage.child(plug(light));
+    }
     // the stream runs over the puck, down to its light bar or up from it
     if matches!(look, HubLook::Sending | HubLook::Saving) {
         for i in 0..STREAM {
@@ -189,6 +196,7 @@ fn halo(look: HubLook, light: Rgba) -> impl IntoElement {
         HubLook::Live => (0.18, 0.32, 4200),
         HubLook::Stopped => (0.16, 0.24, 3000),
         HubLook::Urgent => (0.10, 0.55, 800),
+        HubLook::Unplugged => (0.0, 0.0, 3600),
     };
     centred(PUCK).bg(theme::key()).with_animation(
         look.id("halo"),
@@ -344,6 +352,7 @@ fn puck(look: HubLook, light: Rgba) -> impl IntoElement {
     let rim = match look {
         HubLook::Idle => 0.22,
         HubLook::Restarting => 0.12,
+        HubLook::Unplugged => 0.16,
         _ => 0.45,
     };
     let body = centred(PUCK)
@@ -375,6 +384,27 @@ fn puck(look: HubLook, light: Rgba) -> impl IntoElement {
             .into_any_element(),
         _ => body.into_any_element(),
     }
+}
+
+/// A USB plug and its cable under the puck, a gap short of it: the Hub is not plugged in.
+fn plug(colour: Rgba) -> impl IntoElement {
+    let top = INSET + PUCK + 8.0;
+    let part = |left: f32, top: f32, w: f32, h: f32| {
+        div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(w))
+            .h(px(h))
+            .bg(with_alpha(colour, 0.55))
+    };
+    div()
+        .absolute()
+        .size_full()
+        // the metal tip, the grip, then the cable down to the box's edge
+        .child(part(CENTER - 6.0, top, 12.0, 6.0).rounded(px(1.0)))
+        .child(part(CENTER - 9.0, top + 6.0, 18.0, 14.0).rounded(px(3.0)))
+        .child(part(CENTER - 2.0, top + 20.0, 4.0, BOX - top - 20.0))
 }
 
 /// The soft patch of light the bar casts on the puck around it: a glow with no fill of its own.
@@ -436,6 +466,7 @@ fn level(look: HubLook, d: f32) -> f32 {
             }
         }
         HubLook::Live | HubLook::Stopped => 1.0,
+        HubLook::Unplugged => 0.0,
         _ => 0.85 + 0.15 * breath(d),
     }
 }

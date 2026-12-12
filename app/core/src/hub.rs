@@ -10,6 +10,7 @@
 pub mod backup;
 pub mod config_backup;
 pub mod deploy;
+pub mod discover;
 pub mod live;
 pub mod plugins;
 pub mod remotes;

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::maintain::{self, BackupChoice, HubInfo, Job};
+use hng_core::hub::discover::FoundHub;
 use hng_core::hub::system::Mode;
 
 /// The steps of the update and the recovery.
@@ -32,7 +33,7 @@ impl Flow {
             Self::Update => "Update your Hub",
             Self::Recover => "Recover your Hub",
             Self::Plugins => text::FLOW_TITLE,
-            Self::Remotes => "Your Hub's remotes",
+            Self::Remotes => "Remote management",
         }
     }
 
@@ -60,8 +61,10 @@ pub enum Recovery {
 
 pub struct MaintainStep {
     pub address: Entity<TextField>,
-    /// The Hubs this computer knows.
-    pub known: Vec<String>,
+    /// The Harmony-NG Hubs that answered on the network; `None` while the app asks.
+    pub nearby: Option<Vec<FoundHub>>,
+    /// The question on the network, while it runs.
+    pub finding: Option<Task<()>>,
     pub looking: bool,
     /// Why the look at the Hub failed.
     pub problem: Option<install::Stop>,
@@ -85,7 +88,8 @@ impl MaintainStep {
     pub fn new(cx: &mut Context<Setup>) -> Self {
         Self {
             address: cx.new(|cx| TextField::new("Address", "For example 192.168.1.50", cx)),
-            known: maintain::known_hubs(),
+            nearby: None,
+            finding: None,
             looking: false,
             problem: None,
             info: None,
@@ -168,62 +172,211 @@ impl Setup {
         if flow == Flow::Install {
             self.looking_since = Some(Instant::now());
         } else {
-            self.maintain.known = maintain::known_hubs();
+            self.find_hubs(cx);
             let field = self.maintain.address.read(cx).focus_handle(cx);
             window.focus(&field, cx);
         }
         cx.notify();
     }
 
+    /// Asks the network for its Harmony-NG Hubs, off the UI thread (about a second and a half).
+    pub fn find_hubs(&mut self, cx: &mut Context<Self>) {
+        self.maintain.nearby = None;
+        let backend = self.backend;
+        self.maintain.finding = Some(cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { backend.find_hubs() })
+                .await;
+            this.update(cx, |this, cx| {
+                this.maintain.nearby = Some(found);
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
     pub fn start_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        // the start screen watches USB too (`looks_on_usb`): installing needs a Hub plugged in
+        let look = match &self.detection {
+            Detection::Looking => HubLook::Unplugged,
+            Detection::Found(_) => HubLook::Live,
+            Detection::Problem { .. } => HubLook::Idle,
+        };
+        let row = |a: AnyElement, b: AnyElement| div().flex().gap_3().child(a).child(b);
         step_layout(
             self.narrow,
-            hub_illustration(HubLook::Idle),
+            hub_illustration(look),
             "What would you like to do?",
-            "This app installs Harmony-NG on a Logitech Harmony Hub, keeps it up to date and \
-             puts things back when something went wrong. Everything is backed up to this \
-             computer before a Hub changes.",
+            "Harmony-NG gives a Logitech Harmony Hub new life. Every change starts with a backup \
+             on this computer.",
             div()
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(action_row(
-                    "start-install",
-                    "Install Harmony-NG on a Hub",
-                    "A Hub with Logitech's firmware, plugged into this computer by USB.",
-                    cx,
-                    |this, window, cx| this.begin(Flow::Install, window, cx),
+                .child(self.usb_card(cx))
+                .child(
+                    div()
+                        .pt(px(8.0))
+                        .child(field_label("A Hub on your network")),
+                )
+                .child(row(
+                    start_tile(
+                        "start-update",
+                        "↑".into_any_element(),
+                        "Update a Hub",
+                        "Bring a Harmony-NG Hub to this release.",
+                        cx,
+                        |this, window, cx| this.begin(Flow::Update, window, cx),
+                    )
+                    .into_any_element(),
+                    start_tile(
+                        "start-recover",
+                        "↩".into_any_element(),
+                        "Recover a Hub",
+                        "Put back a backup, or go back to Logitech's firmware.",
+                        cx,
+                        |this, window, cx| this.begin(Flow::Recover, window, cx),
+                    )
+                    .into_any_element(),
                 ))
-                .child(action_row(
-                    "start-update",
-                    "Update a Hub",
-                    "A Hub that runs Harmony-NG, on your network: bring it to this release.",
-                    cx,
-                    |this, window, cx| this.begin(Flow::Update, window, cx),
-                ))
-                .child(action_row(
-                    "start-recover",
-                    "Recover a Hub",
-                    "Put back a backup of its setup, or take it back to Logitech's firmware.",
-                    cx,
-                    |this, window, cx| this.begin(Flow::Recover, window, cx),
-                ))
-                .child(action_row(
-                    "start-plugins",
-                    text::start_choice().title,
-                    text::start_choice().detail,
-                    cx,
-                    |this, window, cx| this.begin(Flow::Plugins, window, cx),
-                ))
-                .child(action_row(
-                    "start-remotes",
-                    hng_core::hub::remotes::text::START_CHOICE.0,
-                    hng_core::hub::remotes::text::START_CHOICE.1,
-                    cx,
-                    |this, window, cx| this.begin(Flow::Remotes, window, cx),
+                .child(row(
+                    start_tile(
+                        "start-plugins",
+                        "+".into_any_element(),
+                        text::start_choice().title,
+                        "Matter for Apple Home and Google Home, TVs, consoles.",
+                        cx,
+                        |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                    )
+                    .into_any_element(),
+                    start_tile(
+                        "start-remotes",
+                        mini_remote(),
+                        hng_core::hub::remotes::text::START_CHOICE.0,
+                        hng_core::hub::remotes::text::START_CHOICE.1,
+                        cx,
+                        |this, window, cx| this.begin(Flow::Remotes, window, cx),
+                    )
+                    .into_any_element(),
                 )),
             footer(None, div()),
         )
+    }
+
+    /// The top of the start screen: what is plugged in by USB, and the install when it can run.
+    fn usb_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let card = div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .p(px(18.0))
+            .rounded(px(theme::RADIUS_SMALL_CARD))
+            .bg(theme::card());
+        let words = |dot: Rgba, status: String, title: String, detail: String| {
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(px(12.0))
+                        .text_color(theme::text_variant())
+                        .child(div().size(px(8.0)).rounded_full().bg(dot))
+                        .child(status),
+                )
+                .child(
+                    div()
+                        .text_size(px(18.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .line_height(px(19.0))
+                        .text_color(theme::text_variant())
+                        .child(detail),
+                )
+        };
+        match &self.detection {
+            Detection::Found(status) if status.system != System::HarmonyNg => {
+                let firmware = match &status.system {
+                    System::Stock {
+                        version: Some(v), ..
+                    } => format!("Plugged in by USB · Logitech firmware {v}"),
+                    _ => "Plugged in by USB".to_owned(),
+                };
+                card.border_1()
+                    .border_color(Rgba {
+                        a: 0.45,
+                        ..theme::live()
+                    })
+                    .child(words(
+                        theme::live(),
+                        firmware,
+                        "Install Harmony-NG on this Hub".to_owned(),
+                        "Its devices and activities stay. A backup of the Hub is saved on \
+                         this computer first."
+                            .to_owned(),
+                    ))
+                    .child(div().flex_none().child(primary_button(
+                        "start-install",
+                        "Install",
+                        true,
+                        cx,
+                        |this, window, cx| this.begin(Flow::Install, window, cx),
+                    )))
+                    .into_any_element()
+            }
+            Detection::Found(status) => {
+                let detail = match status.wifi.as_ref().and_then(|w| w.address.as_deref()) {
+                    Some(address) => format!(
+                        "It is at {address} on your network: pick what to do with it below."
+                    ),
+                    None => "Pick what to do with it below.".to_owned(),
+                };
+                card.child(words(
+                    theme::live(),
+                    "Plugged in by USB · runs Harmony-NG".to_owned(),
+                    "This Hub runs Harmony-NG already".to_owned(),
+                    detail,
+                ))
+                .into_any_element()
+            }
+            Detection::Problem { title, detail } => card
+                .border_1()
+                .border_color(Rgba {
+                    a: 0.45,
+                    ..theme::warning()
+                })
+                .child(words(
+                    theme::warning(),
+                    "A Hub is plugged in".to_owned(),
+                    (*title).to_owned(),
+                    detail.clone(),
+                ))
+                .into_any_element(),
+            Detection::Looking => card
+                .border_1()
+                .border_color(theme::divider())
+                .bg(theme::canvas())
+                .child(words(
+                    theme::text_variant(),
+                    "No Hub plugged in".to_owned(),
+                    "Plug in a Hub to install Harmony-NG".to_owned(),
+                    "Use a micro-USB cable that carries data: some only charge. This screen \
+                     notices the Hub by itself."
+                        .to_owned(),
+                ))
+                .into_any_element(),
+        }
     }
 
     /// Which Hub: those this computer knows, or an address.
@@ -238,33 +391,50 @@ impl Setup {
             (m.looking, m.problem.as_ref())
         };
         let mut content = div().flex().flex_col().gap_3();
-        if !m.known.is_empty() {
-            content = content.child(field_label("Hubs this computer knows"));
-            let mut group = choice_group();
-            for (i, hub) in m.known.iter().enumerate() {
-                let address = hub.clone();
-                group = group.child(choice_row(
-                    ("known-hub", i),
-                    hub.clone(),
-                    "This computer has its SSH key.",
-                    typed == *hub,
-                    cx,
-                    move |this, cx| {
-                        let address = address.clone();
-                        this.maintain
-                            .address
-                            .update(cx, |field, cx| field.set_text(&address, cx));
-                    },
-                ));
+        let usb = match &self.detection {
+            Detection::Found(status) => Some(status),
+            _ => None,
+        };
+        match &m.nearby {
+            None => {
+                content = content.child(div().flex().child(status_chip(
+                    theme::primary(),
+                    "Looking for Hubs on your network…",
+                    true,
+                )));
             }
-            content = content.child(group);
+            Some(found) => {
+                let choices = hub_choices(found, usb, flow);
+                if choices.is_empty() {
+                    content = content.child(
+                        div()
+                            .text_size(px(13.0))
+                            .line_height(px(19.0))
+                            .text_color(theme::text_variant())
+                            .child(
+                                "No Hub that runs Harmony-NG answered on this network. Check \
+                                 that it has power and is on the same network as this \
+                                 computer, or type its address below.",
+                            ),
+                    );
+                } else {
+                    content = content.child(field_label("Hubs on your network"));
+                    let mut group = choice_group();
+                    for (i, choice) in choices.into_iter().enumerate() {
+                        group = group.child(hub_row(i, choice, &typed, cx));
+                    }
+                    content = content.child(group);
+                }
+                content = content.child(div().flex().child(secondary_button(
+                    "look-again",
+                    "Look again",
+                    cx,
+                    |this, _, cx| this.find_hubs(cx),
+                )));
+            }
         }
         content = content
-            .child(field_label(if m.known.is_empty() {
-                "The Hub's address"
-            } else {
-                "Or another Hub's address"
-            }))
+            .child(field_label("Or type its address"))
             .child(m.address.clone());
         if looking {
             content = content.child(status_chip(theme::primary(), "Looking at the Hub…", true));
@@ -867,7 +1037,7 @@ impl Setup {
             self.open_remotes_demo(state, window, cx);
             return;
         }
-        if state == "start" {
+        if state.starts_with("start") {
             self.flow = None;
             return;
         }
@@ -1021,4 +1191,242 @@ pub(crate) fn action_row(
                 .text_color(theme::primary())
                 .child("›"),
         )
+}
+
+/// A Hub the "which Hub" step offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HubChoice {
+    pub address: String,
+    pub name: String,
+    pub detail: String,
+    /// What this flow can do with it: a Hub on Logitech's firmware only takes a recovery.
+    pub usable: bool,
+}
+
+/// The Hubs to pick from: those that answered on the network, by name, and the one plugged in
+/// by USB when it did not answer (Logitech's firmware never does).
+pub(crate) fn hub_choices(
+    found: &[FoundHub],
+    usb: Option<&HubStatus>,
+    flow: Flow,
+) -> Vec<HubChoice> {
+    let usb_address = usb
+        .and_then(|status| status.wifi.as_ref())
+        .and_then(|wifi| wifi.address.clone());
+    let mut choices: Vec<HubChoice> = found
+        .iter()
+        .map(|hub| {
+            let address = hub.address.to_string();
+            let mut detail = match &hub.version {
+                Some(version) => format!("Harmony-NG {version} · {address}"),
+                None => format!("Harmony-NG · {address}"),
+            };
+            if usb_address.as_deref() == Some(address.as_str()) {
+                detail.push_str(" · plugged in here");
+            }
+            HubChoice {
+                address,
+                name: hub.name.clone(),
+                detail,
+                usable: true,
+            }
+        })
+        .collect();
+    if let (Some(status), Some(address)) = (usb, usb_address) {
+        if !choices.iter().any(|c| c.address == address) {
+            let stock = matches!(status.system, System::Stock { .. });
+            let usable = !stock || flow == Flow::Recover;
+            choices.push(HubChoice {
+                name: "The Hub plugged into this computer".to_owned(),
+                detail: if stock && !usable {
+                    format!("Logitech firmware · {address}: install Harmony-NG on it first")
+                } else if stock {
+                    format!("Logitech firmware · {address}")
+                } else {
+                    format!("Harmony-NG · {address}")
+                },
+                address,
+                usable,
+            });
+        }
+    }
+    choices
+}
+
+/// One Hub of the list: picking it fills the address; one the flow can't use is greyed.
+fn hub_row(
+    index: usize,
+    choice: HubChoice,
+    typed: &str,
+    cx: &mut Context<Setup>,
+) -> impl IntoElement {
+    let chosen = choice.usable && typed == choice.address;
+    if !choice.usable {
+        return div()
+            .id(("hub", index))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .p(px(12.0))
+            .pl(px(42.0))
+            .rounded(px(theme::RADIUS_FIELD))
+            .bg(theme::canvas())
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::text_variant())
+                    .child(choice.name),
+            )
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(theme::warning())
+                    .child(choice.detail),
+            )
+            .into_any_element();
+    }
+    let address = choice.address.clone();
+    choice_row(
+        ("hub", index),
+        choice.name,
+        choice.detail,
+        chosen,
+        cx,
+        move |this, cx| {
+            let address = address.clone();
+            this.maintain
+                .address
+                .update(cx, |field, cx| field.set_text(&address, cx));
+        },
+    )
+    .into_any_element()
+}
+
+/// A remote, drawn small: the sign of the remotes tile.
+fn mini_remote() -> AnyElement {
+    div()
+        .w(px(9.0))
+        .h(px(16.0))
+        .rounded(px(3.0))
+        .border(px(1.5))
+        .border_color(theme::primary())
+        .flex()
+        .justify_center()
+        .pt(px(2.5))
+        .child(div().size(px(3.0)).rounded_full().bg(theme::primary()))
+        .into_any_element()
+}
+
+/// One of the start screen's choices for a Hub on the network: a small tile with its sign.
+fn start_tile(
+    id: &'static str,
+    sign: AnyElement,
+    title: impl Into<SharedString>,
+    detail: &'static str,
+    cx: &mut Context<Setup>,
+    on_press: impl Fn(&mut Setup, &mut Window, &mut Context<Setup>) + 'static,
+) -> impl IntoElement {
+    let title: SharedString = title.into();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(title.clone())
+        .focusable()
+        .tab_stop(true)
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .p(px(14.0))
+        .rounded(px(theme::RADIUS_SMALL_CARD))
+        .bg(theme::card())
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::primary_container()))
+        .on_click(cx.listener(move |this, _, window, cx| on_press(this, window, cx)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(28.0))
+                        .rounded(px(8.0))
+                        .bg(theme::running())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme::primary())
+                        .text_size(px(17.0))
+                        .font_weight(FontWeight::BOLD)
+                        .child(sign),
+                )
+                .child(div().font_weight(FontWeight::MEDIUM).child(title)),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(19.0))
+                .text_color(theme::text_variant())
+                .child(detail),
+        )
+}
+
+#[cfg(test)]
+mod hub_list_tests {
+    use super::*;
+    use hng_core::hub::status::Wifi;
+    use std::net::Ipv4Addr;
+
+    fn found(name: &str, last: u8) -> FoundHub {
+        FoundHub {
+            id: name.to_owned(),
+            name: name.to_owned(),
+            address: Ipv4Addr::new(10, 0, 0, last),
+            version: Some("4.0.0".to_owned()),
+            auth: true,
+        }
+    }
+
+    fn on_usb(system: System, address: &str) -> HubStatus {
+        let mut status = detect::simulated_hub(Some("Home".to_owned()));
+        status.system = system;
+        status.wifi = Some(Wifi {
+            network: Some("Home".to_owned()),
+            state: "connected".to_owned(),
+            address: Some(address.to_owned()),
+            last_error: None,
+        });
+        status
+    }
+
+    #[test]
+    fn network_hubs_are_named_and_the_usb_one_is_marked() {
+        let usb = on_usb(System::HarmonyNg, "10.0.0.121");
+        let list = hub_choices(
+            &[found("Living Room", 121), found("Theatre Hub", 245)],
+            Some(&usb),
+            Flow::Plugins,
+        );
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].name, "Living Room");
+        assert!(list[0].detail.ends_with("plugged in here"));
+        assert!(!list[1].detail.contains("plugged"));
+    }
+
+    #[test]
+    fn a_stock_hub_on_usb_is_offered_for_a_recovery_only() {
+        let stock = System::Stock {
+            version: Some("4.15.330".to_owned()),
+            skin: Some(97),
+        };
+        let usb = on_usb(stock, "10.0.0.121");
+        let plugins = hub_choices(&[], Some(&usb), Flow::Plugins);
+        assert!(!plugins[0].usable);
+        assert!(plugins[0].detail.contains("install Harmony-NG on it first"));
+        assert!(hub_choices(&[], Some(&usb), Flow::Recover)[0].usable);
+        assert!(hub_choices(&[], None, Flow::Plugins).is_empty());
+    }
 }
