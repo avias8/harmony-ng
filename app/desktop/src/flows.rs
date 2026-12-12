@@ -619,6 +619,7 @@ impl Setup {
         };
         self.maintain.job = Some(job.clone());
         let target = maintain::Target {
+            unit: info.unit,
             address: info.address,
             job,
         };
@@ -822,8 +823,7 @@ impl Setup {
             self.narrow,
             hub_illustration(HubLook::Idle),
             format!("Update your Hub to Harmony-NG {release}?"),
-            "A few minutes; one restart when its system changes. Its setup is backed up to this \
-             computer first, and only what differs is written.",
+            "Setup backs up your Hub first. If space is low, it temporarily saves the Hub's icons on this computer and restores them after the restart. Keep Setup open and the Hub powered.",
             content.child(phase_list(preview, false)),
             footer(
                 back,

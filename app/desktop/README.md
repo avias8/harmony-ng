@@ -156,6 +156,17 @@ Use test data only. The simulator does not contact a Hub.
 Install and Update require the final Hub version to match the unpacked release.
 Restore checks that the Hub is running again without expecting a firmware change.
 Download the next Setup build from the fork's releases to update Hub firmware.
+Choose **Manage an existing Hub** → **Update**. Keep the Hub powered and leave
+Setup open through the restart. If the system image needs more space, Setup can
+temporarily save the icon archive on this computer. It checks the Hub identity
+and the copy's SHA-256 before removing the archive, then verifies the restored
+file on the same Hub. It never clears plugins or pairings to make space.
+
+If interrupted, keep the Setup folder and its backups, including `pending-icons`.
+Retry Update from the same copy of Setup on that computer. A different icon
+archive on the Hub stops restoration and the saved copy stays in the backup.
+The command line offers this option with `hng hub update <ip> --yes --use-icon-space`.
+
 The Hub and remote use the avias8 update channels and release public key.
 This candidate requires a signed feed before wireless updates will be available.
 Apple TV and Matter are reserved for the avias8 catalog. Other devices use community catalogs.
