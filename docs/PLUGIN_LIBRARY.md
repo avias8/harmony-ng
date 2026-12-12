@@ -43,7 +43,7 @@ which needs IPv6 in the Hub's kernel), 943,561 bytes, 2,169,005 unpacked, SHA-25
 
 | Call | Request | Reader |
 |---|---|---|
-| `auth_me` | `GET /api/auth/me` | `read::<Auth>`: `404` is a Harmony-NG older than plugins |
+| `auth_me` | `GET /api/auth/me` | Without a token, `read_auth`: the Hub answers `401` to an anonymous request when its sign-in is on, which reads as sign-in on, not signed in; `200` when it is off. With a token, `read::<Auth>` (`401`: the session ended). `404` is a Harmony-NG older than plugins |
 | `turn_on` | `POST /api/system-action {"action":"auth","authEnabled":true,"authUsername","authPassword"}` | `read`, then `sign_in` |
 | `sign_in` | `POST /api/auth/token {username, password}` | `read_token`: `401` wrong password, `429` locked for `retry_after` s |
 | `on_hub` | `GET /api/plugins` | `read::<OnHub>`: the plugins and `storage.free_bytes` |

@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{Offer, Source};
+use crate::{Auth, Offer, Source};
 
 /// An ordinary request.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
@@ -69,8 +69,9 @@ fn post(path: &'static str, body: serde_json::Value) -> Call {
     }
 }
 
-/// Whether the Hub's sign-in is on, and what the caller is. Read with [`read::<Auth>`](read).
-/// A `404` (`Problem::Refused { status: 404 }`) is a Harmony-NG too old for plugins.
+/// Whether the Hub's sign-in is on, and what the caller is. Sent without a token, read it with
+/// [`read_auth`]; with a token, with [`read::<Auth>`](read) (a `401` is then a session that
+/// ended). A `404` (`Problem::Refused { status: 404 }`) is a Harmony-NG too old for plugins.
 pub fn auth_me() -> Call {
     get("/api/auth/me")
 }
@@ -196,6 +197,22 @@ pub fn read<T: DeserializeOwned>(status: u16, body: &[u8]) -> Result<T, Problem>
     }
 }
 
+/// The answer to an [`auth_me`] sent WITHOUT a token. With its sign-in on, the Hub answers `401`
+/// to every `/api/` request that has no credential but the sign-in itself
+/// (`payload/source/http_server.c`), `/api/auth/me` included: that `401` means "sign-in on, not
+/// signed in". With its sign-in off every LAN client is admin, and the answer is `200`.
+pub fn read_auth(status: u16, body: &[u8]) -> Result<Auth, Problem> {
+    match status {
+        401 => Ok(Auth {
+            auth_enabled: true,
+            authenticated: false,
+            username: None,
+            role: None,
+        }),
+        _ => read(status, body),
+    }
+}
+
 /// The token of a [`sign_in`]. Keep it in memory (or the system's keychain), never in a log.
 pub fn read_token(status: u16, body: &[u8]) -> Result<String, Problem> {
     match status {
@@ -248,7 +265,7 @@ pub fn read_install(status: u16, body: &[u8]) -> Result<(), Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{built_in, Auth};
+    use crate::built_in;
 
     #[test]
     fn sign_in_sends_the_login() {
@@ -312,6 +329,25 @@ mod tests {
             Err(Problem::SignInOff)
         );
         assert_eq!(read_install(200, br#"{"ok":true}"#), Ok(()));
+    }
+
+    #[test]
+    fn an_anonymous_401_is_sign_in_on() {
+        // the Hub's gate, with sign-in on and no credential
+        let a = read_auth(401, br#"{"ok":false,"error":"Authentication required"}"#).unwrap();
+        assert!(a.auth_enabled && !a.authenticated);
+        let off = read_auth(
+            200,
+            br#"{"ok":true,"auth_enabled":false,"authenticated":true,"role":"admin"}"#,
+        )
+        .unwrap();
+        assert!(!off.auth_enabled && off.authenticated);
+        assert!(matches!(
+            read_auth(404, b""),
+            Err(Problem::Refused { status: 404, .. })
+        ));
+        // with a token, a 401 is a session that ended
+        assert_eq!(read::<Auth>(401, b"{}"), Err(Problem::SignInNeeded));
     }
 
     #[test]
