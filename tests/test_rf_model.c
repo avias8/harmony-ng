@@ -180,6 +180,29 @@ int main(void) {
     CHECK(rf_slot_apply_unit_id(1, p) == 1, "skin without a unit id is stored");
     CHECK_STR(rf_slot_model_id(1), "elite", "Elite from the skin");
 
+    /* Exact keyboard name, before and after the first stock HID packet. */
+    reset();
+    g_paired_remotes[0].active = true;
+    strcpy(g_paired_remotes[0].name, "Smart Keyboard");
+    rf_note_slot_family(1, REMOTE_MODEL_COMPANION);
+    CHECK(is_companion_slot(1), "keyboard is screenless");
+    CHECK_STR(rf_slot_model_id(1), "smart_keyboard", "name resolves provisional family");
+    CHECK_STR(rf_slot_model_name(1), "Harmony Smart Keyboard", "keyboard product");
+    s = slot_json(1);
+    CHECK(s != NULL, "keyboard status");
+    if (s) {
+        CHECK_STR(cJSON_GetObjectItem(s, "model")->valuestring, "smart_keyboard", "keyboard id");
+        CHECK(cJSON_IsNull(cJSON_GetObjectItem(s, "equad_id")), "no invented EquadID");
+        CHECK(cJSON_IsFalse(cJSON_GetObjectItem(s, "has_screen")), "no keyboard screen");
+        cJSON_Delete(s);
+    }
+    g_paired_remotes[0].equad_id = RF_EQUAD_JUNIPER;
+    g_remote_versions[0].skin = RF_SKIN_ULTIMATE_HOME_B;
+    CHECK_STR(rf_slot_model_id(1), "ultimate_home", "Juniper wins over a name and skin 108");
+    CHECK(!is_companion_slot(1), "Juniper has a screen");
+    g_paired_remotes[0].equad_id = RF_EQUAD_USB_DONGLE;
+    CHECK_STR(rf_slot_model_id(1), "unknown", "receiver is not a keyboard");
+
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);
         return 1;

@@ -2476,10 +2476,12 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
 
 - `slots[].model`: the product, a stable machine id: `ultimate`, `ultimate_one`, `ultimate_home`,
   `elite`, `950`, `pro_2400`, `touch` (a touchscreen remote with a skin id the stock table does not list),
-  `companion`, `smart_control`, or `unknown`. A touchscreen remote (EquadID `0x4021`, the
+  `companion`, `smart_control`, `smart_keyboard`, or `unknown`. A touchscreen remote (EquadID `0x4021`, the
   "Juniper" family) is identified by the skin id it reports and is `unknown` until it does
   (older harmony-ng remotes do not report one); Smart Control and Companion are identified by
-  their EquadID. Never guessed from traffic.
+  their EquadID. An exact `Smart Keyboard` radio name identifies a screenless keyboard if
+  no other product owns the EquadID. A keyboard usage, skin or unclassified EquadID alone
+  does not identify this model.
 - `slots[].model_name`: the product name as the stock remote UI shows it ("Harmony Ultimate",
   "Harmony Ultimate One", "Harmony Ultimate Home", "Harmony Elite", "Harmony 950",
   "Harmony Pro 2400 Remote", "Harmony Touch", "Harmony Companion", "Harmony Smart Control"), `null` while unknown.
