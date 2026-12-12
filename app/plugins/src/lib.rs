@@ -66,6 +66,11 @@ pub struct Installed {
 pub struct Manifest {
     #[serde(default)]
     pub pairing: Option<pair::PairSpec>,
+    /// Where the plugin is published, which tells two plugins of one id apart.
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub author: Option<String>,
 }
 
 impl Installed {
@@ -136,6 +141,12 @@ pub struct Offer {
     pub unpacked_bytes: Option<u64>,
     #[serde(default)]
     pub pairing: Option<Pairing>,
+    /// Where it is published (the catalog entry's `homepage`), compared with the installed
+    /// plugin's manifest by [`same_source`].
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub author: Option<String>,
     #[serde(skip)]
     pub source: Source,
 }
@@ -189,6 +200,48 @@ pub enum State {
     UpdateAvailable { installed: String },
     /// On the Hub, offered nowhere: it can only be removed.
     InstalledOnly,
+    /// On the Hub, but another plugin than the one offered under its id (another repository,
+    /// or another author): never updated from this offer.
+    OtherSource { installed: String },
+}
+
+/// Whether an installed plugin and an offer of the same id are one plugin: their homepages'
+/// repositories (`github.com/owner/repo`, whatever the path after it), else their authors.
+/// With neither on both sides there is nothing to tell them apart, and they count as one.
+/// (The Hub records where it installed a plugin from in `.source.json`, but `GET /api/plugins`
+/// does not report it.)
+pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
+    fn repo(url: &str) -> String {
+        let url = url.trim().to_ascii_lowercase();
+        let url = url.split("://").nth(1).unwrap_or(&url).to_owned();
+        let url = url.strip_prefix("www.").unwrap_or(&url);
+        let parts: Vec<&str> = url
+            .split(['/', '?', '#'])
+            .filter(|p| !p.is_empty())
+            .take(3)
+            .collect();
+        parts.join("/").trim_end_matches(".git").to_owned()
+    }
+    fn person(name: &str) -> String {
+        name.trim().to_ascii_lowercase()
+    }
+    fn given(s: Option<&String>) -> Option<&str> {
+        s.map(String::as_str).filter(|s| !s.trim().is_empty())
+    }
+    let manifest = installed.manifest.as_ref();
+    if let (Some(a), Some(b)) = (
+        given(manifest.and_then(|m| m.homepage.as_ref())),
+        given(offer.homepage.as_ref()),
+    ) {
+        return repo(a) == repo(b);
+    }
+    if let (Some(a), Some(b)) = (
+        given(manifest.and_then(|m| m.author.as_ref())),
+        given(offer.author.as_ref()),
+    ) {
+        return person(a) == person(b);
+    }
+    true
 }
 
 impl Entry {
@@ -209,6 +262,14 @@ impl Entry {
     }
 
     pub fn description(&self) -> &str {
+        // the offer describes another plugin
+        if matches!(self.state(), State::OtherSource { .. }) {
+            return self
+                .installed
+                .as_ref()
+                .and_then(|i| i.description.as_deref())
+                .unwrap_or_default();
+        }
         self.offer
             .as_ref()
             .map(|o| o.description.as_str())
@@ -224,6 +285,11 @@ impl Entry {
         match (&self.offer, &self.installed) {
             (_, None) => State::Available,
             (None, Some(_)) => State::InstalledOnly,
+            (Some(offer), Some(installed)) if !same_source(installed, offer) => {
+                State::OtherSource {
+                    installed: installed.version.clone(),
+                }
+            }
             (Some(offer), Some(installed)) => {
                 if compare_versions(&installed.version, &offer.version) == Ordering::Less {
                     State::UpdateAvailable {
@@ -334,6 +400,8 @@ pub(crate) mod tests {
             incompatible_reason: None,
             unpacked_bytes: None,
             pairing: None,
+            homepage: None,
+            author: None,
             source: Source::Hub,
         }
     }
@@ -404,6 +472,53 @@ pub(crate) mod tests {
         assert_eq!(entries[1].state(), State::Available);
         assert_eq!(entries[2].state(), State::InstalledOnly);
         assert_eq!(entries[2].name(), "local-only on the Hub");
+    }
+
+    #[test]
+    fn a_plugin_of_another_source_is_never_updated_from_an_offer_of_its_id() {
+        let manifest = |homepage: Option<&str>, author: Option<&str>| Manifest {
+            homepage: homepage.map(str::to_owned),
+            author: author.map(str::to_owned),
+            ..Manifest::default()
+        };
+        // ours, at 0.2.0, against upstream's apple-tv 1.0.1 (the Theatre Hub's case)
+        let mut ours = installed("apple-tv", "0.2.0");
+        ours.description = Some("Ours".to_owned());
+        ours.manifest = Some(manifest(
+            Some("https://github.com/avias8/apple-tv-companion"),
+            Some("harmony-ng contributors"),
+        ));
+        let mut upstream = offer("apple-tv", "1.0.1");
+        upstream.description = "Upstream's".to_owned();
+        upstream.homepage =
+            Some("https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv".to_owned());
+        upstream.author = Some("Harmony-NG Community".to_owned());
+        let entry = Entry {
+            offer: Some(upstream.clone()),
+            installed: Some(ours.clone()),
+        };
+        assert_eq!(
+            entry.state(),
+            State::OtherSource {
+                installed: "0.2.0".to_owned()
+            }
+        );
+        assert!(!entry.can_install());
+        assert_eq!(entry.description(), "Ours");
+        // the same repository, another path or form: one plugin
+        ours.manifest = Some(manifest(
+            Some("HTTPS://www.github.com/iranl/harmony-ng-plugins.git"),
+            None,
+        ));
+        assert!(same_source(&ours, &upstream));
+        // no homepage on one side: the authors decide
+        ours.manifest = Some(manifest(None, Some("harmony-ng contributors")));
+        assert!(!same_source(&ours, &upstream));
+        ours.manifest = Some(manifest(None, Some(" harmony-ng community")));
+        assert!(same_source(&ours, &upstream));
+        // nothing to compare: as before
+        ours.manifest = None;
+        assert!(same_source(&ours, &upstream));
     }
 
     #[test]
