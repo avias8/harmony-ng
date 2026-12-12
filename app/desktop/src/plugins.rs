@@ -57,6 +57,7 @@ const PAIRING_WINDOW: Duration = Duration::from_secs(15 * 60);
 pub struct MatterScreen {
     /// Still reading the codes.
     pub reading: bool,
+    pub blocked: Option<matter::Blocked>,
     pub manual: Option<String>,
     pub qr: Option<matter::Qr>,
     pub app: Option<HomeApp>,
@@ -73,6 +74,7 @@ impl MatterScreen {
     fn new(started: Option<Instant>) -> Self {
         Self {
             reading: true,
+            blocked: None,
             manual: None,
             qr: None,
             app: None,
@@ -486,8 +488,8 @@ impl Setup {
                             pairing: offer.pairing,
                         });
                         this.step = FINISHED;
-                        // a new bridge: straight on to pairing it; it has just started
-                        if offer.pairing == Some(Pairing::Matter) && !updated {
+                        // Check the running bridge on upgrades too, including legacy IPv6 migrations.
+                        if offer.id == matter::MATTER_ID {
                             this.open_matter(Some(Instant::now()), cx);
                         } else if !updated && this.defines_device(&offer.id) {
                             this.open_device(&offer.id, cx);
@@ -675,6 +677,7 @@ impl Setup {
                     };
                     m.reading = false;
                     if let Some(found) = first {
+                        m.blocked = found.blocked;
                         m.qr = found.qr.as_deref().and_then(matter::qr);
                         m.manual = found.manual;
                         m.homes_before = found.homes;
@@ -707,9 +710,18 @@ impl Setup {
                         let Some(m) = &mut this.plugins.matter else {
                             return false;
                         };
-                        if let Some(homes) = now.and_then(|n| n.homes) {
-                            m.homes_now = Some(homes);
+                        if now
+                            .as_ref()
+                            .is_none_or(|n| n.blocked.is_some() || n.homes.is_none())
+                        {
+                            m.blocked = now.and_then(|n| n.blocked);
+                            m.homes_now = None;
+                            m.qr = None;
+                            m.manual = None;
+                            cx.notify();
+                            return false;
                         }
+                        m.homes_now = now.and_then(|n| n.homes);
                         // the minutes left change too
                         cx.notify();
                         m.status() != Status::JustPaired
@@ -755,7 +767,7 @@ impl Setup {
                 if let Some(m) = &mut this.plugins.matter {
                     m.restarting = false;
                     match result {
-                        Ok(()) => m.started = Some(Instant::now()),
+                        Ok(()) => this.open_matter(Some(Instant::now()), cx),
                         Err(stop) => m.problem = Some(stop),
                     }
                 }
@@ -1019,6 +1031,50 @@ impl Setup {
         .into_any_element();
         if m.reading {
             content = content.child(status_chip(theme::primary(), text::READING_CODE, true));
+        } else if let Some(reason) = m.blocked {
+            let update = self.plugins.entries.iter().position(|e| {
+                e.id() == matter::MATTER_ID
+                    && e.can_install()
+                    && matches!(e.state(), State::UpdateAvailable { .. })
+            });
+            let (title, detail) = match (reason, update) {
+                (matter::Blocked::NoIpv6, Some(_)) => (
+                    "Update Matter to enable IPv6",
+                    "The new bridge asks the Hub to enable IPv6 automatically. Your saved homes stay on the Hub.",
+                ),
+                (matter::Blocked::NoIpv6, None) => (
+                    "Matter needs IPv6",
+                    "Check for a Hub update in Setup. After the Hub is back on Wi-Fi, check again.",
+                ),
+                (matter::Blocked::Offline, _) => (
+                    "The Matter bridge is offline",
+                    "Wait a few seconds and check again. If the bridge stays offline, check that it is enabled in Plugins.",
+                ),
+            };
+            content = content.child(notice_card(theme::warning(), title, detail));
+            if let Some(index) = update {
+                content = content.child(row_button(
+                    ("matter-update", 0),
+                    "Update Matter",
+                    true,
+                    p_signed_in(self),
+                    cx,
+                    move |this, cx| {
+                        this.plugins.close_matter();
+                        this.step = WORK;
+                        this.plugin_install(index, cx);
+                    },
+                ));
+            }
+            let started = m.started;
+            content = content.child(row_button(
+                ("matter-recheck", 0),
+                "Check again",
+                false,
+                true,
+                cx,
+                move |this, cx| this.open_matter(started, cx),
+            ));
         } else if let Some(manual) = &m.manual {
             // A second home needs a fresh code from the first home app.
             if !paired {
@@ -1062,7 +1118,12 @@ impl Setup {
         if let Some(stop) = &m.problem {
             content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
-        let heading = if paired {
+        let heading = if m.blocked.is_some() {
+            Message::new(
+                "Check your Matter bridge",
+                "Setup will check the connection before showing pairing instructions.",
+            )
+        } else if paired {
             Message::new(
                 "Matter is connected",
                 "To add another home, start in the home app that already controls this Hub.",
@@ -1280,6 +1341,8 @@ impl Setup {
         sim::bridge_setup(match state {
             "plugins-matter-paired" => sim::Bridge::PairsSoon,
             "plugins-matter-no-ssh" => sim::Bridge::NoSsh,
+            "plugins-matter-offline" => sim::Bridge::Offline,
+            "plugins-matter-no-ipv6" => sim::Bridge::NoIpv6,
             _ => sim::Bridge::Waits,
         });
         let started = if state == "plugins-matter-passed" {
@@ -1647,6 +1710,11 @@ fn plugin_row(
                 .line_height(px(20.0))
                 .child(entry.description().to_owned()),
         );
+    }
+    if entry.id() == matter::MATTER_ID && entry.can_install() {
+        text = text.child(div().text_size(px(13.0)).line_height(px(20.0)).child(
+            "Installing Matter enables IPv6 on the Hub. Setup checks the bridge before pairing.",
+        ));
     }
     if let Some(why) = incompatible {
         text = text.child(
@@ -2112,6 +2180,8 @@ pub(crate) mod sim {
         Waits,
         /// This computer has no SSH to the Hub.
         NoSsh,
+        NoIpv6,
+        Offline,
     }
 
     static BRIDGE: StdMutex<(Bridge, u32)> = StdMutex::new((Bridge::PairsLater, 0));
@@ -2126,6 +2196,8 @@ pub(crate) mod sim {
         let checks = b.1;
         let homes = match b.0 {
             Bridge::NoSsh => return None,
+            Bridge::NoIpv6 => return Some(matter::pairing("bridge: no-ipv6")),
+            Bridge::Offline => return Some(matter::pairing("bridge: offline")),
             Bridge::Waits => 0,
             Bridge::PairsSoon => u32::from(checks > 0) * 2,
             Bridge::PairsLater => u32::from(checks > 20) * 2,

@@ -167,6 +167,18 @@ Retry Update from the same copy of Setup on that computer. A different icon
 archive on the Hub stops restoration and the saved copy stays in the backup.
 The command line offers this option with `hng hub update <ip> --yes --use-icon-space`.
 
+### Matter after a Hub update
+
+Open **Manage an existing Hub** → **Plugins**. Install the Matter bridge, or
+choose **Update** if the Hub still has 0.3.0. The fork's Matter 0.3.1 requests
+IPv6 from the Hub when it starts. Setup checks for an IPv6 address on a network
+interface and verifies the bridge owns its UDP 5540 socket before offering a
+QR code. If Wi-Fi is still reconnecting, wait a few seconds and choose
+**Check again**. Existing homes stay paired on the Hub. Confirm those homes
+can reach the bridge from their home apps.
+
+### Firmware channels
+
 The Hub and remote use the avias8 update channels and release public key.
 This candidate requires a signed feed before wireless updates will be available.
 Apple TV and Matter are reserved for the avias8 catalog. Other devices use community catalogs.
