@@ -805,7 +805,7 @@ pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
             if scan {
                 "Point the camera at the QR code. Or tap More options… and type the setup code."
             } else {
-                "Tap More options…, then type the setup code below."
+                "Tap More options…, then type the setup code shown here."
             }
             .to_owned(),
             "It says Uncertified Accessory: tap Add Anyway. The bridge is open source and not \
@@ -829,7 +829,7 @@ pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
             if scan {
                 "Scan the QR code, or tap Set up without QR code and type the setup code."
             } else {
-                "Tap Set up without QR code and type the setup code below."
+                "Tap Set up without QR code and type the setup code shown here."
             }
             .to_owned(),
             "Google pairs it through a Google Matter hub on your network, such as a Nest Hub, \

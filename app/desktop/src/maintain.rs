@@ -75,6 +75,7 @@ impl Job {
 /// The Hub and the job.
 #[derive(Debug, Clone)]
 pub struct Target {
+    pub unit: Option<UnitId>,
     pub address: String,
     pub job: Job,
 }
@@ -344,6 +345,9 @@ pub(crate) fn connect(address: &str) -> Result<(ssh::Session, install::SshSetup)
 /// setup restore).
 fn reach(target: &Target) -> Result<Ran, Stop> {
     let info = look(Backend::Usb, &target.address)?;
+    if target.job == Job::Update && (info.unit.is_none() || info.unit != target.unit) {
+        return Err(install::identity_stop());
+    }
     if matches!(target.job, Job::RestoreStock { .. }) {
         return match info.mode {
             Mode::Stock => Ok(Ran::done(format!(
@@ -382,6 +386,9 @@ fn reach(target: &Target) -> Result<Ran, Stop> {
 
 fn back_up_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let (mut session, setup) = connect(&target.address)?;
+    if target.job == Job::Update && Some(recovery_unit(&mut session)?) != target.unit {
+        return Err(install::identity_stop());
+    }
     progress("copying to this computer".to_owned());
     let done = config_backup::back_up(
         &mut session,
@@ -419,8 +426,12 @@ fn update_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
             last = Some(words);
         }
     };
-    // the question was the update screen's, before Start
-    let installed = system::install(&mut session, &images, &request, &mut |_| true, &mut words)
+    let icons = hng_core::hub::update_icons::Reserve::new(
+        target.unit.ok_or_else(install::identity_stop)?,
+        &request.backups,
+    );
+    let installed = icons
+        .update(&mut session, &images, &request, &mut words)
         .map_err(|e| update_stop(&e))?;
     let updated = match installed {
         Installed::Updated(updated) => updated,
@@ -450,7 +461,17 @@ fn update_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
         (true, false) => "kernel",
         _ => "system",
     };
+    if UnitId::from_session(back.as_mut()).map_err(|e| install::ssh_stop(&e))? != target.unit {
+        return Err(install::identity_stop());
+    }
     system::finish_update(back.as_mut(), &images, updated, &mut words);
+    progress("checking and restoring saved icons".to_owned());
+    icons.restore(back.as_mut()).map_err(|e| {
+        Stop::new(
+            "The Hub restarted. Check its icons",
+            format!("{e}. Keep the backup folder and retry from this computer."),
+        )
+    })?;
     Ok(Ran::done(format!(
         "{what} written, Linux {}",
         kernel.split('-').next().unwrap_or(&kernel)
@@ -473,6 +494,10 @@ fn system_words(stage: system::Stage) -> String {
 
 fn update_stop(error: &SystemError) -> Stop {
     match error {
+        SystemError::Command { what, .. } if what == "preserving Hub icons" => Stop::new(
+            "Check the saved icons",
+            format!("{error}. Keep this Setup folder and try again."),
+        ),
         SystemError::KernelNotWritten { .. } => Stop::new(
             "The new kernel was not written",
             format!("{error}. The Hub keeps its system and Harmony-NG runs again. Try again."),
@@ -491,6 +516,9 @@ fn update_stop(error: &SystemError) -> Stop {
 /// Harmony-NG brought to this release: only the files that differ.
 fn update_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let (mut session, setup) = connect(&target.address)?;
+    if Some(recovery_unit(&mut session)?) != target.unit {
+        return Err(install::identity_stop());
+    }
     let payload = deploy::Payload::in_folder(&setup.folder);
     let request = deploy::Request {
         // backed up by this update's first phase

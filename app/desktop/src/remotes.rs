@@ -82,17 +82,19 @@ impl ButtonFeedback {
         if !key.press || remote.model != remotes::Model::Companion {
             return;
         }
-        let label = match key.button.as_str() {
-            "Ha1" => "Light 1 · HA1",
-            "Ha2" => "Light 2 · HA2",
-            "Ha3" => "Plug 1 · HA3",
-            "Ha4" => "Plug 2 · HA4",
-            _ => {
-                self.last_home.remove(&remote.id);
-                return;
-            }
-        };
-        self.last_home.insert(remote.id.clone(), label);
+        if let Some(label) = remote.model.companion_home_label(&key.button) {
+            self.last_home.insert(remote.id.clone(), label);
+        } else {
+            self.last_home.remove(&remote.id);
+        }
+    }
+
+    fn retain_paired(&mut self, list: &Remotes) {
+        self.last_home.retain(|id, _| {
+            list.rf
+                .iter()
+                .any(|r| r.id == *id && r.model == remotes::Model::Companion)
+        });
     }
 
     fn home_label(&self, remote: &Remote, now: u64) -> Option<String> {
@@ -447,7 +449,9 @@ impl Setup {
                     }
                 }
                 Feed::Event(event) => {
-                    r.remotes.apply(&event);
+                    if r.remotes.apply(&event) {
+                        r.feedback.retain_paired(&r.remotes);
+                    }
                 }
             }
         }
@@ -512,6 +516,7 @@ impl Setup {
                 r.busy = None;
                 match result {
                     Ok(list) => {
+                        r.feedback.retain_paired(&list);
                         r.remotes = list;
                         r.notice = Some(text::unpaired(&remote.name));
                     }
@@ -865,7 +870,6 @@ fn remote_card(
                 .text_color(theme::text_variant())
                 .child(words),
         ),
-
         _ => chip_line,
     };
     let unpair_id = remote.id.clone();
@@ -1222,11 +1226,14 @@ mod sim {
     /// The simulated WebSocket: the snapshot, status changes, and a remote's keys pressed now
     /// and then, as someone trying them.
     pub fn feed(out: Sender<Feed>, stop: Arc<AtomicBool>) {
-        let script: [(Option<u8>, KeySource, &str); 12] = [
+        let script = [
             (Some(1), KeySource::Rf, "DirectionUp"),
             (Some(1), KeySource::Rf, "Select"),
             (Some(1), KeySource::Rf, "VolumeUp"),
             (Some(1), KeySource::Rf, "Ha1"),
+            (Some(1), KeySource::Rf, "Ha2"),
+            (Some(1), KeySource::Rf, "Ha3"),
+            (Some(1), KeySource::Rf, "Ha4"),
             (Some(2), KeySource::Rf, "Play"),
             (Some(2), KeySource::Rf, "ChannelDown"),
             (None, KeySource::Bluetooth, "home"),
@@ -1330,6 +1337,79 @@ mod tests {
         let remote = list.who_pressed(&key).unwrap();
         feedback.key(remote, &key, now);
         assert_eq!(feedback.home_label(remote, now), None);
+    }
+
+    #[test]
+    fn companion_presses_keep_their_ids_positions_and_last_label() {
+        let mut list = Remotes::default();
+        list.apply_rf_status(&serde_json::json!({"slots":[
+            {"slot":1,"model":"companion","model_name":"My Smart remote","active":true},
+            {"slot":2,"model":"elite","active":true}
+        ]}));
+        let event = |slot: u8, button: &str, action: &str| {
+            let message = serde_json::json!({"type":"button","source":"remote_rf","slot":slot,
+                "button":button,"action":action});
+            let Event::Key(key) = parse_event(&message.to_string()) else {
+                panic!("missing key")
+            };
+            assert_eq!(key.button, button);
+            key
+        };
+        let mut feedback = ButtonFeedback::default();
+        for (i, (id, expected, x, y)) in [
+            ("Ha1", "Light 1 · HA1", 12.0, 54.0),
+            ("Ha2", "Light 2 · HA2", 12.0, 70.0),
+            ("Ha3", "Plug 1 · HA3", 63.0, 54.0),
+            ("Ha4", "Plug 2 · HA4", 63.0, 70.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = i as u64 * 2000;
+            let press = event(1, id, "press");
+            let remote = list.who_pressed(&press).unwrap();
+            assert_eq!(remote.name, "My Smart remote");
+            feedback.key(remote, &press, now);
+            let design = remote.model.design();
+            let lit: Vec<_> = design
+                .keys
+                .iter()
+                .filter(|k| {
+                    k.names
+                        .iter()
+                        .any(|n| feedback.lights.lit(&remote.id, n, now))
+                })
+                .collect();
+            assert_eq!(lit.len(), 1);
+            assert_eq!(lit[0].names[0], id);
+            assert_eq!((lit[0].rect.x, lit[0].rect.y), (x, y));
+            assert_eq!(feedback.home_label(remote, now).as_deref(), Some(expected));
+            feedback.key(remote, &event(1, id, "release"), now + 40);
+            assert!(!feedback.lights.lit(&remote.id, id, now + 400));
+            assert_eq!(
+                feedback.home_label(remote, now + 400).as_deref(),
+                Some(expected)
+            );
+            assert_eq!(
+                feedback.home_label(remote, now + 1800),
+                Some(format!("Last · {expected}"))
+            );
+        }
+        let companion = &list.rf[0];
+        let elite = &list.rf[1];
+        // Two overlapping highlights must show the most recent press, even after a late release.
+        feedback.key(companion, &event(1, "Ha3", "press"), 8100);
+        feedback.key(companion, &event(1, "Ha2", "press"), 8120);
+        feedback.key(companion, &event(1, "Ha3", "release"), 8140);
+        feedback.key(elite, &event(2, "Ha2", "press"), 8150);
+        assert_eq!(
+            feedback.home_label(companion, 8160).as_deref(),
+            Some("Light 2 · HA2")
+        );
+        assert_eq!(feedback.home_label(elite, 8160), None);
+        assert_eq!(feedback.home_label(elite, 10_000), None);
+        feedback.retain_paired(&Remotes::default());
+        assert_eq!(feedback.home_label(companion, 10_000), None);
     }
 
     #[test]

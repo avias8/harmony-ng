@@ -1181,6 +1181,13 @@ mod tests {
         };
         target.verify_usb(&hub).unwrap();
         preflight(&target).unwrap();
+        let host = host(&target).unwrap();
+        if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap() {
+            let setup = ssh_setup().unwrap();
+            let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts).unwrap();
+            target.verify_session(&mut session).unwrap();
+            eprintln!("Existing SSH session matches the selected USB Hub");
+        }
         let folder = backup::harmony_folder().unwrap();
         let payload = deploy::Payload::in_folder(&folder);
         let matches = hng_core::hub::rollback::unit_backups(

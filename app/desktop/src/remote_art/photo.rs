@@ -229,7 +229,8 @@ mod tests {
     fn companion_smart_home_photo_centres_follow_the_columns() {
         let photo = Photo::for_model(Model::Companion).unwrap();
         assert_eq!((photo.width, photo.height), (160, 508));
-        for centre in [
+        let design = Model::Companion.design();
+        for (name, x, y) in [
             ("Ha1", 42, 113),
             ("Ha2", 42, 134),
             ("Ha3", 118, 113),
@@ -237,7 +238,14 @@ mod tests {
             ("RockerUp", 80, 113),
             ("RockerDown", 80, 134),
         ] {
-            assert!(photo.keys.contains(&centre), "{centre:?}");
+            let raw = design.key_for(name).unwrap().names[0];
+            let centres: Vec<_> = photo
+                .keys
+                .iter()
+                .filter(|k| k.0 == raw)
+                .map(|k| (k.1, k.2))
+                .collect();
+            assert_eq!(centres, [(x, y)], "{name}");
         }
     }
 

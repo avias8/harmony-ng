@@ -158,6 +158,7 @@ impl Setup {
         self.flow = None;
         self.step = 0;
         self.plugins.after_install = false;
+        self.plugins.matter_direct = false;
         self.plugins.close_matter();
         self.close_device();
         self.close_connect_app();
@@ -291,12 +292,22 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_3()
+                .child(action_row(
+                    "start-matter",
+                    "Matter",
+                    "Connect Apple Home or Google Home with a QR code.",
+                    cx,
+                    |this, window, cx| {
+                        this.begin(Flow::Plugins, window, cx);
+                        this.plugins.matter_direct = true;
+                    },
+                ))
                 .child(row(
                     start_tile(
                         "start-plugins",
                         "+".into_any_element(),
                         "Plugins",
-                        "Connect devices and smart homes.",
+                        "Add devices and manage plugins.",
                         cx,
                         |this, window, cx| this.begin(Flow::Plugins, window, cx),
                     )
@@ -488,6 +499,9 @@ impl Setup {
             }),
             match flow {
                 Flow::Update => "Which Hub should be updated?".into(),
+                Flow::Plugins if self.plugins.matter_direct => {
+                    "Which Hub should connect to your home?".into()
+                }
                 Flow::Plugins => text::which_hub(Device::Computer).title,
                 Flow::Remotes => hng_core::hub::remotes::text::HUB_QUESTION.into(),
                 _ => "Which Hub needs help?".into(),
@@ -619,6 +633,7 @@ impl Setup {
         };
         self.maintain.job = Some(job.clone());
         let target = maintain::Target {
+            unit: info.unit,
             address: info.address,
             job,
         };
@@ -822,8 +837,7 @@ impl Setup {
             self.narrow,
             hub_illustration(HubLook::Idle),
             format!("Update your Hub to Harmony-NG {release}?"),
-            "A few minutes; one restart when its system changes. Its setup is backed up to this \
-             computer first, and only what differs is written.",
+            "Setup backs up your Hub first. If space is low, it temporarily saves the Hub's icons on this computer and restores them after the restart. Keep Setup open and the Hub powered.",
             content.child(phase_list(preview, false)),
             footer(
                 back,

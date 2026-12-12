@@ -18,9 +18,18 @@ impl std::fmt::Debug for UnitId {
 // The first record only. Never request the following factory key or certificate.
 const HEADER: &[u8] = b"harmony!\0\0\0\x06unitid\0\0\0\x15";
 const RECORD_LEN: usize = 43;
+// The stock Hub may already have an owner SSH session but no dd applet.
+// Its Lua interpreter can read exactly the same 43 bytes before any tools
+// are staged. Both paths require a valid factory header and serial.
 const READ_ID: &str = r#"part=$(grep '"mfg"' /proc/mtd | cut -d: -f1)
 case "$part" in mtd[0-9]|mtd[0-9][0-9]) ;; *) exit 1 ;; esac
-dd if="/dev/$part" bs=4096 skip=9 count=1 2>/dev/null | dd bs=1 count=43 2>/dev/null"#;
+if command -v dd >/dev/null 2>&1; then
+    dd if="/dev/$part" bs=4096 skip=9 count=1 2>/dev/null | dd bs=1 count=43 2>/dev/null
+elif [ -x /usr/bin/lua ]; then
+    MFG="/dev/$part" /usr/bin/lua -e 'local f=assert(io.open(os.getenv("MFG"),"rb")); assert(f:seek("set",36864)==36864); local r=assert(f:read(43)); f:close(); assert(#r==43); io.write(r)'
+else
+    exit 1
+fi"#;
 
 impl UnitId {
     pub fn from_serial(serial: &str) -> Option<Self> {

@@ -24,4 +24,5 @@ pub mod status;
 pub mod stock_setup;
 pub mod system;
 pub mod unit_id;
+pub mod update_icons;
 pub mod wifi;

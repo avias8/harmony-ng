@@ -57,6 +57,7 @@ const PAIRING_WINDOW: Duration = Duration::from_secs(15 * 60);
 pub struct MatterScreen {
     /// Still reading the codes.
     pub reading: bool,
+    pub blocked: Option<matter::Blocked>,
     pub manual: Option<String>,
     pub qr: Option<matter::Qr>,
     pub app: Option<HomeApp>,
@@ -73,9 +74,10 @@ impl MatterScreen {
     fn new(started: Option<Instant>) -> Self {
         Self {
             reading: true,
+            blocked: None,
             manual: None,
             qr: None,
-            app: None,
+            app: Some(HomeApp::Apple),
             homes_before: None,
             homes_now: None,
             started,
@@ -86,6 +88,36 @@ impl MatterScreen {
 
     fn status(&self) -> Status {
         matter::status(self.homes_before, self.homes_now)
+    }
+
+    fn show_codes(&self) -> bool {
+        !self.reading
+            && !self.restarting
+            && self.blocked.is_none()
+            && self.status() == Status::Waiting
+            && self.minutes_left() != Some(0)
+            && (self.qr.is_some() || self.manual.is_some())
+    }
+
+    fn clear_codes(&mut self) {
+        self.qr = None;
+        self.manual = None;
+    }
+
+    fn read_bridge(&mut self, found: Option<matter::Pairing>) {
+        self.reading = false;
+        self.clear_codes();
+        let found = found.unwrap_or_default();
+        self.blocked = found.blocked;
+        self.homes_before = found.homes;
+        self.homes_now = found.homes;
+        if self.blocked.is_none()
+            && self.status() == Status::Waiting
+            && self.minutes_left() != Some(0)
+        {
+            self.qr = found.qr.as_deref().and_then(matter::qr);
+            self.manual = found.manual;
+        }
     }
 
     /// Whole minutes left of the pairing window, rounded up; known only for a start this app made.
@@ -115,6 +147,7 @@ pub struct PluginStep {
     pub installed: Option<Installed>,
     /// Opened from the end of the install: "Finish" instead of "Back".
     pub after_install: bool,
+    pub matter_direct: bool,
     pub matter: Option<MatterScreen>,
     pub device: Option<DeviceSetup>,
     /// Connect another app: a key for Home Assistant or a script.
@@ -149,6 +182,7 @@ impl PluginStep {
             notice: None,
             installed: None,
             after_install: false,
+            matter_direct: false,
             matter: None,
             device: None,
             connect: None,
@@ -164,7 +198,9 @@ impl PluginStep {
     pub fn close_matter(&mut self) {
         self.matter = None;
         self._poll = None;
-        *self.ssh.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // A worker may still hold the old lock during a network timeout. Never block
+        // navigation on it or share its connection with the next Hub.
+        self.ssh = Arc::new(StdMutex::new(None));
     }
 
     /// Signed in, or the Hub's sign-in is off and nothing more can be done before it is on.
@@ -433,6 +469,9 @@ impl Setup {
                         p.session = Some(session);
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
+                        if p.matter_direct && p.signed_in() && installed_bridge(&p.entries) {
+                            this.open_matter(None, cx);
+                        }
                     }
                     Err(stop) => p.problem = Some(stop),
                 }
@@ -486,8 +525,8 @@ impl Setup {
                             pairing: offer.pairing,
                         });
                         this.step = FINISHED;
-                        // a new bridge: straight on to pairing it; it has just started
-                        if offer.pairing == Some(Pairing::Matter) && !updated {
+                        // Check the running bridge on upgrades too, including legacy IPv6 migrations.
+                        if offer.id == matter::MATTER_ID {
                             this.open_matter(Some(Instant::now()), cx);
                         } else if !updated && this.defines_device(&offer.id) {
                             this.open_device(&offer.id, cx);
@@ -673,15 +712,9 @@ impl Setup {
                     let Some(m) = &mut this.plugins.matter else {
                         return false;
                     };
-                    m.reading = false;
-                    if let Some(found) = first {
-                        m.qr = found.qr.as_deref().and_then(matter::qr);
-                        m.manual = found.manual;
-                        m.homes_before = found.homes;
-                        m.homes_now = found.homes;
-                    }
+                    m.read_bridge(first);
                     cx.notify();
-                    m.manual.is_some() && m.homes_now.is_some()
+                    m.show_codes()
                 })
                 .unwrap_or(false);
             if !go_on {
@@ -707,12 +740,23 @@ impl Setup {
                         let Some(m) = &mut this.plugins.matter else {
                             return false;
                         };
-                        if let Some(homes) = now.and_then(|n| n.homes) {
-                            m.homes_now = Some(homes);
+                        if now
+                            .as_ref()
+                            .is_none_or(|n| n.blocked.is_some() || n.homes.is_none())
+                        {
+                            m.blocked = now.and_then(|n| n.blocked);
+                            m.homes_now = None;
+                            m.clear_codes();
+                            cx.notify();
+                            return false;
                         }
-                        // the minutes left change too
+                        m.homes_now = now.and_then(|n| n.homes);
+                        let more = m.show_codes();
+                        if !more {
+                            m.clear_codes();
+                        }
                         cx.notify();
-                        m.status() != Status::JustPaired
+                        more
                     })
                     .unwrap_or(false);
                 if !more {
@@ -733,10 +777,12 @@ impl Setup {
         let Some(m) = &mut p.matter else {
             return;
         };
-        if m.restarting {
+        if m.restarting || m.status() != Status::Waiting || !session.signed_in() {
             return;
         }
         m.restarting = true;
+        m.clear_codes();
+        p._poll = None;
         m.problem = None;
         let backend = self.backend;
         let task = cx.spawn(async move |this, cx| {
@@ -755,7 +801,7 @@ impl Setup {
                 if let Some(m) = &mut this.plugins.matter {
                     m.restarting = false;
                     match result {
-                        Ok(()) => m.started = Some(Instant::now()),
+                        Ok(()) => this.open_matter(Some(Instant::now()), cx),
                         Err(stop) => m.problem = Some(stop),
                     }
                 }
@@ -804,6 +850,33 @@ impl Setup {
         }
         if let Some(notice) = &p.notice {
             content = content.child(status_chip(theme::primary(), notice, false));
+        }
+        if p.matter_direct {
+            // Reuse the trusted offer and the compatibility checks from Plugins.
+            if let Some((i, entry)) = p
+                .entries
+                .iter()
+                .enumerate()
+                .find(|(_, entry)| entry.id() == matter::MATTER_ID)
+            {
+                content =
+                    content.child(plugin_row(i, entry, None, p.busy.as_ref(), self.narrow, cx));
+            } else {
+                content = content.child(notice_card(
+                    theme::warning(),
+                    "Matter unavailable",
+                    "Check the Hub version and reopen Matter.",
+                ));
+            }
+            return step_layout(
+                self.narrow,
+                hub_illustration(if busy { HubLook::Working } else { HubLook::Live }),
+                "Set up Matter",
+                "Control Harmony activities from your home app. Install the bridge to see its pairing code.",
+                content,
+                footer(back(cx), primary_button("matter-cancel", "Done", !busy, cx,
+                    |this, _, cx| this.go_start(cx))),
+            ).into_any_element();
         }
         if p.entries.is_empty() {
             let empty = text::nothing_to_show();
@@ -980,6 +1053,7 @@ impl Setup {
             Some(
                 secondary_button("more-plugins", text::MORE_PLUGINS, cx, |this, _, cx| {
                     this.plugins.close_matter();
+                    this.plugins.matter_direct = false;
                     this.close_device();
                     this.close_connect_app();
                     this.step = WORK;
@@ -1009,6 +1083,8 @@ impl Setup {
         let mut content = div().flex().flex_col().gap_4();
         let status = m.status();
         let paired = matches!(status, Status::AlreadyPaired | Status::JustPaired);
+        let expired = status == Status::Waiting && m.minutes_left() == Some(0);
+        let showing = m.show_codes();
         let mut side = hub_illustration(if paired {
             HubLook::Live
         } else if m.reading || m.restarting {
@@ -1019,42 +1095,98 @@ impl Setup {
         .into_any_element();
         if m.reading {
             content = content.child(status_chip(theme::primary(), text::READING_CODE, true));
-        } else if let Some(manual) = &m.manual {
-            // A second home needs a fresh code from the first home app.
-            if !paired {
-                let codes = matter_codes(m.qr.as_ref(), manual);
-                if self.narrow {
-                    content = content.child(codes);
-                } else {
-                    side = div()
-                        .flex_none()
-                        .w(px(264.0))
-                        .child(codes)
-                        .into_any_element();
-                }
+        } else if let Some(reason) = m.blocked {
+            let update = self.plugins.entries.iter().position(|e| {
+                e.id() == matter::MATTER_ID
+                    && e.can_install()
+                    && matches!(e.state(), State::UpdateAvailable { .. })
+            });
+            let (title, detail) = match (reason, update) {
+                (matter::Blocked::NoIpv6, Some(_)) => (
+                    "Update Matter to enable IPv6",
+                    "The new bridge asks the Hub to enable IPv6 automatically. Your saved homes stay on the Hub.",
+                ),
+                (matter::Blocked::NoIpv6, None) => (
+                    "Matter needs IPv6",
+                    "Check for a Hub update in Setup. After the Hub is back on Wi-Fi, check again.",
+                ),
+                (matter::Blocked::Offline, _) => (
+                    "The Matter bridge is offline",
+                    "Wait a few seconds and check again. If the bridge stays offline, check that it is enabled in Plugins.",
+                ),
+            };
+            content = content.child(notice_card(theme::warning(), title, detail));
+            if let Some(index) = update {
+                content = content.child(row_button(
+                    ("matter-update", 0),
+                    "Update Matter",
+                    true,
+                    p_signed_in(self),
+                    cx,
+                    move |this, cx| {
+                        this.plugins.close_matter();
+                        this.step = WORK;
+                        this.plugin_install(index, cx);
+                    },
+                ));
             }
-        } else {
+            let started = m.started;
+            content = content.child(row_button(
+                ("matter-recheck", 0),
+                "Check again",
+                false,
+                true,
+                cx,
+                move |this, cx| this.open_matter(started, cx),
+            ));
+        } else if m.restarting {
+            content = content.child(status_chip(theme::primary(), text::PAIRING_AGAIN, true));
+        } else if showing {
+            let codes = matter_codes(m.qr.as_ref(), m.manual.as_deref());
+            if self.narrow {
+                content = content.child(codes);
+            } else {
+                side = div()
+                    .flex_none()
+                    .w(px(264.0))
+                    .child(codes)
+                    .into_any_element();
+            }
+            content = content.child(home_choice(m.app, cx));
+        } else if !paired && !expired {
             let none = text::no_codes(Device::Computer);
-            content = content.child(notice_card(theme::warning(), none.title, none.detail));
-        }
-        // the steps need the codes; once paired they are done
-        if !paired && !m.reading && m.manual.is_some() {
             content = content
-                .child(field_label(text::WHICH_HOME_APP))
-                .child(home_choice(m.app, cx));
-            if let Some(app) = m.app {
-                content = content.child(numbered_steps(text::home_steps(app, Device::Computer)));
-            }
+                .child(notice_card(theme::warning(), none.title, none.detail))
+                .child(row_button(
+                    ("matter-retry", 0),
+                    "Check again",
+                    false,
+                    true,
+                    cx,
+                    {
+                        let started = m.started;
+                        move |this, cx| this.open_matter(started, cx)
+                    },
+                ));
         }
-        if !m.reading && m.manual.is_some() {
-            let minutes = m.minutes_left();
-            let said = text::pairing_status(status, minutes);
-            let colour = match status {
-                Status::JustPaired => theme::live(),
-                Status::Waiting if minutes == Some(0) => theme::warning(),
-                _ => theme::primary(),
+        if !m.restarting && (paired || expired || showing) {
+            let said = text::pairing_status(status, m.minutes_left());
+            let colour = if expired {
+                theme::warning()
+            } else if paired {
+                theme::live()
+            } else {
+                theme::primary()
             };
             content = content.child(notice_card(colour, said.title, said.detail));
+            if let Some(app) = m.app.filter(|_| showing) {
+                let device = if m.qr.is_some() {
+                    Device::Computer
+                } else {
+                    Device::Phone
+                };
+                content = content.child(numbered_steps(text::home_steps(app, device)));
+            }
             if status == Status::Waiting {
                 content = content.child(pair_again(m.restarting, p_signed_in(self), cx));
             }
@@ -1062,7 +1194,17 @@ impl Setup {
         if let Some(stop) = &m.problem {
             content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
-        let heading = if paired {
+        let heading = if expired && !m.restarting {
+            Message::new(
+                "Pairing window closed",
+                "Start pairing again to display the code.",
+            )
+        } else if m.blocked.is_some() {
+            Message::new(
+                "Check your Matter bridge",
+                "Setup will check the connection before showing pairing instructions.",
+            )
+        } else if paired {
             Message::new(
                 "Matter is connected",
                 "To add another home, start in the home app that already controls this Hub.",
@@ -1070,7 +1212,15 @@ impl Setup {
         } else {
             Message::new(
                 "Connect your home app",
-                "Choose Apple Home or Google Home for step-by-step instructions.",
+                if !showing {
+                    "Setup checks the Matter bridge before showing a pairing code."
+                } else if m.qr.is_none() {
+                    "Use the manual setup code in your home app."
+                } else if m.app == Some(HomeApp::Google) {
+                    "In Google Home, add a Matter device and scan this QR code."
+                } else {
+                    "On your iPhone, open Home, tap + and choose Add Accessory. Scan this QR code."
+                },
             )
         };
         step_layout(
@@ -1172,6 +1322,7 @@ impl Setup {
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
                     }
+                    "plugins-bridge" => p.matter_direct = true,
                     "plugins-short" => {
                         // the built-in plugins alone: the end of the library in view
                         sim::unlist_official();
@@ -1273,13 +1424,15 @@ impl Setup {
         }
     }
 
-    /// The Matter screen's demo states: `plugins-installed` (no app chosen yet),
+    /// The Matter screen's demo states: `plugins-installed` (Apple Home),
     /// `plugins-matter` (Apple Home), `-google`, `-paired` (joins at the first check),
     /// `-passed` (the 15 minutes over), `-no-ssh`.
     fn matter_demo(&mut self, state: &str, cx: &mut Context<Self>) {
         sim::bridge_setup(match state {
             "plugins-matter-paired" => sim::Bridge::PairsSoon,
             "plugins-matter-no-ssh" => sim::Bridge::NoSsh,
+            "plugins-matter-offline" => sim::Bridge::Offline,
+            "plugins-matter-no-ipv6" => sim::Bridge::NoIpv6,
             _ => sim::Bridge::Waits,
         });
         let started = if state == "plugins-matter-passed" {
@@ -1290,7 +1443,6 @@ impl Setup {
         self.open_matter(started, cx);
         if let Some(m) = &mut self.plugins.matter {
             m.app = match state {
-                "plugins-installed" => None,
                 "plugins-matter-google" => Some(HomeApp::Google),
                 _ => Some(HomeApp::Apple),
             };
@@ -1420,12 +1572,18 @@ fn missing_row(s: &Suggestion, official_listed: bool) -> impl IntoElement {
         )
 }
 
+fn installed_bridge(entries: &[Entry]) -> bool {
+    entries
+        .iter()
+        .any(|entry| entry.id() == matter::MATTER_ID && entry.installed.is_some())
+}
+
 fn p_signed_in(setup: &Setup) -> bool {
     setup.plugins.signed_in()
 }
 
 /// The QR code beside the setup code.
-fn matter_codes(qr: Option<&matter::Qr>, manual: &str) -> impl IntoElement {
+fn matter_codes(qr: Option<&matter::Qr>, manual: Option<&str>) -> impl IntoElement {
     div()
         .flex()
         .flex_wrap()
@@ -1436,33 +1594,20 @@ fn matter_codes(qr: Option<&matter::Qr>, manual: &str) -> impl IntoElement {
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::key())
         .children(qr.map(qr_code))
-        .child(
+        .children(manual.map(|code| {
             div()
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap_1()
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .text_color(theme::text_variant())
-                        .child(text::SETUP_CODE),
-                )
+                .child(field_label("Manual setup code"))
                 .child(
                     div()
                         .font_family(MONOSPACE)
-                        .text_size(px(28.0))
-                        .child(manual.to_owned()),
+                        .text_size(px(26.0))
+                        .child(code.to_owned()),
                 )
-                .when(qr.is_some(), |d| {
-                    d.child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(theme::text_variant())
-                            .child(text::SCAN_HINT),
-                    )
-                }),
-        )
+        }))
 }
 
 /// A QR code, dark on white with its 4-module light border, drawn as runs of modules per row.
@@ -1496,7 +1641,7 @@ fn qr_code(qr: &matter::Qr) -> impl IntoElement {
     code
 }
 
-/// Apple Home or Google Home: the user picks; nothing is chosen for them.
+/// Both apps scan the same payload. The selection changes only the instructions.
 fn home_choice(chosen: Option<HomeApp>, cx: &mut Context<Setup>) -> impl IntoElement {
     let mut row = div().flex().flex_wrap().gap_2();
     for (i, app) in HomeApp::ALL.into_iter().enumerate() {
@@ -1586,7 +1731,7 @@ fn plugin_row(
         count += 1;
         buttons = buttons.child(row_button(
             ("plugin-pair", key),
-            text::PAIR,
+            "Matter pairing",
             text::install_button(entry).is_none(),
             free_hand,
             cx,
@@ -1647,6 +1792,11 @@ fn plugin_row(
                 .line_height(px(20.0))
                 .child(entry.description().to_owned()),
         );
+    }
+    if entry.id() == matter::MATTER_ID && entry.can_install() {
+        text = text.child(div().text_size(px(13.0)).line_height(px(20.0)).child(
+            "Installing Matter enables IPv6 on the Hub. Setup checks the bridge before pairing.",
+        ));
     }
     if let Some(why) = incompatible {
         text = text.child(
@@ -2112,6 +2262,8 @@ pub(crate) mod sim {
         Waits,
         /// This computer has no SSH to the Hub.
         NoSsh,
+        NoIpv6,
+        Offline,
     }
 
     static BRIDGE: StdMutex<(Bridge, u32)> = StdMutex::new((Bridge::PairsLater, 0));
@@ -2126,6 +2278,8 @@ pub(crate) mod sim {
         let checks = b.1;
         let homes = match b.0 {
             Bridge::NoSsh => return None,
+            Bridge::NoIpv6 => return Some(matter::pairing("bridge: no-ipv6")),
+            Bridge::Offline => return Some(matter::pairing("bridge: offline")),
             Bridge::Waits => 0,
             Bridge::PairsSoon => u32::from(checks > 0) * 2,
             Bridge::PairsLater => u32::from(checks > 20) * 2,
@@ -2155,6 +2309,7 @@ mod tests {
         let offer = plugins::built_in().remove(0);
         let (_, entries) = sim::install(&offer).unwrap();
         assert_eq!(entries[0].state(), State::Current);
+        assert!(installed_bridge(&entries));
         let (mut installed, _) = sim::lists();
         assert!(verify_install(&offer, &installed).is_ok());
         installed
@@ -2166,6 +2321,7 @@ mod tests {
         assert!(verify_install(&offer, &installed).is_err());
         let (_, entries) = sim::remove(&offer.id).unwrap();
         assert_eq!(entries[0].state(), State::Available);
+        assert!(!installed_bridge(&entries));
         // the look at a Hub, in one test with the rest: the simulated Hub is shared
         let host = Host::parse("192.168.1.50").unwrap();
         let (_, auth, read) = sim::look(host.clone()).unwrap();
@@ -2297,6 +2453,37 @@ mod tests {
         ] {
             assert!(sim::offer(id).is_some(), "{id}");
         }
+    }
+
+    #[test]
+    fn matter_shortcut_needs_a_ready_unpaired_bridge() {
+        let mut m = MatterScreen::new(Some(Instant::now()));
+        assert_eq!(m.app, Some(HomeApp::Apple));
+        let payload = "Manual pairing code: 34970112332\nQR code text: MT:Y.K9042C00KA0648G00";
+        m.read_bridge(Some(matter::pairing(&format!("{payload}\nhomes: 0"))));
+        assert!(m.show_codes() && m.qr.is_some() && m.manual.is_some());
+        m.homes_now = Some(2);
+        assert!(!m.show_codes());
+        for tail in ["homes: 2", "unknown", "bridge: offline", "bridge: no-ipv6"] {
+            m.read_bridge(Some(matter::pairing(&format!("{payload}\n{tail}"))));
+            assert!(!m.show_codes() && m.qr.is_none() && m.manual.is_none());
+        }
+        m.read_bridge(None);
+        assert!(!m.show_codes());
+    }
+
+    #[test]
+    fn matter_manual_fallback_is_hidden_on_restart_and_timeout() {
+        let mut m = MatterScreen::new(None);
+        m.read_bridge(Some(matter::pairing(
+            "Manual pairing code: 34970112332\nhomes: 0",
+        )));
+        assert!(m.show_codes() && m.qr.is_none());
+        m.restarting = true;
+        assert!(!m.show_codes());
+        m.restarting = false;
+        m.started = Instant::now().checked_sub(PAIRING_WINDOW);
+        assert!(!m.show_codes());
     }
 
     #[test]
