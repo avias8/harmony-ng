@@ -18,7 +18,7 @@ pub mod api;
 pub mod design;
 pub mod text;
 
-pub use design::Family;
+pub use design::{Family, Model};
 
 /// How the Hub reaches a remote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +44,9 @@ pub struct Remote {
     /// Stable across restarts: the RF remote's `remote_id`, or `bluetooth` / `ps3`.
     pub id: String,
     pub kind: Kind,
+    /// The product, as the Hub tells it.
+    pub model: Model,
+    /// Its body, which says how it is drawn: `model.family()`.
     pub family: Family,
     /// The model's name ("Harmony Companion"), for people.
     pub name: String,
@@ -69,21 +72,39 @@ pub struct Remotes {
 /// An RF remote heard from within this many seconds counts as connected.
 const RF_RECENT_S: u64 = 60;
 
-fn rf_family(model: &str) -> Family {
-    match model {
-        "ultimate" | "ultimate_one" | "ultimate_home" | "elite" | "950" | "pro_2400" | "touch" => {
-            Family::Touchscreen
-        }
-        "companion" => Family::Companion,
-        "smart_control" => Family::SmartControl,
-        _ => Family::Generic,
-    }
-}
-
 /// An address the Hub reports for a remote it has: not empty, not all zero.
 fn real_address(v: Option<&Value>) -> bool {
     v.and_then(Value::as_str)
         .is_some_and(|a| !a.is_empty() && a.chars().any(|c| c.is_ascii_hexdigit() && c != '0'))
+}
+
+// Older Hubs may have a product name but no model id. Never infer a keyboard
+// from a HID event (Companions send those too), a generic "Smart" or a skin.
+fn rf_model(slot: &Value, number: u8) -> Model {
+    let id = slot
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    if id == "unknown" {
+        // An identified touchscreen, Sprite or receiver takes precedence over a label.
+        if matches!(
+            slot.get("equad_id").and_then(Value::as_u64),
+            Some(0x4021 | 0x401e | 0x4026 | 0x4027 | 0x880e)
+        ) {
+            return Model::Unknown;
+        }
+        let label = slot.get("name").and_then(Value::as_str).unwrap_or_default();
+        let product = slot.get("model_name").and_then(Value::as_str);
+        if matches!(
+            product,
+            Some("Harmony Smart Keyboard" | "Harmony Smart Keyboard Remote")
+        ) || label == "Smart Keyboard"
+            || label == format!("Smart Keyboard (Slot {number})")
+        {
+            return Model::SmartKeyboard;
+        }
+    }
+    Model::from_rf_id(id)
 }
 
 impl Remotes {
@@ -110,13 +131,13 @@ impl Remotes {
             .filter(|s| s.get("active").and_then(Value::as_bool) == Some(true))
             .filter_map(|s| {
                 let slot = u8::try_from(s.get("slot")?.as_u64()?).ok()?;
-                let model = s.get("model").and_then(Value::as_str).unwrap_or("unknown");
-                let family = rf_family(model);
+                let model = rf_model(s, slot);
+                let family = model.family();
                 let name = s
                     .get("model_name")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
-                    .unwrap_or_else(|| family.name().to_owned());
+                    .unwrap_or_else(|| model.name().to_owned());
                 let id = s
                     .get("remote_id")
                     .and_then(Value::as_str)
@@ -136,6 +157,7 @@ impl Remotes {
                 Some(Remote {
                     id,
                     kind: Kind::Rf { slot },
+                    model,
                     family,
                     name,
                     battery,
@@ -153,6 +175,7 @@ impl Remotes {
         self.bluetooth = (running && pinned).then(|| Remote {
             id: "bluetooth".to_owned(),
             kind: Kind::Bluetooth,
+            model: Model::Bluetooth,
             family: Family::Bluetooth,
             name: Family::Bluetooth.name().to_owned(),
             battery: None,
@@ -166,6 +189,7 @@ impl Remotes {
         self.ps3 = bd.filter(|b| real_address(b.get("addr"))).map(|b| Remote {
             id: "ps3".to_owned(),
             kind: Kind::Ps3,
+            model: Model::Ps3,
             family: Family::Ps3,
             name: Family::Ps3.name().to_owned(),
             battery: None,
@@ -325,6 +349,11 @@ impl Lights {
     pub fn key(&mut self, remote: &Remote, key: &KeyPress, now: u64) {
         self.forget(now);
         let placed = remote.family.design().key_for(&key.button).is_some();
+        // The fallback caption and key history must never contain arbitrary
+        // keyboard input. Only known remote controls have lighting state.
+        if remote.family == Family::SmartKeyboard && !placed {
+            return;
+        }
         if key.press {
             self.glows.retain(|(id, _)| id != &remote.id);
             self.glows.push((remote.id.clone(), now + GLOW_MS));
@@ -417,7 +446,8 @@ mod tests {
         assert!(r.rf_running);
         assert_eq!(r.rf.len(), 2, "an inactive slot is no remote");
         assert_eq!(r.rf[0].id, "20140101120000-000002");
-        assert_eq!(r.rf[0].family, Family::Touchscreen);
+        assert_eq!(r.rf[0].family, Family::Ultimate);
+        assert_eq!(r.rf[0].model, Model::Ultimate);
         assert_eq!(
             r.rf[0].battery,
             Some(Battery {
@@ -429,9 +459,108 @@ mod tests {
         assert_eq!(r.rf[1].id, "rf-slot-2", "no remote_id: the slot");
         assert_eq!(
             r.rf[1].name, "Harmony Companion",
-            "no model_name: the family's"
+            "no model_name: the model's"
         );
         assert!(!r.rf[1].connected, "not heard from in an hour");
+    }
+
+    #[test]
+    fn each_model_is_drawn_as_its_body() {
+        let mut r = Remotes::default();
+        r.apply_rf_status(&json!({"running": true, "slots": [
+            {"slot": 1, "model": "950", "model_name": null, "active": true},
+            {"slot": 2, "model": "pro_2400", "model_name": "Harmony Pro 2400 Remote", "active": true},
+            {"slot": 3, "model": "smart_control", "model_name": null, "active": true},
+            {"slot": 4, "model": "unknown", "model_name": null, "active": true}
+        ]}));
+        let got: Vec<_> =
+            r.rf.iter()
+                .map(|x| (x.model, x.family, x.name.as_str()))
+                .collect();
+        assert_eq!(
+            got,
+            [
+                (Model::Harmony950, Family::Elite, "Harmony 950"),
+                (Model::Pro2400, Family::Elite, "Harmony Pro 2400 Remote"),
+                (
+                    Model::SmartControl,
+                    Family::SmartControl,
+                    "Harmony Smart Control"
+                ),
+                (Model::Unknown, Family::Generic, "Harmony remote"),
+            ]
+        );
+    }
+
+    #[test]
+    fn keyboard_needs_positive_identification() {
+        let mut r = Remotes::default();
+        r.apply_rf_status(&json!({"slots": [
+            {"slot":1,"active":true,"model":"smart_keyboard"},
+            {"slot":2,"active":true,"model":"unknown","model_name":"Harmony Smart Keyboard"},
+            {"slot":3,"active":true,"name":"Smart Keyboard (Slot 3)"},
+            {"slot":4,"active":true,"model":"unknown","equad_id":16417,"skin":108,"name":"Smart Keyboard"},
+            {"slot":5,"active":true,"model":"companion","name":"Smart Keyboard"},
+            {"slot":6,"active":true,"model":"unknown","name":"Smart"}
+        ]}));
+        for remote in &r.rf[..3] {
+            assert_eq!(remote.model, Model::SmartKeyboard);
+            assert_eq!(remote.family, Family::SmartKeyboard);
+            assert_eq!(remote.name, "Harmony Smart Keyboard");
+        }
+        assert_eq!(r.rf[3].model, Model::Unknown);
+        assert_eq!(r.rf[4].model, Model::Companion);
+        assert_eq!(r.rf[5].model, Model::Unknown);
+    }
+
+    #[test]
+    fn keyboard_feedback_only_lights_named_controls_in_its_slot() {
+        let mut r = Remotes::default();
+        r.apply(&parse_event(
+            r#"{"type":"snapshot","rf_status":{"slots":[
+            {"slot":1,"model":"companion","active":true},
+            {"slot":2,"model":"smart_keyboard","active":true}]}}"#,
+        ));
+        let mut lights = Lights::default();
+        let keyboard = &r.rf[1];
+        let event = |name: &str, action: &str, t, lights: &mut Lights| {
+            let Event::Key(k) = parse_event(
+                &json!({
+                    "type":"button", "slot":2, "source":"remote_rf", "button":name,
+                    "action":action
+                })
+                .to_string(),
+            ) else {
+                panic!()
+            };
+            lights.key(r.who_pressed(&k).unwrap(), &k, t);
+        };
+        for name in ["Unknown", "A", "KeyA", "V", "Text"] {
+            event(name, "press", 0, &mut lights);
+        }
+        assert!(lights.keys.is_empty() && lights.unplaced.is_empty() && !lights.active(0));
+        for (name, label) in [
+            ("Number0", "0"),
+            ("Number7", "7"),
+            ("NumberEnter", "Enter"),
+            ("DirectionUp", "▲"),
+            ("DirectionDown", "▼"),
+            ("DirectionLeft", "◀"),
+            ("DirectionRight", "▶"),
+            ("VolumeUp", "V+"),
+            ("Play", "▶"),
+            ("Red", "B"),
+            ("Green", "V"),
+            ("Yellow", "N"),
+            ("Blue", "M"),
+        ] {
+            assert_eq!(keyboard.family.design().key_for(name).unwrap().label, label);
+            event(name, "press", 100, &mut lights);
+            event(name, "release", 110, &mut lights);
+            assert!(lights.lit(&keyboard.id, name, 120));
+            assert!(!lights.lit(&r.rf[0].id, name, 120));
+            assert!(!lights.lit(&keyboard.id, name, 100 + LIT_MIN_MS));
+        }
     }
 
     #[test]
