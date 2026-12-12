@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 
 typedef struct {
@@ -242,9 +243,18 @@ static int s_row_count = 0;
 static int s_rows_dev = -2;
 static unsigned s_rows_gen = 0;
 static bool s_rows_nav = false;
+static bool s_layout_valid = false;
 
 static bool cmd_hidden(const rf_dev_cmd_t *c) {
     return !g_physical_nav_enabled && (c->meta & DL_META_HIDDEN);
+}
+
+/* A number key's place on a keypad: "1".."9" first, "0" after them, any other command last */
+static int keypad_rank(const char *name) {
+    const char *d = name;
+    while (*d && !isdigit((unsigned char)*d)) d++;
+    if (!*d || d[1] || d - name > 6) return 100; /* not one digit, maybe after a word ("Number5") */
+    return *d == '0' ? 10 : *d - '0';
 }
 
 static void build_rows(void) {
@@ -253,6 +263,7 @@ static void build_rows(void) {
     s_rows_gen = g_rf_dev_cmds_gen;
     s_rows_nav = g_physical_nav_enabled;
     s_row_count = 0;
+    s_layout_valid = false;
     if (g_browse_dev < 0 || g_browse_dev >= MAX_RF_DEVICES) return;
 
     /* the device's commands in the Hub's order (by command index) */
@@ -277,16 +288,27 @@ static void build_rows(void) {
     /* group by group in the layout's order; commands with no group known go with "more" */
     for (int r = 0; r < dl_group_count; r++) {
         int grp = dl_layouts[layout].order[r];
-        bool headed = false;
+        bool keypad = strcmp(dl_groups[grp].id, "numbers") == 0;
+        int first = -1;
         for (int k = 0; k < n; k++) {
             int cg = g_rf_dev_cmds[cmds[k]].meta & DL_META_GROUP_MASK;
             if (cg >= dl_group_count) cg = dl_more_group;
             if (cg != grp) continue;
-            if (!headed) {
+            if (first < 0) {
                 s_rows[s_row_count++] = (browser_row_t){ -1, (int8_t)grp };
-                headed = true;
+                first = s_row_count;
             }
             s_rows[s_row_count++] = (browser_row_t){ cmds[k], (int8_t)grp };
+        }
+        /* the number keys as on a keypad: 1 to 9, then 0, then the rest in the Hub's order */
+        for (int a = first + 1; keypad && first >= 0 && a < s_row_count; a++) {
+            browser_row_t v = s_rows[a];
+            int j = a;
+            while (j > first && keypad_rank(g_rf_dev_cmds[s_rows[j - 1].cmd].name) > keypad_rank(g_rf_dev_cmds[v.cmd].name)) {
+                s_rows[j] = s_rows[j - 1];
+                j--;
+            }
+            s_rows[j] = v;
         }
     }
 }
@@ -331,6 +353,133 @@ int browser_page_size(void) {
 
 int browser_list_y(void) {
     return g_browse_dev >= 0 ? SETTINGS_LIST_Y : UI_CONTENT_Y;
+}
+
+/* A command's name as the page shows it: words run together are spaced ("VolumeDown" "Volume Down",
+ * "HDMIInput" "HDMI Input", "Input2" "Input 2"); a lone lower-case letter before capitals stays
+ * ("eARC", "iPhone"), as do "3D" and "2Ch/Multi". The command sent is still the name. */
+void browser_label(const char *name, char *out, size_t size) {
+    size_t o = 0;
+    if (!out || size == 0) return;
+    for (size_t i = 0; name && name[i] && o + 2 < size; i++) {
+        char c = name[i], p = i > 0 ? name[i - 1] : 0, n = name[i + 1];
+        bool lower_run = i >= 2 && islower((unsigned char)p) && islower((unsigned char)name[i - 2]);
+        bool space = false;
+        if (c == '_') { c = ' '; }
+        else if (isupper((unsigned char)c) && lower_run) space = true;                 /* volumeDown */
+        else if (isupper((unsigned char)c) && isupper((unsigned char)p) && islower((unsigned char)n) &&
+                 i >= 2 && isupper((unsigned char)name[i - 2])) space = true;          /* HDMIInput */
+        else if (isdigit((unsigned char)c) && lower_run) space = true;                 /* Input2 */
+        if (space && o > 0 && out[o - 1] != ' ') out[o++] = ' ';
+        out[o++] = c;
+    }
+    out[o] = '\0';
+}
+
+/* Where each row of the page sits, relative to the top of the list. In a device a group's name is a
+ * slim label across the page; commands whose names fit a column share a line (two columns, three for
+ * the number keys), a longer one takes the whole line, and a line not filled is shared by the
+ * commands on it, so no hole is left. The device list has one row per device. */
+typedef struct { int16_t x, y, w, h; } browser_rect_t;
+#define BROWSER_X       8
+#define BROWSER_COL_GAP 6
+#define BROWSER_HEAD_GAP 6 /* above a group's name, but the first */
+static browser_rect_t s_rects[sizeof(s_rows) / sizeof(s_rows[0])];
+static int s_rects_total_h = 0;
+static int s_layout_font_h = -1, s_layout_lang = -1, s_layout_dev = -2;
+
+static int browser_head_h(void) {
+    return g_font_main.height + 8;
+}
+
+/* Columns of a group's lines: the number keys as a keypad, others two to a line */
+static int browser_group_cols(int grp) {
+    return grp >= 0 && grp < dl_group_count && strcmp(dl_groups[grp].id, "numbers") == 0 ? 3 : 2;
+}
+
+static void browser_layout(void) {
+    int total = browser_item_count(); /* builds the rows, which may clear s_layout_valid */
+    if (s_layout_valid && s_layout_font_h == g_font_main.height && s_layout_lang == (int)g_language &&
+        s_layout_dev == g_browse_dev) return;
+    s_layout_valid = true;
+    s_layout_font_h = g_font_main.height;
+    s_layout_lang = (int)g_language;
+    s_layout_dev = g_browse_dev;
+    int row_h = ui_list_row_h();
+    int full_w = FB_WIDTH - 2 * BROWSER_X;
+    int y = 0;
+    int line[3], line_n = 0, cols = 2;
+    if (total > (int)(sizeof(s_rects) / sizeof(s_rects[0]))) total = (int)(sizeof(s_rects) / sizeof(s_rects[0]));
+/* the commands waiting on the line share its width; one alone takes all of it */
+#define FLUSH_LINE() do { \
+        if (line_n > 0) { \
+            int w = (full_w - (line_n - 1) * BROWSER_COL_GAP) / line_n; \
+            for (int q = 0; q < line_n; q++) \
+                s_rects[line[q]] = (browser_rect_t){ (int16_t)(BROWSER_X + q * (w + BROWSER_COL_GAP)), (int16_t)y, \
+                                                     (int16_t)(q == line_n - 1 ? full_w - q * (w + BROWSER_COL_GAP) : w), (int16_t)row_h }; \
+            y += row_h + LIST_ROW_GAP; \
+            line_n = 0; \
+        } \
+    } while (0)
+    for (int i = 0; i < total; i++) {
+        browser_rect_t *r = &s_rects[i];
+        if (g_browse_dev < 0) {
+            *r = (browser_rect_t){ BROWSER_X, (int16_t)y, (int16_t)full_w, (int16_t)row_h };
+            y += row_h + LIST_ROW_GAP;
+            continue;
+        }
+        if (s_rows[i].cmd < 0) {
+            FLUSH_LINE();
+            if (i > 0) y += BROWSER_HEAD_GAP;
+            *r = (browser_rect_t){ BROWSER_X, (int16_t)y, (int16_t)full_w, (int16_t)browser_head_h() };
+            y += browser_head_h() + 2;
+            cols = browser_group_cols(s_rows[i].group);
+            continue;
+        }
+        char lab[RF_NAME_SIZE + 8];
+        browser_label(g_rf_dev_cmds[s_rows[i].cmd].name, lab, sizeof(lab));
+        int col_w = (full_w - (cols - 1) * BROWSER_COL_GAP) / cols;
+        if (fb_text_width_aa(lab, &g_font_main) > col_w - 16) {
+            FLUSH_LINE();
+            line[line_n++] = i;
+            FLUSH_LINE();
+            continue;
+        }
+        line[line_n++] = i;
+        if (line_n == cols) FLUSH_LINE();
+    }
+    FLUSH_LINE();
+#undef FLUSH_LINE
+    s_rects_total_h = y > 0 ? y - LIST_ROW_GAP : 0;
+}
+
+/* Row idx's top and bottom below the list's top, and the list's whole height */
+void browser_item_y(int idx, int *top_rel, int *bot_rel, int *total_h) {
+    browser_layout();
+    int n = browser_item_count();
+    if (n > (int)(sizeof(s_rects) / sizeof(s_rects[0]))) n = (int)(sizeof(s_rects) / sizeof(s_rects[0]));
+    if (total_h) *total_h = s_rects_total_h;
+    if (idx >= 0 && idx < n) {
+        if (top_rel) *top_rel = s_rects[idx].y;
+        if (bot_rel) *bot_rel = s_rects[idx].y + s_rects[idx].h;
+    } else {
+        if (top_rel) *top_rel = 0;
+        if (bot_rel) *bot_rel = 0;
+    }
+}
+
+/* The row at x and y_rel (pixels below the top of the whole list), or -1 */
+int browser_item_at(int x, int y_rel) {
+    browser_layout();
+    int n = browser_item_count();
+    if (n > (int)(sizeof(s_rects) / sizeof(s_rects[0]))) n = (int)(sizeof(s_rects) / sizeof(s_rects[0]));
+    for (int i = 0; i < n; i++) {
+        const browser_rect_t *r = &s_rects[i];
+        /* a tap in the gap beside or below a row counts for it */
+        if (x >= r->x - BROWSER_COL_GAP / 2 && x < r->x + r->w + BROWSER_COL_GAP / 2 &&
+            y_rel >= r->y && y_rel < r->y + r->h + LIST_ROW_GAP) return i;
+    }
+    return -1;
 }
 
 /* The screen showing the activity card a device was opened from, or -1 */
@@ -424,48 +573,59 @@ void render_device_browser_view(void) {
     list_geom_t g;
     list_geometry(&g);
     int scroll = list_scroll_offset();
-    int first = scroll > 0 ? scroll / pitch : 0;
+    browser_layout();
+    if (total > (int)(sizeof(s_rects) / sizeof(s_rects[0]))) total = (int)(sizeof(s_rects) / sizeof(s_rects[0]));
     fb_clip_rows(g.y, g.y + g.view_h + LIST_ROW_GAP);
-    for (int idx = first; idx < total; idx++) {
-        int y = start_y + idx * pitch - scroll;
+    for (int idx = 0; idx < total; idx++) {
+        const browser_rect_t *r = &s_rects[idx];
+        int y = start_y + r->y - scroll;
+        if (y + r->h < g.y) continue;
         if (y >= g.y + g.view_h + LIST_ROW_GAP) break;
         const char *heading = browser_row_heading(idx);
         if (heading) {
-            /* a group's name over its commands, in the row's lower part */
+            /* a group's name in the accent colour, a hairline after it to the page's edge */
             char hfit[40];
-            fb_fit_text_aa(hfit, sizeof(hfit), heading, &g_font_main, FB_WIDTH - 32);
-            fb_draw_text_aa(14, y + card_h - g_font_main.height - 2, hfit, RGB_TEXT_MUTED, &g_font_main);
-            fb_fill_rect(14, y + card_h - 1, FB_WIDTH - 32, 1, g_theme.pal.outline);
+            fb_fit_text_aa(hfit, sizeof(hfit), heading, &g_font_main, r->w - 24);
+            int ty = y + r->h - g_font_main.height - 2;
+            fb_draw_text_aa(r->x + 2, ty, hfit, g_theme.pal.accent, &g_font_main);
+            int lx = r->x + 2 + fb_text_width_aa(hfit, &g_font_main) + 8;
+            if (lx < r->x + r->w) fb_fill_rect(lx, ty + g_font_main.height / 2, r->x + r->w - lx, 1, g_theme.pal.outline);
             continue;
         }
         bool is_sel = (idx == g_browse_sel);
         const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
-        const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? c->name : "");
+        char shown[RF_NAME_SIZE + 8];
+        if (c) browser_label(c->name, shown, sizeof(shown));
+        const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? shown : "");
+        fb_fill_rect(r->x, y, r->w, card_h, is_sel ? RGB_CARD_SEL : RGB_CARD);
+        fb_draw_rect(r->x, y, r->w, card_h, is_sel ? RGB_TEAL : g_theme.pal.outline);
 
-        fb_fill_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_CARD_SEL : RGB_CARD);
-        fb_draw_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_TEAL : g_theme.pal.outline);
-
-        /* Device images are 45 px line art, drawn at 28 px; command glyphs stay at 22 px */
-        int icon_size = g_browse_dev < 0 ? 28 : 22;
         char dev_icon_path[128] = {0};
-        bool has_icon = false;
+        char fit[RF_NAME_SIZE + 8];
         if (g_browse_dev < 0) {
-            if (resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon, g_rf_devices[idx].name, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path))) {
-                has_icon = blit_png_file(14, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
-            }
-        } else {
-            if (resolve_button_icon(NULL, label, dev_icon_path, sizeof(dev_icon_path))) {
-                has_icon = blit_png_file(14, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
-            }
-        }
-
-        int text_x = has_icon ? 14 + icon_size + 6 : 16;
-        char fit[RF_NAME_SIZE];
-        fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, FB_WIDTH - 30 - text_x);
-        fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
-        if (g_browse_dev < 0) {
+            /* Device images are 45 px line art, drawn at 28 px */
+            int icon_size = 28;
+            bool has_icon = resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon, g_rf_devices[idx].name, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&
+                            blit_png_file(14, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
+            int text_x = has_icon ? 14 + icon_size + 6 : 16;
+            fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, FB_WIDTH - 30 - text_x);
+            fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
             fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", is_sel ? RGB_CYAN : RGB_TEXT_MUTED, &g_font_title);
+            continue;
         }
+        /* a command: its name centred, its glyph (22 px) just before it when it has one and there is room */
+        int icon_size = 22;
+        fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, r->w - 12);
+        int tw = fb_text_width_aa(fit, &g_font_main);
+        bool icon_room = tw + icon_size + 6 <= r->w - 12;
+        bool has_icon = icon_room && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path));
+        int block = has_icon ? icon_size + 6 + tw : tw;
+        int bx = r->x + (r->w - block) / 2;
+        if (has_icon && !blit_png_file(bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
+            has_icon = false;
+            bx = r->x + (r->w - tw) / 2;
+        }
+        fb_draw_text_aa(has_icon ? bx + icon_size + 6 : bx, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
     }
     fb_clip_reset();
     render_list_scrollbar();

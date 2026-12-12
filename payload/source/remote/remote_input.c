@@ -489,7 +489,7 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
-        int row = list_row_at(y);
+        int row = list_item_at(x, y);
         if (row >= 0) {
             device_browser_activate(row);
             render_screen();

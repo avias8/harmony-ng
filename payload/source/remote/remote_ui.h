@@ -167,6 +167,9 @@ const char *browser_row_heading(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
 int browser_page_size(void);
 int browser_list_y(void);
+void browser_label(const char *name, char *out, size_t size);
+void browser_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
+int browser_item_at(int x, int y_rel);
 void open_device_browser(void);
 /* Opens a device's commands from an activity card; Back returns to the card */
 void open_device_from_card(int dev);
