@@ -36,6 +36,8 @@ void rf_send_help_request(const char *act_id) { (void)act_id; }
 void rf_send_help_answer(const char *dev_id, bool on) { (void)dev_id; (void)on; }
 void rf_send_sleep_request(const char *act_id, uint16_t minutes) { (void)act_id; (void)minutes; }
 void rf_send_pair_input(const uint8_t *payload, int len) { (void)payload; (void)len; }
+void rf_send_bt_pair_request(uint8_t op, uint8_t profile, const char *dev_id, const char *pin) { (void)op; (void)profile; (void)dev_id; (void)pin; }
+uint16_t linux_to_harmony_rf_key(int code) { (void)code; return 0; }
 void rf_send_full_sync_request(void) {}
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
     (void)act_id; (void)btn_idx; (void)label;
