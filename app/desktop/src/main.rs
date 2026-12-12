@@ -656,6 +656,7 @@ impl Render for Setup {
                 self.flow.filter(|_| self.handset.is_none()),
                 self.step,
                 self.backend,
+                self.plugins.matter_direct || self.plugins.matter.is_some(),
             ))
             .child(body)
     }
@@ -738,9 +739,15 @@ fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoEleme
 
 /// The flow's title, "Step n of m", and one segment per step; the app's name alone on the start
 /// screen.
-fn top_bar(flow: Option<Flow>, step: usize, backend: Backend) -> impl IntoElement {
-    let title = flow.map_or("Harmony-NG Setup", Flow::title);
-    let steps: &[&str] = flow.map_or(&[], Flow::steps);
+fn top_bar(flow: Option<Flow>, step: usize, backend: Backend, matter: bool) -> impl IntoElement {
+    let (title, steps): (_, &[&str]) = if matter && flow == Some(Flow::Plugins) {
+        ("Matter", &["Hub", "Bridge", "Home app"])
+    } else {
+        (
+            flow.map_or("Harmony-NG Setup", Flow::title),
+            flow.map_or(&[], Flow::steps),
+        )
+    };
     div()
         .flex()
         .flex_col()
@@ -1486,6 +1493,17 @@ impl Setup {
         let address = installed.as_ref().map(|i| i.address.clone());
         let mut content = div().flex().flex_col().gap_4().child(details_card(rows));
         if let Some(address) = address.clone() {
+            let home_address = address.clone();
+            content = content.child(flows::action_row(
+                "setup-matter",
+                "Connect a home app",
+                "Set up Matter for Apple Home or Google Home.",
+                cx,
+                move |this, window, cx| {
+                    this.plugins_for(&home_address, window, cx);
+                    this.plugins.matter_direct = true;
+                },
+            ));
             // the remotes the Hub knows, each key lit as it is pressed
             content = content.child(flows::action_row(
                 "check-remotes",
@@ -1497,11 +1515,10 @@ impl Setup {
         }
         if let Some(address) = address {
             // the optional step: the plugin library, for this Hub
-            let offer = text::after_setup(Device::Computer);
             content = content.child(flows::action_row(
                 "add-plugins",
-                offer.title,
-                offer.detail,
+                "Add device plugins",
+                "Connect Apple TV, Roku and other devices.",
                 cx,
                 move |this, window, cx| this.plugins_for(&address, window, cx),
             ));

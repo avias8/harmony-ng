@@ -158,6 +158,7 @@ impl Setup {
         self.flow = None;
         self.step = 0;
         self.plugins.after_install = false;
+        self.plugins.matter_direct = false;
         self.plugins.close_matter();
         self.close_device();
         self.close_connect_app();
@@ -291,12 +292,22 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_3()
+                .child(action_row(
+                    "start-matter",
+                    "Matter",
+                    "Connect Apple Home or Google Home with a QR code.",
+                    cx,
+                    |this, window, cx| {
+                        this.begin(Flow::Plugins, window, cx);
+                        this.plugins.matter_direct = true;
+                    },
+                ))
                 .child(row(
                     start_tile(
                         "start-plugins",
                         "+".into_any_element(),
                         "Plugins",
-                        "Connect devices and smart homes.",
+                        "Add devices and manage plugins.",
                         cx,
                         |this, window, cx| this.begin(Flow::Plugins, window, cx),
                     )
@@ -488,6 +499,9 @@ impl Setup {
             }),
             match flow {
                 Flow::Update => "Which Hub should be updated?".into(),
+                Flow::Plugins if self.plugins.matter_direct => {
+                    "Which Hub should connect to your home?".into()
+                }
                 Flow::Plugins => text::which_hub(Device::Computer).title,
                 Flow::Remotes => hng_core::hub::remotes::text::HUB_QUESTION.into(),
                 _ => "Which Hub needs help?".into(),
