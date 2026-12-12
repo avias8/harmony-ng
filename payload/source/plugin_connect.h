@@ -10,14 +10,14 @@
  * hosts' connect step, but the plugin keeps its own connection.
  */
 
-#include "hub_events.h"
+#include "orchestrator.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Event bus sink (activity_state); subscribe it once */
-void plugin_connect_event_sink(const hub_event_t *ev, void *user);
+/* Synchronous transition start and completion, before any start commands. */
+void plugin_connect_activity(const char *target, orch_state_t state);
 /* Recomputes from the running activity now (after a device was added to it); any thread */
 void plugin_connect_refresh(void);
 
