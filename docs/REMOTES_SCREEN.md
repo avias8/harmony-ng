@@ -74,6 +74,18 @@ its body, `design::Family` (`Model::family`, also `Remote::family`):
   Info, Exit and Menu, the D-pad between the rockers, Mute and Back, the transport keys, the
   number pad. **Smart Control**: the same, with the transport keys where the smart home keys are.
 
+The Companion mapping is confirmed on hardware. Setup keeps the last button on
+its card after the highlight fades. Android uses the same IDs for editing and
+translates only the displayed labels. The bridge keeps custom names and existing
+bindings. Its default button endpoints are listed below.
+
+| Position | Hub ID | Default label | Matter command | Endpoint |
+| --- | --- | --- | --- | --- |
+| Top left | `Ha1` | Light 1 | `Button1` | 2 |
+| Bottom left | `Ha2` | Light 2 | `Button2` | 3 |
+| Top right | `Ha3` | Plug 1 | `Button3` | 4 |
+| Bottom right | `Ha4` | Plug 2 | `Button4` | 5 |
+
 Each `Design` is in units of its own width (100): the body (`width`, `height`, `radius`), an
 optional touchscreen, decor (the D-pad ring, rocker pills, a panel, and `TouchKey`: a touch key
 printed on the body that works the remote's own screen and never reaches the Hub, so it never

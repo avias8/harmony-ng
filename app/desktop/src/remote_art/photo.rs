@@ -227,13 +227,24 @@ mod tests {
 
     #[test]
     fn companion_lights_are_left_and_plugs_are_right() {
+        let photo = Photo::for_model(Model::Companion).unwrap();
+        let design = Model::Companion.design();
         for (name, x, y) in [
             ("Ha1", 42, 113),
             ("Ha2", 42, 134),
             ("Ha3", 118, 113),
             ("Ha4", 118, 134),
+            ("RockerUp", 80, 113),
+            ("RockerDown", 80, 134),
         ] {
-            assert!(COMPANION.contains(&(name, x, y)), "{name}");
+            let raw = design.key_for(name).unwrap().names[0];
+            let centres: Vec<_> = photo
+                .keys
+                .iter()
+                .filter(|k| k.0 == raw)
+                .map(|k| (k.1, k.2))
+                .collect();
+            assert_eq!(centres, [(x, y)], "{name}");
         }
     }
 

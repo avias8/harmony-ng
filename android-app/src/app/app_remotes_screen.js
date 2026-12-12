@@ -205,7 +205,9 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (viewBar && isScreenless) viewBar.style.display = 'none';
 
     // Toggle Smart Control vs Companion specific rows
-    const isSmartControl = curModel === 'smart_control' || (curSlotInfo?.name && curSlotInfo.name.includes('Smart'));
+    // A custom Companion name can include "Smart". Prefer the Hub's model ID.
+    const isSmartControl = curModel === 'smart_control' || (curModel === 'unknown' && curSlotInfo?.name?.includes('Smart'));
+    this.remoteIsCompanion = curModel === 'companion';
     const compHaRows = document.querySelectorAll('.comp-ha-row');
     const compPlaybackMidRows = document.querySelectorAll('.comp-playback-mid-row');
     const smartPlaybackTopRows = document.querySelectorAll('.smart-playback-top-row');
@@ -441,11 +443,21 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
 
     this.remoteSelectedBtn = btnId;
+    // Resolve the label from the Companion artwork only. Bindings always use the original ID.
+    let labelKey;
     document.querySelectorAll('.remote-hotspot').forEach(b => {
-      b.classList.toggle('selected', b.getAttribute('data-btn') === btnId);
+      const selected = b.getAttribute('data-btn') === btnId;
+      b.classList.toggle('selected', selected);
+      if (selected && this.remoteIsCompanion && b.classList.contains('comp-ha-row')) {
+        labelKey = b.getAttribute('data-i18n-title');
+      }
     });
     const lbl = document.getElementById('remoteSelectedBtnLabel');
-    if (lbl) lbl.textContent = btnId;
+    if (lbl) {
+      if (labelKey) lbl.setAttribute('data-i18n', labelKey);
+      else lbl.removeAttribute('data-i18n');
+      lbl.textContent = labelKey ? t(labelKey, btnId) : btnId;
+    }
 
     const actSel = document.getElementById('remoteActivitySelect');
     if (actSel && this.remoteSelectedActivityId && actSel.value !== this.remoteSelectedActivityId) {
