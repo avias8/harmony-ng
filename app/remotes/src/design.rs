@@ -696,7 +696,7 @@ fn harmony_keys(smart_home: bool) -> Design {
     };
     let mut y = 54.0;
     if smart_home {
-        // The Companion numbers down the lights, then down the plugs.
+        // The Companion numbers down the lights column, then down the plugs column.
         decor.push(Decor {
             rect: Rect::new(8.0, y - 3.0, 84.0, 34.0),
             radius: 6.0,
@@ -1152,6 +1152,21 @@ mod tests {
                     "{f:?}: a key on the screen"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn companion_lights_and_plugs_are_numbered_down_each_column() {
+        let design = Family::Companion.design();
+        for (name, label, x, y) in [
+            ("Ha1", "LIGHT 1", 12.0, 54.0),
+            ("Ha2", "LIGHT 2", 12.0, 70.0),
+            ("Ha3", "PLUG 1", 63.0, 54.0),
+            ("Ha4", "PLUG 2", 63.0, 70.0),
+        ] {
+            let key = design.key_for(name).unwrap();
+            assert_eq!(key.label, label, "{name}");
+            assert_eq!(key.rect, Rect::new(x, y, 25.0, 12.0), "{name}");
         }
     }
 

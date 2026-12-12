@@ -226,8 +226,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn companion_lights_are_left_and_plugs_are_right() {
+    fn companion_smart_home_photo_centres_follow_the_columns() {
         let photo = Photo::for_model(Model::Companion).unwrap();
+        assert_eq!((photo.width, photo.height), (160, 508));
         let design = Model::Companion.design();
         for (name, x, y) in [
             ("Ha1", 42, 113),

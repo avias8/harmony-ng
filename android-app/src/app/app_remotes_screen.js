@@ -199,15 +199,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const compShell = document.getElementById('companionRemoteShell');
     if (remoteShell) remoteShell.style.display = isScreenless ? 'none' : 'flex';
     if (compShell) compShell.style.display = isScreenless ? 'flex' : 'none';
+    this.remoteModel = curModel;
     this.remoteIsScreenless = isScreenless;
     this.remoteGestures = slotGestureScreen(curSlotInfo);
     const viewBar = document.getElementById('remoteScreenViewBar');
     if (viewBar && isScreenless) viewBar.style.display = 'none';
 
     // Toggle Smart Control vs Companion specific rows
-    // A custom Companion name can include "Smart". Prefer the Hub's model ID.
-    const isSmartControl = curModel === 'smart_control' || (curModel === 'unknown' && curSlotInfo?.name?.includes('Smart'));
-    this.remoteIsCompanion = curModel === 'companion';
+    // A custom Companion name can include "Smart". Its model ID takes priority.
+    const isSmartControl = curModel === 'smart_control' || (curModel !== 'companion' && curSlotInfo?.name?.includes('Smart'));
     const compHaRows = document.querySelectorAll('.comp-ha-row');
     const compPlaybackMidRows = document.querySelectorAll('.comp-playback-mid-row');
     const smartPlaybackTopRows = document.querySelectorAll('.smart-playback-top-row');
@@ -443,13 +443,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
 
     this.remoteSelectedBtn = btnId;
-    // Resolve the label from the Companion artwork only. Bindings always use the original ID.
+    // Both skins use the same RF IDs. Only the Companion uses these column labels.
     let labelKey;
     document.querySelectorAll('.remote-hotspot').forEach(b => {
       const selected = b.getAttribute('data-btn') === btnId;
       b.classList.toggle('selected', selected);
-      if (selected && this.remoteIsCompanion && b.classList.contains('comp-ha-row')) {
-        labelKey = b.getAttribute('data-i18n-title');
+      if (selected && this.remoteModel === 'companion') {
+        const title = b.getAttribute('data-i18n-title');
+        if (title?.startsWith('companion_ha')) labelKey = title;
       }
     });
     const lbl = document.getElementById('remoteSelectedBtnLabel');

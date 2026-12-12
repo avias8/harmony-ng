@@ -8,6 +8,7 @@
 //! and redraws while something is lit. The list, the drawings, the lighting and the words are
 //! `hng_remotes`, the same in the phone app.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Mutex as StdMutex;
@@ -67,56 +68,45 @@ impl Drop for Link {
     }
 }
 
-/// The Companion's last press stays readable after its highlight fades. Keep the
-/// raw event for the drawing and use the friendly name only on the card.
+/// Keep the last Companion smart-home label per handset after its glow fades.
+/// The Hub's original button name still drives the photo and fallback lighting.
 #[derive(Default)]
-struct Feedback {
+struct ButtonFeedback {
     lights: Lights,
-    companion: std::collections::HashMap<String, String>,
+    last_home: HashMap<String, &'static str>,
 }
 
-impl Feedback {
+impl ButtonFeedback {
     fn key(&mut self, remote: &Remote, key: &KeyPress, now: u64) {
         self.lights.key(remote, key, now);
-        if key.press && remote.model == remotes::Model::Companion {
-            let label = remote
-                .model
-                .companion_home_label(&key.button)
-                .map_or_else(|| key_words(&key.button), String::from);
-            self.companion.insert(remote.id.clone(), label);
+        if !key.press || remote.model != remotes::Model::Companion {
+            return;
+        }
+        if let Some(label) = remote.model.companion_home_label(&key.button) {
+            self.last_home.insert(remote.id.clone(), label);
+        } else {
+            self.last_home.remove(&remote.id);
         }
     }
 
     fn retain_paired(&mut self, list: &Remotes) {
-        self.companion.retain(|id, _| {
+        self.last_home.retain(|id, _| {
             list.rf
                 .iter()
                 .any(|r| r.id == *id && r.model == remotes::Model::Companion)
         });
     }
 
-    fn label(&self, remote: &Remote, now: u64) -> Option<String> {
-        if remote.model == remotes::Model::Companion {
-            let label = self.companion.get(&remote.id)?;
-            return Some(if self.lights.glow(&remote.id, now) > 0.0 {
-                label.clone()
-            } else {
-                format!("Last · {label}")
-            });
+    fn home_label(&self, remote: &Remote, now: u64) -> Option<String> {
+        if remote.model != remotes::Model::Companion {
+            return None;
         }
-        self.lights
-            .unplaced(&remote.id, now)
-            .map(text::unplaced_key)
-            .or_else(|| {
-                remote
-                    .model
-                    .design()
-                    .keys
-                    .iter()
-                    .flat_map(|key| key.names.iter())
-                    .find(|name| self.lights.lit(&remote.id, name, now))
-                    .map(|name| key_words(name))
-            })
+        let label = self.last_home.get(&remote.id)?;
+        Some(if self.lights.glow(&remote.id, now) > 0.0 {
+            (*label).to_owned()
+        } else {
+            format!("Last · {label}")
+        })
     }
 }
 
@@ -127,7 +117,7 @@ pub struct RemotesStep {
     pub auth: Option<Auth>,
     pub session: Option<Session>,
     pub remotes: Remotes,
-    feedback: Feedback,
+    feedback: ButtonFeedback,
     pub busy: Option<Busy>,
     pub problem: Option<Stop>,
     pub notice: Option<String>,
@@ -155,7 +145,7 @@ impl RemotesStep {
             auth: None,
             session: None,
             remotes: Remotes::default(),
-            feedback: Feedback::default(),
+            feedback: ButtonFeedback::default(),
             busy: None,
             problem: None,
             notice: None,
@@ -403,7 +393,7 @@ impl Setup {
     fn remotes_open(&mut self, session: Session, list: Remotes, cx: &mut Context<Self>) {
         let r = &mut self.remotes;
         r.remotes = list;
-        r.feedback = Feedback::default();
+        r.feedback = ButtonFeedback::default();
         r.link_lost = false;
         let (out, feed_rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -454,8 +444,8 @@ impl Setup {
                 Feed::Lost => r.link_lost = true,
                 Feed::Back => r.link_lost = false,
                 Feed::Event(Event::Key(key)) => {
-                    if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
-                        r.feedback.key(&remote, &key, now);
+                    if let Some(remote) = r.remotes.who_pressed(&key) {
+                        r.feedback.key(remote, &key, now);
                     }
                 }
                 Feed::Event(event) => {
@@ -801,8 +791,8 @@ impl Setup {
                     (press(None, "select", KeySource::Bluetooth), at - 900),
                 ];
                 for (key, when) in keys {
-                    if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
-                        r.feedback.key(&remote, &key, when);
+                    if let Some(remote) = r.remotes.who_pressed(&key) {
+                        r.feedback.key(remote, &key, when);
                     }
                 }
             }
@@ -832,7 +822,7 @@ struct Card {
 fn remote_card(
     index: usize,
     remote: &Remote,
-    feedback: &Feedback,
+    feedback: &ButtonFeedback,
     now: u64,
     card: Card,
     cx: &mut Context<Setup>,
@@ -854,17 +844,32 @@ fn remote_card(
         faded,
     );
     let width = (design.aspect() * height).max(150.0) + 48.0;
-    let said = feedback.label(remote, now);
+    // the key heard last, in words: lit on the drawing too, or not on it at all
+    let home = feedback.home_label(remote, now);
+    let said = lights
+        .unplaced(&remote.id, now)
+        .map(text::unplaced_key)
+        .or_else(|| {
+            design
+                .keys
+                .iter()
+                .flat_map(|k| k.names.iter())
+                .find(|n| lights.lit(&remote.id, n, now))
+                .map(|n| key_words(n))
+        });
     let chip_line = div().h(px(26.0)).flex().items_center().justify_center();
-    let chip_line = match said {
-        Some(words) if heard > 0.0 => chip_line.child(status_chip(theme::primary(), &words, false)),
-        Some(words) => chip_line.child(
+    let chip_line = match (home, heard > 0.0) {
+        (home, true) => chip_line.child(status_chip(
+            theme::primary(),
+            home.or(said).as_deref().unwrap_or(text::HEARD),
+            false,
+        )),
+        (Some(words), false) => chip_line.child(
             div()
                 .text_size(px(12.0))
                 .text_color(theme::text_variant())
                 .child(words),
         ),
-        _ if heard > 0.0 => chip_line.child(status_chip(theme::primary(), text::HEARD, false)),
         _ => chip_line,
     };
     let unpair_id = remote.id.clone();
@@ -1281,6 +1286,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn companion_feedback_follows_the_latest_press_and_keeps_raw_rf_keys() {
+        let mut list = Remotes::default();
+        list.apply_rf_status(&serde_json::json!({
+            "running": true, "slots": [
+                {"slot": 1, "active": true, "model": "companion"},
+                {"slot": 2, "active": true, "model": "elite"}
+            ]
+        }));
+        let mut feedback = ButtonFeedback::default();
+        let mut now = 0;
+        for (button, label) in [
+            ("Ha1", "Light 1 · HA1"),
+            ("Ha2", "Light 2 · HA2"),
+            ("Ha3", "Plug 1 · HA3"),
+            ("Ha4", "Plug 2 · HA4"),
+        ] {
+            let mut key = KeyPress {
+                source: KeySource::Rf,
+                slot: Some(1),
+                button: button.into(),
+                press: true,
+            };
+            let remote = list.who_pressed(&key).unwrap();
+            feedback.key(remote, &key, now);
+            for name in ["Ha1", "Ha2", "Ha3", "Ha4"] {
+                assert_eq!(feedback.lights.lit(&remote.id, name, now), button == name);
+            }
+            assert_eq!(feedback.home_label(remote, now).as_deref(), Some(label));
+            key.press = false;
+            feedback.key(remote, &key, now + 50);
+            now += remotes::GLOW_MS;
+            assert!(!feedback.lights.lit(&remote.id, button, now));
+            assert_eq!(
+                feedback.home_label(remote, now),
+                Some(format!("Last · {label}"))
+            );
+            key.slot = Some(2);
+            key.press = true;
+            let elite = list.who_pressed(&key).unwrap();
+            feedback.key(elite, &key, now);
+            assert_eq!(feedback.home_label(elite, now), None);
+        }
+        let key = KeyPress {
+            source: KeySource::Rf,
+            slot: Some(1),
+            button: "RockerUp".into(),
+            press: true,
+        };
+        let remote = list.who_pressed(&key).unwrap();
+        feedback.key(remote, &key, now);
+        assert_eq!(feedback.home_label(remote, now), None);
+    }
+
+    #[test]
     fn companion_presses_keep_their_ids_positions_and_last_label() {
         let mut list = Remotes::default();
         list.apply_rf_status(&serde_json::json!({"slots":[
@@ -1296,7 +1355,7 @@ mod tests {
             assert_eq!(key.button, button);
             key
         };
-        let mut feedback = Feedback::default();
+        let mut feedback = ButtonFeedback::default();
         for (i, (id, expected, x, y)) in [
             ("Ha1", "Light 1 · HA1", 12.0, 54.0),
             ("Ha2", "Light 2 · HA2", 12.0, 70.0),
@@ -1324,12 +1383,15 @@ mod tests {
             assert_eq!(lit.len(), 1);
             assert_eq!(lit[0].names[0], id);
             assert_eq!((lit[0].rect.x, lit[0].rect.y), (x, y));
-            assert_eq!(feedback.label(remote, now).as_deref(), Some(expected));
+            assert_eq!(feedback.home_label(remote, now).as_deref(), Some(expected));
             feedback.key(remote, &event(1, id, "release"), now + 40);
             assert!(!feedback.lights.lit(&remote.id, id, now + 400));
-            assert_eq!(feedback.label(remote, now + 400).as_deref(), Some(expected));
             assert_eq!(
-                feedback.label(remote, now + 1800),
+                feedback.home_label(remote, now + 400).as_deref(),
+                Some(expected)
+            );
+            assert_eq!(
+                feedback.home_label(remote, now + 1800),
                 Some(format!("Last · {expected}"))
             );
         }
@@ -1341,13 +1403,13 @@ mod tests {
         feedback.key(companion, &event(1, "Ha3", "release"), 8140);
         feedback.key(elite, &event(2, "Ha2", "press"), 8150);
         assert_eq!(
-            feedback.label(companion, 8160).as_deref(),
+            feedback.home_label(companion, 8160).as_deref(),
             Some("Light 2 · HA2")
         );
-        assert_eq!(feedback.label(elite, 8160), Some(key_words("Ha2")));
-        assert_eq!(feedback.label(elite, 10_000), None);
+        assert_eq!(feedback.home_label(elite, 8160), None);
+        assert_eq!(feedback.home_label(elite, 10_000), None);
         feedback.retain_paired(&Remotes::default());
-        assert_eq!(feedback.label(companion, 10_000), None);
+        assert_eq!(feedback.home_label(companion, 10_000), None);
     }
 
     #[test]
