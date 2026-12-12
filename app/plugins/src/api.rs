@@ -298,6 +298,10 @@ pub fn read_token(status: u16, body: &[u8]) -> Result<String, Problem> {
     }
 }
 
+/// Catalog served by the fork. The Hub supplies the URL it actually fetched.
+pub const PREVIEW_CATALOG: &str =
+    "https://raw.githubusercontent.com/avias8/harmony-ng-plugins/preview/repository.json";
+
 /// The marketplace's offers. An entry an app cannot install (no URL, no 64-hex SHA-256) is left
 /// out rather than failing them all.
 pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem> {
@@ -310,12 +314,19 @@ pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem>
     Ok(catalog
         .marketplace
         .into_iter()
-        .filter_map(|v| serde_json::from_value::<Offer>(v).ok())
-        .filter(|o| o.sha256.len() == 64 && o.sha256.chars().all(|c| c.is_ascii_hexdigit()))
-        .map(|o| Offer {
-            source: Source::Hub,
-            ..o
+        .filter_map(|v| {
+            let source = if v["repository"] == PREVIEW_CATALOG
+                && v["platform"] == "v4"
+                && v["compatible"] == true
+            {
+                Source::Fork
+            } else {
+                Source::Hub
+            };
+            let offer = serde_json::from_value::<Offer>(v).ok()?;
+            Some(Offer { source, ..offer })
         })
+        .filter(|o| o.sha256.len() == 64 && o.sha256.chars().all(|c| c.is_ascii_hexdigit()))
         .collect())
 }
 

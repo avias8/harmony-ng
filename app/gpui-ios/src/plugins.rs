@@ -252,6 +252,8 @@ mod tests {
             vec![offered],
             vec![],
             &OnHub {
+                platform: Some("v4".into()),
+                ipv6_available: true,
                 plugins: vec![on_hub],
                 storage: None,
             },
@@ -280,6 +282,15 @@ mod tests {
             "e7d99a938537f8f4fb61ca4b8f3adf66d35e93ca1c0c06fbc035d161c4971e9d"
         );
         assert_eq!(list[0].pairing, Some(Pairing::Matter));
+        let apple = list.iter().find(|o| o.id == "apple-tv").unwrap();
+        assert_eq!(apple.version, "1.1.0");
+        assert_eq!(
+            apple.sha256,
+            "53684a8873d3c7eb674917b2eac8a4f5877c87bf8fc52eb856483435b7f73df8"
+        );
+        assert!(apple.download_url.starts_with(
+            "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v"
+        ));
         for o in &list {
             assert_eq!(o.sha256.len(), 64, "{}", o.id);
             assert!(o.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", o.id);
@@ -299,6 +310,8 @@ mod tests {
     #[test]
     fn the_library_merges_by_id_built_in_first() {
         let on_hub = OnHub {
+            platform: Some("v4".into()),
+            ipv6_available: true,
             plugins: vec![
                 installed("harmony-matter", "0.0.9"),
                 installed("local-only", "1.0.0"),
