@@ -13,6 +13,21 @@ use crate::Quit;
 /// The app menu and the Edit menu. macOS shows the Edit commands' keys from the text fields'
 /// bindings (`text_field::bind_keys`).
 pub fn menus(cx: &mut App) {
+    // This startup hook runs on the main thread before Setup starts USB polling.
+    // HIDAPI schedules its process-wide IOHIDManager on the first caller's
+    // CFRunLoop. A dispatch worker's loop can disappear between polls.
+    if crate::detect::Backend::from_env() == crate::detect::Backend::Usb {
+        unsafe extern "C" {
+            fn hid_init() -> std::os::raw::c_int;
+        }
+        // SAFETY: the macOS hidapi backend linked by hng-core exports this
+        // idempotent, argument-free initializer. No USB workers exist yet.
+        if unsafe { hid_init() } != 0 {
+            eprintln!("Could not initialize the macOS USB device manager");
+            cx.quit();
+            return;
+        }
+    }
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.set_menus(vec![
