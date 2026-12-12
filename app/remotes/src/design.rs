@@ -682,7 +682,7 @@ fn harmony_keys(smart_home: bool) -> Design {
     };
     let mut y = 54.0;
     if smart_home {
-        // lights left, the dimmer in the middle, plugs right: Ha1 and Ha2 the top row
+        // The Companion numbers down the lights column, then down the plugs column.
         decor.push(Decor {
             rect: Rect::new(8.0, y - 3.0, 84.0, 34.0),
             radius: 6.0,
@@ -690,8 +690,8 @@ fn harmony_keys(smart_home: bool) -> Design {
             caption: "",
         });
         keys.push(plain(&["Ha1"], "LIGHT 1", (12.0, y, 25.0, 12.0)));
-        keys.push(plain(&["Ha2"], "PLUG 1", (63.0, y, 25.0, 12.0)));
-        keys.push(plain(&["Ha3"], "LIGHT 2", (12.0, y + 16.0, 25.0, 12.0)));
+        keys.push(plain(&["Ha3"], "PLUG 1", (63.0, y, 25.0, 12.0)));
+        keys.push(plain(&["Ha2"], "LIGHT 2", (12.0, y + 16.0, 25.0, 12.0)));
         keys.push(plain(&["Ha4"], "PLUG 2", (63.0, y + 16.0, 25.0, 12.0)));
         rocker(
             &mut decor,
@@ -1138,6 +1138,21 @@ mod tests {
                     "{f:?}: a key on the screen"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn companion_lights_and_plugs_are_numbered_down_each_column() {
+        let design = Family::Companion.design();
+        for (name, label, x, y) in [
+            ("Ha1", "LIGHT 1", 12.0, 54.0),
+            ("Ha2", "LIGHT 2", 12.0, 70.0),
+            ("Ha3", "PLUG 1", 63.0, 54.0),
+            ("Ha4", "PLUG 2", 63.0, 70.0),
+        ] {
+            let key = design.key_for(name).unwrap();
+            assert_eq!(key.label, label, "{name}");
+            assert_eq!(key.rect, Rect::new(x, y, 25.0, 12.0), "{name}");
         }
     }
 

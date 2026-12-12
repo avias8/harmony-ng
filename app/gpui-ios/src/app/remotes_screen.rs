@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Div, FontWeight, ParentElement, Styled, Task, div, prelude::*, px};
 use hng_remotes::api::{self, Problem};
 use hng_remotes::text;
-use hng_remotes::{Event as RemoteEvent, Lights, Remotes};
+use hng_remotes::{Event as RemoteEvent, KeyPress, Kind, Lights, Model, Remotes};
 
 use super::{HngApp, Screen};
 use crate::hub::Hub;
@@ -80,6 +80,26 @@ impl RemotesScreen {
 
     fn now(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
+    }
+
+    fn record_key(&mut self, key: &KeyPress, now: u64) -> bool {
+        let Some(remote) = self.remotes.who_pressed(key) else {
+            return false;
+        };
+        if key.press {
+            // Only the feedback text is model-specific. Lights match the original RF name.
+            let name = match (remote.model, key.button.as_str()) {
+                (Model::Companion, "Ha1") => "Light 1 · HA1".into(),
+                (Model::Companion, "Ha2") => "Light 2 · HA2".into(),
+                (Model::Companion, "Ha3") => "Plug 1 · HA3".into(),
+                (Model::Companion, "Ha4") => "Plug 2 · HA4".into(),
+                (_, "select") if remote.kind == Kind::Ps3 => "Enter".into(),
+                _ => key_words(&key.button),
+            };
+            self.last_keys.insert(remote.id.clone(), name);
+        }
+        self.lights.key(remote, key, now);
+        true
     }
 
     /// Leaves the screen: the socket and the work end.
@@ -200,17 +220,7 @@ impl HngApp {
                 r.loaded = false;
             }
             Event::Remotes(RemoteEvent::Key(key)) => {
-                if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
-                    if key.press {
-                        let name =
-                            if remote.kind == hng_remotes::Kind::Ps3 && key.button == "select" {
-                                "Enter".into()
-                            } else {
-                                key_words(&key.button)
-                            };
-                        r.last_keys.insert(remote.id.clone(), name);
-                    }
-                    r.lights.key(&remote, &key, now);
+                if r.record_key(&key, now) {
                     self.remotes_tick(cx);
                 }
             }
@@ -418,4 +428,52 @@ pub(super) fn status_line(color: gpui::Hsla, line: impl Into<gpui::SharedString>
         .gap_2()
         .child(ui::dot(color))
         .child(div().flex_1().min_w_0().child(ui::subtitle(line)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hng_remotes::{GLOW_MS, KeySource};
+    use serde_json::json;
+
+    #[test]
+    fn companion_feedback_keeps_the_raw_key_and_last_label_after_release() {
+        let mut screen = RemotesScreen::new();
+        screen.remotes.apply_rf_status(&json!({
+            "running": true,
+            "slots": [
+                {"slot": 1, "active": true, "model": "companion"},
+                {"slot": 2, "active": true, "model": "elite"}
+            ]
+        }));
+        let mut now = 0;
+        for (slot, button, label) in [
+            (1, "Ha1", "Light 1 · HA1"),
+            (1, "Ha2", "Light 2 · HA2"),
+            (1, "Ha3", "Plug 1 · HA3"),
+            (1, "Ha4", "Plug 2 · HA4"),
+            (1, "RockerUp", "Rocker up"),
+            (2, "Ha2", "Ha2"),
+            (2, "Ha3", "Ha3"),
+        ] {
+            let mut key = KeyPress {
+                source: KeySource::Rf,
+                slot: Some(slot),
+                button: button.into(),
+                press: true,
+            };
+            let id = screen.remotes.who_pressed(&key).unwrap().id.clone();
+            assert!(screen.record_key(&key, now));
+            for name in ["Ha1", "Ha2", "Ha3", "Ha4", "RockerUp"] {
+                assert_eq!(screen.lights.lit(&id, name, now), name == button);
+            }
+            assert_eq!(screen.last_keys[&id], label);
+            key.press = false;
+            assert!(screen.record_key(&key, now + 50));
+            now += GLOW_MS;
+            assert!(!screen.lights.lit(&id, button, now));
+            assert_eq!(screen.lights.glow(&id, now), 0.);
+            assert_eq!(screen.last_keys[&id], label);
+        }
+    }
 }

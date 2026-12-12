@@ -69,7 +69,7 @@ its body, `design::Family` (`Model::family`, also `Remote::family`):
   keys above it; Exit and Menu, the D-pad between Vol and Ch/Pg, Mute and Back, DVR, Guide, Info
   and the colour keys below it. No smart home keys.
 - **Companion**: Off, the Music, TV and Movie activity keys, the smart home keys (lights left,
-  the dimmer in the middle, plugs right: `Ha1`, `Ha2` the top row), the colour keys, DVR, Guide,
+  the dimmer in the middle, plugs right), the colour keys, DVR, Guide,
   Info, Exit and Menu, the D-pad between the rockers, Mute and Back, the transport keys, the
   number pad. **Smart Control**: the same, with the transport keys where the smart home keys are.
 
@@ -82,8 +82,20 @@ body, that none overlap, that the touch keys are clear of the keys and the scree
 has its body, and that the drawings carry the names in `rf_keymap.c`, `bt_remote.c` and
 `bt_bdr.c`.
 
-These are drawings of each kind of remote's shape and layout, made for Harmony-NG; no product
-picture is used.
+### Harmony Companion smart home keys
+
+The Companion numbers its keys down each column. The iOS photo and the fallback drawing
+use the same layout. The dimmer stays between the columns.
+
+| Position | Hub RF name | Live and last-button label | Photo centre (160 × 508) |
+| --- | --- | --- | --- |
+| Top left | `Ha1` | Light 1 · HA1 | (42, 113) |
+| Bottom left | `Ha2` | Light 2 · HA2 | (42, 134) |
+| Top right | `Ha3` | Plug 1 · HA3 | (118, 113) |
+| Bottom right | `Ha4` | Plug 2 · HA4 | (118, 134) |
+
+After the glow fades, iOS prefixes the label with “Last · ”. These display labels leave
+RF events, saved bindings and Matter endpoints unchanged. The Elite has its own layout.
 
 ## Unchecking and pairing
 
