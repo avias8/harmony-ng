@@ -489,6 +489,28 @@ pub fn suggestion_line(s: &crate::devices::Suggestion) -> &'static str {
     }
 }
 
+/// Above the full list, once things are picked.
+pub const ALL_PLUGINS: &str = "All plugins";
+
+/// A suggested plugin's name, for a row the Hub's marketplace does not offer.
+pub fn plugin_name(id: &str) -> &str {
+    match id {
+        "ps5-remote" => "PS5 Remote Play",
+        "ps5-wake" => "PS5 BT Wake",
+        "ps5-ava" => "PS5 (AVA1 / ps5upload)",
+        "switch2-wake" => "Nintendo Switch 2 BT Wake",
+        "apple-tv" => "Apple TV (network)",
+        "roku-ecp" => "Roku ECP",
+        "android-tv" => "Android TV / Google TV Remote",
+        "lg-webos" => "LG webOS",
+        "samsung-tv" => "Samsung Tizen",
+        "sony-bravia" => "Sony Bravia",
+        "wol" => "Wake-on-LAN",
+        crate::matter::MATTER_ID => "Matter bridge",
+        other => other,
+    }
+}
+
 /// A suggested plugin the Hub does not offer.
 pub fn not_offered(official_listed: bool) -> &'static str {
     if official_listed {
