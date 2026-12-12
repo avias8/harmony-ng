@@ -11,6 +11,9 @@
 //! ([`crate::api::restart`]) opens that window again, with the same code. A bridge already in a
 //! home takes another only from that home app's own pairing mode.
 
+/// The bridge's plugin id, as the catalog names it.
+pub const MATTER_ID: &str = "harmony-matter";
+
 /// The bridge's state folder on the Hub (`HARMONY_PLUGIN_DATA`), as a literal for `concat!`.
 macro_rules! state {
     () => {
@@ -145,6 +148,9 @@ mod tests {
 
     #[test]
     fn the_commands_name_the_bridges_files() {
+        assert!(crate::built_in()
+            .iter()
+            .any(|o| o.id == MATTER_ID && o.pairing == Some(crate::Pairing::Matter)));
         assert!(PAIRING_COMMAND.starts_with(
             "/data/harmony/plugins/harmony-matter/bin/harmony-matter pairing-code --state-dir \
              /data/harmony/plugin-data/harmony-matter 2>/dev/null"
