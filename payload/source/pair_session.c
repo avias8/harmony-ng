@@ -258,21 +258,24 @@ static void reset_locked(void) {
     S.gen++;
 }
 
-static void set_stage(const char *stage, const char *message) {
+/* A plugin response may arrive after cancel or a new start. Test ownership
+ * and change state under the same lock, including error and timeout paths. */
+static int set_stage(unsigned gen, const char *stage, const char *message) {
     pthread_mutex_lock(&S.lock);
+    if (gen != S.gen) {
+        pthread_mutex_unlock(&S.lock);
+        return 0;
+    }
     copy_s(S.stage, sizeof(S.stage), stage);
-    copy_s(S.message, sizeof(S.message), message);
-    if (strcmp(stage, "error") != 0) S.error[0] = '\0';
+    if (strcmp(stage, "error") == 0) {
+        copy_s(S.error, sizeof(S.error), message);
+    } else {
+        copy_s(S.message, sizeof(S.message), message);
+        S.error[0] = '\0';
+    }
     pthread_mutex_unlock(&S.lock);
     publish();
-}
-
-static void set_error(const char *msg) {
-    pthread_mutex_lock(&S.lock);
-    copy_s(S.stage, sizeof(S.stage), "error");
-    copy_s(S.error, sizeof(S.error), msg);
-    pthread_mutex_unlock(&S.lock);
-    publish();
+    return 1;
 }
 
 static int session_busy_locked(void) {
@@ -338,7 +341,9 @@ static int list_has(const cJSON *arr, const char *s) {
 }
 
 /* The id of the device that already uses this plugin and host, "" when none */
-static void device_for_host(const char *plugin, const char *host, char *out, size_t out_sz, char *name, size_t name_sz) {
+static int device_for_host(const char *plugin, const char *host, char *out, size_t out_sz,
+                           char *name, size_t name_sz, cJSON **config) {
+    int ok = 1;
     out[0] = '\0';
     if (name_sz) name[0] = '\0';
     cfg_snap_t *snap = NULL;
@@ -355,10 +360,15 @@ static void device_for_host(const char *plugin, const char *host, char *out, siz
             if (cJSON_IsString(id)) copy_s(out, out_sz, id->valuestring);
             else if (cJSON_IsNumber(id)) snprintf(out, out_sz, "%d", id->valueint);
             copy_s(name, name_sz, json_str(d, "name"));
+            if (config) {
+                *config = cJSON_Duplicate(cfg, 1);
+                ok = *config != NULL;
+            }
             break;
         }
     }
     config_store_release(&snap);
+    return ok;
 }
 
 /* ---- discovery ---- */
@@ -431,7 +441,7 @@ static void job_discover(const char *only_plugin, unsigned gen) {
             if (!name[0] || (is_ssdp && !name_from)) snprintf(name, sizeof(name), "%s (%s)", pname, r->host);
             result_field(r, json_str(d, "model_from") ? json_str(d, "model_from") : "none", model, sizeof(model));
             char dev_id[32], dev_name[128];
-            device_for_host(d->string, r->host, dev_id, sizeof(dev_id), dev_name, sizeof(dev_name));
+            device_for_host(d->string, r->host, dev_id, sizeof(dev_id), dev_name, sizeof(dev_name), NULL);
             cJSON *c2 = cJSON_CreateObject();
             cJSON_AddNumberToObject(c2, "index", idx++);
             cJSON_AddStringToObject(c2, "plugin", d->string);
@@ -614,20 +624,17 @@ static void job_start(unsigned gen) {
     if (timeout_s < 5) timeout_s = 5;
     if (timeout_s > 120) timeout_s = 120;
     pthread_mutex_lock(&S.lock);
-    S.pin_length = cJSON_IsNumber(pl) ? pl->valueint : 4;
+    if (gen == S.gen) S.pin_length = cJSON_IsNumber(pl) ? pl->valueint : 4;
     pthread_mutex_unlock(&S.lock);
     cJSON_Delete(pairing);
 
-    set_stage("pairing", "Asking the device to pair");
+    if (!set_stage(gen, "pairing", "Asking the device to pair")) return;
     cJSON *res = plugin_pair_step(plugin, "start", host, port, NULL);
     const char *stage = json_str(res, "stage");
     const char *msg = json_str(res, "message");
     const cJSON *ok = cJSON_GetObjectItemCaseSensitive(res, "ok");
     if (!res || (ok && !cJSON_IsTrue(ok)) || !stage || strcmp(stage, "error") == 0) {
-        pthread_mutex_lock(&S.lock);
-        int cur = gen == S.gen;
-        pthread_mutex_unlock(&S.lock);
-        if (cur) set_error(msg ? msg : "The device did not answer the pairing");
+        set_stage(gen, "error", msg ? msg : "The device did not answer the pairing");
         cJSON_Delete(res);
         return;
     }
@@ -637,16 +644,13 @@ static void job_start(unsigned gen) {
         return;
     }
     if (strcmp(stage, "pin_required") == 0) {
-        pthread_mutex_lock(&S.lock);
-        int cur = gen == S.gen;
-        pthread_mutex_unlock(&S.lock);
-        if (cur) set_stage("pin_required", msg ? msg : "Enter the code shown on the device");
+        set_stage(gen, "pin_required", msg ? msg : "Enter the code shown on the device");
         cJSON_Delete(res);
         return;
     }
     /* listening or confirm_on_device: the plugin finishes on its own; poll its status */
     int is_listen = strcmp(stage, "listening") == 0;
-    set_stage(is_listen ? "listening" : "confirm_on_device",
+    set_stage(gen, is_listen ? "listening" : "confirm_on_device",
               msg ? msg : (is_listen ? "Waiting for the device" : "Accept the pairing on the device"));
     cJSON_Delete(res);
     for (int i = 0; i < timeout_s + 5; i++) {
@@ -663,13 +667,13 @@ static void job_start(unsigned gen) {
             return;
         }
         if (sst && strcmp(sst, "error") == 0) {
-            set_error(json_str(st, "message") ? json_str(st, "message") : "Pairing failed");
+            set_stage(gen, "error", json_str(st, "message") ? json_str(st, "message") : "Pairing failed");
             cJSON_Delete(st);
             return;
         }
         cJSON_Delete(st);
     }
-    set_error("The device did not finish pairing in time");
+    set_stage(gen, "error", "The device did not finish pairing in time");
 }
 
 static void job_pin(const char *pin, unsigned gen) {
@@ -679,7 +683,7 @@ static void job_pin(const char *pin, unsigned gen) {
     copy_s(host, sizeof(host), S.host);
     int port = S.port;
     pthread_mutex_unlock(&S.lock);
-    set_stage("pairing", "Checking the code");
+    if (!set_stage(gen, "pairing", "Checking the code")) return;
     cJSON *res = plugin_pair_step(plugin, "pin", host, port, pin);
     const char *stage = json_str(res, "stage");
     pthread_mutex_lock(&S.lock);
@@ -689,7 +693,7 @@ static void job_pin(const char *pin, unsigned gen) {
         enter_paired(cJSON_GetObjectItemCaseSensitive(res, "config"), gen);
     } else if (cur) {
         const char *m = json_str(res, "message");
-        set_error(m ? m : "The code was not accepted. Start again for a new code.");
+        set_stage(gen, "error", m ? m : "The code was not accepted. Start again for a new code.");
     }
     cJSON_Delete(res);
 }
@@ -848,10 +852,13 @@ static void job_finish(cJSON *req, unsigned gen) {
     const char *rname = json_str(req, "name");
     if (rname && rname[0]) copy_s(name, sizeof(name), rname);
 
-    set_stage("applying", "Saving the device and its activities");
+    if (!set_stage(gen, "applying", "Saving the device and its activities")) {
+        cJSON_Delete(config);
+        return;
+    }
     if (!backup_pairing_files()) {
         cJSON_Delete(config);
-        set_error("Backup failed. No device, activity or remote changes were saved.");
+        set_stage(gen, "error", "Backup failed. No device, activity or remote changes were saved.");
         return;
     }
     char path[160];
@@ -897,15 +904,17 @@ static void job_finish(cJSON *req, unsigned gen) {
         snprintf(msg, sizeof(msg), "The device could not be saved (%d): %s", code, e ? e : "no answer");
         cJSON_Delete(resp);
         cJSON_Delete(result);
-        set_error(msg);
+        set_stage(gen, "error", msg);
         return;
     }
     cJSON_Delete(resp);
     cJSON_AddStringToObject(result, "device_id", got_id);
     cJSON_AddBoolToObject(result, "created", created);
     pthread_mutex_lock(&S.lock);
-    copy_s(S.device_id, sizeof(S.device_id), got_id);
-    copy_s(S.device_name, sizeof(S.device_name), name);
+    if (gen == S.gen) {
+        copy_s(S.device_id, sizeof(S.device_id), got_id);
+        copy_s(S.device_name, sizeof(S.device_name), name);
+    }
     pthread_mutex_unlock(&S.lock);
 
     cJSON *new_cmds = device_command_names(got_id);
@@ -1256,21 +1265,26 @@ int http_api_pair_session_handle(int client_fd, const char *method, const char *
                 copy_s(S.host, sizeof(S.host), cand ? c_host : host);
                 S.port = cand ? c_port : (cJSON_IsNumber(jport) ? jport->valueint : 0);
                 if (S.port < 0 || S.port > 65535) S.port = 0;
-                if (cand) copy_s(S.device_name, sizeof(S.device_name), c_name);
-                if (c_dev[0]) copy_s(S.device_id, sizeof(S.device_id), c_dev);
-                else device_for_host(S.plugin, S.host, S.device_id, sizeof(S.device_id), NULL, 0);
-                if (S.device_id[0] && !S.device_name[0]) {
-                    char n2[128];
-                    char d2[32];
-                    device_for_host(S.plugin, S.host, d2, sizeof(d2), n2, sizeof(n2));
-                    copy_s(S.device_name, sizeof(S.device_name), n2);
+                /* Match again on selection. The device may have changed since discovery.
+                 * Preserve user settings and overlay only values supplied by this pairing. */
+                int loaded = device_for_host(S.plugin, S.host, S.device_id, sizeof(S.device_id),
+                                             S.device_name, sizeof(S.device_name), &S.config);
+                if (!S.device_name[0] && cand) copy_s(S.device_name, sizeof(S.device_name), c_name);
+                if (!S.port && S.config) {
+                    const cJSON *saved = cJSON_GetObjectItemCaseSensitive(S.config, "port");
+                    if (cJSON_IsNumber(saved) && saved->valueint > 0 && saved->valueint <= 65535)
+                        S.port = saved->valueint;
                 }
                 cJSON *dd = plugin_mgr_get_device_definition(S.plugin);
                 const char *dn = json_str(dd, "display_name");
                 copy_s(S.plugin_name, sizeof(S.plugin_name), dn ? dn : S.plugin);
                 if (!S.device_name[0]) copy_s(S.device_name, sizeof(S.device_name), S.plugin_name);
                 cJSON_Delete(dd);
-                if (!plugin_mgr_is_safe_id(S.plugin) || !S.host[0]) {
+                if (!loaded || (c_dev[0] && strcmp(c_dev, S.device_id) != 0)) {
+                    err = loaded ? "The selected device changed. Search again." : "Could not copy saved configuration";
+                    code = loaded ? 409 : 500;
+                    reset_locked();
+                } else if (!plugin_mgr_is_safe_id(S.plugin) || !S.host[0]) {
                     err = "The candidate has no plugin or address";
                     code = 400;
                     reset_locked();

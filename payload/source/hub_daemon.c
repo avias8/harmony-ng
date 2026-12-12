@@ -178,6 +178,14 @@ static void sntp_tick_async(const char *host) {
     pthread_mutex_unlock(&g_sntp_lock);
 }
 
+/* The event ring drains after orch_tick can already have sent the first
+ * command. The synchronous progress callback carries the real target. */
+static void activity_progress(const char *id, orch_state_t state, int step, int total,
+                              const char *desc, int error, int failed, void *user) {
+    if (step == 0) plugin_connect_activity(id, state);
+    on_orch_progress(id, state, step, total, desc, error, failed, user);
+}
+
 int main(int argc, char **argv) {
     /* hub_fetch (run for every TLS download and HTTPS device command) and the plugins load
      * libbearssl.so.0 from here: the stock ld-uClibc ignores rpath. Set before any thread. */
@@ -265,7 +273,7 @@ int main(int argc, char **argv) {
     orch_init();
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
-    orch_set_progress_callback(on_orch_progress, NULL);
+    orch_set_progress_callback(activity_progress, NULL);
     HUB_LOG_NOTICE("Hardware core & Activity Orchestrator initialized (current: %s)",
                orch_get_current_activity());
 
@@ -282,10 +290,6 @@ int main(int argc, char **argv) {
     /* The sleep timer ends with its activity (a stop, or another activity started) */
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
-    }
-    /* Plugins with "connect": "activity" connect their devices as an activity starts */
-    if (hub_events_subscribe(plugin_connect_event_sink, NULL) != 0) {
-        fprintf(stderr, "[-] Could not subscribe the plugin connect sink to the event bus\n");
     }
     /* The network device pairing session (its own thread; saves through this port) */
     if (pair_session_init(port) != 0) {
