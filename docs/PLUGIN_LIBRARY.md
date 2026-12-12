@@ -1,0 +1,193 @@
+# The plugin library in the Harmony-NG apps
+
+Both apps let you install, update and remove a Hub's plugins: the setup app on a computer
+(`app/desktop`, GPUI) and the phone app (`app/gpui-ios`, GPUI on iOS and macOS). They offer the
+same plugins, run the same checks and say the same things, so a Hub behaves the same whichever
+app is used. This page is the spec both follow. The Hub side is `docs/PLUGINS.md`.
+
+## Shared code: `app/plugins` (crate `hng-plugins`)
+
+serde (and qrcodegen, which has no dependencies, for the Matter QR code), no network code: each app sends the requests with its own HTTP client (the setup app
+with `hng-core`'s, the phone app with `ureq`).
+
+| Part | What it holds |
+|---|---|
+| `plugins.json`, `built_in()` | The catalog built into both apps |
+| `api` | The Hub calls (`Call`: method, path, JSON body, timeout) and the readers of their answers (`Problem`) |
+| `library`, `Entry::state`, `missing` | The list shown, and what each entry can do |
+| `fits` | The free-space check |
+| `matter` | The Matter bridge's codes and the homes it is in (`PAIRING_COMMAND`, `HOMES_COMMAND` over SSH, setup app only; `pairing`, `status`), and its QR code (`qr`) |
+| `devices` | "What do you have?": the things (`Thing`), the plugins for each with their role (`Role`: Recommended, Optional, Advanced), `suggestions`, `OFFICIAL_REPOSITORY` |
+| `pair` | A device's setup: the manifest's `pairing` (`PairSpec`) and `device_definition`, the `/api/plugins/pair` calls and what comes next (`next`), and the Hub device (`save_device`) |
+| `text` | Every sentence and label of the screens; `Device::Computer` or `Device::Phone` where they differ |
+
+An app changes no wording and adds no check of its own: it changes this crate.
+
+## The catalog (`app/plugins/plugins.json`)
+
+A JSON array. Each entry has the fields of a Hub repository entry (`docs/PLUGINS.md`, the
+marketplace) plus two:
+
+| Field | |
+|---|---|
+| `id`, `name`, `version`, `description`, `homepage` | As in the plugin's manifest |
+| `download_url` | The release archive, `https://` |
+| `sha256` | The archive's SHA-256, 64 hex digits: the Hub refuses an archive that differs |
+| `download_bytes` | The archive's size: at most 1 MB, the Hub's download limit |
+| `unpacked_bytes` | The files' size once unpacked, for `fits` |
+| `pairing` | `"matter"` for the Matter bridge: the help shown after its install |
+
+Today it holds one entry, the Matter bridge: harmony-matter v0.3.1 (the build tested on a Hub,
+which needs IPv6 in the Hub's kernel), 943,561 bytes, 2,169,005 unpacked, SHA-256
+`e7d99a93…1e9d`. A new bridge release changes this file, and so both apps, in one commit.
+
+## Talking to the Hub (`api`)
+
+| Call | Request | Reader |
+|---|---|---|
+| `auth_me` | `GET /api/auth/me` | Without a token, `read_auth`: the Hub answers `401` to an anonymous request when its sign-in is on, which reads as sign-in on, not signed in; `200` when it is off. With a token, `read::<Auth>` (`401`: the session ended). `404` is a Harmony-NG older than plugins |
+| `turn_on` | `POST /api/system-action {"action":"auth","authEnabled":true,"authUsername","authPassword"}` | `read`, then `sign_in` |
+| `sign_in` | `POST /api/auth/token {username, password}` | `read_token`: `401` wrong password, `429` locked for `retry_after` s |
+| `on_hub` | `GET /api/plugins` | `read::<OnHub>`: the plugins and `storage.free_bytes` |
+| `marketplace` | `GET /api/plugins/marketplace` | `read_marketplace`: optional; entries without a URL or a 64-hex SHA-256 are left out |
+| `install` | `POST /api/plugins/install {url, sha256}`, 180 s | `read_install`: `403` "Enable authentication…" is `SignInOff` |
+| `remove` | `POST /api/plugins/uninstall {id}` | `read`: refused while a device uses the plugin (the Hub's sentence is shown) |
+| `restart` | `POST /api/plugins/action {id, "action":"restart"}` | `read` |
+| `create_token` | `POST /api/auth/tokens {name, "role":"admin"}` | `read_new_token` → `NewToken` (its `Debug` hides the key); `409` with sign-in off or too many tokens (the Hub's sentence) |
+
+Every call but `auth_me` and `turn_on` carries `Authorization: Bearer <token>` once signed in.
+The Hub downloads and checks the archive itself: no archive passes through an app.
+
+## Sign-in
+
+A plugin runs as root, so the Hub installs none while its sign-in is off, and with it on only
+for an admin.
+
+- **Sign-in off:** the app offers to turn it on with an admin account made there (`sign_in_off`,
+  `sign_in_heading(address, true)`): a user name, a password of 8 characters or more, typed twice
+  (`check_account`). Then it signs in with that account. Under the form, `sign_in_effects` says
+  what changes: every client without a credential gets `401` from then on, so the web UI asks
+  to log in, the phone apps ask to sign in once, and anything set up earlier (Home Assistant, a
+  script) needs a key from Connect another app. Keep the password somewhere safe.
+- **Sign-in on:** the app asks for the admin account (`sign_in_heading(address, false)`).
+- The token stays in memory (the phone app may keep it in the Keychain, as for the remote).
+  Password fields are emptied once used. No token or password goes into a log.
+- **The Matter bridge needs no key:** it runs on the Hub and calls `127.0.0.1`, which the Hub
+  treats as admin. The casual Matter path is sign-in on, install, pair.
+
+## Connect another app (a key for Home Assistant or a script)
+
+A card at the end of the library (`connect_app_offer`, button `CONNECT_APP`) opens a step for a
+client that cannot sign in itself:
+
+1. The app's name (`APP_NAME`, checked by `check_app_name`: 1–63 characters), then `MAKE_KEY`:
+   `create_token(name)`, always role admin (Home Assistant's update, sync and IR capture need it).
+2. The key, once (`key_made(name)`): shown in full with `COPY`, said plainly to be shown only
+   once. The app does not save it anywhere: not in its settings, not in the Harmony-NG folder
+   (it may be synced, e.g. OneDrive). If an app ever keeps one, only in the OS keychain.
+   Leaving the step forgets it.
+3. `keys_in_web_ui`: where to delete a key (web UI: Settings › System & Services › Open System ›
+   User Accounts & Access Control › Personal Access Tokens). `ANOTHER_KEY` starts over.
+
+## The screens
+
+| Step | Setup app | Phone app |
+|---|---|---|
+| Open | The start screen's "Add plugins to a Hub" (`start_choice`), and "Add plugins? (optional)" at the end of a Hub's install (`after_setup(Computer)`) | When the connected Hub lacks a built-in plugin (`missing`): "Add Matter support" (`missing_offer`); and a plugins page to browse |
+| Hub | `which_hub(Computer)`: an address | The Hub the app is connected to |
+| Sign-in | As above | As above |
+| Library | `library_heading`; the Hub and `FREE_FOR_PLUGINS`; one row per entry: its name, `row_line`, its description, `incompatible`, the `install_button` and `REMOVE`; `INSTALLING` or `REMOVING` on the row that runs | The same |
+| Done | `done(pairing, updated)`; the plugin, version and Hub; for a new Matter bridge, the Matter screen | The same |
+| Matter | After its install, and from the bridge's row (`PAIR`): `matter_heading`; `WHICH_HOME_APP` with one choice per `HomeApp`; the QR code (`SCAN_HINT`) and `SETUP_CODE`; `home_steps(app, Computer)`; `pairing_status`; `PAIR_AGAIN` and `PAIR_AGAIN_DETAIL` while it waits; `no_codes(Computer)` without SSH | `home_steps(app, Phone)` (types the code: the QR code is on the same screen); `no_codes(Phone)` until the codes come over the REST API |
+
+The library's order: the built-in catalog first (the Matter bridge first), then the Hub's
+marketplace, then what the Hub has that neither lists (Remove only). An id appears once: the
+first list wins. Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
+
+## What do you have? (the device-first choice)
+
+The library opens with `what_do_you_have` and one choice per `Thing` (`thing_name`), several at
+once. The picked things' plugins (`devices::suggestions`, each plugin once) show first, each
+with its `role_name` and `suggestion_line`; a thing's `thing_note` under them (Fire TV: works
+without a plugin; PS5: what each of its three plugins is for). AVA1 is `Advanced` and never first.
+
+These plugins come from the Hub's marketplace: the Hub's default repository is the official one
+(`OFFICIAL_REPOSITORY`), whose catalog gives the build for the Hub's platform (v4, v4-time64)
+and its own compatibility check. Only the Matter bridge is pinned in `plugins.json`. A suggested
+plugin the marketplace lacks says `not_offered`; when the Hub's repositories
+(`api::repositories`) lack the official one, `add_repository_offer` and `api::add_repository`.
+
+## A device's setup (pairing with no web UI)
+
+After installing a plugin that defines a device, and from its row (`SET_UP_DEVICE`): its
+settings from `device_definition.config_fields` (`essential` ones first, the rest under
+`MORE_SETTINGS`; `device_help` where the labels are not enough), a name (`DEVICE_NAME`), the
+pairing when the manifest has one, then `ADD_DEVICE`.
+
+- **Pairing** (`pair::start`, `pair::pin`, `pair::status`, read with `pair::read`, then
+  `pair::next`): `pin_display` asks for the code the device shows (`code_prompt`, sent in
+  capitals); `confirm` (accept on the TV) and `listen` (Switch 2's wake, wol's Find MAC) check
+  `status` every second for `PairSpec::wait_s`. The host is sent whenever `needs_host` (the web
+  UI never sends it for `listen`, so wol's Find MAC fails there). The settings a pairing returns
+  go into the device (the web UI drops them for PIN pairings).
+- **No pairing:** Sony Bravia (its pre-shared key, set on the TV), Roku, PS5 BT Wake (the
+  addresses read on a PC): the settings only.
+- **The device:** `pair::save_device`, `POST /ir/new-device` as the web UI sends it (config and
+  commands as JSON strings, the manifest's `default_commands`), read with `read_saved`.
+
+## The checks
+
+- **Free space, before anything is sent:** `fits`: the unpacked size plus 256 KB (the Hub's
+  `PLUGIN_FLASH_RESERVE`) against `storage.free_bytes`. An update needs the same room: the Hub
+  unpacks it beside the old copy, then swaps them. When it does not fit: `no_room`.
+- **Compatibility:** an offer the marketplace marks `compatible: false` shows its reason and no
+  Install button.
+- **One id, two plugins:** an offer and an installed plugin of the same id are one plugin only
+  when `same_source` says so: the repository of their homepages (`github.com/owner/repo`), else
+  their authors; with neither on both sides they count as one. Otherwise the entry is
+  `State::OtherSource`: "Installed from another source", the installed plugin's own
+  description, no Update, and on a suggested row no role or recommendation
+  (`suggested_line` → `None`). Example: our apple-tv-companion (id `apple-tv`) against the
+  official apple-tv. `GET /api/plugins` does not report the Hub's `.source.json`, so the
+  manifest's `homepage` and `author` are what the apps compare.
+- **Sign-in first:** no install is sent without a session; a `SignInOff` answer sends the user
+  back to turn it on.
+- Each failure is shown with `problem(&Problem, Doing, Device)`, or `no_answer` when the Hub
+  could not be reached.
+
+## Pairing help (Matter)
+
+The Matter screen comes after the bridge's install and from its row in the library. The user
+picks Apple Home or Google Home (`HomeApp`, Apple first, nothing preselected for good: either
+works, and both can share the bridge) and sees that app's steps (`home_steps`), beside the QR code
+and the 11-digit setup code. Google Home needs a one-time Developer Console project for this
+uncertified bridge (the first Google step says how).
+
+- **The codes:** the bridge prints them only at its first start, so the setup app asks the
+  bridge over SSH, with the Hub's owner key: `matter::PAIRING_COMMAND` runs
+  `harmony-matter pairing-code` (it changes nothing) and counts the homes. `matter::qr` draws the
+  `MT:` text (error correction M, a 4-module light border).
+- **Seeing it pair:** the screen runs `HOMES_COMMAND` every few seconds; the homes are rs-matter's
+  fabric files in the bridge's state folder, less its own controller fabric.
+  `matter::status(before, now)`: `Waiting`, `JustPaired` (more homes than when the screen
+  opened), `AlreadyPaired`. Apple Home may count as two.
+- **The 15 minutes:** a bridge in no home accepts one for 15 minutes after it starts. The app
+  counts them from the start it knows of (its install or its restart); otherwise it says 15
+  minutes from the start. `PAIR_AGAIN` restarts the bridge (`api::restart`), which opens them
+  again with the same code. A bridge already in a home takes another only from that home app's
+  own pairing mode (`pairing_status(AlreadyPaired, _)` says where).
+- An update keeps the pairings (`done(Matter, true)`); there is no Matter screen after one.
+
+**Open:** the bridge could answer `POST /api/plugins/pair {"id":"harmony-matter","action":"start"}`
+as a `listen` pairing (`docs/PLUGINS.md`) whose status carries the code; both apps would then
+show it over the REST API, and the phone could show the QR code. That needs a harmony-matter
+release, which needs the owner's OK.
+
+## Changing it together
+
+1. A change to the catalog, a call, a check or a sentence goes into `app/plugins` (and this page),
+   on the branch `app/plugins-shared`, first.
+2. Both apps merge that branch in the same round: the setup app's `app/desktop-gpui` and the phone
+   app's branch. The branch starts from their common history, so merging it brings nothing else.
+3. Whoever changes it tells the other app's session what changed and the commit.
+4. A screen change in one app that the other should have is written here before it lands.
