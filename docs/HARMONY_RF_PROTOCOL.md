@@ -306,7 +306,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
     build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
     `v4-time64` sends its remote image over RF only to a remote that reports it.
-  - `0x40` (`RF_CAP_NET_PAIR`, `0x4000`): has the Add network device screen: understands
+  - `0x40` (`RF_CAP_NET_PAIR`, `0x4000`): supports network device pairing with
     `RF_MSG_PAIR_STATUS` and sends `RF_MSG_PAIR_INPUT`.
 
   The Hub stores both bytes as one 16-bit `caps`.
@@ -316,7 +316,17 @@ The remote sends this report when its link first comes up, every 24 hours, and b
 #### `RF_MSG_PAIR_STATUS` (`0x3A`) and `RF_MSG_PAIR_INPUT` (`0x3B`)
 The network device pairing session of hub_daemon (`/api/pair-session`, docs/API.md 3.11) on a
 remote with a screen. hub_daemon posts each state change to hub_rf (`POST /api/rf/pair-state` on
-port 8092), which sends it to every remote that reports `RF_CAP_NET_PAIR`, in 25-byte parts:
+port 8092). A touchscreen remote opens pairing only from an eligible saved device's controls.
+When syncing to a remote with `RF_CAP_NET_PAIR`, the Hub sets bit 7 of
+`RF_MSG_DEVICE_LIST_CHUNK` byte 1 for these devices. The low seven bits hold the device count.
+
+For this path, `RF_MSG_PAIR_INPUT` byte 0 is 6. Bytes 1 to 4 hold the saved numeric ID in
+ASCII, padded with zeros. Bytes 5 to 8 hold a little-endian request token. Byte 9 is 0 to
+start, 3 to submit a PIN (digits in bytes 10 to 17) or 5 to cancel. The Hub sends just the
+requesting slot a status with stage, PIN length, part 4, the same token in bytes 3 to 6 and
+up to 18 bytes of text. The remote ignores stale tokens and generic pairing frames.
+
+Older sessions use the following 25-byte parts on remotes reporting `RF_CAP_NET_PAIR`.
 - `payload[0]`: Stage: `0` idle, `1` discovering, `2` choose, `3` pairing, `4` PIN wanted,
   `5` confirm on the device, `6` listening, `7` paired, `8` applying, `9` done, `10` error
 - `payload[1]`: PIN length (0 when not known)
@@ -330,7 +340,7 @@ suggests, 0: just add the device), `5` cancel. hub_rf passes each to `/api/pair-
 `client` `remote:<slot>` and answers with the state as it is.
 
 A remote without a screen (Companion, Smart Control) has no frames of its own. While the session
-waits for a PIN, hub_rf takes the number keys of every remote before the key map; on a screenless
+waits for a PIN outside a device-specific prompt, hub_rf takes number keys before the key map. On a screenless
 remote OK sends the code and Back takes a digit back, or cancels when none is typed. The code goes
 out by itself at the PIN length. With no activity running, OK held 5 s on a screenless remote
 starts a search; the Hub then pairs the first found device not set up yet and, once paired,

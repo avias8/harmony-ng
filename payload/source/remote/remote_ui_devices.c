@@ -290,13 +290,38 @@ void device_browser_back(void) {
     }
 }
 
+/* The header action is outside the command table and its scroll geometry.
+ * Up from the first command focuses Pair. Opening controls never starts it. */
+static bool can_pair(void) {
+    return g_browse_dev >= 0 && g_browse_dev < g_rf_device_count && g_rf_devices[g_browse_dev].pairable;
+}
+
+static int pair_width(void) {
+    int w = fb_text_width_aa(tr(STR_NETPAIR_ACTION), &g_font_main) + 16;
+    return w < 56 ? 56 : w;
+}
+
+bool device_browser_pair_tap(int x, int y) {
+    if (!can_pair() || y < UI_CONTENT_Y || y >= SETTINGS_LIST_Y || x < FB_WIDTH - 8 - pair_width()) return false;
+    ui_netpair_start(&g_rf_devices[g_browse_dev]);
+    return true;
+}
+
 void device_browser_move(int delta) {
     int n = browser_item_count();
-    if (n > 0) g_browse_sel = ((g_browse_sel + delta) % n + n) % n;
+    if (can_pair()) {
+        if (g_browse_sel < 0) g_browse_sel = delta < 0 ? n - 1 : 0;
+        else if (g_browse_sel + delta < 0 || g_browse_sel + delta >= n) g_browse_sel = -1;
+        else g_browse_sel += delta;
+    } else if (n > 0) g_browse_sel = ((g_browse_sel + delta) % n + n) % n;
 }
 
 /* Open a device from the list, or send the chosen command to the Hub */
 void device_browser_activate(int n) {
+    if (can_pair() && (n == -1 || browser_item_count() == 0)) {
+        ui_netpair_start(&g_rf_devices[g_browse_dev]);
+        return;
+    }
     if (n < 0 || n >= browser_item_count()) return;
     g_browse_sel = n;
     if (g_browse_dev < 0) {
@@ -323,11 +348,24 @@ void render_device_browser_view(void) {
     int card_h = ui_list_row_h();
     int pitch = ui_list_row_pitch();
     int total = browser_item_count();
-    if (g_browse_sel >= total) g_browse_sel = 0;
+    if (g_browse_sel >= total || (g_browse_sel < 0 && !can_pair())) g_browse_sel = 0;
 
     if (g_browse_dev >= 0) {
         char fit[RF_NAME_SIZE];
-        fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, FB_WIDTH - 28), RGB_CYAN, &g_font_title);
+        int width = FB_WIDTH - 28;
+        if (can_pair()) {
+            int w = pair_width(), x = FB_WIDTH - 8 - w;
+            bool sel = g_browse_sel < 0 || !total;
+            fb_fill_rect(x, UI_CONTENT_Y, w, 25, sel ? RGB_CARD_SEL : RGB_CARD);
+            fb_draw_rect(x, UI_CONTENT_Y, w, 25, sel ? RGB_TEAL : g_theme.pal.outline);
+            const char *label = tr(STR_NETPAIR_ACTION);
+            fb_draw_text_aa(x + (w - fb_text_width_aa(label, &g_font_main)) / 2,
+                            UI_CONTENT_Y + (25 - g_font_main.height) / 2, label, sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
+            width -= w;
+            if (!total) fb_draw_text_aa(14, start_y + 10, tr(STR_NETPAIR_HINT), RGB_TEXT_MUTED, &g_font_main);
+        }
+        fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, width), RGB_CYAN, &g_font_title);
+        if (total <= 0 && can_pair()) return;
         if (total <= 0) {
             fb_draw_text_aa(14, start_y + 10, tr(STR_CONFIGURE_IN_WEBUI), RGB_TEXT_MUTED, &g_font_main);
             return;

@@ -338,33 +338,23 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_SLEEP_HOURS_MINUTES */
     { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d" },
     /* STR_NETPAIR_TITLE */
-    { "Add network device", "Netzwerkgeraet hinzufuegen", "Ajouter un appareil reseau", "Netwerkapparaat toevoegen", "Anadir dispositivo de red", "Aggiungi dispositivo di rete" },
-    /* STR_NETPAIR_SEARCHING */
-    { "Searching the network...", "Netzwerk wird durchsucht...", "Recherche sur le reseau...", "Netwerk doorzoeken...", "Buscando en la red...", "Ricerca nella rete..." },
-    /* STR_NETPAIR_NONE */
-    { "No new devices found", "Keine neuen Geraete gefunden", "Aucun nouvel appareil", "Geen nieuwe apparaten", "No hay dispositivos nuevos", "Nessun nuovo dispositivo" },
+    { "Pair device", "Geraet koppeln", "Associer", "Apparaat koppelen", "Vincular", "Associa" },
     /* STR_NETPAIR_CONNECTING */
     { "Connecting...", "Verbinden...", "Connexion...", "Verbinden...", "Conectando...", "Connessione..." },
     /* STR_NETPAIR_ENTER_CODE */
     { "Enter the code on the TV", "Code vom Fernseher eingeben", "Entrez le code affiche", "Voer de code van de tv in", "Introduce el codigo de la TV", "Inserisci il codice della TV" },
     /* STR_NETPAIR_CONFIRM */
     { "Confirm on the device", "Am Geraet bestaetigen", "Confirmez sur l'appareil", "Bevestig op het apparaat", "Confirma en el dispositivo", "Conferma sul dispositivo" },
-    /* STR_NETPAIR_REPLACE_IN */
-    { "Use it in place of the old one in:", "Statt des alten nutzen in:", "Remplacer l'ancien dans :", "Gebruik in plaats van de oude in:", "Usarlo en lugar del antiguo en:", "Usalo al posto del vecchio in:" },
-    /* STR_NETPAIR_NO_ACTS */
-    { "Add it to activities on the Hub's web page", "Auf der Hub-Webseite zu Aktivitaeten hinzufuegen", "Ajoutez-le aux activites sur la page du Hub", "Voeg toe aan activiteiten op de Hub-pagina", "Anadelo a actividades en la web del Hub", "Aggiungilo alle attivita dalla pagina dell'Hub" },
-    /* STR_NETPAIR_APPLY */
-    { "Replace", "Ersetzen", "Remplacer", "Vervangen", "Sustituir", "Sostituisci" },
-    /* STR_NETPAIR_SKIP */
-    { "Just add", "Nur hinzufuegen", "Ajouter", "Alleen toevoegen", "Solo anadir", "Solo aggiungi" },
     /* STR_NETPAIR_SAVING */
     { "Saving...", "Speichern...", "Enregistrement...", "Opslaan...", "Guardando...", "Salvataggio..." },
     /* STR_NETPAIR_DONE */
-    { "Device added", "Geraet hinzugefuegt", "Appareil ajoute", "Apparaat toegevoegd", "Dispositivo anadido", "Dispositivo aggiunto" },
+    { "Paired", "Gekoppelt", "Associe", "Gekoppeld", "Vinculado", "Associato" },
     /* STR_NETPAIR_FAILED */
     { "Pairing failed", "Kopplung fehlgeschlagen", "Echec de l'appairage", "Koppelen mislukt", "Fallo el emparejamiento", "Associazione non riuscita" },
-    /* STR_NETPAIR_MENU */
-    { "Add device", "Geraet +", "Ajouter", "Toevoegen", "Anadir", "Aggiungi" },
+    /* STR_NETPAIR_ACTION */
+    { "Pair", "Koppeln", "Associer", "Koppelen", "Vincular", "Associa" },
+    /* STR_NETPAIR_HINT */
+    { "Press OK to pair", "OK zum Koppeln", "OK pour associer", "OK om te koppelen", "OK para vincular", "OK per associare" },
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

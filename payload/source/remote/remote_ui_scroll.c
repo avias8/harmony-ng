@@ -241,7 +241,7 @@ bool list_geometry(list_geom_t *g) {
         int rows = browser_page_size();
         int pitch = ui_list_row_pitch();
         int cnt = browser_item_count();
-        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel,
+        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel < 0 ? 0 : g_browse_sel,
                             rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
     } else if (g_current_view == VIEW_FAVORITES) {
         int total_h = 0;

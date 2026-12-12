@@ -578,6 +578,7 @@ void save_rf_config(void) {
         if (g_rf_devices[i].icon[0]) {
             cJSON_AddStringToObject(d, "icon", g_rf_devices[i].icon);
         }
+        if (g_rf_devices[i].pairable) cJSON_AddBoolToObject(d, "pairable", 1);
         if (g_rf_devices[i].icon_id > 0) {
             cJSON_AddNumberToObject(d, "icon_id", g_rf_devices[i].icon_id);
         }
@@ -765,6 +766,7 @@ void load_rf_config(void) {
                 } else {
                     map_icon_type_to_str(0, g_rf_devices[g_rf_device_count].name, g_rf_devices[g_rf_device_count].icon, sizeof(g_rf_devices[0].icon));
                 }
+                g_rf_devices[g_rf_device_count].pairable = cJSON_IsTrue(cJSON_GetObjectItem(d, "pairable"));
                 cJSON *j_dev_icon_id = cJSON_GetObjectItem(d, "icon_id");
                 g_rf_devices[g_rf_device_count].icon_id = (j_dev_icon_id && cJSON_IsNumber(j_dev_icon_id)) ? (uint16_t)j_dev_icon_id->valueint : 0;
                 int k = 0;

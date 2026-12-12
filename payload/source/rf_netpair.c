@@ -59,10 +59,17 @@ static void copy_s(char *out, size_t cap, const char *in) {
 
 /* ---- to the daemon ---- */
 
+static void device_status(unsigned slot, unsigned token, int stage, int pin_length, const char *text);
+
 static void post_session(const char *body) {
     char resp[512];
     int st = http_request_local(DAEMON_PORT, "POST", "/api/pair-session", body, resp, sizeof(resp), 3000);
-    if (st != 200) printf("[-] Pairing: %s -> HTTP %d\n", body, st);
+    if (st == 200) return;
+    printf("[-] Pairing request failed: HTTP %d\n", st); /* never log a PIN */
+    unsigned slot, token;
+    const char *client = strstr(body, "device:");
+    if (client && sscanf(client, "device:%u:%u", &slot, &token) == 2)
+        device_status(slot, token, RF_PAIR_ST_ERROR, 0, st == 409 ? "Pairing busy" : "Check device");
 }
 
 typedef struct { char body[512]; } post_job_t;
@@ -99,11 +106,12 @@ static void finish_with_suggestions_locked(const char *who, int apply) {
 
 /* ---- to the screen remotes ---- */
 
-typedef struct { uint8_t frames[2 + NP_CANDS_MAX + NP_ACTS_MAX][25]; int n; } status_job_t;
+typedef struct { uint8_t frames[2 + NP_CANDS_MAX + NP_ACTS_MAX][25]; int n, slot; } status_job_t;
 
 static void *status_worker(void *arg) {
     status_job_t *j = arg;
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++) {
+        if (j->slot && s != j->slot) continue;
         paired_remote_t *r = &g_paired_remotes[s - 1];
         if (!r->active || is_companion_slot((uint8_t)s) || !(g_remote_versions[s - 1].caps & RF_CAP_NET_PAIR)) continue;
         for (int i = 0; i < j->n; i++) {
@@ -118,8 +126,29 @@ static void *status_worker(void *arg) {
     return NULL;
 }
 
+static void device_status(unsigned slot, unsigned token, int stage, int pin_length, const char *text) {
+    if (!slot || slot > MAX_PAIRED_REMOTES) return;
+    status_job_t *j = calloc(1, sizeof(*j));
+    if (!j) return;
+    j->slot = (int)slot;
+    uint8_t *p = j->frames[j->n++];
+    p[0] = (uint8_t)stage;
+    p[1] = (uint8_t)pin_length;
+    p[2] = RF_PAIR_PART_DEVICE;
+    for (int i = 0; i < 4; i++) p[3+i] = (uint8_t)(token >> (8*i));
+    memcpy(p + 7, text, strnlen(text, 18));
+    pthread_t th;
+    if (rf_create_thread(&th, 64 * 1024, status_worker, j) == 0) pthread_detach(th);
+    else free(j);
+}
+
 /* Caller holds the lock */
 static void send_status_locked(void) {
+    unsigned slot, token;
+    if (sscanf(S.started_by, "device:%u:%u", &slot, &token) == 2) {
+        device_status(slot, token, S.stage, S.pin_length, S.message);
+        return;
+    }
     status_job_t *j = calloc(1, sizeof(*j));
     if (!j) return;
     uint8_t *p = j->frames[j->n++];
@@ -277,6 +306,11 @@ bool rf_netpair_key(uint8_t slot, const char *button, const char *action) {
     int screenless = is_companion_slot(slot);
     bool took = false;
     pthread_mutex_lock(&s_lock);
+    /* The device overlay consumes its own keys. Other remotes keep controlling TV. */
+    if (S.stage == RF_PAIR_ST_PIN && !strncmp(S.started_by, "device:", 7)) {
+        pthread_mutex_unlock(&s_lock);
+        return false;
+    }
     if (S.stage == RF_PAIR_ST_PIN) {
         int d = digit_of(button);
         if (d) {
@@ -345,6 +379,34 @@ void rf_netpair_input(const rf_frame_t *f) {
     char body[512], who[16];
     snprintf(who, sizeof(who), "remote:%u", slot);
     switch (p[0]) {
+        case RF_PAIR_IN_DEVICE: {
+            char id[5] = {0}, pin[NP_PIN_MAX + 1] = {0}, client[24];
+            memcpy(id, p + 1, 4);
+            if (!id[0] || strspn(id, "0123456789") != strlen(id)) return;
+            unsigned token = 0;
+            for (int i = 0; i < 4; i++) token |= (unsigned)p[5+i] << (8*i);
+            snprintf(client, sizeof(client), "device:%u:%u", slot, token);
+            const char *action;
+            if (p[9] == 0) {
+                /* A lost reply should replay the current stage, never start a second pairing. */
+                pthread_mutex_lock(&s_lock);
+                int retry = !strcmp(S.started_by, client);
+                if (retry) send_status_locked();
+                pthread_mutex_unlock(&s_lock);
+                if (retry) return;
+                action = "pair_device";
+            } else if (p[9] == RF_PAIR_IN_PIN) {
+                memcpy(pin, p + 10, NP_PIN_MAX);
+                if (!pin[0] || strspn(pin, "0123456789") != strlen(pin)) return;
+                action = "pin";
+            } else if (p[9] == RF_PAIR_IN_CANCEL) {
+                action = "cancel";
+            } else return;
+            snprintf(body, sizeof(body), "{\"action\":\"%s\",\"device_id\":\"%s\",\"client\":\"%s\",\"pin\":\"%s\"}",
+                     action, id, client, pin);
+            post_async(body);
+            return;
+        }
         case RF_PAIR_IN_DISCOVER:
             snprintf(body, sizeof(body), "{\"action\":\"discover\",\"force\":true,\"client\":\"%s\"}", who);
             post_async(body);

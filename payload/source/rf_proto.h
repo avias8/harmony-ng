@@ -18,6 +18,7 @@
 #define RF_ACT_SYNC_STARTING       0x02  /* the Hub started a switch to this activity */
 #define RF_ACT_SYNC_QUERY_SWITCHING 0x03 /* reply to RF_MSG_SYNC_REQUEST while a switch to this activity runs */
 #define RF_MSG_ACTIVITY_LIST_CHUNK 0x0B  /* One activity entry (ACK'd) */
+#define RF_DEVICE_PAIRABLE         0x80  /* DEVICE_LIST_CHUNK payload[1], low 7 bits = count */
 #define RF_MSG_DEVICE_LIST_CHUNK   0x0C  /* One device entry (ACK'd) */
 #define RF_MSG_BUTTON_LIST_CHUNK   0x0D  /* One button entry (ACK'd) */
 #define RF_BUTTON_LIST_MAX         255   /* button entries per push: the entry index is one byte */
@@ -161,6 +162,11 @@
 #define RF_PAIR_PART_TEXT          1
 #define RF_PAIR_PART_CAND          2
 #define RF_PAIR_PART_ACT           3
+/* Saved device controls: INPUT [1..4] numeric ID as ASCII, [5..8] request token,
+ * [9] 0 start, PIN or CANCEL, [10..17] digits. STATUS echoes the token at
+ * [3..6], followed by up to 18 bytes of status text, only to the requesting slot. */
+#define RF_PAIR_PART_DEVICE        4
+#define RF_PAIR_IN_DEVICE          6
 #define RF_PAIR_IN_DISCOVER        1
 #define RF_PAIR_IN_PICK            2
 #define RF_PAIR_IN_PIN             3

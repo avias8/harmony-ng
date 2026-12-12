@@ -220,8 +220,9 @@ void render_help(void);
 bool ui_help_handle_key(int code);
 void ui_help_handle_tap(int x, int y);
 
-/* Add network device (remote_ui_netpair.c): the Hub's pairing session, started from the menu */
-void ui_netpair_start(void);
+/* Pair an existing network device without leaving its controls. */
+void ui_netpair_start(const rf_device_t *device);
+bool device_browser_pair_tap(int x, int y);
 void ui_netpair_close(void);
 bool ui_netpair_active(void);
 void ui_netpair_on_status(const rf_frame_t *f);

@@ -360,6 +360,10 @@ void handle_screen_touch_tap(int x, int y) {
     }
     if (ui_netpair_active()) {
         if (is_tap) ui_netpair_handle_tap(x, y);
+        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) {
+            ui_netpair_close();
+            render_screen();
+        }
         return;
     }
     if (ui_sleep_active()) {
@@ -489,6 +493,10 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
+        if (is_tap && device_browser_pair_tap(x, y)) {
+            render_screen();
+            return;
+        }
         int row = list_row_at(y);
         if (row >= 0) {
             device_browser_activate(row);

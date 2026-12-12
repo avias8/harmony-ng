@@ -1496,6 +1496,19 @@ the device it replaces, with its keys on every remote. One session at a time, sh
 UIs, the apps and the remotes (docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_PAIR_STATUS`); it ends by
 itself after 5 minutes without a step.
 
+**Pair from device controls**. A touchscreen remote shows **Pair** beside the saved device's
+name when its plugin supports pairing. Up from the first command and OK also opens the prompt.
+Enter the code shown on the TV or confirm on the device. Back deletes a digit, then cancels.
+Swipe right to dismiss. Success returns to the same controls. Use Setup or the web UI to add a
+new device. Devices that need no pairing, including a standard Roku ECP device, keep their normal
+controls.
+
+During config sync, `GET /api/pair-session/devices` returns an array of eligible device IDs as
+strings. `POST /api/pair-session` with `{"action":"pair_device","device_id":"8","client":"device:1:123"}`
+uses the saved plugin, host and port. Send the same client and device ID with `pin` or `cancel`.
+The Hub refuses a busy session and saves successful pairing in place without a `finish` step.
+The save fails if the device disappeared or its plugin or host changed during pairing.
+
 Plugins take part through their manifest (docs/PLUGINS.md, Network Pairing Fields): `discovery`
 (mDNS services or SSDP targets and a filter), `replaces` / `replaces_match` (which devices the new
 one replaces and how their command names map) and `remote_keys` (its keys on the remotes).

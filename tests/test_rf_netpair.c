@@ -166,6 +166,32 @@ int main(void) {
     wait_posts(1);
     CHECK(last_has("remote:1") && last_has("\"replaces\":\"3\""), "screen remote: finish with the replacements");
 
+    clear_posts();
+    memset(f.payload, 0, sizeof(f.payload));
+    f.payload[0] = RF_PAIR_IN_DEVICE;
+    memcpy(f.payload + 1, "28", 2);
+    f.payload[5] = 123;
+    rf_netpair_input(&f);
+    wait_posts(1);
+    CHECK(last_has("pair_device") && last_has("device:1:123") && last_has("\"device_id\":\"28\"") &&
+          !last_has("force"), "scoped pairing uses only the saved ID, cannot force another session");
+    clear_posts();
+    g_remote_versions[2].caps = RF_CAP_NET_PAIR;
+    rf_netpair_set_state("{\"stage\":\"pin_required\",\"pin_length\":4,\"started_by\":\"device:1:123\"}");
+    usleep(50000);
+    CHECK(s_frames[1] == 1 && !s_frames[3], "only the requesting remote gets the prompt");
+    CHECK(!rf_netpair_key(2, "Number1", "press"), "other remotes keep their ordinary keys");
+    f.payload[9] = RF_PAIR_IN_PIN;
+    memcpy(f.payload + 10, "4201", 4);
+    rf_netpair_input(&f);
+    wait_posts(1);
+    CHECK(last_has("device:1:123") && last_has("\"pin\":\"4201\""), "PIN carries session and ID");
+    clear_posts();
+    f.payload[1] = '"';
+    rf_netpair_input(&f);
+    usleep(30000);
+    CHECK(!s_nposts, "invalid device ID dropped");
+
     if (failed) {
         printf("[-] FAIL: %d remote pairing check(s) failed\n", failed);
         return 1;
