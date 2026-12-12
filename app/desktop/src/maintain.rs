@@ -311,6 +311,11 @@ pub fn run(
     if backend == Backend::Simulated {
         return simulated(phase, target, progress);
     }
+    if target.job == Job::Update
+        && matches!(phase, Phase::Reach | Phase::SystemUpdate | Phase::Update)
+    {
+        install::verify_update_bundle()?;
+    }
     match phase {
         Phase::Reach => reach(target),
         Phase::SetupBackup => back_up_setup(target, progress),

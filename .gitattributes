@@ -36,3 +36,4 @@ build/vendor/theme-sources/** -text
 # Signed test fixtures of app/core: byte-exact, or the signature no longer matches on a checkout
 # that converts line endings.
 app/core/tests/fixtures/** binary
+app/core/src/fork-ota.pub binary

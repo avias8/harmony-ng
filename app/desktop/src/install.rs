@@ -331,9 +331,20 @@ fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
     fs::remove_file(probe)
 }
 
+pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
+    hng_core::hub::preflight::verify_pins(folder, include_str!("../assets/hub-files.json"))
+}
+
+pub(crate) fn verify_update_bundle() -> Result<(), Stop> {
+    let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
+    validate_files(&folder)?;
+    verify_bundle(&folder).map_err(files_stop)
+}
+
 fn preflight(target: &Target) -> Result<(), Stop> {
     let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
     validate_files(&folder)?;
+    verify_bundle(&folder).map_err(files_stop)?;
     let dir = target.backups(&folder)?;
     check_backup_dir(&dir).map_err(|e| {
         Stop::new(

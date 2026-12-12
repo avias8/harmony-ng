@@ -31,18 +31,7 @@ pub const SUMS_FILE: &str = "sha256sums.txt";
 pub const SIG_FILE: &str = "sha256sums.txt.sig";
 
 /// The release keys of `payload/source/ota_keys.h`, in the same order.
-pub const RELEASE_KEYS: [[u8; 32]; 2] = [
-    [
-        0x8d, 0xc0, 0x2c, 0x33, 0x24, 0x77, 0xf7, 0x79, 0x94, 0xe2, 0x1e, 0x3b, 0xb4, 0xf6, 0xc4,
-        0x10, 0x3c, 0x7a, 0x8c, 0x01, 0xd8, 0xe2, 0xce, 0x49, 0xd2, 0x73, 0x73, 0x10, 0x9a, 0xf7,
-        0x1e, 0x06,
-    ],
-    [
-        0xde, 0x5a, 0x64, 0xf4, 0x9b, 0x11, 0x99, 0x4e, 0x1b, 0x9b, 0x0e, 0x5a, 0xf3, 0x5f, 0x8c,
-        0xe9, 0xfc, 0xe8, 0x1b, 0x60, 0xdb, 0xa9, 0xaf, 0x55, 0x81, 0x7c, 0x48, 0x0c, 0xf8, 0x15,
-        0x9f, 0xf0,
-    ],
-];
+pub const RELEASE_KEYS: [[u8; 32]; 1] = [*include_bytes!("fork-ota.pub")];
 
 /// The checksum list is small; a larger file is not one.
 const MAX_SUMS: u64 = 1024 * 1024;
@@ -401,8 +390,8 @@ mod tests {
             return;
         };
         let start = text.find("#define OTA_RELEASE_PUBKEYS").unwrap();
-        // up to the comment that follows the list
-        let end = start + text[start..].find("/*").unwrap();
+        // up to the development key list
+        let end = start + text[start..].find("#define OTA_DEV_PUBKEYS").unwrap();
         let bytes: Vec<u8> = text[start..end]
             .split("0x")
             .skip(1)

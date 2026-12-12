@@ -3,6 +3,25 @@
 use super::{backup, deploy, system};
 use std::path::Path;
 
+/// Check the release-pinned files before a packaged install. User-created backups
+/// beside them are outside the deployment list.
+pub fn verify_pins(folder: &Path, manifest: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let pins: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(manifest).map_err(|e| e.to_string())?;
+    if !pins.contains_key("VERSION") || !pins.contains_key("bin/hub_rf") {
+        return Err("Incomplete Hub inventory".to_owned());
+    }
+    for (name, expected) in pins {
+        let path = folder.join(&name);
+        let data = std::fs::read(&path).map_err(|_| format!("Cannot read {name}"))?;
+        if path.is_symlink() || format!("{:x}", Sha256::digest(data)) != expected {
+            return Err(format!("Wrong release file: {name}. Extract a fresh Setup download."));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_files(folder: &Path) -> Result<(), String> {
     let files = system::Files::in_folder(folder);
     let images = files.load().map_err(|e| e.to_string())?;
