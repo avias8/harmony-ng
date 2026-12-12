@@ -265,7 +265,10 @@ fn look(backend: Backend, address: &str, known: Option<Session>) -> Result<Looke
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_millis(500));
         let auth = sim::auth();
-        return Ok((host, auth, None));
+        let read = known
+            .filter(|s| s.host == host && s.signed_in())
+            .map(|s| (s, sim::remotes()));
+        return Ok((host, auth, read));
     }
     let auth = plugins::auth(&host).map_err(|e| sign_in_stop(&e))?;
     let session = if !auth.auth_enabled {
@@ -350,7 +353,11 @@ impl Setup {
 
     /// Looks at the Hub typed in the Hub step.
     pub fn look_for_remotes(&mut self, cx: &mut Context<Self>) {
-        let address = self.maintain.address.read(cx).text().trim().to_owned();
+        let guide_target = self.upgrade.as_ref().map(|g| g.target.clone());
+        let address = guide_target
+            .as_ref()
+            .map(|t| t.address.clone())
+            .unwrap_or_else(|| self.maintain.address.read(cx).text().trim().to_owned());
         if address.is_empty() || self.remotes.busy.is_some() {
             return;
         }
@@ -365,7 +372,12 @@ impl Setup {
         let task = cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
-                .spawn(async move { look(backend, &address, known) })
+                .spawn(async move {
+                    if let Some(target) = guide_target.filter(|_| backend != Backend::Simulated) {
+                        crate::maintain::verify_fork(&target)?;
+                    }
+                    look(backend, &address, known)
+                })
                 .await;
             this.update(cx, |this, cx| {
                 let r = &mut this.remotes;
@@ -490,6 +502,11 @@ impl Setup {
                 Feed::Event(Event::Key(key)) => {
                     if let Some(remote) = r.remotes.who_pressed(&key) {
                         r.feedback.key(remote, &key, now);
+                        if key.press {
+                            if let Some(g) = self.upgrade.as_mut() {
+                                g.heard = true;
+                            }
+                        }
                     }
                 }
                 Feed::Event(event) => {
@@ -632,7 +649,14 @@ impl Setup {
     pub fn remotes_step(&self, cx: &mut Context<Self>) -> AnyElement {
         let r = &self.remotes;
         let back = secondary_button("back", "Back", cx, |this, window, cx| {
-            this.remotes_back(window, cx)
+            if this.remotes.busy.is_some() {
+                return;
+            }
+            if this.upgrade.is_some() {
+                this.guide_to(upgrade::Stage::Remotes, cx);
+            } else {
+                this.remotes_back(window, cx)
+            }
         })
         .into_any_element();
         if r.needs_sign_in() {
@@ -713,7 +737,13 @@ impl Setup {
                 cx,
             ));
         }
-        let finish = if r.after_install { "Finish" } else { "Done" };
+        let finish = if self.upgrade.is_some() {
+            "Review upgrade"
+        } else if r.after_install {
+            "Finish"
+        } else {
+            "Done"
+        };
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -752,8 +782,8 @@ impl Setup {
             .child(row)
             .child(footer(
                 Some(div().flex().items_center().gap_3().child(back)
-                    .when(r.busy.is_none(), |v| v.child(secondary_button(
-                        "remote-install", "Install remote software", cx, |this, _, cx| this.open_handset(cx),
+                    .when(r.busy.is_none() && (!self.narrow || self.upgrade.is_none()), |v| v.child(secondary_button(
+                        "remote-install", if self.upgrade.is_some() {"Update remote"} else {"Install remote software"}, cx, |this, _, cx| this.open_handset(cx),
                     ))).into_any_element()),
                 primary_button(
                     "remotes-done",
@@ -761,8 +791,8 @@ impl Setup {
                     r.busy.is_none(),
                     cx,
                     |this, _, cx| {
-                        this.remotes.stop();
-                        this.go_start(cx)
+                        if this.upgrade.is_some(){this.guide_to(upgrade::Stage::Summary,cx);}
+                        else {this.remotes.stop();this.go_start(cx)}
                     },
                 ),
             ))

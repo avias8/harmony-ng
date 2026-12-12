@@ -122,6 +122,7 @@ fn help(code: &str) -> &'static str {
         "root" => "Setup couldn’t switch the remote to USB network access. Keep it plugged in, wait for it to restart, then check again.",
         "identity" | "unsupported" => "Setup could not verify a supported touchscreen remote. Check the model and connect just one handset.",
         "changed" => "The handset changed. Connect the original remote and check it again.",
+        "upgrade_only" => "This upgrade is for touchscreens already running Harmony-NG. Go back to continue without changing this remote.",
         "preflight" => "The remote did not pass the readiness check. Check its storage and USB connection.",
         "space" => "Free at least 512 MB on this computer for the backup.",
         "backup" => "Setup couldn’t verify the backup. The software installation was stopped.",
@@ -135,6 +136,9 @@ fn help(code: &str) -> &'static str {
 
 impl Setup {
     pub fn open_handset(&mut self, cx: &mut Context<Self>) {
+        if let Some(g) = self.upgrade.as_mut() {
+            g.attempted = true;
+        }
         self.handset = Some(Page::Connect);
         cx.notify();
     }
@@ -164,6 +168,11 @@ impl Setup {
             Some(Page::Problem(_, token)) => ("check", token.clone(), Page::Checking),
             _ => return,
         };
+        let upgrading =
+            self.upgrade.is_some() || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1");
+        if upgrading && !matches!(action, "check" | "install") {
+            return;
+        }
         let previous = token.clone();
         self.handset = Some(next);
         let preview = self.backend == Backend::Simulated;
@@ -175,6 +184,8 @@ impl Setup {
                     if preview {
                         return Ok(simulated(if action != "check" {
                             State::Installed
+                        } else if upgrading {
+                            State::Update
                         } else if !token.is_empty() {
                             State::Stock
                         } else {
@@ -188,7 +199,17 @@ impl Setup {
                 .await;
             this.update(cx, |this, cx| {
                 this.handset = Some(match result {
-                    Ok(h) if h.state == State::Installed => Page::Done(h),
+                    Ok(h) if h.state == State::Installed => {
+                        if let Some(g) = this.upgrade.as_mut() {
+                            if !g.updated.contains(&h.model) {
+                                g.updated.push(h.model.clone());
+                            }
+                        }
+                        Page::Done(h)
+                    }
+                    Ok(h) if upgrading && h.state != State::Update => {
+                        Page::Problem("upgrade_only".to_owned(), h.token)
+                    }
                     Ok(h) => Page::Ready(h),
                     Err(code) => Page::Problem(code, previous),
                 });
@@ -251,7 +272,10 @@ impl Setup {
 
     pub fn handset_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = self.handset.as_ref().expect("visible handset page");
-        let busy = matches!(page, Page::Checking | Page::Converting(_) | Page::Installing(_));
+        let busy = matches!(
+            page,
+            Page::Checking | Page::Converting(_) | Page::Installing(_)
+        );
         let done = matches!(page, Page::Done(_));
         let model = match page {
             Page::Ready(h) | Page::Done(h) => h.model.as_str(),
@@ -273,6 +297,8 @@ impl Setup {
         let stock = matches!(page, Page::Ready(h) if h.state == State::Stock);
         let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
+            Page::Connect if self.upgrade.is_some() => ("Update your touchscreen remote".to_owned(),
+                "Connect one charged Harmony-NG remote directly to your PC with a USB data cable. Use its USB network connection and the computer with its owner key. Checking won’t change it.", "Check remote"),
             Page::Connect if review => ("Check your touchscreen remote".to_owned(),
                 "Keep the Hub plugged in. Use a second USB data cable to connect one charged remote directly to this computer. Checking won’t install anything.", "Check remote"),
             Page::Connect => ("Set up a touchscreen remote".to_owned(),
@@ -285,10 +311,14 @@ impl Setup {
                 "Converting the remote and waiting for it to restart once. Leave Setup open, keep the cable connected and keep your computer awake.", "Converting…"),
             Page::Ready(h) if h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
                 "This replaces the Logitech interface on the remote. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
+            Page::Ready(_) if self.upgrade.is_some() => (format!("Update your Harmony {model}?"),
+                "Install the matching avias8 software. Setup saves and verifies a backup first, then restarts the remote and checks both files. Keep the USB cable connected.", "Back up and update"),
             Page::Ready(_) => (format!("Update your Harmony {model}?"),
                 "Setup will back up this remote on your computer, install the matching software and restart it. Keep it connected until verification finishes.", "Install on remote"),
             Page::Installing(_) => ("Installing remote software".to_owned(),
                 "Backing up, installing and verifying. Leave Setup open, keep the cable connected and keep your computer awake.", "Installing…"),
+            Page::Done(_) if self.upgrade.is_some() => (format!("Harmony {model} updated"),
+                "Setup verified the avias8 software. Disconnect the remote and press a button on the next screen. If it works, you can keep the existing pairing.", "Test buttons"),
             Page::Done(_) if review => (format!("Harmony {model} installed"),
                 "Setup verified the remote software. You can now disconnect the remote. Keep the Hub connected and review its installation.", "Review Hub install"),
             Page::Done(_) => (format!("Harmony {model} is ready"),
@@ -321,7 +351,9 @@ impl Setup {
             move |this, window, cx| {
                 if done {
                     this.handset = None;
-                    if standalone {
+                    if this.upgrade.is_some() && this.flow == Some(Flow::Update) {
+                        this.guide_open_remotes(cx);
+                    } else if standalone {
                         this.begin(Flow::Remotes, window, cx);
                     }
                     cx.notify();

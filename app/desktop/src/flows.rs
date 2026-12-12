@@ -11,7 +11,7 @@ use hng_core::hub::system::Mode;
 pub const HUB: usize = 0;
 pub const WORK: usize = 1;
 pub const FINISHED: usize = 2;
-pub const UPDATE_STEPS: [&str; 3] = ["Hub", "Update", "Done"];
+pub const UPDATE_STEPS: [&str; 5] = ["Hub", "Upgrade", "Matter", "Remotes", "Done"];
 pub const RECOVER_STEPS: [&str; 3] = ["Hub", "Recover", "Done"];
 
 /// What the app does: the start screen asks.
@@ -30,7 +30,7 @@ impl Flow {
     pub fn title(self) -> &'static str {
         match self {
             Self::Install => "Set up your Harmony Hub",
-            Self::Update => "Update your Hub",
+            Self::Update => "Upgrade Harmony-NG",
             Self::Recover => "Recover your Hub",
             Self::Plugins => text::FLOW_TITLE,
             Self::Remotes => "Remote management",
@@ -155,6 +155,10 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
+        if self.upgrade.take().is_some() {
+            self.plugins.session = None;
+            self.remotes.session = None;
+        }
         self.flow = None;
         self.remote_review = Default::default();
         self.step = 0;
@@ -172,6 +176,16 @@ impl Setup {
     pub fn begin(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<Self>) {
         self.flow = Some(flow);
         self.step = 0;
+        if flow == Flow::Update {
+            self.upgrade = None;
+            self.managing = false;
+            self.maintain.problem = None;
+            self.maintain.info = None;
+            self.maintain.looking = false;
+            self.maintain
+                .address
+                .update(cx, |field, cx| field.set_text("", cx));
+        }
         if flow == Flow::Install {
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
@@ -194,6 +208,12 @@ impl Setup {
                 .spawn(async move { backend.find_hubs() })
                 .await;
             this.update(cx, |this, cx| {
+                let mut found = found;
+                if backend == Backend::Simulated && this.flow == Some(Flow::Update) {
+                    for hub in &mut found {
+                        hub.version = Some("4.0.0".into());
+                    }
+                }
                 this.maintain.nearby = Some(found);
                 cx.notify();
             })
@@ -212,10 +232,10 @@ impl Setup {
         let (heading, help) = match &self.detection {
             Detection::Found(status) => match status.system {
                 System::Stock { .. } => ("Your Hub is connected", "Check Wi-Fi and choose which settings to keep. You’ll review everything before installation."),
-                System::HarmonyNg => ("Your Hub runs Harmony-NG", "Choose the Hub you want to manage over Wi-Fi. No installation is needed."),
+                System::HarmonyNg => ("Your Hub runs Harmony-NG", "Upgrade your existing setup over Wi-Fi or manage this Hub."),
                 System::Unknown => ("Check the USB connection", "Setup could not identify the firmware. Wait for the Hub to start, then reconnect the data cable."),
             },
-            Detection::Looking => ("Connect your Harmony Hub", "Plug the Hub directly into this computer with a micro-USB data cable. Setup will detect it automatically."),
+            Detection::Looking => ("Set up or upgrade your Hub", "Connect a new Hub by USB, or upgrade an existing Harmony-NG Hub over Wi-Fi."),
             Detection::Problem { .. } => ("Check the USB connection", "Resolve the connection issue below. Setup will check again automatically."),
         };
         let illustration = div()
@@ -248,11 +268,18 @@ impl Setup {
             this.managing = true;
             cx.notify();
         };
-        let installed = matches!(self.found().map(|hub| &hub.system), Some(System::HarmonyNg));
-        let button = if installed {
-            primary_button("manage", "Manage Hub", true, cx, manage).into_any_element()
+        let stock = matches!(
+            self.found().map(|hub| &hub.system),
+            Some(System::Stock { .. })
+        );
+        let button = secondary_button("manage", "Manage a Hub", cx, manage);
+        let upgrade = |this: &mut Setup, window: &mut Window, cx: &mut Context<Setup>| {
+            this.begin(Flow::Update, window, cx)
+        };
+        let upgrade_button = if !stock {
+            primary_button("upgrade", "Upgrade Harmony-NG", true, cx, upgrade).into_any_element()
         } else {
-            secondary_button("manage", "Manage an existing Hub", cx, manage).into_any_element()
+            secondary_button("upgrade", "Upgrade Harmony-NG", cx, upgrade).into_any_element()
         };
         step_layout(
             self.narrow,
@@ -264,6 +291,7 @@ impl Setup {
                 .flex_col()
                 .gap_6()
                 .child(self.usb_card(cx))
+                .child(div().flex().child(upgrade_button))
                 .child(
                     div()
                         .flex()
@@ -328,8 +356,8 @@ impl Setup {
                     start_tile(
                         "start-update",
                         "↑".into_any_element(),
-                        "Update",
-                        "Update Harmony-NG on a Hub.",
+                        "Upgrade Harmony-NG",
+                        "Hub, Matter and remotes.",
                         cx,
                         |this, window, cx| this.begin(Flow::Update, window, cx),
                     )
@@ -437,7 +465,7 @@ impl Setup {
         } else {
             (m.looking, m.problem.as_ref())
         };
-        let mut content = div().flex().flex_col().gap_3();
+        let mut content = div().flex().flex_col().gap_2();
         let usb = match &self.detection {
             Detection::Found(status) => Some(status),
             _ => None,
@@ -500,7 +528,7 @@ impl Setup {
                 HubLook::Idle
             }),
             match flow {
-                Flow::Update => "Which Hub should be updated?".into(),
+                Flow::Update => "Choose a Hub to upgrade".into(),
                 Flow::Plugins if self.plugins.matter_direct => {
                     "Which Hub should connect to your home?".into()
                 }
@@ -508,7 +536,9 @@ impl Setup {
                 Flow::Remotes => hng_core::hub::remotes::text::HUB_QUESTION.into(),
                 _ => "Which Hub needs help?".into(),
             },
-            if flow == Flow::Plugins {
+            if flow == Flow::Update {
+                "Use the computer with your Hub’s owner key on the same Wi-Fi network. Setup will check your version before making changes.".into()
+            } else if flow == Flow::Plugins {
                 text::which_hub(Device::Computer).detail
             } else if flow == Flow::Remotes {
                 "A Hub that runs Harmony-NG, on the same network as this computer.".into()
@@ -521,6 +551,9 @@ impl Setup {
             footer(
                 Some(
                     secondary_button("back", "Back", cx, |this, _, cx| {
+                        if this.flow == Some(Flow::Update) && this.maintain.looking {
+                            return;
+                        }
                         if this.plugins.after_install && this.flow == Some(Flow::Plugins) {
                             this.leave_optional(false, cx);
                         } else {
@@ -627,14 +660,28 @@ impl Setup {
         let (Some(info), Some(job)) = (self.maintain.info.clone(), self.maintain.job(flow)) else {
             return;
         };
-        if self.maintain.run.running {
+        if self.maintain.run.running || self.step != WORK || self.upgrade.is_some() {
+            return;
+        }
+        if job == Job::Update
+            && info
+                .upgrade_issue(self.backend, self.maintain.release.as_deref())
+                .is_some()
+        {
             return;
         }
         let list = job.phases();
+        let check_only = job == Job::Update && self.maintain.run.retry_check_only();
+        let from = if check_only { list.len() - 1 } else { 0 };
+        let phases = if check_only {
+            self.maintain.run.phases.clone()
+        } else {
+            vec![PhaseState::Pending; list.len()]
+        };
         let doing = Arc::new(Mutex::new(None));
         self.maintain.run = InstallStep {
             list,
-            phases: vec![PhaseState::Pending; list.len()],
+            phases,
             running: true,
             doing: doing.clone(),
             ..InstallStep::default()
@@ -659,7 +706,7 @@ impl Setup {
             }
         });
         let task = cx.spawn(async move |this, cx| {
-            for (i, phase) in list.iter().copied().enumerate() {
+            for (i, phase) in list.iter().copied().enumerate().skip(from) {
                 let started = this.update(cx, |this, cx| {
                     this.maintain.run.phases[i] = PhaseState::Running;
                     cx.notify();
@@ -703,7 +750,11 @@ impl Setup {
             }
             this.update(cx, |this, cx| {
                 this.maintain.run.running = false;
-                this.step = FINISHED;
+                if flow == Flow::Update {
+                    this.enter_upgrade(cx);
+                } else {
+                    this.step = FINISHED;
+                }
                 cx.notify();
             })
             .ok();
@@ -781,9 +832,17 @@ impl Setup {
                     .child(phase_list(&m.run, true)),
                 footer(
                     back(cx),
-                    primary_button("try-again", "Try again", true, cx, |this, _, cx| {
-                        this.start_job(cx)
-                    }),
+                    primary_button(
+                        "try-again",
+                        if flow == Flow::Update && m.run.retry_check_only() {
+                            "Check again"
+                        } else {
+                            "Try again"
+                        },
+                        true,
+                        cx,
+                        |this, _, cx| this.start_job(cx),
+                    ),
                 ),
             )
             .into_any_element();
@@ -797,62 +856,9 @@ impl Setup {
             ..InstallStep::default()
         };
         match flow {
-            Flow::Update => self.update_before(info, &preview, back(cx), cx),
+            Flow::Update => self.update_before(info, back(cx), cx),
             _ => self.recover_before(info, &preview, back(cx), cx),
         }
-    }
-
-    fn update_before(
-        &self,
-        info: &HubInfo,
-        preview: &InstallStep,
-        back: Option<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let m = &self.maintain;
-        let release = m
-            .release
-            .clone()
-            .unwrap_or_else(|| "this release".to_owned());
-        let on_hub = match &info.version {
-            Some(v) => format!("Harmony-NG {v}, Linux {}", info.kernel_shown()),
-            None => format!("Linux {}, no Harmony-NG", info.kernel_shown()),
-        };
-        let mut content = div().flex().flex_col().gap_4().child(details_card(vec![
-            ("Address", info.address.clone()),
-            ("On the Hub", on_hub),
-            ("This release", format!("Harmony-NG {release}")),
-        ]));
-        let can = info.mode == Mode::Current;
-        content = match info.mode {
-            Mode::Current => content.child(notice_card(
-                theme::warning(),
-                "Keep the Hub's power steady",
-                "Keep the Hub connected to stable power. Losing power during a system update can prevent it from restarting.",
-            )),
-            Mode::Stock => content.child(problem_card(
-                "This Hub runs the Logitech firmware".to_owned(),
-                "There is no Harmony-NG to update: go back to the start and install it.".to_owned(),
-            )),
-            Mode::OldLayout => content.child(problem_card(
-                "This Hub has the old flash layout".to_owned(),
-                "It needs the move to one data partition first: run `hng hub system` with its \
-                 address, then update it here."
-                    .to_owned(),
-            )),
-        };
-        step_layout(
-            self.narrow,
-            hub_illustration(HubLook::Idle),
-            format!("Update your Hub to Harmony-NG {release}?"),
-            "Setup backs up your Hub first. If space is low, it temporarily saves the Hub's icons on this computer and restores them after the restart. Keep Setup open and the Hub powered.",
-            content.child(phase_list(preview, false)),
-            footer(
-                back,
-                primary_button("start", "Update", can, cx, |this, _, cx| this.start_job(cx)),
-            ),
-        )
-        .into_any_element()
     }
 
     fn recover_before(
@@ -1122,6 +1128,7 @@ impl Setup {
             .update(cx, |field, cx| field.set_text("192.168.1.50", cx));
         self.hub_found(found, cx);
         match state {
+            "update-run" if self.backend == Backend::Simulated => self.start_job(cx),
             "recover-firmware" => self.maintain.recovery = Some(Recovery::LogitechFirmware),
             "update-running" | "update-restarting" | "update-stopped" | "recover-running" => {
                 if state == "recover-running" {
@@ -1171,7 +1178,8 @@ impl Setup {
                     ..InstallStep::default()
                 };
             }
-            "update-done" | "recover-done" => {
+            "update-done" | "update-matter" | "update-remotes" | "update-summary"
+            | "update-bridge" | "update-qr" | "update-usb" | "recover-done" => {
                 self.maintain.job = self.maintain.job(flow);
                 if self
                     .maintain
@@ -1182,7 +1190,38 @@ impl Setup {
                     self.maintain.run.installed =
                         install::check_simulated("192.168.1.50").installed;
                 }
-                self.step = FINISHED;
+                if flow == Flow::Update {
+                    self.enter_upgrade(cx);
+                    if let Some(g) = &mut self.upgrade {
+                        if matches!(state, "update-remotes" | "update-usb") {
+                            g.stage = upgrade::Stage::Remotes;
+                        }
+                        if matches!(state, "update-summary" | "update-done") {
+                            g.stage = upgrade::Stage::Summary;
+                        }
+                        if state == "update-done" {
+                            g.updated.push("Ultimate".into());
+                            g.heard = true;
+                            g.home = upgrade::Home::Paired;
+                        }
+                    }
+                    if matches!(state, "update-bridge" | "update-qr") {
+                        self.open_plugins_demo(
+                            if state == "update-bridge" {
+                                "plugins-bridge"
+                            } else {
+                                "plugins-matter"
+                            },
+                            window,
+                            cx,
+                        );
+                        self.plugins.after_install = true;
+                    } else if state == "update-usb" {
+                        self.handset_demo("handset-update");
+                    }
+                } else {
+                    self.step = FINISHED;
+                }
             }
             _ => {}
         }

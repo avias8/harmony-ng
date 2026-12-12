@@ -27,6 +27,7 @@ mod remote_art;
 mod remotes;
 mod text_field;
 mod theme;
+mod upgrade;
 mod wifi_scan;
 
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,7 @@ struct Setup {
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
     managing: bool,
+    upgrade: Option<upgrade::Guide>,
     handset: Option<handset::Page>,
     remote_review: handset::Review,
     /// The step of the flow shown, from 0.
@@ -184,6 +186,7 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
+            upgrade: None,
             handset: None,
             remote_review: handset::Review::default(),
             step: CONNECT,
@@ -535,7 +538,10 @@ impl Setup {
         ) {
             if self.step == flows::HUB {
                 self.look_at_hub(cx);
-            } else if self.flow == Some(Flow::Plugins) && self.step == flows::WORK {
+            } else if self.flow == Some(Flow::Plugins)
+                && self.step == flows::WORK
+                && !self.plugins.session.as_ref().is_some_and(|s| s.signed_in())
+            {
                 self.plugins_sign_in(cx);
             } else if self.flow == Some(Flow::Remotes)
                 && self.step == flows::WORK
@@ -660,6 +666,10 @@ impl Render for Setup {
         self.remotes.viewport_h = f32::from(window.viewport_size().height);
         let body = match (self.flow, self.step) {
             _ if self.handset.is_some() => self.handset_view(cx),
+            (Some(Flow::Update), flows::FINISHED..) => self.upgrade_page(cx),
+            (Some(Flow::Plugins | Flow::Remotes), flows::HUB) if self.upgrade.is_some() => {
+                self.upgrade_connect(cx)
+            }
             (None, _) => self.start_screen(cx).into_any_element(),
             (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),
             (Some(Flow::Install), WIFI) => self.wifi_step(window, cx).into_any_element(),
@@ -686,8 +696,14 @@ impl Render for Setup {
             .text_color(theme::text())
             .text_size(px(15.0))
             .child(top_bar(
-                self.flow.filter(|_| self.handset.is_none()),
-                self.step,
+                self.upgrade
+                    .as_ref()
+                    .map_or(self.flow.filter(|_| self.handset.is_none()), |_| {
+                        Some(Flow::Update)
+                    }),
+                self.upgrade
+                    .as_ref()
+                    .map_or(self.step, |g| g.stage as usize),
                 self.backend,
                 self.plugins.after_install,
                 self.plugins.matter_direct || self.plugins.matter.is_some(),
@@ -2503,7 +2519,12 @@ fn main() {
             KeyBinding::new("tab", FocusNext, None),
             KeyBinding::new("shift-tab", FocusPrevious, None),
         ]);
-        let bounds = Bounds::centered(None, size(px(904.0), px(640.0)), cx);
+        // Leave room for the taskbar and window chrome on smaller laptop displays.
+        let height = cx
+            .primary_display()
+            .map(|d| (f32::from(d.visible_bounds().size.height) - 64.0).clamp(MIN_WINDOW.1, 760.0))
+            .unwrap_or(640.0);
+        let bounds = Bounds::centered(None, size(px(904.0), px(height)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

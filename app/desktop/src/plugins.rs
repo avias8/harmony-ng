@@ -398,9 +398,133 @@ impl Setup {
         }
     }
 
+    fn upgrade_bridge(&self, mut content: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
+        let p = &self.plugins;
+        let busy = p.busy.is_some();
+        let mut label = "Check pairing";
+        let mut install = None;
+        let mut enabled = false;
+        if let Some((index, entry)) = p
+            .entries
+            .iter()
+            .enumerate()
+            .find(|(_, e)| e.id() == matter::MATTER_ID)
+        {
+            let reason = text::incompatible(entry);
+            let available = reason.is_none();
+            content = content.child(notice_card(
+                if available {
+                    theme::primary()
+                } else {
+                    theme::warning()
+                },
+                "Matter bridge",
+                reason.unwrap_or_else(|| text::row_line(entry)),
+            ));
+            if available && entry.can_install() {
+                label = if entry.installed.is_some() {
+                    "Update Matter"
+                } else {
+                    "Install Matter"
+                };
+                install = Some(index);
+                enabled = true;
+            } else if entry.installed.is_some() {
+                enabled = true;
+            }
+        } else {
+            content = content.child(notice_card(
+                theme::warning(),
+                "Matter unavailable",
+                "Continue to remotes and try Matter later from Manage a Hub.",
+            ));
+        }
+        if busy {
+            content = content.child(status_chip(theme::primary(), "Setting up Matter…", true));
+        }
+        let back = (!busy).then(|| {
+            div()
+                .flex()
+                .gap_2()
+                .child(secondary_button(
+                    "guide-home-back",
+                    "Back",
+                    cx,
+                    |this, _, cx| this.leave_optional(false, cx),
+                ))
+                .child(secondary_button(
+                    "guide-home-skip",
+                    "Skip",
+                    cx,
+                    |this, _, cx| this.leave_optional(true, cx),
+                ))
+                .into_any_element()
+        });
+        step_layout(
+            self.narrow,
+            hub_illustration(if busy {
+                HubLook::Working
+            } else {
+                HubLook::Live
+            }),
+            "Review your activities",
+            "These activities appear as switches in your home app. Check the names before pairing.",
+            content,
+            footer(
+                back,
+                primary_button(
+                    "guide-bridge",
+                    label,
+                    enabled && !busy,
+                    cx,
+                    move |this, _, cx| {
+                        if let Some(i) = install {
+                            this.plugin_install(i, cx);
+                        } else {
+                            this.open_matter(None, cx);
+                        }
+                    },
+                ),
+            ),
+        )
+        .into_any_element()
+    }
+
+    fn record_upgrade_home(&mut self) {
+        use upgrade::Home;
+        let Some(g) = self.upgrade.as_mut() else {
+            return;
+        };
+        let p = &self.plugins;
+        if let Some(m) = &p.matter {
+            g.home = Home::checked(
+                !m.reading && !m.restarting && m.blocked.is_none() && m.problem.is_none(),
+                m.homes_now,
+            );
+        } else if p.signed_in() {
+            if !installed_bridge(&p.entries) {
+                g.home = Home::Skipped;
+            } else if g.home == Home::Skipped {
+                g.home = Home::Installed;
+            }
+        }
+    }
+
     pub fn leave_optional(&mut self, advance: bool, cx: &mut Context<Self>) {
         if self.plugins.busy.is_some() || self.plugins.matter.as_ref().is_some_and(|m| m.restarting)
         {
+            return;
+        }
+        if self.upgrade.is_some() {
+            self.record_upgrade_home();
+            self.guide_to(
+                if advance {
+                    upgrade::Stage::Remotes
+                } else {
+                    upgrade::Stage::Matter
+                },
+                cx,
+            );
             return;
         }
         let after_install = self.plugins.after_install;
@@ -416,7 +540,11 @@ impl Setup {
 
     /// Looks at the Hub typed in the Hub step.
     pub fn look_for_plugins(&mut self, cx: &mut Context<Self>) {
-        let address = self.maintain.address.read(cx).text().trim().to_owned();
+        let guide_target = self.upgrade.as_ref().map(|g| g.target.clone());
+        let address = guide_target
+            .as_ref()
+            .map(|t| t.address.clone())
+            .unwrap_or_else(|| self.maintain.address.read(cx).text().trim().to_owned());
         if address.is_empty() || self.plugins.busy.is_some() {
             return;
         }
@@ -432,7 +560,12 @@ impl Setup {
         let task = cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
-                .spawn(async move { look(backend, &address) })
+                .spawn(async move {
+                    if let Some(target) = guide_target.filter(|_| backend != Backend::Simulated) {
+                        crate::maintain::verify_fork(&target)?;
+                    }
+                    look(backend, &address)
+                })
                 .await;
             this.update(cx, |this, cx| {
                 let p = &mut this.plugins;
@@ -942,6 +1075,9 @@ impl Setup {
                     move |_, cx| cx.open_url(&url),
                 )));
             }
+            if self.upgrade.is_some() {
+                return self.upgrade_bridge(content, cx);
+            }
             // Reuse the trusted offer and the compatibility checks from Plugins.
             if p.confirm_remove_matter {
                 content = content.child(notice_card(theme::warning(), "Remove Matter and delete its pairings?",
@@ -1173,6 +1309,7 @@ impl Setup {
                         if this.plugins.matter.as_ref().is_some_and(|m| m.restarting) {
                             return;
                         }
+                        this.record_upgrade_home();
                         this.plugins.matter_direct = this.plugins.matter.is_some();
                         this.plugins.close_matter();
                         this.close_device();
@@ -1185,7 +1322,9 @@ impl Setup {
             ),
             primary_button(
                 "plugins-finish",
-                if self.plugins.after_install && self.plugins.matter_direct {
+                if self.upgrade.is_some() {
+                    "Continue to remotes"
+                } else if self.plugins.after_install && self.plugins.matter_direct {
                     "Continue to plugins"
                 } else if self.plugins.after_install {
                     text::FINISH
@@ -1206,6 +1345,7 @@ impl Setup {
         let paired = matches!(status, Status::AlreadyPaired | Status::JustPaired);
         let expired = status == Status::Waiting && m.minutes_left() == Some(0);
         let showing = m.show_codes();
+        let restart_below_code = showing && !self.narrow && status == Status::Waiting;
         let mut side = hub_illustration(if paired {
             HubLook::Live
         } else if m.reading || m.restarting {
@@ -1269,8 +1409,14 @@ impl Setup {
             } else {
                 side = div()
                     .flex_none()
+                    .id("matter-code-column")
                     .w(px(264.0))
+                    .max_h_full()
+                    .overflow_y_scroll()
                     .child(codes)
+                    .when(restart_below_code, |column| {
+                        column.child(div().mt_4().child(pair_again(false, p_signed_in(self), cx)))
+                    })
                     .into_any_element();
             }
             content = content.child(home_choice(m.app, cx));
@@ -1300,7 +1446,7 @@ impl Setup {
                 theme::primary()
             };
             content = content.child(notice_card(colour, said.title, said.detail));
-            if status == Status::Waiting {
+            if status == Status::Waiting && !restart_below_code {
                 content = content.child(pair_again(m.restarting, p_signed_in(self), cx));
             } else if paired {
                 content = content.child(row_button(
@@ -1351,7 +1497,7 @@ impl Setup {
                 } else if m.app == Some(HomeApp::Google) {
                     "In Google Home, add a Matter device and scan this QR code."
                 } else {
-                    "On your iPhone, open Home, tap + and choose Add Accessory. Scan this QR code."
+                    "In Apple Home, tap + and choose Add Accessory to scan the code."
                 },
             )
         };
@@ -2644,7 +2790,7 @@ mod tests {
 
     #[test]
     fn matter_precedes_device_plugins_without_changing_row_indices() {
-        assert!(MATTER_STEP < DEVICE_STEP && DEVICE_STEP < DONE);
+        const { assert!(MATTER_STEP < DEVICE_STEP && DEVICE_STEP < DONE) };
         assert_eq!(optional_target(true, false), MATTER_STEP);
         assert_eq!(optional_target(true, true), DEVICE_STEP);
         assert_eq!(optional_target(false, false), DEVICE_STEP);

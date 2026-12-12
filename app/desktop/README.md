@@ -199,6 +199,37 @@ The Hub and remote use the avias8 update channels and release public key.
 This candidate requires a signed feed before wireless updates will be available.
 Apple TV and Matter are reserved for the avias8 catalog. Other devices use community catalogs.
 
+### Upgrade an existing Harmony-NG Hub
+
+Choose **Upgrade Harmony-NG** on the first screen. Use a computer with the Hub’s
+existing owner key on the same network. Select a discovered Hub or type its address.
+The app supports v4 Harmony-NG 4.x installations on the current partition layout, up
+to the bundled version. A matching version number alone does not prove which build
+is installed. An older layout, a newer release or a different platform needs separate review.
+
+1. Check the address and target release. **Back up and upgrade** saves the Hub settings
+   on this computer, compares the system images and deploys the bundled avias8 files.
+   Keep the Hub powered. A retry after only the final check failed repeats verification
+   without rewriting firmware. Setup checks the Hub identity, reported version, and
+   pinned SHA-256 digests of the Hub and RF programs.
+2. **Set up Matter** uses the same Hub. Sign in, review the activities, and choose
+   Install Matter, Update Matter or Check pairing. A ready, unpaired bridge can show
+   a QR code and manual code. Finish adding it in your home app. The summary reports
+   a saved pairing only after the bridge confirms it. Alexa is experimental.
+3. **Touchscreen with Harmony-NG** updates one authorized remote at a time over USB.
+   It needs the remote’s owner key, USB network access and OpenSSH. Confirm the backup
+   and update separately. Companion and Smart Control go straight to **Pair or test buttons**.
+   A button event confirms that a paired remote responded. The event does not attest
+   to its firmware. Stock touchscreen conversion is outside the upgrade guide.
+4. Review the results before finishing. Matter and remote setup are optional and
+   can be revisited without rerunning the Hub update.
+
+Preview the flow with HNG_SIMULATE=1 and HNG_DEMO=update-run. Individual previews
+include update-hub, update, update-matter, update-bridge, update-qr, update-remotes,
+update-usb, update-summary (skipped) and update-done (completed).
+For a build restricted to existing touchscreen installations, compile Setup with
+HNG_EXISTING_REMOTES_ONLY=1 and pin the matching update-only helper.
+
 ### Touchscreen installation
 
 **Installing the Hub does not install remote firmware.** Ultimate, Ultimate One, Ultimate Home,
