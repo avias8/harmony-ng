@@ -10,7 +10,7 @@ the requests and every sentence. Each app has its own network code and draws wit
 
 ## Where it opens
 
-- The start screen: "See a Hub's remotes".
+- The start screen: "Remote management".
 - The end of the install: "Check your remotes".
 - Then the Hub (an address), then a sign-in when the Hub's sign-in is on (an admin account: the
   remote list is admin-only), then the screen.

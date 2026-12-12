@@ -113,41 +113,6 @@ pub struct BackupChoice {
     pub label: String,
 }
 
-/// The Hubs this computer knows: those in the SSH host key file the app and `hng` keep.
-pub fn known_hubs() -> Vec<String> {
-    if Backend::from_env() == Backend::Simulated {
-        return vec!["192.168.1.50".to_owned(), "192.168.1.51".to_owned()];
-    }
-    let Some(text) = ssh::known_hosts_file().and_then(|p| std::fs::read_to_string(p).ok()) else {
-        return Vec::new();
-    };
-    hosts_in(&text)
-}
-
-/// The hosts of a known_hosts text, each once, in order; `[host]:port` gives the host.
-fn hosts_in(text: &str) -> Vec<String> {
-    let mut hosts: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with('|') {
-            continue;
-        }
-        let Some(names) = line.split_whitespace().next() else {
-            continue;
-        };
-        for name in names.split(',') {
-            let host = name
-                .strip_prefix('[')
-                .and_then(|n| n.split(']').next())
-                .unwrap_or(name);
-            if !host.is_empty() && !hosts.iter().any(|h| h == host) {
-                hosts.push(host.to_owned());
-            }
-        }
-    }
-    hosts
-}
-
 /// The release this app installs: its Harmony-NG version.
 pub fn release_version(backend: Backend) -> Option<String> {
     if backend == Backend::Simulated {
@@ -764,17 +729,6 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn known_hosts_give_each_hub_once() {
-        let text = "10.0.0.245 ssh-ed25519 AAAA\n10.0.0.245 ssh-rsa BBBB\n\
-                    [10.0.0.9]:2222 ssh-ed25519 CCCC\n# note\n|1|hashed= ssh-ed25519 DDDD\n\
-                    10.0.0.1,hub.local ssh-ed25519 EEEE\n";
-        assert_eq!(
-            hosts_in(text),
-            ["10.0.0.245", "10.0.0.9", "10.0.0.1", "hub.local"]
-        );
-    }
 
     #[test]
     fn days_from_file_times() {

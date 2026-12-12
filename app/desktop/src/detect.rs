@@ -17,6 +17,7 @@ use hng_core::usb::device::Model;
 use hng_core::usb::UsbError;
 
 use crate::wifi_scan::{self, Scan, Security};
+use hng_core::hub::discover::{self, FoundHub};
 
 /// How long the Hub may take to join a network, as `hng hub wifi --wait` and the root tool.
 pub const WIFI_WAIT: Duration = Duration::from_secs(40);
@@ -57,8 +58,12 @@ impl Backend {
     pub fn look(self) -> Detection {
         match self {
             Self::Usb => look_usb(),
-            // HNG_DEMO=connect-none: no Hub ever shows up, for the help that comes after a while
-            Self::Simulated if std::env::var("HNG_DEMO").is_ok_and(|d| d == "connect-none") => {
+            // HNG_DEMO=connect-none: no Hub ever shows up, for the help that comes after a while;
+            // start-unplugged: the start screen with nothing on USB
+            Self::Simulated
+                if std::env::var("HNG_DEMO")
+                    .is_ok_and(|d| d == "connect-none" || d == "start-unplugged") =>
+            {
                 Detection::Looking
             }
             Self::Simulated => Detection::Found(simulated_hub(None)),
@@ -79,6 +84,25 @@ impl Backend {
 }
 
 impl Backend {
+    /// The Harmony-NG Hubs on the network, by name; blocking, about a second and a half.
+    /// Simulated: two made-up Hubs.
+    pub fn find_hubs(self) -> Vec<FoundHub> {
+        match self {
+            Self::Usb => discover::discover(discover::LISTEN),
+            Self::Simulated => {
+                std::thread::sleep(Duration::from_millis(800));
+                let hub = |id: &str, name: &str, last| FoundHub {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                    address: std::net::Ipv4Addr::new(192, 168, 1, last),
+                    version: Some("4.0.1".to_owned()),
+                    auth: true,
+                };
+                vec![hub("a1", "Living Room", 50), hub("b2", "Theatre Hub", 51)]
+            }
+        }
+    }
+
     /// The 2.4 GHz networks near this computer; blocking, a few seconds. Simulated: made-up
     /// neighbours, this computer on a 5 GHz network (`HNG_DEMO=wifi-pick-location`: Windows
     /// without location access).

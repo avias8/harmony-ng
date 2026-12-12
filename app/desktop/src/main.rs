@@ -214,7 +214,7 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if state == "start"
+        if state.starts_with("start")
             || state.starts_with("update")
             || state.starts_with("recover")
             || state.starts_with("plugins")
@@ -400,8 +400,10 @@ impl Setup {
     }
 
     /// The first step of the install looks for the Hub on USB; nothing else does.
+    /// The start screen and the install's first step watch USB; elsewhere a look would get in
+    /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
     fn looks_on_usb(&self) -> bool {
-        self.flow == Some(Flow::Install) && self.step == CONNECT
+        self.flow.is_none() || (self.flow == Some(Flow::Install) && self.step == CONNECT)
     }
 
     fn found(&self) -> Option<&HubStatus> {
