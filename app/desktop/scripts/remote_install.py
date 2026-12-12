@@ -203,6 +203,29 @@ def backup(ssh, token):
                 subprocess.run([*ssh, f"rm -f {tmp} && rmdir {scratch}"], capture_output=True, timeout=20)
 
 
+def root_stock(expected):
+    """Convert a factory-stock remote (USB HID) to owner-authorized USB network access.
+
+    Runs the project's existing step-1 rooting over USB HID, then waits for the remote's
+    USB network interface to come up. This performs no install and takes no backup: it only
+    establishes authorized access. The caller re-verifies the unit identity afterwards and
+    the normal first-install path (with its mandatory, verified backup) runs separately.
+    """
+    sys.path[:0] = [str(ROOT), str(ROOT.parent)]
+    import setup_remote
+    priv = setup_remote.resolve_default_key_path()
+    try:
+        pub = setup_remote.ensure_ssh_key(priv)
+        # skip_fw_check=True keeps step 1 non-interactive (its firmware prompt uses input()).
+        ok = setup_remote.step1_enable_usb_debug(pub.read_text("utf-8"), skip_fw_check=True)
+    except SystemExit as exit:
+        raise Stop("root") from exit
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        raise Stop("root") from error
+    if not ok or not setup_remote.wait_for_ethernet():
+        raise Stop("root")
+
+
 def run_deploy(key, check):
     sys.argv = ["deploy_remote.py", "--key", str(key)] + (["--check"] if check else [])
     try:
@@ -216,16 +239,31 @@ def install(action, expected):
     version = check_files()
     if action == "bundle":
         return {"version": version}
-    if action not in ("check", "install", "first-install"):
+    if action not in ("check", "install", "first-install", "root"):
         raise Stop("request")
     state = detect_remote_usb_state(check_firmware=False, probe_services=False)
     if state.mode == UsbMode.USB_HID:
-        if action != "check":
-            raise Stop("changed")
         info = stock_info(state.pid)
         if expected and info["token"] != expected:
             raise Stop("changed")
-        return {"version": version, **info}
+        if action == "check":
+            return {"version": version, **info}
+        if action != "root":
+            # A stock remote is read-only here; converting it is a separate, confirmed action.
+            raise Stop("changed")
+        # Convert this exact, owner-identified unit only, and only on explicit confirmation.
+        if not expected or os.environ.get("HNG_ROOT_CONFIRM", "") != expected:
+            raise Stop("owner")
+        root_stock(expected)
+        # The remote reboots into USB network mode; re-read it below as a fresh check.
+        state = detect_remote_usb_state(check_firmware=False, probe_services=False)
+        if state.mode == UsbMode.USB_HID:
+            raise Stop("interrupted")
+        action = "check"
+    elif action == "root" and state.mode == UsbMode.USB_ETHERNET:
+        # Only a factory-stock HID remote is converted; a networked remote is past this step.
+        # A driver error or disconnect falls through to usb_link() for a precise diagnostic.
+        raise Stop("changed")
     usb_link(state)
     if not all(shutil.which(cmd) for cmd in ("ssh", "scp")):
         raise Stop("tools")

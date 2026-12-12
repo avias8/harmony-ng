@@ -1,6 +1,7 @@
 """Simulated remote installation. No network, external processes or hardware."""
 import hashlib
 import io
+import os
 import tarfile
 from pathlib import Path
 import sys
@@ -194,6 +195,74 @@ class Remote(unittest.TestCase):
                 read.return_value = b""
                 with self.assertRaisesRegex(r.Stop, "unconfirmed"):
                     r.install("install", token)
+
+
+    def test_converting_a_stock_remote_is_gated_confirmed_and_takes_no_backup(self):
+        token = "1" * 64
+        stock = {"model": "Ultimate", "token": token, "state": "stock", "stock_version": "4.15.330"}
+        hid = Mock(mode=r.UsbMode.USB_HID, pid=r.REMOTE_PID)
+        eth = Mock(mode=r.UsbMode.USB_ETHERNET, adapter_name="USB", ip_valid=True, ip_address="192.168.2.2")
+
+        # A plain check never converts, even with a matching unit.
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=hid),
+              patch.object(r, "stock_info", return_value=dict(stock)),
+              patch.object(r, "root_stock") as root):
+            self.assertEqual(r.install("check", token)["state"], "stock")
+            root.assert_not_called()
+
+        # root requires explicit confirmation that matches the identified unit.
+        for env in ({}, {"HNG_ROOT_CONFIRM": "2" * 64}):
+            with (patch.object(r, "check_files", return_value="4.0.2"),
+                  patch.object(r, "detect_remote_usb_state", return_value=hid),
+                  patch.object(r, "stock_info", return_value=dict(stock)),
+                  patch.object(r, "root_stock") as root,
+                  patch.dict(os.environ, env, clear=False)):
+                os.environ.pop("HNG_ROOT_CONFIRM", None)
+                os.environ.update(env)
+                with self.assertRaisesRegex(r.Stop, "owner"):
+                    r.install("root", token)
+                root.assert_not_called()
+
+        # A different unit than the one confirmed is refused before any conversion.
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=hid),
+              patch.object(r, "stock_info", return_value=dict(stock)),
+              patch.object(r, "root_stock") as root,
+              patch.dict(os.environ, {"HNG_ROOT_CONFIRM": "2" * 64})):
+            with self.assertRaisesRegex(r.Stop, "changed"):
+                r.install("root", "2" * 64)
+            root.assert_not_called()
+
+        # root on an already-networked remote is past this step.
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=eth),
+              patch.object(r, "usb_link"), patch.object(r, "root_stock") as root,
+              patch.dict(os.environ, {"HNG_ROOT_CONFIRM": token})):
+            with self.assertRaisesRegex(r.Stop, "changed"):
+                r.install("root", token)
+            root.assert_not_called()
+
+        # Confirmed conversion: roots once, then re-identifies as the same unit in first-install,
+        # without taking a backup or deploying anything (that is the separate install step).
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", side_effect=[hid, eth]),
+              patch.object(r, "stock_info", return_value=dict(stock)),
+              patch.object(r, "root_stock") as root,
+              patch.object(r, "usb_link"), patch.object(r.shutil, "which", return_value=True),
+              patch.object(r.deploy, "default_ssh_key", return_value="fake"),
+              patch.object(r.ssh_hostkeys, "ssh_options", return_value=[]),
+              patch.object(r, "inspect", return_value=("Ultimate", token)),
+              patch.object(r, "runtime_state", return_value="first_install"),
+              patch.object(r, "backup_folder", return_value=Path(".")),
+              patch.object(r, "backup") as backup, patch.object(r, "run_deploy") as deploy,
+              patch.dict(os.environ, {"HNG_ROOT_CONFIRM": token})):
+            result = r.install("root", token)
+            self.assertEqual(result["state"], "first_install")
+            self.assertEqual(result["model"], "Ultimate")
+            root.assert_called_once_with(token)
+            backup.assert_not_called()
+            self.assertEqual(deploy.call_args_list, [((("fake", True)),)])
 
 
 if __name__ == "__main__":

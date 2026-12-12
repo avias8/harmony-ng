@@ -33,8 +33,8 @@ pub fn run(
     action: &str,
     target: &str,
 ) -> Result<Handset, String> {
-    if !matches!(action, "check" | "install" | "first-install" | "bundle")
-        || (matches!(action, "install" | "first-install") && !valid_token(target))
+    if !matches!(action, "check" | "install" | "first-install" | "root" | "bundle")
+        || (matches!(action, "install" | "first-install" | "root") && !valid_token(target))
     {
         return Err("request".into());
     }
@@ -53,6 +53,11 @@ pub fn run(
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
+    }
+    if action == "root" {
+        // Explicit, per-unit confirmation: the headless helper converts a stock remote only
+        // when this matches the target it re-identifies. The GUI sets it on owner confirmation.
+        command.env("HNG_ROOT_CONFIRM", target);
     }
     let reply = command
         .arg(action)
@@ -105,6 +110,8 @@ fn parse(
             ()
         }
         ("check", State::FirstInstall | State::Update) => (),
+        // A freshly converted stock remote reports first-install, still the same unit.
+        ("root", State::FirstInstall) if !target.is_empty() => (),
         ("first-install" | "install", State::Installed) if !target.is_empty() => (),
         _ => return Err("unconfirmed".into()),
     }
@@ -147,5 +154,26 @@ mod tests {
         assert!(reply(true, "4.0.1", &id).is_err());
         assert!(reply(true, "4.0.2", &"2".repeat(64)).is_err());
         assert!(parse(b"{}", true, "4.0.2", "bundle", "").is_err());
+    }
+
+    #[test]
+    fn root_converts_the_same_unit_and_is_rejected_otherwise() {
+        let id = "1".repeat(64);
+        let reply = |state, token: &str| {
+            let data =
+                serde_json::json!({"version":"4.0.2","model":"Ultimate","token":id,"state":state})
+                    .to_string();
+            parse(data.as_bytes(), true, "4.0.2", "root", token)
+        };
+        // A converted remote reports first_install, still the same unit.
+        assert!(reply("first_install", &id).is_ok());
+        // A different unit, no target, or any other state is refused.
+        assert!(reply("first_install", &"2".repeat(64)).is_err());
+        assert!(reply("first_install", "").is_err());
+        for state in ["installed", "update", "stock"] {
+            assert!(reply(state, &id).is_err());
+        }
+        // root must carry a target unit at all.
+        assert!(run(std::path::Path::new("/none"), "4.0.2", Some("x"), "root", "").is_err());
     }
 }

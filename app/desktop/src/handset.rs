@@ -7,6 +7,7 @@ pub enum Page {
     Connect,
     Checking,
     Ready(Handset),
+    Converting(String),
     Installing(String),
     Done(Handset),
     Problem(String, String),
@@ -118,6 +119,7 @@ fn help(code: &str) -> &'static str {
         "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
         "route" => "Another network is using the remote’s address. Disconnect the conflicting network and check again.",
         "owner" => "Use the computer with your remote’s owner key. Make sure the remote’s USB network connection is active.",
+        "root" => "Setup couldn’t switch the remote to USB network access. Keep it plugged in, wait for it to restart, then check again.",
         "identity" | "unsupported" => "Setup could not verify a supported touchscreen remote. Check the model and connect just one handset.",
         "changed" => "The handset changed. Connect the original remote and check it again.",
         "preflight" => "The remote did not pass the readiness check. Check its storage and USB connection.",
@@ -202,13 +204,58 @@ impl Setup {
         .detach();
     }
 
+    /// Convert a factory-stock remote to owner-authorized USB network access. Runs only from a
+    /// Stock page the owner has just confirmed, and never installs or backs up: on success the
+    /// remote re-identifies as the same unit in first-install state and the normal install path
+    /// (with its mandatory, verified backup) takes over.
+    fn root_handset(&mut self, cx: &mut Context<Self>) {
+        let Some(Page::Ready(h)) = &self.handset else {
+            return;
+        };
+        if h.state != State::Stock {
+            return;
+        }
+        let (model, token) = (h.model.clone(), h.token.clone());
+        let previous = token.clone();
+        self.handset = Some(Page::Converting(model));
+        let preview = self.backend == Backend::Simulated;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    if preview {
+                        return Ok(simulated(State::FirstInstall));
+                    }
+                    let folder =
+                        hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
+                    run(&folder, "root", &token)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.handset = Some(match result {
+                    Ok(h) => Page::Ready(h),
+                    Err(code) => Page::Problem(code, previous),
+                });
+                if this.flow.is_none() || this.flow == Some(Flow::Install) {
+                    if let Some(page) = &this.handset {
+                        this.remote_review.record(page);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn handset_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = self.handset.as_ref().expect("visible handset page");
-        let busy = matches!(page, Page::Checking | Page::Installing(_));
+        let busy = matches!(page, Page::Checking | Page::Converting(_) | Page::Installing(_));
         let done = matches!(page, Page::Done(_));
         let model = match page {
             Page::Ready(h) | Page::Done(h) => h.model.as_str(),
-            Page::Installing(model) => model.as_str(),
+            Page::Converting(model) | Page::Installing(model) => model.as_str(),
             _ => "",
         };
         let drawing = match model {
@@ -232,8 +279,10 @@ impl Setup {
                 "Connect one charged remote directly with a USB data cable. Setup will check the model and whether it can install Harmony-NG. Leave the charging dock disconnected.", "Check remote"),
             Page::Checking => ("Checking your remote".to_owned(),
                 "Setup is checking the model, USB connection and available space.", "Checking…"),
-            Page::Ready(h) if h.state == State::Stock => (format!("Harmony {model} detected"),
-                "This remote is in Logitech USB mode. Setup can read its details, but can’t switch it to authorized USB network access. No software has been installed.", return_label),
+            Page::Ready(h) if h.state == State::Stock => (format!("Convert your Harmony {model}?"),
+                "This remote is in Logitech USB mode. To install Harmony-NG, Setup first switches it to owner-authorized USB network access. This changes the remote’s software and restarts it. No backup is taken by this step — the install afterwards saves and verifies one before it replaces the interface.", "Convert and continue"),
+            Page::Converting(_) => ("Switching the remote to USB network access".to_owned(),
+                "Converting the remote and waiting for it to restart once. Leave Setup open, keep the cable connected and keep your computer awake.", "Converting…"),
             Page::Ready(h) if h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
                 "This replaces the Logitech interface on the remote. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
             Page::Ready(_) => (format!("Update your Harmony {model}?"),
@@ -270,12 +319,14 @@ impl Setup {
             !busy,
             cx,
             move |this, window, cx| {
-                if done || stock {
+                if done {
                     this.handset = None;
-                    if done && standalone {
+                    if standalone {
                         this.begin(Flow::Remotes, window, cx);
                     }
                     cx.notify();
+                } else if stock {
+                    this.root_handset(cx);
                 } else {
                     this.run_handset(cx);
                 }
@@ -308,6 +359,9 @@ impl Setup {
                     theme::warning(), format!("Logitech firmware {version}"),
                     "If this remote already has owner access, reconnect it using its USB network connection and check again. Otherwise go back and keep your Hub on Logitech software if you depend on this remote.",
                 )))
+                .when(stock, |v| v.child(
+                    notice_card(theme::warning(), "Keep the USB cable connected",
+                        "Converting restarts the remote and changes its software. An interruption can leave it unable to start. Only the remote is changed, not your Hub.")))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
