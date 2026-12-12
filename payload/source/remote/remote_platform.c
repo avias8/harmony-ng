@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* O_CLOEXEC with uClibc */
+#endif
 #include "remote_platform.h"
 
 #include <fcntl.h>
