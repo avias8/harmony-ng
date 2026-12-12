@@ -47,7 +47,9 @@ pub enum Backend {
 
 impl Backend {
     pub fn from_env() -> Self {
-        if std::env::var_os("HNG_SIMULATE").is_some_and(|v| v == "1") {
+        if std::env::var_os("HNG_SIMULATE").is_some_and(|v| v == "1")
+            || std::env::args_os().any(|arg| arg == "--preview")
+        {
             Self::Simulated
         } else {
             Self::Usb
@@ -65,6 +67,9 @@ impl Backend {
                     .is_ok_and(|d| d == "connect-none" || d == "start-unplugged") =>
             {
                 Detection::Looking
+            }
+            Self::Simulated if std::env::args_os().any(|arg| arg == "--preview") => {
+                Detection::Found(simulated_hub(Some("Home Wi-Fi".to_owned())))
             }
             Self::Simulated => Detection::Found(simulated_hub(None)),
         }
@@ -95,7 +100,7 @@ impl Backend {
                     id: id.to_owned(),
                     name: name.to_owned(),
                     address: std::net::Ipv4Addr::new(192, 168, 1, last),
-                    version: Some("4.0.1".to_owned()),
+                    version: Some(crate::install::preview_version().to_owned()),
                     auth: true,
                 };
                 vec![hub("a1", "Living Room", 50), hub("b2", "Theatre Hub", 51)]
@@ -153,6 +158,7 @@ pub fn simulated_change(ssid: &str) -> WifiChange {
 /// The simulated Hub: stock firmware, on `network` or on none (just reset).
 pub fn simulated_hub(network: Option<String>) -> HubStatus {
     HubStatus {
+        unit: None,
         model: Model::Hub,
         system: System::Stock {
             version: Some("4.15.330".to_owned()),
@@ -179,8 +185,11 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
 fn look_usb() -> Detection {
     match status::over_usb() {
         Ok(found) => Detection::Found(found),
-        // a Hub restarting, or unplugged half-way through a read, is "not there yet"
-        Err(UsbError::NotFound | UsbError::Gone | UsbError::NoAnswer { .. }) => Detection::Looking,
+        Err(UsbError::NotFound | UsbError::Gone) => Detection::Looking,
+        Err(UsbError::NoAnswer { .. }) => Detection::Problem {
+            title: "Hub detected on USB, waiting for a response",
+            detail: "Give it a minute to start. If it still does not answer, close other Harmony apps and try a different data cable.".to_owned(),
+        },
         Err(UsbError::Busy { .. }) => Detection::Problem {
             title: "The Hub is in use by another program",
             detail: "Close the Logitech Harmony software, or any other Harmony tool, and this \

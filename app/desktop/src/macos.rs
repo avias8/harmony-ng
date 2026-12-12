@@ -50,6 +50,11 @@ pub fn find_folder_when_translocated() {
         return;
     };
     let starts = original.parent().map(Path::to_owned);
+    let starts = starts
+        .as_deref()
+        .and_then(backup::packaged_folder)
+        .into_iter()
+        .chain(starts);
     if let Some(folder) = backup::find_harmony_folder(None, starts) {
         std::env::set_var(backup::FOLDER_ENV, folder);
     }

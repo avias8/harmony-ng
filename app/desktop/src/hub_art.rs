@@ -1,4 +1,4 @@
-//! The Hub drawn at the left of each screen: a puck with its light bar, whose colour, glow and
+//! The Hub drawn at the left of each screen: a curved shell with a front status light, whose colour, glow and
 //! motion say what the Hub is doing.
 //!
 //! GPUI 0.3 draws no rotation, so whatever circles is placed with sine and cosine every frame;
@@ -7,11 +7,12 @@
 //! one-time effect (the burst of `Live`, the shake of `Stopped`) plays each time it is reached.
 
 use std::f32::consts::TAU;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gpui::{
-    div, ease_in_out, linear_color_stop, linear_gradient, point, prelude::*, px, Animation,
-    AnimationExt, BoxShadow, Div, Hsla, Rgba, SharedString,
+    div, ease_in_out, img, point, prelude::*, px, Animation, AnimationExt, BoxShadow, Div, Hsla,
+    Image, ImageFormat, Rgba, SharedString,
 };
 
 use crate::install::Phase;
@@ -109,16 +110,22 @@ impl HubLook {
     }
 }
 
-const BOX: f32 = 240.0;
-const PUCK: f32 = 150.0;
-/// Where the puck starts, from the box's edge.
-const INSET: f32 = (BOX - PUCK) / 2.0;
-const CENTER: f32 = BOX / 2.0;
+// Logical coordinates match the SVG viewBox. The LED and status effects stay live.
+const WIDTH: f32 = 264.0;
+const HEIGHT: f32 = 180.0;
+const CENTER: f32 = WIDTH / 2.0;
+const LED_Y: f32 = 146.0;
+static SHELL: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Svg,
+        include_bytes!("../assets/hub.svg").to_vec(),
+    ))
+});
 
 /// The Hub, drawn as `look`.
 pub(crate) fn hub(look: HubLook) -> impl IntoElement {
     let light = look.light();
-    let mut stage = div().relative().flex_none().size(px(BOX));
+    let mut stage = div().relative().flex_none().w(px(WIDTH)).h(px(HEIGHT));
 
     stage = stage.child(halo(look, light));
     match look {
@@ -141,11 +148,11 @@ pub(crate) fn hub(look: HubLook) -> impl IntoElement {
         HubLook::Live => stage = stage.child(burst(look, light)),
         _ => {}
     }
-    stage = stage.child(puck(look, light));
+    stage = stage.child(shell(look, light));
     if look == HubLook::Unplugged {
         stage = stage.child(plug(light));
     }
-    // the stream runs over the puck, down to its light bar or up from it
+    // the stream runs over the Hub, down to its light bar or up from it
     if matches!(look, HubLook::Sending | HubLook::Saving) {
         for i in 0..STREAM {
             stage = stage.child(stream_dot(look, light, i, look == HubLook::Sending));
@@ -173,18 +180,17 @@ fn breath(delta: f32) -> f32 {
     0.5 - 0.5 * (TAU * delta).cos()
 }
 
-/// A circle of `size` centred in the box.
-fn centred(size: f32) -> Div {
-    let at = (BOX - size) / 2.0;
+fn surround(width: f32, height: f32) -> Div {
     div()
         .absolute()
-        .left(px(at))
-        .top(px(at))
-        .size(px(size))
+        .left(px((WIDTH - width) / 2.0))
+        .top(px((HEIGHT - height) / 2.0))
+        .w(px(width))
+        .h(px(height))
         .rounded_full()
 }
 
-/// The light the puck casts around it: how strong, and how fast it changes, is the look's.
+/// The light the Hub casts around it: how strong, and how fast it changes, is the look's.
 fn halo(look: HubLook, light: Rgba) -> impl IntoElement {
     let (low, high, millis) = match look {
         HubLook::Idle => (0.10, 0.26, 3600),
@@ -198,7 +204,7 @@ fn halo(look: HubLook, light: Rgba) -> impl IntoElement {
         HubLook::Urgent => (0.10, 0.55, 800),
         HubLook::Unplugged => (0.0, 0.0, 3600),
     };
-    centred(PUCK).bg(theme::key()).with_animation(
+    surround(200.0, 98.0).with_animation(
         look.id("halo"),
         Animation::new(Duration::from_millis(millis)).repeat(),
         move |el, d| {
@@ -207,7 +213,7 @@ fn halo(look: HubLook, light: Rgba) -> impl IntoElement {
             } else {
                 low + (high - low) * breath(d)
             };
-            el.shadow(glow(light, a, 46.0, 6.0))
+            el.shadow(glow(light, a * 0.72, 48.0, 12.0))
         },
     )
 }
@@ -223,7 +229,7 @@ fn restart_level(d: f32) -> f32 {
     }
 }
 
-/// A ring that grows from the puck to the box's edge and fades; `offset` staggers two of them.
+/// A ring that grows from the Hub to the box's edge and fades; `offset` staggers two of them.
 fn sonar(look: HubLook, light: Rgba, offset: f32) -> impl IntoElement {
     div()
         .absolute()
@@ -236,20 +242,21 @@ fn sonar(look: HubLook, light: Rgba, offset: f32) -> impl IntoElement {
             move |ring, d| {
                 let d = (d + offset) % 1.0;
                 let eased = 1.0 - (1.0 - d).powi(2);
-                let size = PUCK + (BOX - PUCK) * eased;
-                let at = (BOX - size) / 2.0;
-                ring.size(px(size))
-                    .left(px(at))
-                    .top(px(at))
+                let w = 246.0 + 42.0 * eased;
+                let h = 142.0 + 56.0 * eased;
+                ring.w(px(w))
+                    .h(px(h))
+                    .left(px((WIDTH - w) / 2.0))
+                    .top(px((HEIGHT - h) / 2.0))
                     .opacity(0.65 * (1.0 - d))
             },
         )
 }
 
-/// One of three arcs above the puck, as in a Wi-Fi sign: they light from the inside out.
+/// One of three arcs above the Hub, as in a Wi-Fi sign: they light from the inside out.
 fn arc(look: HubLook, light: Rgba, i: usize) -> impl IntoElement {
-    let size = PUCK + 26.0 + 30.0 * i as f32;
-    centred(size)
+    let size = 156.0 + 26.0 * i as f32;
+    surround(size, size)
         .border_t(px(3.0))
         .border_color(light)
         .with_animation(
@@ -268,9 +275,8 @@ fn arc(look: HubLook, light: Rgba, i: usize) -> impl IntoElement {
         )
 }
 
-/// One dot of the comet that circles the puck: dot 0 leads, the others trail, smaller and fainter.
+/// One dot of the comet that circles the Hub: dot 0 leads, the others trail, smaller and fainter.
 fn comet_dot(look: HubLook, light: Rgba, i: usize, turn_millis: u64) -> impl IntoElement {
-    const RADIUS: f32 = PUCK / 2.0 + 16.0;
     let size = 9.0 - i as f32 * 0.6;
     let fade = 1.0 - i as f32 / 10.0;
     div()
@@ -285,8 +291,8 @@ fn comet_dot(look: HubLook, light: Rgba, i: usize, turn_millis: u64) -> impl Int
             move |dot, d| {
                 // clockwise from the top; each trailing dot a little behind
                 let angle = TAU * d - i as f32 * 0.16;
-                let x = CENTER + RADIUS * angle.sin() - size / 2.0;
-                let y = CENTER - RADIUS * angle.cos() - size / 2.0;
+                let x = CENTER + 134.0 * angle.sin() - size / 2.0;
+                let y = HEIGHT / 2.0 - 82.0 * angle.cos() - size / 2.0;
                 let dot = dot.left(px(x)).top(px(y));
                 if i == 0 {
                     dot.shadow(glow(light, 0.7, 10.0, 1.0))
@@ -305,7 +311,7 @@ const STREAM: usize = 4;
 fn stream_dot(look: HubLook, light: Rgba, i: usize, into: bool) -> impl IntoElement {
     const TOP: f32 = 2.0;
     // just above the light bar
-    const BAR: f32 = INSET + PUCK - 50.0;
+    const BAR: f32 = LED_Y - 6.0;
     div().absolute().rounded_full().bg(light).with_animation(
         look.id(&format!("stream-{i}")),
         Animation::new(Duration::from_millis(1800)).repeat(),
@@ -325,7 +331,7 @@ fn stream_dot(look: HubLook, light: Rgba, i: usize, into: bool) -> impl IntoElem
     )
 }
 
-/// The ring that bursts out of the puck once when the Hub answers.
+/// The ring that bursts out of the Hub once when the Hub answers.
 fn burst(look: HubLook, light: Rgba) -> impl IntoElement {
     div()
         .absolute()
@@ -337,39 +343,47 @@ fn burst(look: HubLook, light: Rgba) -> impl IntoElement {
             Animation::new(Duration::from_millis(1100)),
             move |ring, d| {
                 let eased = 1.0 - (1.0 - d).powi(3);
-                let size = PUCK + (BOX - PUCK) * eased;
-                let at = (BOX - size) / 2.0;
-                ring.size(px(size))
-                    .left(px(at))
-                    .top(px(at))
+                let w = 246.0 + 42.0 * eased;
+                let h = 142.0 + 56.0 * eased;
+                ring.w(px(w))
+                    .h(px(h))
+                    .left(px((WIDTH - w) / 2.0))
+                    .top(px((HEIGHT - h) / 2.0))
                     .opacity(0.8 * (1.0 - d))
             },
         )
 }
 
-/// The puck: lit from above, its rim taking the light's colour, its light bar near the bottom.
-fn puck(look: HubLook, light: Rgba) -> impl IntoElement {
-    let rim = match look {
-        HubLook::Idle => 0.22,
-        HubLook::Restarting => 0.12,
-        HubLook::Unplugged => 0.16,
-        _ => 0.45,
-    };
-    let body = centred(PUCK)
-        .bg(linear_gradient(
-            180.0,
-            linear_color_stop(theme::key_raised(), 0.0),
-            linear_color_stop(theme::key(), 1.0),
-        ))
-        .border_1()
-        .border_color(with_alpha(light, rim))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_end()
-        .pb(px(26.0))
-        .child(light_pool(look, light))
-        .child(light_bar(look, light));
+/// Keep the shell, lettering and LED together when showing an error.
+fn shell(look: HubLook, light: Rgba) -> impl IntoElement {
+    let body = div()
+        .absolute()
+        .left(px(0.0))
+        .top(px(0.0))
+        .size_full()
+        .child(img(SHELL.clone()).absolute().size_full())
+        .child(
+            div()
+                .absolute()
+                .top(px(62.0))
+                .w_full()
+                .flex()
+                .justify_center()
+                .text_size(px(14.0))
+                .text_color(gpui::rgb(0xbec7d1))
+                .child("Harmony"),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(LED_Y - 4.0))
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(light_pool(look, light))
+                .child(light_bar(look, light)),
+        );
     // a stop shakes the Hub once, left and right, dying away
     match look {
         HubLook::Stopped | HubLook::Urgent => body
@@ -378,7 +392,7 @@ fn puck(look: HubLook, light: Rgba) -> impl IntoElement {
                 Animation::new(Duration::from_millis(650)),
                 |el, d| {
                     let off = (d * TAU * 3.0).sin() * 9.0 * (1.0 - d);
-                    el.left(px(INSET + off))
+                    el.left(px(off))
                 },
             )
             .into_any_element(),
@@ -386,28 +400,32 @@ fn puck(look: HubLook, light: Rgba) -> impl IntoElement {
     }
 }
 
-/// A USB plug and its cable under the puck, a gap short of it: the Hub is not plugged in.
+/// The port is at the back. Keep the lead clear of the label below the Hub.
 fn plug(colour: Rgba) -> impl IntoElement {
-    let top = INSET + PUCK + 8.0;
-    let part = |left: f32, top: f32, w: f32, h: f32| {
+    let part = |w: f32, y: f32, h: f32| {
         div()
             .absolute()
-            .left(px(left))
-            .top(px(top))
+            .left(px(CENTER - w / 2.0))
+            .top(px(y))
             .w(px(w))
             .h(px(h))
-            .bg(with_alpha(colour, 0.55))
+            .rounded(px(1.0))
     };
     div()
         .absolute()
         .size_full()
-        // the metal tip, the grip, then the cable down to the box's edge
-        .child(part(CENTER - 6.0, top, 12.0, 6.0).rounded(px(1.0)))
-        .child(part(CENTER - 9.0, top + 6.0, 18.0, 14.0).rounded(px(3.0)))
-        .child(part(CENTER - 2.0, top + 20.0, 4.0, BOX - top - 20.0))
+        .child(part(4.0, -32.0, 22.0).bg(with_alpha(colour, 0.52)))
+        .child(
+            part(18.0, -12.0, 15.0)
+                .rounded(px(3.0))
+                .bg(gpui::rgb(0x495669)),
+        )
+        .child(part(10.0, -8.0, 1.0).bg(theme::key()))
+        .child(part(10.0, -5.0, 1.0).bg(theme::key()))
+        .child(part(12.0, 3.0, 6.0).bg(colour))
 }
 
-/// The soft patch of light the bar casts on the puck around it: a glow with no fill of its own.
+/// The soft patch of light the bar casts on the Hub around it: a glow with no fill of its own.
 fn light_pool(look: HubLook, light: Rgba) -> impl IntoElement {
     div()
         .w(px(40.0))
@@ -424,8 +442,8 @@ fn light_pool(look: HubLook, light: Rgba) -> impl IntoElement {
 /// The light bar, and its glow.
 fn light_bar(look: HubLook, light: Rgba) -> impl IntoElement {
     div()
-        .w(px(22.0))
-        .h(px(6.0))
+        .w(px(16.0))
+        .h(px(4.0))
         .rounded_full()
         .bg(light)
         .with_animation(

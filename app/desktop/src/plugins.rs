@@ -258,8 +258,37 @@ fn install_offer(
         std::thread::sleep(Duration::from_secs(3));
         return sim::install(offer);
     }
+    // Check again at click time. The Hub may have changed since the library opened.
+    let before = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
+    let permitted = plugins::library(vec![offer.clone()], vec![], &before);
+    if !permitted[0].can_install() {
+        return Err(Stop::new(
+            "The plugin changed",
+            "Reopen Plugins to check its version and source before installing.",
+        ));
+    }
     plugins::install(session, offer).map_err(|e| stop_for(&e, Doing::Install))?;
-    lists(session)
+    let result = lists(session)?;
+    verify_install(offer, &result.0)?;
+    Ok(result)
+}
+
+/// An HTTP success only acknowledges the request. Verify the Hub's actual inventory.
+fn verify_install(offer: &Offer, hub: &OnHub) -> Result<(), Stop> {
+    if !hub
+        .plugins
+        .iter()
+        .any(|p| p.id == offer.id && p.version == offer.version && p.compatible && p.enabled)
+    {
+        return Err(Stop::new(
+            "Installation could not be confirmed",
+            format!(
+                "The Hub did not report an enabled copy of {} {}. Check Plugins before retrying.",
+                offer.name, offer.version
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Runs one of the Matter commands on the Hub over SSH (the Hub's owner key, kept by the
@@ -424,7 +453,7 @@ impl Setup {
         let Some(offer) = entry.offer.clone() else {
             return;
         };
-        if p.busy.is_some() {
+        if p.busy.is_some() || !entry.can_install() {
             return;
         }
         p.notice = None;
@@ -979,16 +1008,37 @@ impl Setup {
     fn matter_view(&self, m: &MatterScreen, cx: &mut Context<Self>) -> AnyElement {
         let mut content = div().flex().flex_col().gap_4();
         let status = m.status();
+        let paired = matches!(status, Status::AlreadyPaired | Status::JustPaired);
+        let mut side = hub_illustration(if paired {
+            HubLook::Live
+        } else if m.reading || m.restarting {
+            HubLook::Working
+        } else {
+            HubLook::Searching
+        })
+        .into_any_element();
         if m.reading {
             content = content.child(status_chip(theme::primary(), text::READING_CODE, true));
         } else if let Some(manual) = &m.manual {
-            content = content.child(matter_codes(m.qr.as_ref(), manual));
+            // A second home needs a fresh code from the first home app.
+            if !paired {
+                let codes = matter_codes(m.qr.as_ref(), manual);
+                if self.narrow {
+                    content = content.child(codes);
+                } else {
+                    side = div()
+                        .flex_none()
+                        .w(px(264.0))
+                        .child(codes)
+                        .into_any_element();
+                }
+            }
         } else {
             let none = text::no_codes(Device::Computer);
             content = content.child(notice_card(theme::warning(), none.title, none.detail));
         }
         // the steps need the codes; once paired they are done
-        if status != Status::JustPaired && (m.reading || m.manual.is_some()) {
+        if !paired && !m.reading && m.manual.is_some() {
             content = content
                 .child(field_label(text::WHICH_HOME_APP))
                 .child(home_choice(m.app, cx));
@@ -1012,14 +1062,20 @@ impl Setup {
         if let Some(stop) = &m.problem {
             content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
-        let heading = text::matter_heading();
+        let heading = if paired {
+            Message::new(
+                "Matter is connected",
+                "To add another home, start in the home app that already controls this Hub.",
+            )
+        } else {
+            Message::new(
+                "Connect your home app",
+                "Choose Apple Home or Google Home for step-by-step instructions.",
+            )
+        };
         step_layout(
             self.narrow,
-            hub_illustration(match status {
-                Status::JustPaired => HubLook::Live,
-                _ if m.reading || m.restarting => HubLook::Working,
-                _ => HubLook::Searching,
-            }),
+            side,
             heading.title,
             heading.detail,
             content,
@@ -1080,6 +1136,10 @@ impl Setup {
                 match state {
                     "plugins-installing" => {
                         p.busy = Some(Busy::Installing("harmony-matter".into()))
+                    }
+                    "plugins-fork" | "plugins-no-ipv6" => {
+                        p.picked = vec![Thing::AppleTv, Thing::SmartHome];
+                        p.official_listed = Some(true);
                     }
                     "plugins-no-room" => {
                         sim::fill_flash();
@@ -1370,7 +1430,8 @@ fn matter_codes(qr: Option<&matter::Qr>, manual: &str) -> impl IntoElement {
         .flex()
         .flex_wrap()
         .items_center()
-        .gap_5()
+        .justify_center()
+        .gap_4()
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::key())
@@ -1379,6 +1440,7 @@ fn matter_codes(qr: Option<&matter::Qr>, manual: &str) -> impl IntoElement {
             div()
                 .flex()
                 .flex_col()
+                .items_center()
                 .gap_1()
                 .child(
                     div()
@@ -1768,7 +1830,7 @@ pub(crate) mod sim {
         (
             "apple-tv",
             "Apple TV (network)",
-            r#"{"pairing":{"type":"pin_display","title":"Pair Apple TV","button_label":"Pair with Apple TV","prompt":"Enter the 4-digit PIN shown on your Apple TV:","pin_length":4},"device_definition":{"display_name":"Apple TV","config_fields":[{"key":"host","label":"Hostname / IP Address"},{"key":"port","label":"Companion Port (0 = auto-discover)","type":"number","default":0},{"key":"mac","label":"MAC Address (optional, for Wake-on-LAN)"}],"default_commands":[]}}"#,
+            include_str!("../assets/apple-tv-preview.json"),
         ),
         (
             "roku-ecp",
@@ -1817,7 +1879,9 @@ pub(crate) mod sim {
         OFFICIAL_LISTED.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn manifest(id: &str) -> (Option<pair::DeviceDefinition>, Option<plugins::Manifest>) {
+    pub(super) fn manifest(
+        id: &str,
+    ) -> (Option<pair::DeviceDefinition>, Option<plugins::Manifest>) {
         let Some((_, _, json)) = OFFICIAL.iter().find(|(i, _, _)| *i == id) else {
             return (None, None);
         };
@@ -1856,6 +1920,14 @@ pub(crate) mod sim {
             .unwrap_or_default();
         let answer = match (kind, action) {
             (pair::PairKind::PinDisplay, "start") => r#"{"ok":true,"stage":"need_pin"}"#.to_owned(),
+            (pair::PairKind::PinDisplay, "pin") if id == "apple-tv" => {
+                if request["pin"] == "0420" {
+                    r#"{"ok":true,"stage":"done","message":"Paired with Apple TV."}"#.to_owned()
+                } else {
+                    r#"{"ok":false,"stage":"error","message":"Incorrect preview PIN. Try 0420."}"#
+                        .to_owned()
+                }
+            }
             (pair::PairKind::PinDisplay, _) => {
                 r#"{"ok":true,"stage":"done","message":"Paired","config":{"regist_key":"made-up"}}"#
                     .to_owned()
@@ -1933,6 +2005,8 @@ pub(crate) mod sim {
     pub fn lists() -> (OnHub, Vec<Entry>) {
         let h = hub();
         let on_hub = OnHub {
+            platform: Some("v4".to_owned()),
+            ipv6_available: std::env::var("HNG_DEMO").as_deref() != Ok("plugins-no-ipv6"),
             plugins: h.installed.clone(),
             storage: Some(plugins::Storage {
                 free_bytes: h.free,
@@ -2081,6 +2155,15 @@ mod tests {
         let offer = plugins::built_in().remove(0);
         let (_, entries) = sim::install(&offer).unwrap();
         assert_eq!(entries[0].state(), State::Current);
+        let (mut installed, _) = sim::lists();
+        assert!(verify_install(&offer, &installed).is_ok());
+        installed
+            .plugins
+            .iter_mut()
+            .find(|p| p.id == offer.id)
+            .unwrap()
+            .version = "0.1.0".into();
+        assert!(verify_install(&offer, &installed).is_err());
         let (_, entries) = sim::remove(&offer.id).unwrap();
         assert_eq!(entries[0].state(), State::Available);
         // the look at a Hub, in one test with the rest: the simulated Hub is shared
@@ -2127,6 +2210,40 @@ mod tests {
             assert!(installed.device_definition.is_some(), "{}", offer.id);
         }
         sim::reset(true);
+    }
+
+    #[test]
+    fn apple_tv_preview_pairs_and_saves_real_commands_without_a_pin_in_the_device() {
+        let (def, manifest) = sim::manifest("apple-tv");
+        let def = def.unwrap();
+        let spec = manifest.unwrap().pairing.unwrap();
+        let host = "192.0.2.42";
+        let start = pair::start("apple-tv", &spec, host);
+        assert_eq!(
+            pair::next(
+                spec.kind,
+                &sim::pair("apple-tv", &start.body.unwrap()),
+                false
+            ),
+            pair::Next::EnterCode
+        );
+        for (code, expected) in [("1234", false), ("0420", true)] {
+            let call = pair::pin("apple-tv", &spec, host, code);
+            assert_eq!(
+                matches!(
+                    pair::next(spec.kind, &sim::pair("apple-tv", &call.body.unwrap()), true),
+                    pair::Next::Done(_)
+                ),
+                expected
+            );
+        }
+        let cfg = def.config(&[("host".to_owned(), host.to_owned())]);
+        let body = pair::save_device("apple-tv", &def, "Apple TV", &cfg)
+            .body
+            .unwrap();
+        assert!(body.contains(host) && body.contains("AppSwitcher"));
+        assert!(!body.contains("0420"));
+        assert_eq!(def.default_commands.len(), 41);
     }
 
     #[test]

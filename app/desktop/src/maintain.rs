@@ -25,6 +25,7 @@ use hng_core::hub::restore_stock;
 use hng_core::hub::rollback::{self, RollbackError};
 use hng_core::hub::setup_restore::{self, RestoreError};
 use hng_core::hub::system::{self, Installed, Mode, SystemError};
+use hng_core::hub::unit_id::UnitId;
 use hng_core::ssh::{self, Remote};
 
 use crate::detect::Backend;
@@ -81,6 +82,7 @@ pub struct Target {
 /// A Hub on the network, as the app found it before the work.
 #[derive(Debug, Clone)]
 pub struct HubInfo {
+    pub unit: Option<UnitId>,
     pub address: String,
     /// Its Wi-Fi MAC as 12 hex digits (the setup backups' names), else its address.
     pub tag: String,
@@ -116,7 +118,7 @@ pub struct BackupChoice {
 /// The release this app installs: its Harmony-NG version.
 pub fn release_version(backend: Backend) -> Option<String> {
     if backend == Backend::Simulated {
-        return Some("4.0.1".to_owned());
+        return Some(install::preview_version().to_owned());
     }
     let folder = backup::harmony_folder()?;
     deploy::Payload::in_folder(&folder).version()
@@ -127,6 +129,7 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_millis(800));
         return Ok(HubInfo {
+            unit: None,
             address: address.to_owned(),
             tag: "001122aabbcc".to_owned(),
             mode: Mode::Current,
@@ -160,6 +163,7 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
     let tag = config_backup::hub_tag(&mut session)
         .map_err(|e| Stop::new("The Hub did not answer", format!("{e}.")))?;
     Ok(HubInfo {
+        unit: UnitId::from_session(&mut session).map_err(|e| install::ssh_stop(&e))?,
         address: address.to_owned(),
         tag,
         mode,
@@ -212,7 +216,10 @@ pub fn switch_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
     let Some(folder) = backup::harmony_folder() else {
         return Vec::new();
     };
-    rollback::switch_backups(&folder.join(backup::BACKUP_DIR), &info.address)
+    let Some(unit) = info.unit else {
+        return Vec::new();
+    };
+    rollback::unit_backups(&folder.join(backup::BACKUP_DIR), unit)
         .into_iter()
         .map(|b| BackupChoice {
             label: date_label(&b.date.replace('-', "_")),
@@ -233,7 +240,12 @@ pub fn stock_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
     let Some(folder) = backup::harmony_folder() else {
         return Vec::new();
     };
-    restore_stock::find_stock_backups(&folder.join(backup::BACKUP_DIR), Some(&info.tag))
+    // Global latest/golden archives have no proof of ownership on a multi-Hub PC.
+    let Some(unit) = info.unit else {
+        return Vec::new();
+    };
+    let dir = unit.backup_dir(&folder.join(backup::BACKUP_DIR));
+    restore_stock::find_stock_backups(&dir, Some(&info.tag))
         .into_iter()
         .filter(|b| b.kind != restore_stock::BackupKind::Rolling)
         .map(|b| {
@@ -304,7 +316,7 @@ pub fn run(
         Phase::SetupBackup => back_up_setup(target, progress),
         Phase::SystemUpdate => update_system(target, progress),
         Phase::Update => update_harmony(target, progress),
-        Phase::Check => install::check_at(&target.address),
+        Phase::Check => install::check_at(&target.address, target.job == Job::Update),
         Phase::Restore => restore_setup(target, progress),
         Phase::Rollback => roll_back(target, progress),
         Phase::StockRestore => restore_stock(target, progress),
@@ -570,6 +582,10 @@ fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, S
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
     let (mut session, setup) = connect(&target.address)?;
+    let unit = recovery_unit(&mut session)?;
+    if UnitId::from_backup(dir) != Some(unit) {
+        return Err(install::identity_stop());
+    }
     let request = rollback::RollbackRequest::new(dir, &setup.folder, false);
     let host = install::host_at(&target.address)?;
     let mut last = None;
@@ -627,18 +643,29 @@ fn rollback_stop(error: &RollbackError) -> Stop {
     }
 }
 
+fn recovery_unit(session: &mut ssh::Session) -> Result<UnitId, Stop> {
+    UnitId::from_session(session)
+        .map_err(|e| install::ssh_stop(&e))?
+        .ok_or_else(install::identity_stop)
+}
+
 /// A stock backup put back over SSH; the Hub restarts into the Logitech firmware with it.
 fn restore_stock(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let Job::RestoreStock { backup: path } = &target.job else {
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
     let (mut session, setup) = connect(&target.address)?;
+    let backups_dir =
+        recovery_unit(&mut session)?.backup_dir(&setup.folder.join(backup::BACKUP_DIR));
+    if path.parent() != Some(backups_dir.as_path()) {
+        return Err(install::identity_stop());
+    }
     let checked = restore_stock::check(restore_stock::Request {
         backup: path.clone(),
         // Dropbear stays: the app can reach the Hub again, to install Harmony-NG later
         pure_stock: false,
         stock_resources: None,
-        backups_dir: setup.folder.join(backup::BACKUP_DIR),
+        backups_dir,
         busybox: backup::find_stock_busybox(Some(&setup.folder)),
     })
     .map_err(|e| Stop::new("The backup cannot be put back", format!("{e}.")))?;
@@ -712,8 +739,8 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
     let summary = match phase {
         Phase::Reach => format!("Harmony-NG 4.0.0 at {}", target.address),
         Phase::SetupBackup => "62 KB saved".to_owned(),
-        Phase::SystemUpdate => "kernel and system written, Linux 6.18.66".to_owned(),
-        Phase::Update => "Harmony-NG 4.0.1, 9 files copied".to_owned(),
+        Phase::SystemUpdate => "kernel and system written, Linux 6.18.65".to_owned(),
+        Phase::Update => format!("Harmony-NG {}, 9 files copied", install::preview_version()),
         Phase::Restore => "13 files put back".to_owned(),
         Phase::Rollback => "Logitech firmware, kernel 2.6.31".to_owned(),
         Phase::StockRestore => "2.1 MB put back; the Hub restarts".to_owned(),

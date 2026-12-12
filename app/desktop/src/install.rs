@@ -1,16 +1,6 @@
-//! The install: the phases of `docs/APP_TOOLS_DESIGN.md` 8.1 after Wi-Fi, run one after the
-//! other, each with a one-line result or a reason to stop.
-//!
-//! In the app today: the network check before anything changes, this computer's key, the root
-//! (`hng_core::hub::root`, over USB, then the wait for SSH), the stock backup
-//! (`hng_core::hub::backup`, over SSH), the switch to the Linux 6.18 system
-//! (`hng_core::hub::system`) and the check at the end that Harmony-NG answers. The deploy is
-//! still the command-line tool: on a real Hub the install stops after the switch and gives that
-//! command. The simulated Hub (`HNG_SIMULATE=1`) runs every phase, for trying the screens.
-//!
-//! Try again runs every phase again, so each one knows its work done: a Hub that answers only
-//! SSH is one mid-install, a backup taken before stands once the Hub is not stock any more, and
-//! a Hub on 6.18 needs no switch.
+//! Install in seven phases. Before opening the Hub, validate the local release, the
+//! backup destination, and the identity captured when the user chose the USB Hub.
+//! Every subsequent connection must match that unit, including on retries.
 
 use std::time::Duration;
 
@@ -21,6 +11,7 @@ use hng_core::hub::deploy::{self, DeployError, StockOutcome, StockSetup};
 use hng_core::hub::root::{self, RootError, SshWait, Stage};
 use hng_core::hub::status::{self, System};
 use hng_core::hub::system::{self, Mode, SystemError};
+use hng_core::hub::unit_id::UnitId;
 use hng_core::net::{self, Host};
 use hng_core::owner_key;
 use hng_core::ssh::{self, SshError};
@@ -60,10 +51,10 @@ pub const PHASES: [Phase; 7] = [
 impl Phase {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Network => "Find the Hub on your network",
+            Self::Network => "Check the installation files and Hub",
             Self::Key => "Make this computer's key for the Hub",
             Self::Root => "Open the Hub for the install",
-            Self::Backup => "Back up everything on the Hub",
+            Self::Backup => "Back up the Logitech setup",
             Self::System => "Switch the Hub to its new system",
             Self::Deploy => "Install Harmony-NG",
             Self::Check => "Check that Harmony-NG answers",
@@ -111,6 +102,7 @@ pub enum OldSetup {
 /// What the install needs to know about the Hub.
 #[derive(Debug, Clone)]
 pub struct Target {
+    pub unit: Option<UnitId>,
     /// The Hub's address on the network.
     pub address: String,
     pub old_setup: OldSetup,
@@ -191,7 +183,12 @@ pub fn run(
     match backend {
         Backend::Simulated => simulated(phase, target, progress),
         Backend::Usb => match phase {
-            Phase::Network => find_on_network(target),
+            Phase::Network => {
+                progress("checking files and backup location".to_owned());
+                preflight(target)?;
+                progress("checking the Hub".to_owned());
+                find_on_network(target)
+            }
             Phase::Key => owner_key(),
             Phase::Root => open_hub(target, progress),
             Phase::Backup => back_up(target, progress),
@@ -243,7 +240,7 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
             "The Harmony-NG folder was not found",
             "The backups go into its backups folder, where the restore tools look for them, \
              and the files the install sends are in it. Start this app from the Harmony-NG \
-             folder you downloaded and try again. Nothing on the Hub was changed.",
+             folder you downloaded and try again.",
         )
     })?;
     Ok(SshSetup {
@@ -275,33 +272,101 @@ fn owner_key() -> Result<Ran, Stop> {
     }))
 }
 
-/// The root: over USB, then the wait for the Hub's SSH on the network.
+pub(crate) fn identity_stop() -> Stop {
+    Stop::new(
+        "Could not verify this Hub",
+        "The factory ID or address is missing or does not match the selected Hub. Check the USB cable and Wi-Fi, then select the Hub again. Keep it powered during a retry.",
+    )
+}
+
+impl Target {
+    fn unit(&self) -> Result<UnitId, Stop> {
+        self.unit.ok_or_else(identity_stop)
+    }
+
+    fn verify_usb(&self, current: &status::HubStatus) -> Result<(), Stop> {
+        let wifi = current.wifi.as_ref().filter(|w| w.is_connected());
+        if current.unit != Some(self.unit()?)
+            || !matches!(current.system, System::Stock { .. })
+            || wifi.and_then(|w| w.address.as_ref()) != Some(&self.address)
+        {
+            return Err(identity_stop());
+        }
+        Ok(())
+    }
+
+    fn backups(&self, folder: &Path) -> Result<PathBuf, Stop> {
+        Ok(self.unit()?.backup_dir(&folder.join(backup::BACKUP_DIR)))
+    }
+
+    fn verify_session(&self, remote: &mut dyn ssh::Remote) -> Result<(), Stop> {
+        let expected = self.unit()?;
+        if UnitId::from_session(remote).map_err(|e| ssh_stop(&e))? != Some(expected) {
+            return Err(identity_stop());
+        }
+        Ok(())
+    }
+}
+
+fn files_stop(reason: impl Into<String>) -> Stop {
+    Stop::new(
+        "Check the Harmony-NG release",
+        format!(
+            "{}. Start Setup from the complete, unpacked Hub release.",
+            reason.into()
+        ),
+    )
+}
+
+fn validate_files(folder: &Path) -> Result<(), Stop> {
+    hng_core::hub::preflight::validate_files(folder).map_err(files_stop)
+}
+
+fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
+    use std::fs;
+    fs::create_dir_all(dir)?;
+    let probe = dir.join(format!(".write-test-{}", std::process::id()));
+    let file = fs::File::create_new(&probe)?;
+    drop(file);
+    fs::remove_file(probe)
+}
+
+fn preflight(target: &Target) -> Result<(), Stop> {
+    let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
+    validate_files(&folder)?;
+    let dir = target.backups(&folder)?;
+    check_backup_dir(&dir).map_err(|e| {
+        Stop::new(
+            "Cannot save the Hub backup",
+            format!("Choose a writable folder for the release and try again. {e}"),
+        )
+    })?;
+    if !target.resume {
+        target.verify_usb(&status::over_usb().map_err(|e| usb_stop(&e))?)?;
+    }
+    Ok(())
+}
+
+/// Check the device again on the same USB handle used for the operation. After a
+/// system switch USB may be unavailable, so a retry needs a verified SSH session.
 fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let host = host(target)?;
-    // a Hub rooted already (a second try) answers on port 22: nothing to do again
     if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
-        return Ok(Ran::done("SSH open already"));
+        let setup = ssh_setup()?;
+        let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+            .map_err(|e| ssh_stop(&e))?;
+        target.verify_session(&mut session)?;
+        return Ok(Ran::done("verified this Hub over SSH"));
     }
-    // the Hub on USB must be the one at the address: the wait is on the network
-    let on_usb = status::over_usb().map_err(|e| usb_stop(&e))?;
-    let usb_address = on_usb.wifi.as_ref().and_then(|w| w.address.clone());
-    if usb_address.as_deref() != Some(target.address.as_str()) {
-        return Err(Stop::new(
-            "The Hub on USB is not the one on the network",
-            format!(
-                "The Hub plugged in reports {}, not {}. Keep only the Hub you are installing \
-                 plugged in, then start over from the first step.",
-                usb_address.as_deref().unwrap_or("no address"),
-                target.address
-            ),
-        ));
-    }
+    let opened = hng_core::usb::device::open_hub().map_err(|e| usb_stop(&e))?;
+    let mut client = hng_core::usb::client::Client::new(opened.transport);
+    target.verify_usb(&status::read(opened.model, &mut client).map_err(|e| usb_stop(&e))?)?;
     let key = owner_key::ssh_dir()
         .and_then(|dir| owner_key::find_or_create(&dir))
         .map_err(|e| Stop::new("This computer's key is gone", format!("{e}.")))?;
 
     let mut last = None;
-    root::root_over_usb(&key.public, true, &mut |stage| {
+    root::root(opened.model, &mut client, &key.public, true, &mut |stage| {
         let words = match stage {
             Stage::Staging { sent, total } => {
                 format!("sending the SSH server, {}%", sent * 100 / total.max(1))
@@ -365,7 +430,7 @@ fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Sto
     let setup = ssh_setup()?;
     let folder = setup.folder.clone();
     let request = backup::Request {
-        dir: folder.join(backup::BACKUP_DIR),
+        dir: target.backups(&folder)?,
         busybox: backup::find_stock_busybox(Some(&folder)),
         // a backup taken here follows the root just done: it replaces an older latest
         keep_latest: false,
@@ -374,6 +439,7 @@ fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Sto
     progress("connecting over SSH".to_owned());
     let mut session =
         ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
+    target.verify_session(&mut session)?;
     let mut last = None;
     let taken = backup::backup_stock(&mut session, &request, &mut |stage| {
         let words = match stage {
@@ -389,7 +455,7 @@ fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Sto
     });
     let taken = match taken {
         // Try again after the switch: the backup taken before it stands
-        Err(BackupError::NotStock { .. }) if has_backup(&request.dir, &target.address) => {
+        Err(BackupError::NotStock { .. }) if has_backup(&request.dir, target.unit()?) => {
             return Ok(Ran::done("taken before the switch"));
         }
         other => other.map_err(|e| backup_stop(&e))?,
@@ -400,16 +466,11 @@ fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Sto
     )))
 }
 
-/// A backup of this Hub's stock state in `dir`: the stock backup, or the switch's partitions.
-fn has_backup(dir: &Path, address: &str) -> bool {
-    if dir.join(backup::LATEST).is_file() {
-        return true;
-    }
-    let prefix = format!("{}-", address.to_ascii_lowercase());
+/// Never accept another Hub's global "latest" or an IP match as recovery evidence.
+fn has_backup(dir: &Path, unit: UnitId) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.filter_map(Result::ok).any(|e| {
-            e.file_name().to_string_lossy().starts_with(&prefix)
-                && system::complete_backup(&e.path())
+            system::complete_backup(&e.path()) && UnitId::from_backup(&e.path()) == Some(unit)
         })
     })
 }
@@ -421,11 +482,12 @@ fn switch_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     let images = system::Files::in_folder(&setup.folder)
         .load()
         .map_err(|e| system_stop(&e))?;
-    let backups = setup.folder.join(backup::BACKUP_DIR);
+    let backups = target.backups(&setup.folder)?;
 
     progress("connecting over SSH".to_owned());
     let mut session =
         ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
+    target.verify_session(&mut session)?;
     let mut last = None;
     let mut words = |stage: system::Stage| {
         let words = match stage {
@@ -461,6 +523,7 @@ fn switch_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
         &mut words,
     )
     .map_err(|e| system_stop(&e))?;
+    target.verify_session(back.as_mut())?;
     let done = system::finish(back.as_mut(), &images, switched, kernel, &mut words);
     Ok(Ran::done(format!(
         "Linux {}",
@@ -476,7 +539,7 @@ pub fn system_stop(error: &SystemError) -> Stop {
                 "The new system's files are missing or damaged",
                 format!(
                     "{error}. Download the Harmony-NG release again and start this app from its \
-                     folder. Nothing on the Hub was changed."
+                     folder."
                 ),
             )
         }
@@ -538,6 +601,7 @@ fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
     progress("connecting over SSH".to_owned());
     let mut session =
         ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
+    target.verify_session(&mut session)?;
     let mut last = None;
     let mut words = |stage: deploy::Stage| {
         let words = match stage {
@@ -614,7 +678,7 @@ fn left_out_list(folder: &Path, address: &str, warnings: &[String]) -> Option<Pa
 }
 
 pub(crate) fn deploy_stop(error: &DeployError) -> Stop {
-    let unchanged = " Nothing on the Hub was changed.";
+    let unchanged = " This deployment step made no changes.";
     match error {
         DeployError::Ssh(ssh) => ssh_stop(ssh),
         DeployError::NotAHub { .. } | DeployError::NotSwitched { .. } => {
@@ -663,19 +727,18 @@ fn backup_stop(error: &BackupError) -> Stop {
         ),
         BackupError::NoBusybox
         | BackupError::BusyboxFile { .. }
-        | BackupError::BusyboxDoesNotRun { .. } => Stop::new(
-            "The tool for the backup is missing",
-            format!("{error}. Nothing on the Hub was changed."),
-        ),
+        | BackupError::BusyboxDoesNotRun { .. } => {
+            Stop::new("The tool for the backup is missing", format!("{error}."))
+        }
         BackupError::CheckIncomplete(_) | BackupError::Staging(_) | BackupError::Tar { .. } => {
             Stop::new(
                 "The Hub did not finish the backup",
-                format!("{error}. Nothing on the Hub was changed. Try again."),
+                format!("{error}. Try again."),
             )
         }
         BackupError::Empty { .. } | BackupError::NoEntries | BackupError::Damaged(_) => Stop::new(
             "The backup did not check out",
-            format!("{error}. It was not kept. Nothing on the Hub was changed. Try again."),
+            format!("{error}. The incomplete backup was discarded. Try again."),
         ),
         BackupError::Local { .. } => Stop::new(
             "The backup could not be saved on this computer",
@@ -719,8 +782,8 @@ pub(crate) fn ssh_stop(error: &SshError) -> Stop {
 fn usb_stop(error: &UsbError) -> Stop {
     match error {
         UsbError::NotFound | UsbError::Gone => Stop::new(
-            "The Hub is not plugged in",
-            "Plug it into this computer with the USB cable and try again.",
+            "No Hub detected over USB",
+            "Check the USB data cable and port, then try again.",
         ),
         UsbError::Busy { .. } => Stop::new(
             "The Hub is in use by another program",
@@ -752,7 +815,9 @@ fn find_on_network(target: &Target) -> Result<Ran, Stop> {
     let host = host(target)?;
     let found = status::over_network(&host).map_err(|e| {
         // Try again mid-install: on its new system, before Harmony-NG, the Hub answers SSH only
-        if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
+        if target.resume
+            && net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false)
+        {
             return None;
         }
         Some(e)
@@ -793,11 +858,11 @@ fn network_stop(target: &Target, e: &net::NetError) -> Stop {
 
 /// The end: Harmony-NG answers at the address, with its version and web UI.
 fn check_installed(target: &Target) -> Result<Ran, Stop> {
-    check_at(&target.address)
+    check_at(&target.address, true)
 }
 
 /// Harmony-NG answers at `address`: its version and web UI.
-pub(crate) fn check_at(address: &str) -> Result<Ran, Stop> {
+pub(crate) fn check_at(address: &str, deployed: bool) -> Result<Ran, Stop> {
     let found = status::over_network(&host_at(address)?).map_err(|e| {
         Stop::new(
             "Harmony-NG does not answer yet",
@@ -809,6 +874,14 @@ pub(crate) fn check_at(address: &str) -> Result<Ran, Stop> {
             "The Hub still runs the stock firmware",
             "The install did not take. Try again; the backup on this computer is kept.",
         ));
+    }
+    if deployed {
+        let folder =
+            backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
+        let expected = deploy::Payload::in_folder(&folder)
+            .version()
+            .ok_or_else(|| files_stop("The release has no version"))?;
+        verify_version(found.version.as_deref(), &expected)?;
     }
     Ok(Ran {
         summary: found
@@ -824,6 +897,23 @@ pub(crate) fn check_at(address: &str) -> Result<Ran, Stop> {
     })
 }
 
+fn verify_version(actual: Option<&str>, expected: &str) -> Result<(), Stop> {
+    if actual.map(|v| v.strip_prefix('v').unwrap_or(v)) != Some(expected) {
+        return Err(Stop::new(
+            "The new Hub version could not be confirmed",
+            format!(
+                "Setup expected {expected}. The Hub reported {}. Wait a minute and check again.",
+                actual.unwrap_or("no version")
+            ),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn preview_version() -> &'static str {
+    include_str!("../assets/hub-version.txt").trim()
+}
+
 fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let (seconds, summary) = match phase {
         Phase::Network => (2, format!("at {}", target.address)),
@@ -834,12 +924,13 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         Phase::Deploy => (
             5,
             match target.old_setup {
-                OldSetup::Keep => "Harmony-NG 4.0.0, your setup brought in",
-                OldSetup::StartFresh => "Harmony-NG 4.0.0, started fresh",
-            }
-            .to_owned(),
+                OldSetup::Keep => {
+                    format!("Harmony-NG {}, your setup brought in", preview_version())
+                }
+                OldSetup::StartFresh => format!("Harmony-NG {}, started fresh", preview_version()),
+            },
         ),
-        Phase::Check => (2, "version 4.0.0".to_owned()),
+        Phase::Check => (2, format!("version {}", preview_version())),
         other => return Err(not_an_install_phase(other)),
     };
     if phase == Phase::Root {
@@ -895,13 +986,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
 
 /// The simulated Hub's answer to the check at the end.
 pub(crate) fn check_simulated(address: &str) -> Ran {
-    let version = if std::env::var_os("HNG_DEMO")
-        .is_some_and(|d| d.to_string_lossy().starts_with("update"))
-    {
-        "4.0.1"
-    } else {
-        "4.0.0"
-    };
+    let version = preview_version();
     Ran {
         summary: format!("version {version}"),
         installed: Some(Installed {
@@ -916,6 +1001,16 @@ pub(crate) fn check_simulated(address: &str) -> Ran {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_requires_the_deployed_fork_version() {
+        let version = preview_version();
+        assert!(verify_version(Some(version), version).is_ok());
+        assert!(verify_version(Some(&format!("v{version}")), version).is_ok());
+        assert!(verify_version(Some("4.0.0"), version).is_err());
+        assert!(verify_version(Some("4.0.1"), version).is_err());
+        assert!(verify_version(None, version).is_err());
+    }
 
     #[test]
     fn what_was_left_out_is_listed_beside_the_backups() {
@@ -933,14 +1028,165 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hng-has-backup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!has_backup(&dir, "10.0.0.9"));
+        let unit = UnitId::from_serial("12345678901234-123456").unwrap();
+        std::fs::write(dir.join(backup::LATEST), b"unrelated").unwrap();
+        assert!(!has_backup(&dir, unit));
         let parts = dir.join("10.0.0.9-20261211-090000");
         std::fs::create_dir_all(&parts).unwrap();
         for p in system::BACKUP_PARTS {
             std::fs::write(parts.join(format!("{p}.bin")), b"x").unwrap();
         }
-        assert!(has_backup(&dir, "10.0.0.9"));
-        assert!(!has_backup(&dir, "10.0.0.99"));
+        assert!(!has_backup(&dir, unit));
+        let mut record = vec![0; 0x9000];
+        record.extend_from_slice(b"harmony!\0\0\0\x06unitid\0\0\0\x1512345678901234-123456");
+        std::fs::write(parts.join("mfg.bin"), record).unwrap();
+        assert!(has_backup(&dir, unit));
+        let matches = hng_core::hub::rollback::unit_backups(&dir, unit);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].dir, parts);
+        assert!(!has_backup(
+            &dir,
+            UnitId::from_serial("12345678901234-123457").unwrap()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reused_address_or_changed_address_is_not_the_selected_usb_hub() {
+        let mut hub = crate::detect::simulated_hub(Some("Home".into()));
+        let target = Target {
+            unit: UnitId::from_serial("12345678901234-123456"),
+            address: "192.168.1.50".into(),
+            old_setup: OldSetup::Keep,
+            resume: false,
+        };
+        assert!(target.verify_usb(&hub).is_err());
+        hub.unit = UnitId::from_serial("12345678901234-123457");
+        assert!(target.verify_usb(&hub).is_err());
+        hub.unit = target.unit;
+        target.verify_usb(&hub).unwrap();
+        hub.wifi.as_mut().unwrap().address = Some("192.168.1.51".into());
+        assert!(target.verify_usb(&hub).is_err());
+    }
+
+    #[test]
+    fn ssh_alone_cannot_identify_a_hub_even_on_retry() {
+        struct Answer(Vec<u8>);
+        impl ssh::Remote for Answer {
+            fn exec(
+                &mut self,
+                _: &str,
+                input: &[u8],
+                _: Duration,
+            ) -> Result<ssh::Output, SshError> {
+                assert!(input.is_empty());
+                Ok(ssh::Output {
+                    status: Some(0),
+                    stdout: self.0.clone(),
+                    ..Default::default()
+                })
+            }
+            fn exec_to(
+                &mut self,
+                _: &str,
+                _: &mut dyn std::io::Write,
+                _: Duration,
+                _: &mut dyn FnMut(u64),
+            ) -> Result<(Option<u32>, Vec<u8>), SshError> {
+                unreachable!()
+            }
+            fn host(&self) -> &str {
+                "192.168.1.50"
+            }
+        }
+        let mut session = Answer(Vec::new());
+        let target = Target {
+            unit: UnitId::from_serial("12345678901234-123456"),
+            address: "192.168.1.50".into(),
+            old_setup: OldSetup::Keep,
+            resume: true,
+        };
+        assert!(target.verify_session(&mut session).is_err());
+        session.0 = b"harmony!\0\0\0\x06unitid\0\0\0\x1512345678901234-123457".to_vec();
+        assert!(target.verify_session(&mut session).is_err());
+        *session.0.last_mut().unwrap() = b'6';
+        target.verify_session(&mut session).unwrap();
+    }
+
+    #[test]
+    fn incomplete_release_stops_before_the_hub_is_opened() {
+        let dir = std::env::temp_dir().join(format!("hng-files-{}", std::process::id()));
+        let write = |name: &str, data: &[u8]| {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        };
+        let mut elf = [0; 52];
+        elf[..6].copy_from_slice(b"\x7fELF\x01\x02");
+        elf[19] = 8;
+        write(
+            "kernel6/harmony-hub-flash.uImage",
+            &[0x27, 0x05, 0x19, 0x56],
+        );
+        write("kernel6/harmony-hub-rootfs.sqfs", b"hsqs");
+        write("kernel6/static/hub_util", &elf);
+        for file in system::RESCUE_SCRIPTS {
+            write(&format!("kernel6/{file}"), b"#!/bin/sh");
+        }
+        write("VERSION", b"4.0.0");
+        write("www/index.html", b"<html>");
+        write("scripts/init.sh", b"#!/bin/sh");
+        write("scripts/rcS.local", b"#!/bin/sh");
+        for name in deploy::REQUIRED_PROGRAMS {
+            write(&format!("bin/{name}"), &elf);
+        }
+        assert!(validate_files(&dir).is_err());
+        write("tools/bin/busybox", &elf);
+        assert!(validate_files(&dir).is_err()); // no marker, unknown bundle
+        write("bin/platform", b"v4");
+        validate_files(&dir).unwrap();
+        write("bin/hub_daemon", b"corrupt");
+        assert!(validate_files(&dir).is_err());
+        write("bin/hub_daemon", &elf);
+        write("tools/bin/busybox", b"corrupt");
+        assert!(validate_files(&dir).is_err());
+        write("tools/bin/busybox", &elf);
+        std::fs::remove_file(dir.join("kernel6/harmony-hub-rootfs.sqfs")).unwrap();
+        assert!(validate_files(&dir).is_err());
+        assert!(check_backup_dir(&dir.join("VERSION")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Opt-in USB and network status check with an unpacked release, no install"]
+    fn check_selected_stock_hub_without_installing() {
+        let address = std::env::var("HNG_TEST_ADDRESS").unwrap();
+        let hub = status::over_usb().unwrap();
+        let target = Target {
+            unit: hub.unit,
+            address,
+            old_setup: OldSetup::Keep,
+            resume: false,
+        };
+        target.verify_usb(&hub).unwrap();
+        preflight(&target).unwrap();
+        let folder = backup::harmony_folder().unwrap();
+        let payload = deploy::Payload::in_folder(&folder);
+        let matches = hng_core::hub::rollback::unit_backups(
+            &folder.join(backup::BACKUP_DIR),
+            target.unit().unwrap(),
+        );
+        for entry in &matches {
+            hng_core::hub::rollback::RollbackRequest::new(&entry.dir, &folder, false)
+                .load()
+                .expect("Saved partitions must pass the offline rollback checks");
+        }
+        eprintln!(
+            "Release {:?}, platform {}, {} verified partition backups",
+            payload.version(),
+            payload.platform(),
+            matches.len()
+        );
+        eprintln!("{}", find_on_network(&target).unwrap().summary);
     }
 }

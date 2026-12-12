@@ -1,0 +1,57 @@
+name: Setup downloads
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: Setup for ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-15
+            target: macos-arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Test shared libraries
+        run: cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --lib
+      - name: Test Setup
+        run: cargo test --locked --manifest-path app/desktop/Cargo.toml
+      - name: Lint Setup
+        run: cargo clippy --locked --manifest-path app/desktop/Cargo.toml --all-targets -- -D warnings
+      - name: Build Windows Setup
+        if: runner.os == 'Windows'
+        run: cargo build --locked --release --manifest-path app/desktop/Cargo.toml
+      - name: Build and ad hoc sign Mac Setup
+        if: runner.os == 'macOS'
+        run: sh app/desktop/scripts/build-mac.sh
+      - name: Test packaging safeguards
+        run: python -B app/desktop/scripts/test_package_setup.py
+      - name: Package Setup and check the extracted download
+        run: python -B app/desktop/scripts/package_setup.py --output setup-downloads
+      - name: Save candidate and checksum for review
+        uses: actions/upload-artifact@v7
+        with:
+          name: Setup-${{ matrix.target }}
+          path: |
+            setup-downloads/*-${{ matrix.target }}.zip
+            setup-downloads/*-${{ matrix.target }}.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

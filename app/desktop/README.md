@@ -23,16 +23,22 @@ GPUI is before 1.0 and changes between releases, so the version is pinned (`gpui
 
 ## Status
 
-The app opens on a start screen: install Harmony-NG on a Hub (the steps below), update a Hub,
-recover one, add plugins to one, or see its remotes.
+The start screen detects the USB Hub. **Set up Hub** opens the wizard for a Hub running
+Logitech firmware. **Manage an existing Hub** opens Plugins, Remotes, Update and Recovery
+over Wi-Fi. Management becomes the primary action when Harmony-NG is already installed.
 
 | Step | Screen |
 |---|---|
-| 0. Start | Done: "What would you like to do?" with the four choices; the install's first step has a Back button to it |
-| 1. Connect | Done: looks for the Hub on USB every second; shows its system, Wi-Fi, address and SSH key when found; explains a Hub that is busy or not allowed; Continue when found |
-| 2. Wi-Fi | Done: keeps the Hub's network or joins another over USB (the code of `hng hub wifi`, stock and Harmony-NG alike); shows the Hub's 40-second test, then its address or why it failed |
-| 3. Install | The screen and its seven phases are done, each with a live state and a one-line result. In the app: the network check before anything changes (`hng_core::hub::status::over_network`, read-only); this computer's key (`hng_core::owner_key`, the `harmony_owner` key the Python tools use, made when there is none); the root (`hng_core::hub::root`: it checks that the Hub on USB is the one at the address, stages Dropbear with live progress, arms the boot trigger, restarts the Hub and waits for SSH; a second try skips it when port 22 answers); the stock backup (`hng_core::hub::backup` over SSH, into `backups` of the Harmony-NG folder the app is started from, with the MB copied as it goes; the folder must be found, since the BusyBox the backup stages is in it); the switch to the Linux 6.18 system (`hng_core::hub::system`: the partition backup, the staging, the kernel write, the restart and the wait for the first boot, with what it is doing shown; a kernel write that may be incomplete gets an urgent stop that says to keep the Hub powered and try again at once); and the check at the end that Harmony-NG answers. Try again runs every phase again, and each knows its work done: a Hub answering only SSH is mid-install, a backup taken before the switch stands, a Hub on 6.18 needs no switch. The deploy runs in the app too (`hng_core::hub::deploy`, from the Harmony-NG folder, after a setup backup into `backups`, with the file being copied shown); "Start fresh" leaves the Logitech setup out; "Keep" brings it in (`hng_core::hub::stock_setup`), and the Done screen shows the devices and activities brought in and how many buttons or steps were left out, listed in `backups/setup-import-<address>.txt`. The root, the backup, the switch and the deploy are not yet tried from the app on a stock Hub |
+| 0. Start | Detect the Hub and show connection help or the next action. |
+| 1. Connect | Confirm the Hub, then choose **Check Wi-Fi**. |
+| 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Only **Start install** starts firmware installation. |
+| 3. Install | Setup checks the local release, backup destination, selected USB Hub and network before enabling SSH. It then saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
 | 4. Done | Done: the version, address and web UI, and a button that opens it; "Check your remotes" opens the remotes screen and "Add plugins? (optional)" the plugin library, for this Hub |
+
+The installer stores stock archives and partition directories in `backups/hub-<fingerprint>/` under the unpacked release (inside `Hub files` in a Setup download). Keep this folder private and preserve it when upgrading. Recovery checks the factory ID in each partition backup, including older flat directories, independently of the network address. Unidentified legacy stock archives stay on disk and are excluded from automatic selection. The original CLI tools may need the explicit path to a scoped archive.
+
+For the original v4.0.0 prerelease, Setup recognizes the published v4 image and binary hashes when the platform marker is absent. Other builds need their platform marker. To check a real stock Hub without starting an installation, set `HARMONY_NG_FOLDER` to the unpacked release and `HNG_TEST_ADDRESS` to the selected Hub's address. Run `cargo test check_selected_stock_hub_without_installing -- --ignored --nocapture` from this directory. This reads USB and network status, checks local files and matching partition backups, and tests writing a temporary file on the computer.
+
 
 The Hub drawn at the left of each screen (`src/hub_art.rs`) shows what the Hub is doing, by the
 colour of its light and its rim, its glow and its motion: the light breathes while the app waits for
@@ -59,8 +65,8 @@ the phone app: `docs/PLUGIN_LIBRARY.md`) works over the network, with the Hub's 
 | Step | Screen |
 |---|---|
 | 1. Hub | Done: as above; Continue reads the Hub's sign-in state (`GET /api/auth/me`) |
-| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, the Matter bridge first, its release archive pinned by SHA-256), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
-| 3. Done | Done: what was installed; for the Matter bridge, how to add it in Apple Home or Google Home, with its pairing code when this computer has the Hub's SSH key (read from the bridge's log) |
+| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, Matter and Apple TV with SHA-256 pins and compatible fork updates), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
+| 3. Done | Done: what was installed; for the Matter bridge, how to add it in Apple Home or Google Home, with its pairing code when this computer has the Hub's SSH key (read with the bridge's pairing-code command) |
 
 The remotes screen (`src/remotes.rs` for the screen, `src/remote_art.rs` for the drawings,
 `hng_core::hub::remotes` and `hng_core::hub::live` for the Hub; the remotes' layouts, the key
@@ -82,6 +88,58 @@ joined, and the field never copies it to the clipboard.
 
 The text fields are GPUI's `examples/input.rs` (Apache-2.0) adapted in `src/text_field.rs`,
 with a password mode: GPUI has no ready-made field.
+
+## Preview and download candidates
+
+From this directory, run `cargo run --locked -- --preview` for a simulated Hub already
+connected to Wi-Fi. Check for the amber **Preview · Simulated Hub** label. Use made-up
+credentials. Launching without `--preview` uses real hardware by default.
+
+The manual [Setup downloads workflow](../../.github/workflows/setup-downloads.yml)
+tests the shared libraries and Setup, then produces Windows x64 and Apple Silicon ZIPs
+and SHA-256 files as seven-day workflow artifacts. It has read-only repository
+permissions. There is no tag trigger or publishing step. The Windows build is unsigned.
+The Mac build is signed ad hoc and has no notarization. Review signing, licensing and
+real-device results before public distribution.
+
+To reproduce a candidate, run the native build and packaging commands from this directory
+with Python 3.11 or newer on the build machine.
+
+```sh
+# Windows x64
+cargo build --locked --release
+# On Apple Silicon use this instead
+sh scripts/build-mac.sh
+
+# Both platforms
+python -B scripts/test_package_setup.py
+python -B scripts/package_setup.py --output target/downloads
+```
+
+The script downloads the fork's Hub 4.0.1-avias8.1 prerelease ZIP from the
+`hub-v4.0.1-avias8.1` tag. Before publication or for an offline build
+pass `--hub-zip PATH` pointing to the original ZIP. Both paths check the SHA-256 before
+extraction. Update `assets/hub-version.txt` and the digest together when changing payloads. Keep
+`Cargo.toml` and the Mac short version in `macos/Info.plist` in sync.
+
+Only the native app, license, instructions and verified Hub files go into a clean staging
+directory. Setup runs `--check-bundle` from a fresh extraction without starting the UI,
+USB or network discovery. It must accept the full bundle and reject a copy missing the
+stock backup utility. Verify the sidecar against the ZIP before sharing. Extract the full
+folder to a private writable location outside cloud sync. Preserve `Hub files/backups`
+when moving or upgrading.
+
+### Fork preview checks
+
+Run `--preview` with `HNG_DEMO=plugins-fork` for both cards,
+`plugins-no-ipv6` for a blocked bridge, `plugins-other-source` for a protected
+Apple TV installation, or `plugins-matter-paired` to verify codes disappear.
+Use test data only. The simulator does not contact a Hub.
+
+Install and Update require the final Hub version to match the unpacked release.
+Restore checks that the Hub is running again without expecting a firmware change.
+Download the next Setup build from the fork's releases to update Hub firmware.
+The Hub's built-in online updater still uses the upstream channel.
 
 ## Build and run
 

@@ -72,6 +72,7 @@ struct Setup {
     backend: Backend,
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
+    managing: bool,
     /// The step of the flow shown, from 0.
     step: usize,
     /// The last look for a Hub.
@@ -177,6 +178,7 @@ impl Setup {
         let mut setup = Self {
             backend,
             flow: None,
+            managing: false,
             step: CONNECT,
             detection: Detection::Looking,
             found_count: 0,
@@ -642,7 +644,7 @@ impl Render for Setup {
             .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(15.0))
-            .child(top_bar(self.flow, self.step))
+            .child(top_bar(self.flow, self.step, self.backend))
             .child(body)
     }
 }
@@ -664,7 +666,7 @@ fn step_layout(
         .flex()
         .flex_col()
         .px(px(32.0))
-        .py(px(24.0))
+        .py(px(18.0))
         .child(
             div()
                 .flex_1()
@@ -672,8 +674,9 @@ fn step_layout(
                 .min_h(px(0.0))
                 .flex()
                 .items_center()
-                .gap(px(48.0))
-                // the Hub drawing takes about 290 px: in a narrow window the words need them
+                .justify_center()
+                .gap(px(36.0))
+                // Leave room for the content when the illustration is visible.
                 .when(!narrow, |row| row.child(illustration))
                 .child(
                     div()
@@ -723,7 +726,7 @@ fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoEleme
 
 /// The flow's title, "Step n of m", and one segment per step; the app's name alone on the start
 /// screen.
-fn top_bar(flow: Option<Flow>, step: usize) -> impl IntoElement {
+fn top_bar(flow: Option<Flow>, step: usize, backend: Backend) -> impl IntoElement {
     let title = flow.map_or("Harmony-NG Setup", Flow::title);
     let steps: &[&str] = flow.map_or(&[], Flow::steps);
     div()
@@ -731,8 +734,8 @@ fn top_bar(flow: Option<Flow>, step: usize) -> impl IntoElement {
         .flex_col()
         .gap_3()
         .px(px(32.0))
-        .pt(px(24.0))
-        .pb(px(16.0))
+        .pt(px(16.0))
+        .pb(px(14.0))
         .bg(theme::nav())
         .child(
             div()
@@ -752,6 +755,15 @@ fn top_bar(flow: Option<Flow>, step: usize) -> impl IntoElement {
                                 .child(title),
                         ),
                 )
+                .when(backend == Backend::Simulated, |row| {
+                    row.child(
+                        div()
+                            .text_color(theme::warning())
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Preview · Simulated Hub"),
+                    )
+                })
                 .when(!steps.is_empty(), |row| {
                     row.child(
                         div()
@@ -808,6 +820,7 @@ fn logo_mark() -> impl IntoElement {
 impl Setup {
     fn connect_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let found = self.found().is_some();
+        let stock = matches!(self.found().map(|s| &s.system), Some(System::Stock { .. }));
         step_layout(
             self.narrow,
             hub_illustration(if found {
@@ -816,19 +829,24 @@ impl Setup {
                 HubLook::Searching
             }),
             if found {
-                "Your Hub is connected"
+                "Is this the right Hub?"
             } else {
                 "Plug in your Harmony Hub"
             },
-            "Use a micro-USB cable that carries data (some are for charging only). The Hub \
-             takes its power from this computer, so it does not need its own adapter.",
+            if stock {
+                "Check the firmware and network address. Keep only this Hub connected by USB."
+            } else if found {
+                "Setup needs a Hub running Logitech firmware. Return to the start screen to manage Harmony-NG."
+            } else {
+                "Use a micro-USB data cable. Setup will detect the Hub automatically."
+            },
             self.detection_view(),
             footer(
                 Some(
                     secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
                         .into_any_element(),
                 ),
-                primary_button("continue", "Continue", found, cx, |this, window, cx| {
+                primary_button("continue", "Check Wi-Fi", stock, cx, |this, window, cx| {
                     this.go_to(WIFI, window, cx)
                 }),
             ),
@@ -895,9 +913,13 @@ impl Setup {
             )
         };
         let to_install = |enabled: bool, cx: &mut Context<Self>| {
-            primary_button("continue", "Continue", enabled, cx, |this, window, cx| {
-                this.go_to(INSTALL, window, cx)
-            })
+            primary_button(
+                "continue",
+                "Review install",
+                enabled,
+                cx,
+                |this, window, cx| this.go_to(INSTALL, window, cx),
+            )
         };
 
         if let Attempt::Running { ssid, started } = &self.wifi.attempt {
@@ -948,7 +970,7 @@ impl Setup {
                 self.narrow,
                 hub_illustration(HubLook::Live),
                 format!("Your Hub is on {network}"),
-                "Keep this network, or move the Hub to another one.",
+                "Keep this network if your computer can reach the Hub. You can also choose another network.",
                 div()
                     .flex()
                     .flex_col()
@@ -1177,6 +1199,7 @@ impl Setup {
         self.hub_network()
             .and_then(|wifi| wifi.address.clone())
             .map(|address| install::Target {
+                unit: self.found().and_then(|hub| hub.unit),
                 address,
                 old_setup,
                 resume: false,
@@ -1201,7 +1224,8 @@ impl Setup {
             .install
             .phases
             .iter()
-            .any(|p| matches!(p, PhaseState::Done(_)));
+            .zip(PHASES)
+            .any(|(state, phase)| phase == Phase::Root && matches!(state, PhaseState::Done(_)));
         let doing = Arc::new(Mutex::new(None));
         self.install = InstallStep {
             list: &PHASES,
@@ -1361,12 +1385,6 @@ impl Setup {
                 .flex_col()
                 .gap_4()
                 .child(old_setup_card(self.old_setup, cx))
-                .child(notice_card(
-                    theme::warning(),
-                    "Keep the Hub's power steady",
-                    "Plug it into a laptop running on battery, or a power bank. If power is lost \
-                     while its new system is written, the Hub may not start again.",
-                ))
                 .into_any_element()
         } else {
             problem_card(
@@ -1378,25 +1396,29 @@ impl Setup {
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Idle),
-            "Install Harmony-NG on your Hub?",
-            "About 10 minutes, with two restarts. Everything on the Hub is backed up to this \
-             computer before anything changes.",
+            format!("Install Harmony-NG on {}?", self.hub_network().and_then(|w| w.address.as_deref()).unwrap_or("your Hub")),
+            "About 10 minutes, including two restarts. Setup enables SSH, then backs up your Logitech settings and firmware before replacing the system.",
             div()
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(before)
-                .child(phase_list(&self.install, false)),
-            footer(
-                back(cx),
-                primary_button(
-                    "start",
-                    "Start install",
-                    target.is_some(),
-                    cx,
-                    |this, _, cx| this.start_install(cx),
-                ),
-            ),
+                .child(before),
+            div().flex_none().flex().flex_col().pt_2()
+                .child(notice_card(
+                    theme::warning(),
+                    "Keep the USB data cable connected and this computer awake",
+                    "Losing power while writing firmware can leave the Hub unable to start.",
+                ))
+                .child(footer(
+                    back(cx),
+                    primary_button(
+                        "start",
+                        "Start install",
+                        target.is_some(),
+                        cx,
+                        |this, _, cx| this.start_install(cx),
+                    ),
+                )),
         )
         .into_any_element()
     }
@@ -1491,11 +1513,17 @@ impl Setup {
                 None,
                 primary_button(
                     "open-web-ui",
-                    "Open the web UI",
-                    web_ui.is_some(),
+                    if self.backend == Backend::Simulated {
+                        "Back to start"
+                    } else {
+                        "Open the web UI"
+                    },
+                    self.backend == Backend::Simulated || web_ui.is_some(),
                     cx,
-                    move |_, _, cx| {
-                        if let Some(url) = &web_ui {
+                    move |this, _, cx| {
+                        if this.backend == Backend::Simulated {
+                            this.go_start(cx);
+                        } else if let Some(url) = &web_ui {
                             cx.open_url(url);
                         }
                     },
@@ -1741,23 +1769,12 @@ fn old_setup_card(chosen: Option<OldSetup>, cx: &mut Context<Setup>) -> impl Int
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
-                .child("Whose activities should the Hub keep?"),
-        )
-        .child(
-            div()
-                .text_size(px(13.0))
-                .line_height(px(20.0))
-                .text_color(theme::text_variant())
-                .child(
-                    "A Hub set up in Logitech's app keeps its devices and activities. One bought \
-                     second-hand still has its last owner's, and they would show up in your \
-                     smart-home app.",
-                ),
+                .child("What should happen to your Logitech setup?"),
         )
         .child(choice_row(
             "keep-setup",
-            "Keep them: it's my Hub",
-            "My devices and activities come along.",
+            "Keep my devices and activities",
+            "Import your existing setup into Harmony-NG.",
             chosen == Some(OldSetup::Keep),
             cx,
             |this, _| this.old_setup = Some(OldSetup::Keep),
@@ -1765,8 +1782,7 @@ fn old_setup_card(chosen: Option<OldSetup>, cx: &mut Context<Setup>) -> impl Int
         .child(choice_row(
             "start-fresh",
             "Start fresh",
-            "For a second-hand Hub, or to set it up again. The old setup stays on the Hub, \
-             unused.",
+            "Skip the import. Choose this for a second-hand Hub.",
             chosen == Some(OldSetup::StartFresh),
             cx,
             |this, _| this.old_setup = Some(OldSetup::StartFresh),
@@ -2331,6 +2347,23 @@ fn secondary_button(
 }
 
 fn main() {
+    // Packaging smoke test. Only accept the adjacent payload, never a checkout or the CWD.
+    if std::env::args_os().any(|arg| arg == "--check-bundle") {
+        let result = std::env::current_exe()
+            .ok()
+            .and_then(|exe| hng_core::hub::backup::packaged_folder(exe.parent()?))
+            .ok_or_else(|| "Missing Hub files".to_owned())
+            .and_then(|folder| hng_core::hub::preflight::validate_files(&folder));
+        if let Err(error) = result {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if Backend::from_env() == Backend::Usb {
+        hng_core::usb::device::initialize_on_main_thread();
+    }
     #[cfg(target_os = "macos")]
     macos::find_folder_when_translocated();
     match hng_core::hub::backup::harmony_folder() {
@@ -2347,13 +2380,20 @@ fn main() {
             KeyBinding::new("tab", FocusNext, None),
             KeyBinding::new("shift-tab", FocusPrevious, None),
         ]);
-        let bounds = Bounds::centered(None, size(px(920.0), px(720.0)), cx);
+        let bounds = Bounds::centered(None, size(px(904.0), px(640.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Harmony-NG Setup".into()),
+                    title: Some(
+                        if Backend::from_env() == Backend::Simulated {
+                            "Harmony-NG Setup Preview"
+                        } else {
+                            "Harmony-NG Setup"
+                        }
+                        .into(),
+                    ),
                     ..Default::default()
                 }),
                 ..Default::default()

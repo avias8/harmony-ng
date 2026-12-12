@@ -1,0 +1,138 @@
+"""Package the native release build and verify it from a fresh extraction. Python 3.11+."""
+import argparse
+import hashlib
+import io
+import os
+from pathlib import Path, PurePosixPath
+import platform
+import plistlib
+import shutil
+import stat
+import subprocess
+import tempfile
+import tomllib
+import urllib.request
+import zipfile
+
+DESKTOP = Path(__file__).resolve().parents[1]
+RELEASE = DESKTOP / "target/release"
+VERSION = tomllib.loads((DESKTOP / "Cargo.toml").read_text("utf8"))["package"]["version"]
+HUB_VERSION = (DESKTOP / "assets/hub-version.txt").read_text("ascii").strip()
+HUB_URL = (f"https://github.com/avias8/harmony-ng/releases/download/hub-v{HUB_VERSION}/"
+           f"harmony-hub-v{HUB_VERSION}.zip")
+HUB_SHA = "7bf1da379589cdae68965b02b218d8a2be603a6a0fe884e11ac6446af3ee0370"
+APP = "Harmony-NG Setup"
+MAC_EXE = Path(APP + ".app/Contents/MacOS/harmony-ng-setup")
+WIN_EXE = Path(APP + ".exe")
+
+
+def unpack_hub(data, folder):
+    # Verify the same bytes we unpack. Never copy a working release or its backups.
+    if hashlib.sha256(data).hexdigest() != HUB_SHA:
+        raise ValueError("Incorrect Hub release SHA-256")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for entry in archive.infolist():
+            path = PurePosixPath(entry.filename)
+            if (path.is_absolute() or ".." in path.parts or "\\" in entry.filename
+                    or ":" in entry.filename or stat.S_ISLNK(entry.external_attr >> 16)
+                    or path.parts[0] not in {"bin", "config", "kernel6", "scripts", "tools",
+                                             "www", "VERSION", "deploy_hub.py"}):
+                raise ValueError(f"Unexpected Hub archive entry {entry.filename}")
+            archive.extract(entry, folder)
+    if (folder / "VERSION").read_text().strip() != HUB_VERSION:
+        raise ValueError("Incorrect Hub version")
+
+
+def copy_app(folder, mac):
+    if not mac:
+        shutil.copyfile(RELEASE / "harmony-ng-setup.exe", folder / WIN_EXE)
+        return
+    app = Path(APP + ".app")
+    # Only the files created by scripts/build-mac.sh belong in the bundle.
+    for relative in [MAC_EXE, app / "Contents/Info.plist", app / "Contents/Resources/AppIcon.icns",
+                     app / "Contents/_CodeSignature/CodeResources"]:
+        (folder / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(RELEASE / relative, folder / relative)
+    info = plistlib.loads((folder / app / "Contents/Info.plist").read_bytes())
+    if info["CFBundleShortVersionString"] != VERSION:
+        raise ValueError("Update macos/Info.plist to match Cargo.toml")
+
+
+def smoke_test(archive, work, name, mac):
+    dest = work / "extracted"
+    dest.mkdir()
+    root = dest / name
+    if mac:
+        subprocess.run(["ditto", "-x", "-k", archive, dest], check=True)
+        subprocess.run(["codesign", "--verify", "--strict", root / (APP + ".app")], check=True)
+    else:
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(dest)
+    # Never fall back to developer overrides or to another release on this machine.
+    env = os.environ.copy()
+    for var in ("HARMONY_NG_FOLDER", "HNG_STOCK_BUSYBOX"):
+        env.pop(var, None)
+    check = [root / (MAC_EXE if mac else WIN_EXE), "--check-bundle"]
+    subprocess.run(check, cwd=work, env=env, timeout=30, check=True)
+    # Only damage the throwaway extraction. An incomplete package must fail closed.
+    (root / "Hub files/tools/bin/busybox").unlink()
+    rejected = subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True)
+    if rejected.returncode != 1:
+        raise RuntimeError("Setup did not reject a missing stock backup utility as expected")
+
+
+def package(output, data):
+    target = {("Windows", "amd64"): "windows-x64",
+              ("Darwin", "arm64"): "macos-arm64"}.get((platform.system(), platform.machine().lower()))
+    if not target:
+        raise ValueError("Build on Windows x64 or Apple Silicon")
+    mac = target.startswith("macos")
+    name = f"Harmony-NG-Setup-{VERSION}-{target}"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as scratch:
+        work = Path(scratch)
+        root = work / name
+        unpack_hub(data, root / "Hub files")
+        copy_app(root, mac)
+        shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
+        (root / "Start Here.txt").write_text(
+            f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
+            "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
+            "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
+            "The Hub's online firmware updater follows upstream. Use Setup to stay on this fork.\n\n"
+            "Extract the entire ZIP into a private, writable folder outside cloud sync.\n"
+            "Keep Harmony-NG Setup and Hub files together. Open Harmony-NG Setup.\n"
+            "Connect one Hub by USB data cable. Check the Hub and network before you install.\n"
+            "Start install enables SSH, then saves backups before replacing the firmware.\n"
+            "Keep the USB cable connected and the computer awake until Setup finishes.\n\n"
+            "Preserve Hub files/backups when moving or upgrading. Never share that folder.\n",
+            encoding="utf8")
+        archive = work / (name + ".zip")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package_zip:
+            for file in sorted(root.rglob("*")):
+                if file.is_file():
+                    package_zip.write(file, file.relative_to(work))
+        smoke_test(archive, work, name, mac)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        checksum = work / (archive.name + ".sha256")
+        checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")
+        for result in (archive, checksum):
+            result.replace(output / result.name)
+        print(f"{digest}  {output / archive.name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hub-zip", type=Path, help="use a local copy of the pinned Hub ZIP")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.hub_zip:
+        data = args.hub_zip.read_bytes()
+    else:
+        with urllib.request.urlopen(HUB_URL, timeout=90) as response:
+            data = response.read()
+    package(args.output.resolve(), data)
+
+
+if __name__ == "__main__":
+    main()

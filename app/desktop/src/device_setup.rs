@@ -33,6 +33,7 @@ pub struct DeviceSetup {
     pub name: Entity<TextField>,
     pub fields: Vec<(ConfigField, Entity<TextField>)>,
     pub code: Entity<TextField>,
+    pairing_host: String,
     /// The settings that are not essential, shown.
     pub more: bool,
     pub pairing: PairState,
@@ -111,7 +112,7 @@ impl Setup {
             f.set_text(&display, cx);
             f
         });
-        let fields = definition
+        let fields: Vec<_> = definition
             .config_fields
             .iter()
             .map(|field| {
@@ -128,6 +129,17 @@ impl Setup {
             })
             .collect();
         let code = cx.new(|cx| TextField::new(text::CODE, "", cx));
+        if id == "apple-tv"
+            && self.backend == Backend::Simulated
+            && std::env::var("HNG_DEMO").as_deref() == Ok("plugins-fork")
+        {
+            for (field, input) in &fields {
+                if field.key == "host" {
+                    input.update(cx, |f, cx| f.set_text("192.0.2.42", cx));
+                }
+            }
+            code.update(cx, |f, cx| f.set_text("0420", cx));
+        }
         p.close_matter();
         p.device = Some(DeviceSetup {
             id: id.to_owned(),
@@ -136,6 +148,7 @@ impl Setup {
             name,
             fields,
             code,
+            pairing_host: String::new(),
             more: false,
             pairing: PairState::Idle,
             saving: false,
@@ -174,6 +187,7 @@ impl Setup {
             return;
         }
         d.problem = None;
+        d.pairing_host = host.clone();
         d.pairing = PairState::Starting;
         let id = d.id.clone();
         let backend = self.backend;
@@ -248,6 +262,25 @@ impl Setup {
         if code.is_empty() || d.busy() {
             return;
         }
+        if d.id == "apple-tv" && (code.len() != 4 || !code.bytes().all(|c| c.is_ascii_digit())) {
+            d.problem = Some(Stop::new(
+                "Check the code",
+                "Enter the four digits shown on your Apple TV.",
+            ));
+            cx.notify();
+            return;
+        }
+        if d.id == "apple-tv" && d.pairing_host != d.host(cx) {
+            d.pairing = PairState::Idle;
+            d.code.update(cx, |f, cx| f.set_text("", cx));
+            d.problem = Some(Stop::new(
+                "The address changed",
+                "Pair again with this Apple TV.",
+            ));
+            cx.notify();
+            return;
+        }
+        d.code.update(cx, |f, cx| f.set_text("", cx));
         d.problem = None;
         d.pairing = PairState::SendingCode;
         let (id, host) = (d.id.clone(), d.host(cx));
@@ -287,6 +320,15 @@ impl Setup {
             .find(|f| d.text_of(&f.key, cx).is_empty())
         {
             d.problem = Some(stop(text::device_missing(&missing.label)));
+            cx.notify();
+            return;
+        }
+        if d.id == "apple-tv" && d.pairing == PairState::Paired && d.pairing_host != d.host(cx) {
+            d.pairing = PairState::Idle;
+            d.problem = Some(Stop::new(
+                "The address changed",
+                "Pair again with this Apple TV before adding it.",
+            ));
             cx.notify();
             return;
         }
@@ -345,11 +387,45 @@ impl Setup {
     pub fn device_view(&self, d: &DeviceSetup, cx: &mut Context<Self>) -> AnyElement {
         let busy = d.busy();
         let mut content = div().flex().flex_col().gap_3();
+        let apple = d.id == "apple-tv";
+        let code_step = apple
+            && matches!(
+                d.pairing,
+                PairState::Starting
+                    | PairState::EnterCode
+                    | PairState::SendingCode
+                    | PairState::Paired
+            );
         if let Some(name) = &d.added {
             let added = text::device_added(name);
             content = content.child(notice_card(theme::live(), added.title, added.detail));
+        } else if code_step {
+            content = content.child(details_card(vec![
+                ("Device", d.name.read(cx).text().trim().to_owned()),
+                ("Apple TV address", d.pairing_host.clone()),
+            ]));
+            if let Some(spec) = &d.spec {
+                content = content.child(pairing_section(d, spec, cx));
+            }
+            if !busy {
+                content = content.child(link_button(
+                    "apple-edit",
+                    "Change device details",
+                    cx,
+                    |this, cx| {
+                        if let Some(d) = &mut this.plugins.device {
+                            d.pairing = PairState::Idle;
+                            d.code.update(cx, |f, cx| f.set_text("", cx));
+                            d.problem = None;
+                            cx.notify();
+                        }
+                    },
+                ));
+            }
         } else {
-            if let Some(help) = text::device_help(&d.id) {
+            if let Some(help) =
+                text::device_help(&d.id).filter(|_| !apple && d.pairing == PairState::Idle)
+            {
                 content = content.child(
                     div()
                         .p(px(16.0))
@@ -405,7 +481,23 @@ impl Setup {
         if d.saving {
             content = content.child(status_chip(theme::primary(), text::ADDING_DEVICE, true));
         }
-        let heading = text::device_heading(&d.definition.display_name);
+        let heading = if d.added.is_some() {
+            Message::new("Device added", "Your device is ready to use in activities.")
+        } else if apple && d.pairing == PairState::Paired {
+            Message::new(
+                "Apple TV paired",
+                "Add it as a new device. Existing infrared devices and activities stay unchanged.",
+            )
+        } else if code_step {
+            Message::new("Enter the Apple TV code", "Use the four digits on your TV.")
+        } else if apple {
+            Message::new(
+                "Set up Apple TV",
+                "Wake your Apple TV and enter its network address from Settings › Network.",
+            )
+        } else {
+            text::device_heading(&d.definition.display_name)
+        };
         let more_plugins = secondary_button(
             "device-more-plugins",
             text::MORE_PLUGINS,
@@ -430,9 +522,13 @@ impl Setup {
             )
             .into_any_element()
         } else {
-            primary_button("device-add", text::ADD_DEVICE, !busy, cx, |this, _, cx| {
-                this.device_add(cx)
-            })
+            primary_button(
+                "device-add",
+                text::ADD_DEVICE,
+                !busy && (!pair::must_pair(d.spec.as_ref()) || d.pairing == PairState::Paired),
+                cx,
+                |this, _, cx| this.device_add(cx),
+            )
             .into_any_element()
         };
         step_layout(
@@ -510,13 +606,14 @@ fn pairing_section(d: &DeviceSetup, spec: &PairSpec, cx: &mut Context<Setup>) ->
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::key());
-    if let Some(title) = &spec.title {
+    if let Some(title) = spec.title.as_ref().filter(|_| d.id != "apple-tv") {
         section = section.child(div().font_weight(FontWeight::MEDIUM).child(title.clone()));
     }
     if let Some(about) = spec
         .description
         .clone()
         .or_else(|| spec.instructions.clone())
+        .filter(|_| d.id != "apple-tv")
     {
         section = section.child(
             div()
@@ -562,7 +659,8 @@ fn pairing_section(d: &DeviceSetup, spec: &PairSpec, cx: &mut Context<Setup>) ->
     if matches!(
         d.pairing,
         PairState::Idle | PairState::Failed(_) | PairState::Paired
-    ) {
+    ) && !(d.id == "apple-tv" && d.pairing == PairState::Paired)
+    {
         let again = d.pairing != PairState::Idle;
         section = section.child(div().flex().child(row_button(
             ("device-pair", usize::from(again)),
