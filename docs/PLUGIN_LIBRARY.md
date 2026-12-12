@@ -17,6 +17,8 @@ with `hng-core`'s, the phone app with `ureq`).
 | `library`, `Entry::state`, `missing` | The list shown, and what each entry can do |
 | `fits` | The free-space check |
 | `matter` | The Matter bridge's codes and the homes it is in (`PAIRING_COMMAND`, `HOMES_COMMAND` over SSH, setup app only; `pairing`, `status`), and its QR code (`qr`) |
+| `devices` | "What do you have?": the things (`Thing`), the plugins for each with their role (`Role`: Recommended, Optional, Advanced), `suggestions`, `OFFICIAL_REPOSITORY` |
+| `pair` | A device's setup: the manifest's `pairing` (`PairSpec`) and `device_definition`, the `/api/plugins/pair` calls and what comes next (`next`), and the Hub device (`save_device`) |
 | `text` | Every sentence and label of the screens; `Device::Computer` or `Device::Phone` where they differ |
 
 An app changes no wording and adds no check of its own: it changes this crate.
@@ -81,6 +83,37 @@ for an admin.
 The library's order: the built-in catalog first (the Matter bridge first), then the Hub's
 marketplace, then what the Hub has that neither lists (Remove only). An id appears once: the
 first list wins. Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
+
+## What do you have? (the device-first choice)
+
+The library opens with `what_do_you_have` and one choice per `Thing` (`thing_name`), several at
+once. The picked things' plugins (`devices::suggestions`, each plugin once) show first, each
+with its `role_name` and `suggestion_line`; a thing's `thing_note` under them (Fire TV: works
+without a plugin; PS5: what each of its three plugins is for). AVA1 is `Advanced` and never first.
+
+These plugins come from the Hub's marketplace: the Hub's default repository is the official one
+(`OFFICIAL_REPOSITORY`), whose catalog gives the build for the Hub's platform (v4, v4-time64)
+and its own compatibility check. Only the Matter bridge is pinned in `plugins.json`. A suggested
+plugin the marketplace lacks says `not_offered`; when the Hub's repositories
+(`api::repositories`) lack the official one, `add_repository_offer` and `api::add_repository`.
+
+## A device's setup (pairing with no web UI)
+
+After installing a plugin that defines a device, and from its row (`SET_UP_DEVICE`): its
+settings from `device_definition.config_fields` (`essential` ones first, the rest under
+`MORE_SETTINGS`; `device_help` where the labels are not enough), a name (`DEVICE_NAME`), the
+pairing when the manifest has one, then `ADD_DEVICE`.
+
+- **Pairing** (`pair::start`, `pair::pin`, `pair::status`, read with `pair::read`, then
+  `pair::next`): `pin_display` asks for the code the device shows (`code_prompt`, sent in
+  capitals); `confirm` (accept on the TV) and `listen` (Switch 2's wake, wol's Find MAC) check
+  `status` every second for `PairSpec::wait_s`. The host is sent whenever `needs_host` (the web
+  UI never sends it for `listen`, so wol's Find MAC fails there). The settings a pairing returns
+  go into the device (the web UI drops them for PIN pairings).
+- **No pairing:** Sony Bravia (its pre-shared key, set on the TV), Roku, PS5 BT Wake (the
+  addresses read on a PC): the settings only.
+- **The device:** `pair::save_device`, `POST /ir/new-device` as the web UI sends it (config and
+  commands as JSON strings, the manifest's `default_commands`), read with `read_saved`.
 
 ## The checks
 
