@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   build:
+    # Forks can inherit this workflow without a Pages site. Deploy depends on build.
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_pages == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
