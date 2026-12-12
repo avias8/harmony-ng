@@ -220,7 +220,22 @@ pub enum BackupError {
 /// setup app sets it when the system runs it from a copy away from its folder (App Translocation).
 pub const FOLDER_ENV: &str = "HARMONY_NG_FOLDER";
 
-/// The Harmony-NG folder: a release unpacked, or a checkout, the folder that holds
+/// A packaged download keeps the payload alongside the executable or macOS app.
+pub fn packaged_folder(program_dir: &Path) -> Option<PathBuf> {
+    let root = if program_dir.ends_with("Contents/MacOS") {
+        program_dir.ancestors().nth(3)?
+    } else {
+        program_dir
+    };
+    let folder = root.join("Hub files");
+    folder
+        .join("tools/root_hub_usb.py")
+        .is_file()
+        .then_some(folder)
+}
+
+/// An explicit folder takes precedence over a packaged download, then a legacy
+/// release or checkout. The legacy layout has a folder that holds
 /// `tools/root_hub_usb.py`. [`FOLDER_ENV`] when it names one; else looked for from the current
 /// folder and from the program's own, and up from each (a macOS app bundle inside the folder is
 /// found from `Contents/MacOS`).
@@ -228,11 +243,13 @@ pub fn harmony_folder() -> Option<PathBuf> {
     let named = std::env::var_os(FOLDER_ENV)
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
+    let program = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_owned));
     let starts = [
+        program.as_deref().and_then(packaged_folder),
         std::env::current_dir().ok(),
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(Path::to_owned)),
+        program,
     ];
     find_harmony_folder(named, starts.into_iter().flatten())
 }
@@ -557,6 +574,18 @@ fn failed(what: &str, out: &crate::ssh::Output) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn packaged_setup_finds_its_own_payload() {
+        let root = std::env::temp_dir().join(format!("hng-package-{}", std::process::id()));
+        let payload = root.join("Hub files");
+        std::fs::create_dir_all(payload.join("tools")).unwrap();
+        std::fs::write(payload.join("tools/root_hub_usb.py"), b"").unwrap();
+        assert_eq!(super::packaged_folder(&root), Some(payload.clone()));
+        let mac = root.join("Harmony-NG Setup.app/Contents/MacOS");
+        assert_eq!(super::packaged_folder(&mac), Some(payload));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn the_folder_is_found_from_an_app_bundle_or_by_name() {
         let root = std::env::temp_dir().join(format!("hng-folder-{}", std::process::id()));

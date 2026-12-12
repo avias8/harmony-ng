@@ -185,9 +185,48 @@ impl Payload {
 
     /// The platform the programs are built for; empty when the folder names none.
     pub fn platform(&self) -> String {
-        fs::read_to_string(&self.platform)
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default()
+        match fs::read_to_string(&self.platform) {
+            Ok(s) => s.trim().to_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && self.legacy_v4_bundle() => {
+                "v4".to_owned()
+            }
+            Err(_) => String::new(),
+        }
+    }
+
+    // iranl/harmony-ng v4.0.0 prerelease declares DEPLOY_PLATFORM = "v4" in
+    // deploy_hub.py instead of shipping bin/platform. Never infer ABI from VERSION.
+    // Fingerprint generated from harmony-hub-v4.0.0.zip (SHA-256
+    // 818d31f11fca6e11204092167288cf814e53277418f48152cbbb4adf9a2f7464).
+    fn legacy_v4_bundle(&self) -> bool {
+        if self.layout != Layout::Release || self.version().as_deref() != Some("4.0.0") {
+            return false;
+        }
+        let mut digest = Sha256::new();
+        let inputs = [
+            "deploy_hub.py",
+            "kernel6/harmony-hub-flash.uImage",
+            "kernel6/harmony-hub-rootfs.sqfs",
+            "kernel6/static/hub_util",
+            "tools/bin/busybox",
+        ];
+        for path in inputs
+            .into_iter()
+            .map(|path| self.folder.join(path))
+            .chain(sorted_files(&self.bin))
+        {
+            let Ok(data) = fs::read(&path) else {
+                return false;
+            };
+            let Ok(relative) = path.strip_prefix(&self.folder) else {
+                return false;
+            };
+            digest.update(relative.to_string_lossy().replace('\\', "/").as_bytes());
+            digest.update([0]);
+            digest.update(Sha256::digest(data));
+        }
+        hex(&digest.finalize())
+            == "93b665ffba8b97499ecfb89104d1baaac8fa733c1b3f30bc56fa78eef627b8c9"
     }
 
     /// The release's version (VERSION), when there is one.

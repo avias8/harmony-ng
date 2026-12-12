@@ -13,6 +13,7 @@
 //! Only the fields below are kept: the files also carry serial numbers and
 //! addresses that have no place in a status or a report.
 
+use super::unit_id::UnitId;
 use serde::Serialize;
 
 use crate::net::{self, Host, NetError};
@@ -33,6 +34,9 @@ const SYSINFO: [&str; 2] = ["/sys/sysinfo", "/rf/deviceinfo"];
 /// What a Hub on USB reports.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HubStatus {
+    /// Private match for the stock Hub selected over USB. Never part of status output.
+    #[serde(skip)]
+    pub unit: Option<UnitId>,
     /// The model, by its USB product id.
     pub model: Model,
     /// What the Hub runs.
@@ -99,12 +103,14 @@ pub fn read<T: Transport>(model: Model, client: &mut Client<T>) -> Result<HubSta
         .as_ref()
         .is_some_and(|f| value(f, "firmware") == Some("harmony-ng"));
 
-    let (system, ssh_key) = if harmony_ng {
-        (System::HarmonyNg, ssh_key_present(client)?)
+    let (system, ssh_key, unit) = if harmony_ng {
+        (System::HarmonyNg, ssh_key_present(client)?, None)
     } else {
-        (stock_system(client)?, None)
+        let (system, unit) = stock_system(client)?;
+        (system, None, unit)
     };
     Ok(HubStatus {
+        unit,
         model,
         system,
         wifi: fields.as_deref().map(wifi),
@@ -137,7 +143,9 @@ pub(crate) fn ssh_key_present<T: Transport>(
     }
 }
 
-fn stock_system<T: Transport>(client: &mut Client<T>) -> Result<System, UsbError> {
+fn stock_system<T: Transport>(
+    client: &mut Client<T>,
+) -> Result<(System, Option<UnitId>), UsbError> {
     for path in SYSINFO {
         match client.read_file(path) {
             Ok(text) => {
@@ -149,16 +157,20 @@ fn stock_system<T: Transport>(client: &mut Client<T>) -> Result<System, UsbError
                     .iter()
                     .find_map(|key| value(&fields, key))
                     .map(str::to_owned);
-                return Ok(System::Stock {
-                    version,
-                    skin: value(&fields, "skin").and_then(parse_skin),
-                });
+                let unit = value(&fields, "serial_number").and_then(UnitId::from_serial);
+                return Ok((
+                    System::Stock {
+                        version,
+                        skin: value(&fields, "skin").and_then(parse_skin),
+                    },
+                    unit,
+                ));
             }
             Err(UsbError::Refused { .. }) => continue,
             Err(other) => return Err(other),
         }
     }
-    Ok(System::Unknown)
+    Ok((System::Unknown, None))
 }
 
 /// The `key,value` (or `key=value`, `key value`) lines of a status file;
@@ -498,7 +510,7 @@ ip_address,192.168.1.20\nerror_code,none\nlast_attempt,none\nfirmware,harmony-ng
         );
         hub.files.insert(
             "/sys/sysinfo".into(),
-            b"serial,ABC123\0fw_ver,4.15.600\0skin,97\0\0\0".to_vec(),
+            b"serial_number,12345678901234-123456\0fw_ver,4.15.600\0skin,97\0\0\0".to_vec(),
         );
         let status = read(Model::Hub, &mut client(hub)).unwrap();
         assert_eq!(
@@ -508,9 +520,12 @@ ip_address,192.168.1.20\nerror_code,none\nlast_attempt,none\nfirmware,harmony-ng
                 skin: Some(97)
             }
         );
-        // the serial number is not kept
+        assert_eq!(status.unit, UnitId::from_serial("12345678901234-123456"));
         let json = status.render_json().unwrap();
-        assert!(!json.contains("ABC123"), "{json}");
+        assert!(
+            !json.contains("12345678901234") && !json.contains("unit"),
+            "{json}"
+        );
     }
 
     #[test]

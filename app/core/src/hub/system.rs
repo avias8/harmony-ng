@@ -263,7 +263,7 @@ impl Files {
     }
 }
 
-fn is_hub_program(bytes: &[u8]) -> bool {
+pub fn is_hub_program(bytes: &[u8]) -> bool {
     bytes.len() >= 20
         && &bytes[..4] == b"\x7fELF"
         && bytes[4] == 1

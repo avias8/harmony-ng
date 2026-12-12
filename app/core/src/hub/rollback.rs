@@ -91,18 +91,60 @@ pub struct SwitchBackup {
 /// `backups`, newest first. A folder that cannot be read lists nothing.
 pub fn switch_backups(backups: &Path, host: &str) -> Vec<SwitchBackup> {
     let prefix = format!("{host}-");
+    matching_backups(backups, |name, _| {
+        name.strip_prefix(&prefix).map(str::to_owned)
+    })
+}
+
+/// Both original flat backups and new per-unit folders can outlive DHCP leases.
+pub fn unit_backups(backups: &Path, unit: super::unit_id::UnitId) -> Vec<SwitchBackup> {
+    find_for_unit(backups, &unit.backup_dir(backups), |other| other == unit)
+}
+
+/// Read-only inventory for clients enrolled with a fingerprint rather than a raw unit ID.
+pub fn fingerprint_backups(backups: &Path, fingerprint: &str) -> Vec<SwitchBackup> {
+    if fingerprint.len() != 32 || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Vec::new();
+    }
+    let key = fingerprint.to_ascii_lowercase();
+    find_for_unit(backups, &backups.join(format!("hub-{key}")), |unit| {
+        unit.fingerprint() == key
+    })
+}
+
+fn find_for_unit(
+    backups: &Path,
+    scoped: &Path,
+    matches: impl Fn(super::unit_id::UnitId) -> bool,
+) -> Vec<SwitchBackup> {
+    let by_unit = |dir: &Path| {
+        matching_backups(dir, |name, path| {
+            let date = name.get(name.len().checked_sub(15)?..)?;
+            if !is_date(date) || !matches(super::unit_id::UnitId::from_backup(path)?) {
+                return None;
+            }
+            Some(date.to_owned())
+        })
+    };
+    let mut found = by_unit(scoped);
+    found.extend(by_unit(backups));
+    found.sort_by(|a, b| b.date.cmp(&a.date));
+    found
+}
+
+fn matching_backups(
+    backups: &Path,
+    date_of: impl Fn(&str, &Path) -> Option<String>,
+) -> Vec<SwitchBackup> {
     let mut found: Vec<SwitchBackup> = fs::read_dir(backups)
         .map(|entries| {
             entries
                 .filter_map(Result::ok)
                 .filter_map(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    let date = name.strip_prefix(&prefix)?;
                     let dir = e.path();
-                    (is_date(date) && complete_backup(&dir)).then(|| SwitchBackup {
-                        dir,
-                        date: date.to_owned(),
-                    })
+                    let date = date_of(&name, &dir)?;
+                    (is_date(&date) && complete_backup(&dir)).then_some(SwitchBackup { dir, date })
                 })
                 .collect()
         })

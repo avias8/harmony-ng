@@ -64,6 +64,12 @@ pub fn open_hub() -> Result<Opened, UsbError> {
     platform::open_hub()
 }
 
+/// Initialize HIDAPI's macOS run loop on the UI thread before starting USB polling.
+#[cfg(target_os = "macos")]
+pub fn initialize_on_main_thread() {
+    let _ = hidapi::HidApi::new();
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 mod platform {
     use std::time::Duration;
@@ -84,6 +90,12 @@ mod platform {
         let Some(&(model, info)) = found.first() else {
             return Err(UsbError::NotFound);
         };
+        if found.len() != 1 {
+            return Err(UsbError::Os {
+                detail: "Multiple Harmony Hubs detected. Connect only the Hub you want to use."
+                    .to_owned(),
+            });
+        }
         let device = info.open_device(&api).map_err(|error| UsbError::Busy {
             detail: format!(
                 "the {} is on USB but could not be opened ({error}); close any other program \
