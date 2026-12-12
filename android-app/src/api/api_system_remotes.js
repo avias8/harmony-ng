@@ -664,4 +664,14 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   async pairPlugin(id, action, host, pin = '') {
     return this.postJson('/api/plugins/pair', { id, action, host, pin }, { timeout: 20000 });
   }
+
+  // The network device pairing session (pair_session.c): GET its state; POST one step
+  // (discover, start, pin, finish, cancel). Each step answers at once with the new state.
+  async getPairSession() {
+    return this.request('/api/pair-session');
+  }
+
+  async pairSession(action, body = {}) {
+    return this.postJson('/api/pair-session', { action, ...body }, { timeout: 20000 });
+  }
 }

@@ -326,6 +326,16 @@ export function createSystemApi(client) {
       return client.postJson('/api/plugins/pair', { id, action, host, pin }, { timeout: 20000 });
     },
 
+    // The network device pairing session (pair_session.c): GET its state; POST one step
+    // (discover, start, pin, finish, cancel). Each step answers at once with the new state.
+    async getPairSession() {
+      return client.request('/api/pair-session');
+    },
+
+    async pairSession(action, body = {}) {
+      return client.postJson('/api/pair-session', { action, ...body }, { timeout: 20000 });
+    },
+
     // The Hub fetches every repository (20 s each at most); refresh skips its 10 minute cache
     async getPluginMarketplace(forceReload = false) {
       return client.request(`/api/plugins/marketplace${forceReload ? '?refresh=1' : ''}`, { timeout: 60000 });
