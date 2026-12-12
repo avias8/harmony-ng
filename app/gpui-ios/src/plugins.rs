@@ -13,7 +13,7 @@
 //! - **Install and update** are the same request: the Hub downloads the archive itself and checks
 //!   its SHA-256, so the phone needs no TLS client. It needs the unpacked size plus [`RESERVE`]
 //!   free; [`fits`] checks that first.
-//! - **Remove**: the plugin's files go; its settings stay on the Hub.
+//! - **Remove**: the Hub deletes the plugin and its saved data.
 
 use std::time::Duration;
 
@@ -181,7 +181,7 @@ pub fn install(hub: &Hub, offer: &Offer) -> Result<(), PluginError> {
     }
 }
 
-/// Removes a plugin's files (its settings stay). The Hub refuses while a device uses it.
+/// Removes a plugin and its saved data. The Hub refuses while a device uses it.
 pub fn remove(hub: &Hub, id: &str) -> Result<(), PluginError> {
     hub.post("/api/plugins/uninstall", json!({ "id": id }))?;
     Ok(())
@@ -448,7 +448,7 @@ mod tests {
         );
         assert_eq!(
             removed("Hello plugin"),
-            "Hello plugin was removed. Its settings stay on the Hub, for a later install."
+            "Hello plugin was removed along with its saved data and pairing keys."
         );
     }
 

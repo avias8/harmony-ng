@@ -456,10 +456,12 @@ pub fn install_button(entry: &Entry) -> Option<&'static str> {
 
 pub const INSTALLING: &str = "The Hub downloads and installs it (up to two minutes)…";
 pub const REMOVING: &str = "Removing…";
+pub const REMOVE_WARNING: &str =
+    "Remove deletes saved plugin data and pairing keys. Update keeps them.";
 
 /// After a removal.
 pub fn removed(name: &str) -> String {
-    format!("{name} was removed. Its settings stay on the Hub, for a later install.")
+    format!("{name} was removed along with its saved data and pairing keys.")
 }
 
 // After an install.

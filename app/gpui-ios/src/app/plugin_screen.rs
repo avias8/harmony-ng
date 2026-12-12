@@ -660,6 +660,7 @@ fn plugin_row(index: usize, entry: &Entry, busy: Option<&Busy>, cx: &mut Context
         );
     }
     if entry.installed.is_some() {
+        row = row.child(ui::subtitle(hng_plugins::text::REMOVE_WARNING));
         buttons = buttons.child(
             ui::button(("plugin-remove", index), "Remove", Tone::Tonal)
                 .h(px(40.))
