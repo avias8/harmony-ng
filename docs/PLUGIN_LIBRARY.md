@@ -142,6 +142,14 @@ pairing when the manifest has one, then `ADD_DEVICE`.
   unpacks it beside the old copy, then swaps them. When it does not fit: `no_room`.
 - **Compatibility:** an offer the marketplace marks `compatible: false` shows its reason and no
   Install button.
+- **One id, two plugins:** an offer and an installed plugin of the same id are one plugin only
+  when `same_source` says so: the repository of their homepages (`github.com/owner/repo`), else
+  their authors; with neither on both sides they count as one. Otherwise the entry is
+  `State::OtherSource`: "Installed from another source", the installed plugin's own
+  description, no Update, and on a suggested row no role or recommendation
+  (`suggested_line` → `None`). Example: our apple-tv-companion (id `apple-tv`) against the
+  official apple-tv. `GET /api/plugins` does not report the Hub's `.source.json`, so the
+  manifest's `homepage` and `author` are what the apps compare.
 - **Sign-in first:** no install is sent without a session; a `SignInOff` answer sends the user
   back to turn it on.
 - Each failure is shown with `problem(&Problem, Doing, Device)`, or `no_answer` when the Hub

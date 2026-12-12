@@ -412,6 +412,15 @@ pub fn row_line(entry: &Entry) -> String {
         (State::InstalledOnly, _) => {
             format!("Installed, version {installed} · not offered by any catalog")
         }
+        (State::OtherSource { installed }, Some(v)) => format!(
+            "Installed from another source, version {installed} · the catalog's {} {v} is a \
+             different plugin with the same id",
+            entry
+                .offer
+                .as_ref()
+                .map(|o| o.name.as_str())
+                .unwrap_or_default()
+        ),
         _ => String::new(),
     }
 }
@@ -535,6 +544,15 @@ pub fn role_name(role: crate::devices::Role) -> &'static str {
         Optional => "Optional",
         Advanced => "Advanced",
     }
+}
+
+/// A suggested row's line: its role and what it does, unless the plugin on the Hub under its id
+/// is another one (then its own description shows, and nothing is recommended about it).
+pub fn suggested_line(entry: &Entry, s: &crate::devices::Suggestion) -> Option<String> {
+    if matches!(entry.state(), State::OtherSource { .. }) {
+        return None;
+    }
+    Some(format!("{} · {}", role_name(s.role), suggestion_line(s)))
 }
 
 /// What a suggested plugin does for its thing.
@@ -975,6 +993,26 @@ mod tests {
             .unwrap()
             .title
             .contains("without a plugin"));
+        {
+            // a plugin of another source under a suggested id: no Update, no recommendation
+            let mut ours = crate::tests::installed("apple-tv", "0.2.0");
+            ours.manifest = Some(crate::Manifest {
+                homepage: Some("https://github.com/avias8/apple-tv-companion".to_owned()),
+                ..crate::Manifest::default()
+            });
+            let mut upstream = crate::tests::offer("apple-tv", "1.0.1");
+            upstream.name = "Apple TV (Companion Link)".to_owned();
+            upstream.homepage =
+                Some("https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv".to_owned());
+            let entry = Entry {
+                offer: Some(upstream),
+                installed: Some(ours),
+            };
+            assert!(row_line(&entry).starts_with("Installed from another source, version 0.2.0"));
+            assert_eq!(install_button(&entry), None);
+            let s = suggestions(&[Thing::AppleTv])[0];
+            assert_eq!(suggested_line(&entry, &s), None);
+        }
         assert!(check_app_name(" ").is_err());
         assert!(check_app_name(&"x".repeat(64)).is_err());
         assert!(check_app_name("Home Assistant").is_ok());
