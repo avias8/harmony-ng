@@ -595,7 +595,10 @@ static void job_start(unsigned gen) {
         cJSON_Delete(res);
         return;
     }
-    if (strcmp(stage, "pin_required") == 0) {
+    /* Normalize the PIN prompts used by existing plugins at the session boundary.
+     * The direct plugin route still returns the plugin's original status. */
+    if (strcmp(stage, "pin") == 0 || strcmp(stage, "need_pin") == 0 ||
+        strcmp(stage, "pin_required") == 0) {
         set_stage(gen, "pin_required", msg ? msg : "Enter the code shown on the device");
         cJSON_Delete(res);
         return;
