@@ -68,6 +68,10 @@ pub enum DecorKind {
     Ring,
     Rocker,
     Panel,
+    /// A touch key printed on the body (the Elite's ACTIVITIES and DEVICES, the Ultimate's star
+    /// and home): it works the remote's own screen and never reaches the Hub, so it never lights.
+    /// Its caption is printed on it.
+    TouchKey,
 }
 
 /// A remote's drawing.
@@ -95,20 +99,26 @@ impl Design {
     }
 }
 
-/// The kinds of remote, each with its drawing.
+/// The bodies of remote, each with its drawing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
-    /// Harmony remotes with a touchscreen: Ultimate, Ultimate One, Elite, 950, Touch, Pro.
-    Touchscreen,
+    /// Harmony Elite, Harmony 950 and the Harmony Pro 2400 Remote: the screen on top, the smart
+    /// home keys at the bottom.
+    Elite,
+    /// Harmony Ultimate, Ultimate One, Ultimate Home and Touch: the screen in the middle, the
+    /// transport keys above it.
+    Ultimate,
     /// The Harmony Companion: activity keys, smart home keys, number pad.
     Companion,
-    /// The Harmony Smart Control: the Companion's layout without its smart home keys.
+    /// The Harmony Smart Control: the Companion's keys, the transport keys where its smart home
+    /// keys are.
     SmartControl,
     /// A Bluetooth LE remote of the Google TV kind.
     Bluetooth,
     /// The PlayStation 3 Blu-ray remote.
     Ps3,
-    /// An RF remote whose model the Hub does not know.
+    /// An RF remote whose model the Hub does not know (yet: a touchscreen remote is unknown until
+    /// it reports its skin).
     Generic,
 }
 
@@ -116,7 +126,8 @@ impl Family {
     /// Its name, for a remote whose model name the Hub does not give.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Touchscreen => "Harmony touchscreen remote",
+            Self::Elite => "Harmony Elite",
+            Self::Ultimate => "Harmony Ultimate",
             Self::Companion => "Harmony Companion",
             Self::SmartControl => "Harmony Smart Control",
             Self::Bluetooth => "Bluetooth remote",
@@ -127,13 +138,110 @@ impl Family {
 
     pub fn design(self) -> &'static Design {
         match self {
-            Self::Touchscreen => touchscreen(),
+            Self::Elite => elite(),
+            Self::Ultimate => ultimate(),
             Self::Companion => companion(),
             Self::SmartControl => smart_control(),
             Self::Bluetooth => bluetooth(),
             Self::Ps3 => ps3(),
             Self::Generic => generic(),
         }
+    }
+
+    /// Whether it has a touchscreen.
+    pub fn has_screen(self) -> bool {
+        self.design().screen.is_some()
+    }
+}
+
+/// The remote models the Hub tells apart (`slots[].model` of `GET /api/rf/status`, from
+/// `rf_model_id_for()` in `payload/source/rf_state.c`), and the two Bluetooth remotes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Model {
+    Ultimate,
+    UltimateOne,
+    UltimateHome,
+    Elite,
+    Harmony950,
+    Pro2400,
+    /// A touchscreen remote with a skin the stock table does not list.
+    Touch,
+    Companion,
+    SmartControl,
+    Bluetooth,
+    Ps3,
+    /// `unknown`, or a model id this crate does not know.
+    Unknown,
+}
+
+impl Model {
+    /// Every model, in the order of the Hub's table.
+    pub const ALL: [Model; 12] = [
+        Self::Ultimate,
+        Self::UltimateOne,
+        Self::UltimateHome,
+        Self::Elite,
+        Self::Harmony950,
+        Self::Pro2400,
+        Self::Touch,
+        Self::Companion,
+        Self::SmartControl,
+        Self::Bluetooth,
+        Self::Ps3,
+        Self::Unknown,
+    ];
+
+    /// From an RF slot's `model`.
+    pub fn from_rf_id(id: &str) -> Self {
+        match id {
+            "ultimate" => Self::Ultimate,
+            "ultimate_one" => Self::UltimateOne,
+            "ultimate_home" => Self::UltimateHome,
+            "elite" => Self::Elite,
+            "950" => Self::Harmony950,
+            "pro_2400" => Self::Pro2400,
+            "touch" => Self::Touch,
+            "companion" => Self::Companion,
+            "smart_control" => Self::SmartControl,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// The product's name, as the Hub's `model_name` gives it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ultimate => "Harmony Ultimate",
+            Self::UltimateOne => "Harmony Ultimate One",
+            Self::UltimateHome => "Harmony Ultimate Home",
+            Self::Elite => "Harmony Elite",
+            Self::Harmony950 => "Harmony 950",
+            Self::Pro2400 => "Harmony Pro 2400 Remote",
+            Self::Touch => "Harmony Touch",
+            Self::Companion => "Harmony Companion",
+            Self::SmartControl => "Harmony Smart Control",
+            Self::Bluetooth => Family::Bluetooth.name(),
+            Self::Ps3 => Family::Ps3.name(),
+            Self::Unknown => Family::Generic.name(),
+        }
+    }
+
+    /// Its body.
+    pub fn family(self) -> Family {
+        match self {
+            Self::Elite | Self::Harmony950 | Self::Pro2400 => Family::Elite,
+            Self::Ultimate | Self::UltimateOne | Self::UltimateHome | Self::Touch => {
+                Family::Ultimate
+            }
+            Self::Companion => Family::Companion,
+            Self::SmartControl => Family::SmartControl,
+            Self::Bluetooth => Family::Bluetooth,
+            Self::Ps3 => Family::Ps3,
+            Self::Unknown => Family::Generic,
+        }
+    }
+
+    pub fn design(self) -> &'static Design {
+        self.family().design()
     }
 }
 
@@ -270,78 +378,272 @@ const RF_DPAD: [&[&str]; 5] = [
 ];
 const RF_COLOURS: [&[&str]; 4] = [&["Red"], &["Green"], &["Yellow"], &["Blue"]];
 
-/// Ultimate, Elite, 950, Touch: the screen on top, the keys below it.
-pub fn touchscreen() -> &'static Design {
+/// A point of the Elite's front as the web UI's key editor traced it from a photo
+/// (`frontend/src/views/setup/remote-buttons.js`: its body is 560 wide with its corner at
+/// (40, 10)), in this drawing's units.
+fn traced(x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    const S: f32 = 5.6;
+    ((x - 40.0) / S, (y - 10.0) / S, w / S, h / S)
+}
+
+/// The same, moved down by `dy` units.
+fn traced_down(dy: f32, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    let (x, y, w, h) = traced(x, y, w, h);
+    (x, y + dy, w, h)
+}
+
+/// The Elite's front: Off above the screen, ACTIVITIES and DEVICES under it (touch keys that stay
+/// on the remote), the transport keys, Exit and Menu, the D-pad between the volume and channel
+/// rockers, Mute and Back, DVR, Guide and Info, the colour keys, and the smart home keys at the
+/// bottom: two lights, two plugs and the dimmer between them (`Ha1`..`Ha4` left to right, then
+/// down, as the web UI's key editor has them).
+fn elite_front() -> Design {
+    let (mut decor, mut keys) = (Vec::new(), Vec::new());
+    keys.push(key(
+        &["PowerOffActivity", "PwrOff"],
+        "OFF",
+        traced(125.0, 88.0, 92.0, 30.0),
+        true,
+        Tone::Power,
+    ));
+    let screen = traced(118.0, 192.0, 398.0, 532.0);
+    for (label, x) in [("ACTIVITIES", 110.0), ("DEVICES", 378.0)] {
+        let (x, y, w, h) = traced(x, 848.0, 142.0, 45.0);
+        decor.push(Decor {
+            rect: Rect::new(x, y, w, h),
+            radius: 1.0,
+            kind: DecorKind::TouchKey,
+            caption: label,
+        });
+    }
+    keys.push(plain(&["Rewind"], "◀◀", traced(97.0, 950.0, 145.0, 50.0)));
+    keys.push(key(
+        &["Play"],
+        "▶",
+        traced(276.0, 948.0, 80.0, 66.0),
+        false,
+        Tone::Accent,
+    ));
+    keys.push(plain(
+        &["FastForward"],
+        "▶▶",
+        traced(392.0, 950.0, 143.0, 50.0),
+    ));
+    keys.push(plain(&["Record"], "●", traced(97.0, 1032.0, 145.0, 50.0)));
+    keys.push(plain(&["Pause"], "II", traced(276.0, 1018.0, 80.0, 66.0)));
+    keys.push(plain(&["Stop"], "■", traced(392.0, 1032.0, 143.0, 50.0)));
+    keys.push(plain(&["Exit"], "EXIT", traced(97.0, 1112.0, 173.0, 53.0)));
+    keys.push(plain(&["Menu"], "MENU", traced(362.0, 1112.0, 173.0, 53.0)));
+    // the rockers are as tall as the photo's, a little slimmer to keep clear of the D-pad's arrows
+    let (_, ry, _, rh) = traced(95.0, 1195.0, 110.0, 215.0);
+    rocker(
+        &mut decor,
+        &mut keys,
+        (9.8, ry, 16.0, rh),
+        &["VolumeUp", "VolUp"],
+        &["VolumeDown", "VolDown"],
+        "VOL",
+    );
+    rocker(
+        &mut decor,
+        &mut keys,
+        (74.2, ry, 16.0, rh),
+        &["ChannelUp", "ChUp"],
+        &["ChannelDown", "ChDown"],
+        "CH",
+    );
+    let (cx, cy, _, _) = traced(316.0, 1300.0, 0.0, 0.0);
+    dpad(&mut decor, &mut keys, (cx, cy, 24.0), RF_DPAD);
+    // room under the rockers for their captions
+    let dy = 5.0;
+    keys.push(plain(
+        &["VolumeMute", "Mute"],
+        "MUTE",
+        traced_down(dy, 97.0, 1438.0, 173.0, 52.0),
+    ));
+    // the Hub names Back, the Elite's Prev key and 0x0046 all "Back"
+    keys.push(plain(
+        &["Back", "PrevChannel"],
+        "BACK",
+        traced_down(dy, 362.0, 1438.0, 173.0, 52.0),
+    ));
+    keys.push(plain(
+        &["Dvr"],
+        "DVR",
+        traced_down(dy, 97.0, 1532.0, 141.0, 53.0),
+    ));
+    keys.push(plain(
+        &["Guide"],
+        "GUIDE",
+        traced_down(dy, 247.0, 1532.0, 140.0, 53.0),
+    ));
+    keys.push(plain(
+        &["Info"],
+        "INFO",
+        traced_down(dy, 396.0, 1532.0, 139.0, 53.0),
+    ));
+    let tones = [Tone::Red, Tone::Green, Tone::Yellow, Tone::Blue];
+    for ((names, tone), x) in RF_COLOURS
+        .into_iter()
+        .zip(tones)
+        .zip([97.0, 215.0, 332.0, 450.0])
+    {
+        keys.push(key(
+            names,
+            "",
+            traced_down(dy, x, 1618.0, 86.0, 44.0),
+            false,
+            tone,
+        ));
+    }
+    keys.push(plain(
+        &["Ha1"],
+        "LIGHT 1",
+        traced_down(dy, 97.0, 1690.0, 145.0, 52.0),
+    ));
+    keys.push(plain(
+        &["RockerUp"],
+        "+",
+        traced_down(dy, 276.0, 1690.0, 80.0, 66.0),
+    ));
+    keys.push(plain(
+        &["Ha2"],
+        "PLUG 1",
+        traced_down(dy, 392.0, 1690.0, 143.0, 52.0),
+    ));
+    keys.push(plain(
+        &["Ha3"],
+        "LIGHT 2",
+        traced_down(dy, 97.0, 1772.0, 145.0, 52.0),
+    ));
+    keys.push(plain(
+        &["RockerDown"],
+        "−",
+        traced_down(dy, 276.0, 1760.0, 80.0, 66.0),
+    ));
+    keys.push(plain(
+        &["Ha4"],
+        "PLUG 2",
+        traced_down(dy, 392.0, 1772.0, 143.0, 52.0),
+    ));
+    let height = 1880.0 / 5.6 + dy;
+    let (sx, sy, sw, sh) = screen;
+    Design {
+        width: 100.0,
+        height,
+        radius: 130.0 / 5.6,
+        screen: Some(Rect::new(sx, sy, sw, sh)),
+        decor,
+        keys,
+    }
+}
+
+/// Harmony Elite, Harmony 950 and the Harmony Pro 2400 Remote: one body, the screen on top,
+/// the smart home keys at the bottom.
+pub fn elite() -> &'static Design {
+    static D: OnceLock<Design> = OnceLock::new();
+    D.get_or_init(elite_front)
+}
+
+/// Harmony Ultimate, Ultimate One, Ultimate Home and Touch: one body, measured from a photo of a
+/// Harmony Ultimate. The screen sits in the middle: Off, the transport keys and the star and home
+/// touch keys (which stay on the remote) above it; Exit and Menu, the D-pad between the volume and
+/// channel rockers, Mute and Back, DVR, Guide and Info and the colour keys below it. No smart home
+/// keys.
+pub fn ultimate() -> &'static Design {
     static D: OnceLock<Design> = OnceLock::new();
     D.get_or_init(|| {
         let (mut decor, mut keys) = (Vec::new(), Vec::new());
-        row3(
-            &mut keys,
-            126.0,
-            11.0,
-            22.0,
-            [
-                (&["Menu"], "MENU"),
-                (&["Guide"], "GUIDE"),
-                (&["Info"], "INFO"),
-            ],
-        );
-        dpad(&mut decor, &mut keys, (50.0, 172.0, 29.0), RF_DPAD);
-        keys.push(dot(&["Back"], "BACK", 15.0, 210.0, 15.0));
-        keys.push(dot(&["Exit"], "EXIT", 85.0, 210.0, 15.0));
+        keys.push(key(
+            &["PowerOffActivity", "PwrOff"],
+            "OFF",
+            (15.0, 23.0, 14.0, 6.0),
+            true,
+            Tone::Power,
+        ));
+        keys.push(plain(&["Rewind"], "◀◀", (10.0, 35.0, 25.0, 10.0)));
+        keys.push(key(
+            &["Play"],
+            "▶",
+            (41.0, 34.0, 18.0, 12.0),
+            false,
+            Tone::Accent,
+        ));
+        keys.push(plain(&["FastForward"], "▶▶", (65.0, 35.0, 25.0, 10.0)));
+        keys.push(plain(&["Record"], "●", (10.0, 49.0, 25.0, 10.0)));
+        keys.push(plain(&["Pause"], "II", (41.0, 48.0, 18.0, 12.0)));
+        keys.push(plain(&["Stop"], "■", (65.0, 49.0, 25.0, 10.0)));
+        for (label, x) in [("★", 21.0), ("⌂", 63.0)] {
+            decor.push(Decor {
+                rect: Rect::new(x, 65.0, 16.0, 8.0),
+                radius: 1.0,
+                kind: DecorKind::TouchKey,
+                caption: label,
+            });
+        }
+        let screen = Rect::new(14.5, 80.0, 71.0, 90.0);
+        keys.push(plain(&["Exit"], "EXIT", (12.0, 189.0, 30.0, 10.0)));
+        keys.push(plain(&["Menu"], "MENU", (58.0, 189.0, 30.0, 10.0)));
+        let cy = 225.0;
+        dpad(&mut decor, &mut keys, (50.0, cy, 22.0), RF_DPAD);
         rocker(
             &mut decor,
             &mut keys,
-            (9.0, 226.0, 18.0, 54.0),
-            &["VolumeUp"],
-            &["VolumeDown"],
+            (9.0, cy - 19.0, 16.0, 38.0),
+            &["VolumeUp", "VolUp"],
+            &["VolumeDown", "VolDown"],
             "VOL",
         );
         rocker(
             &mut decor,
             &mut keys,
-            (73.0, 226.0, 18.0, 54.0),
-            &["ChannelUp"],
-            &["ChannelDown"],
+            (75.0, cy - 19.0, 16.0, 38.0),
+            &["ChannelUp", "ChUp"],
+            &["ChannelDown", "ChDown"],
             "CH",
         );
-        keys.push(dot(&["VolumeMute"], "MUTE", 50.0, 238.0, 16.0));
-        keys.push(dot(&["Dvr"], "DVR", 50.0, 266.0, 13.0));
+        // room under the rockers for their captions
+        keys.push(plain(
+            &["VolumeMute", "Mute"],
+            "MUTE",
+            (12.0, 254.0, 30.0, 10.0),
+        ));
+        keys.push(plain(
+            &["Back", "PrevChannel"],
+            "BACK",
+            (58.0, 254.0, 30.0, 10.0),
+        ));
         row3(
             &mut keys,
-            292.0,
-            12.0,
+            270.0,
+            10.0,
             22.0,
             [
-                (&["Rewind"], "◀◀"),
-                (&["Play"], "▶"),
-                (&["FastForward"], "▶▶"),
+                (&["Dvr"], "DVR"),
+                (&["Guide"], "GUIDE"),
+                (&["Info"], "INFO"),
             ],
         );
-        row3(
-            &mut keys,
-            310.0,
-            12.0,
-            22.0,
-            [(&["Record"], "●"), (&["Pause"], "II"), (&["Stop"], "■")],
-        );
-        colours(&mut keys, RF_COLOURS, 332.0, 12.0, 15.0);
+        colours(&mut keys, RF_COLOURS, 286.0, 12.0, 15.0);
         Design {
             width: 100.0,
-            height: 356.0,
-            radius: 22.0,
-            screen: Some(Rect::new(10.0, 14.0, 80.0, 102.0)),
+            height: 318.0,
+            radius: 32.0,
+            screen: Some(screen),
             decor,
             keys,
         }
     })
 }
 
-/// The Companion's and the Smart Control's layout: activity keys on top, no screen.
+/// The Companion's and the Smart Control's front, in the order the Android app's remote shells
+/// have it: Off, the three activity keys, then the smart home keys (Companion) or the transport
+/// keys (Smart Control), the colour keys, DVR, Guide and Info, Exit and Menu, the D-pad between
+/// the rockers, Mute and Back, then the Companion's transport keys and the number pad.
 fn harmony_keys(smart_home: bool) -> Design {
     let (mut decor, mut keys) = (Vec::new(), Vec::new());
     keys.push(key(
-        &["PowerOffActivity"],
+        &["PowerOffActivity", "PwrOff"],
         "OFF",
         (74.0, 10.0, 16.0, 16.0),
         true,
@@ -353,89 +655,107 @@ fn harmony_keys(smart_home: bool) -> Design {
         14.0,
         24.0,
         [
-            (&["WatchTVActivity"], "TV"),
             (&["MusicActivity"], "MUSIC"),
+            (&["WatchTVActivity"], "TV"),
             (&["MovieActivity"], "MOVIE"),
         ],
     );
+    let transport = |keys: &mut Vec<Key>, y: f32| {
+        row3(
+            keys,
+            y,
+            11.0,
+            22.0,
+            [
+                (&["Rewind"], "◀◀"),
+                (&["Play"], "▶"),
+                (&["FastForward"], "▶▶"),
+            ],
+        );
+        row3(
+            keys,
+            y + 16.0,
+            11.0,
+            22.0,
+            [(&["Record"], "●"), (&["Pause"], "II"), (&["Stop"], "■")],
+        );
+    };
     let mut y = 54.0;
     if smart_home {
-        // the Hub numbers them down each column: Ha1 and Ha2 the lights, Ha3 and Ha4 the plugs
+        // lights left, the dimmer in the middle, plugs right: Ha1 and Ha2 the top row
         decor.push(Decor {
-            rect: Rect::new(8.0, y - 2.0, 84.0, 34.0),
+            rect: Rect::new(8.0, y - 3.0, 84.0, 34.0),
             radius: 6.0,
             kind: DecorKind::Panel,
             caption: "",
         });
-        keys.push(plain(&["Ha1"], "LIGHT 1", (12.0, y + 1.0, 26.0, 12.0)));
-        keys.push(plain(&["Ha2"], "LIGHT 2", (12.0, y + 16.0, 26.0, 12.0)));
-        keys.push(plain(&["Ha3"], "PLUG 1", (42.0, y + 1.0, 26.0, 12.0)));
-        keys.push(plain(&["Ha4"], "PLUG 2", (42.0, y + 16.0, 26.0, 12.0)));
+        keys.push(plain(&["Ha1"], "LIGHT 1", (12.0, y, 25.0, 12.0)));
+        keys.push(plain(&["Ha2"], "PLUG 1", (63.0, y, 25.0, 12.0)));
+        keys.push(plain(&["Ha3"], "LIGHT 2", (12.0, y + 16.0, 25.0, 12.0)));
+        keys.push(plain(&["Ha4"], "PLUG 2", (63.0, y + 16.0, 25.0, 12.0)));
         rocker(
             &mut decor,
             &mut keys,
-            (74.0, y + 1.0, 14.0, 27.0),
+            (42.0, y, 16.0, 28.0),
             &["RockerUp"],
             &["RockerDown"],
             "",
         );
-        y += 42.0;
+        y += 40.0;
+    } else {
+        transport(&mut keys, y);
+        y += 34.0;
     }
+    colours(&mut keys, RF_COLOURS, y, 12.0, 15.0);
+    y += 12.0;
     row3(
         &mut keys,
         y,
         11.0,
         22.0,
         [
-            (&["Menu"], "MENU"),
+            (&["Dvr"], "DVR"),
             (&["Guide"], "GUIDE"),
             (&["Info"], "INFO"),
         ],
     );
+    y += 16.0;
+    keys.push(plain(&["Exit"], "EXIT", (12.0, y, 30.0, 11.0)));
+    keys.push(plain(&["Menu"], "MENU", (58.0, y, 30.0, 11.0)));
     let cy = y + 44.0;
     dpad(&mut decor, &mut keys, (50.0, cy, 27.0), RF_DPAD);
-    keys.push(dot(&["Back"], "BACK", 15.0, cy + 34.0, 14.0));
-    keys.push(dot(&["Exit"], "EXIT", 85.0, cy + 34.0, 14.0));
-    let ry = cy + 48.0;
     rocker(
         &mut decor,
         &mut keys,
-        (9.0, ry, 18.0, 50.0),
-        &["VolumeUp"],
-        &["VolumeDown"],
+        (8.0, cy - 25.0, 17.0, 50.0),
+        &["VolumeUp", "VolUp"],
+        &["VolumeDown", "VolDown"],
         "VOL",
     );
     rocker(
         &mut decor,
         &mut keys,
-        (73.0, ry, 18.0, 50.0),
-        &["ChannelUp"],
-        &["ChannelDown"],
+        (75.0, cy - 25.0, 17.0, 50.0),
+        &["ChannelUp", "ChUp"],
+        &["ChannelDown", "ChDown"],
         "CH",
     );
-    keys.push(dot(&["VolumeMute"], "MUTE", 50.0, ry + 11.0, 15.0));
-    keys.push(dot(&["Dvr"], "DVR", 50.0, ry + 36.0, 12.0));
-    let ty = ry + 64.0; // room for the rockers' captions
-    row3(
-        &mut keys,
-        ty,
-        11.0,
-        22.0,
-        [
-            (&["Rewind"], "◀◀"),
-            (&["Play"], "▶"),
-            (&["FastForward"], "▶▶"),
-        ],
-    );
-    row3(
-        &mut keys,
-        ty + 16.0,
-        11.0,
-        22.0,
-        [(&["Record"], "●"), (&["Pause"], "II"), (&["Stop"], "■")],
-    );
-    colours(&mut keys, RF_COLOURS, ty + 34.0, 12.0, 15.0);
-    let ny = ty + 48.0;
+    y = cy + 38.0; // room under the rockers for their captions
+    keys.push(plain(
+        &["VolumeMute", "Mute"],
+        "MUTE",
+        (12.0, y, 30.0, 11.0),
+    ));
+    keys.push(plain(
+        &["Back", "PrevChannel"],
+        "BACK",
+        (58.0, y, 30.0, 11.0),
+    ));
+    y += 18.0;
+    if smart_home {
+        transport(&mut keys, y);
+        y += 34.0;
+    }
     let pad: [[(&[&str], &str); 3]; 4] = [
         [
             (&["Number1"], "1"),
@@ -455,15 +775,15 @@ fn harmony_keys(smart_home: bool) -> Design {
         [
             (&["NumberPlus"], "–"),
             (&["Number0"], "0"),
-            (&["NumberEnter"], "E"),
+            (&["NumberEnter", "Enter"], "E"),
         ],
     ];
     for (i, row) in pad.into_iter().enumerate() {
-        row3(&mut keys, ny + i as f32 * 15.0, 11.0, 22.0, row);
+        row3(&mut keys, y + i as f32 * 15.0, 11.0, 22.0, row);
     }
     Design {
         width: 100.0,
-        height: ny + 4.0 * 15.0 + 8.0,
+        height: y + 4.0 * 15.0 + 8.0,
         radius: 20.0,
         screen: None,
         decor,
@@ -774,8 +1094,9 @@ pub fn generic() -> &'static Design {
 mod tests {
     use super::*;
 
-    const ALL: [Family; 6] = [
-        Family::Touchscreen,
+    const ALL: [Family; 7] = [
+        Family::Elite,
+        Family::Ultimate,
         Family::Companion,
         Family::SmartControl,
         Family::Bluetooth,
@@ -848,8 +1169,25 @@ mod tests {
             "Menu",
             "Back",
         ] {
-            assert!(Family::Touchscreen.design().key_for(k).is_some(), "{k}");
+            assert!(Family::Elite.design().key_for(k).is_some(), "{k}");
+            assert!(Family::Ultimate.design().key_for(k).is_some(), "{k}");
         }
+        for k in [
+            "PowerOffActivity",
+            "Ha1",
+            "Ha4",
+            "RockerUp",
+            "RockerDown",
+            "Dvr",
+            "Red",
+        ] {
+            assert!(Family::Elite.design().key_for(k).is_some(), "{k}");
+        }
+        assert!(Family::Ultimate.design().key_for("Ha1").is_none());
+        assert!(Family::Ultimate
+            .design()
+            .key_for("PowerOffActivity")
+            .is_some());
         for k in [
             "PowerOffActivity",
             "WatchTVActivity",
@@ -861,6 +1199,9 @@ mod tests {
             assert!(Family::Companion.design().key_for(k).is_some(), "{k}");
         }
         assert!(Family::SmartControl.design().key_for("Ha1").is_none());
+        for k in ["Rewind", "Play", "Number0", "MusicActivity", "Guide"] {
+            assert!(Family::SmartControl.design().key_for(k).is_some(), "{k}");
+        }
         for k in ["up", "select", "vol_up", "netflix", "home", "back"] {
             assert!(Family::Bluetooth.design().key_for(k).is_some(), "{k}");
         }
@@ -868,6 +1209,48 @@ mod tests {
             "triangle", "cross", "square", "back", "home", "select", "l1", "start", "1", "eject",
         ] {
             assert!(Family::Ps3.design().key_for(k).is_some(), "{k}");
+        }
+    }
+
+    #[test]
+    fn every_model_has_its_body() {
+        use Model::*;
+        assert_eq!(Model::from_rf_id("elite"), Elite);
+        assert_eq!(Model::from_rf_id("950"), Harmony950);
+        assert_eq!(Model::from_rf_id("pro_2400"), Pro2400);
+        assert_eq!(Model::from_rf_id("ultimate_home"), UltimateHome);
+        assert_eq!(Model::from_rf_id("touch"), Touch);
+        assert_eq!(Model::from_rf_id("unknown"), Unknown);
+        assert_eq!(Model::from_rf_id("something_new"), Unknown);
+        for m in [Elite, Harmony950, Pro2400] {
+            assert_eq!(m.family(), Family::Elite, "{m:?}");
+        }
+        for m in [Ultimate, UltimateOne, UltimateHome, Touch] {
+            assert_eq!(m.family(), Family::Ultimate, "{m:?}");
+        }
+        for m in Model::ALL {
+            // the touchscreen models have a screen, the others none
+            let screen = matches!(m.family(), Family::Elite | Family::Ultimate);
+            assert_eq!(m.family().has_screen(), screen, "{m:?}");
+            assert!(!m.name().is_empty());
+        }
+    }
+
+    #[test]
+    fn touch_keys_are_on_the_body_and_clear_of_the_keys() {
+        for f in [Family::Elite, Family::Ultimate] {
+            let d = f.design();
+            let touch: Vec<_> = d
+                .decor
+                .iter()
+                .filter(|x| x.kind == DecorKind::TouchKey)
+                .collect();
+            assert_eq!(touch.len(), 2, "{f:?}");
+            for t in touch {
+                assert!(inside(t.rect, d), "{f:?}");
+                assert!(d.keys.iter().all(|k| !overlap(k.rect, t.rect)), "{f:?}");
+                assert!(!overlap(t.rect, d.screen.unwrap()), "{f:?}");
+            }
         }
     }
 }

@@ -18,7 +18,7 @@ pub mod api;
 pub mod design;
 pub mod text;
 
-pub use design::Family;
+pub use design::{Family, Model};
 
 /// How the Hub reaches a remote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +44,9 @@ pub struct Remote {
     /// Stable across restarts: the RF remote's `remote_id`, or `bluetooth` / `ps3`.
     pub id: String,
     pub kind: Kind,
+    /// The product, as the Hub tells it.
+    pub model: Model,
+    /// Its body, which says how it is drawn: `model.family()`.
     pub family: Family,
     /// The model's name ("Harmony Companion"), for people.
     pub name: String,
@@ -68,17 +71,6 @@ pub struct Remotes {
 
 /// An RF remote heard from within this many seconds counts as connected.
 const RF_RECENT_S: u64 = 60;
-
-fn rf_family(model: &str) -> Family {
-    match model {
-        "ultimate" | "ultimate_one" | "ultimate_home" | "elite" | "950" | "pro_2400" | "touch" => {
-            Family::Touchscreen
-        }
-        "companion" => Family::Companion,
-        "smart_control" => Family::SmartControl,
-        _ => Family::Generic,
-    }
-}
 
 /// An address the Hub reports for a remote it has: not empty, not all zero.
 fn real_address(v: Option<&Value>) -> bool {
@@ -111,12 +103,13 @@ impl Remotes {
             .filter_map(|s| {
                 let slot = u8::try_from(s.get("slot")?.as_u64()?).ok()?;
                 let model = s.get("model").and_then(Value::as_str).unwrap_or("unknown");
-                let family = rf_family(model);
+                let model = Model::from_rf_id(model);
+                let family = model.family();
                 let name = s
                     .get("model_name")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
-                    .unwrap_or_else(|| family.name().to_owned());
+                    .unwrap_or_else(|| model.name().to_owned());
                 let id = s
                     .get("remote_id")
                     .and_then(Value::as_str)
@@ -136,6 +129,7 @@ impl Remotes {
                 Some(Remote {
                     id,
                     kind: Kind::Rf { slot },
+                    model,
                     family,
                     name,
                     battery,
@@ -153,6 +147,7 @@ impl Remotes {
         self.bluetooth = (running && pinned).then(|| Remote {
             id: "bluetooth".to_owned(),
             kind: Kind::Bluetooth,
+            model: Model::Bluetooth,
             family: Family::Bluetooth,
             name: Family::Bluetooth.name().to_owned(),
             battery: None,
@@ -166,6 +161,7 @@ impl Remotes {
         self.ps3 = bd.filter(|b| real_address(b.get("addr"))).map(|b| Remote {
             id: "ps3".to_owned(),
             kind: Kind::Ps3,
+            model: Model::Ps3,
             family: Family::Ps3,
             name: Family::Ps3.name().to_owned(),
             battery: None,
@@ -417,7 +413,8 @@ mod tests {
         assert!(r.rf_running);
         assert_eq!(r.rf.len(), 2, "an inactive slot is no remote");
         assert_eq!(r.rf[0].id, "20140101120000-000002");
-        assert_eq!(r.rf[0].family, Family::Touchscreen);
+        assert_eq!(r.rf[0].family, Family::Ultimate);
+        assert_eq!(r.rf[0].model, Model::Ultimate);
         assert_eq!(
             r.rf[0].battery,
             Some(Battery {
@@ -429,9 +426,37 @@ mod tests {
         assert_eq!(r.rf[1].id, "rf-slot-2", "no remote_id: the slot");
         assert_eq!(
             r.rf[1].name, "Harmony Companion",
-            "no model_name: the family's"
+            "no model_name: the model's"
         );
         assert!(!r.rf[1].connected, "not heard from in an hour");
+    }
+
+    #[test]
+    fn each_model_is_drawn_as_its_body() {
+        let mut r = Remotes::default();
+        r.apply_rf_status(&json!({"running": true, "slots": [
+            {"slot": 1, "model": "950", "model_name": null, "active": true},
+            {"slot": 2, "model": "pro_2400", "model_name": "Harmony Pro 2400 Remote", "active": true},
+            {"slot": 3, "model": "smart_control", "model_name": null, "active": true},
+            {"slot": 4, "model": "unknown", "model_name": null, "active": true}
+        ]}));
+        let got: Vec<_> =
+            r.rf.iter()
+                .map(|x| (x.model, x.family, x.name.as_str()))
+                .collect();
+        assert_eq!(
+            got,
+            [
+                (Model::Harmony950, Family::Elite, "Harmony 950"),
+                (Model::Pro2400, Family::Elite, "Harmony Pro 2400 Remote"),
+                (
+                    Model::SmartControl,
+                    Family::SmartControl,
+                    "Harmony Smart Control"
+                ),
+                (Model::Unknown, Family::Generic, "Harmony remote"),
+            ]
+        );
     }
 
     #[test]
