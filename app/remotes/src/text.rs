@@ -36,7 +36,7 @@ fn message(title: impl Into<String>, detail: impl Into<String>) -> Message {
 /// The start screen's choice and the line at the end of the install.
 pub const START_CHOICE: (&str, &str) = (
     "Remote management",
-    "The remotes it knows, with each key you press lit up. Unpair one, or pair a PS3 remote.",
+    "See its remotes and each key you press. Pair or unpair one.",
 );
 pub const AFTER_INSTALL: (&str, &str) = (
     "Check your remotes",

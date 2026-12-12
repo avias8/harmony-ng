@@ -199,94 +199,184 @@ impl Setup {
 
     pub fn start_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // the start screen watches USB too (`looks_on_usb`): installing needs a Hub plugged in
-        let plugged = !matches!(self.detection, Detection::Looking);
-        let usb_line = match &self.detection {
-            Detection::Found(status) => status_chip(
-                theme::live(),
-                &match &status.system {
-                    System::Stock {
-                        version: Some(v), ..
-                    } => format!("A Hub is plugged in: Logitech firmware {v}"),
-                    System::HarmonyNg => "A Hub is plugged in: it runs Harmony-NG".to_owned(),
-                    _ => "A Hub is plugged in".to_owned(),
-                },
-                false,
-            )
-            .into_any_element(),
-            Detection::Problem { title, .. } => {
-                status_chip(theme::warning(), title, false).into_any_element()
-            }
-            Detection::Looking => status_chip(
-                theme::text_variant(),
-                "No Hub plugged into this computer",
-                false,
-            )
-            .into_any_element(),
+        let look = match &self.detection {
+            Detection::Looking => HubLook::Unplugged,
+            Detection::Found(_) => HubLook::Live,
+            Detection::Problem { .. } => HubLook::Idle,
         };
-        let install = if plugged {
-            action_row(
-                "start-install",
-                "Install Harmony-NG on a Hub",
-                "A Hub with Logitech's firmware, plugged into this computer by USB.",
-                cx,
-                |this, window, cx| this.begin(Flow::Install, window, cx),
-            )
-            .into_any_element()
-        } else {
-            action_row_off(
-                "start-install",
-                "Install Harmony-NG on a Hub",
-                "Plug the Hub into this computer with a USB cable that carries data first.",
-            )
-            .into_any_element()
-        };
+        let row = |a: AnyElement, b: AnyElement| div().flex().gap_3().child(a).child(b);
         step_layout(
             self.narrow,
-            hub_illustration(match &self.detection {
-                Detection::Looking => HubLook::Unplugged,
-                Detection::Found(_) => HubLook::Live,
-                Detection::Problem { .. } => HubLook::Idle,
-            }),
+            hub_illustration(look),
             "What would you like to do?",
-            "This app installs Harmony-NG on a Logitech Harmony Hub, keeps it up to date and \
-             puts things back when something went wrong. Everything is backed up to this \
-             computer before a Hub changes.",
+            "Harmony-NG gives a Logitech Harmony Hub new life. Every change starts with a backup \
+             on this computer.",
             div()
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().flex().child(usb_line))
-                .child(install)
-                .child(action_row(
-                    "start-update",
-                    "Update a Hub",
-                    "A Hub that runs Harmony-NG, on your network: bring it to this release.",
-                    cx,
-                    |this, window, cx| this.begin(Flow::Update, window, cx),
+                .child(self.usb_card(cx))
+                .child(
+                    div()
+                        .pt(px(8.0))
+                        .child(field_label("A Hub on your network")),
+                )
+                .child(row(
+                    start_tile(
+                        "start-update",
+                        "↑".into_any_element(),
+                        "Update a Hub",
+                        "Bring a Harmony-NG Hub to this release.",
+                        cx,
+                        |this, window, cx| this.begin(Flow::Update, window, cx),
+                    )
+                    .into_any_element(),
+                    start_tile(
+                        "start-recover",
+                        "↩".into_any_element(),
+                        "Recover a Hub",
+                        "Put back a backup, or go back to Logitech's firmware.",
+                        cx,
+                        |this, window, cx| this.begin(Flow::Recover, window, cx),
+                    )
+                    .into_any_element(),
                 ))
-                .child(action_row(
-                    "start-recover",
-                    "Recover a Hub",
-                    "Put back a backup of its setup, or take it back to Logitech's firmware.",
-                    cx,
-                    |this, window, cx| this.begin(Flow::Recover, window, cx),
-                ))
-                .child(action_row(
-                    "start-plugins",
-                    text::start_choice().title,
-                    text::start_choice().detail,
-                    cx,
-                    |this, window, cx| this.begin(Flow::Plugins, window, cx),
-                ))
-                .child(action_row(
-                    "start-remotes",
-                    hng_core::hub::remotes::text::START_CHOICE.0,
-                    hng_core::hub::remotes::text::START_CHOICE.1,
-                    cx,
-                    |this, window, cx| this.begin(Flow::Remotes, window, cx),
+                .child(row(
+                    start_tile(
+                        "start-plugins",
+                        "+".into_any_element(),
+                        text::start_choice().title,
+                        "Matter for Apple Home and Google Home, TVs, consoles.",
+                        cx,
+                        |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                    )
+                    .into_any_element(),
+                    start_tile(
+                        "start-remotes",
+                        mini_remote(),
+                        hng_core::hub::remotes::text::START_CHOICE.0,
+                        hng_core::hub::remotes::text::START_CHOICE.1,
+                        cx,
+                        |this, window, cx| this.begin(Flow::Remotes, window, cx),
+                    )
+                    .into_any_element(),
                 )),
             footer(None, div()),
         )
+    }
+
+    /// The top of the start screen: what is plugged in by USB, and the install when it can run.
+    fn usb_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let card = div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .p(px(18.0))
+            .rounded(px(theme::RADIUS_SMALL_CARD))
+            .bg(theme::card());
+        let words = |dot: Rgba, status: String, title: String, detail: String| {
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(px(12.0))
+                        .text_color(theme::text_variant())
+                        .child(div().size(px(8.0)).rounded_full().bg(dot))
+                        .child(status),
+                )
+                .child(
+                    div()
+                        .text_size(px(18.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .line_height(px(19.0))
+                        .text_color(theme::text_variant())
+                        .child(detail),
+                )
+        };
+        match &self.detection {
+            Detection::Found(status) if status.system != System::HarmonyNg => {
+                let firmware = match &status.system {
+                    System::Stock {
+                        version: Some(v), ..
+                    } => format!("Plugged in by USB · Logitech firmware {v}"),
+                    _ => "Plugged in by USB".to_owned(),
+                };
+                card.border_1()
+                    .border_color(Rgba {
+                        a: 0.45,
+                        ..theme::live()
+                    })
+                    .child(words(
+                        theme::live(),
+                        firmware,
+                        "Install Harmony-NG on this Hub".to_owned(),
+                        "Its devices and activities stay. A backup of the Hub is saved on \
+                         this computer first."
+                            .to_owned(),
+                    ))
+                    .child(div().flex_none().child(primary_button(
+                        "start-install",
+                        "Install",
+                        true,
+                        cx,
+                        |this, window, cx| this.begin(Flow::Install, window, cx),
+                    )))
+                    .into_any_element()
+            }
+            Detection::Found(status) => {
+                let detail = match status.wifi.as_ref().and_then(|w| w.address.as_deref()) {
+                    Some(address) => format!(
+                        "It is at {address} on your network: pick what to do with it below."
+                    ),
+                    None => "Pick what to do with it below.".to_owned(),
+                };
+                card.child(words(
+                    theme::live(),
+                    "Plugged in by USB · runs Harmony-NG".to_owned(),
+                    "This Hub runs Harmony-NG already".to_owned(),
+                    detail,
+                ))
+                .into_any_element()
+            }
+            Detection::Problem { title, detail } => card
+                .border_1()
+                .border_color(Rgba {
+                    a: 0.45,
+                    ..theme::warning()
+                })
+                .child(words(
+                    theme::warning(),
+                    "A Hub is plugged in".to_owned(),
+                    (*title).to_owned(),
+                    detail.clone(),
+                ))
+                .into_any_element(),
+            Detection::Looking => card
+                .border_1()
+                .border_color(theme::divider())
+                .bg(theme::canvas())
+                .child(words(
+                    theme::text_variant(),
+                    "No Hub plugged in".to_owned(),
+                    "Plug in a Hub to install Harmony-NG".to_owned(),
+                    "Use a micro-USB cable that carries data: some only charge. This screen \
+                     notices the Hub by itself."
+                        .to_owned(),
+                ))
+                .into_any_element(),
+        }
     }
 
     /// Which Hub: those this computer knows, or an address.
@@ -1212,29 +1302,75 @@ fn hub_row(
     .into_any_element()
 }
 
-/// A start screen choice that can't be taken now, with why: greyed, not a button.
-pub(crate) fn action_row_off(
+/// A remote, drawn small: the sign of the remotes tile.
+fn mini_remote() -> AnyElement {
+    div()
+        .w(px(9.0))
+        .h(px(16.0))
+        .rounded(px(3.0))
+        .border(px(1.5))
+        .border_color(theme::primary())
+        .flex()
+        .justify_center()
+        .pt(px(2.5))
+        .child(div().size(px(3.0)).rounded_full().bg(theme::primary()))
+        .into_any_element()
+}
+
+/// One of the start screen's choices for a Hub on the network: a small tile with its sign.
+fn start_tile(
     id: &'static str,
-    title: &'static str,
-    why: &'static str,
+    sign: AnyElement,
+    title: impl Into<SharedString>,
+    detail: &'static str,
+    cx: &mut Context<Setup>,
+    on_press: impl Fn(&mut Setup, &mut Window, &mut Context<Setup>) + 'static,
 ) -> impl IntoElement {
+    let title: SharedString = title.into();
     div()
         .id(id)
-        .aria_label(SharedString::from(format!("{title}: {why}")))
+        .role(Role::Button)
+        .aria_label(title.clone())
+        .focusable()
+        .tab_stop(true)
+        .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
-        .gap(px(2.0))
-        .p(px(16.0))
+        .gap(px(8.0))
+        .p(px(14.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::card())
-        .opacity(0.6)
-        .child(div().font_weight(FontWeight::MEDIUM).child(title))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::primary_container()))
+        .on_click(cx.listener(move |this, _, window, cx| on_press(this, window, cx)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(28.0))
+                        .rounded(px(8.0))
+                        .bg(theme::running())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme::primary())
+                        .text_size(px(17.0))
+                        .font_weight(FontWeight::BOLD)
+                        .child(sign),
+                )
+                .child(div().font_weight(FontWeight::MEDIUM).child(title)),
+        )
         .child(
             div()
                 .text_size(px(13.0))
-                .line_height(px(20.0))
+                .line_height(px(19.0))
                 .text_color(theme::text_variant())
-                .child(why),
+                .child(detail),
         )
 }
 
