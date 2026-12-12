@@ -1,0 +1,151 @@
+name: Windows Setup preview
+
+on:
+  push:
+    tags: ['setup-v*']
+    branches: ['integration/fork-setup-v4']
+    paths:
+      - 'app/desktop/**'
+      - 'app/core/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/Cargo.*'
+      - 'remote/deploy_remote.py'
+      - 'tools/**'
+      - '.github/workflows/windows-setup.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-setup-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 90
+    outputs:
+      archive: ${{ steps.check.outputs.archive }}
+      digest: ${{ steps.check.outputs.digest }}
+      firmware: ${{ steps.plan.outputs.firmware }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Check source, tag and version
+        id: plan
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            git merge-base --is-ancestor HEAD origin/integration/fork-setup-v4
+            if ($LASTEXITCODE) { throw 'Tag must point to the integration history' }
+          }
+          python -B app/desktop/scripts/windows_release.py plan
+      - name: Test archive checks and authorized remote updates
+        run: |
+          python -B app/desktop/scripts/test_package_setup.py
+          if ($LASTEXITCODE) { exit 1 }
+          python -B app/desktop/scripts/test_remote_update.py
+          if ($LASTEXITCODE) { exit 1 }
+          python -B app/desktop/scripts/test_windows_release.py
+      - name: Download the approved runtime for this firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.firmware }}
+        run: |
+          gh release download "setup-runtime-v$env:VERSION" --repo $env:GITHUB_REPOSITORY --pattern "setup-runtime-v$env:VERSION.zip" --dir inputs
+          if ($LASTEXITCODE) { throw 'Missing runtime. See app/desktop/WINDOWS_RELEASE.md' }
+      - name: Build the update-only helper and pin its final bytes
+        run: |
+          python -m pip install pyinstaller==6.22.0
+          if ($LASTEXITCODE) { exit 1 }
+          python -B app/desktop/scripts/upgrade_runtime.py helper --source inputs
+          if ($LASTEXITCODE) { exit 1 }
+          $pin = (Get-Content app/desktop/target/upgrade-helper/sha256 -Raw).Trim()
+          if ($pin -ne (Get-FileHash app/desktop/target/upgrade-helper/hng-remote.exe).Hash) { throw 'Helper hash mismatch' }
+          "HNG_REMOTE_SHA256=$pin" >> $env:GITHUB_ENV
+      - name: Test, lint and build the unsigned Windows x64 app
+        run: |
+          rustup component add clippy
+          if ($LASTEXITCODE) { exit 1 }
+          $flags = @('--locked', '--release', '--manifest-path', 'app/desktop/Cargo.toml', '--features', 'upgrade-only')
+          cargo test @flags -- --skip live_scan
+          if ($LASTEXITCODE) { exit 1 }
+          cargo clippy @flags --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build @flags
+      - name: Extract, smoke-test and check the exact download
+        id: check
+        run: |
+          python -B app/desktop/scripts/upgrade_runtime.py package --source inputs --output download
+          if ($LASTEXITCODE) { exit 1 }
+          python -B app/desktop/scripts/windows_release.py check --folder download
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-setup-${{ github.run_id }}
+          path: |
+            download/${{ steps.check.outputs.archive }}
+            download/${{ steps.check.outputs.archive }}.sha256
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  prerelease:
+    needs: build
+    if: github.repository == 'avias8/harmony-ng' && github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/setup-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-setup-${{ github.run_id }}
+          path: download
+      - name: Publish the checked pair as a GitHub prerelease
+        working-directory: download
+        shell: bash
+        env:
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          FIRMWARE: ${{ needs.build.outputs.firmware }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^setup-v([0-9]+\.[0-9]+\.[0-9]+)-rc\.[1-9][0-9]*$ ]]
+          [[ "$ARCHIVE" == "Harmony-NG-Setup-${BASH_REMATCH[1]}-windows-x64.zip" ]]
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ && "$FIRMWARE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          [[ -f "$ARCHIVE" && ! -L "$ARCHIVE" && -f "$ARCHIVE.sha256" && ! -L "$ARCHIVE.sha256" ]]
+          [[ "$(cat "$ARCHIVE.sha256")" == "$DIGEST  $ARCHIVE" ]]
+          printf '%s  %s\n' "$DIGEST" "$ARCHIVE" | sha256sum -c -
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          **Windows x64 · unsigned preview for existing Harmony-NG installations only.**
+
+          Download **$ARCHIVE** under Assets. Extract the whole ZIP and open **Harmony-NG Setup.exe**.
+          Use the PC holding your owner key and choose **Upgrade Harmony-NG**.
+          Includes avias8 $FIRMWARE for compatible v4 Hubs and authorized touchscreen updates over USB.
+          Review activities before adding Matter. This build cannot convert factory Logitech devices.
+          Use a spare Hub. Keep backups private and do not disconnect power during updates.
+
+          Windows may warn about the publisher. There is no public Authenticode signature.
+          Compare the ZIP's SHA-256 before opening it. A matching checksum checks integrity only.
+
+          SHA-256: \`$DIGEST\`
+
+          [Source commit](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA) · [Build log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+          EOF
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "Harmony-NG Setup ${tag#setup-v} for Windows" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$ARCHIVE" "$ARCHIVE.sha256"

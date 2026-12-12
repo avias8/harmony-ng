@@ -106,6 +106,8 @@ with a password mode: GPUI has no ready-made field.
 
 ## Preview and download candidates
 
+For automated unsigned Windows previews, see [Windows Setup releases](WINDOWS_RELEASE.md). The upgrade channel has a separate build, release tag and firmware input.
+
 From this directory, run `cargo run --locked -- --preview` for a simulated Hub already
 connected to Wi-Fi. Check for the amber **Preview · Simulated Hub** label. Use made-up
 credentials. Launching without `--preview` uses real hardware by default.
