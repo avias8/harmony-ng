@@ -19,7 +19,9 @@ use std::cmp::Ordering;
 use serde::Deserialize;
 
 pub mod api;
+pub mod devices;
 pub mod matter;
+pub mod pair;
 pub mod text;
 
 /// What the Hub keeps free on `/data` beyond a plugin's files (`PLUGIN_FLASH_RESERVE`).
@@ -51,9 +53,33 @@ pub struct Installed {
     /// `false`: built for another platform; the Hub does not start it.
     #[serde(default = "yes")]
     pub compatible: bool,
+    /// What a Hub device of this plugin holds (copied from its manifest).
+    #[serde(default)]
+    pub device_definition: Option<pair::DeviceDefinition>,
+    /// The parts of its manifest the apps read.
+    #[serde(default)]
+    pub manifest: Option<Manifest>,
 }
 
-fn yes() -> bool {
+/// The parts of a plugin's manifest the apps read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Manifest {
+    #[serde(default)]
+    pub pairing: Option<pair::PairSpec>,
+}
+
+impl Installed {
+    /// Its pairing, when it has one the apps can run.
+    pub fn pairing(&self) -> Option<&pair::PairSpec> {
+        self.manifest
+            .as_ref()?
+            .pairing
+            .as_ref()
+            .filter(|p| p.supported && p.kind != pair::PairKind::Unknown)
+    }
+}
+
+pub(crate) fn yes() -> bool {
     true
 }
 
@@ -321,6 +347,8 @@ pub(crate) mod tests {
             enabled: true,
             running: true,
             compatible: true,
+            device_definition: None,
+            manifest: None,
         }
     }
 

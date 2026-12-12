@@ -400,6 +400,239 @@ pub fn done(pairing: Option<Pairing>, updated: bool) -> Message {
     }
 }
 
+// --- What do you have? -----------------------------------------------------------------------
+
+/// Above the choice of things, in the library.
+pub fn what_do_you_have() -> Message {
+    Message::new(
+        "What do you have?",
+        "Pick what is in your living room: the plugins that control it show first. None is \
+         needed for the Hub's remote or its IR devices.",
+    )
+}
+
+/// A thing's name on its choice.
+pub fn thing_name(thing: crate::devices::Thing) -> &'static str {
+    use crate::devices::Thing::*;
+    match thing {
+        Ps5 => "PlayStation 5",
+        Ps4 => "PlayStation 4",
+        Switch2 => "Nintendo Switch 2",
+        AppleTv => "Apple TV",
+        Roku => "Roku",
+        AndroidTv => "Android TV / Google TV",
+        FireTv => "Fire TV",
+        LgTv => "LG TV",
+        SamsungTv => "Samsung TV",
+        SonyTv => "Sony TV",
+        WakeComputer => "A PC or NAS to wake",
+        SmartHome => "Apple Home / Google Home",
+    }
+}
+
+/// A line under a thing's plugins, when it needs one.
+pub fn thing_note(thing: crate::devices::Thing) -> Option<Message> {
+    use crate::devices::Thing::*;
+    match thing {
+        FireTv => Some(Message::new(
+            "Fire TV works without a plugin",
+            "The Hub controls a Fire TV itself, over Bluetooth or IR: add it as a device on \
+             the web UI's Devices page.",
+        )),
+        Ps5 => Some(Message::new(
+            "Three plugins, for different things",
+            "PS5 Remote Play controls the console over your network. PS5 BT Wake wakes it from \
+             rest over Bluetooth. AVA1 is only for a jailbroken console; most people do not \
+             need it.",
+        )),
+        _ => None,
+    }
+}
+
+/// A suggested plugin's role.
+pub fn role_name(role: crate::devices::Role) -> &'static str {
+    use crate::devices::Role::*;
+    match role {
+        Recommended => "Recommended",
+        Optional => "Optional",
+        Advanced => "Advanced",
+    }
+}
+
+/// What a suggested plugin does for its thing.
+pub fn suggestion_line(s: &crate::devices::Suggestion) -> &'static str {
+    use crate::devices::Thing;
+    match (s.id, s.thing) {
+        ("ps5-remote", _) => "Controls it over your network: menus, apps and power (Remote Play).",
+        ("ps5-wake", _) => {
+            "Wakes it from rest over Bluetooth. You type its and a controller's \
+             Bluetooth addresses, read once on a PC with the controller plugged in by USB."
+        }
+        ("ps5-ava", _) => {
+            "Only for a jailbroken PS5 running ps5upload. A normal console does \
+             not need it."
+        }
+        ("switch2-wake", _) => "Wakes it from sleep over Bluetooth, as its controller does.",
+        ("apple-tv", _) => "Controls it over your network, paired with a PIN it shows.",
+        ("roku-ecp", _) => "Controls it over your network; no pairing.",
+        ("android-tv", Thing::SonyTv) => {
+            "For a Sony Google TV: controls it as an Android TV, \
+             paired with a code it shows."
+        }
+        ("android-tv", _) => "Controls it over your network, paired with a code the TV shows.",
+        ("lg-webos", _) => "Controls it over your network; you accept the Hub on the TV once.",
+        ("samsung-tv", _) => "Controls it over your network; you allow the Hub on the TV once.",
+        ("sony-bravia", _) => "Controls it over your network, with a key you set on the TV.",
+        ("wol", _) => "Wakes it with a Wake-on-LAN packet; the Hub finds its MAC address.",
+        (crate::matter::MATTER_ID, _) => "Your activities in Apple Home or Google Home.",
+        _ => "",
+    }
+}
+
+/// A suggested plugin the Hub does not offer.
+pub fn not_offered(official_listed: bool) -> &'static str {
+    if official_listed {
+        "The Hub could not get it from the official plugin repository just now: check that it \
+         reaches the internet, then look again."
+    } else {
+        "It comes from the official plugin repository, which is not in the Hub's list of \
+         plugin sources."
+    }
+}
+
+/// The offer to add the official repository, when the Hub's list lacks it.
+pub fn add_repository_offer() -> Message {
+    Message::new(
+        "Add the official plugin repository?",
+        "These plugins come from iranl/harmony-ng-plugins, the Hub's usual plugin source, but \
+         its list does not have it. Adding it changes only that list; nothing is installed.",
+    )
+}
+pub const ADD_REPOSITORY: &str = "Add it";
+pub const ADDING_REPOSITORY: &str = "Adding the repository…";
+
+// --- A device's setup --------------------------------------------------------------------
+
+/// On an installed plugin's row: set up a device it controls.
+pub const SET_UP_DEVICE: &str = "Set up a device";
+
+/// The device setup's heading.
+pub fn device_heading(display_name: &str) -> Message {
+    Message::new(
+        format!("Add your {display_name} to the Hub"),
+        "Fill in what the plugin needs, pair it if it asks to, then add it: it becomes a \
+         device on the Hub, ready for your activities.",
+    )
+}
+
+pub const DEVICE_NAME: &str = "Name on the Hub";
+pub const DEVICE_NAME_HINT: &str = "As the Hub and its remote will show it";
+pub const MORE_SETTINGS: &str = "More settings";
+pub const FEWER_SETTINGS: &str = "Fewer settings";
+
+/// Help for a plugin's settings, where the web UI's labels are not enough.
+pub fn device_help(id: &str) -> Option<&'static str> {
+    match id {
+        "sony-bravia" => Some(
+            "On the TV, open Settings › Network › Home network › IP control. Set Authentication \
+             to Normal and Pre-Shared Key, choose a key, and type the same key here.",
+        ),
+        "roku-ecp" => Some(
+            "If the Roku ignores the Hub: on the Roku, Settings › System › Advanced system \
+             settings › Control by mobile apps, set Network access to Default.",
+        ),
+        "ps5-remote" => Some(
+            "The PSN account ID is your account's number (the plugin's guide says how to find \
+             it). The PIN comes from the PS5: Settings › System › Remote Play › Link Device.",
+        ),
+        "ps5-wake" => Some(
+            "Read both Bluetooth addresses once on a PC, with the controller plugged in by USB \
+             (the plugin's get_ps_mac.py). The controller must be one paired with the console.",
+        ),
+        "switch2-wake" => Some("Find Switch 2 fills in these addresses from its controller."),
+        "wol" => Some(
+            "Type the device's IP address and press Find MAC while it is on, or type its MAC \
+             address yourself. Wake-on-LAN must be on in its settings.",
+        ),
+        "apple-tv" | "android-tv" | "lg-webos" | "samsung-tv" => {
+            Some("Give the TV a fixed address in your router, so the Hub always finds it.")
+        }
+        _ => None,
+    }
+}
+
+/// The pairing's button, from the manifest.
+pub fn pair_button(spec: &crate::pair::PairSpec) -> String {
+    spec.button_label
+        .clone()
+        .unwrap_or_else(|| "Pair".to_owned())
+}
+
+/// Above the code field.
+pub fn code_prompt(spec: &crate::pair::PairSpec) -> String {
+    spec.prompt
+        .clone()
+        .unwrap_or_else(|| "Type the code the device shows:".to_owned())
+}
+
+pub const CODE: &str = "Code";
+pub const SEND_CODE: &str = "Send the code";
+pub const PAIRING: &str = "Pairing…";
+
+/// While a `confirm` or `listen` pairing waits.
+pub fn pairing_wait(spec: &crate::pair::PairSpec) -> Message {
+    Message::new(
+        match spec.kind {
+            crate::pair::PairKind::Confirm => {
+                "Waiting for the device: accept the Hub on its screen"
+            }
+            _ => "Listening…",
+        },
+        spec.instructions.clone().unwrap_or_default(),
+    )
+}
+
+/// The pairing worked.
+pub fn paired() -> Message {
+    Message::new(
+        "Paired",
+        "The plugin can control it now. Add it to the Hub to use it in your activities.",
+    )
+}
+
+/// The pairing did not work.
+pub fn pair_failed(said: Option<&str>) -> Message {
+    Message::new(
+        "The pairing did not work",
+        match said {
+            Some(s) => sentence(s),
+            None => "The device did not answer in time. Check that it is on and on the same \
+                     network as the Hub, then try again."
+                .to_owned(),
+        },
+    )
+}
+
+/// Before the device can be added.
+pub fn device_missing(label: &str) -> Message {
+    Message::new(
+        "One thing is missing",
+        format!("Fill in \u{201c}{label}\u{201d} first."),
+    )
+}
+
+pub const ADD_DEVICE: &str = "Add to the Hub";
+pub const ADDING_DEVICE: &str = "Adding…";
+
+/// The device was added.
+pub fn device_added(name: &str) -> Message {
+    Message::new(
+        format!("{name} is on the Hub"),
+        "Add it to your activities on the web UI's Activities page, or set up another device.",
+    )
+}
+pub const ANOTHER_DEVICE: &str = "Set up another";
+
 /// The Matter pairing screen's heading.
 pub fn matter_heading() -> Message {
     Message::new(
@@ -624,6 +857,21 @@ mod tests {
         assert_eq!(m.detail, "Currently in use by device 'Lamp'.");
         assert!(no_codes(Device::Computer).detail.contains("SSH key"));
         assert!(no_codes(Device::Phone).title.contains("phone"));
+    }
+
+    #[test]
+    fn every_suggestion_says_what_it_does() {
+        use crate::devices::{suggestions, Thing};
+        for s in suggestions(&Thing::ALL) {
+            assert!(!suggestion_line(&s).is_empty(), "{s:?}");
+        }
+        assert!(thing_note(Thing::FireTv)
+            .unwrap()
+            .title
+            .contains("without a plugin"));
+        assert!(device_heading("PlayStation 5")
+            .title
+            .contains("PlayStation 5"));
     }
 
     #[test]

@@ -110,6 +110,29 @@ pub fn marketplace() -> Call {
     get("/api/plugins/marketplace")
 }
 
+/// The Hub's plugin repositories. Read with [`read_repositories`].
+pub fn repositories() -> Call {
+    get("/api/plugins/repositories")
+}
+
+/// Adds a repository to the Hub's list (needs its sign-in on). Read with [`read_repositories`].
+pub fn add_repository(url: &str) -> Call {
+    post(
+        "/api/plugins/repositories",
+        json!({ "action": "add", "url": url }),
+    )
+}
+
+/// The repositories' addresses.
+pub fn read_repositories(status: u16, body: &[u8]) -> Result<Vec<String>, Problem> {
+    #[derive(Deserialize)]
+    struct List {
+        #[serde(default)]
+        repositories: Vec<String>,
+    }
+    read::<List>(status, body).map(|l| l.repositories)
+}
+
 /// Installs or updates: the Hub downloads the archive itself and checks its SHA-256. Run
 /// [`fits`](crate::fits) first. Read with [`read_install`].
 pub fn install(offer: &Offer) -> Call {
