@@ -66,6 +66,20 @@ pub fn unpair(remote: &Remote) -> Call {
     }
 }
 
+/// Only use a numbered RF slot. An unqualified request lets the Hub choose.
+pub fn pair_rf(slot: u8) -> Option<Call> {
+    let path = [
+        "/api/rf/pair?slot=1",
+        "/api/rf/pair?slot=2",
+        "/api/rf/pair?slot=3",
+        "/api/rf/pair?slot=4",
+        "/api/rf/pair?slot=5",
+        "/api/rf/pair?slot=6",
+    ]
+    .get(usize::from(slot.checked_sub(1)?))?;
+    Some(post(path, json!({})))
+}
+
 /// Starts looking for a PS3 remote held in pairing (START and ENTER): the Hub looks for about
 /// ten seconds, with `bd_remote.pairing` true meanwhile.
 pub fn pair_ps3() -> Call {
@@ -136,6 +150,7 @@ mod tests {
             model: crate::Model::Unknown,
             family: Family::Generic,
             name: "x".into(),
+            touchscreen: None,
             battery: None,
             connected: false,
         }

@@ -50,7 +50,7 @@ GPUI is before 1.0 and changes between releases, so the version is pinned (`gpui
 ## Status
 
 The start screen detects the USB Hub. **Set up Hub** opens the wizard for a Hub running
-Logitech firmware. **Manage an existing Hub** opens Plugins, Remotes, Update and Recovery
+Logitech firmware. **Manage an existing Hub** opens Matter, Plugins, Remotes, Update and Recovery
 over Wi-Fi. Management becomes the primary action when Harmony-NG is already installed.
 
 | Step | Screen |
@@ -59,7 +59,9 @@ over Wi-Fi. Management becomes the primary action when Harmony-NG is already ins
 | 1. Connect | Confirm the Hub, then choose **Check Wi-Fi**. |
 | 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Only **Start install** starts firmware installation. |
 | 3. Install | Setup checks the local release, backup destination, selected USB Hub and network before enabling SSH. It then saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
-| 4. Done | Done: the version, address and web UI, and a button that opens it; "Check your remotes" opens the remotes screen and "Add plugins? (optional)" the plugin library, for this Hub |
+| 4. Matter | Optional. Review the Hub’s activities, set up the bridge and pair a home app, or skip this step. |
+| 5. Plugins | Optional. Choose device plugins such as Apple TV or Roku. |
+| 6. Done | Check the version and address, open the web interface or check your remotes. |
 
 The installer stores stock archives and partition directories in `backups/hub-<fingerprint>/` under the unpacked release (inside `Hub files` in a Setup download). Keep this folder private and preserve it when upgrading. Recovery checks the factory ID in each partition backup, including older flat directories, independently of the network address. Unidentified legacy stock archives stay on disk and are excluded from automatic selection. The original CLI tools may need the explicit path to a scoped archive.
 
@@ -91,8 +93,8 @@ the phone app: `docs/PLUGIN_LIBRARY.md`) works over the network, with the Hub's 
 | Step | Screen |
 |---|---|
 | 1. Hub | Done: as above; Continue reads the Hub's sign-in state (`GET /api/auth/me`) |
-| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, Matter and Apple TV with SHA-256 pins and compatible fork updates), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
-| 3. Done | Done: what was installed; for the Matter bridge, how to add it in Apple Home or Google Home, with its pairing code when this computer has the Hub's SSH key (read with the bridge's pairing-code command) |
+| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, with SHA-256 pins for Apple TV and the separately displayed Matter bridge), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
+| 3. Done | Check what was installed. Use the separate Matter screen for home apps. |
 
 The remotes screen (`src/remotes.rs` for the screen, `src/remote_art.rs` for the drawings,
 `hng_core::hub::remotes` and `hng_core::hub::live` for the Hub; the remotes' layouts, the key
@@ -116,6 +118,8 @@ The text fields are GPUI's `examples/input.rs` (Apache-2.0) adapted in `src/text
 with a password mode: GPUI has no ready-made field.
 
 ## Preview and download candidates
+
+For automated unsigned Windows previews, see [Windows Setup releases](WINDOWS_RELEASE.md). The upgrade channel has a separate build, release tag and firmware input.
 
 From this directory, run `cargo run --locked -- --preview` for a simulated Hub already
 connected to Wi-Fi. Check for the amber **Preview · Simulated Hub** label. Use made-up
@@ -159,6 +163,30 @@ stock backup utility. Verify the sidecar against the ZIP before sharing. Extract
 folder to a private writable location outside cloud sync. Preserve `Hub files/backups`
 when moving or upgrading.
 
+### Local Windows signing rehearsal
+
+Run `scripts/sign_windows_test.py` on Windows x64 for a local test of the
+existing-remote upgrade build. This opt-in command requires an untrusted,
+self-signed code signing certificate named `CN=Harmony-NG Local Test Only`
+in the current user's Personal store. Keep its key non-exportable. Never
+add it to Trusted Publishers or Trusted Root Certification Authorities.
+
+Use the Windows SDK's x64 SignTool, the certificate thumbprint, a reviewed
+existing-remote helper and its original SHA-256, and the pinned local Hub ZIP.
+From the desktop directory in PowerShell, with these values assigned, run
+
+```powershell
+python -B scripts/sign_windows_test.py --signtool $tool --thumbprint $thumbprint `
+  --helper $helper --helper-sha256 $reviewedSha256 --hub-zip $hubZip --output target/local-test
+```
+
+The script signs a temporary copy of the helper, embeds the signed hash in
+a fresh offline release build, then signs Setup. It checks both files before
+packaging and again after extraction. The normal bundle checks still run.
+The ZIP name ends in `-local-test.zip`. Windows should report an untrusted
+root. This test build has no timestamp or public publisher trust. Keep it
+local and keep the Hub firmware signing key separate.
+
 ### Fork preview checks
 
 Run `--preview` with `HNG_DEMO=plugins-fork` for both cards,
@@ -169,20 +197,134 @@ Use test data only. The simulator does not contact a Hub.
 Install and Update require the final Hub version to match the unpacked release.
 Restore checks that the Hub is running again without expecting a firmware change.
 Download the next Setup build from the fork's releases to update Hub firmware.
+Choose **Manage an existing Hub** → **Update**. Keep the Hub powered and leave
+Setup open through the restart. If the system image needs more space, Setup can
+temporarily save the icon archive on this computer. It checks the Hub identity
+and the copy's SHA-256 before removing the archive, then verifies the restored
+file on the same Hub. It never clears plugins or pairings to make space.
+
+If interrupted, keep the Setup folder and its backups, including `pending-icons`.
+Retry Update from the same copy of Setup on that computer. A different icon
+archive on the Hub stops restoration and the saved copy stays in the backup.
+The command line offers this option with `hng hub update <ip> --yes --use-icon-space`.
+
+### Pair a home app or recover the Matter setup code
+
+After installation, Matter comes before device plugins. Both steps are optional.
+For an existing Hub, choose **Manage Hub** (or **Manage an existing Hub**) → **Matter**.
+Select the Hub and sign in on the computer with its SSH key. Review the activities before
+sharing them. If they came from a previous owner, skip pairing and edit them in the Hub
+web interface first. Installing, updating and removing Matter are on this screen.
+
+- If prompted, install Matter. Otherwise choose **Show pairing code** to check the bridge.
+  An unpaired bridge shows the QR and numeric code when available. Select Apple Home,
+  Google Home or Amazon Alexa for instructions. Alexa compatibility is unverified.
+- If pairing failed or timed out, choose **Start pairing again**. This restarts the unpaired
+  bridge and opens a new 15-minute window. No reinstall is needed.
+- If a pairing remains after removing the bridge from your home, choose **Check pairing again**.
+  Setup withholds the original code until all pairings are gone. To add another app, get a
+  sharing code from the connected home app. Removing Matter deletes its stored data and pairings.
+
+Matter 0.3.1 requests
+IPv6 from the Hub when it starts. Setup checks for an IPv6 address on a network
+interface and verifies the bridge owns its UDP 5540 socket before offering a
+QR code. If Wi-Fi is still reconnecting, wait a few seconds and choose
+**Check again**. Existing homes stay paired on the Hub. Confirm those homes
+can reach the bridge from their home apps.
+
+### Firmware channels
+
 The Hub and remote use the avias8 update channels and release public key.
 This candidate requires a signed feed before wireless updates will be available.
 Apple TV and Matter are reserved for the avias8 catalog. Other devices use community catalogs.
 
+### Upgrade an existing Harmony-NG Hub
+
+Choose **Upgrade Harmony-NG** on the first screen. Use a computer with the Hub’s
+existing owner key on the same network. Select a discovered Hub or type its address.
+The app supports v4 Harmony-NG 4.x installations on the current partition layout, up
+to the bundled version. A matching version number alone does not prove which build
+is installed. An older layout, a newer release or a different platform needs separate review.
+
+1. Check the address and target release. **Back up and upgrade** saves the Hub settings
+   on this computer, compares the system images and deploys the bundled avias8 files.
+   Keep the Hub powered. A retry after only the final check failed repeats verification
+   without rewriting firmware. Setup checks the Hub identity, reported version, and
+   pinned SHA-256 digests of the Hub and RF programs.
+2. **Set up Matter** uses the same Hub. Sign in, review the activities, and choose
+   Install Matter, Update Matter or Check pairing. A ready, unpaired bridge can show
+   a QR code and manual code. Finish adding it in your home app. The summary reports
+   a saved pairing only after the bridge confirms it. Alexa is experimental.
+3. **Touchscreen with Harmony-NG** updates one authorized remote at a time over USB.
+   It needs the remote’s owner key, USB network access and OpenSSH. Confirm the backup
+   and update separately. Companion and Smart Control go straight to **Pair or test buttons**.
+   A button event confirms that a paired remote responded. The event does not attest
+   to its firmware. Stock touchscreen conversion is outside the upgrade guide.
+4. Review the results before finishing. Matter and remote setup are optional and
+   can be revisited without rerunning the Hub update.
+
+Preview the flow with HNG_SIMULATE=1 and HNG_DEMO=update-run. Individual previews
+include update-hub, update, update-matter, update-bridge, update-qr, update-remotes,
+update-usb, update-summary (skipped) and update-done (completed).
+For a build restricted to existing touchscreen installations, compile Setup with
+HNG_EXISTING_REMOTES_ONLY=1 and pin the matching update-only helper.
+
 ### Touchscreen installation
 
-Choose **Set up a remote** or **Remotes > Install remote software**. Use a direct USB
-data cable with a charged remote that already has authorized USB network access.
-The helper checks the route, owner key, hardware ID, storage and runtime. Setup asks
-before it backs up the handset and installs. It checks the same handset again and
-verifies the running UI and installed files after restart. A stock Logitech HID-only
-device requires separate initial provisioning. Screenless remotes pair with the Hub.
+**Installing the Hub does not install remote firmware.** Ultimate, Ultimate One, Ultimate Home,
+Touch, Elite, 950 and Pro 2400 each need Harmony-NG on the handset to work with the Hub.
+Setup warns before installation and checks active RF slots after the Hub starts. If the
+Hub requires sign-in or the radio is still starting, use **Check your remotes** to check again.
+
+**Firmware unconfirmed** means the Hub has no usable software version for that remote.
+Wake it and watch the Remotes screen before deciding whether to install anything.
+**USB update needed** means the Hub reports older software that needs a USB update before
+wireless updates are possible. Neither warning starts an install.
+
+On the Hub installation review screen, choose **Check a remote** before changing the Hub.
+Leave the Hub connected and use a second USB data cable for one charged touchscreen remote.
+With only one USB port, check the remote first from **Set up a remote** on the start screen.
+You can also choose **Remotes → Install remote software** for an existing installation.
+
+Choose **Check remote**. Checking does not start an installation. If Setup offers
+**Install Hub only** and you rely on the remote, go back and keep the Hub on Logitech
+software for now. The review describes the last remote checked. Check each one separately.
+
+- **Logitech USB mode** supports a read-only check. Setup shows the model and firmware
+  when the handset provides valid identity information. The separate stock conversion
+  is unverified on physical remotes and changes the remote before any backup. Setup
+  does not automatically update older Logitech firmware. If you rely on a stock
+  remote, keep the Hub and remote on Logitech software. Do not reset a working remote.
+- **First install** requires an already authorized USB network connection and owner key.
+  Setup checks the identity again after reconnecting. Choose **Back up and install**
+  to replace the Logitech interface with Harmony-NG.
+- **Update** is a separate confirmation for an existing installation.
+
+Setup verifies the backup before replacing the interface, checks the same unit and
+installation type again, then verifies both files and the running UI. Return to the Hub
+review or use **Choose a Hub** to test your remote on an existing Harmony-NG Hub.
+
 Remote backups live in Harmony-NG/Backups/Remotes under LocalAppData on Windows or
 Library/Application Support on macOS. Keep these files private.
+
+### Pairing in Setup
+
+Open **Manage an existing Hub → Remotes** and select the Hub. Sign in if asked.
+Press a button first. If it lights up on the remote card, you are finished.
+
+1. Choose **Pair remote** and check the Hub address. Put only the intended handset in pairing mode.
+2. On a touchscreen running Harmony-NG, open **Settings → System → RF Pairing & Link →
+   Start Pairing to Hub**, then choose **Start search** in Setup. For Companion or Smart
+   Control, choose **Start search** first, then hold **Menu** and **Mute** until the light
+   flashes rapidly. These two models need no USB installation.
+3. The Hub listens for 30 seconds. Setup checks for a free slot and waits for that slot to
+   become active. Test a button to confirm which handset was added. If the search times
+   out, check the list before retrying. Setup never removes a remote to make room.
+
+To preview without hardware, use HNG_SIMULATE=1 and set HNG_DEMO to handset-stock,
+handset-first-install, handset-update, install-stock-remote or remotes-pair.
+
+### Packaging remote software
 
 Before building a distributable Setup, run scripts/build_remote_helper.py using
 Python 3.14 with PyInstaller 6.22.0. Use --remote-zip for an offline build.
@@ -238,3 +380,24 @@ Needs the current stable Rust; on Windows the MSVC toolchain and the Windows SDK
 Xcode. On Linux GPUI also builds (with the X11 and Wayland development libraries) and the app
 needs the udev rule of `docs/FIRST_INSTALL_HUB.md` to reach the Hub, but Linux is not a target
 of the installer yet.
+
+### Local Mac validation
+
+Extract the whole Setup archive. Keep the application alongside its Hub files
+and remote helper. Run the following from the extracted folder.
+
+```sh
+bin="./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"
+"$bin" --check-bundle
+"$bin" --check-usb
+```
+
+The first command verifies the packaged payload and helper. The second counts
+matching HID interfaces without opening a Hub or printing serial numbers.
+If it reports zero, check whether System Information shows a Logitech USB
+device with vendor 046d and product c129 or c132. A missing USB entry points
+to the connection or USB mode. A USB entry with zero HID matches warrants
+checking HID enumeration. Multiple matches stop Setup before opening a Hub.
+
+Run `cargo test --locked walkthroughs -- --ignored` in `app/desktop` for the
+two timed simulated walks. These never write to a Hub.

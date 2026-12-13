@@ -199,13 +199,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const compShell = document.getElementById('companionRemoteShell');
     if (remoteShell) remoteShell.style.display = isScreenless ? 'none' : 'flex';
     if (compShell) compShell.style.display = isScreenless ? 'flex' : 'none';
+    this.remoteModel = curModel;
     this.remoteIsScreenless = isScreenless;
     this.remoteGestures = slotGestureScreen(curSlotInfo);
     const viewBar = document.getElementById('remoteScreenViewBar');
     if (viewBar && isScreenless) viewBar.style.display = 'none';
 
     // Toggle Smart Control vs Companion specific rows
-    const isSmartControl = curModel === 'smart_control' || (curSlotInfo?.name && curSlotInfo.name.includes('Smart'));
+    // A custom Companion name can include "Smart". Its model ID takes priority.
+    const isSmartControl = curModel === 'smart_control' || (curModel !== 'companion' && curSlotInfo?.name?.includes('Smart'));
     const compHaRows = document.querySelectorAll('.comp-ha-row');
     const compPlaybackMidRows = document.querySelectorAll('.comp-playback-mid-row');
     const smartPlaybackTopRows = document.querySelectorAll('.smart-playback-top-row');
@@ -441,11 +443,22 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
 
     this.remoteSelectedBtn = btnId;
+    // Both skins use the same RF IDs. Only the Companion uses these column labels.
+    let labelKey;
     document.querySelectorAll('.remote-hotspot').forEach(b => {
-      b.classList.toggle('selected', b.getAttribute('data-btn') === btnId);
+      const selected = b.getAttribute('data-btn') === btnId;
+      b.classList.toggle('selected', selected);
+      if (selected && this.remoteModel === 'companion') {
+        const title = b.getAttribute('data-i18n-title');
+        if (title?.startsWith('companion_ha')) labelKey = title;
+      }
     });
     const lbl = document.getElementById('remoteSelectedBtnLabel');
-    if (lbl) lbl.textContent = btnId;
+    if (lbl) {
+      if (labelKey) lbl.setAttribute('data-i18n', labelKey);
+      else lbl.removeAttribute('data-i18n');
+      lbl.textContent = labelKey ? t(labelKey, btnId) : btnId;
+    }
 
     const actSel = document.getElementById('remoteActivitySelect');
     if (actSel && this.remoteSelectedActivityId && actSel.value !== this.remoteSelectedActivityId) {

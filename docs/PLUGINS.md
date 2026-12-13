@@ -98,8 +98,45 @@ Once a plugin is installed (e.g. `roku-ecp`, `android-tv`, or `ps5-wake`):
 
 ## Developer Guide
 
+### Remote input plugins
+
+A **device plugin** controls equipment. A **remote plugin** lets a handset control
+the Hub. Set `kind` to `device` or `remote` in the manifest and the catalog.
+Existing plugins without a kind default to device. Setup keeps Matter in its
+smart home step.
+
+The first remote input plugin is [PS3 Blu-ray remote](../plugins/ps3-bd-remote/manifest.json).
+On firmware with this feature it comes installed so existing remotes still work.
+In Setup, open the remote plugins list to enable or restore it, then open **Remotes**
+and hold **START + ENTER** to pair. You can also restore the bundled copy from
+the Hub web interface. Sign in as an administrator to install it. A Hub that
+doesn't advertise this bundle may have the older built-in pairing feature.
+
+- Removing or disabling the plugin stops button input. The Hub retains the saved
+  remote address and activity mappings. Use **Forget** to clear registration.
+- The plugin defines the input report layout and 51 button names. The Hub owns
+  Bluetooth discovery, pairing, connection handling and action dispatch.
+  Controlling a PlayStation 3 console uses the separate PS3 host profile.
+- The plugin manager validates the manifest and publishes a bounded lookup table
+  in RAM. It launches no process. The Hub reports `running` without a PID.
+  This keeps a button press local to the Bluetooth process.
+- Only the `bluetooth-bd-v1` transport and `ps3-bd-remote` ID are supported
+  for remote input today. Other protocols will need their own transport support.
+  An older Hub that expects executable plugins cannot install this archive.
+
+The remote archive contains only `manifest.json`. The report uses byte offsets
+including the HID header. The code and state offsets must be distinct, at least
+2 and below the report length (maximum 64). Buttons use two lowercase hex digits
+and map to a name of 1 to 23 lowercase letters, digits, underscores or hyphens.
+The table holds up to 64 unique codes. The no-key sentinel is reserved.
+
+After editing the manifest, regenerate the offline copy with
+`python plugins/ps3-bd-remote/pack.py --refresh`. To verify that copy and build a
+reproducible archive, run `python plugins/ps3-bd-remote/pack.py --output build/output`.
+The script prints its SHA-256. No download is needed to restore the bundled version.
+
 ### Plugin Package Structure
-A plugin distribution is a compressed archive (`.tar.gz` or `.tgz`) containing:
+A device plugin distribution is a compressed archive (`.tar.gz` or `.tgz`) containing:
 
 ```
 my-plugin/
@@ -162,7 +199,9 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `author` | `string` | Author or organization name. |
 | `description` | `string` | Short summary of plugin capabilities. |
 | `homepage` | `string` | URL to source repository or documentation. |
-| `entrypoint` | `string` | **Required.** Relative path of the binary or script the Hub runs (it must be in the archive). |
+| `kind` | `string` | `device` (default) or `remote`. |
+| `remote_definition` | `object` | Remote input transport, report layout and button table. |
+| `entrypoint` | `string` | Required for device plugins and forbidden for data-only remote inputs. Relative path of the binary or script the Hub runs (it must be in the archive). |
 | `files` | `array` | *(Dev installs)* Relative paths the dev install downloads next to `manifest.json`. |
 | `pairing` | `object` | *(Optional)* Pairing: `supported`, `type` (`pin_display`, the default, `confirm` or `listen`), `requires_host` (default true; false for `listen`), `timeout_s` (default 15, at most 60) and the dialog texts (`title`, `button_label`, `description`, `instructions`, `host_label`, `prompt`, `pin_length`). See [Pairing Protocol](#pairing-protocol). |
 | `discovery`, `connect`, `replaces`, `replaces_match`, `remote_keys` | `object` / `string` | *(Optional)* For the Hub's network pairing session: how to find the device, connect while an activity uses it, and take the place of another device. See [Network Pairing Fields](#network-pairing-fields). |

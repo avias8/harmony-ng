@@ -215,6 +215,9 @@ enum HubCommand {
         /// Go ahead: without it nothing on the Hub changes.
         #[arg(long)]
         yes: bool,
+        /// If space is low, save and verify the icon archive here and restore after reboot.
+        #[arg(long, requires = "yes")]
+        use_icon_space: bool,
     },
 
     /// Put a Hub on the Linux 6.18 system back on the stock firmware, over SSH.
@@ -560,8 +563,14 @@ fn run(cli: &Cli) -> Result<(), Error> {
         )
         .map(|_| ()),
         Command::Hub {
-            command: HubCommand::Update { ip, key, yes },
-        } => hub_update(ip, key.as_deref(), *yes, cli.json),
+            command:
+                HubCommand::Update {
+                    ip,
+                    key,
+                    yes,
+                    use_icon_space,
+                },
+        } => hub_update(ip, key.as_deref(), *yes, *use_icon_space, cli.json),
         Command::Hub {
             command:
                 HubCommand::Rollback {
@@ -959,7 +968,7 @@ fn hub_system(
     (force, yes): (bool, bool),
     json: bool,
 ) -> Result<bool, Error> {
-    run_system(ip, files, dir, key, (force, yes), json, true)
+    run_system(ip, files, dir, key, (force, yes, false), json, true)
 }
 
 fn run_system(
@@ -967,7 +976,7 @@ fn run_system(
     files: Option<&std::path::Path>,
     dir: Option<&std::path::Path>,
     key: Option<&std::path::Path>,
-    (force, yes): (bool, bool),
+    (force, yes, use_icon_space): (bool, bool, bool),
     json: bool,
     print: bool,
 ) -> Result<bool, Error> {
@@ -1025,16 +1034,34 @@ fn run_system(
         stock_root: None,
     };
     let mut asked: Option<Plan> = None;
-    let installed = system::install(
-        &mut session,
-        &images,
-        &request,
-        &mut |plan| {
-            asked = Some(plan);
-            yes
-        },
-        &mut progress,
-    )?;
+    let icons = if use_icon_space && yes {
+        let unit =
+            hng_core::hub::unit_id::UnitId::from_session(&mut session)?.ok_or_else(|| {
+                Error::PreconditionFailed {
+                    message: "Cannot verify Hub identity".into(),
+                }
+            })?;
+        Some(hng_core::hub::update_icons::Reserve::new(
+            unit,
+            &request.backups,
+        ))
+    } else {
+        None
+    };
+    let installed = if let Some(save) = &icons {
+        save.update(&mut session, &images, &request, &mut progress)?
+    } else {
+        system::install(
+            &mut session,
+            &images,
+            &request,
+            &mut |plan| {
+                asked = Some(plan);
+                yes
+            },
+            &mut progress,
+        )?
+    };
     let reconnect =
         || Session::connect(&host, &key, &known_hosts).map(|s| Box::new(s) as Box<dyn Remote>);
     match installed {
@@ -1074,7 +1101,14 @@ fn run_system(
             drop(session);
             let (mut back, _) =
                 system::wait_back(&mut { reconnect }, &mut std::thread::sleep, &mut progress)?;
+            if let Some(save) = &icons {
+                save.verify(back.as_mut())?;
+            }
             let done = system::finish_update(back.as_mut(), &images, updated, &mut progress);
+            if let Some(save) = &icons {
+                note(json, "Checking and restoring saved icons");
+                save.restore(back.as_mut())?;
+            }
             if print {
                 print_result(&done, json)?;
             }
@@ -1094,7 +1128,13 @@ fn run_system(
 }
 
 /// `hng hub update`: the setup backed up, the system updated where it differs, the deploy.
-fn hub_update(ip: &str, key: Option<&std::path::Path>, yes: bool, json: bool) -> Result<(), Error> {
+fn hub_update(
+    ip: &str,
+    key: Option<&std::path::Path>,
+    yes: bool,
+    use_icon_space: bool,
+    json: bool,
+) -> Result<(), Error> {
     use hng_core::hub::config_backup;
     use hng_core::hub::system::{self, Mode};
     use hng_core::ssh::Remote;
@@ -1131,7 +1171,7 @@ fn hub_update(ip: &str, key: Option<&std::path::Path>, yes: bool, json: bool) ->
     }
     if !yes {
         // says what the system update would write (an error), or that it writes nothing
-        run_system(ip, None, None, key, (false, false), json, false)?;
+        run_system(ip, None, None, key, (false, false, false), json, false)?;
         return Err(Error::InvalidArguments {
             message: "the Hub's system is this release's already; this would back up its setup \
                       and bring Harmony-NG to the release (only the files that differ). Run \
@@ -1162,7 +1202,15 @@ fn hub_update(ip: &str, key: Option<&std::path::Path>, yes: bool, json: bool) ->
         )?;
         note(json, &format!("Saved {}", saved.rolling.display()));
     }
-    run_system(ip, None, None, key, (false, true), json, false)?;
+    run_system(
+        ip,
+        None,
+        None,
+        key,
+        (false, true, use_icon_space),
+        json,
+        false,
+    )?;
     hub_deploy(
         ip,
         None,

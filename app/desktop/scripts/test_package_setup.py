@@ -7,10 +7,22 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import build_remote_helper
 import package_setup as setup
+import sign_windows_test as local
 
 
 class PackagingTests(unittest.TestCase):
+    def test_windows_helper_identifies_setup_version(self):
+        text = build_remote_helper.windows_version("1.23.4-beta.1+local")
+        self.assertIn("filevers=(1, 23, 4, 0), prodvers=(1, 23, 4, 0)", text)
+        for name, value in (("ProductName", "Harmony-NG"), ("ProductVersion", "1.23.4.0"),
+                            ("FileVersion", "1.23.4.0"), ("OriginalFilename", "hng-remote.exe")):
+            self.assertIn(f"StringStruct('{name}', '{value}')", text)
+        for invalid in ("1.2", "1.2.65536", "1.2.x", "1.2.3.4"):
+            with self.assertRaises(ValueError):
+                build_remote_helper.windows_version(invalid)
+
     def test_digest_checked_before_extracting(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(ValueError, "SHA-256"):
@@ -36,6 +48,53 @@ class PackagingTests(unittest.TestCase):
             with patch.object(setup, "RELEASE", Path(tmp)):
                 setup.copy_app(folder, False)
             self.assertEqual(list(folder.iterdir()), [folder / setup.WIN_EXE])
+
+
+class WindowsTestSigningTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "bundle"
+        self.root.mkdir()
+        helper = self.root.parent / local.HELPER
+        helper.write_bytes(b"reviewed")
+        self.signer = local.TestSigner("signtool", "a" * 40, helper, local.digest(helper))
+
+    def test_wrong_input_stops_before_signing(self):
+        self.signer.source.write_bytes(b"different")
+        with patch.object(local.subprocess, "run") as run, self.assertRaisesRegex(ValueError, "Wrong helper"):
+            self.signer.build(self.root)
+        run.assert_not_called()
+
+    def test_sign_then_pin_and_detect_replacement(self):
+        commands = []
+
+        def run(args, **kwargs):
+            if args[0] == "signtool":
+                path = args[-1]
+                commands.append(path.name)
+                path.write_bytes(path.read_bytes() + b" signed")
+            else:
+                commands.append("cargo")
+                env = kwargs["env"]
+                self.assertEqual(env["HNG_EXISTING_REMOTES_ONLY"], "1")
+                self.assertEqual(env["HNG_REMOTE_SHA256"], hashlib.sha256(b"reviewed signed").hexdigest())
+                release = Path(env["CARGO_TARGET_DIR"]) / "release"
+                release.mkdir(parents=True)
+                (release / "harmony-ng-setup.exe").write_bytes(b"app")
+
+        with patch.object(local, "check_certificate") as cert, patch.object(local.subprocess, "run", run):
+            self.signer.build(self.root)
+            self.assertEqual(commands, [local.HELPER, "cargo", setup.WIN_EXE.name])
+            self.signer.verify_bundle(self.root)
+            self.assertEqual(cert.call_count, 2)
+            for name in (local.HELPER, setup.WIN_EXE):
+                path = self.root / name
+                original = path.read_bytes()
+                path.write_bytes(b"other")
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    self.signer.verify_bundle(self.root)
+                path.write_bytes(original)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,8 @@ import time
 
 import deploy_remote as deploy
 import ssh_hostkeys
-from tools.usb_state import detect_remote_usb_state, UsbMode, REMOTE_IP
+from tools.harmony_hid import HarmonyHid
+from tools.usb_state import detect_remote_usb_state, UsbMode, REMOTE_IP, REMOTE_PID, PRO_PID
 
 MODELS = {99: "Touch", 100: "Ultimate", 102: "Ultimate One", 105: "Ultimate Home",
           108: "Ultimate Home", 111: "Elite", 112: "950", 116: "Pro 2400"}
@@ -73,8 +74,34 @@ def identity(blob):
     return MODELS[skin], hashlib.sha256(unit).hexdigest()
 
 
-def usb_link():
-    state = detect_remote_usb_state(check_firmware=False)
+def stock_info(pid):
+    # Read the product information only. C132 can also be a Hub. Never guess a skin.
+    if pid not in (REMOTE_PID, PRO_PID):
+        raise Stop("identity")
+    device = HarmonyHid(pid=pid)
+    if not device.open():
+        raise Stop("usb")
+    try:
+        info = device.get_sysinfo()
+    finally:
+        device.close()
+    skin = info.get("skin", "").strip().lower()
+    if not re.fullmatch(r"0x[0-9a-f]{1,4}|[0-9]{1,5}", skin):
+        raise Stop("identity")
+    model = MODELS.get(int(skin, 16 if skin.startswith("0x") else 10))
+    if not model:
+        raise Stop("unsupported")
+    serial = info.get("serial_number", "").strip()
+    version = next((info[k].strip() for k in ("fw_ver", "sw_version", "fw_version", "version")
+                    if info.get(k)), "")
+    if not re.fullmatch(r"[0-9]{14}-[0-9]{6}", serial) or not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){2,3}", version):
+        raise Stop("stock_identity")
+    return {"model": model, "token": hashlib.sha256(serial.encode("ascii")).hexdigest(),
+            "state": "stock", "stock_version": version}
+
+
+def usb_link(state=None):
+    state = state or detect_remote_usb_state(check_firmware=False, probe_services=False)
     if state.mode == UsbMode.USB_HID:
         raise Stop("stock")
     if state.mode == UsbMode.DRIVER_ERROR:
@@ -85,8 +112,7 @@ def usb_link():
         sock.connect((REMOTE_IP, 22))
         if sock.getsockname()[0] != state.ip_address:
             raise Stop("route")
-    if not state.ssh_reachable:
-        raise Stop("owner")
+    # The authenticated owner connection is checked in inspect(), after this route check.
 
 
 def read_ssh(ssh, cmd):
@@ -108,31 +134,101 @@ def inspect(ssh):
     return identity(blob)
 
 
-def backup(ssh, token):
+def runtime_state(ssh):
+    # Existing and legacy installs must never be mistaken for a first install.
+    result = read_ssh(ssh, """if [ -e /data/remote_ui ] || [ -e /data/elite_ui ] || [ -e /data/codex_elite ]; then
+        echo update
+    elif [ -d /opt/luadraws ] && [ -d /data ] && [ -d /etc ]; then
+        echo first_install
+    fi""").strip()
+    if result not in (b"first_install", b"update"):
+        raise Stop("preflight")
+    return result.decode("ascii")
+
+
+def backup_folder(token):
+    if not re.fullmatch("[0-9a-f]{64}", token):
+        raise Stop("identity")
     local = os.environ.get("LOCALAPPDATA")
     root = Path(local) if local else Path.home() / "Library/Application Support"
     directory = root / "Harmony-NG/Backups/Remotes" / token
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     if shutil.disk_usage(directory).free < 512 * 1024**2:
         raise Stop("space")
-    tmp = "/tmp/hng-backup-" + os.urandom(8).hex()
+    return directory
+
+
+def verify_backup(path):
+    # An interrupted stream can still have a readable tar index.
+    size = path.stat().st_size
+    if size < 2048 or size % 512:
+        raise Stop("backup")
+    with tarfile.open(path, "r:") as archive:
+        names = [m.name for m in archive if m.isfile() and m.size > 0]
+        # tarfile can silently stop at a malformed later header. Check both
+        # end blocks and all padding from the last parsed entry, not just EOF.
+        remaining = size - archive.offset
+        if remaining < 1024:
+            raise Stop("backup")
+        archive.fileobj.seek(archive.offset)
+        while remaining:
+            chunk = archive.fileobj.read(min(remaining, 65536))
+            if not chunk or chunk.strip(b"\x00"):
+                raise Stop("backup")
+            remaining -= len(chunk)
+        if not all(any(n.startswith(prefix) for n in names) for prefix in ("data/", "opt/luadraws/", "etc/")):
+            raise Stop("backup")
+
+
+def backup(ssh, token):
+    directory = backup_folder(token)
+    # BusyBox dispatches by executable name. Randomize the directory, not argv[0].
+    scratch = "/tmp/hng-backup-" + os.urandom(8).hex()
+    tmp = scratch + "/busybox"
+    created = False
     fd, name = tempfile.mkstemp(dir=directory, suffix=".partial")
     path = Path(name)
     try:
         with os.fdopen(fd, "wb") as archive:
+            subprocess.run([*ssh, "mkdir -m 700 " + scratch], capture_output=True, timeout=20, check=True)
+            created = True
             ssh_hostkeys.stage_busybox(ssh, ROOT / "bin/busybox", tmp, check=True)
             subprocess.run([*ssh, f"cd / && {tmp} tar -cf - data opt/luadraws etc"],
                            stdout=archive, stderr=subprocess.PIPE, timeout=900, check=True)
-        with tarfile.open(path, "r:") as archive:
-            names = archive.getnames()
-            if not all(any(n.startswith(prefix) for n in names) for prefix in ("data/", "opt/luadraws/", "etc/")):
-                raise Stop("backup")
+            archive.flush()
+            os.fsync(archive.fileno())
+        verify_backup(path)
         path.rename(path.with_suffix(".tar"))
-    except (OSError, subprocess.SubprocessError, tarfile.TarError) as error:
+    except (OSError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as error:
         raise Stop("backup") from error
     finally:
         path.unlink(missing_ok=True)
-        subprocess.run([*ssh, "rm -f " + tmp], capture_output=True, timeout=20)
+        if created:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run([*ssh, f"rm -f {tmp} && rmdir {scratch}"], capture_output=True, timeout=20)
+
+
+def root_stock(expected):
+    """Convert a factory-stock remote (USB HID) to owner-authorized USB network access.
+
+    Runs the project's existing step-1 rooting over USB HID, then waits for the remote's
+    USB network interface to come up. This performs no install and takes no backup: it only
+    establishes authorized access. The caller re-verifies the unit identity afterwards and
+    the normal first-install path (with its mandatory, verified backup) runs separately.
+    """
+    sys.path[:0] = [str(ROOT), str(ROOT.parent)]
+    import setup_remote
+    priv = setup_remote.resolve_default_key_path()
+    try:
+        pub = setup_remote.ensure_ssh_key(priv)
+        # skip_fw_check=True keeps step 1 non-interactive (its firmware prompt uses input()).
+        ok = setup_remote.step1_enable_usb_debug(pub.read_text("utf-8"), skip_fw_check=True)
+    except SystemExit as exit:
+        raise Stop("root") from exit
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        raise Stop("root") from error
+    if not ok or not setup_remote.wait_for_ethernet():
+        raise Stop("root")
 
 
 def run_deploy(key, check):
@@ -148,23 +244,52 @@ def install(action, expected):
     version = check_files()
     if action == "bundle":
         return {"version": version}
-    if action not in ("check", "install"):
+    if action not in ("check", "install", "first-install", "root"):
         raise Stop("request")
+    state = detect_remote_usb_state(check_firmware=False, probe_services=False)
+    if state.mode == UsbMode.USB_HID:
+        info = stock_info(state.pid)
+        if expected and info["token"] != expected:
+            raise Stop("changed")
+        if action == "check":
+            return {"version": version, **info}
+        if action != "root":
+            # A stock remote is read-only here; converting it is a separate, confirmed action.
+            raise Stop("changed")
+        # Convert this exact, owner-identified unit only, and only on explicit confirmation.
+        if not expected or os.environ.get("HNG_ROOT_CONFIRM", "") != expected:
+            raise Stop("owner")
+        root_stock(expected)
+        # The remote reboots into USB network mode; re-read it below as a fresh check.
+        state = detect_remote_usb_state(check_firmware=False, probe_services=False)
+        if state.mode == UsbMode.USB_HID:
+            raise Stop("interrupted")
+        action = "check"
+    elif action == "root" and state.mode == UsbMode.USB_ETHERNET:
+        # Only a factory-stock HID remote is converted; a networked remote is past this step.
+        # A driver error or disconnect falls through to usb_link() for a precise diagnostic.
+        raise Stop("changed")
+    usb_link(state)
     if not all(shutil.which(cmd) for cmd in ("ssh", "scp")):
         raise Stop("tools")
-    usb_link()
     key = deploy.default_ssh_key()
     if not key:
         raise Stop("owner")
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
            *ssh_hostkeys.ssh_options(REMOTE_IP), "-i", str(key), "root@" + REMOTE_IP]
     model, token = inspect(ssh)
-    if action == "install" and expected != token:
+    if (expected or action != "check") and expected != token:
         raise Stop("changed")
+    mode = runtime_state(ssh)
+    if action != "check" and action != ("first-install" if mode == "first_install" else "install"):
+        raise Stop("changed")
+    backup_folder(token)
     run_deploy(key, True)
-    if action == "install":
-        backup(ssh, token)
+    if action != "check":
         if inspect(ssh) != (model, token):
+            raise Stop("changed")
+        backup(ssh, token)
+        if inspect(ssh) != (model, token) or runtime_state(ssh) != mode:
             raise Stop("changed")
         run_deploy(key, False)
         for _ in range(20):
@@ -173,21 +298,24 @@ def install(action, expected):
                 if inspect(ssh) != (model, token):
                     raise Stop("changed")
                 hashes = read_ssh(ssh, "pidof remote_ui >/dev/null && md5sum /data/remote_ui /data/remote_sync")
-                if all(hashlib.md5((ROOT / "bin" / name).read_bytes()).hexdigest().encode() in hashes
-                       for name in ("remote_ui", "remote_sync")):
+                by_path = {parts[1]: parts[0] for line in hashes.splitlines()
+                           if len(parts := line.split()) == 2}
+                if all(hashlib.md5((ROOT / "bin" / name).read_bytes()).hexdigest().encode()
+                       == by_path.get(b"/data/" + name.encode()) for name in ("remote_ui", "remote_sync")):
                     break
             except (OSError, subprocess.SubprocessError, Stop) as err:
                 if isinstance(err, Stop) and str(err) == "changed":
                     raise
         else:
             raise Stop("unconfirmed")
-    return {"version": version, "model": model, "token": token}
+        mode = "installed"
+    return {"version": version, "model": model, "token": token, "state": mode}
 
 
 if __name__ == "__main__":
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            result = install(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "")
+            result = install(sys.argv[1], os.environ.pop("HNG_HANDSET_EXPECTED", ""))
     except Stop as error:
         result = {"error": str(error)}
     except (Exception, SystemExit):

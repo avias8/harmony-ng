@@ -70,6 +70,16 @@ pub fn initialize_on_main_thread() {
     let _ = hidapi::HidApi::new();
 }
 
+/// Count matching interfaces without opening a Hub or collecting serial numbers.
+#[cfg(target_os = "macos")]
+pub fn matching_interfaces() -> Result<usize, hidapi::HidError> {
+    let api = hidapi::HidApi::new()?;
+    Ok(api
+        .device_list()
+        .filter(|d| d.vendor_id() == VENDOR_ID && Model::from_product_id(d.product_id()).is_some())
+        .count())
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 mod platform {
     use std::time::Duration;

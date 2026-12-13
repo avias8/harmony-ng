@@ -10,7 +10,12 @@ Unit tests for Plugin System Fixes:
    copied into config, the action route reply, installs refused while authentication is off.
 """
 
+import base64
+import hashlib
 import http.server
+from pathlib import Path
+import subprocess
+import tempfile
 import json
 import os
 import shutil
@@ -22,6 +27,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness
+from test_bt_pairing_pin_api import FakeBtstack
 
 PORT = 8945
 PORT_NOAUTH = 8946
@@ -42,7 +48,6 @@ def check(cond, name, detail=""):
 
 def plugin_archive(path, pid, version, min_version=None):
     """A plugin archive (manifest.json at the top, as build_plugins.sh packs it); its SHA-256"""
-    import hashlib
     import io
     import tarfile
     manifest = {"id": pid, "name": pid, "version": version, "entrypoint": "run.sh", "files": ["manifest.json", "run.sh"]}
@@ -139,6 +144,7 @@ def main():
     # Authentication off (the default): installs, pulls and repository changes are refused
     with HubHarness(port=PORT_NOAUTH) as hub:
         for path, body in (("/api/plugins/install", {"url": "http://127.0.0.1:9/p.tar.gz", "sha256": "0" * 64}),
+                           ("/api/plugins/install", {"bundled": "ps3-bd-remote"}),
                            ("/api/plugins/pull", {"id": "x"}),
                            ("/api/plugins/repositories", {"action": "add", "url": "https://example.com/r.json"})):
             st, res = hub.http_post(path, body)
@@ -147,6 +153,43 @@ def main():
         check(st == 200, "GET /api/plugins still answers while auth is off")
 
     with HubHarness(port=PORT, extra_config_files={"users.json": USERS, "repositories.json": []}) as hub:
+        remote = "ps3-bd-remote"
+        st, data = hub.http_get("/api/plugins")
+        profile = next((p for p in data.get("plugins", []) if p["id"] == remote), {})
+        check(st == 200 and remote in data.get("bundled", []) and profile.get("kind") == "remote"
+              and profile.get("running") and "pid" not in profile and "device_definition" not in profile,
+              "bundled PS3 remote input is active without a process", str(profile))
+        with FakeBtstack():
+            st, res = hub.http_post("/api/plugins/action", {"id": remote, "action": "disable"})
+            check(st == 200 and not res.get("running"), "remote plugin disabled", str(res))
+            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
+            check(st == 409 and "plugin" in str(res), "pair explains missing plugin", str(res))
+            st, res = hub.http_post("/api/bt-bd-remote", {"action": "forget"})
+            check(st == 200, "forget is available while disabled", str(res))
+            st, res = hub.http_post("/api/plugins/uninstall", {"id": remote})
+            check(st == 200, "remote plugin uninstalled", str(res))
+            for bad in ({"bundled": "unknown"}, {"bundled": remote, "dev": True}):
+                st, res = hub.http_post("/api/plugins/install", bad)
+                check(st == 400, "unknown or ambiguous bundled install rejected", str(res))
+            st, res = hub.http_post("/api/plugins/install", {"bundled": remote})
+            check(st == 200, "offline restore of remote plugin", str(res))
+            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
+            check(st == 200, "existing PS3 pair route works after restore", str(res))
+            # Exercise the actual distributable, including the checksum path.
+            pack = Path(__file__).resolve().parents[1] / "plugins" / remote / "pack.py"
+            with tempfile.TemporaryDirectory() as out:
+                subprocess.run([sys.executable, str(pack), "--output", out], check=True)
+                data = next(Path(out).glob("*.tar.gz")).read_bytes()
+            st, res = hub.http_post("/api/plugins/install", {
+                "archive_base64": base64.b64encode(data).decode("ascii"),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            })
+            check(st == 200, "verified data-only remote archive installs", str(res))
+            st, data = hub.http_get("/api/plugins")
+            inputs = [p for p in data["plugins"] if p["id"] == remote]
+            check(len(inputs) == 1 and inputs[0]["running"] and "pid" not in inputs[0],
+                  "archive replaces bundled profile without a second copy")
+
         # Create mock installed plugin 'philips-hue'
         plug_dir = os.path.join(hub.data_dir, "plugins", "philips-hue")
         os.makedirs(plug_dir, exist_ok=True)

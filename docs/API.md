@@ -2262,6 +2262,15 @@ send `0000`.
 
 ### 6.2b BD Remote as an input
 #### `POST /api/bt-bd-remote`
+
+On Hubs reporting `ps3-bd-remote` in the `bundled` array of `GET /api/plugins`,
+pairing needs an active remote input plugin. A stopped, disabled or missing profile
+returns HTTP 409. Forgetting remains available. To restore a removed profile, an
+admin can send `{"bundled":"ps3-bd-remote"}` to `POST /api/plugins/install`.
+For a disabled or stopped copy, send `{"id":"ps3-bd-remote","action":"enable"}`
+to `POST /api/plugins/action`. Check `enabled` and `running` before pairing.
+Absence of the `bundled` field preserves the older direct pairing flow.
+
 Registers a Sony BD Remote Control (the PlayStation 3's Bluetooth remote) to the Hub as an input,
 or forgets it. Its keys work like the BLE remote's: each is a button name looked up in the remote
 map (`POST /api/remote-mapping-save`) for the current activity, so a key does whatever the map

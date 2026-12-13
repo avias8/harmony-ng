@@ -116,6 +116,7 @@ pub struct Installed {
     pub address: String,
     pub version: Option<String>,
     pub web_ui: Option<String>,
+    pub remote_notice: Option<crate::remotes::FirmwareNotice>,
 }
 
 /// A phase that went through: its result in a few words, and at the end what was installed.
@@ -180,6 +181,12 @@ pub fn run(
     target: &Target,
     progress: &mut dyn FnMut(String),
 ) -> Result<Ran, Stop> {
+    if cfg!(feature = "upgrade-only") {
+        return Err(Stop::new(
+            "Existing Hubs only",
+            "Choose Upgrade Harmony-NG.",
+        ));
+    }
     match backend {
         Backend::Simulated => simulated(phase, target, progress),
         Backend::Usb => match phase {
@@ -332,7 +339,16 @@ fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
-    hng_core::hub::preflight::verify_pins(folder, include_str!("../assets/hub-files.json"))
+    let manifest = include_str!("../assets/hub-files.json");
+    if cfg!(feature = "upgrade-only") {
+        let mut pins: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(manifest).map_err(|e| e.to_string())?;
+        // The upgrade archive never includes host Python tools. All deployed files stay pinned.
+        pins.retain(|path, _| !path.ends_with(".py"));
+        let filtered = serde_json::to_string(&pins).map_err(|e| e.to_string())?;
+        return hng_core::hub::preflight::verify_pins(folder, &filtered);
+    }
+    hng_core::hub::preflight::verify_pins(folder, manifest)
 }
 
 pub(crate) fn verify_update_bundle() -> Result<(), Stop> {
@@ -869,7 +885,31 @@ fn network_stop(target: &Target, e: &net::NetError) -> Stop {
 
 /// The end: Harmony-NG answers at the address, with its version and web UI.
 fn check_installed(target: &Target) -> Result<Ran, Stop> {
-    check_at(&target.address, true)
+    let mut ran = check_at(&target.address, true)?;
+    // A protected or still-starting RF service must never fail a completed Hub install.
+    if let Some(hub) = &mut ran.installed {
+        hub.remote_notice = check_touchscreens(&target.address);
+    }
+    Ok(ran)
+}
+
+fn check_touchscreens(address: &str) -> Option<crate::remotes::FirmwareNotice> {
+    let response = net::get(
+        &Host::parse(address).ok()?,
+        net::API_PORT,
+        hng_core::hub::remotes::api::rf_status().path,
+        Duration::from_secs(2),
+    )
+    .ok()?;
+    touchscreen_notice(response.status, &response.body)
+}
+
+fn touchscreen_notice(status: u16, body: &[u8]) -> Option<crate::remotes::FirmwareNotice> {
+    use hng_core::hub::remotes::{api, Remotes};
+    let status = api::read(status, body).ok()?;
+    let mut list = Remotes::default();
+    list.apply_rf_status(&status);
+    crate::remotes::firmware_notice(&list)
 }
 
 /// Harmony-NG answers at `address`: its version and web UI.
@@ -903,6 +943,7 @@ pub(crate) fn check_at(address: &str, deployed: bool) -> Result<Ran, Stop> {
             address: address.to_owned(),
             version: found.version,
             web_ui: found.web_ui,
+            remote_notice: None,
         }),
         setup: None,
     })
@@ -1004,6 +1045,7 @@ pub(crate) fn check_simulated(address: &str) -> Ran {
             address: address.to_owned(),
             version: Some(version.to_owned()),
             web_ui: Some(format!("http://{address}:8089/")),
+            remote_notice: None,
         }),
         setup: None,
     }
@@ -1012,6 +1054,19 @@ pub(crate) fn check_simulated(address: &str) -> Ran {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_check_accepts_only_a_readable_active_rf_slot() {
+        let body = br#"{"slots":[{"slot":1,"active":true,"model":"ultimate_home"}]}"#;
+        assert!(touchscreen_notice(200, body)
+            .unwrap()
+            .title
+            .contains("Ultimate Home"));
+        assert!(touchscreen_notice(401, body).is_none());
+        assert!(touchscreen_notice(503, b"").is_none());
+        assert!(touchscreen_notice(200, b"invalid").is_none());
+        assert!(touchscreen_notice(200, br#"{"slots":[]}"#).is_none());
+    }
 
     #[test]
     fn check_requires_the_deployed_fork_version() {
@@ -1181,6 +1236,13 @@ mod tests {
         };
         target.verify_usb(&hub).unwrap();
         preflight(&target).unwrap();
+        let host = host(&target).unwrap();
+        if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap() {
+            let setup = ssh_setup().unwrap();
+            let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts).unwrap();
+            target.verify_session(&mut session).unwrap();
+            eprintln!("Existing SSH session matches the selected USB Hub");
+        }
         let folder = backup::harmony_folder().unwrap();
         let payload = deploy::Payload::in_folder(&folder);
         let matches = hng_core::hub::rollback::unit_backups(

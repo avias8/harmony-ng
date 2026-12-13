@@ -56,7 +56,7 @@ class SetupRemoteBundle(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "6.18.65-harmony\n" if kwargs.get("text") else b"6.18.65-harmony\n", "")
         return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n" if kwargs.get("text") else b"", "")
 
-    def test_scripts_found_in_bundle_root(self):
+    def run_bundle(self, backup_ok):
         tool = self.bundle / "tools" / "setup_remote.py"
         spec = importlib.util.spec_from_file_location("setup_remote_bundle_under_test", tool)
         mod = importlib.util.module_from_spec(spec)
@@ -67,9 +67,20 @@ class SetupRemoteBundle(unittest.TestCase):
         with mock.patch.object(mod, "rce", lambda *a, **k: None), \
              mock.patch.object(mod, "read_json_val", lambda f, key, timeout=5: sizes[f]), \
              mock.patch.object(mod.time, "sleep", lambda s: None), \
+             mock.patch.object(mod, "backup_remote", return_value=backup_ok) as backup, \
              mock.patch.object(mod.subprocess, "run", self.fake_run), \
              contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(mod.step2_install_permanent_ssh(self.pub, no_backup=True))
+            result = mod.step2_install_permanent_ssh(self.pub)
+        backup.assert_called_once()
+        return result
+
+    def test_backup_failure_stops_before_runtime_files(self):
+        self.assertFalse(self.run_bundle(False))
+        for name in ("remote_ui", "remote_sync", "rcS.local", "init.sh", "remote_watchdog.sh"):
+            self.assertNotIn(name, self.copied)
+
+    def test_scripts_found_in_bundle_root(self):
+        self.assertTrue(self.run_bundle(True))
         for name in ("remote_ui", "rcS.local", "init.sh", "remote_watchdog.sh"):
             self.assertIn(name, self.copied, f"{name} was not uploaded from the bundle layout")
 

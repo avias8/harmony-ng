@@ -5,6 +5,14 @@ Both apps let you install, update and remove a Hub's plugins: the setup app on a
 same plugins, run the same checks and say the same things, so a Hub behaves the same whichever
 app is used. This page is the spec both follow. The Hub side is `docs/PLUGINS.md`.
 
+## Device and remote plugins
+
+In desktop Setup, **Device plugins** control equipment and **Remote plugins**
+receive button presses. Matter has its own setup step. The PS3 Blu-ray remote
+is paired under **Remotes**. On firmware advertising the bundled input plugin,
+Setup can enable or restore it locally and checks that it is active. Previous
+firmware retains direct pairing. See [remote plugin lifecycle](PLUGINS.md#remote-input-plugins).
+
 ## Shared code: `app/plugins` (crate `hng-plugins`)
 
 serde (and qrcodegen, which has no dependencies, for the Matter QR code), no network code: each app sends the requests with its own HTTP client (the setup app
@@ -37,7 +45,7 @@ marketplace) plus two:
 | `unpacked_bytes` | The files' size once unpacked, for `fits` |
 | `pairing` | `"matter"` for the Matter bridge: the help shown after its install |
 
-The preview pins Matter 0.3.1 and Apple TV 1.1.0 for v4. Setup requires the Hub to
+Mac Setup and iOS pin Matter 0.3.1 and Apple TV 1.1.0 for v4. Setup requires the Hub to
 report the correct platform and, for Matter, IPv6 availability. Older firmware that
 does not report these capabilities needs an update first. After installation, Setup
 checks that the Hub reports the expected enabled, compatible plugin version.
@@ -99,17 +107,31 @@ client that cannot sign in itself:
 | Sign-in | As above | As above |
 | Library | `library_heading`; the Hub and `FREE_FOR_PLUGINS`; one row per entry: its name, `row_line`, its description, `incompatible`, the `install_button` and `REMOVE`; `INSTALLING` or `REMOVING` on the row that runs | The same |
 | Done | `done(pairing, updated)`; the plugin, version and Hub; for a new Matter bridge, the Matter screen | The same |
-| Matter | After its install, and from the bridge's row (`PAIR`): `matter_heading`; `WHICH_HOME_APP` with one choice per `HomeApp`; the QR code (`SCAN_HINT`) and `SETUP_CODE`; `home_steps(app, Computer)`; `pairing_status`; `PAIR_AGAIN` and `PAIR_AGAIN_DETAIL` while it waits; `no_codes(Computer)` without SSH | `home_steps(app, Phone)` (types the code: the QR code is on the same screen); `no_codes(Phone)` until the codes come over the REST API |
+| Matter | After its install, and from the bridge's row (`PAIR`): `matter_heading`; `WHICH_HOME_APP` with one choice per `HomeApp`; the QR code (`SCAN_HINT`) and `SETUP_CODE`; `home_steps(app, Computer)`; `pairing_status`; `PAIR_AGAIN` and `PAIR_AGAIN_DETAIL` while it waits; `no_codes(Computer)` without SSH | Open Matter on the Hub page. Use setup text from Mac Setup or enter the 11 digits manually. |
 
 The library's order: the built-in catalog first (the Matter bridge first), then the Hub's
 marketplace, then what the Hub has that neither lists (Remove only). An id appears once: the
-first list wins, with one exception. A built-in pin can advance to a newer numeric
+first list wins. Mac Setup and iOS use `release_library` to hold the public pins
+even when a preview is advertised. Other IDs still use the marketplace.
+
+In the separate preview path, a built-in pin can advance to a newer numeric
 x.y.z release from the fork's preview catalog. The Hub sets the catalog URL and
 compatibility. Setup checks both, the v4 platform, matching homepage, exact fork
 release URL, unpacked size and SHA-256 format. The Hub checks the downloaded bytes
 against that digest. The built-in identity and pairing instructions stay in place.
-An Apple TV installation with missing or conflicting source information cannot be
-updated from the card. This protection applies to Setup. Other clients may differ.
+The public Apple TV 1.1.0 manifest lists the original project's Apple TV homepage.
+Setup recognizes that exact path and the matching path in the avias8 fork as the
+same device plugin. The release URL and preview catalog must still belong to
+the fork. If the installed homepage is missing or belongs to another repository,
+Setup blocks the update even if the author's name matches. This protects the
+private Companion plugin, which has a different pairing format.
+
+After installation, desktop Setup checks that Apple TV is running with a device
+definition, commands, a host field and a four-digit PIN prompt. It uses the same
+host and optional Companion port when starting pairing, submitting the PIN and
+saving the device. An empty port or zero selects discovery. Changing the endpoint
+requires another pairing attempt. The PIN stays a string and is never a device
+setting.
 
 Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
 
@@ -144,6 +166,34 @@ pairing when the manifest has one, then `ADD_DEVICE`.
 - **The device:** `pair::save_device`, `POST /ir/new-device` as the web UI sends it (config and
   commands as JSON strings, the manifest's `default_commands`), read with `read_saved`.
 
+## One Apple TV on the remote
+
+In desktop Setup, open **Set up a device** on the Apple TV card. Choose a saved
+connection if the network device is already on the Hub. Otherwise pair using the
+four digits on the TV. Select **Combine with** beside the original infrared device,
+then confirm **Combine devices**. Check the remote's Devices list after it syncs.
+For a second physical Apple TV, choose **Add as a separate Apple TV** instead.
+
+The shared planner in `pair::apple_tv` reads `GET /api/devices`. It offers visible
+infrared Apple TVs by name and device ID. A matching network host can be reused.
+Setup compares addresses as text, so use the saved connection when the same TV
+has both a hostname and an IP address. Ambiguous network matches or a port
+conflict require review.
+
+- Setup checks the device list again before saving. For a combined device it uses
+  `POST /api/device-save` on the infrared ID. The original name, activities and
+  remote maps stay in place. Matching commands keep their IDs and infrared codes,
+  and use the plugin for control. Learned commands without a match still use IR.
+- If the separate network entry already exists, Setup verifies the combined
+  device and its commands first. A second save sets `hideOnRemote` and
+  `hideInDevicesTab` on the network entry, guarded by `expectedPairHost`. The old
+  ID remains available to existing bindings and can still appear in admin tools.
+- These two saves are separate. If interrupted, use **Refresh devices**, select
+  the combined device to keep, then **Hide network copy**. Avoid simultaneous
+  edits in other clients while combining. No device is deleted.
+- A different or unknown Apple TV plugin source cannot open this flow.
+  Other clients must adopt the shared planner to offer the same choices.
+
 ## The checks
 
 - **Free space, before anything is sent:** `fits`: the unpacked size plus 256 KB (the Hub's
@@ -153,7 +203,7 @@ pairing when the manifest has one, then `ADD_DEVICE`.
   Install button.
 - **One id, two plugins:** an offer and an installed plugin of the same id are one plugin only
   when `same_source` says so: the repository of their homepages (`github.com/owner/repo`), else
-  their authors; with neither on both sides they count as one. Otherwise the entry is
+  their authors. Apple TV requires the homepage checks described above. Otherwise the entry is
   `State::OtherSource`: "Installed from another source", the installed plugin's own
   description, no Update, and on a suggested row no role or recommendation
   (`suggested_line` → `None`). Example: our apple-tv-companion (id `apple-tv`) against the
@@ -187,10 +237,15 @@ uncertified bridge (the first Google step says how).
   own pairing mode (`pairing_status(AlreadyPaired, _)` says where).
 - An update keeps the pairings (`done(Matter, true)`); there is no Matter screen after one.
 
-**Open:** the bridge could answer `POST /api/plugins/pair {"id":"harmony-matter","action":"start"}`
-as a `listen` pairing (`docs/PLUGINS.md`) whose status carries the code; both apps would then
-show it over the REST API, and the phone could show the QR code. That needs a harmony-matter
-release, which needs the owner's OK.
+Mac Setup shows the initial setup text alongside the QR code while the
+unpaired bridge is ready. The iOS app can turn that text into both codes
+locally with Apple's Matter framework on iOS 17.6 or later. A manual code
+alone lacks enough information to reconstruct the original QR. The phone
+clears the displayed codes after a minute or when leaving the screen.
+
+Direct retrieval on iOS still requires an authenticated Hub API. The Hub
+would need to enforce the same listener, home-count and pairing-window checks
+as Setup. Keep pairing secrets out of diagnostics and screenshots.
 
 ## Changing it together
 

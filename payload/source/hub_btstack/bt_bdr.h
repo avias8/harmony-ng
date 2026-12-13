@@ -24,6 +24,8 @@ void bt_bdr_init(void (*on_button)(const char *btn, int is_press));
  * register it; "bdr_forget": drop it */
 void bt_bdr_pair_start(void);
 void bt_bdr_forget(void);
+/* Existing command timer, for a plugin stopped during pairing or a key hold. */
+void bt_bdr_poll(void);
 
 /* From bt_main.c's packet handler */
 void bt_bdr_inquiry_result(const bd_addr_t addr, uint32_t cod);

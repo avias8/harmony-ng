@@ -8,6 +8,9 @@
 //! and redraws while something is lit. The list, the drawings, the lighting and the words are
 //! `hng_remotes`, the same in the phone app.
 
+mod radio;
+
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Mutex as StdMutex;
@@ -16,7 +19,7 @@ use hng_core::hub::live::Live;
 use hng_core::hub::plugins::{self, Auth, PluginError, Session};
 use hng_core::hub::remotes::{
     self, api::Problem, parse_event, text, Event, KeyPress, KeySource, Kind, Lights, Remote,
-    Remotes, RemotesError,
+    Remotes, RemotesError, TouchscreenFirmware,
 };
 use hng_core::net::{self, Host};
 
@@ -24,6 +27,41 @@ use super::*;
 use crate::flows::{HUB, WORK};
 use crate::install::Stop;
 use crate::remote_art::{key_words, remote_image};
+
+#[derive(Debug, Clone)]
+pub(crate) struct FirmwareNotice {
+    pub title: String,
+    pub detail: &'static str,
+}
+
+/// Recompute from the Hub snapshot, including after a sleeping remote wakes.
+/// Never infer a missing install from the battery, connection state or activity sync.
+pub(crate) fn firmware_notice(remotes: &Remotes) -> Option<FirmwareNotice> {
+    use TouchscreenFirmware::{NeedsUsbUpdate, Unconfirmed};
+    let mut pending = remotes
+        .rf
+        .iter()
+        .filter(|r| matches!(r.touchscreen, Some(Unconfirmed | NeedsUsbUpdate)));
+    let first = pending.next()?;
+    let multiple = pending.next().is_some();
+    let title = if multiple {
+        "Check your touchscreen remotes".to_owned()
+    } else if first.model == remotes::Model::Unknown {
+        "Check your touchscreen remote".to_owned()
+    } else {
+        format!("Check your {}", first.model.name())
+    };
+    let detail = if remotes
+        .rf
+        .iter()
+        .any(|r| r.touchscreen == Some(Unconfirmed))
+    {
+        "Each touchscreen remote needs its own Harmony-NG firmware to work. Wake it to check again. If it still runs Logitech software, it needs a separate installation."
+    } else {
+        "The Hub reports older Harmony-NG firmware. Update the remote once by USB before using wireless updates."
+    };
+    Some(FirmwareNotice { title, detail })
+}
 
 /// The steps of the remotes screen.
 pub const REMOTE_STEPS: [&str; 2] = ["Hub", "Remotes"];
@@ -67,6 +105,48 @@ impl Drop for Link {
     }
 }
 
+/// Keep the last Companion smart-home label per handset after its glow fades.
+/// The Hub's original button name still drives the photo and fallback lighting.
+#[derive(Default)]
+struct ButtonFeedback {
+    lights: Lights,
+    last_home: HashMap<String, &'static str>,
+}
+
+impl ButtonFeedback {
+    fn key(&mut self, remote: &Remote, key: &KeyPress, now: u64) {
+        self.lights.key(remote, key, now);
+        if !key.press || remote.model != remotes::Model::Companion {
+            return;
+        }
+        if let Some(label) = remote.model.companion_home_label(&key.button) {
+            self.last_home.insert(remote.id.clone(), label);
+        } else {
+            self.last_home.remove(&remote.id);
+        }
+    }
+
+    fn retain_paired(&mut self, list: &Remotes) {
+        self.last_home.retain(|id, _| {
+            list.rf
+                .iter()
+                .any(|r| r.id == *id && r.model == remotes::Model::Companion)
+        });
+    }
+
+    fn home_label(&self, remote: &Remote, now: u64) -> Option<String> {
+        if remote.model != remotes::Model::Companion {
+            return None;
+        }
+        let label = self.last_home.get(&remote.id)?;
+        Some(if self.lights.glow(&remote.id, now) > 0.0 {
+            (*label).to_owned()
+        } else {
+            format!("Last · {label}")
+        })
+    }
+}
+
 pub struct RemotesStep {
     pub username: Entity<TextField>,
     pub password: Entity<TextField>,
@@ -74,7 +154,7 @@ pub struct RemotesStep {
     pub auth: Option<Auth>,
     pub session: Option<Session>,
     pub remotes: Remotes,
-    pub lights: Lights,
+    feedback: ButtonFeedback,
     pub busy: Option<Busy>,
     pub problem: Option<Stop>,
     pub notice: Option<String>,
@@ -85,6 +165,8 @@ pub struct RemotesStep {
     pub after_install: bool,
     /// When the Hub's search for a PS3 remote is over.
     pub ps3_until: Option<u64>,
+    radio: Option<radio::Screen>,
+    radio_task: Option<Task<()>>,
     link: Option<Link>,
     /// The window's height, for the drawings' size.
     pub viewport_h: f32,
@@ -102,7 +184,7 @@ impl RemotesStep {
             auth: None,
             session: None,
             remotes: Remotes::default(),
-            lights: Lights::default(),
+            feedback: ButtonFeedback::default(),
             busy: None,
             problem: None,
             notice: None,
@@ -110,6 +192,8 @@ impl RemotesStep {
             link_lost: false,
             after_install: false,
             ps3_until: None,
+            radio: None,
+            radio_task: None,
             link: None,
             viewport_h: 820.0,
             started: Instant::now(),
@@ -125,6 +209,9 @@ impl RemotesStep {
     /// Leaves the screen: the WebSocket's thread ends.
     pub fn stop(&mut self) {
         self.link = None;
+        self.radio_task = None;
+        self.radio = None;
+        self.ps3_until = None;
         self.busy = None;
         self.confirm = None;
     }
@@ -178,7 +265,10 @@ fn look(backend: Backend, address: &str, known: Option<Session>) -> Result<Looke
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_millis(500));
         let auth = sim::auth();
-        return Ok((host, auth, None));
+        let read = known
+            .filter(|s| s.host == host && s.signed_in())
+            .map(|s| (s, sim::remotes()));
+        return Ok((host, auth, read));
     }
     let auth = plugins::auth(&host).map_err(|e| sign_in_stop(&e))?;
     let session = if !auth.auth_enabled {
@@ -263,7 +353,11 @@ impl Setup {
 
     /// Looks at the Hub typed in the Hub step.
     pub fn look_for_remotes(&mut self, cx: &mut Context<Self>) {
-        let address = self.maintain.address.read(cx).text().trim().to_owned();
+        let guide_target = self.upgrade.as_ref().map(|g| g.target.clone());
+        let address = guide_target
+            .as_ref()
+            .map(|t| t.address.clone())
+            .unwrap_or_else(|| self.maintain.address.read(cx).text().trim().to_owned());
         if address.is_empty() || self.remotes.busy.is_some() {
             return;
         }
@@ -278,7 +372,12 @@ impl Setup {
         let task = cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
-                .spawn(async move { look(backend, &address, known) })
+                .spawn(async move {
+                    if let Some(target) = guide_target.filter(|_| backend != Backend::Simulated) {
+                        crate::maintain::verify_fork(&target)?;
+                    }
+                    look(backend, &address, known)
+                })
                 .await;
             this.update(cx, |this, cx| {
                 let r = &mut this.remotes;
@@ -350,7 +449,7 @@ impl Setup {
     fn remotes_open(&mut self, session: Session, list: Remotes, cx: &mut Context<Self>) {
         let r = &mut self.remotes;
         r.remotes = list;
-        r.lights = Lights::default();
+        r.feedback = ButtonFeedback::default();
         r.link_lost = false;
         let (out, feed_rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -401,12 +500,19 @@ impl Setup {
                 Feed::Lost => r.link_lost = true,
                 Feed::Back => r.link_lost = false,
                 Feed::Event(Event::Key(key)) => {
-                    if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
-                        r.lights.key(&remote, &key, now);
+                    if let Some(remote) = r.remotes.who_pressed(&key) {
+                        r.feedback.key(remote, &key, now);
+                        if key.press {
+                            if let Some(g) = self.upgrade.as_mut() {
+                                g.heard = true;
+                            }
+                        }
                     }
                 }
                 Feed::Event(event) => {
-                    r.remotes.apply(&event);
+                    if r.remotes.apply(&event) {
+                        r.feedback.retain_paired(&r.remotes);
+                    }
                 }
             }
         }
@@ -424,7 +530,10 @@ impl Setup {
                 changed = true;
             }
         }
-        if changed || r.lights.active(now) || r.lights.active(now.saturating_sub(100)) {
+        if changed
+            || r.feedback.lights.active(now)
+            || r.feedback.lights.active(now.saturating_sub(100))
+        {
             cx.notify();
         }
         true
@@ -468,6 +577,7 @@ impl Setup {
                 r.busy = None;
                 match result {
                     Ok(list) => {
+                        r.feedback.retain_paired(&list);
                         r.remotes = list;
                         r.notice = Some(text::unpaired(&remote.name));
                     }
@@ -539,11 +649,21 @@ impl Setup {
     pub fn remotes_step(&self, cx: &mut Context<Self>) -> AnyElement {
         let r = &self.remotes;
         let back = secondary_button("back", "Back", cx, |this, window, cx| {
-            this.remotes_back(window, cx)
+            if this.remotes.busy.is_some() {
+                return;
+            }
+            if this.upgrade.is_some() {
+                this.guide_to(upgrade::Stage::Remotes, cx);
+            } else {
+                this.remotes_back(window, cx)
+            }
         })
         .into_any_element();
         if r.needs_sign_in() {
             return self.remotes_sign_in_view(back, cx);
+        }
+        if let Some(screen) = &r.radio {
+            return self.radio_view(screen, cx);
         }
         let now = r.now();
         let list = r.remotes.list();
@@ -555,6 +675,11 @@ impl Setup {
         if let Some(stop) = &r.problem {
             top = top.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
+        let warning = firmware_notice(&r.remotes);
+        let warning_height = if warning.is_some() { 132.0 } else { 0.0 };
+        if let Some(warning) = warning {
+            top = top.child(notice_card(theme::warning(), warning.title, warning.detail));
+        }
         // what the cards above take from the drawings' height
         let above = if r.link_lost { 130.0 } else { 0.0 }
             + if r.problem.is_some() { 130.0 } else { 0.0 }
@@ -565,7 +690,7 @@ impl Setup {
             }
             // the question on a card is taller than the lines it takes the place of
             + if r.confirm.is_some() { 48.0 } else { 0.0 };
-        let height = drawing_height(r.viewport_h - above);
+        let height = drawing_height(r.viewport_h - above - warning_height);
         if let Some(Busy::Unpairing(_)) = &r.busy {
             top = top.child(status_chip(theme::primary(), text::UNPAIRING, true));
         } else if let Some(notice) = &r.notice {
@@ -585,11 +710,11 @@ impl Setup {
             row = row.child(div().max_w(px(420.0)).child(notice_card(
                 theme::text_variant(),
                 text::NO_REMOTES.0,
-                text::NO_REMOTES.1,
+                "Choose Pair remote for a Harmony remote. Touchscreen models need Harmony-NG software first.",
             )));
         }
         // Keep pairing in reach alongside the first remote when the row overflows.
-        let mut pair = (r.remotes.ps3_supported && r.remotes.ps3.is_none())
+        let mut pair = can_pair_ps3(&r.remotes)
             .then(|| ps3_card(r.busy == Some(Busy::Pairing), r.busy.is_some(), height, cx));
         for (i, remote) in list.iter().enumerate() {
             if i == 1 && (self.narrow || list.len() > 3) {
@@ -602,7 +727,7 @@ impl Setup {
             row = row.child(remote_card(
                 i,
                 remote,
-                &r.lights,
+                &r.feedback,
                 now,
                 Card {
                     faded: unpairing || confirming,
@@ -615,7 +740,13 @@ impl Setup {
         if let Some(card) = pair {
             row = row.child(card);
         }
-        let finish = if r.after_install { "Finish" } else { "Done" };
+        let finish = if self.upgrade.is_some() {
+            "Review upgrade"
+        } else if r.after_install {
+            "Finish"
+        } else {
+            "Done"
+        };
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -630,10 +761,16 @@ impl Setup {
                     .flex_col()
                     .gap(px(if compact { 2.0 } else { 8.0 }))
                     .child(
-                        div()
-                            .text_size(px(if compact { 22.0 } else { 26.0 }))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(text::TITLE),
+                        div().flex().flex_wrap().items_center().justify_between().gap_2()
+                            .child(div().text_size(px(if compact { 22.0 } else { 26.0 })).font_weight(FontWeight::MEDIUM).child(text::TITLE))
+                            .when(r.busy.is_none() && r.confirm.is_none(), |row| row.child(
+                                secondary_button("pair-radio", "Pair remote", cx, |this, _, cx| {
+                                    let r = &mut this.remotes;
+                                    if r.busy.is_none() && r.confirm.is_none() && r.session.is_some() {
+                                        r.radio = Some(radio::Screen::Review);
+                                        cx.notify();
+                                    }
+                                }))),
                     )
                     .child(
                         div()
@@ -648,8 +785,8 @@ impl Setup {
             .child(row)
             .child(footer(
                 Some(div().flex().items_center().gap_3().child(back)
-                    .when(r.busy.is_none(), |v| v.child(secondary_button(
-                        "remote-install", "Install remote software", cx, |this, _, cx| this.open_handset(cx),
+                    .when(r.busy.is_none() && (!self.narrow || self.upgrade.is_none()), |v| v.child(secondary_button(
+                        "remote-install", if self.upgrade.is_some() {"Update remote"} else {"Install remote software"}, cx, |this, _, cx| this.open_handset(cx),
                     ))).into_any_element()),
                 primary_button(
                     "remotes-done",
@@ -657,8 +794,8 @@ impl Setup {
                     r.busy.is_none(),
                     cx,
                     |this, _, cx| {
-                        this.remotes.stop();
-                        this.go_start(cx)
+                        if this.upgrade.is_some(){this.guide_to(upgrade::Stage::Summary,cx);}
+                        else {this.remotes.stop();this.go_start(cx)}
                     },
                 ),
             ))
@@ -767,27 +904,28 @@ impl Setup {
         match state {
             "remotes-elite" | "remotes-ultimate" | "remotes-buttons" => {
                 for remote in &r.remotes.rf {
-                    r.lights
+                    r.feedback
                         .key(remote, &press(None, "Select", KeySource::Rf), at - 80);
                 }
             }
             "remotes-ps3-lit" => {
                 if let Some(remote) = &r.remotes.ps3 {
-                    r.lights.key(
+                    r.feedback.key(
                         remote,
                         &press(None, "select", KeySource::Bluetooth),
                         at - 80,
                     );
                 }
             }
+            "remotes-pair" => r.radio = Some(radio::Screen::Review),
             "remotes-lit" => {
                 let keys = [
                     (press(Some(1), "VolumeUp", KeySource::Rf), at - 80),
                     (press(None, "select", KeySource::Bluetooth), at - 900),
                 ];
                 for (key, when) in keys {
-                    if let Some(remote) = r.remotes.who_pressed(&key).cloned() {
-                        r.lights.key(&remote, &key, when);
+                    if let Some(remote) = r.remotes.who_pressed(&key) {
+                        r.feedback.key(remote, &key, when);
                     }
                 }
             }
@@ -817,7 +955,7 @@ struct Card {
 fn remote_card(
     index: usize,
     remote: &Remote,
-    lights: &Lights,
+    feedback: &ButtonFeedback,
     now: u64,
     card: Card,
     cx: &mut Context<Setup>,
@@ -828,6 +966,7 @@ fn remote_card(
         height,
     } = card;
     let design = remote.model.design();
+    let lights = &feedback.lights;
     let heard = lights.glow(&remote.id, now);
     let id = remote.id.clone();
     let drawing = remote_image(
@@ -839,6 +978,7 @@ fn remote_card(
     );
     let width = (design.aspect() * height).max(146.0) + 48.0;
     // the key heard last, in words: lit on the drawing too, or not on it at all
+    let home = feedback.home_label(remote, now);
     let said = lights
         .unplaced(&remote.id, now)
         .map(text::unplaced_key)
@@ -851,9 +991,18 @@ fn remote_card(
                 .map(|n| key_words(n))
         });
     let chip_line = div().h(px(26.0)).flex().items_center().justify_center();
-    let chip_line = match said {
-        Some(words) if heard > 0.0 => chip_line.child(status_chip(theme::primary(), &words, false)),
-        _ if heard > 0.0 => chip_line.child(status_chip(theme::primary(), text::HEARD, false)),
+    let chip_line = match (home, heard > 0.0) {
+        (home, true) => chip_line.child(status_chip(
+            theme::primary(),
+            home.or(said).as_deref().unwrap_or(text::HEARD),
+            false,
+        )),
+        (Some(words), false) => chip_line.child(
+            div()
+                .text_size(px(12.0))
+                .text_color(theme::text_variant())
+                .child(words),
+        ),
         _ => chip_line,
     };
     let unpair_id = remote.id.clone();
@@ -889,6 +1038,21 @@ fn remote_card(
                 .line_height(px(18.0))
                 .min_h(px(40.0))
                 .child(remote.name.clone()),
+        )
+        .when_some(
+            match remote.touchscreen {
+                Some(TouchscreenFirmware::Unconfirmed) => Some("Firmware unconfirmed"),
+                Some(TouchscreenFirmware::NeedsUsbUpdate) => Some("USB update needed"),
+                _ => None,
+            },
+            |card, label| {
+                card.child(
+                    div()
+                        .text_color(theme::warning())
+                        .text_size(px(12.0))
+                        .child(label),
+                )
+            },
         )
         .when(!confirming, |card| {
             card.child(
@@ -1030,6 +1194,12 @@ fn confirm_box(cx: &mut Context<Setup>) -> impl IntoElement {
         )
 }
 
+/// Older firmware can pair directly. The Bluetooth status alone tells us
+/// whether to offer pairing, even on Hubs without a plugin catalog.
+fn can_pair_ps3(remotes: &Remotes) -> bool {
+    remotes.ps3_supported && remotes.ps3.is_none()
+}
+
 /// The PS3 remote to pair: its outline, how, and Pair.
 fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> impl IntoElement {
     let design = hng_core::hub::remotes::Family::Ps3.design();
@@ -1138,7 +1308,7 @@ mod sim {
                        "active": true, "remote_id": "sim-companion",
                        "battery": {"percent": 72, "charging": false}, "link": {"last_seen_s": 3}}),
                 json!({"slot": 2, "model": "elite", "model_name": "Harmony Elite",
-                       "active": true, "remote_id": "sim-elite",
+                       "active": true, "remote_id": "sim-elite", "sw_version":"4.0.2",
                        "battery": {"percent": 54, "charging": true}, "link": {"last_seen_s": 40}}),
                 json!({"slot": 3, "model": "ultimate", "model_name": "Harmony Ultimate",
                        "active": true, "remote_id": "sim-ultimate",
@@ -1161,7 +1331,30 @@ mod sim {
     }
 
     fn rf_status(h: &SimHub) -> Value {
-        json!({"type": "rf_status", "running": true, "ok": true, "slots": h.rf})
+        let slots: Vec<_> = (1..=6)
+            .map(|slot| {
+                h.rf.iter()
+                    .find(|row| row["slot"] == slot)
+                    .cloned()
+                    .unwrap_or_else(|| json!({"slot":slot,"active":false}))
+            })
+            .collect();
+        json!({"type": "rf_status", "running": true, "ok": true,
+            "pairing_active": false, "ota":{"in_progress":false}, "slots": slots})
+    }
+
+    pub fn radio_status() -> Value {
+        rf_status(&hub())
+    }
+
+    pub fn add_remote(slot: u8) {
+        let mut h = hub();
+        if remotes::available_slot(&rf_status(&h)).ok() == Some(slot) {
+            h.rf.push(json!({"slot":slot,"model":"ultimate","active":true,
+                "model_name":"Harmony Ultimate","remote_id":format!("sim-added-{slot}"),
+                "sw_version":"4.0.2","link":{"last_seen_s":0}}));
+            h.version += 1;
+        }
     }
 
     fn bt_status(h: &SimHub) -> Value {
@@ -1213,11 +1406,14 @@ mod sim {
     /// The simulated WebSocket: the snapshot, status changes, and a remote's keys pressed now
     /// and then, as someone trying them.
     pub fn feed(out: Sender<Feed>, stop: Arc<AtomicBool>) {
-        let script: [(Option<u8>, KeySource, &str); 12] = [
+        let script = [
             (Some(1), KeySource::Rf, "DirectionUp"),
             (Some(1), KeySource::Rf, "Select"),
             (Some(1), KeySource::Rf, "VolumeUp"),
             (Some(1), KeySource::Rf, "Ha1"),
+            (Some(1), KeySource::Rf, "Ha2"),
+            (Some(1), KeySource::Rf, "Ha3"),
+            (Some(1), KeySource::Rf, "Ha4"),
             (Some(2), KeySource::Rf, "Play"),
             (Some(2), KeySource::Rf, "ChannelDown"),
             (None, KeySource::Bluetooth, "home"),
@@ -1270,6 +1466,168 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_hub_with_builtin_ps3_support_can_pair_without_plugins() {
+        use serde_json::json;
+        let mut list = Remotes::default();
+        assert!(!can_pair_ps3(&list));
+        list.apply_bt_status(&json!({"bd_remote":{"pairing":false}}));
+        assert!(can_pair_ps3(&list));
+        assert_eq!(remotes::api::pair_ps3().path, "/api/bt-bd-remote");
+        list.apply_bt_status(&json!({"bd_remote":{"addr":"01:02:03:04:05:06"}}));
+        assert!(!can_pair_ps3(&list));
+    }
+
+    #[test]
+    fn firmware_notice_only_flags_the_affected_remotes() {
+        let mut list = Remotes::default();
+        let mut status = serde_json::json!({"slots":[
+            {"slot":1,"active":true,"model":"companion"},
+            {"slot":2,"active":true,"model":"ultimate_one","sw_version":"unknown"},
+            {"slot":3,"active":true,"model":"elite","sw_version":"4.0.2"}
+        ]});
+        list.apply_rf_status(&status);
+        let warning = firmware_notice(&list).unwrap();
+        assert!(warning.title.contains("Ultimate One"));
+        assert!(warning.detail.contains("separate installation"));
+        status["slots"][2]["needs_usb"] = serde_json::json!(true);
+        list.apply_rf_status(&status);
+        assert!(firmware_notice(&list).unwrap().title.contains("remotes"));
+        status["slots"][1]["sw_version"] = serde_json::json!("4.0.2");
+        list.apply_rf_status(&status);
+        assert!(firmware_notice(&list).unwrap().detail.contains("USB"));
+        status["slots"][2]["needs_usb"] = serde_json::json!(false);
+        list.apply_rf_status(&status);
+        assert!(firmware_notice(&list).is_none());
+    }
+
+    #[test]
+    fn companion_feedback_follows_the_latest_press_and_keeps_raw_rf_keys() {
+        let mut list = Remotes::default();
+        list.apply_rf_status(&serde_json::json!({
+            "running": true, "slots": [
+                {"slot": 1, "active": true, "model": "companion"},
+                {"slot": 2, "active": true, "model": "elite"}
+            ]
+        }));
+        let mut feedback = ButtonFeedback::default();
+        let mut now = 0;
+        for (button, label) in [
+            ("Ha1", "Light 1 · HA1"),
+            ("Ha2", "Light 2 · HA2"),
+            ("Ha3", "Plug 1 · HA3"),
+            ("Ha4", "Plug 2 · HA4"),
+        ] {
+            let mut key = KeyPress {
+                source: KeySource::Rf,
+                slot: Some(1),
+                button: button.into(),
+                press: true,
+            };
+            let remote = list.who_pressed(&key).unwrap();
+            feedback.key(remote, &key, now);
+            for name in ["Ha1", "Ha2", "Ha3", "Ha4"] {
+                assert_eq!(feedback.lights.lit(&remote.id, name, now), button == name);
+            }
+            assert_eq!(feedback.home_label(remote, now).as_deref(), Some(label));
+            key.press = false;
+            feedback.key(remote, &key, now + 50);
+            now += remotes::GLOW_MS;
+            assert!(!feedback.lights.lit(&remote.id, button, now));
+            assert_eq!(
+                feedback.home_label(remote, now),
+                Some(format!("Last · {label}"))
+            );
+            key.slot = Some(2);
+            key.press = true;
+            let elite = list.who_pressed(&key).unwrap();
+            feedback.key(elite, &key, now);
+            assert_eq!(feedback.home_label(elite, now), None);
+        }
+        let key = KeyPress {
+            source: KeySource::Rf,
+            slot: Some(1),
+            button: "RockerUp".into(),
+            press: true,
+        };
+        let remote = list.who_pressed(&key).unwrap();
+        feedback.key(remote, &key, now);
+        assert_eq!(feedback.home_label(remote, now), None);
+    }
+
+    #[test]
+    fn companion_presses_keep_their_ids_positions_and_last_label() {
+        let mut list = Remotes::default();
+        list.apply_rf_status(&serde_json::json!({"slots":[
+            {"slot":1,"model":"companion","model_name":"My Smart remote","active":true},
+            {"slot":2,"model":"elite","active":true}
+        ]}));
+        let event = |slot: u8, button: &str, action: &str| {
+            let message = serde_json::json!({"type":"button","source":"remote_rf","slot":slot,
+                "button":button,"action":action});
+            let Event::Key(key) = parse_event(&message.to_string()) else {
+                panic!("missing key")
+            };
+            assert_eq!(key.button, button);
+            key
+        };
+        let mut feedback = ButtonFeedback::default();
+        for (i, (id, expected, x, y)) in [
+            ("Ha1", "Light 1 · HA1", 12.0, 54.0),
+            ("Ha2", "Light 2 · HA2", 12.0, 70.0),
+            ("Ha3", "Plug 1 · HA3", 63.0, 54.0),
+            ("Ha4", "Plug 2 · HA4", 63.0, 70.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = i as u64 * 2000;
+            let press = event(1, id, "press");
+            let remote = list.who_pressed(&press).unwrap();
+            assert_eq!(remote.name, "My Smart remote");
+            feedback.key(remote, &press, now);
+            let design = remote.model.design();
+            let lit: Vec<_> = design
+                .keys
+                .iter()
+                .filter(|k| {
+                    k.names
+                        .iter()
+                        .any(|n| feedback.lights.lit(&remote.id, n, now))
+                })
+                .collect();
+            assert_eq!(lit.len(), 1);
+            assert_eq!(lit[0].names[0], id);
+            assert_eq!((lit[0].rect.x, lit[0].rect.y), (x, y));
+            assert_eq!(feedback.home_label(remote, now).as_deref(), Some(expected));
+            feedback.key(remote, &event(1, id, "release"), now + 40);
+            assert!(!feedback.lights.lit(&remote.id, id, now + 400));
+            assert_eq!(
+                feedback.home_label(remote, now + 400).as_deref(),
+                Some(expected)
+            );
+            assert_eq!(
+                feedback.home_label(remote, now + 1800),
+                Some(format!("Last · {expected}"))
+            );
+        }
+        let companion = &list.rf[0];
+        let elite = &list.rf[1];
+        // Two overlapping highlights must show the most recent press, even after a late release.
+        feedback.key(companion, &event(1, "Ha3", "press"), 8100);
+        feedback.key(companion, &event(1, "Ha2", "press"), 8120);
+        feedback.key(companion, &event(1, "Ha3", "release"), 8140);
+        feedback.key(elite, &event(2, "Ha2", "press"), 8150);
+        assert_eq!(
+            feedback.home_label(companion, 8160).as_deref(),
+            Some("Light 2 · HA2")
+        );
+        assert_eq!(feedback.home_label(elite, 8160), None);
+        assert_eq!(feedback.home_label(elite, 10_000), None);
+        feedback.retain_paired(&Remotes::default());
+        assert_eq!(feedback.home_label(companion, 10_000), None);
+    }
+
+    #[test]
     fn the_simulated_hub_unpairs_and_pairs() {
         sim::reset(false);
         let r = sim::remotes();
@@ -1277,6 +1635,16 @@ mod tests {
         assert!(r.ps3_supported && r.ps3.is_none());
         sim::unpair(&r.rf[1]);
         assert_eq!(sim::remotes().rf.len(), 2);
+        assert_eq!(remotes::available_slot(&sim::radio_status()).unwrap(), 2);
+        sim::add_remote(1);
+        assert_eq!(sim::remotes().rf.len(), 2, "occupied slot was preserved");
+        sim::add_remote(2);
+        let after = sim::remotes();
+        assert_eq!(after.rf.len(), 3);
+        assert_eq!(after.rf[0].id, r.rf[0].id);
+        assert_eq!(after.rf[1].id, "sim-added-2");
+        assert_eq!(after.rf[2].id, r.rf[2].id);
+        assert!(after.bluetooth.is_some());
         sim::reset(true);
         assert!(sim::remotes().list().is_empty());
     }

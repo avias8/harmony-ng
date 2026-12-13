@@ -1,5 +1,8 @@
 """Simulated remote installation. No network, external processes or hardware."""
 import hashlib
+import io
+import os
+import tarfile
 from pathlib import Path
 import sys
 import tempfile
@@ -36,6 +39,113 @@ class Remote(unittest.TestCase):
                 with self.assertRaisesRegex(r.Stop, code):
                     r.usb_link()
 
+    def test_stock_hid_is_identified_offline_without_writes(self):
+        state = Mock(mode=r.UsbMode.USB_HID, pid=r.REMOTE_PID)
+        info = dict(skin="0x64", serial_number="12345678901234-000000", fw_ver="4.15.330")
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=state) as detect,
+              patch.object(r, "HarmonyHid") as hid, patch.object(r, "run_deploy") as deploy,
+              patch.object(r, "usb_link") as link, patch.object(r, "backup") as backup):
+            hid.return_value.open.return_value = True
+            hid.return_value.get_sysinfo.return_value = info
+            result = r.install("check", "")
+            detect.assert_called_once_with(check_firmware=False, probe_services=False)
+            self.assertEqual(result["state"], "stock")
+            self.assertEqual(result["model"], "Ultimate")
+            self.assertEqual(result["stock_version"], "4.15.330")
+            self.assertNotIn(info["serial_number"], str(result))
+            self.assertEqual(result["token"], r.identity(factory(b"100"))[1])
+            hid.return_value.close.assert_called_once()
+            with self.assertRaisesRegex(r.Stop, "changed"):
+                r.install("check", "2" * 64)
+            for action in ("install", "first-install"):
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install(action, result["token"])
+            for override in [dict(skin="97"), dict(skin=""), dict(serial_number=""), dict(fw_ver="bad")]:
+                hid.return_value.get_sysinfo.return_value = info | override
+                with self.assertRaises(r.Stop):
+                    r.install("check", "")
+            deploy.assert_not_called()
+            link.assert_not_called()
+            backup.assert_not_called()
+
+    def test_archive_must_include_real_files_and_end_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "backup.tar"
+            for roots in [("etc", "data"), ("etc", "data", "opt/luadraws")]:
+                with tarfile.open(archive, "w") as out:
+                    for root in roots:
+                        item = tarfile.TarInfo(root + "/file")
+                        item.size = 4
+                        out.addfile(item, io.BytesIO(b"test"))
+                if len(roots) == 2:
+                    with self.assertRaisesRegex(r.Stop, "backup"):
+                        r.verify_backup(archive)
+            r.verify_backup(archive)
+            archive.write_bytes(archive.read_bytes()[:3584])
+            with self.assertRaisesRegex(r.Stop, "backup"):
+                r.verify_backup(archive)
+
+    def test_backup_rejects_a_damaged_final_entry_even_with_zero_padding(self):
+        # A reader may return a partial index when it meets a bad header after valid files.
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "backup.tar"
+            with tarfile.open(archive, "w") as out:
+                for name in ("etc/conf", "data/file", "opt/luadraws/file", "data/more"):
+                    item = tarfile.TarInfo(name)
+                    item.size = 4
+                    out.addfile(item, io.BytesIO(b"test"))
+            r.verify_backup(archive)
+            with tarfile.open(archive, "r:") as source:
+                offset = source.getmember("data/more").offset
+            original = archive.read_bytes()
+            for header in (b"!" * 512, bytes(512)):
+                archive.write_bytes(original[:offset] + header + original[offset+512:])
+                with self.subTest(marker=header[:1]), self.assertRaisesRegex(r.Stop, "backup"):
+                    r.verify_backup(archive)
+
+    def test_backup_uses_busybox_dispatch_and_keeps_only_complete_archives(self):
+        def transfer(command, **kwargs):
+            if "stdout" not in kwargs:
+                return
+            self.assertIn("/busybox tar -cf - data opt/luadraws etc", command[-1])
+            with tarfile.open(fileobj=kwargs["stdout"], mode="w") as out:
+                for name in ("etc/conf", "data/file", "opt/luadraws/file"):
+                    item = tarfile.TarInfo(name)
+                    item.size = 4
+                    out.addfile(item, io.BytesIO(b"test"))
+
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(r, "backup_folder", return_value=Path(tmp)),
+              patch.object(r.ssh_hostkeys, "stage_busybox") as stage,
+              patch.object(r.subprocess, "run", side_effect=transfer) as run):
+            r.backup(["ssh"], "a"*64)
+            path = stage.call_args.args[2]
+            self.assertRegex(path, r"^/tmp/hng-backup-[a-f0-9]{16}/busybox$")
+            self.assertIn(path, run.call_args_list[1].args[0][-1])
+            self.assertIn("rm -f " + path, run.call_args.args[0][-1])
+            saved, = Path(tmp).glob("*.tar")
+            r.verify_backup(saved)
+            run.side_effect = None  # transport succeeds but produces no bytes
+            with self.assertRaisesRegex(r.Stop, "backup"):
+                r.backup(["ssh"], "a"*64)
+            self.assertEqual([saved], list(Path(tmp).iterdir()))
+            run.side_effect = OSError("cannot create scratch directory")
+            run.reset_mock()
+            with self.assertRaisesRegex(r.Stop, "backup"):
+                r.backup(["ssh"], "a"*64)
+            run.assert_called_once()
+            self.assertEqual([saved], list(Path(tmp).iterdir()))
+
+    def test_runtime_classification(self):
+        for reply, kind in [(b"first_install", "first_install"), (b"update", "update"), (b"", None)]:
+            with patch.object(r, "read_ssh", return_value=reply):
+                if kind:
+                    self.assertEqual(r.runtime_state([]), kind)
+                else:
+                    with self.assertRaisesRegex(r.Stop, "preflight"):
+                        r.runtime_state([])
+
     def test_only_verified_handset_can_install(self):
         unit = r.identity(factory(b"100"))
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,8 +153,12 @@ class Remote(unittest.TestCase):
             (folder / "bin").mkdir()
             for name in ("remote_ui", "remote_sync"):
                 (folder / "bin" / name).write_bytes(name.encode())
-            hashes = b" ".join(hashlib.md5(n).hexdigest().encode() for n in (b"remote_ui", b"remote_sync"))
+            hashes = b"\n".join(hashlib.md5(n).hexdigest().encode() + b"  /data/" + n
+                                 for n in (b"remote_ui", b"remote_sync"))
             with (patch.object(r, "ROOT", folder), patch.object(r, "check_files", return_value="4.0.2"),
+                  patch.object(r, "detect_remote_usb_state", return_value=Mock(mode=r.UsbMode.USB_ETHERNET)),
+                  patch.object(r, "backup_folder", return_value=folder),
+                  patch.object(r, "runtime_state", return_value="update") as mode,
                   patch.object(r, "usb_link"), patch.object(r.shutil, "which", return_value=True),
                   patch.object(r.deploy, "default_ssh_key", return_value="fake"),
                   patch.object(r.ssh_hostkeys, "ssh_options", return_value=[]),
@@ -71,9 +185,102 @@ class Remote(unittest.TestCase):
                 inspect.side_effect = None
                 self.assertEqual(r.install("install", token)["model"], "Ultimate")
                 deploy.assert_called_with("fake", False)
+                deploy.reset_mock()
+                mode.return_value = "first_install"
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("check", "2"*64)
+                deploy.assert_not_called()
+                self.assertEqual(r.install("check", "")["state"], "first_install")
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("install", token)
+                backup.side_effect = r.Stop("backup")
+                with self.assertRaisesRegex(r.Stop, "backup"):
+                    r.install("first-install", token)
+                backup.side_effect = None
+                inspect.side_effect = [unit, unit, ("Elite", "0"*64)]
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("first-install", token)
+                inspect.side_effect = None
+                self.assertTrue(all(call.args[1] for call in deploy.call_args_list))
+                mode.side_effect = ["first_install", "update"]
+                with self.assertRaisesRegex(r.Stop, "changed"):
+                    r.install("first-install", token)
+                mode.side_effect = None
+                self.assertTrue(all(call.args[1] for call in deploy.call_args_list))
+                self.assertEqual(r.install("first-install", token)["state"], "installed")
+                deploy.assert_called_with("fake", False)
+                mode.return_value = "update"
                 read.return_value = b""
                 with self.assertRaisesRegex(r.Stop, "unconfirmed"):
                     r.install("install", token)
+
+
+    def test_converting_a_stock_remote_is_gated_confirmed_and_takes_no_backup(self):
+        token = "1" * 64
+        stock = {"model": "Ultimate", "token": token, "state": "stock", "stock_version": "4.15.330"}
+        hid = Mock(mode=r.UsbMode.USB_HID, pid=r.REMOTE_PID)
+        eth = Mock(mode=r.UsbMode.USB_ETHERNET, adapter_name="USB", ip_valid=True, ip_address="192.168.2.2")
+
+        # A plain check never converts, even with a matching unit.
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=hid),
+              patch.object(r, "stock_info", return_value=dict(stock)),
+              patch.object(r, "root_stock") as root):
+            self.assertEqual(r.install("check", token)["state"], "stock")
+            root.assert_not_called()
+
+        # root requires explicit confirmation that matches the identified unit.
+        for env in ({}, {"HNG_ROOT_CONFIRM": "2" * 64}):
+            with (patch.object(r, "check_files", return_value="4.0.2"),
+                  patch.object(r, "detect_remote_usb_state", return_value=hid),
+                  patch.object(r, "stock_info", return_value=dict(stock)),
+                  patch.object(r, "root_stock") as root,
+                  patch.dict(os.environ, env, clear=False)):
+                os.environ.pop("HNG_ROOT_CONFIRM", None)
+                os.environ.update(env)
+                with self.assertRaisesRegex(r.Stop, "owner"):
+                    r.install("root", token)
+                root.assert_not_called()
+
+        # A different unit than the one confirmed is refused before any conversion.
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=hid),
+              patch.object(r, "stock_info", return_value=dict(stock)),
+              patch.object(r, "root_stock") as root,
+              patch.dict(os.environ, {"HNG_ROOT_CONFIRM": "2" * 64})):
+            with self.assertRaisesRegex(r.Stop, "changed"):
+                r.install("root", "2" * 64)
+            root.assert_not_called()
+
+        # root on an already-networked remote is past this step.
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=eth),
+              patch.object(r, "usb_link"), patch.object(r, "root_stock") as root,
+              patch.dict(os.environ, {"HNG_ROOT_CONFIRM": token})):
+            with self.assertRaisesRegex(r.Stop, "changed"):
+                r.install("root", token)
+            root.assert_not_called()
+
+        # Confirmed conversion: roots once, then re-identifies as the same unit in first-install,
+        # without taking a backup or deploying anything (that is the separate install step).
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", side_effect=[hid, eth]),
+              patch.object(r, "stock_info", return_value=dict(stock)),
+              patch.object(r, "root_stock") as root,
+              patch.object(r, "usb_link"), patch.object(r.shutil, "which", return_value=True),
+              patch.object(r.deploy, "default_ssh_key", return_value="fake"),
+              patch.object(r.ssh_hostkeys, "ssh_options", return_value=[]),
+              patch.object(r, "inspect", return_value=("Ultimate", token)),
+              patch.object(r, "runtime_state", return_value="first_install"),
+              patch.object(r, "backup_folder", return_value=Path(".")),
+              patch.object(r, "backup") as backup, patch.object(r, "run_deploy") as deploy,
+              patch.dict(os.environ, {"HNG_ROOT_CONFIRM": token})):
+            result = r.install("root", token)
+            self.assertEqual(result["state"], "first_install")
+            self.assertEqual(result["model"], "Ultimate")
+            root.assert_called_once_with(token)
+            backup.assert_not_called()
+            self.assertEqual(deploy.call_args_list, [((("fake", True)),)])
 
 
 if __name__ == "__main__":

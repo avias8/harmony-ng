@@ -168,8 +168,8 @@ const TOUCH: &[(&str, u16, u16)] = &[
 const COMPANION: &[(&str, u16, u16)] = &[
     ("PowerOffActivity", 42, 66),
     ("MusicActivity", 42, 88), ("WatchTVActivity", 80, 88), ("MovieActivity", 118, 88),
-    ("Ha1", 42, 113), ("RockerUp", 80, 113), ("Ha2", 118, 113),
-    ("Ha3", 42, 134), ("RockerDown", 80, 134), ("Ha4", 118, 134),
+    ("Ha1", 42, 113), ("RockerUp", 80, 113), ("Ha3", 118, 113),
+    ("Ha2", 42, 134), ("RockerDown", 80, 134), ("Ha4", 118, 134),
     ("Red", 34, 158), ("Green", 65, 158), ("Yellow", 95, 158), ("Blue", 126, 158),
     ("Dvr", 42, 181), ("Guide", 80, 181), ("Info", 118, 181),
     ("Exit", 44, 207), ("Menu", 116, 207),
@@ -252,6 +252,30 @@ mod tests {
                     touch.caption
                 );
             }
+        }
+    }
+
+    #[test]
+    fn companion_smart_home_photo_centres_follow_the_columns() {
+        let photo = Photo::for_model(Model::Companion).unwrap();
+        assert_eq!((photo.width, photo.height), (160, 508));
+        let design = Model::Companion.design();
+        for (name, x, y) in [
+            ("Ha1", 42, 113),
+            ("Ha2", 42, 134),
+            ("Ha3", 118, 113),
+            ("Ha4", 118, 134),
+            ("RockerUp", 80, 113),
+            ("RockerDown", 80, 134),
+        ] {
+            let raw = design.key_for(name).unwrap().names[0];
+            let centres: Vec<_> = photo
+                .keys
+                .iter()
+                .filter(|k| k.0 == raw)
+                .map(|k| (k.1, k.2))
+                .collect();
+            assert_eq!(centres, [(x, y)], "{name}");
         }
     }
 

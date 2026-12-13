@@ -149,6 +149,7 @@ class SetupRemoteOptions(unittest.TestCase):
              mock.patch.object(mod, "print_usb_state_banner", lambda *a, **k: None), \
              mock.patch.object(mod, "step1_enable_usb_debug", lambda *a, **k: True), \
              mock.patch.object(mod, "wait_for_ssh", lambda *a, **k: True), \
+             mock.patch.object(mod, "backup_preflight", return_value=True), \
              mock.patch.object(mod, "backup_remote", lambda *a, **k: True), \
              mock.patch.object(mod.subprocess, "run", self.fake_run), \
              mock.patch.object(mod.pathlib.Path, "home", lambda: self.base), \
@@ -160,7 +161,7 @@ class SetupRemoteOptions(unittest.TestCase):
         return out.getvalue()
 
     def test_no_screen_on_step1_path(self):
-        self.run_main("--step", "1", "--no-screen", "--no-backup")
+        self.run_main("--step", "1", "--no-screen")
         data = self.base / "data"
         data.mkdir()
         conf = replay_no_screen(self.ssh, data)
@@ -168,12 +169,12 @@ class SetupRemoteOptions(unittest.TestCase):
         self.assertIn("no_screen=1", conf.read_text().split())
 
     def test_ssh_config_left_alone(self):
-        out = self.run_main("--step", "1", "--no-backup")
+        out = self.run_main("--step", "1")
         self.assertFalse((self.base / ".ssh" / "config").exists(), "~/.ssh/config edited without --ssh-config")
         self.assertIn("harmony-remote", out)
 
     def test_ssh_config_on_request(self):
-        self.run_main("--step", "1", "--no-backup", "--ssh-config")
+        self.run_main("--step", "1", "--ssh-config")
         cfg = (self.base / ".ssh" / "config").read_text()
         self.assertIn("Host 192.168.2.1 harmony-remote", cfg)
         # The project's host key policy: recorded in its own known_hosts file and checked

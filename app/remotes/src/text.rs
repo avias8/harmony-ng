@@ -189,6 +189,7 @@ mod tests {
             model: crate::Model::Companion,
             family: Family::Companion,
             name: "Harmony Companion".into(),
+            touchscreen: None,
             battery: Some(Battery {
                 percent: 60,
                 charging: false,
