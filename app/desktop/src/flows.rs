@@ -190,6 +190,8 @@ impl Setup {
                 .update(cx, |field, cx| field.set_text("", cx));
         }
         if flow == Flow::Install {
+            #[cfg(target_os = "linux")]
+            { self.detection = Detection::Looking; }
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
             self.old_setup = None;
@@ -271,6 +273,34 @@ impl Setup {
             this.managing = true;
             cx.notify();
         };
+        #[cfg(target_os = "linux")]
+        if cfg!(target_os = "linux") {
+            let install = !cfg!(feature = "upgrade-only");
+            return step_layout(
+                self.narrow,
+                hub_illustration(HubLook::Idle),
+                if install { "Set up your Harmony Hub" } else { "Manage your Harmony-NG Hub" },
+                if install {
+                    "Install Harmony-NG on a standard Logitech Hub over USB and Wi-Fi, or manage an existing installation on your network."
+                } else {
+                    "Connect to an existing Harmony-NG Hub on this network."
+                },
+                div().flex().flex_col().gap_4()
+                    .when(install, |v| v.child(div().flex().child(primary_button(
+                        "install", "Install Harmony-NG", true, cx,
+                        |this, window, cx| this.begin(Flow::Install, window, cx)))))
+                    .child(div().flex().flex_wrap().gap_2()
+                        .child(secondary_button("manage", "Manage a Hub", cx, manage))
+                        .child(secondary_button("upgrade", "Upgrade Harmony-NG", cx,
+                            |this, window, cx| this.begin(Flow::Update, window, cx))))
+                    .child(div().flex().child(secondary_button("setup-remote", "Set up a remote", cx, |this, _, cx| this.open_handset(cx))))
+                    .child(action_row("usb", "Check Hub USB", "Test detection and read the firmware status without changing the Hub.", cx, |this, _, cx| {
+                        this.usb_page = linux::UsbPage::Ready;
+                        cx.notify();
+                    })),
+                div(),
+            ).into_any_element();
+        }
         if cfg!(feature = "upgrade-only") {
             return step_layout(
                 self.narrow,
@@ -336,7 +366,7 @@ impl Setup {
             self.narrow,
             hub_illustration(HubLook::Idle),
             "Manage an existing Hub",
-            "Choose a task, then select a Harmony-NG Hub on your Wi-Fi network.",
+            "Choose a task, then select a Harmony-NG Hub on your network.",
             div()
                 .flex()
                 .flex_col()
@@ -894,6 +924,9 @@ impl Setup {
             content = content.child(problem_card(
                 "No verified backups found for this Hub".to_owned(),
                 match info.mode {
+                    _ if cfg!(target_os = "linux") => {
+                        "Setup looks in your private Harmony-NG state folder, normally ~/.local/state/harmony-ng/backups. Only matching backups are shown."
+                    }
                     Mode::Stock => {
                         "Older backups without a Hub ID are kept on disk but cannot be selected here. To install Harmony-NG, go back to the start."
                     }

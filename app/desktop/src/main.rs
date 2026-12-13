@@ -1,4 +1,4 @@
-//! Harmony-NG Setup: the installer for Windows and macOS (milestone M4 of
+//! Harmony-NG Setup: the installer for Linux, Windows and macOS (milestone M4 of
 //! `docs/APP_TOOLS_DESIGN.md`), drawn with GPUI.
 //!
 //! The Hub work is `hng-core`, the same code as the `hng` command-line tool, called in-process.
@@ -19,14 +19,14 @@ mod flows;
 mod handset;
 mod hub_art;
 mod install;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod maintain;
 mod plugins;
-mod remote_art;
 mod remotes;
-mod text_field;
-mod theme;
+use hng_desktop::{remote_art, text_field, theme};
 mod upgrade;
 mod wifi_scan;
 
@@ -77,6 +77,8 @@ struct Setup {
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
     managing: bool,
+    #[cfg(target_os = "linux")]
+    usb_page: linux::UsbPage,
     upgrade: Option<upgrade::Guide>,
     handset: Option<handset::Page>,
     remote_review: handset::Review,
@@ -149,6 +151,18 @@ enum Attempt {
 impl Setup {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let backend = Backend::from_env();
+        #[cfg(target_os = "linux")]
+        if backend == Backend::Usb {
+            let view = cx.weak_entity();
+            window.on_window_should_close(cx, move |_, cx| {
+                view.upgrade().is_none_or(|view| {
+                    let setup = view.read(cx);
+                    !setup.install.running && !setup.maintain.run.running
+                        && !matches!(setup.handset, Some(handset::Page::Installing(_) | handset::Page::Converting(_)))
+                        && !matches!(setup.wifi.attempt, Attempt::Running { .. })
+                })
+            });
+        }
         let watch = cx.spawn(async move |this, cx| loop {
             // the first screen only: a look opens the Hub, which would get in the way of the
             // Wi-Fi write, and the later steps know the Hub already
@@ -186,6 +200,8 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
+            #[cfg(target_os = "linux")]
+            usb_page: linux::UsbPage::Closed,
             upgrade: None,
             handset: None,
             remote_review: handset::Review::default(),
@@ -446,7 +462,8 @@ impl Setup {
     fn looks_on_usb(&self) -> bool {
         !cfg!(feature = "upgrade-only")
             && self.handset.is_none()
-            && (self.flow.is_none() || (self.flow == Some(Flow::Install) && self.step == CONNECT))
+            && ((!cfg!(target_os = "linux") && self.flow.is_none())
+                || (self.flow == Some(Flow::Install) && self.step == CONNECT))
     }
 
     fn found(&self) -> Option<&HubStatus> {
@@ -590,10 +607,11 @@ impl Setup {
             started: Instant::now(),
         };
         let backend = self.backend;
+        let selected = self.found().and_then(|hub| hub.unit);
         let attempt = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { backend.set_wifi(&credentials) })
+                .spawn(async move { backend.set_wifi(&credentials, selected) })
                 .await;
             this.update(cx, |this, cx| this.wifi_done(result, cx)).ok();
         });
@@ -670,6 +688,8 @@ impl Render for Setup {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
         self.remotes.viewport_h = f32::from(window.viewport_size().height);
         let body = match (self.flow, self.step) {
+            #[cfg(target_os = "linux")]
+            _ if !matches!(self.usb_page, linux::UsbPage::Closed) => self.usb_screen(cx),
             _ if self.handset.is_some() => self.handset_view(cx),
             (Some(Flow::Update), flows::FINISHED..) => self.upgrade_page(cx),
             (Some(Flow::Plugins | Flow::Remotes), flows::HUB) if self.upgrade.is_some() => {
@@ -2494,6 +2514,23 @@ fn secondary_button(
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::args_os().any(|arg| arg == "--help" || arg == "-h") {
+            println!("harmony-ng-setup [--preview | --check-usb | --check-remote-usb | --check-bundle | --version]");
+            return;
+        }
+        if std::env::args_os().any(|arg| arg == "--version") {
+            println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        if std::env::args_os().any(|arg| arg == "--check-remote-usb") {
+            std::process::exit(linux::remote_cli());
+        }
+        if std::env::args_os().any(|arg| arg == "--check-usb") {
+            std::process::exit(linux::cli());
+        }
+    }
     #[cfg(target_os = "macos")]
     if std::env::args_os().any(|arg| arg == "--check-usb") {
         match hng_core::usb::device::matching_interfaces() {
@@ -2507,6 +2544,12 @@ fn main() {
     }
     // Packaging smoke test. Only accept the adjacent payload, never a checkout or the CWD.
     if std::env::args_os().any(|arg| arg == "--check-bundle") {
+        if std::env::args_os().any(|arg| arg == "--require-stock-hub")
+            && cfg!(feature = "upgrade-only")
+        {
+            eprintln!("This build cannot install Harmony-NG on a stock Hub.");
+            std::process::exit(1);
+        }
         if std::env::args_os().any(|arg| arg == "--require-upgrade-only")
             && !cfg!(feature = "upgrade-only")
         {
@@ -2519,7 +2562,11 @@ fn main() {
             .and_then(|folder| {
                 hng_core::hub::preflight::validate_files(&folder)?;
                 install::verify_bundle(&folder)?;
-                handset::run(&folder, "bundle", "").map(|_| ())
+                let full = std::env::args_os().any(|arg| arg == "--require-stock-remote");
+                if full && (cfg!(feature = "upgrade-only") || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1")) {
+                    return Err("Stock remote installation is disabled".into());
+                }
+                handset::run(&folder, if full { "bundle-full" } else { "bundle" }, "").map(|_| ())
             });
         if let Err(error) = result {
             eprintln!("{error}");
@@ -2533,6 +2580,7 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     macos::find_folder_when_translocated();
+    #[cfg(not(target_os = "linux"))]
     match hng_core::hub::backup::harmony_folder() {
         Some(folder) => eprintln!("Harmony-NG folder: {}", folder.display()),
         None => eprintln!("Harmony-NG folder: not found"),
@@ -2556,6 +2604,8 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(904.0), px(height)), cx);
         cx.open_window(
             WindowOptions {
+                #[cfg(target_os = "linux")]
+                app_id: Some("harmony-ng-setup".into()),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
                 titlebar: Some(TitlebarOptions {

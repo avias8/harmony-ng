@@ -232,6 +232,34 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
     })
 }
 
+fn backup_path(_folder: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::backup_path()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Some(_folder.join(backup::BACKUP_DIR))
+    }
+}
+
+pub(crate) fn writable_backups(folder: &Path) -> Result<PathBuf, Stop> {
+    let dir = backup_path(folder).ok_or_else(|| {
+        Stop::new(
+            "No private backup folder",
+            "Set HOME or XDG_STATE_HOME to an absolute path.",
+        )
+    })?;
+    #[cfg(target_os = "linux")]
+    crate::linux::private_directory(&dir).map_err(|error| {
+        Stop::new(
+            "Cannot save backups",
+            format!("{} · {error}", dir.display()),
+        )
+    })?;
+    Ok(dir)
+}
+
 /// This Hub's setup backups in the backups folder, newest first.
 pub fn setup_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
     if backend == Backend::Simulated {
@@ -243,10 +271,10 @@ pub fn setup_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
             })
             .collect();
     }
-    let Some(folder) = backup::harmony_folder() else {
+    let Some(backups) = backup::harmony_folder().and_then(|dir| backup_path(&dir)) else {
         return Vec::new();
     };
-    setup_restore::setup_backups(&folder.join(backup::BACKUP_DIR), Some(&info.tag))
+    setup_restore::setup_backups(&backups, Some(&info.tag))
         .into_iter()
         .map(|path| {
             let name = file_name(&path);
@@ -273,13 +301,13 @@ pub fn switch_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
             label: date_label("20261210_194844"),
         }];
     }
-    let Some(folder) = backup::harmony_folder() else {
+    let Some(backups) = backup::harmony_folder().and_then(|dir| backup_path(&dir)) else {
         return Vec::new();
     };
     let Some(unit) = info.unit else {
         return Vec::new();
     };
-    rollback::unit_backups(&folder.join(backup::BACKUP_DIR), unit)
+    rollback::unit_backups(&backups, unit)
         .into_iter()
         .map(|b| BackupChoice {
             label: date_label(&b.date.replace('-', "_")),
@@ -297,14 +325,14 @@ pub fn stock_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
             label: "The newest stock backup, 10 Dec 2026".to_owned(),
         }];
     }
-    let Some(folder) = backup::harmony_folder() else {
+    let Some(backups) = backup::harmony_folder().and_then(|dir| backup_path(&dir)) else {
         return Vec::new();
     };
     // Global latest/golden archives have no proof of ownership on a multi-Hub PC.
     let Some(unit) = info.unit else {
         return Vec::new();
     };
-    let dir = unit.backup_dir(&folder.join(backup::BACKUP_DIR));
+    let dir = unit.backup_dir(&backups);
     restore_stock::find_stock_backups(&dir, Some(&info.tag))
         .into_iter()
         .filter(|b| b.kind != restore_stock::BackupKind::Rolling)
@@ -510,7 +538,7 @@ fn back_up_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     let done = config_backup::back_up(
         &mut session,
         &config_backup::Request {
-            dir: setup.folder.join(backup::BACKUP_DIR),
+            dir: writable_backups(&setup.folder)?,
             busybox: backup::find_stock_busybox(Some(&setup.folder)),
         },
         &mut |bytes| progress(format!("{} KB copied", bytes / 1024)),
@@ -532,7 +560,7 @@ fn update_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
         .load()
         .map_err(|e| install::system_stop(&e))?;
     let request = system::Request {
-        backups: setup.folder.join(backup::BACKUP_DIR),
+        backups: writable_backups(&setup.folder)?,
         ..system::Request::default()
     };
     let mut last = None;
@@ -689,7 +717,7 @@ fn restore_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     let (mut session, setup) = connect(&target.address)?;
     let request = setup_restore::Request {
         backup: path.clone(),
-        dir: setup.folder.join(backup::BACKUP_DIR),
+        dir: writable_backups(&setup.folder)?,
         busybox: backup::find_stock_busybox(Some(&setup.folder)),
         network: *network,
         other_hub: false,
@@ -805,8 +833,7 @@ fn restore_stock(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
     let (mut session, setup) = connect(&target.address)?;
-    let backups_dir =
-        recovery_unit(&mut session)?.backup_dir(&setup.folder.join(backup::BACKUP_DIR));
+    let backups_dir = recovery_unit(&mut session)?.backup_dir(&writable_backups(&setup.folder)?);
     if path.parent() != Some(backups_dir.as_path()) {
         return Err(install::identity_stop());
     }
@@ -1009,6 +1036,27 @@ mod walkthroughs {
             let result = install::run(Backend::Simulated, phase, &target, &mut |_| {}).unwrap();
             assert_eq!(result.installed.is_some(), phase == Phase::Check);
             assert!(result.setup.is_none());
+        }
+    }
+
+    #[test]
+    #[ignore = "runs real-time simulated progress delays"]
+    fn simulated_fresh_install_imports_after_backup() {
+        let target = install::Target {
+            unit: None,
+            address: "192.0.2.1".into(),
+            old_setup: install::OldSetup::Keep,
+            resume: false,
+        };
+        let mut backed_up = false;
+        for phase in install::PHASES {
+            if matches!(phase, Phase::System | Phase::Deploy) {
+                assert!(backed_up);
+            }
+            let result = install::run(Backend::Simulated, phase, &target, &mut |_| {}).unwrap();
+            backed_up |= phase == Phase::Backup;
+            assert_eq!(result.installed.is_some(), phase == Phase::Check);
+            assert_eq!(result.setup.is_some(), phase == Phase::Deploy);
         }
     }
 

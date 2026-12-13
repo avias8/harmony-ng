@@ -1,0 +1,844 @@
+//! Native Harmony-NG Companion. Only explicit actions ever operate equipment.
+//! All discovery, HTTP, WebSocket and authentication work happens off the UI thread.
+mod api;
+mod demo;
+mod edit;
+mod editor;
+mod icons;
+mod model;
+mod ui;
+
+use api::{Client, Error, Event, Listener, Origin};
+use editor::Editor;
+use gpui::{
+    actions, div, prelude::*, px, size, AnyElement, App, Bounds, Context, Div, Entity, FocusHandle,
+    Focusable, FontWeight, KeyBinding, KeyDownEvent, Role, SharedString, TitlebarOptions, Window,
+    WindowBounds, WindowOptions,
+};
+use hng_core::hub::{
+    discover::{self, FoundHub},
+    remotes::{self, Lights},
+};
+use hng_desktop::{
+    remote_art,
+    text_field::{self, TextField},
+    theme,
+};
+use model::{Command, Hub, Page, State};
+use serde_json::Value;
+use std::time::{Duration, Instant};
+
+actions!(companion, [Submit, FocusNext, FocusPrevious]);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Pad,
+    Details,
+    Commands,
+}
+
+struct Companion {
+    root: FocusHandle,
+    pad: FocusHandle,
+    address: Entity<TextField>,
+    user: Entity<TextField>,
+    password: Entity<TextField>,
+    filter: Entity<TextField>,
+    nearby: Vec<FoundHub>,
+    searching: bool,
+    login: Option<Origin>,
+    preview_only: bool,
+    client: Option<Client>,
+    session: u64,
+    hub: Option<Hub>,
+    stream: Option<Listener>,
+    live: bool,
+    online: bool,
+    polling: bool,
+    last_check: Instant,
+    need_sync: bool,
+    page: Page,
+    follow: bool,
+    tab: Tab,
+    sidebar: bool,
+    editor: Option<Editor>,
+    pending: Option<&'static str>,
+    problem: Option<String>,
+    feedback: Option<(String, Instant)>,
+    lights: Lights,
+    epoch: Instant,
+    last_button: Option<(String, String)>,
+    width: f32,
+    height: f32,
+}
+
+fn field(
+    label: &'static str,
+    placeholder: &'static str,
+    cx: &mut Context<Companion>,
+) -> Entity<TextField> {
+    cx.new(|cx| TextField::new(label, placeholder, cx))
+}
+fn set(field: &Entity<TextField>, value: &str, cx: &mut Context<Companion>) {
+    field.update(cx, |f, cx| f.set_text(value, cx));
+}
+
+impl Companion {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        preview_only: bool,
+        address: Option<String>,
+    ) -> Self {
+        let filter = field("Filter commands", "Search commands", cx);
+        cx.observe(&filter, |_, _, cx| cx.notify()).detach();
+        let mut app = Self {
+            root: cx.focus_handle(),
+            pad: cx.focus_handle().tab_stop(true),
+            address: field("Hub address", "harmony-hub.local or 192.168.1.50", cx),
+            user: field("Hub username", "Username", cx),
+            password: cx.new(|cx| TextField::new("Hub password", "Password", cx).password()),
+            filter,
+            nearby: vec![],
+            searching: false,
+            login: None,
+            preview_only,
+            client: None,
+            session: 0,
+            hub: None,
+            stream: None,
+            live: false,
+            online: false,
+            polling: false,
+            last_check: Instant::now(),
+            need_sync: false,
+            page: Page::Home,
+            follow: true,
+            tab: Tab::Pad,
+            sidebar: false,
+            editor: None,
+            pending: None,
+            problem: None,
+            feedback: None,
+            lights: Lights::default(),
+            epoch: Instant::now(),
+            last_button: None,
+            width: 1100.,
+            height: 780.,
+        };
+        if preview_only {
+            app.open_demo(window, cx);
+        } else if let Some(address) = address {
+            set(&app.address, &address, cx);
+            app.connect(cx);
+        } else {
+            app.discover(cx);
+            window.focus(&app.address.read(cx).focus_handle(cx), cx);
+        }
+        cx.spawn(async move |weak, cx| loop {
+            let Ok(speed) = weak.update(cx, |this, cx| this.tick(cx)) else {
+                break;
+            };
+            cx.background_executor().timer(speed).await;
+        })
+        .detach();
+        app
+    }
+
+    fn demo(&self) -> bool {
+        self.hub.is_some() && self.client.is_none()
+    }
+    fn may_operate(&self) -> bool {
+        self.online
+            && self.pending.is_none()
+            && self.editor.is_none()
+            && !self.need_sync
+            && self.hub.as_ref().is_some_and(|h| !h.state.busy)
+    }
+    fn pad_enabled(&self) -> bool {
+        self.may_operate()
+            && self.hub.as_ref().is_some_and(|h| match &self.page {
+                Page::Activity(k) => h.state.running(k),
+                Page::Device(k) => h.device(k).is_some(),
+                _ => false,
+            })
+    }
+    fn discover(&mut self, cx: &mut Context<Self>) {
+        if self.preview_only || self.searching || self.hub.is_some() {
+            return;
+        }
+        self.searching = true;
+        self.nearby.clear();
+        let session = self.session;
+        cx.spawn(async move |this, cx| {
+            let hubs = cx
+                .background_executor()
+                .spawn(async { discover::discover(discover::LISTEN) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session == session {
+                    this.searching = false;
+                    this.nearby = hubs;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    fn connect(&mut self, cx: &mut Context<Self>) {
+        if self.preview_only || self.pending.is_some() || self.hub.is_some() {
+            return;
+        }
+        // When showing credentials the origin is fixed to the challenge.
+        let (origin, credentials) = if let Some(origin) = self.login.clone() {
+            let username = self.user.read(cx).text().trim().to_owned();
+            let password = self.password.read(cx).text().to_owned();
+            if username.is_empty() || password.is_empty() {
+                self.problem = Some("Enter both your Hub username and password.".into());
+                cx.notify();
+                return;
+            }
+            set(&self.password, "", cx);
+            (origin, Some((username, password)))
+        } else {
+            match Origin::parse(self.address.read(cx).text()) {
+                Ok(o) => (o, None),
+                Err(e) => {
+                    self.problem = Some(e.message());
+                    cx.notify();
+                    return;
+                }
+            }
+        };
+        let signing = credentials.is_some();
+        self.pending = Some(if signing {
+            "Signing in…"
+        } else {
+            "Connecting…"
+        });
+        self.problem = None;
+        self.session += 1;
+        self.searching = false;
+        let session = self.session;
+        let endpoint = origin.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut client = Client::new(endpoint);
+                    if let Some((user, password)) = credentials {
+                        client.login(user, password)?;
+                    }
+                    match client.load() {
+                        Ok(hub) => Ok((client, hub)),
+                        Err(e) => {
+                            let _ = client.logout();
+                            Err(e)
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session != session {
+                    return;
+                }
+                this.pending = None;
+                match result {
+                    Ok((client, hub)) => {
+                        this.login = None;
+                        this.stream = Some(Listener::start(client.clone()));
+                        this.client = Some(client);
+                        this.replace(hub, true);
+                    }
+                    Err(Error::Login) => {
+                        this.login = Some(origin);
+                        if signing {
+                            this.problem =
+                                Some("Sign-in failed. Check your Hub account and password.".into());
+                        }
+                    }
+                    Err(e) => this.problem = Some(e.message()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn replace(&mut self, hub: Hub, first: bool) {
+        if first
+            || self.follow
+            || match &self.page {
+                Page::Activity(k) => hub.activity(k).is_none(),
+                Page::Device(k) => hub.device(k).is_none(),
+                _ => false,
+            }
+        {
+            self.page = hub.selected();
+            self.follow = true;
+            self.tab = Tab::Pad;
+        }
+        if !hub.admin {
+            self.editor = None;
+        }
+        self.last_check = Instant::now();
+        self.hub = Some(hub);
+        self.online = true;
+    }
+    fn open_demo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending.is_some() || self.client.is_some() {
+            return;
+        }
+        self.session += 1;
+        self.searching = false;
+        self.login = None;
+        self.problem = None;
+        self.replace(demo::home(), true);
+        window.focus(&self.pad, cx);
+        cx.notify();
+    }
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        self.session += 1;
+        self.stream = None;
+        self.client = None;
+        self.hub = None;
+        self.online = false;
+        self.live = false;
+        self.need_sync = false;
+        self.polling = false;
+        self.pending = None;
+        self.searching = false;
+        self.editor = None;
+        self.problem = None;
+        self.feedback = None;
+        self.last_button = None;
+        self.lights = Lights::default();
+        self.sidebar = false;
+        self.login = None;
+        self.page = Page::Home;
+        self.follow = true;
+        for field in [&self.password, &self.user, &self.filter] {
+            set(field, "", cx);
+        }
+        cx.notify();
+    }
+    fn disconnect(&mut self, cx: &mut Context<Self>) {
+        if self.preview_only || self.pending.is_some() || self.editor.is_some() {
+            return;
+        }
+        let old = self.client.take();
+        self.reset(cx);
+        let session = self.session;
+        if let Some(client) = old.filter(Client::signed_in) {
+            self.pending = Some("Signing out…");
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { client.logout() })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.session != session {
+                        return;
+                    }
+                    this.pending = None;
+                    if result.is_err() && result != Err(Error::Login) {
+                        this.problem = Some(
+                            "This computer forgot the session. The Hub could not confirm sign-out."
+                                .into(),
+                        );
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        self.discover(cx);
+    }
+
+    fn failed(&mut self, e: Error, cx: &mut Context<Self>) {
+        self.pending = None;
+        if e == Error::Login {
+            let origin = self.client.as_ref().map(|c| c.origin.clone());
+            self.reset(cx);
+            self.login = origin;
+            self.problem = Some("Your Hub session ended. Sign in again.".into());
+        } else {
+            self.problem = Some(e.message());
+            if matches!(e, Error::Network | Error::Invalid) {
+                self.online = false;
+            }
+        }
+        cx.notify();
+    }
+
+    fn choose(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_some() {
+            return;
+        }
+        self.follow = self.hub.as_ref().is_some_and(|h| page == h.selected());
+        self.page = page;
+        self.tab = Tab::Pad;
+        self.sidebar = false;
+        self.feedback = None;
+        if self.online {
+            self.problem = None;
+        }
+        set(&self.filter, "", cx);
+        window.focus(&self.pad, cx);
+        cx.notify();
+    }
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.pending.is_some() || self.editor.is_some() {
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        self.pending = Some("Refreshing…");
+        self.need_sync = false;
+        self.problem = None;
+        let session = self.session;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { client.load() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session != session {
+                    return;
+                }
+                this.pending = None;
+                this.last_check = Instant::now();
+                match result {
+                    Ok(hub) => this.replace(hub, false),
+                    Err(e) => {
+                        this.online = false;
+                        this.failed(e, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn apply_state(&mut self, state: State) {
+        let Some(hub) = &mut self.hub else { return };
+        hub.state = state;
+        if self.follow && self.editor.is_none() && self.page != hub.selected() {
+            self.page = hub.selected();
+            self.tab = Tab::Pad;
+        }
+    }
+    fn poll(&mut self, cx: &mut Context<Self>) {
+        if self.polling || self.pending.is_some() {
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        self.polling = true;
+        self.last_check = Instant::now();
+        let session = self.session;
+        let started = self.last_check;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { client.current() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if session != this.session {
+                    return;
+                }
+                this.polling = false;
+                if this.pending.is_some() || started != this.last_check {
+                    return;
+                }
+                match result {
+                    Ok(state) => {
+                        if !this.online {
+                            this.online = true;
+                            this.need_sync = true;
+                            this.problem = None;
+                        }
+                        this.apply_state(state);
+                    }
+                    Err(e) => {
+                        this.online = false;
+                        this.failed(e, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn now(&self) -> u64 {
+        self.epoch.elapsed().as_millis() as u64
+    }
+    fn on_wire(&mut self, text: &str) {
+        let Ok(value) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
+        match value["type"].as_str() {
+            Some("snapshot" | "activity_state") => {
+                if let Some(state) = State::read(value.get("activity_state").unwrap_or(&value)) {
+                    self.apply_state(state);
+                    if self.online {
+                        self.last_check = Instant::now();
+                    }
+                }
+            }
+            Some("config_changed") => self.need_sync = true,
+            _ => (),
+        }
+        let now = self.now();
+        let Some(hub) = &mut self.hub else { return };
+        let event = remotes::parse_event(text);
+        if let remotes::Event::Key(key) = &event {
+            if let Some(remote) = hub.remotes.who_pressed(key) {
+                self.lights.key(remote, key, now);
+                if key.press {
+                    self.last_button =
+                        Some((remote.name.clone(), remote_art::key_words(&key.button)));
+                }
+            }
+        }
+        hub.remotes.apply(&event);
+    }
+
+    fn tick(&mut self, cx: &mut Context<Self>) -> Duration {
+        if self.hub.is_none() {
+            return Duration::from_millis(180);
+        }
+        let mut redraw = false;
+        let events: Vec<_> = self
+            .stream
+            .as_ref()
+            .map(|s| s.events.try_iter().take(32).collect())
+            .unwrap_or_default();
+        for event in events {
+            redraw = true;
+            match event {
+                Event::Connected => {
+                    self.live = true;
+                }
+                Event::Lost => {
+                    self.live = false;
+                    self.last_check = Instant::now() - Duration::from_secs(5);
+                }
+                Event::Text(text) => self.on_wire(&text),
+            }
+        }
+        if self
+            .feedback
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(2600))
+        {
+            self.feedback = None;
+            redraw = true;
+        }
+        if self.need_sync && self.online && self.pending.is_none() && self.editor.is_none() {
+            self.refresh(cx);
+        } else if self.last_check.elapsed()
+            > Duration::from_secs(if self.live && self.online { 12 } else { 3 })
+        {
+            self.poll(cx);
+        }
+        let lighting =
+            self.page == Page::Remotes && self.lights.active(self.now().saturating_sub(60));
+        if redraw || lighting {
+            cx.notify();
+        }
+        Duration::from_millis(if lighting {
+            25
+        } else if self.stream.is_some() {
+            65
+        } else {
+            160
+        })
+    }
+
+    fn press(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.pad_enabled() {
+            return;
+        }
+        let Some(command) = self.hub.as_ref().and_then(|h| h.resolve(&self.page, key)) else {
+            return;
+        };
+        window.focus(&self.pad, cx);
+        self.send(command, cx);
+    }
+
+    fn send(&mut self, command: Command, cx: &mut Context<Self>) {
+        if !self.pad_enabled() {
+            return;
+        }
+        let Some(device) = self.hub.as_ref().and_then(|h| h.device(&command.device)) else {
+            return;
+        };
+        if !device.distinct(&command) {
+            return;
+        }
+        let feedback = format!(
+            "{}  ·  {}",
+            device.name,
+            remote_art::key_words(&command.name)
+        );
+        self.problem = None;
+        let Some(client) = self.client.clone() else {
+            self.feedback = Some((feedback, Instant::now()));
+            cx.notify();
+            return;
+        };
+        self.pending = Some("Sending…");
+        let session = self.session;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { client.send(&command) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session != session {
+                    return;
+                }
+                this.pending = None;
+                match result {
+                    Ok(()) => this.feedback = Some((feedback, Instant::now())),
+                    Err(e) => this.failed(e, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn switch(&mut self, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.may_operate() {
+            return;
+        }
+        let Some(hub) = &self.hub else { return };
+        if match &key {
+            Some(a) => hub.activity(a).is_none() || hub.state.running(a),
+            None => hub.state.phase == 0,
+        } {
+            return;
+        }
+        self.problem = None;
+        self.feedback = None;
+        self.follow = true;
+        self.sidebar = false;
+        self.tab = Tab::Pad;
+        window.focus(&self.pad, cx);
+        let Some(client) = self.client.clone() else {
+            let state = State {
+                phase: if key.is_some() { 2 } else { 0 },
+                activity: key.unwrap_or_else(|| "-1".into()),
+                ..Default::default()
+            };
+            self.apply_state(state);
+            cx.notify();
+            return;
+        };
+        self.pending = Some(if key.is_some() {
+            "Starting…"
+        } else {
+            "Powering off…"
+        });
+        let session = self.session;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    client.switch(key.as_deref())?;
+                    client.current()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session != session {
+                    return;
+                }
+                this.pending = None;
+                match result {
+                    Ok(state) => {
+                        this.apply_state(state);
+                        this.last_check = Instant::now() - Duration::from_secs(11);
+                    }
+                    Err(e) => this.failed(e, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        if !self.pad.is_focused(window)
+            || self.sidebar
+            || self.tab != Tab::Pad
+            || stroke.modifiers.control
+            || stroke.modifiers.platform
+            || stroke.modifiers.alt
+            || !self.pad_enabled()
+        {
+            return;
+        }
+        let key = match stroke.key.as_str() {
+            "up" => "DirectionUp",
+            "down" => "DirectionDown",
+            "left" => "DirectionLeft",
+            "right" => "DirectionRight",
+            "enter" => "Select",
+            "backspace" => "Back",
+            "h" => "Home",
+            "m" => "VolumeMute",
+            "p" => "Pause",
+            "=" | "+" => "VolumeUp",
+            "-" => "VolumeDown",
+            "space" => {
+                if self
+                    .hub
+                    .as_ref()
+                    .and_then(|h| h.resolve(&self.page, "Play"))
+                    .is_some()
+                {
+                    "Play"
+                } else {
+                    "PlayPause"
+                }
+            }
+            _ => return,
+        };
+        if event.is_held
+            && !matches!(
+                key,
+                "DirectionUp"
+                    | "DirectionDown"
+                    | "DirectionLeft"
+                    | "DirectionRight"
+                    | "VolumeUp"
+                    | "VolumeDown"
+            )
+        {
+            return;
+        }
+        cx.stop_propagation();
+        self.press(key, window, cx);
+    }
+}
+
+impl Render for Companion {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.width = window.viewport_size().width.into();
+        self.height = window.viewport_size().height.into();
+        let content = if let Some(hub) = &self.hub {
+            if let Some(editor) = &self.editor {
+                self.edit_view(hub, editor, cx)
+            } else {
+                self.console(hub, cx)
+            }
+        } else {
+            self.connect_view(cx)
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme::canvas())
+            .text_color(theme::text())
+            .text_size(px(14.))
+            .key_context("Companion")
+            .track_focus(&self.root)
+            .on_action(cx.listener(|this, _: &Submit, _, cx| {
+                if this.hub.is_none() {
+                    this.connect(cx);
+                }
+            }))
+            .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
+            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
+            .on_key_down(cx.listener(Self::key_down))
+            .child(content)
+    }
+}
+
+fn main() {
+    let mut preview = false;
+    let mut address = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--preview" => preview = true,
+            "--version" => {
+                println!("Harmony-NG Companion {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--connect" => {
+                address = args.next();
+                if address.is_none() {
+                    eprintln!("Enter a Hub address after --connect.");
+                    std::process::exit(2)
+                }
+            }
+            "--help" | "-h" => {
+                println!("harmony-ng-companion [--preview | --connect HOST[:PORT]] [--version]");
+                return;
+            }
+            _ => {
+                eprintln!("Unknown argument. See --help.");
+                std::process::exit(2)
+            }
+        }
+    }
+    gpui_platform::application().run(move |cx: &mut App| {
+        text_field::bind_keys(cx);
+        cx.bind_keys([
+            KeyBinding::new("enter", Submit, Some("TextField")),
+            KeyBinding::new("tab", FocusNext, None),
+            KeyBinding::new("shift-tab", FocusPrevious, None),
+        ]);
+        let (w, h) = cx
+            .primary_display()
+            .map(|d| {
+                let s = d.visible_bounds().size;
+                (
+                    (f32::from(s.width) - 64.).clamp(386., 1160.),
+                    (f32::from(s.height) - 66.).clamp(510., 810.),
+                )
+            })
+            .unwrap_or((1060., 730.));
+        let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
+        cx.open_window(
+            WindowOptions {
+                app_id: Some("harmony-ng-companion".into()),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(
+                        if preview {
+                            "Harmony-NG Companion Preview"
+                        } else {
+                            "Harmony-NG Companion"
+                        }
+                        .into(),
+                    ),
+                    ..Default::default()
+                }),
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(386.), px(510.))),
+                ..Default::default()
+            },
+            move |window, cx| cx.new(|cx| Companion::new(window, cx, preview, address)),
+        )
+        .detach_and_log_err(cx);
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit()
+            }
+        })
+        .detach();
+        cx.activate(true);
+    });
+}

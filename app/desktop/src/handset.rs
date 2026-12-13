@@ -112,13 +112,18 @@ pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, 
     )
 }
 
-fn help(code: &str) -> &'static str {
+pub(crate) fn help(code: &str) -> &'static str {
     match code {
+        "multiple" => "Disconnect other touchscreen remotes or USB network gadgets. Setup needs one remote at a time.",
+        "access" => "Close other Harmony tools. Check that the Harmony-NG USB rule is installed, reconnect the data cable and run Setup as your regular desktop user.",
+        "network" => "The remote is already in USB network mode. Use Check remote in Setup to verify the connection and owner key.",
         "stock" => "The remote reconnected in Logitech USB mode. Check the USB connection again.",
         "stock_identity" => "Logitech USB mode detected. Setup couldn’t confirm the remote’s identity and firmware. Wake the remote and check again.",
         #[cfg(target_os = "macos")]
         "driver" => "Check for the remote’s USB Ethernet connection in System Settings → Network. Connect the remote directly with a USB data cable.",
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        "driver" => "Check the remote’s USB Ethernet connection. Install iproute2 and connect only the remote with a data cable.",
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
         "route" => "Another network is using the remote’s address. Disconnect the conflicting network and check again.",
         "owner" => "Use the computer with your remote’s owner key. Make sure the remote’s USB network connection is active.",
@@ -132,7 +137,9 @@ fn help(code: &str) -> &'static str {
         "bundle" => "The remote software is incomplete or doesn’t match this version. Extract a fresh Setup download.",
         #[cfg(target_os = "macos")]
         "tools" => "Setup needs the macOS OpenSSH client. Check that /usr/bin/ssh and /usr/bin/scp are available.",
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        "tools" => "Install the OpenSSH client (ssh, scp and ssh-keygen) and iproute2, then try again.",
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         "tools" => "OpenSSH Client is required. On Windows, enable it under Optional features.",
         "interrupted" => "Setup lost contact with the remote. Keep it powered, wait for it to start and check again.",
         "deploy" | "unconfirmed" => "Installation could not be confirmed. Keep the remote powered, wait for it to start, then check the USB connection again.",
@@ -157,7 +164,9 @@ impl Setup {
             "handset-done" => Page::Done(simulated(State::Installed)),
             "handset-owner" => Page::Problem("owner".into(), String::new()),
             "handset-stock" => Page::Ready(simulated(State::Stock)),
-            "handset-first-install" | "handset-ready" => Page::Ready(simulated(State::FirstInstall)),
+            "handset-first-install" | "handset-ready" => {
+                Page::Ready(simulated(State::FirstInstall))
+            }
             _ => Page::Ready(simulated(State::Update)),
         });
     }
@@ -198,7 +207,7 @@ impl Setup {
                             State::Installed
                         } else if upgrading {
                             State::Update
-                        } else if !token.is_empty() {
+                        } else if cfg!(target_os = "linux") || !token.is_empty() {
                             State::Stock
                         } else {
                             State::FirstInstall
@@ -339,19 +348,15 @@ impl Setup {
         };
         let back = (!busy && (!done || standalone)).then(|| {
             let label = if stock {
-                "Check again"
+                "Cancel"
             } else if done {
                 "Finish later"
             } else {
                 return_label
             };
             secondary_button("remote-usb-back", label, cx, move |this, _, cx| {
-                if stock {
-                    this.run_handset(cx);
-                } else {
-                    this.handset = None;
-                    cx.notify();
-                }
+                this.handset = None;
+                cx.notify();
             })
             .into_any_element()
         });
@@ -423,6 +428,7 @@ impl Setup {
                 .when(done && self.backend != Backend::Simulated, |v| {
                     v.child(notice_card(theme::live(),"Backup saved on this computer",
                         if cfg!(windows) {r"Keep the folder %LOCALAPPDATA%\Harmony-NG\Backups\Remotes private."}
+                        else if cfg!(target_os = "linux") {"Keep the remotes folder in your private Harmony-NG backups. The default is ~/.local/state/harmony-ng/backups/remotes."}
                         else {"Keep the folder ~/Library/Application Support/Harmony-NG/Backups/Remotes private."}))
                 }),
             footer(back, button),

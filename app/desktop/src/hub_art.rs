@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use gpui::{
     div, ease_in_out, img, point, prelude::*, px, Animation, AnimationExt, BoxShadow, Div, Hsla,
-    Image, ImageFormat, Rgba, SharedString,
+    ImageFormat, Rgba, SharedString,
 };
 
+use hng_desktop::bundled_image;
 use crate::install::Phase;
 use crate::theme;
 
@@ -115,14 +116,6 @@ const WIDTH: f32 = 264.0;
 const HEIGHT: f32 = 180.0;
 const CENTER: f32 = WIDTH / 2.0;
 const LED_Y: f32 = 146.0;
-// An inactive wizard window may not receive another frame after an async
-// image load. Decode the small embedded assets once, before their first paint.
-pub(crate) fn bundled_image(format: ImageFormat, bytes: &[u8]) -> Arc<gpui::RenderImage> {
-    Image::from_bytes(format, bytes.to_vec())
-        .to_image_data(gpui::SvgRenderer::new(Arc::new(())))
-        .expect("invalid bundled Setup artwork")
-}
-
 static SHELL: LazyLock<Arc<gpui::RenderImage>> = LazyLock::new(|| {
     bundled_image(ImageFormat::Svg, include_bytes!("../assets/hub.svg"))
 });

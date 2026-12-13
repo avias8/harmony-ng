@@ -1,9 +1,27 @@
-﻿# Harmony-NG Setup (desktop)
+﻿# Harmony-NG Setup and Companion (desktop)
 
-The installer people open on Windows or macOS: it finds the Hub on USB and walks through the
-install one screen at a time, with no Python and no terminal. It is milestone M4 of
+Setup finds a Hub on USB and guides the owner through installation on Linux, macOS or Windows.
+Available actions depend on the package. The Linux preview also ships the native Companion app
+for local control. Setup is milestone M4 of
 [`docs/APP_TOOLS_DESIGN.md`](../../docs/APP_TOOLS_DESIGN.md), written in Rust with
 [GPUI](https://gpui.rs/) (the UI framework of the Zed editor).
+
+## Linux
+
+See the [Linux guide](linux/LINUX.md) for downloads, USB checks and the hardware testing limits.
+Both programs support X11 and Wayland. From this directory with the dependencies listed in
+[the Linux build](../../.github/workflows/linux-desktop.yml), try either simulation.
+
+```sh
+cargo run --locked --bin harmony-ng-setup -- --preview
+cargo run --locked --features companion --bin harmony-ng-companion -- --preview
+```
+
+For full packages, use Ubuntu 24.04 on the target architecture. The workflow verifies the
+approved firmware input, bundles the first-install touchscreen helper with PyInstaller 6.22.0,
+pins its digest in Setup and builds both apps. It checks the unpacked downloads outside the
+checkout, including firmware tampering, simulated installs, a loopback Hub and software-rendered
+X11 and Wayland sessions. The build does not access physical USB devices or publish a release.
 
 ## Previewing remote photos locally
 

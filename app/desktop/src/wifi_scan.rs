@@ -11,15 +11,15 @@
 //! Windows: the WLAN API (`wlanapi.dll`, through `windows-sys`, already in the build for
 //! GPUI). Since Windows 11 24H2 it answers "access denied" to apps without location access;
 //! the step then says so and offers Windows' location settings, and typing the name still
-//! works. Elsewhere there is no list (yet): typing only.
+//! works. Linux optionally uses NetworkManager. Typing always works.
 //!
 //! Network names are never logged; they are only drawn.
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use std::collections::HashMap;
 
 /// How many rows the list shows at most: the strongest, the computer's own network first.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub const MAX_SHOWN: usize = 5;
 
 /// One network, as a row of the list.
@@ -104,7 +104,7 @@ pub enum Scan {
 
 /// One access point heard, as the radio reports it.
 #[derive(Debug, Clone)]
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub struct Heard {
     pub ssid: Vec<u8>,
     /// Its channel's centre frequency, in kHz.
@@ -114,7 +114,7 @@ pub struct Heard {
 }
 
 /// 2.4 GHz: channels 1 to 14.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn is_2_4_ghz(khz: u32) -> bool {
     (2_400_000..2_500_000).contains(&khz)
 }
@@ -188,7 +188,7 @@ fn from_akms(akms: &[u8]) -> Security {
 /// The rows of the list from what was heard: 2.4 GHz only, hidden networks left out, one
 /// row per name (its strongest access point; joinable if any of them is). The computer's own
 /// network first, then those the Hub can join, each by signal.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn gather(heard: Vec<Heard>, current: Option<&[u8]>) -> Vec<Network> {
     let mut by_name: HashMap<String, Network> = HashMap::new();
     for ap in heard {
@@ -233,6 +233,10 @@ pub fn scan() -> Scan {
 pub fn open_location_settings() {
     imp::open_location_settings();
 }
+
+#[cfg(target_os = "linux")]
+#[path = "wifi_scan_linux.rs"]
+mod imp;
 
 #[cfg(windows)]
 mod imp {
@@ -409,7 +413,7 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     use super::Scan;
 

@@ -245,9 +245,7 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
     let folder = backup::harmony_folder().ok_or_else(|| {
         Stop::new(
             "The Harmony-NG folder was not found",
-            "The backups go into its backups folder, where the restore tools look for them, \
-             and the files the install sends are in it. Start this app from the Harmony-NG \
-             folder you downloaded and try again.",
+            "Setup needs the bundled Hub files. Reinstall the package or extract the entire archive and try again.",
         )
     })?;
     Ok(SshSetup {
@@ -295,6 +293,7 @@ impl Target {
         let wifi = current.wifi.as_ref().filter(|w| w.is_connected());
         if current.unit != Some(self.unit()?)
             || !matches!(current.system, System::Stock { .. })
+            || (cfg!(target_os = "linux") && !current.standard_stock_hub())
             || wifi.and_then(|w| w.address.as_ref()) != Some(&self.address)
         {
             return Err(identity_stop());
@@ -303,7 +302,17 @@ impl Target {
     }
 
     fn backups(&self, folder: &Path) -> Result<PathBuf, Stop> {
-        Ok(self.unit()?.backup_dir(&folder.join(backup::BACKUP_DIR)))
+        let dir = self
+            .unit()?
+            .backup_dir(&crate::maintain::writable_backups(folder)?);
+        #[cfg(target_os = "linux")]
+        crate::linux::private_directory(&dir).map_err(|error| {
+            Stop::new(
+                "Cannot save backups",
+                format!("{} · {error}", dir.display()),
+            )
+        })?;
+        Ok(dir)
     }
 
     fn verify_session(&self, remote: &mut dyn ssh::Remote) -> Result<(), Stop> {
@@ -340,11 +349,13 @@ fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
 
 pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
     let manifest = include_str!("../assets/hub-files.json");
-    if cfg!(feature = "upgrade-only") {
+    if cfg!(any(feature = "upgrade-only", target_os = "linux")) {
         let mut pins: std::collections::BTreeMap<String, String> =
             serde_json::from_str(manifest).map_err(|e| e.to_string())?;
-        // The upgrade archive never includes host Python tools. All deployed files stay pinned.
+        // The native Linux installer and upgrade archives omit host Python tools. All deployed files stay pinned.
         pins.retain(|path, _| !path.ends_with(".py"));
+        #[cfg(target_os = "linux")]
+        crate::linux::check_inventory(folder, &pins)?;
         let filtered = serde_json::to_string(&pins).map_err(|e| e.to_string())?;
         return hng_core::hub::preflight::verify_pins(folder, &filtered);
     }
@@ -365,7 +376,10 @@ fn preflight(target: &Target) -> Result<(), Stop> {
     check_backup_dir(&dir).map_err(|e| {
         Stop::new(
             "Cannot save the Hub backup",
-            format!("Choose a writable folder for the release and try again. {e}"),
+            format!(
+                "Check permissions and available space in {}. {e}",
+                dir.display()
+            ),
         )
     })?;
     if !target.resume {
@@ -615,7 +629,7 @@ fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
     let setup = ssh_setup()?;
     let payload = deploy::Payload::in_folder(&setup.folder);
     let request = deploy::Request {
-        backups: Some(setup.folder.join(backup::BACKUP_DIR)),
+        backups: Some(crate::maintain::writable_backups(&setup.folder)?),
         stock_setup: match target.old_setup {
             OldSetup::Keep => StockSetup::Keep,
             OldSetup::StartFresh => StockSetup::StartFresh,
@@ -676,7 +690,10 @@ fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
             devices: *devices,
             activities: *imported_activities,
             left_out: warnings.len(),
-            list: left_out_list(&setup.folder, &target.address, warnings),
+            list: request
+                .backups
+                .as_deref()
+                .and_then(|dir| left_out_list(dir, &target.address, warnings)),
         }),
         StockOutcome::NotBroughtIn { reason, .. } => Some(SetupDone::NotBroughtIn {
             reason: reason.clone(),
@@ -688,17 +705,16 @@ fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
 
 /// What the setup's import left out, in `backups/setup-import-<address>.txt` of the Harmony-NG
 /// folder; `None` when nothing was left out or the file cannot be written.
-fn left_out_list(folder: &Path, address: &str, warnings: &[String]) -> Option<PathBuf> {
+fn left_out_list(dir: &Path, address: &str, warnings: &[String]) -> Option<PathBuf> {
     if warnings.is_empty() {
         return None;
     }
-    let dir = folder.join(backup::BACKUP_DIR);
     let path = dir.join(format!("setup-import-{address}.txt"));
     let text = format!(
         "Not brought in as it was, from the Logitech setup of the Hub at {address}:\n{}\n",
         warnings.join("\n")
     );
-    std::fs::create_dir_all(&dir)
+    std::fs::create_dir_all(dir)
         .and_then(|()| std::fs::write(&path, text))
         .ok()
         .map(|()| path)
@@ -1081,8 +1097,16 @@ mod tests {
     #[test]
     fn what_was_left_out_is_listed_beside_the_backups() {
         let folder = std::env::temp_dir().join(format!("hng-setup-{}", std::process::id()));
-        assert_eq!(left_out_list(&folder, "192.168.1.50", &[]), None);
-        let list = left_out_list(&folder, "192.168.1.50", &["one".into(), "two".into()]).unwrap();
+        assert_eq!(
+            left_out_list(&folder.join(backup::BACKUP_DIR), "192.168.1.50", &[]),
+            None
+        );
+        let list = left_out_list(
+            &folder.join(backup::BACKUP_DIR),
+            "192.168.1.50",
+            &["one".into(), "two".into()],
+        )
+        .unwrap();
         let text = std::fs::read_to_string(&list).unwrap();
         let _ = std::fs::remove_dir_all(&folder);
         assert!(list.ends_with("backups/setup-import-192.168.1.50.txt"));
