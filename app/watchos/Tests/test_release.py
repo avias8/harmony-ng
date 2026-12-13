@@ -1,0 +1,66 @@
+"""Regression checks for watchOS build inputs and packaging. No Apple account required."""
+
+from pathlib import Path
+import plistlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.release import CONTAINER, project_settings, verify_bundle, versions
+from Tests.run import simulator
+
+
+class ReleaseTests(unittest.TestCase):
+    defaults = {"MARKETING_VERSION": "1.2.0", "CURRENT_PROJECT_VERSION": "1"}
+
+    def test_local_build_uses_project_versions(self):
+        settings = project_settings()
+        self.assertEqual(versions(settings, {}), (settings["MARKETING_VERSION"], settings["CURRENT_PROJECT_VERSION"]))
+
+    def test_branch_and_rerun_keep_marketing_version(self):
+        env = {"GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "watchos-v8.9.0", "GITHUB_RUN_NUMBER": "42"}
+        self.assertEqual(versions(self.defaults, env), ("1.2.0", "42.1"))
+        self.assertEqual(versions(self.defaults, dict(env, GITHUB_RUN_ATTEMPT="2")), ("1.2.0", "42.2"))
+
+    def test_watch_tags_set_the_version(self):
+        env = {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "watchos-v2.3.4", "GITHUB_RUN_NUMBER": "43"}
+        self.assertEqual(versions(self.defaults, env), ("2.3.4", "43.1"))
+        for tag in ("v4.0.2", "setup-v1.0.0", "watchos-v1.2", "watchos-v1.2.3-beta", "watchos-v1.2.3/extra"):
+            with self.subTest(tag=tag), self.assertRaises(SystemExit):
+                versions(self.defaults, dict(env, GITHUB_REF_NAME=tag))
+
+    def test_reject_wrong_container_or_profile(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            binary = bundle / "HarmonyWatchContainer"
+            binary.write_bytes(b"test")
+            binary.chmod(0o755)
+            info = dict(CFBundleIdentifier=CONTAINER, DTPlatformName="iphoneos",
+                        CFBundleShortVersionString="1.2.0", CFBundleVersion="42.1",
+                        ITSWatchOnlyContainer=True, CFBundleExecutable=binary.name)
+            (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+            self.assertEqual(verify_bundle(bundle, CONTAINER, "iphoneos", "1.2.0", "42.1"), binary)
+            with self.assertRaises(SystemExit):
+                verify_bundle(bundle, CONTAINER, "iphoneos", "1.2.0", "42.2")
+            (bundle / "embedded.mobileprovision").touch()
+            with self.assertRaises(SystemExit):
+                verify_bundle(bundle, CONTAINER, "iphoneos", "1.2.0", "42.1")
+
+    def test_watch_selection_prefers_newest_matching_runtime(self):
+        devices = {
+            "sim.watchOS-26-2": [{"name": "Apple Watch SE (40mm)", "udid": "old", "state": "Booted"}],
+            "sim.watchOS-26-10": [{"name": "Apple Watch SE 3 (40mm)", "udid": "new", "state": "Shutdown"},
+                                  {"name": "Apple Watch Series 11 (46mm)", "udid": "big", "state": "Shutdown"}],
+            "sim.iOS-27": [{"name": "Other (40mm)", "udid": "other", "state": "Booted"}],
+        }
+        self.assertEqual(simulator(devices)["udid"], "old")
+        self.assertEqual(simulator(devices, size="40")["udid"], "new")
+        self.assertEqual(simulator(devices, size="46")["udid"], "big")
+        self.assertEqual(simulator(devices, udid="old")["udid"], "old")
+        with self.assertRaises(SystemExit):
+            simulator(devices, size="45")
+
+
+if __name__ == "__main__":
+    unittest.main()

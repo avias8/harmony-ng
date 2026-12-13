@@ -32,6 +32,20 @@ A remembered login uses a revocable **Harmony-NG · Apple Watch** token with the
 
 **Switch Hub** stops automatic reopening and ends a temporary login. Remembered accounts remain available. **Sign out** removes access for the selected Hub so you can use a different account. **Forget** also removes the address. Both ask the Hub to revoke saved access. If the Hub cannot be reached, remove the Apple Watch token in the Hub’s access settings once it is online.
 
+## Automatic builds
+
+The [watchOS workflow](../../.github/workflows/app-watchos.yml) runs on pushes and pull requests that change this app, its shared code, signing configuration, artwork, license or workflow. It also accepts manual runs and tags of the form `watchos-v1.2.3`. These tags are separate from Hub firmware releases.
+
+Each run checks the AutoFill configuration, runs AppleHubKit and packaging tests, builds for device and simulator, and exercises the app on 40 mm and 46 mm simulators using loopback Hubs. A newer push cancels the previous run on that branch. The workflow uses the checked-in Xcode project, so regenerate it when adding Swift files.
+
+Open a successful [GitHub Actions run](https://github.com/avias8/harmony-ng/actions/workflows/app-watchos.yml) and download its **HarmonyWatch** artifact. Branch and pull request builds are kept for 14 days and tag builds for 90 days. After extracting the download, run `shasum -a 256 -c SHA256SUMS` in its directory. The download contains
+
+- A Release simulator app zip. Extract it and drag the app onto a booted Apple Watch simulator.
+- An unsigned watch-only Xcode archive zip with matching crash symbols. Installation on a physical watch requires a signed build.
+- `build.json` with the exact commit, Xcode version, app version and build number. Branches use the project version. Watch tags set the version from the tag. A build number such as `42.2` denotes run 42, attempt 2.
+
+The workflow has read-only repository access. It never needs Apple credentials, uploads to TestFlight, creates a GitHub release or changes Hub firmware. To make the same packages locally, run `python3 -B scripts/release.py` from this directory. It prints the path to a new folder under `.build`.
+
 ## Build and test
 
 Open [HarmonyWatch.xcodeproj](HarmonyWatch.xcodeproj) and run **HarmonyWatch** on a watchOS simulator. The iOS container is only for packaging a watch-only archive. The app uses [AppleHubKit](../apple-shared), the existing Apple Keychain helper, and the iOS app’s icon and Hub image. Regenerate the project with `xcodegen generate` in this directory after changing the target specification or adding a Swift file.
@@ -49,7 +63,7 @@ xcodebuild -project HarmonyWatch.xcodeproj -scheme HarmonyWatch -configuration R
   -archivePath .build/HarmonyWatch.xcarchive CODE_SIGNING_ALLOWED=NO archive
 ```
 
-The test runner chooses a booted watch simulator when available. To select one, set `WATCH_ID` to its identifier from `xcrun simctl list devices available`. It starts two simulated Hubs on loopback ports 18289 and 18290 and stops them on exit. The archive command checks packaging without signing.
+The test runner chooses a booted watch simulator when available. Use `WATCH_SIZE=40` or `WATCH_SIZE=46` to select the latest installed runtime with that size, or set `WATCH_ID` to an identifier from `xcrun simctl list devices available`. It starts two simulated Hubs on loopback ports 18289 and 18290 and stops them on exit. The archive command checks packaging without signing.
 
 For a manual preview, start `python3 -B Tests/fixture.py` separately and add these launch arguments to the Debug simulator scheme.
 
