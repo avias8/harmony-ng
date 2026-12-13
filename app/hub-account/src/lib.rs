@@ -190,6 +190,14 @@ impl Target {
     pub fn identified(&self) -> bool {
         self.unit.is_some()
     }
+    /// Compare discovery with an already verified installer identity without
+    /// exposing the raw factory serial to the view or serializing the digest.
+    pub fn matches_factory_digest(&self, expected: &[u8; 32]) -> bool {
+        use sha2::{Digest, Sha256};
+        self.unit
+            .as_ref()
+            .is_some_and(|id| Sha256::digest(id.as_bytes()).as_slice() == expected)
+    }
     pub fn origin(&self) -> String {
         format!("http://{}", std::net::SocketAddr::new(self.address, PORT))
     }
@@ -451,6 +459,19 @@ impl Accounts<'_> {
                 .is_ok_and(|v| v.is_object() && v["ok"] != false)
         {
             return Err(Error::CheckAccount);
+        }
+        // The 4.0.2 mDNS responder refreshes its TXT auth flag every ten
+        // seconds. Only poll the same unit and never repeat the account write.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(13);
+        loop {
+            attempt.check()?;
+            match hub.verify_with(|ip| self.wire.identity(ip)) {
+                Ok(()) => break,
+                Err(Error::AuthOff) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                }
+                Err(_) => return Err(Error::CheckAccount),
+            }
         }
         // Do not repeat the write if its reply or the subsequent login was lost.
         self.sign_in(hub, user, password, Mode::Once, attempt)
