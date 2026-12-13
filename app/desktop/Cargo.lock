@@ -2679,6 +2679,7 @@ dependencies = [
 name = "hng-desktop"
 version = "0.3.0"
 dependencies = [
+ "chrono",
  "core-foundation",
  "embed-resource",
  "gpui",

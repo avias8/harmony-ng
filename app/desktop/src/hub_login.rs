@@ -29,6 +29,43 @@ pub(super) struct AccountsPage {
     status: Option<&'static str>,
     copied: bool,
     copied_url: bool,
+    guide: ClientGuide,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ClientGuide {
+    #[default]
+    Phone,
+    Watch,
+    Television,
+}
+
+impl ClientGuide {
+    fn instructions(self) -> &'static str {
+        match self {
+            Self::Phone => "Choose this Hub in Harmony-NG on the same network. Check the address, select the matching password and confirm sign-in on your iPhone or iPad.",
+            Self::Watch => "On the standalone Harmony-NG Watch app, enter this Hub’s address on trusted Wi-Fi. Tap AutoFill or type your account. Check the Hub, then sign in once or remember it.",
+            Self::Television => "In Harmony-NG on Apple TV, select this Hub and choose AutoFill with iPhone or the Password field. Confirm on the TV. Anyone using that TV can use a remembered account.",
+        }
+    }
+}
+
+fn describe_grant(device: &DeviceGrant) -> String {
+    let reference = device.reference();
+    if let Some(time) = device
+        .created_at()
+        .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
+    {
+        let local = time.with_timezone(&chrono::Local);
+        format!(
+            "{} · {} · {}",
+            device.name,
+            local.format("%Y-%m-%d %H:%M:%S"),
+            reference
+        )
+    } else {
+        format!("{} · {}", device.name, reference)
+    }
 }
 impl AccountsPage {
     pub fn open(&self) -> bool {
@@ -929,11 +966,28 @@ impl Setup {
             .as_ref()
             .map(|s| s.origin.clone())
             .unwrap_or_default();
+        let mut choices = div().flex().flex_wrap().gap_2();
+        for (id, guide, title) in [
+            ("phone-guide", ClientGuide::Phone, "iPhone or iPad"),
+            ("watch-guide", ClientGuide::Watch, "Apple Watch"),
+            ("tv-guide", ClientGuide::Television, "Apple TV"),
+        ] {
+            let title = if self.accounts.guide == guide {
+                format!("✓ {title}")
+            } else {
+                title.to_owned()
+            };
+            choices = choices.child(ui::action(id, title, cx, move |this, cx| {
+                this.accounts.guide = guide;
+                this.accounts.revoke = None;
+                cx.notify()
+            }));
+        }
         let mut body=div().flex().flex_col().gap_3()
             .child(self.account_status(cx))
             .child(ui::label("Connect your other devices"))
-            .child(ui::info("On your iPhone or Apple TV, choose this Hub in Harmony-NG over the same Wi-Fi. Check the name and address, then sign in with this Hub’s own account."))
-            .child(ui::info("Choose Remember in each app that supports it. Each device gets its own access. Apple Watch support is in development. Never copy tokens between devices."))
+            .child(choices)
+            .child(ui::info(self.accounts.guide.instructions()))
             .child(div().flex().child(ui::action("copy-local",if self.accounts.copied{"Hub address copied"}else{"Copy Hub address"},cx,move|this,cx|{
                 cx.write_to_clipboard(ClipboardItem::new_string(origin.clone()));this.accounts.copied=true;cx.notify()
             })))
@@ -969,7 +1023,7 @@ impl Setup {
             }
             for (i, d) in self.accounts.others.iter().cloned().enumerate() {
                 let confirm = self.accounts.revoke.as_ref() == Some(&d);
-                body = body.child(ui::info(format!("{} · {}", d.name, d.reference())));
+                body = body.child(ui::info(describe_grant(&d)));
                 let mut row = div().flex().gap_2().child(ui::action(
                     ("revoke-device", i),
                     if confirm {
@@ -982,7 +1036,7 @@ impl Setup {
                 ));
                 if confirm {
                     body = body.child(ui::info(
-                        "That device will need to sign in again. Check its name before continuing.",
+                        "Check the device, creation time and reference. Only revoke if you recognize this entry. That device will need to sign in again.",
                     ));
                     row = row.child(ui::action("cancel-device", "Cancel", cx, |this, cx| {
                         this.accounts.revoke = None;
@@ -1021,6 +1075,22 @@ impl Setup {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    #[test]
+    fn native_guides_match_the_apple_clients() {
+        assert!(ClientGuide::Phone.instructions().contains("iPhone"));
+        assert!(ClientGuide::Watch.instructions().contains("standalone"));
+        assert!(ClientGuide::Television
+            .instructions()
+            .contains("AutoFill with iPhone"));
+        for guide in [
+            ClientGuide::Watch,
+            ClientGuide::Phone,
+            ClientGuide::Television,
+        ] {
+            assert!(!guide.instructions().contains("token"));
+        }
+    }
 
     // Uses only GPUI's in-memory test platform and simulated install data.
     #[test]
