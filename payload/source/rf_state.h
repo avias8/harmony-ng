@@ -50,7 +50,8 @@ typedef enum {
     REMOTE_MODEL_UNKNOWN = 0,
     REMOTE_MODEL_JUNIPER,          /* touchscreen remote: product from the skin id */
     REMOTE_MODEL_COMPANION,
-    REMOTE_MODEL_SMART_CONTROL
+    REMOTE_MODEL_SMART_CONTROL,
+    REMOTE_MODEL_SMART_KEYBOARD
 } remote_model_t;
 
 /* EquadIDs seen in the stock Hub firmware (pimento_rfthread) */
@@ -60,6 +61,12 @@ typedef enum {
 #define RF_EQUAD_SPRITE_B       0x4027  /* Sprite (Companion) */
 #define RF_EQUAD_4024           0x4024  /* own thread in the stock Hub, product not identified */
 #define RF_EQUAD_USB_DONGLE     0x880E
+
+/* Only unclassified ids are candidates for a keyboard name or HID layout. */
+static inline bool rf_unidentified_equad(uint16_t id) {
+    return id != RF_EQUAD_JUNIPER && id != RF_EQUAD_SMART_CONTROL &&
+           id != RF_EQUAD_SPRITE_A && id != RF_EQUAD_SPRITE_B && id != RF_EQUAD_USB_DONGLE;
+}
 
 /* Skin ids of the Juniper products (the "skin" record of the remote's mfg partition), named as
  * the stock remote UI does (harmony.lua MODEL_NAME); any other skin is "Harmony Touch" there */
@@ -278,7 +285,7 @@ bool is_companion_slot(uint8_t slot);
 /* The slot named by rf_sync_pending_details.json (0: every remote, or no details); its "diff"
  * text goes to diff when one is given */
 int rf_sync_pending_slot(char *diff, size_t diff_len);
-/* Family name for logs: "juniper", "companion", "smart_control", "unknown" */
+/* Family name for logs: "juniper", "companion", "smart_control", "smart_keyboard", "unknown" */
 const char *get_remote_model_name(remote_model_t model);
 
 /* Product of a remote, from its family, EquadID (0 = not known) and skin id (0 = not reported).

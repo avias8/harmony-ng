@@ -35,7 +35,11 @@ void __wrap_enqueue_remote_device_cmd(const char *dev, const char *cmd) {
 }
 
 static int s_companion;
-void __wrap_handle_companion_packet(const uint8_t *pkt, size_t len) { (void)pkt; (void)len; s_companion++; }
+static uint8_t s_control;
+void __wrap_handle_companion_packet(const uint8_t *pkt, size_t len) {
+    s_control = len >= 5 ? pkt[4] : 0;
+    s_companion++;
+}
 
 static char s_post_body[1024];
 int __wrap_http_post_local(int port, const char *endpoint, const char *body) {
@@ -119,9 +123,20 @@ int main(void) {
     s_companion = 0;
     radio_report(key7, sizeof(key7));
     CHECK(s_companion == 0, "a key report from slot 7 went to the key handler");
+    g_paired_remotes[2].equad_id = 0;
     uint8_t key3[8] = {0x20, 0x03, 0x01, 0x00, 0x00, 0x52, 0x00, 0x00};
     radio_report(key3, sizeof(key3));
     CHECK(s_companion == 1, "a key report from slot 3 must reach the key handler (%d)", s_companion);
+    CHECK(s_control == 0x52, "reserved-byte arrow normalized");
+    key3[5] = 0x04;
+    radio_report(key3, sizeof(key3));
+    CHECK(s_control == 0, "printable usage filtered before dispatch");
+    g_paired_remotes[2].equad_id = RF_EQUAD_SPRITE_A;
+    key3[4] = 0x28;
+    key3[5] = 0x52;
+    radio_report(key3, sizeof(key3));
+    CHECK(s_control == 0x28, "known Companion retains its compact control");
+    g_paired_remotes[2].equad_id = 0;
     s_companion = 0;
     uint8_t key1[8] = {0x20, 0x01, 0x01, 0x00, 0x00, 0x52, 0x00, 0x00};
     radio_report(key1, sizeof(key1));
@@ -141,6 +156,12 @@ int main(void) {
     cJSON *st = blen > 0 ? cJSON_Parse(status) : NULL;
     CHECK(st != NULL, "the RF status object is not valid JSON with slot name '%s'", g_paired_remotes[0].name);
     cJSON_Delete(st);
+
+    /* Full 14-byte radio name, independent of the keyboard's unknown EquadID. */
+    uint8_t keyboard[20] = {0x11, 0xFF, 0x83, 0xB5, 0x42, 14};
+    memcpy(keyboard + 6, "Smart Keyboard", 14);
+    radio_report(keyboard, sizeof(keyboard));
+    CHECK(!strcmp(rf_slot_model_id(3), "smart_keyboard"), "keyboard name lost in radio report");
 
     /* 5. An update source of 300 characters is not cut into the download command */
     FILE *uf = fopen("/data/harmony/update_state.conf", "w");

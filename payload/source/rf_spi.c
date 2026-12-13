@@ -2,6 +2,7 @@
 #include "rf_spi.h"
 #include "rf_pairing.h"
 #include "rf_keymap.h"
+#include "rf_hid_keyboard.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -295,7 +296,8 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         }
     }
 
-    if (g_debug_logging) {
+    /* Keyboard packets can contain printable usages, including in trailing slots. */
+    if (g_debug_logging && !(pkt[0] == 0x20 && pkt[2] == 0x01)) {
         printf("[*] RX (len=%zd): ", len);
         for (size_t i = 0; i < len; i++) printf("%02X ", pkt[i]);
         printf("\n");
@@ -313,6 +315,14 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                 printf("[-] RF key report from slot %u ignored: only slots 1 to %d hold a remote\n", kslot, MAX_PAIRED_REMOTES);
             }
             return;
+        }
+        if (pkt[2] == 0x01) {
+            /* Known remotes keep their compact byte-4 interpretation. The
+             * keyboard and unresolved slots can also use reserved-byte HID.
+             * Do not feed additional key positions to remote dispatch. */
+            if (rf_unidentified_equad(g_paired_remotes[kslot - 1].equad_id))
+                pkt[4] = rf_keyboard_control(pkt, len);
+            len = 5;
         }
         handle_companion_packet(pkt, len);
         return;
@@ -512,7 +522,9 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
             if (pipe >= 0x40 && pipe <= 0x45) {
                 int sidx = rf_pipe_to_slot((uint8_t)(pipe - 0x40 + 1)) - 1;
                 uint8_t nlen = pkt[5];
-                if (sidx < MAX_PAIRED_REMOTES && nlen > 0) {
+                if (sidx >= 0 && sidx < MAX_PAIRED_REMOTES && nlen > 0) {
+                    /* A 20-byte report has only 14 name bytes. */
+                    if (nlen > len - 6) nlen = (uint8_t)(len - 6);
                     if (nlen > 15) nlen = 15;
                     /* printable ASCII without quote and backslash: the name goes into the RF
                        status object, which is JSON built with "%s" */

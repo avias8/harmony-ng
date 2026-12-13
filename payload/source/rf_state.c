@@ -538,6 +538,14 @@ bool is_companion_slot(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
     int idx = slot - 1;
     paired_remote_t *r = &g_paired_remotes[idx];
+    /* HID traffic alone provisionally marks a slot Companion. An exact device
+     * name can resolve it, even if the pipe table arrived later. A known
+     * product id always wins. No keyboard EquadID has been confirmed. */
+    if (!strcmp(r->name, "Smart Keyboard") && r->model != REMOTE_MODEL_JUNIPER &&
+        rf_unidentified_equad(r->equad_id)) {
+        r->model = REMOTE_MODEL_SMART_KEYBOARD;
+        return true; /* screenless: no touchscreen config pushes or OTA */
+    }
     if (r->model == REMOTE_MODEL_COMPANION || r->model == REMOTE_MODEL_SMART_CONTROL) return true;
     if (r->model == REMOTE_MODEL_JUNIPER || r->equad_id == RF_EQUAD_JUNIPER) return false;
     if (r->equad_id == RF_EQUAD_SMART_CONTROL) {
@@ -566,6 +574,7 @@ bool is_companion_slot(uint8_t slot) {
 const char *get_remote_model_name(remote_model_t model) {
     switch (model) {
         case REMOTE_MODEL_SMART_CONTROL: return "smart_control";
+        case REMOTE_MODEL_SMART_KEYBOARD: return "smart_keyboard";
         case REMOTE_MODEL_COMPANION: return "companion";
         case REMOTE_MODEL_JUNIPER: return "juniper";
         default: return "unknown";
@@ -577,6 +586,7 @@ static remote_model_t family_of(remote_model_t family, uint16_t equad_id) {
     if (equad_id == RF_EQUAD_JUNIPER) return REMOTE_MODEL_JUNIPER;
     if (equad_id == RF_EQUAD_SMART_CONTROL) return REMOTE_MODEL_SMART_CONTROL;
     if (equad_id == RF_EQUAD_SPRITE_A || equad_id == RF_EQUAD_SPRITE_B) return REMOTE_MODEL_COMPANION;
+    if (family == REMOTE_MODEL_SMART_KEYBOARD && equad_id != RF_EQUAD_USB_DONGLE) return family;
     if (equad_id != 0) return REMOTE_MODEL_UNKNOWN; /* 0x4024, 0x880E or anything else */
     return family;
 }
@@ -600,6 +610,7 @@ static const juniper_product_t k_juniper[] = {
 const char *rf_model_id_for(remote_model_t family, uint16_t equad_id, uint8_t skin) {
     switch (family_of(family, equad_id)) {
         case REMOTE_MODEL_SMART_CONTROL: return "smart_control";
+        case REMOTE_MODEL_SMART_KEYBOARD: return "smart_keyboard";
         case REMOTE_MODEL_COMPANION: return "companion";
         case REMOTE_MODEL_JUNIPER:
             if (skin == 0) return "unknown"; /* never guess: unknown until the remote reports it */
@@ -614,6 +625,7 @@ const char *rf_model_id_for(remote_model_t family, uint16_t equad_id, uint8_t sk
 const char *rf_model_name_for(remote_model_t family, uint16_t equad_id, uint8_t skin) {
     switch (family_of(family, equad_id)) {
         case REMOTE_MODEL_SMART_CONTROL: return "Harmony Smart Control";
+        case REMOTE_MODEL_SMART_KEYBOARD: return "Harmony Smart Keyboard";
         case REMOTE_MODEL_COMPANION: return "Harmony Companion";
         case REMOTE_MODEL_JUNIPER:
             if (skin == 0) return NULL;
