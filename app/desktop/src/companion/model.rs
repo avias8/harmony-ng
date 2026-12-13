@@ -164,6 +164,14 @@ pub struct State {
 }
 
 impl State {
+    pub fn from_event(event: &Value) -> Option<Self> {
+        match event["type"].as_str()? {
+            "activity_state" => Self::read(event),
+            "snapshot" => Self::read(event.get("activity_state").unwrap_or(event)),
+            _ => None,
+        }
+    }
+
     pub fn read(row: &Value) -> Option<Self> {
         let phase = number(&row["state"]).filter(|n| (0..=3).contains(n))?;
         Some(Self {
@@ -366,6 +374,18 @@ fn normalized(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn activity_recovery_matches_the_browser_fixture() {
+        let case: Value =
+            serde_json::from_str(include_str!("../../fixtures/activity-reconnect.json")).unwrap();
+        let first = State::from_event(&case["started"]).unwrap();
+        assert!(first.running("1"));
+        let after = State::from_event(&case["reconnected"]).unwrap();
+        assert!(after.running("2"));
+        assert!(!after.running("1"));
+        assert!(State::from_event(&json!({"type":"snapshot","sleep_timer":{}})).is_none());
+    }
+
     fn sample() -> Hub {
         Hub::from_json(json!({"hub_name":"Den","role":"user"}),
             json!([{"id":1,"deviceIds":[10,"20",30],"name":"Watch"}]),

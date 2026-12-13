@@ -748,17 +748,13 @@ impl Companion {
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             return;
         };
-        match value["type"].as_str() {
-            Some("snapshot" | "activity_state") => {
-                if let Some(state) = State::read(value.get("activity_state").unwrap_or(&value)) {
-                    self.apply_state(state);
-                    if self.online {
-                        self.last_check = Instant::now();
-                    }
-                }
+        if let Some(state) = State::from_event(&value) {
+            self.apply_state(state);
+            if self.online {
+                self.last_check = Instant::now();
             }
-            Some("config_changed") => self.need_sync = true,
-            _ => (),
+        } else if value["type"] == "config_changed" {
+            self.need_sync = true;
         }
         let now = self.now();
         let Some(hub) = &mut self.hub else { return };

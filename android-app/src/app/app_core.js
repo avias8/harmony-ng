@@ -297,6 +297,17 @@ export class HarmonyAppCore {
   setupWebSocket() {
     this.client.onWsMessage = (data) => {
       if (!data) return;
+      // A new socket receives the current state, not events missed while disconnected.
+      const snapshot = data.type === 'snapshot';
+      if (snapshot) {
+        if (data.sleep_timer) this.setSleepTimerState(data.sleep_timer);
+        const row = data.activity_state;
+        if (!row || ![0, 1, 2, 3].includes(row.state)) return;
+        const id = row.activity;
+        if (!Number.isSafeInteger(id) &&
+            !(typeof id === 'string' && id && !/[\x00-\x1f\x7f]/.test(id))) return;
+        data = { ...row, type: 'activity_state' };
+      }
       if (data.type === 'activity_progress') {
         const isFinished = (data.state === 2 || data.state === 0 || data.state === 'running' || data.state === 'idle' || data.stateCode === 2 || data.stateCode === 0);
         const actId = String(data.activityId || data.activity || '');
@@ -360,11 +371,9 @@ export class HarmonyAppCore {
         }
         if (changed && this.currentTab === 'overview') this.loadDashboard();
         if (changed && this.currentTab === 'activities') this.loadActivitiesView();
-        this.refreshActivityState();
+        if (!snapshot) this.refreshActivityState();
       } else if (data.type === 'sleep_timer') {
         this.setSleepTimerState(data);
-      } else if (data.type === 'snapshot') {
-        if (data.sleep_timer) this.setSleepTimerState(data.sleep_timer);
       } else if (data.type === 'bt_status' || data.type === 'rf_status' || data.type === 'config_changed' ||
                  data.type === 'mqtt_status') {
         this.onLiveState(data);
