@@ -5,6 +5,9 @@
 fn main() {
     println!("cargo:rerun-if-changed=ios/simulator.entitlements");
     let target = std::env::var("TARGET").unwrap_or_default();
+    if target.contains("apple-ios") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-weak_framework,Matter");
+    }
     if target.ends_with("apple-ios-sim") {
         let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         println!(

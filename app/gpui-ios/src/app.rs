@@ -297,6 +297,10 @@ impl HngApp {
             snack_timer: None,
             _subscriptions: subscriptions,
         };
+        #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
+        if app.preview_plugins(cx) {
+            return app;
+        }
         app.show_hubs(cx);
         app
     }
@@ -3104,7 +3108,7 @@ impl Render for HngApp {
             Screen::Hubs => "hubs",
             Screen::HubPage => "hub-page",
             Screen::Remotes => "remotes",
-            Screen::Plugins => "plugins",
+            Screen::Plugins => self.plugins.scroll_id(),
             _ => "login",
         };
         let body = match self.screen {

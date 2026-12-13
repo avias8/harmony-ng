@@ -179,23 +179,47 @@ impl Hub {
 
     /// One request the remotes screen describes (`hng_remotes::api`): its status and body.
     pub fn raw(&self, call: &hng_remotes::api::Call) -> Result<(u16, Vec<u8>), String> {
-        let agent = agent(call.timeout);
-        let url = self.url(call.path);
+        self.raw_json(
+            call.timeout,
+            call.path,
+            matches!(call.method, hng_remotes::api::Method::Get),
+            call.body.as_deref(),
+        )
+    }
+
+    pub fn plugin_raw(&self, call: &hng_plugins::api::Call) -> Result<(u16, Vec<u8>), String> {
+        self.raw_json(
+            call.timeout,
+            call.path,
+            matches!(call.method, hng_plugins::api::Method::Get),
+            call.body.as_deref(),
+        )
+    }
+
+    fn raw_json(
+        &self,
+        timeout: Duration,
+        path: &str,
+        get: bool,
+        body: Option<&str>,
+    ) -> Result<(u16, Vec<u8>), String> {
+        let agent = agent(timeout);
+        let url = self.url(path);
         let auth = self.token.as_deref().map(|t| format!("Bearer {t}"));
-        let result = match call.method {
-            hng_remotes::api::Method::Get => {
+        let result = match get {
+            true => {
                 let mut req = agent.get(&url);
                 if let Some(a) = &auth {
                     req = req.header("Authorization", a);
                 }
                 req.call()
             }
-            hng_remotes::api::Method::Post => {
+            false => {
                 let mut req = agent.post(&url).header("Content-Type", "application/json");
                 if let Some(a) = &auth {
                     req = req.header("Authorization", a);
                 }
-                req.send(call.body.clone().unwrap_or_default())
+                req.send(body.unwrap_or_default())
             }
         };
         let mut response = result.map_err(|e| e.to_string())?;
@@ -700,6 +724,8 @@ pub struct Device {
     pub name: String,
     #[serde(default, rename = "hideOnRemote")]
     pub hide_on_remote: bool,
+    #[serde(default, rename = "hideInDevicesTab")]
+    pub hide_in_devices_tab: bool,
     #[serde(default, rename = "type")]
     pub kind: String,
     #[serde(default)]
@@ -807,6 +833,16 @@ mod tests {
         );
         assert_eq!(token_name("", "2026-12-11"), "Harmony-NG app (2026-12-11)");
         assert!(token_name(&"é".repeat(80), "2026-12-11").len() <= 63);
+    }
+
+    #[test]
+    fn hidden_network_copy_still_resolves_by_id() {
+        let devices: Vec<Device> = serde_json::from_str(
+            r#"[{"id":3,"name":"TV"},{"id":8,"hideOnRemote":true,"hideInDevicesTab":true}]"#,
+        )
+        .unwrap();
+        assert_eq!(devices.iter().filter(|d| !d.hide_in_devices_tab).count(), 1);
+        assert!(devices.iter().any(|d| d.id == "8" && d.hide_on_remote));
     }
 
     #[test]

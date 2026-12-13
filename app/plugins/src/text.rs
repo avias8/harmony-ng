@@ -3,7 +3,7 @@
 //! log) a [`Device`] says which. Change the wording here, never in an app.
 
 use crate::api::Problem;
-use crate::{shown_size, Entry, NoRoom, Offer, Pairing, State};
+use crate::{shown_size, Entry, Kind, NoRoom, Offer, Pairing, State};
 
 /// Which app is speaking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -387,6 +387,42 @@ pub fn library_heading() -> Message {
 pub const HUB: &str = "Hub";
 pub const FREE_FOR_PLUGINS: &str = "Free for plugins";
 
+pub fn kind_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Device => "Device plugins",
+        Kind::Remote => "Remote plugins",
+    }
+}
+
+pub const PLUGIN_CHOICES: &str =
+    "Choose the devices your Hub controls or the remotes you use to control it.";
+pub const ALL_DEVICE_PLUGINS: &str = "All device plugins";
+pub const OPEN_REMOTES: &str = "Open Remotes";
+pub const REMOTE_INSTALLED: &str = "Open Remotes to pair a supported remote and test its buttons.";
+pub const REMOTE_AFTER_SETUP: &str =
+    "After setup, choose Remotes to pair a supported remote and test its buttons.";
+
+pub const PS3_READY: &str = "PS3 Blu-ray remote support is ready.";
+pub const PS3_NAME: &str = "PS3 Blu-ray remote";
+pub const PS3_PRESERVED: &str =
+    "Your Hub includes this plugin. Existing pairings and button assignments are kept.";
+pub const PS3_REMOVED: &str =
+    "PS3 remote support removed. Restore it here to use your saved pairing and buttons again.";
+pub const PS3_RESTORE: &str = "Restore PS3 remote support";
+pub const PS3_ENABLE: &str = "Enable PS3 remote support";
+
+pub fn remote_plugins(empty: bool) -> Message {
+    Message::new(
+        if empty {
+            "No remote plugins listed for this Hub"
+        } else {
+            "Remotes that control your Hub"
+        },
+        "Use Remotes to pair and test buttons. Hubs with built-in PS3 Blu-ray remote support \
+         can pair it there without a plugin.",
+    )
+}
+
 /// An empty library.
 pub fn nothing_to_show() -> Message {
     Message::new(
@@ -403,6 +439,20 @@ pub fn row_line(entry: &Entry) -> String {
         .as_ref()
         .map(|i| i.version.as_str())
         .unwrap_or_default();
+    if entry.kind() == Some(Kind::Remote) {
+        if let Some(p) = entry.installed.as_ref().filter(|_| entry.offer.is_none()) {
+            let state = if !p.compatible {
+                "Incompatible"
+            } else if !p.enabled {
+                "Disabled"
+            } else if !p.running {
+                "Stopped"
+            } else {
+                "Active"
+            };
+            return format!("{state} · version {installed}");
+        }
+    }
     match (entry.state(), offered) {
         (State::Available, Some(v)) => format!("Version {v} · not installed"),
         (State::Current, _) => format!("Installed, version {installed}"),
@@ -459,7 +509,7 @@ pub const REMOVING: &str = "Removing…";
 
 /// After a removal.
 pub fn removed(name: &str) -> String {
-    format!("{name} was removed. Its settings stay on the Hub, for a later install.")
+    format!("{name} was removed. Reinstalling may require pairing again.")
 }
 
 // After an install.
@@ -492,9 +542,8 @@ pub fn done(pairing: Option<Pairing>, updated: bool) -> Message {
 /// Above the choice of things, in the library.
 pub fn what_do_you_have() -> Message {
     Message::new(
-        "What do you have?",
-        "Pick what is in your living room: the plugins that control it show first. None is \
-         needed for the Hub's remote or its IR devices.",
+        "What should the Hub control?",
+        "Pick your devices to see matching plugins first. Infrared devices need no plugin.",
     )
 }
 
@@ -767,21 +816,22 @@ pub fn matter_heading() -> Message {
     )
 }
 
-/// The home apps the bridge pairs with. The user picks one; either works, and both can share
-/// the bridge.
+/// Apps with Matter setup guidance. Compatibility varies by controller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeApp {
     Apple,
     Google,
+    Alexa,
 }
 
 impl HomeApp {
-    pub const ALL: [HomeApp; 2] = [HomeApp::Apple, HomeApp::Google];
+    pub const ALL: [HomeApp; 3] = [HomeApp::Apple, HomeApp::Google, HomeApp::Alexa];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Apple => "Apple Home",
             Self::Google => "Google Home",
+            Self::Alexa => "Amazon Alexa",
         }
     }
 }
@@ -805,7 +855,7 @@ pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
             if scan {
                 "Point the camera at the QR code. Or tap More options… and type the setup code."
             } else {
-                "Tap More options…, then type the setup code below."
+                "Tap More options…, then type the setup code shown here."
             }
             .to_owned(),
             "It says Uncertified Accessory: tap Add Anyway. The bridge is open source and not \
@@ -816,6 +866,16 @@ pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
              TV.\u{201d} Away from home and in automations, Apple Home needs a home hub: an Apple \
              TV or a HomePod."
                 .to_owned(),
+        ],
+        HomeApp::Alexa => vec![
+            "Use a compatible Matter-enabled Echo or eero on the same network. Alexa pairing is unverified.".to_owned(),
+            "In the Alexa app, open Devices, tap + and choose Add Device. Select Matter and tap Yes.".to_owned(),
+            if scan {
+                "Scan the Matter QR code or enter the numeric setup code."
+            } else {
+                "Enter the numeric setup code shown here."
+            }.to_owned(),
+            "Follow the prompts, then look for your activities in Devices.".to_owned(),
         ],
         HomeApp::Google => vec![
             "Once, before the first pairing: Google Home adds an uncertified bridge only for an \
@@ -829,7 +889,7 @@ pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
             if scan {
                 "Scan the QR code, or tap Set up without QR code and type the setup code."
             } else {
-                "Tap Set up without QR code and type the setup code below."
+                "Tap Set up without QR code and type the setup code shown here."
             }
             .to_owned(),
             "Google pairs it through a Google Matter hub on your network, such as a Nest Hub, \
@@ -874,10 +934,8 @@ pub fn pairing_status(status: crate::matter::Status, minutes_left: Option<u64>) 
              remote's smart-home keys as buttons.",
         ),
         Status::AlreadyPaired => Message::new(
-            "The bridge is in a home already",
-            "To add it to another app as well, open pairing from the one it is in: in Apple \
-             Home, the bridge's settings › Turn On Pairing Mode; in Google Home, its settings › \
-             Linked Matter apps & services. Type the code that shows in the other app.",
+            "Adding another home?",
+            "Use a new sharing code from the app already connected to this Hub. In Apple Home, open the bridge settings and choose Turn On Pairing Mode. In Google Home, choose Linked Matter apps & services.",
         ),
     }
 }

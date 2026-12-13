@@ -31,6 +31,13 @@ impl HngApp {
                     .child(ui::screen_title("Remotes"))
                     .when(r.loaded, |d| d.child(status_line(dot, label))),
             );
+        if r.busy.is_none() && !r.remotes.ps3_pairing {
+            body = body.child(
+                ui::button("remote-plugins", "Remote plugins", Tone::Tonal).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_remote_plugins(cx)),
+                ),
+            );
+        }
         if let Some(stop) = r.problem.as_ref().or(r.bt_issue.as_ref()) {
             body = body.child(self.remotes_error(stop, cx));
         }

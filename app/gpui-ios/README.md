@@ -71,14 +71,24 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   sheet of every command by group. A receiver's page scrolls through sound modes, sources (the
   reported one lit), levels, options, zones and a setup-menu pad, with volume and mute docked above
   the tabs.
-- **Plugins** (… › Plugins): the desktop setup app's plugin library, in step with it:
-  the same catalog file (`app/core/src/hub/plugins.json`, the Matter bridge, harmony-matter 0.3.1,
-  pinned URL and SHA-256), then the Hub's marketplace, then what the Hub has that neither lists;
-  Install, Update and Remove, the free-space check with the Hub's 256 KB reserve, and the desktop
-  app's words (`src/plugins.rs`, `src/app/plugin_screen.rs`). The phone's admin token is the
-  sign-in; a Hub with sign-in off is offered to turn it on with an admin account made here. After
-  the Matter bridge, the three pairing steps; the phone has no SSH, so step 2 says where the code
-  is instead of showing it.
+- **Device plugins** lives under Devices. Choose Apple TV to use a saved network
+  connection or request a four-digit PIN. Choose the infrared device by name
+  and ID to keep its activities and buttons, or add a separate Apple TV. If a
+  save is interrupted, refresh before continuing. The shared planner verifies
+  the combined record before hiding a duplicate and keeps both IDs resolvable.
+- **Remote plugins** lives under Remotes. Restore the PS3 Blu-ray remote profile
+  offline if the Hub advertises it, then use Remotes to pair over Bluetooth.
+  Older Hubs can still offer pairing directly.
+- **Matter** lives on the Hub page. Mac Setup uses the owner's SSH connection
+  to check that the bridge is ready and has no homes. Enter its setup text
+  in Pairing codes on iOS 17.6 or later for a QR and manual code. The 11-digit
+  code alone supports manual entry. A paired bridge uses the home app's own
+  sharing flow. The phone cannot read the initial secret from the Hub directly.
+- **Catalog.** The shared release library pins Apple TV 1.1.0 and Matter 0.3.1
+  from `app/plugins/plugins.json` and keeps the community marketplace for other
+  IDs. Changes require Hub sign-in. Removing a plugin can erase its saved data.
+  Debug simulator builds accept `HNG_PLUGIN_PREVIEW` values `devices`, `connect`,
+  `apple`, `new`, `remotes`, `matter` and `codes` for offline fixture screens.
 - **Double presses**: the Hub drops a second press of the same key within 90 ms (its duplicate
   filter), so the sender holds such a repeat until 130 ms after the first: a double press of Home
   reaches the Apple TV as two presses.

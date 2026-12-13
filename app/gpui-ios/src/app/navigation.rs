@@ -270,7 +270,7 @@ impl HngApp {
         let devices: Vec<Device> = self
             .devices
             .iter()
-            .filter(|d| !d.hide_on_remote)
+            .filter(|d| !d.hide_on_remote && !d.hide_in_devices_tab)
             .cloned()
             .collect();
         for (i, d) in devices.iter().enumerate() {
@@ -337,11 +337,16 @@ impl HngApp {
                         "Each device's own remote, whatever activity is on.",
                     )),
             )
+            .child(
+                ui::button("device-plugins", "Device plugins", ui::Tone::Tonal).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx)),
+                ),
+            )
             .map(|d| {
                 if devices.is_empty() {
                     d.child(empty(
                         "tv",
-                        "This Hub has no devices yet. Add them on the Hub's web page.",
+                        "Add your first device with a plugin or on the Hub’s web page.",
                     ))
                 } else {
                     d.child(list)

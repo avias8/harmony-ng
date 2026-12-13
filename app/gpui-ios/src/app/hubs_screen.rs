@@ -255,13 +255,17 @@ impl HngApp {
         match self.screen {
             Screen::HubPage => self.show_remote(cx),
             Screen::Remotes => self.close_remotes(cx),
+            Screen::Plugins => self.close_plugins(cx),
             _ => {}
         }
     }
 
     /// Whether the top bar has a back button.
     pub(super) fn has_back(&self) -> bool {
-        matches!(self.screen, Screen::HubPage | Screen::Remotes)
+        matches!(
+            self.screen,
+            Screen::HubPage | Screen::Remotes | Screen::Plugins
+        )
     }
 
     fn hub_card(
@@ -724,7 +728,7 @@ impl HngApp {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_remotes(cx))),
             )
             .child(
-                action(1, "plus", "Plugins", "Matter bridge and more")
+                action(1, "plus", "Matter", "Connect your smart home")
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugins(cx))),
             )
             .child(

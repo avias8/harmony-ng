@@ -37,22 +37,54 @@ macro_rules! homes {
     };
 }
 
+// A saved code and saved fabrics survive a bridge crash. Check the actual listener before
+// reporting either. Linux exposes UDP 5540 as 15A4. Ignore loopback, tentative addresses
+// and addresses that failed duplicate address detection.
+macro_rules! ready {
+    () => {
+        r#"if ! test -r /proc/net/if_inet6 || ! awk '$6!="lo" && $5!~/[4567cdef][[:xdigit:]]$/ && $5!~/[89abcdef]$/ {up=1} END {exit !up}' /proc/net/if_inet6; then
+    echo 'bridge: no-ipv6'; exit 0
+fi
+ready=
+for pid in $(pidof harmony-matter); do
+    [ "$(readlink /proc/$pid/exe)" = /data/harmony/plugins/harmony-matter/bin/harmony-matter ] || continue
+    for inode in $(awk '$2 ~ /:15A4$/ {print $10}' /proc/net/udp6); do
+        if ls -l /proc/$pid/fd | grep -Fq "socket:[$inode]"; then ready=yes; break; fi
+    done
+done
+if [ -z "$ready" ]; then echo 'bridge: offline'; exit 0; fi
+"#
+    };
+}
+
+/// Why a Hub with the plugin installed cannot yet pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blocked {
+    NoIpv6,
+    Offline,
+}
+
 /// Over SSH: the bridge's codes (`Manual pairing code: …`, `QR code text: MT:…`) and the homes it
 /// is in (`homes: N`). Read with [`pairing`]. It changes nothing on the Hub (the bridge makes its
 /// passcode file if it has none yet, as at its first start).
 pub const PAIRING_COMMAND: &str = concat!(
+    ready!(),
+    homes!(),
+    // Once commissioned, only an existing controller can open multi-admin pairing.
+    // Do not even request the initial setup secret for a commissioned bridge.
+    "; [ \"$n\" = 0 ] || exit 0; ",
     "/data/harmony/plugins/harmony-matter/bin/harmony-matter pairing-code --state-dir ",
     state!(),
-    " 2>/dev/null | grep -E 'Manual pairing code:|QR code text:'; ",
-    homes!()
+    " 2>/dev/null | grep -E 'Manual pairing code:|QR code text:'"
 );
 
 /// Over SSH: only the homes the bridge is in (`homes: N`), for polling. Read with [`pairing`].
-pub const HOMES_COMMAND: &str = homes!();
+pub const HOMES_COMMAND: &str = concat!(ready!(), homes!());
 
 /// What the commands tell.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pairing {
+    pub blocked: Option<Blocked>,
     /// The 11-digit manual pairing code, shown as `1234-567-8901`.
     pub manual: Option<String>,
     /// The QR code's text, `MT:…`.
@@ -66,6 +98,16 @@ pub fn pairing(output: &str) -> Pairing {
     let mut found = Pairing::default();
     for line in output.lines() {
         let line = line.trim();
+        if let Some(reason) = line.strip_prefix("bridge: ") {
+            return Pairing {
+                blocked: Some(if reason == "no-ipv6" {
+                    Blocked::NoIpv6
+                } else {
+                    Blocked::Offline
+                }),
+                ..Pairing::default()
+            };
+        }
         if let Some(code) = line.strip_prefix("Manual pairing code:") {
             found.manual = manual_code(code.trim());
         } else if let Some(text) = line.strip_prefix("QR code text:") {
@@ -81,6 +123,10 @@ pub fn pairing(output: &str) -> Pairing {
         } else if let Some(n) = line.strip_prefix("homes:") {
             found.homes = n.trim().parse().ok();
         }
+    }
+    if found.homes != Some(0) {
+        found.manual = None;
+        found.qr = None;
     }
     found
 }
@@ -151,13 +197,34 @@ mod tests {
         assert!(crate::built_in()
             .iter()
             .any(|o| o.id == MATTER_ID && o.pairing == Some(crate::Pairing::Matter)));
-        assert!(PAIRING_COMMAND.starts_with(
+        assert!(PAIRING_COMMAND.starts_with(ready!()));
+        assert!(HOMES_COMMAND.starts_with(ready!()));
+        assert!(PAIRING_COMMAND.contains(
             "/data/harmony/plugins/harmony-matter/bin/harmony-matter pairing-code --state-dir \
              /data/harmony/plugin-data/harmony-matter 2>/dev/null"
         ));
-        assert!(PAIRING_COMMAND.ends_with(HOMES_COMMAND));
+        let (before, _) = PAIRING_COMMAND.split_once(" pairing-code ").unwrap();
+        assert!(before.contains(homes!()));
+        assert!(before.contains("[ \"$n\" = 0 ] || exit 0"));
         assert!(HOMES_COMMAND.contains("/data/harmony/plugin-data/harmony-matter/kv "));
         assert!(HOMES_COMMAND.contains("/data/harmony/plugin-data/harmony-matter/controller.json"));
+    }
+
+    #[test]
+    fn a_stopped_bridge_never_offers_cached_pairing_data() {
+        for (line, reason) in [
+            ("bridge: no-ipv6", Blocked::NoIpv6),
+            ("bridge: offline", Blocked::Offline),
+        ] {
+            let out = format!("homes: 2\nManual pairing code: 34970112332\n{line}\nhomes: 3");
+            assert_eq!(
+                pairing(&out),
+                Pairing {
+                    blocked: Some(reason),
+                    ..Pairing::default()
+                }
+            );
+        }
     }
 
     #[test]
@@ -175,6 +242,15 @@ mod tests {
             Some("3497-011-2332")
         );
         assert_eq!(manual_code("123"), None);
+    }
+
+    #[test]
+    fn a_paired_or_unknown_bridge_never_returns_the_initial_secret() {
+        for tail in ["homes: 1", "homes: 2", "homes: -1", ""] {
+            let output = format!("Manual pairing code: 34970112332\nQR code text: MT:TEST\n{tail}");
+            let result = pairing(&output);
+            assert!(result.manual.is_none() && result.qr.is_none());
+        }
     }
 
     #[test]

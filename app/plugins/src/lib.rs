@@ -61,9 +61,24 @@ pub struct Installed {
     pub manifest: Option<Manifest>,
 }
 
+/// Direction of control. Legacy catalogs and manifests describe devices.
+/// A device plugin can have "remote" in its name (for example PS5 Remote Play).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Device,
+    Remote,
+}
+
+/// The PS3 Blu-ray remote is an input even when a Hub omits its metadata.
+pub const PS3_BD_REMOTE_ID: &str = "ps3-bd-remote";
+
 /// The parts of a plugin's manifest the apps read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
+    #[serde(default)]
+    pub kind: Kind,
     #[serde(default)]
     pub pairing: Option<pair::PairSpec>,
     /// Where the plugin is published, which tells two plugins of one id apart.
@@ -98,9 +113,42 @@ pub struct Storage {
 /// What the Hub has.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OnHub {
+    /// Reported by fork firmware. Older Hubs do not advertise these capabilities.
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub ipv6_available: bool,
     pub plugins: Vec<Installed>,
+    /// Plugin ids available offline from this firmware, including removed ones.
+    #[serde(default)]
+    pub bundled: Vec<String>,
     #[serde(default)]
     pub storage: Option<Storage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundledAction {
+    Restore,
+    Enable,
+}
+
+impl OnHub {
+    pub fn bundled_action(&self, id: &str) -> Option<BundledAction> {
+        if !self.bundled.iter().any(|s| s == id) {
+            return None;
+        }
+        match self.plugins.iter().find(|p| p.id == id) {
+            None => Some(BundledAction::Restore),
+            Some(p) if p.compatible && (!p.enabled || !p.running) => Some(BundledAction::Enable),
+            _ => None,
+        }
+    }
+
+    pub fn active(&self, id: &str) -> bool {
+        self.plugins
+            .iter()
+            .any(|p| p.id == id && p.enabled && p.running && p.compatible)
+    }
 }
 
 /// How a plugin pairs with something outside the Hub, for the help shown after its install.
@@ -119,12 +167,16 @@ pub enum Source {
     BuiltIn,
     /// The Hub's marketplace.
     Hub,
+    /// A compatible v4 entry from the fork's preview catalog.
+    Fork,
 }
 
 /// A plugin that can be installed.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Offer {
     pub id: String,
+    #[serde(default)]
+    pub kind: Kind,
     pub name: String,
     pub version: String,
     #[serde(default)]
@@ -205,9 +257,22 @@ pub enum State {
     OtherSource { installed: String },
 }
 
+// The released 1.1.0 manifest retained the upstream homepage. Only these exact
+// two paths describe the transition to the fork, never our private Companion app.
+const APPLE_TV_ORIGINAL: &str = "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv";
+const APPLE_TV_FORK: &str = "https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv";
+
+fn apple_tv_transition(id: &str, a: &str, b: &str) -> bool {
+    id == "apple-tv"
+        && matches!(
+            (a, b),
+            (APPLE_TV_ORIGINAL, APPLE_TV_FORK) | (APPLE_TV_FORK, APPLE_TV_ORIGINAL)
+        )
+}
+
 /// Whether an installed plugin and an offer of the same id are one plugin: their homepages'
 /// repositories (`github.com/owner/repo`, whatever the path after it), else their authors.
-/// With neither on both sides there is nothing to tell them apart, and they count as one.
+/// For Apple TV the homepage is required because another plugin shares its id.
 /// (The Hub records where it installed a plugin from in `.source.json`, but `GET /api/plugins`
 /// does not report it.)
 pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
@@ -233,7 +298,22 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
         given(manifest.and_then(|m| m.homepage.as_ref())),
         given(offer.homepage.as_ref()),
     ) {
+        if installed.id == "apple-tv" {
+            // Older manifests linked the repository root. A different package
+            // path in that monorepo cannot vouch for the pairing format.
+            let url = a.to_ascii_lowercase();
+            let root = url.trim_end_matches('/').trim_end_matches(".git");
+            let root = root.strip_prefix("https://").unwrap_or(root);
+            let root = root.strip_prefix("www.").unwrap_or(root);
+            return (matches!(b, APPLE_TV_ORIGINAL | APPLE_TV_FORK) && (a == b || root == repo(b)))
+                || apple_tv_transition(&installed.id, a, b);
+        }
         return repo(a) == repo(b);
+    }
+    // The private Companion plugin shares the public id. An author alone is
+    // insufficient to identify which pairing format is already on the Hub.
+    if installed.id == "apple-tv" {
+        return false;
     }
     if let (Some(a), Some(b)) = (
         given(manifest.and_then(|m| m.author.as_ref())),
@@ -244,7 +324,72 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     true
 }
 
+/// Published clients use the reviewed archives even if the Hub advertises a preview.
+pub fn release_library(mut market: Vec<Offer>, hub: &OnHub) -> Vec<Entry> {
+    market.retain(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID));
+    library(built_in(), market, hub)
+}
+
+pub fn verified_install(offer: &Offer, hub: &OnHub) -> bool {
+    hub.plugins.iter().any(|p| {
+        p.id == offer.id
+            && p.version == offer.version
+            && p.compatible
+            && p.enabled
+            && (offer.id != "apple-tv"
+                || (p.running
+                    && same_source(p, offer)
+                    && p.manifest.as_ref().is_some_and(|m| m.kind == Kind::Device)
+                    && p.pairing().is_some_and(|s| {
+                        s.kind == pair::PairKind::PinDisplay && s.pin_length == Some(4)
+                    })
+                    && p.device_definition.as_ref().is_some_and(|d| {
+                        d.host_field().is_some() && !d.default_commands.is_empty()
+                    })))
+    })
+}
+
 impl Entry {
+    pub fn protected_apple_tv(&self) -> bool {
+        self.id() == "apple-tv"
+            && self
+                .installed
+                .as_ref()
+                .is_some_and(|p| !self.offer.as_ref().is_some_and(|o| same_source(p, o)))
+    }
+
+    /// Matter has its own smart-home flow. Accept input metadata from either
+    /// side of a merge, but never use an unrelated offer to label a local plugin.
+    pub fn kind(&self) -> Option<Kind> {
+        match self.id() {
+            matter::MATTER_ID => None,
+            PS3_BD_REMOTE_ID => Some(Kind::Remote),
+            _ => {
+                let manifest = self.installed.as_ref().and_then(|i| i.manifest.as_ref());
+                let remote = manifest.is_some_and(|m| m.kind == Kind::Remote)
+                    || (self.offer.as_ref().is_some_and(|o| o.kind == Kind::Remote)
+                        && !matches!(self.state(), State::OtherSource { .. }));
+                Some(if remote { Kind::Remote } else { Kind::Device })
+            }
+        }
+    }
+
+    /// Only a controlled device can be added through the device setup form.
+    pub fn device_setup(&self) -> Option<(&Installed, &pair::DeviceDefinition)> {
+        let installed = self.installed.as_ref()?;
+        let definition = installed.device_definition.as_ref()?;
+        if self.protected_apple_tv()
+            || (installed.id == "apple-tv"
+                && (!installed.pairing().is_some_and(|spec| {
+                    spec.kind == pair::PairKind::PinDisplay && spec.pin_length == Some(4)
+                }) || definition.host_field().is_none()
+                    || definition.default_commands.is_empty()))
+        {
+            return None;
+        }
+        (self.kind() == Some(Kind::Device)).then_some((installed, definition))
+    }
+
     pub fn id(&self) -> &str {
         self.offer
             .as_ref()
@@ -311,11 +456,74 @@ impl Entry {
     }
 }
 
-/// The library: `built_in` first, then `market` (the first offer of an id wins), then what the
-/// Hub has that neither offers.
+/// A fork release may advance a built-in pin, never change its identity or pairing flow.
+/// Treat the version as data, never as an arbitrary URL segment.
+fn fork_update(pin: &Offer, candidate: &Offer) -> bool {
+    let v = &candidate.version;
+    if candidate.source != Source::Fork
+        || candidate.id != pin.id
+        || candidate.kind != pin.kind
+        || !candidate.compatible
+        || (candidate.homepage != pin.homepage
+            && !apple_tv_transition(
+                &pin.id,
+                pin.homepage.as_deref().unwrap_or_default(),
+                candidate.homepage.as_deref().unwrap_or_default(),
+            ))
+        || !matches!(candidate.unpacked_bytes, Some(1..))
+        || v.split('.').count() != 3
+        || !v
+            .split('.')
+            .all(|s| s.parse::<u32>().is_ok_and(|n| n.to_string() == s))
+        || compare_versions(v, &pin.version) != Ordering::Greater
+    {
+        return false;
+    }
+    let expected = match pin.id.as_str() {
+        "apple-tv" => format!("https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v{v}/apple-tv-plugin.tar.gz"),
+        matter::MATTER_ID => format!("https://github.com/avias8/harmony-matter/releases/download/v{v}/harmony-matter.tar.gz"),
+        _ => return false,
+    };
+    candidate.download_url == expected
+}
+
+/// Built-in entries keep their position. Only a newer compatible fork release can
+/// replace their download. Include other marketplace and locally installed plugins next.
 pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
-    for offer in built_in.into_iter().chain(market) {
+    let mut pins = built_in;
+    for pin in &mut pins {
+        if let Some(newer) = market
+            .iter()
+            .filter(|o| fork_update(pin, o))
+            .max_by(|a, b| compare_versions(&a.version, &b.version))
+        {
+            pin.version.clone_from(&newer.version);
+            pin.homepage.clone_from(&newer.homepage);
+            pin.download_url.clone_from(&newer.download_url);
+            pin.sha256.clone_from(&newer.sha256);
+            pin.unpacked_bytes = newer.unpacked_bytes;
+        }
+    }
+    // Reserved ids may only advance a trusted pin above, never stand alone.
+    let community = market
+        .into_iter()
+        .filter(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID))
+        .filter(|o| o.id != PS3_BD_REMOTE_ID || !on_hub.bundled.contains(&o.id));
+    for mut offer in pins.into_iter().chain(community) {
+        if matches!(offer.id.as_str(), "apple-tv" | matter::MATTER_ID) {
+            let reason = if on_hub.platform.as_deref() != Some("v4") {
+                Some("This download needs a v4 Hub running the Harmony-NG fork. Check for a Hub update in Setup")
+            } else if offer.id == matter::MATTER_ID && !on_hub.ipv6_available {
+                Some("Matter needs IPv6. Update the Hub with the IPv6-enabled firmware in Setup first")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                offer.compatible = false;
+                offer.incompatible_reason = Some(reason.to_owned());
+            }
+        }
         if entries.iter().any(|e| e.id() == offer.id) {
             continue;
         }
@@ -391,6 +599,7 @@ pub(crate) mod tests {
     pub fn offer(id: &str, version: &str) -> Offer {
         Offer {
             id: id.to_owned(),
+            kind: Kind::Device,
             name: id.to_owned(),
             version: version.to_owned(),
             description: String::new(),
@@ -435,6 +644,216 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn fork_catalog_advances_only_verified_pins() {
+        use serde_json::json;
+        let mut hub = OnHub {
+            platform: Some("v4".into()),
+            ipv6_available: true,
+            bundled: vec![],
+            plugins: vec![installed(matter::MATTER_ID, "0.3.1")],
+            storage: None,
+        };
+        let catalog: Vec<serde_json::Value> = serde_json::from_str(CATALOG).unwrap();
+        for mut row in catalog {
+            let old = row["version"].as_str().unwrap().to_owned();
+            let url = row["download_url"].as_str().unwrap().replace(&old, "3.1.2");
+            row["download_url"] = json!(url);
+            row["version"] = json!("3.1.2");
+            row["sha256"] = json!("f".repeat(64));
+            row["repository"] = json!(api::PREVIEW_CATALOG);
+            row["compatible"] = json!(true);
+            row["pairing"] = json!(null);
+            let select = |row: &serde_json::Value, hub: &OnHub| {
+                let body = json!({"marketplace": [row]}).to_string();
+                let market = api::read_marketplace(200, body.as_bytes()).unwrap();
+                library(built_in(), market, hub)
+                    .into_iter()
+                    .find(|e| row["id"] == e.id())
+                    .unwrap()
+            };
+            let entry = select(&row, &hub);
+            let next = entry.offer.as_ref().unwrap();
+            assert_eq!(next.version, "3.1.2");
+            assert_eq!(next.sha256, "f".repeat(64));
+            if next.id == matter::MATTER_ID {
+                assert_eq!(next.pairing, Some(Pairing::Matter));
+                assert!(matches!(entry.state(), State::UpdateAvailable { .. }));
+                hub.ipv6_available = false;
+                assert!(!select(&row, &hub).can_install());
+                hub.ipv6_available = true;
+            }
+            for (key, value) in [
+                (
+                    "repository",
+                    json!("https://example.invalid/repository.json"),
+                ),
+                (
+                    "download_url",
+                    json!("https://example.invalid/plugin.tar.gz"),
+                ),
+                ("sha256", json!("bad")),
+                ("version", json!("3.1.2-beta")),
+                ("platform", json!("v4-time64")),
+                ("kind", json!("remote")),
+                ("compatible", json!(false)),
+                ("homepage", json!("https://example.invalid")),
+                ("unpacked_bytes", json!(null)),
+            ] {
+                let mut other = row.clone();
+                other[key] = value;
+                assert_eq!(select(&other, &hub).offer.unwrap().version, old, "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn input_plugins_are_identified_by_catalog_or_manifest_not_by_name() {
+        use serde_json::json;
+        let body = json!({"marketplace": [
+            {"id":"ps5-remote","name":"Remote Play","version":"1","download_url":"https://example.invalid/device","sha256":"a".repeat(64)},
+            {"id":"handset","name":"Handset","version":"2","kind":"remote","pairing":"matter",
+             "download_url":"https://example.invalid/input","sha256":"b".repeat(64)},
+            {"id":PS3_BD_REMOTE_ID,"name":"PS3","version":"1","kind":"remote","download_url":"","sha256":"c".repeat(64)}
+        ]});
+        let market = api::read_marketplace(200, body.to_string().as_bytes()).unwrap();
+        assert_eq!(market.len(), 2);
+        assert_eq!(market[0].kind, Kind::Device);
+        assert_eq!(market[1].kind, Kind::Remote);
+        assert_eq!(market[1].pairing, None);
+        let hub: OnHub = serde_json::from_value(json!({"plugins": [
+            {"id":"ps5-remote","name":"Console","version":"1","manifest":{"pairing":{"type":"listen"}},"device_definition":{}},
+            {"id":"handset","name":"Handset","version":"1","manifest":{},"device_definition":{}},
+            {"id":"keys","name":"Keys","version":"1","manifest":{"kind":"remote"},"device_definition":{}},
+            {"id":PS3_BD_REMOTE_ID,"name":"PS3","version":"1"},
+            {"id":"legacy","name":"Legacy","version":"1"}
+        ]})).unwrap();
+        let entries = library(vec![], market, &hub);
+        assert_eq!(entries[0].kind(), Some(Kind::Device));
+        assert!(entries[0].device_setup().is_some());
+        assert!(entries[1].can_install(), "a community input update");
+        for entry in &entries[1..4] {
+            assert_eq!(entry.kind(), Some(Kind::Remote), "{}", entry.id());
+            assert!(entry.device_setup().is_none());
+        }
+        assert_eq!(entries[3].state(), State::InstalledOnly);
+        assert_eq!(entries[4].kind(), Some(Kind::Device));
+    }
+
+    #[test]
+    fn bundled_support_is_advertised_by_the_hub_and_distinct_from_a_download() {
+        let id = PS3_BD_REMOTE_ID;
+        let mut hub: OnHub = serde_json::from_str(r#"{"plugins":[]}"#).unwrap();
+        assert_eq!(hub.bundled_action(id), None);
+        hub.bundled.push(id.into());
+        assert_eq!(hub.bundled_action(id), Some(BundledAction::Restore));
+        assert!(library(vec![], vec![offer(id, "99")], &hub).is_empty());
+        hub.plugins.push(installed(id, "1"));
+        hub.plugins[0].running = false;
+        assert_eq!(hub.bundled_action(id), Some(BundledAction::Enable));
+        assert!(!hub.active(id));
+        hub.plugins[0].enabled = true;
+        hub.plugins[0].running = true;
+        assert_eq!(hub.bundled_action(id), None);
+        assert!(hub.active(id));
+        hub.plugins[0].compatible = false;
+        assert!(!hub.active(id));
+        assert_eq!(hub.bundled_action(id), None);
+    }
+
+    #[test]
+    fn apple_tv_fork_upgrade_keeps_public_lineage_and_protects_private_pairing() {
+        let mut hub: OnHub = serde_json::from_value(serde_json::json!({
+            "platform":"v4", "plugins":[{
+                "id":"apple-tv", "name":"Apple TV", "version":"1.1.0",
+                "manifest":{"homepage":APPLE_TV_ORIGINAL}
+            }]
+        }))
+        .unwrap();
+        let catalog = serde_json::json!({"marketplace":[{
+            "id":"apple-tv","name":"Apple TV","version":"1.1.1","homepage":APPLE_TV_FORK,
+            "repository":api::PREVIEW_CATALOG,"platform":"v4","kind":"device","compatible":true,
+            "unpacked_bytes":59000,"sha256":"a".repeat(64),
+            "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.1/apple-tv-plugin.tar.gz"
+        }]});
+        let offers = api::read_marketplace(200, catalog.to_string().as_bytes()).unwrap();
+        let pinned = release_library(offers.clone(), &hub);
+        let apple = pinned.iter().find(|e| e.id() == "apple-tv").unwrap();
+        assert_eq!(apple.offer.as_ref().unwrap().version, "1.1.0");
+        assert!(!apple.can_install());
+        let entry = |h: &OnHub| {
+            library(built_in(), offers.clone(), h)
+                .into_iter()
+                .find(|e| e.id() == "apple-tv")
+                .unwrap()
+        };
+        let e = entry(&hub);
+        assert_eq!(e.kind(), Some(Kind::Device));
+        assert_eq!(e.offer.unwrap().homepage.as_deref(), Some(APPLE_TV_FORK));
+        assert!(entry(&hub).can_install());
+        hub.plugins[0].device_definition = Some(pair::DeviceDefinition::default());
+        assert!(entry(&hub).device_setup().is_none());
+        hub.plugins[0].device_definition = Some(
+            serde_json::from_value(serde_json::json!({
+                "config_fields":[{"key":"host"}],"default_commands":[{"name":"Play"}]
+            }))
+            .unwrap(),
+        );
+        hub.plugins[0].manifest.as_mut().unwrap().pairing = Some(
+            serde_json::from_value(serde_json::json!({"type":"pin_display","pin_length":4}))
+                .unwrap(),
+        );
+        assert!(entry(&hub).device_setup().is_some());
+        hub.plugins[0].version = "0.2.0".into();
+        for origin in [
+            Some("https://github.com/avias8/apple-tv-companion"),
+            Some("https://github.com/iranl/harmony-ng-plugins/tree/main/private"),
+            None,
+        ] {
+            hub.plugins[0].manifest.as_mut().unwrap().homepage = origin.map(String::from);
+            assert!(!entry(&hub).can_install());
+            assert!(entry(&hub).device_setup().is_none());
+        }
+        hub.plugins[0].manifest.as_mut().unwrap().homepage = Some(APPLE_TV_FORK.into());
+        hub.plugins[0].version = "1.1.1".into();
+        let offline = library(built_in(), vec![], &hub);
+        assert_eq!(
+            offline
+                .iter()
+                .find(|e| e.id() == "apple-tv")
+                .unwrap()
+                .state(),
+            State::Current
+        );
+    }
+
+    #[test]
+    fn only_the_pins_can_offer_matter_and_apple_tv() {
+        let hub: OnHub =
+            serde_json::from_str(r#"{"platform":"v4","ipv6_available":true,"plugins":[]}"#)
+                .unwrap();
+        let mut market = vec![offer(matter::MATTER_ID, "9"), offer("apple-tv", "9")];
+        for row in &mut market {
+            row.kind = Kind::Remote;
+        }
+        market.push(offer("roku-ecp", "1"));
+        let entries = library(built_in(), market.clone(), &hub);
+        assert_eq!(entries[0].kind(), None);
+        assert_eq!(entries[1].kind(), Some(Kind::Device));
+        for entry in &entries[..2] {
+            assert!(entry
+                .offer
+                .as_ref()
+                .unwrap()
+                .download_url
+                .starts_with("https://github.com/avias8/"));
+        }
+        let without_pins = library(vec![], market, &hub);
+        assert_eq!(without_pins.len(), 1);
+        assert_eq!(without_pins[0].id(), "roku-ecp");
+        assert!(without_pins[0].can_install());
+    }
+
+    #[test]
     fn versions_compare_by_number() {
         assert_eq!(compare_versions("0.10.0", "0.9.1"), Ordering::Greater);
         assert_eq!(compare_versions("v1.2", "1.2.0"), Ordering::Less);
@@ -445,6 +864,9 @@ pub(crate) mod tests {
     #[test]
     fn the_library_merges_by_id_built_in_first() {
         let on_hub = OnHub {
+            platform: Some("v4".into()),
+            ipv6_available: true,
+            bundled: vec![],
             plugins: vec![
                 installed("harmony-matter", "0.0.9"),
                 installed("local-only", "1.0.0"),
@@ -511,14 +933,20 @@ pub(crate) mod tests {
             None,
         ));
         assert!(same_source(&ours, &upstream));
-        // no homepage on one side: the authors decide
+        // An author alone cannot identify which Apple TV plugin was installed.
         ours.manifest = Some(manifest(None, Some("harmony-ng contributors")));
         assert!(!same_source(&ours, &upstream));
         ours.manifest = Some(manifest(None, Some(" harmony-ng community")));
-        assert!(same_source(&ours, &upstream));
-        // nothing to compare: as before
+        assert!(!same_source(&ours, &upstream));
         ours.manifest = None;
+        assert!(!same_source(&ours, &upstream));
+        // Other plugins still fall back to comparing authors.
+        ours.id = "other".into();
+        upstream.id = ours.id.clone();
+        ours.manifest = Some(manifest(None, Some(" harmony-ng community")));
         assert!(same_source(&ours, &upstream));
+        ours.manifest = Some(manifest(None, Some("other author")));
+        assert!(!same_source(&ours, &upstream));
     }
 
     #[test]
@@ -534,6 +962,9 @@ pub(crate) mod tests {
     #[test]
     fn missing_is_the_built_in_offers_the_hub_lacks() {
         let on_hub = OnHub {
+            platform: Some("v4".into()),
+            ipv6_available: true,
+            bundled: vec![],
             plugins: vec![installed("hue", "1.0.0")],
             storage: None,
         };
@@ -543,12 +974,37 @@ pub(crate) mod tests {
             &on_hub,
         );
         let ids: Vec<&str> = missing(&entries).into_iter().map(Entry::id).collect();
-        assert_eq!(ids, ["harmony-matter"]);
+        assert_eq!(ids, ["harmony-matter", "apple-tv"]);
         let has_matter = OnHub {
+            platform: Some("v4".into()),
+            ipv6_available: true,
+            bundled: vec![],
             plugins: vec![installed("harmony-matter", "0.3.0")],
             storage: None,
         };
-        assert!(missing(&library(built_in(), vec![], &has_matter)).is_empty());
+        assert_eq!(
+            missing(&library(built_in(), vec![], &has_matter))[0].id(),
+            "apple-tv"
+        );
+    }
+
+    #[test]
+    fn fork_downloads_require_the_matching_platform_and_matter_needs_ipv6() {
+        let mut hub: OnHub = serde_json::from_str(r#"{"plugins":[]}"#).unwrap();
+        for platform in [None, Some("v4-time64".to_owned())] {
+            hub.platform = platform;
+            assert!(library(built_in(), vec![], &hub)
+                .iter()
+                .all(|e| !e.can_install()));
+        }
+        hub.platform = Some("v4".into());
+        let entries = library(built_in(), vec![], &hub);
+        assert!(!entries[0].can_install());
+        assert!(entries[1].can_install());
+        hub.ipv6_available = true;
+        assert!(library(built_in(), vec![], &hub)
+            .iter()
+            .all(Entry::can_install));
     }
 
     #[test]

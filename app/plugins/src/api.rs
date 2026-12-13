@@ -141,6 +141,24 @@ pub fn read_new_token(status: u16, body: &[u8]) -> Result<NewToken, Problem> {
     }
 }
 
+/// Read-only preview of the activities a home will see when the bridge is paired.
+pub fn activities() -> Call {
+    get("/api/activities")
+}
+
+pub fn read_activity_names(status: u16, body: &[u8]) -> Result<Vec<String>, Problem> {
+    #[derive(Deserialize)]
+    struct List {
+        activities: Vec<Activity>,
+    }
+    #[derive(Deserialize)]
+    struct Activity {
+        name: String,
+    }
+    let list = read::<List>(status, body)?;
+    Ok(list.activities.into_iter().map(|a| a.name).collect())
+}
+
 /// What the Hub has, and its free space. Read with [`read::<OnHub>`](read).
 pub fn on_hub() -> Call {
     get("/api/plugins")
@@ -187,7 +205,18 @@ pub fn install(offer: &Offer) -> Call {
     }
 }
 
-/// Removes a plugin's files; its data in `plugin-data` stays. The Hub refuses while a device
+/// The firmware supplies this profile locally, with no download URL or dev mode.
+pub fn activate_bundled(id: &str, action: crate::BundledAction) -> Call {
+    match action {
+        crate::BundledAction::Restore => post("/api/plugins/install", json!({ "bundled": id })),
+        crate::BundledAction::Enable => post(
+            "/api/plugins/action",
+            json!({ "id": id, "action": "enable" }),
+        ),
+    }
+}
+
+/// Removes a plugin and potentially its saved data. The Hub refuses while a device
 /// uses it (`Problem::Refused` with its sentence). Read with [`read::<serde_json::Value>`](read).
 pub fn remove(id: &str) -> Call {
     post("/api/plugins/uninstall", json!({ "id": id }))
@@ -298,6 +327,10 @@ pub fn read_token(status: u16, body: &[u8]) -> Result<String, Problem> {
     }
 }
 
+/// Catalog served by the fork. The Hub supplies the URL it actually fetched.
+pub const PREVIEW_CATALOG: &str =
+    "https://raw.githubusercontent.com/avias8/harmony-ng-plugins/preview/repository.json";
+
 /// The marketplace's offers. An entry an app cannot install (no URL, no 64-hex SHA-256) is left
 /// out rather than failing them all.
 pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem> {
@@ -310,12 +343,22 @@ pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem>
     Ok(catalog
         .marketplace
         .into_iter()
-        .filter_map(|v| serde_json::from_value::<Offer>(v).ok())
-        .filter(|o| o.sha256.len() == 64 && o.sha256.chars().all(|c| c.is_ascii_hexdigit()))
-        .map(|o| Offer {
-            source: Source::Hub,
-            ..o
+        .filter_map(|v| {
+            let source = if v["repository"] == PREVIEW_CATALOG
+                && v["platform"] == "v4"
+                && v["compatible"] == true
+            {
+                Source::Fork
+            } else {
+                Source::Hub
+            };
+            let mut offer = serde_json::from_value::<Offer>(v).ok()?;
+            // The bridge's pairing flow comes exclusively from its built-in pin.
+            offer.pairing = None;
+            Some(Offer { source, ..offer })
         })
+        .filter(|o| !o.download_url.trim().is_empty())
+        .filter(|o| o.sha256.len() == 64 && o.sha256.chars().all(|c| c.is_ascii_hexdigit()))
         .collect())
 }
 
@@ -330,6 +373,21 @@ pub fn read_install(status: u16, body: &[u8]) -> Result<(), Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_preview_preserves_names_and_distinguishes_empty_from_unavailable() {
+        assert_eq!(activities().path, "/api/activities");
+        let body = br#"{"activities":[{"id":2,"name":"Watch TV"},{"id":1,"name":"Play"}]}"#;
+        assert_eq!(
+            read_activity_names(200, body).unwrap(),
+            ["Watch TV", "Play"]
+        );
+        assert!(read_activity_names(200, br#"{"activities":[]}"#)
+            .unwrap()
+            .is_empty());
+        assert!(read_activity_names(401, body).is_err());
+        assert!(read_activity_names(200, b"{}").is_err());
+    }
 
     #[test]
     fn a_new_token_is_read_and_never_printed() {
@@ -410,6 +468,20 @@ mod tests {
         let body = call.body.unwrap();
         assert!(body.contains(&offer.sha256), "{body}");
         assert!(body.contains("releases/download/"), "{body}");
+    }
+
+    #[test]
+    fn offline_restore_and_enable_are_distinct_actions() {
+        let id = crate::PS3_BD_REMOTE_ID;
+        let restore = activate_bundled(id, crate::BundledAction::Restore);
+        assert_eq!(restore.path, "/api/plugins/install");
+        assert_eq!(restore.body, Some(json!({"bundled":id}).to_string()));
+        let enable = activate_bundled(id, crate::BundledAction::Enable);
+        assert_eq!(enable.path, "/api/plugins/action");
+        assert_eq!(
+            enable.body,
+            Some(json!({"id":id,"action":"enable"}).to_string())
+        );
     }
 
     #[test]

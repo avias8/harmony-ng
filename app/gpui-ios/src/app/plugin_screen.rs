@@ -1,20 +1,18 @@
-//! The plugin library screen, from the account sheet: the plugins the Hub can have, to install,
-//! update or remove, none of them needed; after the Matter bridge, how to pair it. The steps and
-//! words are the desktop setup app's (`app/desktop/src/plugins.rs`), which moves in step with
-//! this one.
-//!
 //! The phone already holds a token for a Hub with sign-in on, so it goes straight to the list. A
 //! Hub with sign-in off is offered to turn it on, with an admin account made here; the phone then
 //! signs in as usual and keeps a token. The passwords are emptied once they have done their work.
 
+mod bridge;
+mod device;
 use gpui::{
     ClickEvent, Context, Div, Entity, FontWeight, IntoElement, ParentElement, SharedString, Styled,
     Task, TextContentType, div, prelude::*, px,
 };
+use hng_plugins::{BundledAction, Kind, PS3_BD_REMOTE_ID};
 
 use super::{HngApp, Screen};
 use crate::hub::{self, HubError, StoredLogin};
-use crate::plugins::{self, Entry, OnHub, Pairing, PluginError, State, Stop};
+use crate::plugins::{self, Entry, OnHub, PluginError, State, Stop};
 use crate::problems::Problem;
 use crate::store;
 use crate::text_input::TextInput;
@@ -26,17 +24,9 @@ use crate::ui::{self, Tone};
 pub enum Busy {
     Looking,
     SigningIn,
+    Saving,
     Installing(String),
     Removing(String),
-}
-
-/// What the last install did, for the last step.
-#[derive(Debug, Clone)]
-pub struct Done {
-    pub name: String,
-    pub version: String,
-    pub updated: bool,
-    pub pairing: Option<Pairing>,
 }
 
 pub struct Plugins {
@@ -53,7 +43,10 @@ pub struct Plugins {
     kept: Option<Problem>,
     /// A line on what the last action did ("… was removed").
     notice: Option<String>,
-    done: Option<Done>,
+    kind: Option<Kind>,
+    removing: Option<usize>,
+    form: Option<device::Form>,
+    bridge: Option<bridge::Recovery>,
     work: Option<Task<()>>,
 }
 
@@ -71,7 +64,10 @@ impl Plugins {
             problem: None,
             kept: None,
             notice: None,
-            done: None,
+            kind: None,
+            removing: None,
+            form: None,
+            bridge: None,
             work: None,
         }
     }
@@ -80,22 +76,85 @@ impl Plugins {
 /// What the background work gives back.
 type Lists = (OnHub, Vec<Entry>);
 
+impl Plugins {
+    pub(super) fn scroll_id(&self) -> &'static str {
+        if self.form.is_some() {
+            "plugin-device"
+        } else if self.bridge.is_some() {
+            "matter-setup"
+        } else {
+            "plugins"
+        }
+    }
+    fn title(&self) -> &'static str {
+        match self.kind {
+            None => "Matter",
+            Some(Kind::Remote) => "Remote plugins",
+            Some(Kind::Device) => "Device plugins",
+        }
+    }
+}
+
 impl HngApp {
     pub(super) fn open_plugins(&mut self, cx: &mut Context<Self>) {
+        self.library(None, cx)
+    }
+    pub(super) fn open_device_plugins(&mut self, cx: &mut Context<Self>) {
+        self.library(Some(Kind::Device), cx)
+    }
+    pub(super) fn open_remote_plugins(&mut self, cx: &mut Context<Self>) {
+        self.remotes.stop();
+        self.library(Some(Kind::Remote), cx)
+    }
+    fn library(&mut self, kind: Option<Kind>, cx: &mut Context<Self>) {
         self.leave_remote();
+        self.plugins = Plugins::new(cx);
+        self.plugins.kind = kind;
         self.screen = Screen::Plugins;
         self.look_for_plugins(cx);
     }
-
-    /// Back to the remote, which follows the Hub again.
-    fn close_plugins(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_plugins(&mut self, cx: &mut Context<Self>) {
         let p = &mut self.plugins;
-        p.work = None;
-        p.busy = None;
-        p.problem = None;
-        p.notice = None;
-        p.done = None;
-        self.show_remote(cx);
+        if p.busy.is_some() && p.busy != Some(Busy::Looking) {
+            return;
+        }
+        if p.form.take().is_some() || p.bridge.take().is_some() {
+            p.work = None;
+            cx.notify();
+            return;
+        }
+        let kind = p.kind;
+        self.plugins = Plugins::new(cx);
+        if kind == Some(Kind::Remote) {
+            self.open_remotes(cx)
+        } else {
+            self.show_remote(cx)
+        }
+    }
+    fn restore_remote(&mut self, action: BundledAction, cx: &mut Context<Self>) {
+        let Some(hub) = self.hub.clone() else { return };
+        if self.plugins.busy.is_some() {
+            return;
+        }
+        self.plugins.busy = Some(Busy::Installing(PS3_BD_REMOTE_ID.into()));
+        self.plugins.problem = None;
+        self.plugins.work = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { plugins::activate(&hub, action) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.plugins.busy = None;
+                match result {
+                    Ok(()) => this.close_plugins(cx),
+                    Err(e) => {
+                        this.plugins.problem = Some(Stop::new("Check remote support", e));
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     /// Looks at the Hub: its sign-in, then its lists.
@@ -105,7 +164,7 @@ impl HngApp {
         p.busy = Some(Busy::Looking);
         p.problem = None;
         p.notice = None;
-        p.done = None;
+        p.removing = None;
         p.entries.clear();
         p.on_hub = None;
         cx.notify();
@@ -248,7 +307,10 @@ impl HngApp {
             cx.notify();
             return;
         }
-        let updated = matches!(entry.state(), State::UpdateAvailable { .. });
+        if !entry.can_install() {
+            return;
+        }
+        p.removing = None;
         p.problem = None;
         p.busy = Some(Busy::Installing(offer.id.clone()));
         cx.notify();
@@ -257,11 +319,7 @@ impl HngApp {
             let result = cx
                 .background_spawn(async move {
                     plugins::install(&hub, &chosen).map_err(|e| {
-                        stop_with_request(
-                            &e,
-                            "install it",
-                            &format!("POST /api/plugins/install {}", chosen.download_url),
-                        )
+                        stop_with_request(&e, "install it", "POST /api/plugins/install")
                     })?;
                     plugins::lists(&hub)
                         .map_err(|e| stop_with_request(&e, "list its plugins", "GET /api/plugins"))
@@ -274,12 +332,10 @@ impl HngApp {
                         let p = &mut this.plugins;
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
-                        p.done = Some(Done {
-                            name: offer.name.clone(),
-                            version: offer.version.clone(),
-                            updated,
-                            pairing: offer.pairing,
-                        });
+                        p.notice = Some(format!("{} {} installed", offer.name, offer.version));
+                        if offer.id == hng_plugins::matter::MATTER_ID && entry.installed.is_none() {
+                            p.bridge = Some(bridge::Recovery::new(cx));
+                        }
                     }
                     Err(stop) => this.plugin_stop(stop),
                 }
@@ -299,6 +355,15 @@ impl HngApp {
         if p.busy.is_some() {
             return;
         }
+        if entry.protected_apple_tv() {
+            return;
+        }
+        if p.removing != Some(index) {
+            p.removing = Some(index);
+            cx.notify();
+            return;
+        }
+        p.removing = None;
         let id = entry.id().to_owned();
         let name = entry.name().to_owned();
         p.problem = None;
@@ -308,12 +373,8 @@ impl HngApp {
         let task = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    plugins::remove(&hub, &id).map_err(|e| {
-                        stop_with_request(
-                            &e,
-                            "remove it",
-                            &format!("POST /api/plugins/uninstall {id}"),
-                        )
+                    plugins::remove(&hub, &entry).map_err(|e| {
+                        stop_with_request(&e, "remove it", "POST /api/plugins/uninstall")
                     })?;
                     plugins::lists(&hub)
                         .map_err(|e| stop_with_request(&e, "list its plugins", "GET /api/plugins"))
@@ -326,7 +387,11 @@ impl HngApp {
                         let p = &mut this.plugins;
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
-                        p.notice = Some(plugins::removed(&name));
+                        p.notice = Some(if id == PS3_BD_REMOTE_ID {
+                            hng_plugins::text::PS3_REMOVED.to_owned()
+                        } else {
+                            hng_plugins::text::removed(&name)
+                        });
                     }
                     Err(stop) => this.plugin_stop(stop),
                 }
@@ -342,14 +407,13 @@ impl HngApp {
     pub(super) fn plugins_view(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = &self.plugins;
         if p.busy == Some(Busy::Looking) {
-            return heading(
-                "Add plugins to your Hub?",
-                format!("Looking at {}…", self.hub_name),
-            )
-            .into_any_element();
+            return heading(p.title(), format!("Looking at {}…", self.hub_name)).into_any_element();
         }
-        if p.done.is_some() {
-            return self.plugins_done(cx).into_any_element();
+        if let Some(form) = &p.form {
+            return form.view(cx).into_any_element();
+        }
+        if let Some(bridge) = &p.bridge {
+            return bridge.view(cx).into_any_element();
         }
         if p.sign_in_off {
             return self.plugins_turn_on_view(cx).into_any_element();
@@ -361,9 +425,14 @@ impl HngApp {
         let p = &self.plugins;
         let busy = p.busy.clone();
         let mut body = heading(
-            "Add plugins to your Hub?",
-            "Plugins add to what the Hub does; none is needed. The Hub downloads each one itself \
-             and checks it against its published checksum before it installs it.",
+            p.title(),
+            match p.kind {
+                None => "Bring activities and remote buttons into Apple Home or Google Home.",
+                Some(Kind::Remote) => {
+                    "Add input devices to your Hub. Pair Bluetooth remotes in Remotes."
+                }
+                Some(Kind::Device) => "Install a plugin, then connect your device to the Hub.",
+            },
         );
         if let Some(storage) = p.on_hub.as_ref().and_then(|h| h.storage) {
             body = body.child(details(vec![
@@ -397,18 +466,59 @@ impl HngApp {
                     .child(div().flex_1().min_w_0().child(ui::subtitle(notice.clone()))),
             );
         }
-        if p.on_hub.is_some() && p.entries.is_empty() {
-            body = body.child(
-                card()
-                    .child(row_title("No plugins to show"))
-                    .child(ui::subtitle(
-                        "The Hub lists none, and its repositories did not answer.",
-                    )),
-            );
+        let action = p
+            .on_hub
+            .as_ref()
+            .and_then(|h| h.bundled_action(PS3_BD_REMOTE_ID));
+        if p.kind == Some(Kind::Remote) {
+            if let Some(action) = action {
+                let label = match action {
+                    BundledAction::Enable => "Enable plugin",
+                    BundledAction::Restore => "Restore offline",
+                };
+                body = body.child(
+                    card()
+                        .child(row_title("PS3 Blu-ray remote"))
+                        .child(ui::subtitle(
+                            "Included with this Hub’s firmware. No download needed.",
+                        ))
+                        .child(
+                            ui::button(
+                                "restore-remote",
+                                if busy.is_some() { "Working…" } else { label },
+                                Tone::Filled,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _: &ClickEvent, _, cx| this.restore_remote(action, cx),
+                            )),
+                        ),
+                );
+            } else if p.on_hub.is_some() && !p.entries.iter().any(|e| e.kind() == p.kind) {
+                body=body.child(ui::subtitle("No remote plugins available. Older Hubs may support PS3 pairing directly in Remotes."));
+            }
         }
-        let entries = p.entries.clone();
-        for (i, entry) in entries.iter().enumerate() {
-            body = body.child(plugin_row(i, entry, busy.as_ref(), cx));
+        for (i, entry) in p
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.kind() == p.kind)
+        {
+            if entry.id() == PS3_BD_REMOTE_ID && action.is_some() && entry.installed.is_none() {
+                continue;
+            }
+            body = body.child(plugin_row(
+                i,
+                entry,
+                busy.as_ref(),
+                p.removing == Some(i),
+                cx,
+            ));
+        }
+        if busy.is_none() {
+            body = body.child(
+                ui::button("plugins-refresh", "Refresh", Tone::Tonal)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.look_for_plugins(cx))),
+            )
         }
         body.child(
             ui::button("plugins-done", "Done", Tone::Filled)
@@ -475,54 +585,6 @@ impl HngApp {
                     if this.plugins.busy.is_none() {
                         this.close_plugins(cx)
                     }
-                },
-            )),
-        )
-    }
-
-    /// After an install: what it was, and for the Matter bridge, how to pair it.
-    fn plugins_done(&mut self, cx: &mut Context<Self>) -> Div {
-        let Some(done) = self.plugins.done.clone() else {
-            return div();
-        };
-        let (question, help) = match (done.pairing, done.updated) {
-            (Some(Pairing::Matter), true) => (
-                "The Matter bridge is updated",
-                "It kept its pairings: Apple Home and Google Home find it again by themselves \
-                 within a minute.",
-            ),
-            (Some(Pairing::Matter), false) => (
-                "Pair the Matter bridge",
-                "It runs on the Hub now. Add it in Apple Home or Google Home once: its activities \
-                 show as switches and the remote's keys as buttons.",
-            ),
-            (None, true) => (
-                "The plugin is updated",
-                "It runs on the Hub now. Its settings are on the web UI's Plugins page.",
-            ),
-            (None, false) => (
-                "The plugin is installed",
-                "It runs on the Hub now. Its settings are on the web UI's Plugins page.",
-            ),
-        };
-        let mut body = heading(question, help).child(details(vec![
-            ("Plugin", done.name.clone()),
-            ("Version", done.version.clone()),
-            ("Hub", self.hub_name.to_string()),
-        ]));
-        if done.pairing == Some(Pairing::Matter) {
-            body = body.child(matter_steps());
-        }
-        body.child(
-            ui::button("plugins-finish", "Done", Tone::Filled)
-                .mt_2()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_plugins(cx))),
-        )
-        .child(
-            ui::button("more-plugins", "More plugins", Tone::Tonal).on_click(cx.listener(
-                |this, _: &ClickEvent, _, cx| {
-                    this.plugins.done = None;
-                    cx.notify();
                 },
             )),
         )
@@ -611,7 +673,13 @@ fn details(rows: Vec<(&'static str, String)>) -> Div {
 }
 
 /// One plugin: its name, version and state, what it does, and its buttons.
-fn plugin_row(index: usize, entry: &Entry, busy: Option<&Busy>, cx: &mut Context<HngApp>) -> Div {
+fn plugin_row(
+    index: usize,
+    entry: &Entry,
+    busy: Option<&Busy>,
+    confirming: bool,
+    cx: &mut Context<HngApp>,
+) -> Div {
     let incompatible = hng_plugins::text::incompatible(entry);
     let this_one = busy.and_then(|b| match b {
         Busy::Installing(id) | Busy::Removing(id) if id == entry.id() => Some(b.clone()),
@@ -645,7 +713,43 @@ fn plugin_row(index: usize, entry: &Entry, busy: Option<&Busy>, cx: &mut Context
             _ => "Removing…",
         }));
     }
-    let mut buttons = div().flex().gap_2().pt_1();
+    if entry.protected_apple_tv() {
+        return row.child(ui::subtitle(
+            "This Apple TV installation uses a different pairing format. It will stay unchanged.",
+        ));
+    }
+    let mut buttons = div().flex().flex_col().gap_2().pt_1();
+    if free_hand
+        && entry
+            .device_setup()
+            .is_some_and(|(p, _)| p.compatible && p.running && p.enabled)
+    {
+        buttons = buttons.child(
+            ui::button(("device-setup", index), "Set up device", Tone::Filled).on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.start_device(index, cx)),
+            ),
+        );
+    }
+    if free_hand
+        && entry.installed.is_some()
+        && entry.kind().is_none()
+        && !matches!(entry.state(), State::OtherSource { .. })
+    {
+        buttons = buttons.child(
+            ui::button("recover", "Pairing codes", Tone::Filled).on_click(cx.listener(
+                |this, _: &ClickEvent, _, cx| {
+                    this.plugins.bridge = Some(bridge::Recovery::new(cx));
+                    cx.notify()
+                },
+            )),
+        );
+    }
+    if free_hand && entry.id() == PS3_BD_REMOTE_ID && entry.installed.is_some() {
+        buttons = buttons.child(
+            ui::button("pair-ps3", "Open Remotes", Tone::Filled)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_plugins(cx))),
+        );
+    }
     if let Some(label) = hng_plugins::text::install_button(entry) {
         let enabled = free_hand && incompatible.is_none();
         buttons = buttons.child(
@@ -660,61 +764,86 @@ fn plugin_row(index: usize, entry: &Entry, busy: Option<&Busy>, cx: &mut Context
         );
     }
     if entry.installed.is_some() {
+        if confirming {
+            row = row.child(ui::subtitle(
+                "Removal stops this plugin and may erase settings and pairings. Continue?",
+            ));
+            buttons = buttons.child(ui::button("cancel-remove", "Cancel", Tone::Tonal).on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.plugins.removing = None;
+                    cx.notify()
+                }),
+            ));
+        }
         buttons = buttons.child(
-            ui::button(("plugin-remove", index), "Remove", Tone::Tonal)
-                .h(px(40.))
-                .when(!free_hand, |b| b.opacity(0.4))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if free_hand {
-                        this.plugin_remove(index, cx)
-                    }
-                })),
+            ui::button(
+                ("plugin-remove", index),
+                if confirming {
+                    "Confirm removal"
+                } else {
+                    "Remove"
+                },
+                Tone::Tonal,
+            )
+            .h(px(40.))
+            .when(!free_hand, |b| b.opacity(0.4))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if free_hand {
+                    this.plugin_remove(index, cx)
+                }
+            })),
         );
     }
     row.child(buttons)
 }
 
-/// How to add the Matter bridge in Apple Home and Google Home. The desktop app shows the code
-/// when it can read the bridge's log over SSH; the phone has no SSH, so step 2 says where it is.
-fn matter_steps() -> Div {
-    let step = |n: &'static str, words: &'static str| {
-        div()
-            .flex()
-            .gap_3()
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(24.))
-                    .rounded_full()
-                    .bg(theme::accent_container())
-                    .text_color(theme::on_accent_container())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(size::CAPTION))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(n),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(size::BODY))
-                    .child(words),
-            )
-    };
-    card()
-        .gap_3()
-        .child(step("1", MATTER_STEP_1))
-        .child(step("2", MATTER_STEP_2))
-        .child(step("3", MATTER_STEP_3))
+// Deterministic simulator layouts. No Hub, discovery, Keychain access or credentials.
+#[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
+impl HngApp {
+    pub(super) fn preview_plugins(&mut self, cx: &mut Context<Self>) -> bool {
+        let Ok(scene) = std::env::var("HNG_PLUGIN_PREVIEW") else {
+            return false;
+        };
+        let kind = match scene.as_str() {
+            "apple" | "devices" | "connect" | "new" => Some(Kind::Device),
+            "remotes" => Some(Kind::Remote),
+            "matter" | "codes" => None,
+            _ => return false,
+        };
+        let hub:OnHub=serde_json::from_value(serde_json::json!({
+            "platform":"v4","ipv6_available":true,"bundled":["ps3-bd-remote"],
+            "plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.1.0","enabled":true,"running":true,
+            "manifest":{"homepage":"https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv","pairing":{"type":"pin_display","pin_length":4}},
+            "device_definition":{"display_name":"Apple TV","config_fields":[{"key":"host","label":"IP address or hostname","placeholder":"tv.local"},{"key":"port","type":"number","label":"Port (optional)","placeholder":"Automatic"},{"key":"mac","label":"MAC address","placeholder":"Learned automatically"}],"default_commands":[{"name":"Play"}]}},
+            {"id":"harmony-matter","name":"Matter","version":"0.3.1","enabled":true,"running":true}]
+        })).unwrap();
+        self.hub_name = "Living Room".into();
+        self.screen = Screen::Plugins;
+        let p = &mut self.plugins;
+        p.kind = kind;
+        p.entries = hng_plugins::release_library(vec![], &hub);
+        p.on_hub = Some(hub);
+        if scene == "codes" {
+            bridge::verify_example();
+            p.bridge = Some(bridge::Recovery::new(cx))
+        }
+        if matches!(scene.as_str(), "apple" | "connect" | "new") {
+            let i = p.entries.iter().position(|e| e.id() == "apple-tv").unwrap();
+            let mut f = device::Form::new(i, p.entries[i].clone(), cx);
+            let inv=hng_plugins::pair::apple_tv::read(200,br#"{"devices":[
+              {"id":"3","type":"IR","name":"Living Room Apple TV","manufacturer":"Apple","model":"Apple TV 4K","commands":[{"name":"Play"}]},
+              {"id":"8","type":"plugin:apple-tv","plugin":"apple-tv","name":"Apple TV","config":{"host":"tv.local","port":0}}
+            ]}"#).unwrap();
+            let target = inv.saved().next().unwrap().1;
+            f.loaded(Ok(inv));
+            if scene == "apple" {
+                f.reuse(target)
+            }
+            if scene == "new" {
+                f.preview_new()
+            }
+            p.form = Some(f);
+        }
+        true
+    }
 }
-
-pub const MATTER_STEP_1: &str = "Apple Home: + › Add Accessory › More options, and choose the \
-    Matter bridge. Google Home: Devices › Add › Matter-enabled device.";
-pub const MATTER_STEP_2: &str = "When it asks for the setup code: the bridge writes it in its \
-    log on the Hub when it starts, the line \"Manual pairing code\" of \
-    /tmp/plugins/harmony-matter.log. This phone cannot read it: the Harmony-NG setup app on the \
-    computer that installed the Hub shows it.";
-pub const MATTER_STEP_3: &str = "The bridge accepts a new pairing for 15 minutes after it \
-    starts. If that time has passed, restart it from the web UI's Plugins page and try again.";

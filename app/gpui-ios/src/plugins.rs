@@ -13,17 +13,21 @@
 //! - **Install and update** are the same request: the Hub downloads the archive itself and checks
 //!   its SHA-256, so the phone needs no TLS client. It needs the unpacked size plus [`RESERVE`]
 //!   free; [`fits`] checks that first.
-//! - **Remove**: the plugin's files go; its settings stay on the Hub.
+//! - **Remove**: the Hub deletes the plugin and its saved data.
 
 use std::time::Duration;
 
 use crate::hub::{Hub, HubError, HubResult};
 use serde_json::{Value, json};
 
-pub use hng_plugins::text::{removed, sentence};
-pub use hng_plugins::{Entry, Offer, OnHub, Pairing, State, built_in, fits, library, shown_size};
+pub use hng_plugins::text::sentence;
+pub use hng_plugins::{Entry, Offer, OnHub, State, fits, shown_size};
 #[cfg(test)]
 use hng_plugins::{Installed, RESERVE, Storage, compare_versions};
+use hng_plugins::{PS3_BD_REMOTE_ID, api, pair};
+#[cfg(test)]
+use hng_plugins::{Pairing, built_in, library};
+use pair::apple_tv::{self, Inventory};
 
 /// The Hub may spend two minutes fetching an archive before unpacking it.
 pub const INSTALL_WAIT: Duration = hng_plugins::api::INSTALL_TIMEOUT;
@@ -165,15 +169,32 @@ pub fn lists(hub: &Hub) -> Result<(OnHub, Vec<Entry>), PluginError> {
         .get("/api/plugins/marketplace")
         .map(|v| market_offers(&v))
         .unwrap_or_default();
-    let entries = library(built_in(), market, &on_hub);
+    let entries = hng_plugins::release_library(market, &on_hub);
     Ok((on_hub, entries))
 }
 
 /// Installs or updates `offer`: the Hub downloads and checks the archive itself.
 pub fn install(hub: &Hub, offer: &Offer) -> Result<(), PluginError> {
+    let current = on_hub(hub)?;
+    if !hng_plugins::library(vec![offer.clone()], vec![], &current)
+        .iter()
+        .any(|e| e.id() == offer.id && e.can_install())
+    {
+        return Err(PluginError::Hub(HubError::Bad(
+            "Plugin changed. Refresh the library.".into(),
+        )));
+    }
     let body = json!({ "url": offer.download_url, "sha256": offer.sha256 });
     match hub.post_waiting("/api/plugins/install", body, INSTALL_WAIT) {
-        Ok(_) => Ok(()),
+        Ok(_) => {
+            for _ in 0..8 {
+                if hng_plugins::verified_install(offer, &on_hub(hub)?) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Err(HubError::Bad("The Hub did not confirm the installation.".into()).into())
+        }
         Err(HubError::Status(403, message)) if message.starts_with("Enable authentication") => {
             Err(PluginError::SignInOff)
         }
@@ -181,9 +202,16 @@ pub fn install(hub: &Hub, offer: &Offer) -> Result<(), PluginError> {
     }
 }
 
-/// Removes a plugin's files (its settings stay). The Hub refuses while a device uses it.
-pub fn remove(hub: &Hub, id: &str) -> Result<(), PluginError> {
+/// Removes a plugin and its saved data. The Hub refuses while a device uses it.
+pub fn remove(hub: &Hub, entry: &Entry) -> Result<(), PluginError> {
+    let id = entry.id();
+    if !unchanged(hub, entry) {
+        return Err(HubError::Bad("Check the installed plugin again.".into()).into());
+    }
     hub.post("/api/plugins/uninstall", json!({ "id": id }))?;
+    if on_hub(hub)?.plugins.iter().any(|p| p.id == id) {
+        return Err(HubError::Bad("Removal could not be confirmed.".into()).into());
+    }
     Ok(())
 }
 
@@ -222,6 +250,7 @@ mod tests {
             homepage: None,
             author: None,
             source: hng_plugins::Source::default(),
+            kind: Default::default(),
         }
     }
 
@@ -252,6 +281,9 @@ mod tests {
             vec![offered],
             vec![],
             &OnHub {
+                platform: Some("v4".into()),
+                ipv6_available: true,
+                bundled: vec![],
                 plugins: vec![on_hub],
                 storage: None,
             },
@@ -280,6 +312,15 @@ mod tests {
             "e7d99a938537f8f4fb61ca4b8f3adf66d35e93ca1c0c06fbc035d161c4971e9d"
         );
         assert_eq!(list[0].pairing, Some(Pairing::Matter));
+        let apple = list.iter().find(|o| o.id == "apple-tv").unwrap();
+        assert_eq!(apple.version, "1.1.0");
+        assert_eq!(
+            apple.sha256,
+            "53684a8873d3c7eb674917b2eac8a4f5877c87bf8fc52eb856483435b7f73df8"
+        );
+        assert!(apple.download_url.starts_with(
+            "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v"
+        ));
         for o in &list {
             assert_eq!(o.sha256.len(), 64, "{}", o.id);
             assert!(o.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", o.id);
@@ -299,6 +340,9 @@ mod tests {
     #[test]
     fn the_library_merges_by_id_built_in_first() {
         let on_hub = OnHub {
+            platform: Some("v4".into()),
+            ipv6_available: true,
+            bundled: vec![],
             plugins: vec![
                 installed("harmony-matter", "0.0.9"),
                 installed("local-only", "1.0.0"),
@@ -434,8 +478,8 @@ mod tests {
             "The Hub's sign-in is off"
         );
         assert_eq!(
-            removed("Hello plugin"),
-            "Hello plugin was removed. Its settings stay on the Hub, for a later install."
+            hng_plugins::text::removed("Hello plugin"),
+            "Hello plugin was removed. Reinstalling may require pairing again."
         );
     }
 
@@ -449,5 +493,210 @@ mod tests {
         .unwrap();
         assert_eq!(on.plugins[0].version, "0.3.0");
         assert_eq!(on.storage.unwrap().free_bytes, 1_900_000);
+    }
+}
+
+fn on_hub(hub: &Hub) -> Result<OnHub, PluginError> {
+    serde_json::from_value(hub.get("/api/plugins")?)
+        .map_err(|_| HubError::Bad("Invalid plugin list.".into()).into())
+}
+
+fn unchanged(hub: &Hub, entry: &Entry) -> bool {
+    !entry.protected_apple_tv()
+        && entry.installed.is_some()
+        && on_hub(hub).is_ok_and(|h| {
+            h.plugins.iter().find(|p| p.id == entry.id()) == entry.installed.as_ref()
+        })
+}
+
+pub type Checked<T> = Result<T, &'static str>;
+
+// Never forward device responses (which can contain credentials) into diagnostics.
+fn request<T>(
+    hub: &Hub,
+    call: api::Call,
+    read: impl FnOnce(u16, &[u8]) -> Result<T, api::Problem>,
+) -> Checked<T> {
+    let (status, body) = hub
+        .plugin_raw(&call)
+        .map_err(|_| "The Hub did not reply. Refresh before trying again.")?;
+    read(status, &body)
+        .map_err(|_| "The Hub could not confirm the request. Refresh and check the device.")
+}
+
+pub fn activate(hub: &Hub, action: hng_plugins::BundledAction) -> Checked<()> {
+    let id = PS3_BD_REMOTE_ID;
+    if on_hub(hub).ok().and_then(|h| h.bundled_action(id)) != Some(action) {
+        return Err("The Hub’s remote plugins changed. Refresh the list.");
+    }
+    request(hub, api::activate_bundled(id, action), api::read_install)?;
+    for _ in 0..10 {
+        if on_hub(hub).is_ok_and(|h| h.active(id)) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Err("The PS3 plugin did not start. Check Bluetooth on the Hub.")
+}
+
+pub fn inventory(hub: &Hub) -> Checked<Inventory> {
+    request(hub, apple_tv::devices(), apple_tv::read)
+}
+
+pub fn pair_device(
+    hub: &Hub,
+    entry: &Entry,
+    call: api::Call,
+    submitted: bool,
+) -> Checked<pair::Next> {
+    if !unchanged(hub, entry) {
+        return Err("The plugin changed. Refresh and start again.");
+    }
+    let spec = entry
+        .device_setup()
+        .and_then(|(p, _)| p.pairing())
+        .ok_or("Pairing unavailable.")?;
+    let mut answer = request(hub, call, pair::read)?;
+    let timeout = spec.wait_s(answer.timeout_s).min(180);
+    for _ in 0..timeout {
+        match pair::next(spec.kind, &answer, submitted) {
+            pair::Next::Wait => {
+                std::thread::sleep(Duration::from_secs(1));
+                answer = request(hub, pair::status(entry.id()), pair::read)?;
+            }
+            pair::Next::Failed(_) => {
+                return Err("Pairing failed. Check the address and request a new code.");
+            }
+            next => return Ok(next),
+        }
+    }
+    Err("Pairing timed out. Start again.")
+}
+
+pub fn save_apple(
+    hub: &Hub,
+    entry: &Entry,
+    before: Inventory,
+    plan: apple_tv::Plan,
+) -> Checked<String> {
+    if !unchanged(hub, entry) {
+        return Err("The plugin changed. Refresh and check the installation.");
+    }
+    plan.execute(
+        &before,
+        || inventory(hub),
+        |call| request(hub, call, pair::read_saved),
+        |e| e,
+    )
+}
+
+pub fn save_device(hub: &Hub, entry: &Entry, call: api::Call) -> Checked<String> {
+    if !unchanged(hub, entry) {
+        return Err("Check the plugin and try again.");
+    }
+    request(hub, call, pair::read_saved)
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    // Loopback only. Reject any unexpected route, including marketplace downloads.
+    fn fixture(steps: Vec<(&'static str, Value, Value)>) -> (Hub, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let hub = Hub::new(&format!("http://{}", listener.local_addr().unwrap()), None);
+        let worker = std::thread::spawn(move || {
+            for (route, body, reply) in steps {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut input = BufReader::new(&stream);
+                let mut headers = (&mut input)
+                    .lines()
+                    .map(Result::unwrap)
+                    .take_while(|s| !s.is_empty());
+                assert_eq!(headers.next().unwrap(), format!("{route} HTTP/1.1"));
+                let mut length = 0;
+                for header in headers {
+                    if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length: ") {
+                        length = n.parse().unwrap();
+                    }
+                }
+                if !body.is_null() {
+                    let mut actual = vec![0; length];
+                    input.read_exact(&mut actual).unwrap();
+                    assert_eq!(serde_json::from_slice::<Value>(&actual).unwrap(), body);
+                }
+                let bytes = reply.to_string();
+                write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{bytes}",bytes.len()).unwrap();
+            }
+        });
+        (hub, worker)
+    }
+
+    #[test]
+    fn offline_restore_requires_advertisement_and_running_confirmation() {
+        let old = json!({"plugins":[]});
+        let (hub, worker) = fixture(vec![("GET /api/plugins", Value::Null, old)]);
+        assert!(activate(&hub, hng_plugins::BundledAction::Restore).is_err());
+        worker.join().unwrap();
+
+        let advertised = json!({"plugins":[],"bundled":[PS3_BD_REMOTE_ID]});
+        let running = json!({"plugins":[{"id":PS3_BD_REMOTE_ID,"name":"PS3","version":"1","enabled":true,"running":true}]});
+        let (hub, worker) = fixture(vec![
+            ("GET /api/plugins", Value::Null, advertised),
+            (
+                "POST /api/plugins/install",
+                json!({"bundled":PS3_BD_REMOTE_ID}),
+                json!({"ok":true}),
+            ),
+            ("GET /api/plugins", Value::Null, running),
+        ]);
+        activate(&hub, hng_plugins::BundledAction::Restore).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn apple_pairing_keeps_the_endpoint_and_rechecks_plugin_identity() {
+        let mut installed = json!({"platform":"v4","plugins":[{"id":"apple-tv","name":"TV","version":"1.1.0","enabled":true,"running":true,
+            "manifest":{"homepage":"https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv","pairing":{"type":"pin_display","pin_length":4}},
+            "device_definition":{"config_fields":[{"key":"host"}],"default_commands":[{"name":"Play"}]}}]});
+        let entries = hng_plugins::release_library(
+            vec![],
+            &serde_json::from_value(installed.clone()).unwrap(),
+        );
+        let entry = entries.iter().find(|e| e.id() == "apple-tv").unwrap();
+        let spec = entry.device_setup().unwrap().0.pairing().unwrap();
+        let target = pair::AppleTvTarget::parse("tv.local", "49155").unwrap();
+        let mut steps = vec![
+            ("GET /api/plugins", Value::Null, installed.clone()),
+            (
+                "POST /api/plugins/pair",
+                json!({"id":"apple-tv","host":"tv.local","port":49155,"action":"start"}),
+                json!({"ok":true,"stage":"pin"}),
+            ),
+            ("GET /api/plugins", Value::Null, installed.clone()),
+            (
+                "POST /api/plugins/pair",
+                json!({"id":"apple-tv","host":"tv.local","port":49155,"action":"pin","pin":"0012"}),
+                json!({"ok":true,"stage":"done"}),
+            ),
+        ];
+        installed["plugins"][0]["manifest"]["homepage"] = json!("https://example.invalid/private");
+        steps.push(("GET /api/plugins", Value::Null, installed));
+        let (hub, worker) = fixture(steps);
+        assert_eq!(
+            pair_device(&hub, entry, target.request(spec, None), false).unwrap(),
+            pair::Next::EnterCode
+        );
+        assert!(matches!(
+            pair_device(&hub, entry, target.request(spec, Some("0012")), true),
+            Ok(pair::Next::Done(_))
+        ));
+        assert!(pair_device(&hub, entry, target.request(spec, None), false).is_err());
+        worker.join().unwrap();
     }
 }

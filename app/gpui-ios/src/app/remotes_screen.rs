@@ -103,7 +103,7 @@ impl RemotesScreen {
     }
 
     /// Leaves the screen: the socket and the work end.
-    fn stop(&mut self) {
+    pub(super) fn stop(&mut self) {
         self.live = None;
         self.tasks.clear();
         self.ticker = None;

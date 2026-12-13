@@ -39,6 +39,7 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "5569fd0e" }
 # Haptics; the versions GPUI's iOS backend uses.
 objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UIResponder", "UIView"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]

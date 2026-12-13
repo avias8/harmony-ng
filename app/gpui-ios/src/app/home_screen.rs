@@ -514,9 +514,22 @@ impl HngApp {
                             .child(controls.mt_2()),
                     ),
             )
-            .child(sections);
+            .child(sections)
+            .when(devices, |d| {
+                d.child(
+                    ui::button("device-plugins", "Device plugins", ui::Tone::Tonal).on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx)),
+                    ),
+                )
+            });
+        // Preserve the complete inventory for existing activity bindings.
+        let visible: Vec<_> = self
+            .devices
+            .iter()
+            .filter(|d| !d.hide_in_devices_tab)
+            .collect();
         let count = if devices {
-            self.devices.len()
+            visible.len()
         } else {
             self.activities.len()
         };
@@ -537,7 +550,7 @@ impl HngApp {
         };
         for i in 0..count {
             let (title, detail, icon, on, change) = if devices {
-                let d = &self.devices[i];
+                let d = visible[i];
                 let detail = if d.hide_on_remote {
                     "Hidden on remote".into()
                 } else {
