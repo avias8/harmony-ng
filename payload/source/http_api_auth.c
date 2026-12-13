@@ -91,6 +91,13 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         cJSON_AddBoolToObject(resp, "authenticated", current_role != ROLE_NONE);
         cJSON_AddStringToObject(resp, "username", current_user[0] ? current_user : (current_role != ROLE_NONE ? "admin" : "anonymous"));
         cJSON_AddStringToObject(resp, "role", current_role == ROLE_USER ? "user" : (current_role == ROLE_ADMIN ? "admin" : "anonymous"));
+        /* Policy facts, not a credential's remaining lifetime or a refresh grant.
+         * The existing request guard and auth_enabled field remain authoritative. */
+        cJSON *lifecycle = cJSON_AddObjectToObject(resp, "lifecycle");
+        cJSON_AddNumberToObject(lifecycle, "version", 1);
+        cJSON_AddNumberToObject(lifecycle, "session_ttl_seconds", AUTH_SESSION_TTL);
+        cJSON_AddBoolToObject(lifecycle, "session_sliding", 0);
+        cJSON_AddBoolToObject(lifecycle, "pat_expires", 0);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
