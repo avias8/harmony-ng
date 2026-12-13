@@ -31,6 +31,8 @@ stats = {"rejected": 0, "attempts": 0, "accepted": 0}
 if lifecycle:
     auth["required"] = True
 started = Event()
+release = Event()
+issued = 0
 connections = 0
 if reconnect:
     snapshot = json.loads((Path(__file__).resolve().parents[3] /
@@ -76,9 +78,21 @@ class Hub(BaseHTTPRequestHandler):
                 mode["name"] = action
             elif action == "expire":
                 auth.update(token=auth["token"]+"-new")
+            elif action in ("hold","deny","ambiguous","delay-logout","issue"):
+                mode["name"]=action
+            elif action=="waiting":
+                return self.reply({"waiting":int(started.is_set())})
+            elif action=="issued":
+                return self.reply({"requests":issued})
+            elif action=="release":
+                release.set()
             elif action != "stats":
                 return self.reply({},404)
             return self.reply(stats)
+        if self.path=="/api/activity" and mode["name"] in ("hold","deny"):
+            started.set()
+            release.wait(10)
+            return self.reply({"activity":"5","state":2},401 if mode["name"]=="deny" else 200)
         if self.lifecycle_denied():
             return
     if self.path=="/api/test/auth":auth.update(required=True)
@@ -127,8 +141,17 @@ class Hub(BaseHTTPRequestHandler):
     if self.path.startswith("/api/test/"):return self.reply({})
     if self.path[5:] not in routes:return self.reply({},404)
     self.reply(routes[self.path[5:]])
+ def do_DELETE(self):
+    if not lifecycle or self.path!="/api/auth/tokens?id=tok_1234abcd":
+        return self.reply({},404)
+    if self.headers.get("Authorization")!="Bearer mock-personal":
+        return self.reply({},401)
+    if mode["name"]=="offline":return self.reply({},503)
+    if mode["name"]=="ambiguous":return self.reply({"ok":False})
+    return self.reply({"ok":True})
  def do_POST(self):
-    row=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+    global issued
+    row=json.loads(self.rfile.read(int(self.headers.get("Content-Length",0))) or b"{}")
     route=self.path[5:]
     if route=="auth/token":
         if row=={"username":"alex","password":"demo"}:return self.reply({"access_token":auth["token"]})
@@ -141,7 +164,18 @@ class Hub(BaseHTTPRequestHandler):
     if reconnect or lifecycle:
         if self.headers.get("Authorization")!="Bearer "+auth["token"]:
             return self.reply({},401)
-        if route=="auth/tokens":return self.reply({},403)
+        if route=="auth/tokens":
+            issued+=1
+            if mode["name"]=="issue":
+                return self.reply({"id":"tok_1234abcd","token":"mock-personal"})
+            return self.reply({},403)
+        if route=="auth/logout":
+            if mode["name"]=="delay-logout":
+                started.set()
+                release.wait(10)
+                return self.reply({},503)
+            if mode["name"]=="ambiguous":return self.reply({})
+            return self.reply({"ok":True})
     log.append([route,copy.deepcopy(row)])
     if route=="activity-save":
         if "id" in row:next(a for a in activities if a["id"]==row["id"]).update(row)

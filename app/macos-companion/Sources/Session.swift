@@ -141,6 +141,8 @@ enum Action {
   var online = false
   var busy = false
   var message: String?
+  @ObservationIgnored private var accessGeneration = 0
+  @ObservationIgnored private(set) var logoutTask: Task<Void, Never>?
   var feedback = ""
   var progress = ""
   var listening = false
@@ -178,6 +180,7 @@ enum Action {
     async
   {
     guard !busy, hub == nil else { return }
+    accessGeneration += 1
     busy = true
     message = nil
     defer { busy = false }
@@ -220,10 +223,22 @@ enum Action {
   func leave(signOut: Bool = false) {
     guard !busy, draft == nil else { return }
     message = nil
-    let old = api
+    accessGeneration += 1
     if signOut {
       forget(address)
-      Task { try? await old?.logout() }
+      if let old = api {
+        let generation = accessGeneration
+        logoutTask = Task { [weak self] in
+          do {
+            try await old.logout()
+          } catch {
+            // A late result belongs to the departed account, even after reopening the same Hub.
+            guard let self, self.accessGeneration == generation else { return }
+            let warning = "The Hub didn’t confirm sign-out. Access may still be active."
+            self.message = (self.message ?? "Signed out here.") + " " + warning
+          }
+        }
+      }
     }
     api = nil
     usesSavedGrant = false

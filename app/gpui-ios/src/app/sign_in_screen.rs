@@ -199,14 +199,32 @@ impl HngApp {
                     .active(|d| d.opacity(0.8))
                     .when(self.signing_in, |d| d.opacity(0.65).child("Signing in…"))
                     .when(!self.signing_in, |d| {
-                        d.child("Sign in")
-                            .child(ui::icon("arrow-right", 20., theme::on_accent()))
+                        d.child(if cfg!(feature = "manual-hub-selection") {
+                            "Sign in once"
+                        } else {
+                            "Sign in and remember"
+                        })
+                        .child(ui::icon(
+                            "arrow-right",
+                            20.,
+                            theme::on_accent(),
+                        ))
                     })
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         window.dismiss_virtual_keyboard();
                         this.sign_in(cx)
                     })),
             );
+        if !cfg!(feature = "manual-hub-selection") && !self.signing_in {
+            form = form.child(
+                ui::button("sign-in-once", "Sign in once", ui::Tone::Tonal).on_click(cx.listener(
+                    |this, _: &ClickEvent, window, cx| {
+                        window.dismiss_virtual_keyboard();
+                        this.submit_login(false, cx);
+                    },
+                )),
+            );
+        }
         if self.login_locked {
             form = form.child(
                 ui::button("retry-unlock", "Unlock saved sign-in", ui::Tone::Tonal)
@@ -218,8 +236,8 @@ impl HngApp {
                         }
                     })),
             );
-        } else if cfg!(target_os = "ios") && !compact {
-            let message = "Next time, use Face ID, Touch ID or your passcode to unlock this Hub.";
+        } else if cfg!(target_os = "ios") && !compact && !cfg!(feature = "manual-hub-selection") {
+            let message = "If you remember this Hub, unlock it next time with Face ID, Touch ID or your passcode.";
             form = form.child(
                 div()
                     .mt_2()

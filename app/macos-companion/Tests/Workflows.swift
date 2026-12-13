@@ -302,3 +302,126 @@ private func startFixture(_ scenario: String) throws -> (Process, Int) {
     }
   }
 }
+
+@discardableResult private func probe(_ host: String, _ action: String) async throws -> [String:
+  Int]
+{
+  let (data, _) = try await URLSession.shared.data(from: URL(string: host + "/api/test/" + action)!)
+  return try JSONDecoder().decode([String: Int].self, from: data)
+}
+@MainActor @Test func keepDraftDuringOutage() async throws {
+  let (server, p) = try startFixture("--lifecycle")
+  defer { server.terminate() }
+  let host = "http://127.0.0.1:\(p)"
+  let s = Session(ephemeral: true, fixturePort: p)
+  defer {
+    s.closeDraft()
+    s.leave()
+  }
+  s.login = true
+  await s.connect(host, user: "alex", password: "demo")
+  let a = try #require(s.active)
+  s.draft = .activity(a)
+  var edit = try #require(a.settings)
+  edit.name = "Fixture edit"
+  let client = try #require(s.api)
+  try await probe(host, "offline")
+  await s.refresh()
+  #expect(!s.online && !s.login && s.draft?.id == "a2" && s.api === client)
+  try await probe(host, "online")
+  await s.refresh()
+  #expect(s.online && s.draft?.id == "a2" && s.api === client)
+  let stats = try await probe(host, "stats")
+  #expect(stats["attempts"] == 0)
+  await s.save { try await $0.saveActivity(edit, original: a) }
+  #expect(s.active?.name == "Fixture edit" && s.draft == nil)
+  let saved = try await probe(host, "stats")
+  #expect(saved["accepted"] == 1)
+}
+
+@MainActor @Test(arguments: ["hold", "deny"]) func switchWhileReading(mode: String) async throws {
+  let (a, p) = try startFixture("--lifecycle")
+  defer { a.terminate() }
+  let (b, q) = try startFixture("--lifecycle")
+  defer { b.terminate() }
+  let first = "http://127.0.0.1:\(p)"
+  let second = "http://127.0.0.1:\(q)"
+  let s = Session(ephemeral: true, fixturePort: q)
+  defer { s.leave() }
+  let old = try HubClient(address: first)
+  try await old.login(username: "alex", password: "demo")
+  try await s.reload(old)
+  s.api = old
+  s.address = first
+  try await probe(first, mode)
+  // Keep the first worker alive to exercise identity guards even without cancellation.
+  let worker = Task { await s.follow() }
+  defer { worker.cancel() }
+  for _ in 0..<100 {
+    if try await probe(first, "waiting")["waiting"] == 1 { break }
+    try await Task.sleep(for: .milliseconds(50))
+  }
+  let held = try await probe(first, "waiting")
+  try #require(held["waiting"] == 1)
+  s.leave()
+  s.login = true
+  await s.connect(second, user: "alex", password: "demo")
+  let new = try #require(s.api)
+  try await probe(first, "release")
+  await worker.value
+  #expect(s.api === new && s.online && !s.login && s.address == second && s.active?.id == "2")
+  try await s.reload(new)
+  for h in [first, second] {
+    let stats = try await probe(h, "stats")
+    #expect(stats["attempts"] == 0)
+  }
+}
+
+@MainActor @Test(arguments: ["online", "offline", "ambiguous"]) func logoutReporting(mode: String)
+  async throws
+{
+  let (server, p) = try startFixture("--lifecycle")
+  defer { server.terminate() }
+  let host = "http://127.0.0.1:\(p)"
+  let s = Session(ephemeral: true, fixturePort: p)
+  s.login = true
+  await s.connect(host, user: "alex", password: "demo")
+  let client = try #require(s.api)
+  try await probe(host, mode)
+  s.leave(signOut: true)
+  await s.logoutTask?.value
+  let stats = try await probe(host, "stats")
+  #expect(stats["attempts"] == 1 && stats["accepted"] == (mode == "offline" ? 0 : 1))
+  #expect(s.api == nil && !s.online)
+  let token = await client.sessionToken()
+  #expect(token == nil)
+  if mode == "online" {
+    #expect(s.message == nil)
+  } else {
+    #expect(s.message?.contains("didn’t confirm") == true)
+  }
+}
+
+@MainActor @Test func oldSignOutCannotOverwriteNewLogin() async throws {
+  let (server, p) = try startFixture("--lifecycle")
+  defer { server.terminate() }
+  let host = "http://127.0.0.1:\(p)"
+  let s = Session(ephemeral: true, fixturePort: p)
+  defer { s.leave() }
+  s.login = true
+  await s.connect(host, user: "alex", password: "demo")
+  try await probe(host, "delay-logout")
+  s.leave(signOut: true)
+  let logout = try #require(s.logoutTask)
+  for _ in 0..<50 {
+    if try await probe(host, "waiting")["waiting"] == 1 { break }
+    try await Task.sleep(for: .milliseconds(30))
+  }
+  let held = try await probe(host, "waiting")
+  try #require(held["waiting"] == 1)
+  s.login = true
+  await s.connect(host, user: "alex", password: "demo")
+  try await probe(host, "release")
+  await logout.value
+  #expect(s.online && s.message == nil && !s.login)
+}

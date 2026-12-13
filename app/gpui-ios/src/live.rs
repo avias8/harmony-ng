@@ -538,6 +538,29 @@ mod reconnect {
     }
 
     #[test]
+    fn temporary_and_remembered_sign_out_require_confirmation() {
+        let (_server, anon, _) = fixture("--lifecycle");
+        let control = |mode: &str| anon.get(&format!("/api/test/{mode}")).unwrap();
+        let before = control("issued");
+        let session = anon.sign_in_once("alex", "demo").unwrap().unwrap();
+        assert_eq!(control("issued"), before);
+        assert!(session.token_id.is_none());
+        control("issue");
+        let personal = anon.sign_in("alex", "demo", "fixture").unwrap().unwrap();
+        assert!(personal.token_id.is_some());
+        for login in [&session, &personal] {
+            control("offline");
+            assert!(anon.revoke(login).is_err());
+            control("ambiguous");
+            assert!(anon.revoke(login).is_err());
+            control("online");
+            assert!(anon.revoke(login).is_ok());
+        }
+        control("expire");
+        assert!(anon.revoke(&session).is_err());
+    }
+
+    #[test]
     fn authenticated_lifecycle() {
         let (_server, anon, hub) = fixture("--lifecycle");
         let reader = hub.clone();

@@ -401,6 +401,20 @@ impl Hub {
         password: &str,
         token_name: &str,
     ) -> HubResult<Option<StoredLogin>> {
+        self.authenticate(username, password, Some(token_name))
+    }
+
+    /// A temporary sign-in must never request a personal access token.
+    pub fn sign_in_once(&self, username: &str, password: &str) -> HubResult<Option<StoredLogin>> {
+        self.authenticate(username, password, None)
+    }
+
+    fn authenticate(
+        &self,
+        username: &str,
+        password: &str,
+        token_name: Option<&str>,
+    ) -> HubResult<Option<StoredLogin>> {
         let anon = self.with_token(None);
         match anon.me() {
             Ok(me) if !me.auth_enabled => return Ok(None),
@@ -418,6 +432,14 @@ impl Hub {
         let username = str_field(&login, "username").unwrap_or_else(|| username.to_string());
         let role = str_field(&login, "role").unwrap_or_else(|| "user".into());
 
+        let Some(token_name) = token_name else {
+            return Ok(Some(StoredLogin {
+                token: session,
+                token_id: None,
+                username,
+                role,
+            }));
+        };
         let made = anon.call(
             "POST",
             "/api/auth/tokens",
@@ -437,7 +459,7 @@ impl Hub {
                     })
                 })
             }
-            // Only admins may make tokens on this Hub: keep the session (it ends after a day).
+            // The Hub declined a personal token. Session lifetime is set by the Hub.
             Err(HubError::Status(403, _)) => {
                 return Ok(Some(StoredLogin {
                     token: session,
@@ -456,18 +478,26 @@ impl Hub {
         result
     }
 
-    /// Deletes the token (or ends the session) on the Hub. Best effort.
-    pub fn revoke(&self, login: &StoredLogin) {
+    /// A local deletion, an empty response or a rejected bearer cannot confirm revocation.
+    pub fn revoke(&self, login: &StoredLogin) -> HubResult<()> {
         let anon = self.with_token(None);
-        let _ = match &login.token_id {
+        let reply = match &login.token_id {
             Some(id) => anon.call(
                 "DELETE",
                 &format!("/api/auth/tokens?id={}", encode(id)),
                 None,
                 Some(&login.token),
             ),
+            None if login.token.starts_with("pat_") => {
+                return Err(HubError::Bad("Missing token ID.".into()));
+            }
             None => anon.call("POST", "/api/auth/logout", None, Some(&login.token)),
-        };
+        }?;
+        if reply.get("ok").and_then(Value::as_bool) == Some(true) {
+            Ok(())
+        } else {
+            Err(HubError::Bad("The Hub didn’t confirm sign-out.".into()))
+        }
     }
 }
 

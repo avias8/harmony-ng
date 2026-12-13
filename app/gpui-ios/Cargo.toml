@@ -18,6 +18,10 @@ description = "Experiment: the Harmony-NG remote in Rust and GPUI, for iOS and m
 name = "hng-gpui"
 path = "src/main.rs"
 
+[features]
+# Test builds can discover Hubs without contacting saved addresses on launch.
+manual-hub-selection = []
+
 [dependencies]
 anyhow = "1"
 async-channel = "2"

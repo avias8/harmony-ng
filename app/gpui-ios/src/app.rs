@@ -141,6 +141,9 @@ pub struct HngApp {
     password_request: Option<Task<()>>,
     login_locked: bool,
     sign_in_error: Option<String>,
+    // Invalidate delayed login and logout results, including a return to the same Hub.
+    access_generation: u64,
+    temporary_login: bool,
 
     // Remote
     activities: Vec<Activity>,
@@ -279,6 +282,8 @@ impl HngApp {
             password_request: None,
             login_locked: false,
             sign_in_error: None,
+            access_generation: 0,
+            temporary_login: false,
             activities: Vec::new(),
             devices: Vec::new(),
             current: CurrentActivity::default(),
@@ -419,6 +424,8 @@ impl HngApp {
 
         self.password.update(cx, |p, cx| p.set_text("", cx));
         self.screen = Screen::Loading;
+        self.access_generation += 1;
+        let generation = self.access_generation;
         self.connect_error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -432,6 +439,10 @@ impl HngApp {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if this.access_generation != generation || this.screen != Screen::Loading {
+                    return;
+                }
+                this.temporary_login = false;
                 let Ok((hub, login, me)) = result else {
                     this.hub = Some(Hub::new(&origin, None));
                     this.show_sign_in(cx);
@@ -486,6 +497,7 @@ impl HngApp {
             hub.reject();
             // A session-only login may have failed to replace an older saved grant.
             if confirmed
+                && !self.temporary_login
                 && let Some(rejected) = hub.token()
                 && let Ok(Some(saved)) = store::load_login(&hub.origin)
                 && saved.token == rejected
@@ -500,6 +512,7 @@ impl HngApp {
     }
 
     fn show_sign_in(&mut self, cx: &mut Context<Self>) {
+        self.access_generation += 1;
         self.leave_remote();
         self.home = Default::default();
         self.loaded = false;
@@ -513,6 +526,10 @@ impl HngApp {
     }
 
     fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.submit_login(!cfg!(feature = "manual-hub-selection"), cx);
+    }
+
+    fn submit_login(&mut self, remember: bool, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
         if self.signing_in || self.screen != Screen::SignIn {
             return;
@@ -525,6 +542,8 @@ impl HngApp {
             return;
         }
         self.signing_in = true;
+        self.access_generation += 1;
+        let generation = self.access_generation;
         #[cfg(target_vendor = "apple")]
         self.password_request.take();
         self.sign_in_error = None;
@@ -534,13 +553,24 @@ impl HngApp {
         self.tasks.push(cx.spawn(async move |this, cx| {
             let attempt = hub.clone();
             let result = cx
-                .background_spawn(async move { attempt.sign_in(&username, &password, &name) })
+                .background_spawn(async move {
+                    if remember {
+                        attempt.sign_in(&username, &password, &name)
+                    } else {
+                        attempt.sign_in_once(&username, &password)
+                    }
+                })
                 .await;
             this.update(cx, |this, cx| {
+                if this.access_generation != generation || this.screen != Screen::SignIn {
+                    return;
+                }
                 this.signing_in = false;
                 match result {
                     Ok(login) => {
-                        if let Some(login) = &login
+                        this.temporary_login = !remember;
+                        if remember
+                            && let Some(login) = &login
                             && let Err(e) = store::save_login(&hub.origin, login)
                         {
                             log::warn!("could not keep the token: {e}");
@@ -551,11 +581,15 @@ impl HngApp {
                             );
                         }
                         // A token from an earlier sign-in on this Hub is no longer needed.
-                        if let Some(old) = previous
+                        if remember
+                            && let Some(old) = previous
                             && !hub.rejected()
                         {
                             let h = hub.clone();
-                            cx.background_spawn(async move { h.revoke(&old) }).detach();
+                            cx.background_spawn(async move {
+                                let _ = h.revoke(&old);
+                            })
+                            .detach();
                         }
                         store::remember_hub(&hub.origin, Some(&this.hub_name));
                         this.hub = Some(hub.with_token(login.as_ref().map(|l| l.token.clone())));
@@ -582,14 +616,48 @@ impl HngApp {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
-        if let (Some(hub), Some(login)) = (self.hub.clone(), self.login.take()) {
-            store::forget_login(&hub.origin);
-            cx.background_spawn(async move { hub.revoke(&login) })
-                .detach();
-            self.hub = self.hub.as_ref().map(|h| h.with_token(None));
-        }
-        self.loaded = false;
+        let Some(hub) = self.hub.clone() else { return };
+        let login = self.login.take();
+        let removed = self.temporary_login || store::forget_login(&hub.origin);
+        self.hub = Some(hub.with_token(None));
         self.show_sign_in(cx);
+        self.finish_sign_out(hub, login, removed, cx);
+    }
+
+    fn finish_sign_out(
+        &mut self,
+        hub: Hub,
+        login: Option<StoredLogin>,
+        removed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let generation = self.access_generation;
+        let destination = self.screen;
+        cx.spawn(async move |this, cx| {
+            let confirmed = cx
+                .background_spawn(
+                    async move { login.is_none_or(|login| hub.revoke(&login).is_ok()) },
+                )
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(message) =
+                    sign_out_warning(generation, this.access_generation, removed, confirmed)
+                else {
+                    return;
+                };
+                if this.screen != destination {
+                    return;
+                }
+                match destination {
+                    Screen::SignIn => this.sign_in_error = Some(message.into()),
+                    Screen::Hubs => this.connect_error = Some(message.into()),
+                    _ => return,
+                }
+                announce_message(message);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // ---- Remote: following the Hub --------------------------------------------------------------
@@ -3501,19 +3569,72 @@ mod tests {
     }
 }
 
+fn sign_out_warning(
+    started: u64,
+    current: u64,
+    removed: bool,
+    confirmed: bool,
+) -> Option<&'static str> {
+    if started != current {
+        return None;
+    }
+    match (removed, confirmed) {
+        (true, true) => None,
+        (true, false) => {
+            Some("Signed out here. The Hub didn’t confirm sign-out. Access may still be active.")
+        }
+        (false, true) => Some("Couldn’t remove the saved login from Keychain."),
+        (false, false) => {
+            Some("Couldn’t remove the saved login from Keychain. The Hub didn’t confirm sign-out.")
+        }
+    }
+}
+
+#[test]
+fn sign_out_notices_are_scoped_to_the_original_screen() {
+    assert!(sign_out_warning(1, 1, true, true).is_none());
+    assert!(
+        sign_out_warning(1, 1, true, false)
+            .unwrap()
+            .contains("didn’t confirm")
+    );
+    assert!(
+        sign_out_warning(1, 1, false, true)
+            .unwrap()
+            .contains("Keychain")
+    );
+    assert!(
+        sign_out_warning(1, 1, false, false)
+            .unwrap()
+            .contains("didn’t confirm")
+    );
+    assert!(sign_out_warning(1, 2, false, false).is_none());
+}
+
 fn announce_status(error: &HubError) {
     #[cfg(target_vendor = "apple")]
     if matches!(
         error,
         HubError::Unauthorized | HubError::Status(403 | 502..=504, _) | HubError::Unreachable(_)
     ) {
+        announce_message(&error.to_string());
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = error;
+}
+
+fn announce_message(text: &str) {
+    #[cfg(target_vendor = "apple")]
+    {
         unsafe extern "C" {
             fn hng_announce_status(message: *const std::ffi::c_char);
         }
-        let message = std::ffi::CString::new(error.to_string()).unwrap();
+        let Ok(message) = std::ffi::CString::new(text) else {
+            return;
+        };
         // Only called from GPUI's main-thread update closures. Swift copies synchronously.
         unsafe { hng_announce_status(message.as_ptr()) };
     }
     #[cfg(not(target_vendor = "apple"))]
-    let _ = error;
+    let _ = text;
 }

@@ -120,7 +120,8 @@ public actor HubClient {
     public func logout() async throws {
         guard token != nil else { return }
         defer { token = nil }
-        _ = try await request("auth/logout", [:])
+        let response = try await request("auth/logout", [:])
+        guard response["ok"] as? Bool == true else { throw HubError.invalidResponse }
     }
     public func status() async throws -> HubStatus {
         let json = try await request("status")

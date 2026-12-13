@@ -61,6 +61,7 @@ pub enum AfterOpen {
 /// What a known Hub answered on the Hubs screen.
 #[derive(Debug, Clone, PartialEq)]
 enum Look {
+    Unchecked,
     Looking,
     Up,
     Away,
@@ -178,6 +179,8 @@ impl HngApp {
     /// Switching hubs ends the local session, including any pending reads.
     pub(super) fn show_hubs(&mut self, cx: &mut Context<Self>) {
         self.leave_remote();
+        self.access_generation += 1;
+        self.temporary_login = false;
         self.hub = None;
         self.login = None;
         self.signing_in = false;
@@ -220,6 +223,9 @@ impl HngApp {
 
     fn probe_hubs(&mut self, cx: &mut Context<Self>) {
         self.hubs.probes.clear();
+        if cfg!(feature = "manual-hub-selection") {
+            return;
+        }
         for saved in self.hubs.saved.clone() {
             let origin = saved.origin;
             self.hubs.looks.insert(origin.clone(), Look::Looking);
@@ -276,6 +282,7 @@ impl HngApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let (dot, state, tint) = match look {
+            Look::Unchecked => (theme::muted(), "Saved", 0x344256),
             Look::Up => (theme::live(), "Online", 0x175672),
             Look::Away => (theme::muted(), "Unavailable", 0x344256),
             Look::Looking => (theme::warning(), "Checking…", 0x2b4367),
@@ -366,7 +373,7 @@ impl HngApp {
         if !saved.is_empty() {
             let mut list = div().flex().flex_col().gap_3();
             for (i, h) in saved.iter().cloned().enumerate() {
-                let look = self.hubs.looks.get(&h.origin).unwrap_or(&Look::Looking);
+                let look = self.hubs.looks.get(&h.origin).unwrap_or(&Look::Unchecked);
                 list = list.child(self.hub_card(("saved-hub", i), h, look, cx));
             }
             body = body.child(ui::section_label("Saved")).child(list);
@@ -667,16 +674,13 @@ impl HngApp {
         }
         self.hubs.confirm = None;
         let Some(hub) = self.hub.take() else { return };
-        if let Some(login) = self.login.take() {
-            let h = hub.clone();
-            cx.background_spawn(async move { h.revoke(&login) })
-                .detach();
-        }
-        store::forget_hub(&hub.origin);
+        let login = self.login.take();
+        let removed = store::forget_hub(&hub.origin);
         self.hubs.looks.remove(&hub.origin);
         self.hub_name = "".into();
         self.loaded = false;
         self.show_hubs(cx);
+        self.finish_sign_out(hub, login, removed, cx);
     }
 
     /// Signs in again, as an admin, and comes back to `then`.
@@ -771,7 +775,7 @@ impl HngApp {
                     3,
                     "account",
                     "Sign out",
-                    "This phone's token for it is withdrawn",
+                    "Sign out here and ask the Hub to end this access",
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_out(cx))),
             );

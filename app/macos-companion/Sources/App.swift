@@ -300,7 +300,7 @@ struct Connect: View {
             .textContentType(.password).focused($passwordFocused)
             .onAppear { passwordFocused = true }
           Toggle("Remember this session in Keychain", isOn: $remember)
-          Text("Only the session token is saved, for up to 24 hours.").font(.caption)
+          Text("Only the session token is saved. The Hub sets its expiry.").font(.caption)
           HStack {
             Button("Back") {
               account = HubLogin()
