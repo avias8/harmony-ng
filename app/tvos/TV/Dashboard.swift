@@ -90,6 +90,8 @@ struct Dashboard: View {
             Image("Mark").resizable().frame(width: 84, height: 84).clipShape(.circle)
             VStack(alignment: .leading, spacing: 4) {
                 Text(hub.name).font(.system(size: 34, weight: .semibold)).lineLimit(1)
+                Text(hub.ramLabel).font(.caption).foregroundStyle(.secondary)
+                if let policy = hub.policy { Text(policy.detail).font(.system(size: 20)).foregroundStyle(.secondary) }
                 Label(hub.isAdmin ? "Hub setup" : "View only", systemImage: hub.isAdmin ? "slider.horizontal.3" : "lock")
                     .font(.system(size: 24, weight: .medium)).foregroundStyle(sky)
             }.frame(maxWidth: .infinity, alignment: .leading)

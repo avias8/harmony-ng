@@ -71,6 +71,8 @@ fn device_library(target: &str) {
         .arg("LibraryBridge.swift");
     if std::env::var("PROFILE").unwrap() == "release" {
         compiler.arg("-O");
+    } else if sim && !mac {
+        compiler.arg("-DLIBRARY_SIMULATOR");
     }
     for file in std::fs::read_dir(sources).unwrap().flatten() {
         if file.path().extension().is_some_and(|ext| ext == "swift") {

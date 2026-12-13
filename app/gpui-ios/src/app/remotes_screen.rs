@@ -129,15 +129,32 @@ fn stop_for(problem: &Problem, doing: &str) -> Stop {
 
 fn unreachable(e: &str) -> Stop {
     Stop {
-        title: "The Hub did not answer".into(),
+        title: "Hub unavailable".into(),
         detail: format!("{e}. Check that it is on and on this Wi-Fi, then try again."),
         sign_in: false,
     }
 }
 
+fn require_access(status: u16) -> Result<(), Stop> {
+    let (title, detail) = match status {
+        401 => ("Sign in again", "Your Hub session ended."),
+        403 => (
+            "Administrator required",
+            "Sign in as a Hub administrator to manage remotes.",
+        ),
+        _ => return Ok(()),
+    };
+    Err(Stop {
+        title: title.into(),
+        detail: detail.into(),
+        sign_in: true,
+    })
+}
+
 /// One of the crate's requests: its JSON, or why not.
 fn send(hub: &Hub, call: api::Call, doing: &str) -> Result<serde_json::Value, Stop> {
     let (status, body) = hub.raw(&call).map_err(|e| unreachable(&e))?;
+    require_access(status)?;
     api::read(status, &body).map_err(|p| stop_for(&p, doing))
 }
 
@@ -218,9 +235,11 @@ impl HngApp {
         match event {
             Event::Connected => r.link = Some(true),
             Event::Disconnected => r.link = Some(false),
-            Event::Unauthorized => {
+            Event::Unauthorized => return self.session_rejected(cx),
+            Event::Forbidden => {
                 r.stop();
-                r.problem = Some(stop_for(&Problem::SignInNeeded, "follow the remotes"));
+                super::announce_status(&crate::hub::HubError::Status(403, String::new()));
+                r.problem = require_access(403).err();
                 r.loaded = false;
             }
             Event::Remotes(RemoteEvent::Key(key)) => {

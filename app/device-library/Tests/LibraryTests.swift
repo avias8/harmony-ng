@@ -218,3 +218,130 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(f.writes.last, "activity-save")
   }
 }
+
+private actor TestCatalog: ReadyWareCatalog {
+  static let first = ReadyWareMatch(id: "a", brand: "Example", model: "A", category: "TV")
+  static let second = ReadyWareMatch(id: "b", brand: "Example", model: "B", category: "TV")
+  let rows: [ReadyWareMatch]
+  let detail: ReadyWareMatch
+  let data: Data
+  var requests = [String]()
+
+  init(
+    rows: [ReadyWareMatch] = [first, second], detail: ReadyWareMatch = second,
+    data: Data = Data()
+  ) {
+    self.rows = rows
+    self.detail = detail
+    self.data = data
+  }
+
+  func search(_ query: String) async throws -> [ReadyWareMatch] {
+    requests.append(query)
+    return rows
+  }
+
+  func remote(id: String) async throws -> (match: ReadyWareMatch, harmonyJSON: Data) {
+    requests.append(id)
+    return (detail, data)
+  }
+}
+
+extension LibraryTests {
+  func testSearchToSelectedCommands() async throws {
+    let fixture = Fixture()
+    let data = try JSONSerialization.data(
+      withJSONObject: [
+        "deviceId": "98",
+        "commands": [
+          ["name": "POWER", "raw": pronto], ["name": "Mute", "raw": pronto],
+          ["name": "mute", "raw": pronto], ["name": "Input", "raw": pronto],
+          ["name": "Other", "raw": "PLUGIN:test"],
+        ],
+      ] as Row)
+    let provider = TestCatalog(data: data)
+    let matches = try await ReadyWare.matches(" Example ", in: provider)
+    let afterSearch = await provider.requests
+    XCTAssertEqual(afterSearch, ["Example"])
+    let picked = try XCTUnwrap(matches.last)
+    XCTAssertEqual(picked.plan.name, "Example B")
+    let profile = try await ReadyWare.profile(for: picked, in: provider)
+    let afterPreview = await provider.requests
+    XCTAssertEqual(afterPreview, ["Example", "b"])
+    XCTAssertEqual(profile.commands, try Profile(data).commands)
+    XCTAssertEqual(profile.skipped, 2)
+    let target = try Equipment(fixture.inventory[0])
+    let choices = profile.missing(from: target)
+    XCTAssertEqual(choices.map(\.name), ["Mute", "Input"])
+    XCTAssertTrue(fixture.writes.isEmpty)
+    var plan = picked.plan
+    plan.target = target
+    plan.commands = choices.filter { $0.name == "Mute" }
+    try await fixture.hub.apply(plan) { _ in }
+    XCTAssertEqual(fixture.writes, ["commands-batch"])
+    XCTAssertEqual(try Equipment(fixture.inventory[0]).codes, ["power": "LEARNED", "mute": pronto])
+    XCTAssertTrue(NSDictionary(dictionary: original).isEqual(to: fixture.activity))
+  }
+
+  func testCatalogRejectsInvalidSearchAndMismatchedDetail() async throws {
+    let empty = TestCatalog(rows: [])
+    for query in [" ", String(repeating: "x", count: 81), "A\nB"] {
+      do {
+        _ = try await ReadyWare.matches(query, in: empty)
+        XCTFail()
+      } catch is LibraryError {}
+    }
+    let calls = await empty.requests
+    XCTAssertTrue(calls.isEmpty)
+    let missing = try await ReadyWare.matches("none", in: empty)
+    XCTAssertTrue(missing.isEmpty)
+    let a = TestCatalog.first
+    let broken = ReadyWareMatch(id: "c", brand: " ", model: "A", category: "TV")
+    for rows in [
+      [a, a], [broken],
+      (0...50).map {
+        ReadyWareMatch(id: String($0), brand: "Demo", model: "A", category: "TV")
+      },
+    ] {
+      do {
+        _ = try await ReadyWare.matches("A", in: TestCatalog(rows: rows))
+        XCTFail()
+      } catch is LibraryError {}
+    }
+    let valid = try JSONSerialization.data(withJSONObject: ["name": "Mute", "raw": pronto])
+    let renamed = ReadyWareMatch(id: a.id, brand: "Example", model: "Other", category: "TV")
+    for provider in [
+      TestCatalog(data: valid), TestCatalog(detail: renamed, data: valid),
+      TestCatalog(detail: a, data: Data("{}".utf8)),
+    ] {
+      do {
+        _ = try await ReadyWare.profile(for: a, in: provider)
+        XCTFail()
+      } catch is LibraryError {}
+    }
+  }
+}
+
+#if DEBUG && os(macOS)
+  extension LibraryTests {
+    func testSampleCatalogOnMac() async throws {
+      let catalog = await DeviceLibraryView.sampleCatalog
+      let players = try await ReadyWare.matches("CD 20", in: catalog)
+      XCTAssertEqual(players.map(\.model), ["CD-20", "CD-200"])
+      let match = try XCTUnwrap(players.first)
+      let profile = try await ReadyWare.profile(for: match, in: catalog)
+      XCTAssertEqual(profile.commands.map(\.name), ["Play", "Pause", "Eject"])
+      let fixture = Fixture()
+      var plan = match.plan
+      plan.commands = Array(profile.commands.prefix(2))
+      plan.changes = [try Scene(original)]
+      try await fixture.hub.apply(plan) { _ in }
+      XCTAssertEqual(fixture.activity["deviceIds"] as? [String], ["1", "98", "9"])
+      let installed = try Equipment(fixture.inventory[1])
+      let missing = profile.missing(from: installed)
+      XCTAssertEqual(missing.map(\.name), ["Eject"])
+      try await fixture.hub.apply(Plan(target: installed, commands: missing)) { _ in }
+      XCTAssertEqual(fixture.writes, ["device-save", "activity-save", "commands-batch"])
+    }
+  }
+#endif

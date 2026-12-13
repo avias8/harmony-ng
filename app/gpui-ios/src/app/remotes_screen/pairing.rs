@@ -22,6 +22,7 @@ pub(super) fn start(hub: &Hub) -> Result<Start, Stop> {
 }
 
 fn response(status: u16, body: &[u8]) -> Result<Start, Stop> {
+    super::require_access(status)?;
     match api::read(status, body) {
         Ok(v) if v["ok"] == true => Ok(Start::Searching),
         Ok(v) => Err(Stop {
@@ -172,10 +173,10 @@ mod tests {
 
     #[test]
     fn the_pair_request_handles_admin_bluetooth_and_firmware_errors() {
-        for code in [401, 403] {
+        for (code, expected) in [(401, "Sign in again"), (403, "Administrator required")] {
             assert!(matches!(
                 response(code, b""),
-                Err(Stop { sign_in: true, .. })
+                Err(Stop { sign_in: true, title, .. }) if title == expected
             ));
         }
         for code in [404, 503] {

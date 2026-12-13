@@ -28,7 +28,7 @@ can import IR profiles, find missing buttons and change activity membership. Bui
 
 ## Everyday use
 
-Choose a Bonjour result or enter an address. Plain host names use HTTP port 8089. Use a trusted network or a trusted HTTPS endpoint. Sign in with the Hub account when prompted. Only a session token is optionally saved in Keychain for the exact origin. The Hub normally expires it after 24 hours. Switching leaves remembered sessions available. Sign Out and Forget removes local access and attempts to end the Hub session.
+Choose a Bonjour result or enter an address. Plain host names use HTTP port 8089. Use a trusted network or a trusted HTTPS endpoint. Sign in with the Hub account when prompted. Only a session token is optionally saved in Keychain for the exact origin. The Hub sets the session lifetime. Switching leaves remembered sessions available. Sign Out and Forget tries to remove the local login and end the Hub session. Companion reports Keychain failures and warns if the Hub does not confirm sign-out.
 
 - Use the sidebar to browse. Only Start, All Off, remote keys and send buttons on a device page operate equipment. The sequence switch displays steps. Neither preview nor selection executes a sequence.
 - Command-1 shows the live remote, Command-2 opens the pinnable remote, Command-3 shows handsets, Command-R refreshes and Command-K switches Hubs. Click a remote key or focus the pad to enable arrows, Return, Delete, Space, P, H, M, minus and equals for navigation, selection, back, play, pause, home, mute and volume.

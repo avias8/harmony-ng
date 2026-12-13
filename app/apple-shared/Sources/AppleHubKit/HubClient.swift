@@ -2,11 +2,31 @@ import Foundation
 
 public enum HubError: LocalizedError, Equatable {
     case invalidAddress, unauthorized, http(Int), invalidResponse, rejected(String)
+    public static let unavailable = "Hub unavailable. Check your connection and try again."
+
+    public static func isUnavailable(_ error: Error) -> Bool {
+        if case .http(502...504) = error as? HubError { return true }
+        if let url = error as? URLError {
+            switch url.code {
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost,
+                 .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed:
+                return true
+            default: break // Preserve specific trust and configuration errors.
+            }
+        }
+        return false
+    }
+
+    public static func message(for error: Error) -> String {
+        isUnavailable(error) ? unavailable : error.localizedDescription
+    }
+
     public var errorDescription: String? {
         switch self {
         case .invalidAddress: "Enter a Hub host name or IP address, optionally followed by a port."
-        case .unauthorized: "Sign in with your Hub username and password."
-        case .http(403): "Administrator access is required."
+        case .unauthorized: "Sign in again. Your Hub session ended."
+        case .http(403): "Administrator required. Sign in as a Hub administrator to make this change."
+        case .http(502...504): Self.unavailable
         case .http(let code): "The Hub returned HTTP \(code)."
         case .invalidResponse: "Unexpected response. Check the Hub address and firmware."
         case .rejected(let reason): reason
@@ -26,6 +46,13 @@ public actor HubClient {
     public nonisolated let origin: URL
     private let session: URLSession
     private var token: String?
+    private var rejected = false
+    private var legacyID: String?
+    private var legacyRAM: String?
+    private var checkedAccount = false
+    private var policy: AccessPolicy?
+    public private(set) var issuedLifetimeSeconds: Int?
+    private var generation = 0
 
     public init(address: String, session: URLSession = URLSession(configuration: .ephemeral)) throws {
         let raw = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -41,18 +68,33 @@ public actor HubClient {
     }
 
     func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
+        let stamp = generation
+        let signingIn = route == "auth/token"
+        guard !rejected || signingIn else { throw HubError.unauthorized }
+        let credential = signingIn ? nil : token
         guard let url = URL(string: "/api/" + route, relativeTo: origin) else { throw HubError.invalidAddress }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         req.httpMethod = method ?? (body == nil ? "GET" : "POST")
         req.httpShouldHandleCookies = false
-        if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let credential { req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization") }
         if let body {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await session.data(for: req, delegate: NoRedirect())
+        guard stamp == generation else { throw CancellationError() }
         guard let http = response as? HTTPURLResponse else { throw HubError.invalidResponse }
-        if http.statusCode == 401 { throw HubError.unauthorized }
+        if http.statusCode == 401 {
+            // A delayed response must never invalidate a newer login.
+            if let credential, credential == token {
+                token = nil
+                rejected = true
+                generation += 1
+                policy = nil
+                issuedLifetimeSeconds = nil
+            }
+            throw HubError.unauthorized
+        }
         guard (200...299).contains(http.statusCode) else { throw HubError.http(http.statusCode) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else { throw HubError.invalidResponse }
         if json["ok"] as? Bool == false || json["success"] as? Bool == false { throw HubError.rejected(json["error"] as? String ?? "Hub rejected the request.") }
@@ -62,7 +104,10 @@ public actor HubClient {
     public func login(username: String, password: String) async throws {
         let result = try await request("auth/token", ["username": username, "password": password])
         guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
-        token = value
+        resumeSession(token: value)
+        if let lifetime = result["expires_in"] as? Int, lifetime > 0 {
+            issuedLifetimeSeconds = lifetime
+        }
     }
     /// Issue a revocable credential using the signed-in account's permissions.
     public func createDeviceToken(name: String, isAdmin: Bool) async throws -> (id: String, token: String) {
@@ -83,18 +128,75 @@ public actor HubClient {
     public func revokeDeviceToken(id: String) async throws {
         guard token != nil else { throw HubError.unauthorized }
         guard Self.validTokenID(id) else { throw HubError.invalidResponse }
-        _ = try await request("auth/tokens?id=" + id, method: "DELETE")
+        let result = try await request("auth/tokens?id=" + id, method: "DELETE")
+        guard result["ok"] as? Bool == true else { throw HubError.invalidResponse }
     }
 
     public func logout() async throws {
         guard token != nil else { return }
-        defer { token = nil }
-        _ = try await request("auth/logout", [:])
+        let stamp = generation
+        defer {
+            if generation == stamp {
+                token = nil
+                issuedLifetimeSeconds = nil
+                policy = nil
+                generation += 1
+            }
+        }
+        guard token?.hasPrefix("pat_") != true else { throw HubError.invalidResponse }
+        let response = try await request("auth/logout", [:])
+        guard response["ok"] as? Bool == true else { throw HubError.invalidResponse }
     }
-    public func status() async throws -> HubStatus {
+    public func status(includeLegacyRAM: Bool = false) async throws -> HubStatus {
+        // Probe once for each newly issued or restored credential. Older Hubs omit lifecycle.
+        if token != nil && !checkedAccount {
+            let account = try await request("auth/me")
+            guard account["auth_enabled"] as? Bool == true,
+                  account["authenticated"] as? Bool == true else {
+                throw HubError.rejected("The Hub didn’t verify this login. Check its sign-in settings.")
+            }
+            policy = AccessPolicy.read(account["lifecycle"])
+            checkedAccount = true
+        }
         let json = try await request("status")
         guard let name = json["hub_name"] as? String else { throw HubError.invalidResponse }
-        return HubStatus(name: name, isAdmin: json["role"] as? String == "admin" || json["auth_enabled"] as? Bool == false)
+        if token != nil && json["auth_enabled"] as? Bool == false {
+            throw HubError.rejected("The Hub has sign-in turned off.")
+        }
+        let admin = json["role"] as? String == "admin"
+        var ram = HubStatus.ram(json["mem_total_kb"])
+        let identity = MemoryAdvertisement.identity(json["hub_id"] as? String)
+        let verified = token != nil && checkedAccount
+        let stamp = generation
+        if verified && ram != "RAM unknown" {
+            await HubMemory.shared.confirm(identity, ram)
+        } else if let prior = await HubMemory.shared.prior(identity) {
+            ram = prior
+        }
+        guard generation == stamp else { throw CancellationError() }
+        if includeLegacyRAM, verified, admin, ram == "RAM unknown", json["mem_total_kb"] == nil {
+            if legacyRAM == nil {
+                legacyRAM = "RAM unknown"
+                legacyID = identity
+                do {
+                    let details = try await request("system-info")
+                    if details["hub_id"] == nil || details["hub_id"] as? String == identity {
+                        let reading = HubStatus.ram(details["mem_total_kb"])
+                        legacyRAM = reading
+                        await HubMemory.shared.confirm(identity, reading)
+                    }
+                } catch HubError.unauthorized {
+                    throw HubError.unauthorized
+                } catch {
+                    guard stamp == generation else { throw CancellationError() }
+                    try Task.checkCancellation()
+                    // Missing optional diagnostics must not block the dashboard.
+                }
+            }
+            guard generation == stamp else { throw CancellationError() }
+            if legacyID == identity { ram = legacyRAM ?? "RAM unknown" }
+        }
+        return HubStatus(ramLabel: ram, policy: policy, name: name, isAdmin: admin)
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
@@ -106,8 +208,8 @@ public actor HubClient {
     }
     public func currentActivity() async throws -> ActivityState {
         let json = try await request("activity")
-        guard let id = identifier(json["activity"]), let state = json["state"] as? Int else { throw HubError.invalidResponse }
-        return ActivityState(id: id, state: state)
+        guard let state = ActivityState(payload: json) else { throw HubError.invalidResponse }
+        return state
     }
     public func start(activityID: String) async throws { _ = try await request("activity", ["activity": activityID]) }
     public func powerOff() async throws { _ = try await request("poweroff", [:]) }
@@ -148,9 +250,19 @@ public actor HubClient {
 extension HubClient {
     /// Persist only in secure storage scoped to this exact origin.
     public func sessionToken() -> String? { token }
-    public func resumeSession(token: String) { self.token = token }
+    public func resumeSession(token: String) {
+        generation += 1
+        policy = nil
+        legacyID = nil
+        legacyRAM = nil
+        checkedAccount = false
+        issuedLifetimeSeconds = nil
+        self.token = token
+        rejected = false
+    }
 
     public func eventSocket() throws -> URLSessionWebSocketTask {
+        guard !rejected else { throw HubError.unauthorized }
         guard var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { throw HubError.invalidAddress }
         parts.scheme = parts.scheme == "https" ? "wss" : "ws"
         parts.path = "/ws"

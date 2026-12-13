@@ -102,7 +102,10 @@ impl HngApp {
 
     pub(super) fn sign_in_view(&self, available: f32, cx: &mut Context<Self>) -> AnyElement {
         // Leave both fields and the submit button visible above the software keyboard.
-        let compact = available < 570.;
+        // Reserve the second action’s height before sizing decorative artwork.
+        let two_actions = !cfg!(feature = "manual-hub-selection");
+        let art_space = available - if two_actions { 60. } else { 0. };
+        let compact = art_space < 570.;
         let address = self
             .hub
             .as_ref()
@@ -116,7 +119,7 @@ impl HngApp {
             .gap_3()
             .px(if compact { px(0.) } else { px(8.) });
         if !compact {
-            let width = ((available - 452.) / 2.1).clamp(82., 150.);
+            let width = ((art_space - 452.) / 2.1).clamp(56., 150.);
             form = form.child(
                 div()
                     .flex()
@@ -199,14 +202,32 @@ impl HngApp {
                     .active(|d| d.opacity(0.8))
                     .when(self.signing_in, |d| d.opacity(0.65).child("Signing in…"))
                     .when(!self.signing_in, |d| {
-                        d.child("Sign in")
-                            .child(ui::icon("arrow-right", 20., theme::on_accent()))
+                        d.child(if cfg!(feature = "manual-hub-selection") {
+                            "Sign in once"
+                        } else {
+                            "Sign in and remember"
+                        })
+                        .child(ui::icon(
+                            "arrow-right",
+                            20.,
+                            theme::on_accent(),
+                        ))
                     })
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         window.dismiss_virtual_keyboard();
                         this.sign_in(cx)
                     })),
             );
+        if two_actions && !self.signing_in {
+            form = form.child(
+                ui::button("sign-in-once", "Sign in once", ui::Tone::Tonal).on_click(cx.listener(
+                    |this, _: &ClickEvent, window, cx| {
+                        window.dismiss_virtual_keyboard();
+                        this.submit_login(false, cx);
+                    },
+                )),
+            );
+        }
         if self.login_locked {
             form = form.child(
                 ui::button("retry-unlock", "Unlock saved sign-in", ui::Tone::Tonal)
@@ -218,8 +239,8 @@ impl HngApp {
                         }
                     })),
             );
-        } else if cfg!(target_os = "ios") && !compact {
-            let message = "Next time, use Face ID, Touch ID or your passcode to unlock this Hub.";
+        } else if cfg!(target_os = "ios") && !compact && two_actions {
+            let message = "Unlock saved logins with Face ID, Touch ID or your passcode.";
             form = form.child(
                 div()
                     .mt_2()

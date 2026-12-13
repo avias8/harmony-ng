@@ -36,6 +36,7 @@ private final class HubStub: URLProtocol, @unchecked Sendable {
             switch url.path {
             case "/api/auth/tokens" where request.httpMethod == "POST":
                 XCTAssertEqual(auth, "Bearer temporary")
+                if mode == "expiredAtIssue" { status = 401; break }
                 if mode == "legacy" { status = 404; break }
                 if mode == "limit" { status = 409; break }
                 json = #"{"id":"tok_1234abcd","token":"\#(Self.token)","role":"\#(role)"}"#
@@ -46,9 +47,13 @@ private final class HubStub: URLProtocol, @unchecked Sendable {
                 if mode == "deleteFailed" { status = 503 }
             case "/api/auth/logout":
                 XCTAssertEqual(auth, "Bearer temporary")
+            case "/api/auth/me": json = #"{"auth_enabled":true,"authenticated":true}"#
             case "/api/status":
                 if mode == "resume" { XCTAssertEqual(auth, "Bearer " + Self.token) }
                 json = #"{"hub_name":"Living Room","role":"\#(role)"}"#
+            case "/api/system-info":
+                XCTAssertTrue(admin)
+                json = #"{"mem_total_kb":29000}"#
             case "/api/activities": json = #"{"activities":[]}"#
             case "/api/inventory": json = #"{"devices":[]}"#
             default: XCTFail("Unexpected route")
@@ -114,6 +119,25 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(app.needsLogin)
     }
 
+    func testRejectedWhileRememberingDoesNotOpenDashboard() async throws {
+        let app = session("expiredAtIssue")
+        await app.connect(HubStub.origin, username: "fixture", password: "dummy", remember: true)
+        XCTAssertTrue(app.needsLogin)
+        XCTAssertNil(app.hub)
+        XCTAssertNil(try vault.read(HubStub.origin))
+        XCTAssertEqual(app.message, HubError.unauthorized.localizedDescription)
+    }
+
+    func testAdministratorOnlyActionPreservesAccess() async throws {
+        let app = await login("operator")
+        let api = try XCTUnwrap(app.client)
+        app.handle(HubError.http(403), from: api)
+        XCTAssertEqual(app.message, HubError.http(403).localizedDescription)
+        XCTAssertFalse(app.needsLogin)
+        XCTAssertTrue(app.client === api)
+        XCTAssertNotNil(try vault.read(HubStub.origin))
+    }
+
     func testOneTimeLogin() async throws {
         let app = await login(remember: false)
         XCTAssertNil(try vault.read(HubStub.origin))
@@ -156,10 +180,12 @@ final class SessionTests: XCTestCase {
         _ = await login()
         let offline = session("offline")
         await offline.resumeLastHub()
+        XCTAssertEqual(offline.message, HubError.unavailable)
         XCTAssertFalse(offline.needsLogin)
         XCTAssertNotNil(try vault.read(HubStub.origin))
         let revoked = session("revoked")
         await revoked.resumeLastHub()
+        XCTAssertEqual(revoked.message, HubError.unauthorized.localizedDescription)
         XCTAssertTrue(revoked.needsLogin)
         XCTAssertNil(try vault.read(HubStub.origin))
         XCTAssertNil(defaults.string(forKey: "resumeHub"))

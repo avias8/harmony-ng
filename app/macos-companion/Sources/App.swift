@@ -142,7 +142,11 @@ struct Root: View {
                 s.admin ? "Administrator" : "Operator",
                 systemImage: s.online ? "checkmark.circle" : "wifi.slash"
               ).font(.caption).foregroundStyle(.secondary)
+              Label(hub.ramLabel, systemImage: "memorychip")
+                .font(.caption).foregroundStyle(.secondary)
+                .help("Estimated from total usable memory reported by this Hub.")
               Menu {
+                if let policy = hub.policy { Text(policy.detail) }
                 Button("Switch Hub…") { s.leave() }
                 Button("Sign Out and Forget") { s.leave(signOut: true) }
               } label: {
@@ -174,7 +178,7 @@ struct Root: View {
               ? "Offline"
               : s.current?.transitioning == true
                 ? "Switching activities…"
-                : s.active.map { "Playing • " + $0.name } ?? "Everything’s off"
+                : s.active.map { "Playing • " + $0.name + s.sleepSummary } ?? "Everything’s off"
           )
           .toolbar {
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await s.refresh() } }
@@ -189,33 +193,66 @@ struct Root: View {
       } else {
         Connect()
       }
-    }.sheet(isPresented: $library, onDismiss: {
-      s.busy = false
-      Task { await s.refresh() }
-    }) {
+    }.sheet(
+      isPresented: $library,
+      onDismiss: {
+        s.busy = false
+        Task { await s.refresh() }
+      }
+    ) {
       if let client = s.api {
-        DeviceLibraryView(request: { route, body in
-          guard s.api === client, s.admin, s.online else { throw HubError.unauthorized }
-          return try await client.libraryRequest(route, payload: body)
-        }, close: { library = false })
+        DeviceLibraryView(
+          request: { route, body in
+            guard s.api === client else { throw CancellationError() }
+            guard s.admin else { throw HubError.http(403) }
+            guard s.online else { throw URLError(.notConnectedToInternet) }
+            do { return try await client.libraryRequest(route, payload: body) }
+            catch HubError.unauthorized {
+              if s.api === client {
+                library = false
+                s.failure(HubError.unauthorized)
+              }
+              throw HubError.unauthorized
+            }
+          }, readyWare: catalog, close: { library = false }
+        )
         .frame(width: 560, height: 590)
       }
     }.sheet(item: $s.draft) { draft in Editor(draft: draft).interactiveDismissDisabled() }
   }
+  private var catalog: (any ReadyWareCatalog)? {
+    #if DEBUG
+      if s.ephemeral && ProcessInfo.processInfo.environment["HNG_LIBRARY_PREVIEW"] == "readyware" {
+        return DeviceLibraryView.sampleCatalog
+      }
+    #endif
+    return nil
+  }
+
   func matches(_ name: String) -> Bool {
     s.search.isEmpty || name.localizedCaseInsensitiveContains(s.search)
+  }
+}
+private struct HubNotice: ViewModifier {
+  @Environment(Session.self) var s
+  func body(content: Content) -> some View {
+    content.onChange(of: s.message, initial: true) { _, message in
+      if let message { AccessibilityNotification.Announcement(message).post() }
+    }
   }
 }
 struct Banner: View {
   @Environment(Session.self) var s
   var body: some View {
     HStack {
-      Image(systemName: s.online ? "info.circle" : "wifi.slash")
-      Text(s.online ? s.message ?? "" : (s.message ?? "Offline") + "  Retrying…")
+      Image(systemName: s.login ? "key" : s.online ? "info.circle" : "wifi.slash")
+        .accessibilityHidden(true)
+      Text((s.message ?? HubError.unavailable) + (s.online || s.login ? "" : " Retrying…"))
+        .modifier(HubNotice())
       Spacer()
-      if !s.online {
+      if !s.online && !s.login {
         Button("Reconnect") { Task { await s.refresh() } }.disabled(s.busy)
-      } else {
+      } else if !s.login {
         Button("Dismiss", systemImage: "xmark") { s.message = nil }.labelStyle(.iconOnly)
           .buttonStyle(.plain)
       }
@@ -224,7 +261,7 @@ struct Banner: View {
 }
 struct Connect: View {
   @Environment(Session.self) var s
-  @StateObject var discovery = Discovery()
+  @StateObject var discovery = HubDiscovery()
   @State private var account = HubLogin()
   @FocusState private var passwordFocused: Bool
   @State var remember = true
@@ -251,6 +288,7 @@ struct Connect: View {
       ).foregroundStyle(.white)
       VStack(alignment: .leading, spacing: 16) {
         Text(s.login ? "Sign in to your Hub" : "Connect to a Hub").font(.largeTitle.bold())
+          .accessibilityAddTraits(.isHeader)
         if s.login {
           Text(s.address).textSelection(.enabled)
           HStack {
@@ -266,7 +304,7 @@ struct Connect: View {
             .textContentType(.password).focused($passwordFocused)
             .onAppear { passwordFocused = true }
           Toggle("Remember this session in Keychain", isOn: $remember)
-          Text("Only the session token is saved, for up to 24 hours.").font(.caption)
+          Text("Only the session token is saved. The Hub sets its expiry.").font(.caption)
           HStack {
             Button("Back") {
               account = HubLogin()
@@ -289,7 +327,16 @@ struct Connect: View {
           if discovery.results.isEmpty { Text("Looking for Hubs…").foregroundStyle(.secondary) }
           ForEach(discovery.results.keys.sorted(), id: \.self) { key in
             if let host = discovery.results[key] {
-              Button(key + "  •  " + host) { s.address = host }.buttonStyle(.link)
+              Button { s.address = host } label: {
+                HStack {
+                  VStack(alignment: .leading, spacing: 3) {
+                    Text(key).fontWeight(.medium)
+                    Text(host).lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
+                  }
+                  Spacer()
+                  Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+              }.buttonStyle(.plain)
             }
           }
           if !s.recent.isEmpty {
@@ -297,7 +344,8 @@ struct Connect: View {
             ScrollView {
               ForEach(s.recent, id: \.self) { host in
                 HStack {
-                  Button(host) { connect(host) }.buttonStyle(.link)
+                  Button(host) { connect(host) }.buttonStyle(.link).lineLimit(1).truncationMode(.middle)
+                  Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
                   Spacer()
                   Button("Forget") { s.forget(host) }
                 }
@@ -310,7 +358,7 @@ struct Connect: View {
             .font(.callout).foregroundStyle(.secondary)
         }
         if s.busy { ProgressView().controlSize(.small) }
-        if let msg = s.message { Text(msg).foregroundStyle(.orange) }
+        if let msg = s.message { Text(msg).modifier(HubNotice()) }
       }.frame(width: 386).padding(55).controlSize(.large).textFieldStyle(.roundedBorder).disabled(
         s.busy)
     }.ignoresSafeArea().onAppear { if !s.ephemeral { discovery.start() } }.onDisappear {

@@ -242,6 +242,8 @@ impl Companion {
             }
             for (n, hub) in self.nearby.iter().enumerate() {
                 let address = hub.address.to_string();
+                let ram = self.picker_ram.get(&(hub.id.clone(), hub.address))
+                    .copied().unwrap_or("RAM unknown");
                 let row = line()
                     .p_3()
                     .flex_none()
@@ -256,11 +258,12 @@ impl Companion {
                             .child(div().truncate().child(hub.name.clone()))
                             .child(small(address.clone())),
                     )
+                    .child(small(ram))
                     .child(glyph("DirectionRight", MUTED, 16.));
                 found = found.child(control(
                     row,
                     format!("found-{n}"),
-                    hub.name.clone(),
+                    format!("{} · {ram}", hub.name),
                     enabled,
                     cx,
                     move |this, _, cx| {
@@ -449,6 +452,7 @@ impl Companion {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(hub.name.clone()),
                     )
+                    .child(small(hub.ram))
                     .when(self.width > 880. && !hub.version.is_empty(), |v| {
                         v.child(small(format!("v{}", hub.version)))
                     }),

@@ -82,6 +82,7 @@ final class WatchSession {
         if let login {
             guard needsLogin, origin == address, login.isComplete else { return }
         }
+        accessGeneration += 1
         busy = true
         message = nil
         defer { busy = false }
@@ -97,7 +98,7 @@ final class WatchSession {
             }
             let status: HubStatus
             do {
-                status = try await api.status()
+                status = try await api.status(includeLegacyRAM: true)
                 try await load(api, admin: status.isAdmin)
             } catch {
                 if login != nil { try? await api.logout() }
@@ -107,6 +108,12 @@ final class WatchSession {
             remembered = restoring
             if remember && login != nil {
                 let result = await access.remember(api, admin: status.isAdmin)
+                if await api.sessionToken() == nil {
+                    reset()
+                    needsLogin = true
+                    message = HubError.unauthorized.localizedDescription
+                    return
+                }
                 remembered = result.saved
                 message = result.note
             }
@@ -122,8 +129,9 @@ final class WatchSession {
             needsLogin = true
             access.stopReopening(origin)
             if restoring {
+                message = HubError.unauthorized.localizedDescription
                 do { try access.keychain.remove(origin) }
-                catch { message = error.localizedDescription }
+                catch { message = HubError.message(for: error) }
             } else if login != nil {
                 message = "Check your Hub username and password."
             }
@@ -156,11 +164,12 @@ final class WatchSession {
 
     func refresh() async {
         guard let api = client, !busy else { return }
+        accessGeneration += 1
         busy = true
         invalidate()
         defer { busy = false }
         do {
-            let status = try await api.status()
+            let status = try await api.status(includeLegacyRAM: true)
             try await load(api, admin: status.isAdmin)
             hub = status
             offline = false
@@ -177,6 +186,7 @@ final class WatchSession {
                 return
             }
         } else if current?.state != 2 { return }
+        accessGeneration += 1
         busy = true
         invalidate()
         defer { busy = false }
@@ -216,6 +226,8 @@ final class WatchSession {
             await poll()
         } catch HubError.unauthorized {
             handle(HubError.unauthorized, from: api)
+        } catch HubError.http(403) {
+            handle(HubError.http(403), from: api)
         } catch {
             // A timer failure should not interrupt the activity or trigger an automatic retry of a write.
         }
@@ -279,17 +291,30 @@ final class WatchSession {
         }
     }
 
+    private var accessGeneration = 0
     func leave() {
         guard !busy else { return }
         let old = client
         let temporary = signedIn && !remembered
         access.stopReopening(origin)
         reset()
-        if temporary { Task { try? await old?.logout() } }
+        accessGeneration += 1
+        let stamp = accessGeneration
+        if temporary {
+            Task {
+                do { try await old?.logout() }
+                catch {
+                    if stamp == accessGeneration && client == nil && !busy {
+                        message = "Signed out here. The Hub didn’t confirm sign-out."
+                    }
+                }
+            }
+        }
     }
 
     func remove(_ address: String, forget: Bool) async {
         guard !busy, client == nil || address == origin else { return }
+        accessGeneration += 1
         busy = true
         defer { busy = false }
         let old = client
@@ -299,7 +324,6 @@ final class WatchSession {
             message = try await access.revoke(address)
             if temporary {
                 do { try await old?.logout() }
-                catch HubError.unauthorized { /* The session has already expired. */ }
                 catch { message = "Signed out on this watch. The Hub couldn’t confirm ending the temporary session." }
             }
             if forget { access.removeAddress(address) }
@@ -332,12 +356,17 @@ final class WatchSession {
             access.stopReopening(origin)
             reset()
             needsLogin = true
+            message = HubError.unauthorized.localizedDescription
             if stored {
                 do { try access.keychain.remove(origin) }
-                catch { message = error.localizedDescription }
+                catch { message = HubError.message(for: error) }
             }
         } else {
-            if silent || error is URLError { offline = true }
+            if error as? HubError == .http(403) {
+                if !silent { message = Self.explain(error) }
+                return
+            }
+            if silent || error is URLError || HubError.isUnavailable(error) { offline = true }
             if !silent { message = Self.explain(error) }
         }
     }
@@ -346,9 +375,7 @@ final class WatchSession {
         if let error = error as? HubError {
             if case .rejected = error { return "The Hub couldn’t complete this request." }
             if case .http(429) = error { return "Too many attempts. Wait and try again." }
-            return error.localizedDescription
         }
-        if error is URLError { return "Can’t reach this Hub. Check the address and your Wi-Fi connection." }
-        return error.localizedDescription
+        return HubError.message(for: error)
     }
 }

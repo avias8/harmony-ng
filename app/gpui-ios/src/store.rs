@@ -85,12 +85,13 @@ pub fn name_hub(origin: &str, name: &str) {
 }
 
 /// Forgets a Hub: out of the list, its token out of the Keychain, no longer the one in use.
-pub fn forget_hub(origin: &str) {
+pub fn forget_hub(origin: &str) -> bool {
     write_hubs(&without_hub(saved_hubs(), origin));
-    forget_login(origin);
+    let removed = forget_login(origin);
     if saved_hub().as_deref() == Some(origin) {
         save_hub(None);
     }
+    removed
 }
 
 /// The address shown for an origin: `10.0.0.245`, with the port only when it is not 8089.
@@ -189,10 +190,15 @@ mod keychain {
             .map_err(|e| format!("keychain error {}", e.code()))
     }
 
-    pub fn delete(account: &str) {
+    pub fn delete(account: &str) -> bool {
+        let remove = |service| match delete_generic_password(service, account) {
+            Ok(()) => true,
+            Err(e) => e.code() == NOT_FOUND,
+        };
+        let removed = remove(super::SERVICE);
         #[cfg(target_os = "ios")]
-        let _ = delete_generic_password(LOCKED, account);
-        let _ = delete_generic_password(super::SERVICE, account);
+        let removed = remove(LOCKED) && removed;
+        removed
     }
 }
 
@@ -224,11 +230,16 @@ pub fn save_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
     }
 }
 
-pub fn forget_login(origin: &str) {
+pub fn forget_login(origin: &str) -> bool {
     #[cfg(target_vendor = "apple")]
-    keychain::delete(origin);
+    {
+        keychain::delete(origin)
+    }
     #[cfg(not(target_vendor = "apple"))]
-    let _ = origin;
+    {
+        let _ = origin;
+        true
+    }
 }
 
 /// A name for the access token, so the Hub's token list says which device holds it.

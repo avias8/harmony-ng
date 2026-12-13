@@ -57,9 +57,15 @@ private final class LibrarySession: @unchecked Sendable {
       let parent = scene.windows.first(where: \.isKeyWindow)?.rootViewController,
       parent.presentedViewController == nil
     else { return }
+    var catalog: (any ReadyWareCatalog)?
+    #if LIBRARY_SIMULATOR
+      if ProcessInfo.processInfo.environment["HNG_LIBRARY_PREVIEW"] == "readyware" {
+        catalog = DeviceLibraryView.sampleCatalog
+      }
+    #endif
     let sheet = UIHostingController(
       rootView: DeviceLibraryView(
-        request: session.request,
+        request: session.request, readyWare: catalog,
         close: { [weak parent] in
           parent?.dismiss(animated: true)
         }))
@@ -82,5 +88,19 @@ private final class LibrarySession: @unchecked Sendable {
         }
       ).frame(width: 560, height: 590))
     parent.beginSheet(sheet)
+  #endif
+}
+
+// Only fixed, user-facing status text crosses the accessibility bridge.
+@_cdecl("hng_announce_status")
+@MainActor func announceHubStatus(_ text: UnsafePointer<CChar>) {
+  let message = String(cString: text)
+  #if os(iOS)
+    UIAccessibility.post(notification: .announcement, argument: message)
+  #else
+    if let window = NSApp.keyWindow {
+      NSAccessibility.post(element: window, notification: .announcementRequested,
+        userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
   #endif
 }

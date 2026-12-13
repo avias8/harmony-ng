@@ -56,11 +56,18 @@ final class Session: ObservableObject {
         do {
             client = try HubClient(address: address, session: transport)
             load()
-        } catch { problem = error.localizedDescription }
+        } catch { problem = HubError.message(for: error) }
     }
 
     func login(_ username: String, _ password: String) {
         load(credentials: (username, password))
+    }
+
+    // Optional capabilities can be missing, but a rejected grant ends the session.
+    private func optionalRead<T>(_ read: () async throws -> T) async throws -> T? {
+        do { return try await read() }
+        catch HubError.unauthorized { throw HubError.unauthorized }
+        catch { return nil }
     }
 
     func load(credentials: (String, String)? = nil) {
@@ -73,7 +80,7 @@ final class Session: ObservableObject {
                 if let (name, password) = credentials {
                     try await client.login(username: name, password: password)
                 }
-                let info = try await client.status()
+                let info = try await client.status(includeLegacyRAM: true)
                 let list = try await client.activities()
                 let inventory = try await client.devices()
                 let state = try await client.currentActivity()
@@ -87,11 +94,11 @@ final class Session: ObservableObject {
                 status = info
                 recent = [origin] + recent.filter { $0 != origin }.prefix(4)
                 defaults.set(recent, forKey: "recent")
-                let slots = try? await client.remotes()
-                let bt = try? await client.bluetooth()
+                let slots = try await optionalRead { try await client.remotes() }
+                let bt = try await optionalRead { try await client.bluetooth() }
                 var layout: RemoteMapping?
                 if let slot = slots?.first(where: \.hasScreen) {
-                    layout = try? await client.mapping(slot: slot.id)
+                    layout = try await optionalRead { try await client.mapping(slot: slot.id) }
                 }
                 guard self.client === client else { return }
                 remotes = slots ?? []
@@ -100,10 +107,11 @@ final class Session: ObservableObject {
             } catch {
                 guard self.client === client else { return }
                 if error as? HubError == .unauthorized {
+                    if status != nil { fail(error, on: client); return }
                     needsLogin = true
                     status = nil
                     if credentials != nil { problem = "Check your Hub username and password." }
-                } else { problem = error.localizedDescription }
+                } else { problem = HubError.message(for: error) }
             }
         }
     }
@@ -127,7 +135,16 @@ final class Session: ObservableObject {
         needsLogin = false
         offline = false
         panel = .activities
-        Task { try? await old?.logout() }
+        revision += 1
+        let stamp = revision
+        Task {
+            do { try await old?.logout() }
+            catch {
+                if client == nil && stamp == revision {
+                    problem = "Signed out here. The Hub didn’t confirm sign-out."
+                }
+            }
+        }
     }
 
     private func fail(_ error: Error, on source: HubClient) {
@@ -138,7 +155,16 @@ final class Session: ObservableObject {
             client = try? HubClient(address: address, session: transport)
             needsLogin = true
         }
-        problem = error.localizedDescription
+        if HubError.isUnavailable(error) { markOffline() }
+        problem = HubError.message(for: error)
+    }
+
+    private func markOffline() {
+        revision += 1
+        sending?.cancel()
+        sending = nil
+        lastKey = nil
+        offline = true
     }
 
     func monitor() async {
@@ -154,13 +180,14 @@ final class Session: ObservableObject {
                         offline = false
                     }
                     if panel == .remotes && !pairing {
-                        let bt = try? await client.bluetooth()
+                        let bt = try await optionalRead { try await client.bluetooth() }
                         if self.client === client && !pairing && !Task.isCancelled { bluetooth = bt }
                     }
                 } catch {
                     guard !Task.isCancelled, self.client === client else { return }
                     if error as? HubError == .unauthorized { fail(error, on: client); return }
-                    offline = true
+                    if error as? HubError == .http(403) { fail(error, on: client); return }
+                    markOffline()
                 }
             }
             try? await Task.sleep(for: .milliseconds(current?.transitioning == true ? 550 : 2500))
@@ -168,7 +195,7 @@ final class Session: ObservableObject {
     }
 
     func switchActivity(_ activity: Activity?) {
-        guard let client, !working, current?.transitioning != true else { return }
+        guard let client, !offline, !working, current?.transitioning != true else { return }
         working = true
         revision += 1
         Task {
@@ -185,7 +212,7 @@ final class Session: ObservableObject {
     }
 
     func send(_ id: String, _ command: String) {
-        guard let client else { return }
+        guard let client, !offline, !needsLogin else { return }
         let previous = sending
         let stamp = revision
         let selection = device?.id
@@ -206,7 +233,7 @@ final class Session: ObservableObject {
     }
 
     func pair() {
-        guard let client, !pairing, status?.isAdmin == true, bluetooth?.enabled == true,
+        guard let client, !offline, !pairing, status?.isAdmin == true, bluetooth?.enabled == true,
               bluetooth?.paired == false, bluetooth?.pairing == false else { return }
         pairing = true
         Task {

@@ -1,37 +1,6 @@
 import SwiftUI
 import AppleHubKit
 
-final class Discovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    @Published var results = [String: String]()
-    private let browser = NetServiceBrowser()
-    private var services = [NetService]()
-
-    func start() {
-        browser.delegate = self
-        browser.searchForServices(ofType: "_harmony-ng._tcp.", inDomain: "local.")
-    }
-    func stop() {
-        browser.stop()
-        services.forEach { $0.stop() }
-        services.removeAll()
-        results.removeAll()
-    }
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        services.append(service)
-        service.delegate = self
-        service.resolve(withTimeout: 6)
-    }
-    func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
-        services.removeAll { $0 == service }
-        results[service.name] = nil
-    }
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        if let host = sender.hostName, services.contains(sender) {
-            results[sender.name] = "http://" + host.trimmingCharacters(in: CharacterSet(charactersIn: ".")) + ":\(sender.port)"
-        }
-    }
-}
-
 @MainActor @Observable
 final class Session {
     var client: HubClient?
@@ -72,9 +41,11 @@ final class Session {
         await connect(origin, automatic: true)
     }
 
+    private var accessGeneration = 0
     func connect(_ input: String, username: String? = nil, password: String = "",
                  remember: Bool = false, automatic: Bool = false, fixture: Bool = false) async {
         guard !busy, client == nil else { return }
+        accessGeneration += 1
         busy = true
         defer { busy = false }
         var restoring = false
@@ -94,7 +65,7 @@ final class Session {
 
             let info: HubStatus
             do {
-                info = try await api.status()
+                info = try await api.status(includeLegacyRAM: true)
                 let rows = try await api.activities()
                 let inventory = try await api.devices()
                 activities = rows
@@ -108,6 +79,14 @@ final class Session {
             remembered = restoring
             if username != nil && remember && !fixture {
                 remembered = await rememberAccess(api, isAdmin: info.isAdmin)
+                // A rejected temporary grant cannot be used even for this launch.
+                if await api.sessionToken() == nil {
+                    activities = []
+                    devices = []
+                    message = HubError.unauthorized.localizedDescription
+                    needsLogin = true
+                    return
+                }
             }
             hasLogin = restoring || username != nil
             client = api
@@ -122,10 +101,13 @@ final class Session {
             defaults.set(saved, forKey: "hubs")
             defaults.set(remembered ? origin : nil, forKey: "resumeHub")
         } catch HubError.unauthorized {
-            if restoring { clearRejectedAccess() }
+            if restoring {
+                message = HubError.unauthorized.localizedDescription
+                clearRejectedAccess()
+            }
             if username != nil { message = "Sign-in failed. Check your username and password." }
             needsLogin = true
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     private func rememberAccess(_ api: HubClient, isAdmin: Bool) async -> Bool {
@@ -170,7 +152,7 @@ final class Session {
     private func clearRejectedAccess() {
         if defaults.string(forKey: "resumeHub") == address { defaults.removeObject(forKey: "resumeHub") }
         do { try keychain.remove(address) }
-        catch { message = error.localizedDescription }
+        catch { message = HubError.message(for: error) }
     }
 
     func forget(_ origin: String) async {
@@ -184,7 +166,7 @@ final class Session {
             defaults.set(saved, forKey: "hubs")
             if defaults.string(forKey: "resumeHub") == origin { defaults.removeObject(forKey: "resumeHub") }
             if let access { await revoke(access, at: origin) }
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     private func revoke(_ access: HubAccess, at origin: String) async {
@@ -196,8 +178,6 @@ final class Session {
             } else {
                 try await api.logout()
             }
-        } catch HubError.unauthorized, HubError.http(404) {
-            // Already removed by the Hub.
         } catch {
             message = "Sign-in removed from this Apple TV. Couldn’t confirm removal on the Hub. Check its access tokens."
         }
@@ -215,12 +195,23 @@ final class Session {
                 defer { busy = false }
                 await revoke(stored, at: origin)
             }
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     func leave() {
         let old = client
-        if !remembered { Task { try? await old?.logout() } }
+        accessGeneration += 1
+        let stamp = accessGeneration
+        if !remembered {
+            Task {
+                do { try await old?.logout() }
+                catch {
+                    if stamp == accessGeneration && client == nil && !needsLogin {
+                        message = "Signed out here. The Hub didn’t confirm sign-out."
+                    }
+                }
+            }
+        }
         defaults.removeObject(forKey: "resumeHub")
         hasLogin = false
         remembered = false
@@ -242,7 +233,7 @@ final class Session {
             leave()
             needsLogin = true
         }
-        message = error.localizedDescription
+        message = HubError.message(for: error)
     }
 
     var savedMessage: String?
@@ -294,13 +285,13 @@ final class Session {
             remotes = slots
             rfError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api); return }
-        catch { if client === api { rfError = error.localizedDescription } }
+        catch { if client === api { rfError = HubError.message(for: error) } }
         do {
             let state = try await api.bluetooth()
             guard client === api else { return }
             bluetooth = state
             btError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api) }
-        catch { if client === api { btError = error.localizedDescription } }
+        catch { if client === api { btError = HubError.message(for: error) } }
     }
 }

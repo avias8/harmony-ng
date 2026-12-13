@@ -16,6 +16,7 @@ use serde_json::Value;
 
 pub mod api;
 pub mod design;
+pub mod playback;
 pub mod text;
 
 pub use design::{Family, Model};

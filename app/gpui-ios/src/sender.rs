@@ -38,7 +38,8 @@ pub struct Failed {
 }
 
 pub struct Sender {
-    tx: mpsc::Sender<Send>,
+    tx: mpsc::Sender<(usize, Send)>,
+    live: Option<Outbox>,
 }
 
 /// The last tap or press sent: which key, and when.
@@ -72,24 +73,37 @@ impl Spacing {
 
 impl Sender {
     pub fn new(hub: Hub, live: Option<Outbox>) -> (Sender, async_channel::Receiver<Failed>) {
-        let (tx, rx) = mpsc::channel::<Send>();
+        let (tx, rx) = mpsc::channel::<(usize, Send)>();
+        let sender = Sender {
+            tx,
+            live: live.clone(),
+        };
         let (fail_tx, fail_rx) = async_channel::unbounded();
         thread::Builder::new()
             .name("hub-keys".into())
             .spawn(move || {
                 let mut spacing = Spacing::default();
-                for send in rx {
+                for (epoch, send) in rx {
                     let wait = spacing.wait(&send, Instant::now());
                     if !wait.is_zero() {
                         thread::sleep(wait);
                     }
+                    if fail_tx.is_closed() || hub.rejected() {
+                        return;
+                    }
+                    if live.as_ref().is_some_and(|l| l.epoch() != epoch) {
+                        continue;
+                    }
                     spacing.sent(&send, Instant::now());
-                    if send_live(live.as_ref(), &send) {
+                    if let Some(outbox) = &live
+                        && epoch % 2 == 1
+                    {
+                        send_live(outbox, epoch, &send);
                         continue;
                     }
                     if let Err(error) = hub.send(&send.device_id, &send.command, send.action) {
                         // A failed hold is followed by a release anyway; one report is enough.
-                        if send.action == KeyAction::Hold {
+                        if send.action == KeyAction::Hold && error != HubError::Unauthorized {
                             continue;
                         }
                         let failed = Failed {
@@ -105,23 +119,24 @@ impl Sender {
                 }
             })
             .expect("thread");
-        (Sender { tx }, fail_rx)
+        (sender, fail_rx)
     }
 
     pub fn send(&self, device_id: &str, command: &str, action: KeyAction) {
-        let _ = self.tx.send(Send {
-            device_id: device_id.to_string(),
-            command: command.to_string(),
-            action,
-        });
+        let epoch = self.live.as_ref().map_or(0, Outbox::epoch);
+        let _ = self.tx.send((
+            epoch,
+            Send {
+                device_id: device_id.to_string(),
+                command: command.to_string(),
+                action,
+            },
+        ));
     }
 }
 
-/// Sends on the live connection when it is up; false when the key must go as a request.
-fn send_live(live: Option<&Outbox>, send: &Send) -> bool {
-    let Some(live) = live.filter(|l| l.is_up()) else {
-        return false;
-    };
+/// Never fall back to HTTP for a key from an earlier socket.
+fn send_live(live: &Outbox, epoch: usize, send: &Send) {
     let mut msg = json!({
         "action": "send_command",
         "deviceId": send.device_id,
@@ -131,7 +146,7 @@ fn send_live(live: Option<&Outbox>, send: &Send) -> bool {
     if let Some(a) = send.action.name() {
         msg["cmdAction"] = json!(a);
     }
-    live.send(msg).is_ok()
+    let _ = live.send_at(epoch, msg);
 }
 
 #[cfg(test)]

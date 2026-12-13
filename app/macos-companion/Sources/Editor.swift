@@ -79,7 +79,7 @@ struct Editor: View {
           !valid ? "Enter a name and include a device." : dirty ? "Unsaved changes" : "No changes"
         ).foregroundStyle(.secondary)
         Spacer()
-        Button(dirty ? "Discard" : "Cancel") { if dirty { discard = true } else { s.draft = nil } }
+        Button(dirty ? "Discard" : "Cancel") { if dirty { discard = true } else { s.closeDraft() } }
           .keyboardShortcut(.cancelAction)
         Button("Save to Hub") { Task { await save() } }.buttonStyle(.borderedProminent)
           .keyboardShortcut("s").disabled(
@@ -97,8 +97,7 @@ struct Editor: View {
       .alert("Discard unsaved changes?", isPresented: $discard) {
         Button("Keep Editing", role: .cancel) {}
         Button("Discard", role: .destructive) {
-          s.draft = nil
-          s.message = nil
+          s.closeDraft()
         }
       }
   }

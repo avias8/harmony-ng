@@ -219,8 +219,9 @@ impl HngApp {
                         this.reload(true, cx);
                         this.show_snack("Saved to Hub", false, cx);
                     }
-                    Err(HubError::Unauthorized) => this.show_sign_in(cx),
+                    Err(HubError::Unauthorized) => this.session_rejected(cx),
                     Err(e) => {
+                        super::announce_status(&e);
                         if let Some(editor) = &mut this.home.editor {
                             editor.error = Some(e.to_string());
                             editor.saving = false;

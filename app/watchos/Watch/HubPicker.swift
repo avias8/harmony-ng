@@ -151,7 +151,9 @@ struct HubSettings: View {
     var body: some View {
         List {
             VStack(alignment: .leading, spacing: 4) {
+                if let policy = model.hub?.policy { Text(policy.detail).font(.footnote) }
                 Text(model.hub?.name ?? "Hub").font(.headline)
+                Text(model.hub?.ramLabel ?? "RAM unknown").font(.caption).foregroundStyle(.secondary)
                 Text(model.origin).font(.footnote).foregroundStyle(.secondary)
                 if model.signedIn {
                     Label(model.remembered ? "Remembered" : "Signed in once", systemImage: "key.fill")

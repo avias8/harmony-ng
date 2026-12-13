@@ -76,3 +76,73 @@ final class Flow: XCTestCase {
     XCTAssert(app.staticTexts["Saved to Hub"].waitForExistence(timeout: 10))
   }
 }
+
+// Offline. Uses the real GPUI sheet, simulator-only catalog and the loopback Hub.
+extension Flow {
+  func testReadyWareFileFallback() {
+    continueAfterFailure = false
+    app.launchEnvironment = ["HNG_LIBRARY_PREVIEW": "1"]
+    app.launch()
+    click("ReadyWare")
+    XCTAssertTrue(app.buttons["Import JSON"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Search remotes"].exists)
+    click("How to export")
+    XCTAssertTrue(
+      app.staticTexts["1. Choose a remote in Finder and open its builder."].waitForExistence(
+        timeout: 5))
+    click("Back")
+    XCTAssertTrue(app.staticTexts["Device library"].waitForExistence(timeout: 5))
+  }
+
+  func testReadyWare() {
+    continueAfterFailure = false
+    app.launchEnvironment = ["HNG_LIBRARY_PREVIEW": "readyware"]
+    app.launch()
+    click("ReadyWare")
+    XCTAssertTrue(app.buttons["Import JSON"].waitForExistence(timeout: 5))
+    search("missing")
+    XCTAssertTrue(app.staticTexts["No matching IR remotes"].waitForExistence(timeout: 5))
+    click("Clear search")
+    search("offline")
+    XCTAssertTrue(
+      app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Try again'")).firstMatch
+        .waitForExistence(timeout: 5))
+    click("Clear search")
+    search("CD 20")
+    snap("Search")
+    click("Aurora CD-20,")
+    XCTAssertTrue(app.staticTexts["Review commands"].waitForExistence(timeout: 8))
+    click("Back")
+    click("Aurora CD-20,")
+    click("Clear")
+    click("Play")
+    click("Pause")
+    snap("Select")
+    click("Activities")
+    click("Listen to music")
+    click("Review changes")
+    XCTAssertTrue(app.staticTexts["Play · Pause"].waitForExistence(timeout: 5))
+    snap("Review")
+    click("Add to Hub")
+    XCTAssertTrue(app.staticTexts["Saved to Hub"].waitForExistence(timeout: 10))
+    click("Done")
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Device library"].waitForExistence(timeout: 10))
+    app.swipeUp()
+    click("Check for new buttons")
+    click("Aurora CD-20")
+    click("Check ReadyWare")
+    click("Search remotes")
+    click("Aurora CD-20,")
+    XCTAssertTrue(
+      app.staticTexts["Keeping 2 matching buttons. Saved codes always take priority."]
+        .waitForExistence(timeout: 5))
+    snap("Compare")
+    click("Activities")
+    click("Review changes")
+    XCTAssertTrue(app.staticTexts["Eject"].waitForExistence(timeout: 5))
+    click("Save changes")
+    XCTAssertTrue(app.staticTexts["Saved to Hub"].waitForExistence(timeout: 10))
+  }
+}

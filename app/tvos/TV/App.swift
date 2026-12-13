@@ -51,7 +51,7 @@ struct Root: View {
 
 struct PickerScreen: View {
     @Environment(Session.self) var model
-    @StateObject private var discovery = Discovery()
+    @StateObject private var discovery = HubDiscovery()
     @State private var login = HubLogin()
     private enum Field { case username, password, signIn }
     @FocusState private var focus: Field?
@@ -124,6 +124,7 @@ struct PickerScreen: View {
                                             Label(discovery.results.first { $0.value == address }?.key ?? address, systemImage: "network")
                                                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                                         }
+                                        Text(discovery.ramLabel(for: address)).font(.caption).foregroundStyle(.secondary)
                                         if model.saved.contains(address) {
                                             Button { Task { await model.forget(address) } } label: { Image(systemName: "minus.circle") }
                                                 .accessibilityLabel("Forget " + address)

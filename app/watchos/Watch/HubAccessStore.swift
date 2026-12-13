@@ -93,8 +93,6 @@ import Foundation
             await api.resumeSession(token: stored.token)
             if let id = stored.id { try await api.revokeDeviceToken(id: id) }
             else { try await api.logout() }
-        } catch HubError.unauthorized, HubError.http(404) {
-            // Already gone.
         } catch {
             return "Removed from this watch. Check the Apple Watch token in Hub settings when online."
         }

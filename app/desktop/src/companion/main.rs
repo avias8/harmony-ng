@@ -142,6 +142,8 @@ struct Companion {
     forget: Option<account::Profile>,
     filter: Entity<TextField>,
     nearby: Vec<FoundHub>,
+    // Keep last readings in this process only. An IP can be reused by another Hub.
+    picker_ram: std::collections::HashMap<(String, std::net::Ipv4Addr), &'static str>,
     searching: bool,
     login: Option<Origin>,
     preview_only: bool,
@@ -282,6 +284,7 @@ impl Companion {
             forget: None,
             filter,
             nearby: vec![],
+            picker_ram: Default::default(),
             searching: false,
             login: None,
             preview_only,
@@ -536,6 +539,14 @@ impl Companion {
             self.editor = None;
         }
         self.last_check = Instant::now();
+        if let Some(client) = &self.client {
+            let origin = client.origin.display();
+            if let Some(found) = self.nearby.iter().find(|h| {
+                Origin::parse(&h.address.to_string()).is_ok_and(|o| o.display() == origin)
+            }) {
+                self.picker_ram.insert((found.id.clone(), found.address), hub.ram);
+            }
+        }
         self.hub = Some(hub);
         self.online = true;
     }

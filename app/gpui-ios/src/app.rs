@@ -31,9 +31,9 @@ use serde_json::Value;
 
 mod device_panel;
 mod home_screen;
+mod hubs_screen;
 #[cfg(target_vendor = "apple")]
 mod library;
-mod hubs_screen;
 mod navigation;
 mod plugin_screen;
 mod remotes_screen;
@@ -128,6 +128,7 @@ pub struct HngApp {
 
     // Connect
     found: Vec<DiscoveredHub>,
+    picker_memory: discovery::PickerMemory,
     searching: bool,
     search_error: Option<String>,
     address: Entity<TextInput>,
@@ -141,11 +142,16 @@ pub struct HngApp {
     password_request: Option<Task<()>>,
     login_locked: bool,
     sign_in_error: Option<String>,
+    // Invalidate delayed login and logout results, including a return to the same Hub.
+    access_generation: u64,
+    temporary_login: bool,
 
     // Remote
     activities: Vec<Activity>,
     devices: Vec<Device>,
     current: CurrentActivity,
+    activity_revision: u64,
+    sleep_until: Option<Instant>,
     device_states: HashMap<String, DeviceState>,
     loaded: bool,
     remote_error: Option<String>,
@@ -266,6 +272,7 @@ impl HngApp {
             problems: Problems::load(),
             reporting: false,
             found: Vec::new(),
+            picker_memory: Default::default(),
             searching: false,
             search_error: None,
             address,
@@ -277,9 +284,13 @@ impl HngApp {
             password_request: None,
             login_locked: false,
             sign_in_error: None,
+            access_generation: 0,
+            temporary_login: false,
             activities: Vec::new(),
             devices: Vec::new(),
             current: CurrentActivity::default(),
+            activity_revision: 0,
+            sleep_until: None,
             device_states: HashMap::new(),
             loaded: false,
             remote_error: None,
@@ -342,6 +353,11 @@ impl HngApp {
 
     /// Stops what follows the Hub: the event stream, the key sender, held keys.
     fn leave_remote(&mut self) {
+        self.sleep_until = None;
+        self.after_start = None;
+        self.pending = None;
+        self.swiping = None;
+        self.coast = None;
         self.live = None;
         self.tasks.clear();
         self.sender = None;
@@ -357,6 +373,7 @@ impl HngApp {
         if self.searching {
             return;
         }
+        self.found.clear();
         self.searching = true;
         self.search_error = None;
         cx.notify();
@@ -367,12 +384,17 @@ impl HngApp {
             this.update(cx, |this, cx| {
                 this.searching = false;
                 match result {
-                    Ok(hubs) => this.found = hubs,
+                    Ok(hubs) => {
+                        this.picker_memory.reconcile(&hubs);
+                        this.found = hubs;
+                    }
                     Err(e) => this.search_error = Some(e),
                 }
                 cx.notify();
             })
             .ok();
+            cx.background_executor().timer(discovery::FRESH).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
     }
@@ -410,6 +432,8 @@ impl HngApp {
 
         self.password.update(cx, |p, cx| p.set_text("", cx));
         self.screen = Screen::Loading;
+        self.access_generation += 1;
+        let generation = self.access_generation;
         self.connect_error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -423,6 +447,10 @@ impl HngApp {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if this.access_generation != generation || this.screen != Screen::Loading {
+                    return;
+                }
+                this.temporary_login = false;
                 let Ok((hub, login, me)) = result else {
                     this.hub = Some(Hub::new(&origin, None));
                     this.show_sign_in(cx);
@@ -432,7 +460,11 @@ impl HngApp {
                 this.hub = Some(hub);
                 this.login = login;
                 match me {
-                    Ok(me) if !me.auth_enabled || me.authenticated => {
+                    Ok(me) if me.verified() || (!me.auth_enabled && this.login.is_none()) => {
+                        if let Some(login) = this.login.as_mut() {
+                            login.policy = me.lifecycle;
+                            login.role = me.role.unwrap_or_else(|| "user".into());
+                        }
                         store::save_hub(Some(&origin));
                         store::remember_hub(&origin, given.as_deref());
                         this.hub_opened(cx);
@@ -440,9 +472,14 @@ impl HngApp {
                     Ok(_) | Err(HubError::Unauthorized) => {
                         store::save_hub(Some(&origin));
                         store::remember_hub(&origin, given.as_deref());
-                        this.show_sign_in(cx);
+                        if this.login.is_some() {
+                            this.session_rejected(cx);
+                        } else {
+                            this.show_sign_in(cx);
+                        }
                     }
                     Err(e) => {
+                        announce_status(&e);
                         this.note_problem(
                             &format!("Couldn't connect: {e}"),
                             format!("GET {origin}/api/auth/me\n{e:?}"),
@@ -464,7 +501,30 @@ impl HngApp {
 
     // ---- Sign in --------------------------------------------------------------------------------
 
+    fn session_rejected(&mut self, cx: &mut Context<Self>) {
+        if let Some(hub) = &self.hub {
+            // Only evict an explicitly rejected bearer. A malformed or incomplete
+            // account response is not proof that a saved login has expired.
+            let confirmed = hub.rejected();
+            hub.reject();
+            // A session-only login may have failed to replace an older saved grant.
+            if confirmed
+                && !self.temporary_login
+                && let Some(rejected) = hub.token()
+                && let Ok(Some(saved)) = store::load_login(&hub.origin)
+                && saved.token == rejected
+            {
+                store::forget_login(&hub.origin);
+            }
+        }
+        self.remotes.stop();
+        self.show_sign_in(cx);
+        self.sign_in_error = Some(HubError::Unauthorized.to_string());
+        announce_status(&HubError::Unauthorized);
+    }
+
     fn show_sign_in(&mut self, cx: &mut Context<Self>) {
+        self.access_generation += 1;
         self.leave_remote();
         self.home = Default::default();
         self.loaded = false;
@@ -478,6 +538,10 @@ impl HngApp {
     }
 
     fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.submit_login(!cfg!(feature = "manual-hub-selection"), cx);
+    }
+
+    fn submit_login(&mut self, remember: bool, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
         if self.signing_in || self.screen != Screen::SignIn {
             return;
@@ -490,6 +554,8 @@ impl HngApp {
             return;
         }
         self.signing_in = true;
+        self.access_generation += 1;
+        let generation = self.access_generation;
         #[cfg(target_vendor = "apple")]
         self.password_request.take();
         self.sign_in_error = None;
@@ -499,13 +565,24 @@ impl HngApp {
         self.tasks.push(cx.spawn(async move |this, cx| {
             let attempt = hub.clone();
             let result = cx
-                .background_spawn(async move { attempt.sign_in(&username, &password, &name) })
+                .background_spawn(async move {
+                    if remember {
+                        attempt.sign_in(&username, &password, &name)
+                    } else {
+                        attempt.sign_in_once(&username, &password)
+                    }
+                })
                 .await;
             this.update(cx, |this, cx| {
+                if this.access_generation != generation || this.screen != Screen::SignIn {
+                    return;
+                }
                 this.signing_in = false;
                 match result {
                     Ok(login) => {
-                        if let Some(login) = &login
+                        this.temporary_login = !remember;
+                        if remember
+                            && let Some(login) = &login
                             && let Err(e) = store::save_login(&hub.origin, login)
                         {
                             log::warn!("could not keep the token: {e}");
@@ -516,9 +593,15 @@ impl HngApp {
                             );
                         }
                         // A token from an earlier sign-in on this Hub is no longer needed.
-                        if let Some(old) = previous {
+                        if remember
+                            && let Some(old) = previous
+                            && !hub.rejected()
+                        {
                             let h = hub.clone();
-                            cx.background_spawn(async move { h.revoke(&old) }).detach();
+                            cx.background_spawn(async move {
+                                let _ = h.revoke(&old);
+                            })
+                            .detach();
                         }
                         store::remember_hub(&hub.origin, Some(&this.hub_name));
                         this.hub = Some(hub.with_token(login.as_ref().map(|l| l.token.clone())));
@@ -534,6 +617,7 @@ impl HngApp {
                             &format!("Couldn't sign in: {e}"),
                             format!("POST /api/auth/token\n{e:?}"),
                         );
+                        announce_status(&e);
                         this.sign_in_error = Some(e.to_string())
                     }
                 }
@@ -544,14 +628,48 @@ impl HngApp {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
-        if let (Some(hub), Some(login)) = (self.hub.clone(), self.login.take()) {
-            store::forget_login(&hub.origin);
-            cx.background_spawn(async move { hub.revoke(&login) })
-                .detach();
-            self.hub = self.hub.as_ref().map(|h| h.with_token(None));
-        }
-        self.loaded = false;
+        let Some(hub) = self.hub.clone() else { return };
+        let login = self.login.take();
+        let removed = self.temporary_login || store::forget_login(&hub.origin);
+        self.hub = Some(hub.with_token(None));
         self.show_sign_in(cx);
+        self.finish_sign_out(hub, login, removed, cx);
+    }
+
+    fn finish_sign_out(
+        &mut self,
+        hub: Hub,
+        login: Option<StoredLogin>,
+        removed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let generation = self.access_generation;
+        let destination = self.screen;
+        cx.spawn(async move |this, cx| {
+            let confirmed = cx
+                .background_spawn(
+                    async move { login.is_none_or(|login| hub.revoke(&login).is_ok()) },
+                )
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(message) =
+                    sign_out_warning(generation, this.access_generation, removed, confirmed)
+                else {
+                    return;
+                };
+                if this.screen != destination {
+                    return;
+                }
+                match destination {
+                    Screen::SignIn => this.sign_in_error = Some(message.into()),
+                    Screen::Hubs => this.connect_error = Some(message.into()),
+                    _ => return,
+                }
+                announce_message(message);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // ---- Remote: following the Hub --------------------------------------------------------------
@@ -573,8 +691,9 @@ impl HngApp {
             while let Ok(failed) = failures.recv().await {
                 let alive = this.update(cx, |this, cx| {
                     if failed.error == HubError::Unauthorized {
-                        this.show_sign_in(cx);
+                        this.session_rejected(cx);
                     } else {
+                        announce_status(&failed.error);
                         this.problem(
                             format!("Couldn't send {}: {}", failed.command, failed.error),
                             format!(
@@ -608,7 +727,13 @@ impl HngApp {
         self.tasks.push(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
-                let Ok(hub) = this.update(cx, |this, _| {
+                let Ok(hub) = this.update(cx, |this, cx| {
+                    if let Some(deadline) = this.sleep_until {
+                        if deadline <= Instant::now() {
+                            this.sleep_until = None;
+                        }
+                        cx.notify();
+                    }
                     (this.link != Link::Live)
                         .then(|| this.hub.clone())
                         .flatten()
@@ -617,6 +742,10 @@ impl HngApp {
                 };
                 let Some(hub) = hub else { continue };
                 let current = cx.background_spawn(async move { hub.current() }).await;
+                if matches!(current, Err(HubError::Unauthorized)) {
+                    let _ = this.update(cx, |this, cx| this.session_rejected(cx));
+                    return;
+                }
                 if let Ok(current) = current {
                     let alive = this.update(cx, |this, cx| {
                         if this.link != Link::Live {
@@ -633,6 +762,7 @@ impl HngApp {
 
     /// Reads the activities and devices (and, the first time, the current activity) again.
     fn reload(&mut self, with_current: bool, cx: &mut Context<Self>) {
+        let revision = self.activity_revision;
         let Some(hub) = self.hub.clone() else { return };
         self.tasks.retain(|t| !t.is_ready());
         self.tasks.push(cx.spawn(async move |this, cx| {
@@ -659,13 +789,16 @@ impl HngApp {
                         this.remote_map = map;
                         this.loaded = true;
                         this.remote_error = None;
-                        if let Some(current) = current {
+                        if let Some(current) = current
+                            && revision == this.activity_revision
+                        {
                             this.on_activity(current, cx);
                         }
                         this.refresh_keymap();
                     }
-                    Err(HubError::Unauthorized) => this.show_sign_in(cx),
+                    Err(HubError::Unauthorized) => this.session_rejected(cx),
                     Err(e) => {
+                        announce_status(&e);
                         this.note_problem(
                             &format!("Couldn't load the Hub's activities and devices: {e}"),
                             format!("GET /api/activities, /api/inventory\n{e:?}"),
@@ -683,6 +816,14 @@ impl HngApp {
         match event {
             Event::Connected => self.link = Link::Live,
             Event::Disconnected => {
+                // A new socket restores state, never gestures or a deferred favorite.
+                self.after_start = None;
+                self.held = None;
+                self.armed = None;
+                self.swiping = None;
+                self.coast = None;
+                self.pending = None;
+                self.sleep_until = None;
                 let since = Instant::now();
                 self.link = Link::Lost(since);
                 // The banner shows only once the link has been gone for 2 s.
@@ -708,7 +849,13 @@ impl HngApp {
                 })
                 .detach();
             }
-            Event::Unauthorized => return self.show_sign_in(cx),
+            Event::Unauthorized => return self.session_rejected(cx),
+            Event::Forbidden => {
+                self.link = Link::Connecting;
+                let error = HubError::Status(403, String::new());
+                announce_status(&error);
+                self.show_snack(error.to_string(), true, cx);
+            }
             Event::Refused {
                 action,
                 detail,
@@ -729,6 +876,12 @@ impl HngApp {
                 );
             }
             Event::Activity(state) => self.on_activity(state, cx),
+            Event::SleepTimer(timer) => {
+                self.sleep_until = timer
+                    .filter(|_| self.current.state == 2)
+                    .and_then(|t| t.seconds_for(self.current.running_id()))
+                    .map(|seconds| Instant::now() + Duration::from_secs(seconds));
+            }
             Event::Progress(step) => self.on_progress(step),
             Event::Devices { states, full } => {
                 if full {
@@ -773,7 +926,11 @@ impl HngApp {
             }
         }
         let switched = new.running_id() != self.current.running_id();
+        self.activity_revision = self.activity_revision.wrapping_add(1);
         self.current = new;
+        if switched || self.current.state != 2 {
+            self.sleep_until = None;
+        }
         if switched {
             self.device_page = None;
             self.refresh_keymap();
@@ -1315,8 +1472,10 @@ impl HngApp {
                 this.update(cx, |this, cx| {
                     this.pending = None;
                     if e == HubError::Unauthorized {
-                        this.show_sign_in(cx);
+                        this.session_rejected(cx);
                     } else {
+                        announce_status(&e);
+                        this.after_start = None;
                         this.problem(format!("{what}: {e}"), format!("{e:?}"), cx);
                     }
                 })
@@ -1672,6 +1831,15 @@ impl HngApp {
 
         // State strip: only what a source reports (docs/UI_DESIGN.md 9).
         let mut chips: Vec<(String, Hsla)> = Vec::new();
+        if let Some(deadline) = self.sleep_until {
+            let minutes = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis()
+                .div_ceil(60_000);
+            if minutes > 0 {
+                chips.push((format!("Sleep in {minutes} min"), theme::text()));
+            }
+        }
         for d in &devices {
             if let Some(s) = self.device_states.get(&d.id) {
                 for (i, fact) in s.facts().into_iter().enumerate() {
@@ -3041,7 +3209,8 @@ impl HngApp {
                     )
                     // the Hub's name opens the Hubs screen: another Hub is a tap away
                     .when(on_remote || on_home, |d| {
-                        d.child(ui::icon("chevron-down", 16., theme::muted()))
+                        d.when_some(self.selected_ram(), |d, ram| d.child(ui::subtitle(ram)))
+                            .child(ui::icon("chevron-down", 16., theme::muted()))
                             .active(|s| s.opacity(0.7))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
                     }),
@@ -3076,7 +3245,7 @@ impl HngApp {
                 .rounded(px(14.))
                 .bg(theme::key())
                 .child(ui::dot(theme::warning()))
-                .child(ui::subtitle("Can't reach the Hub. Reconnecting…"))
+                .child(ui::subtitle("Hub unavailable. Reconnecting…"))
         })
     }
 }
@@ -3411,4 +3580,74 @@ mod tests {
         assert_eq!(k("ctrl-up"), None);
         assert_eq!(k("z"), None);
     }
+}
+
+fn sign_out_warning(
+    started: u64,
+    current: u64,
+    removed: bool,
+    confirmed: bool,
+) -> Option<&'static str> {
+    if started != current {
+        return None;
+    }
+    match (removed, confirmed) {
+        (true, true) => None,
+        (true, false) => {
+            Some("Signed out here. The Hub didn’t confirm sign-out. Access may still be active.")
+        }
+        (false, true) => Some("Couldn’t remove the saved login from Keychain."),
+        (false, false) => {
+            Some("Couldn’t remove the saved login from Keychain. The Hub didn’t confirm sign-out.")
+        }
+    }
+}
+
+#[test]
+fn sign_out_notices_are_scoped_to_the_original_screen() {
+    assert!(sign_out_warning(1, 1, true, true).is_none());
+    assert!(
+        sign_out_warning(1, 1, true, false)
+            .unwrap()
+            .contains("didn’t confirm")
+    );
+    assert!(
+        sign_out_warning(1, 1, false, true)
+            .unwrap()
+            .contains("Keychain")
+    );
+    assert!(
+        sign_out_warning(1, 1, false, false)
+            .unwrap()
+            .contains("didn’t confirm")
+    );
+    assert!(sign_out_warning(1, 2, false, false).is_none());
+}
+
+fn announce_status(error: &HubError) {
+    #[cfg(target_vendor = "apple")]
+    if matches!(
+        error,
+        HubError::Unauthorized | HubError::Status(403 | 502..=504, _) | HubError::Unreachable(_)
+    ) {
+        announce_message(&error.to_string());
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = error;
+}
+
+fn announce_message(text: &str) {
+    #[cfg(target_vendor = "apple")]
+    {
+        unsafe extern "C" {
+            fn hng_announce_status(message: *const std::ffi::c_char);
+        }
+        let Ok(message) = std::ffi::CString::new(text) else {
+            return;
+        };
+        // Only called from GPUI's main-thread update closures. Swift copies synchronously.
+        unsafe { hng_announce_status(message.as_ptr()) };
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = text;
 }

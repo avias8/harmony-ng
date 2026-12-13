@@ -164,11 +164,15 @@ impl Origin {
 
 #[derive(Clone)]
 pub struct Client {
+    memory: ram::ConnectionRam,
     pub origin: Origin,
     agent: Agent,
     token: Option<Zeroizing<String>>,
     access: Option<Access>,
 }
+
+#[path = "../../../companion_ram.rs"]
+mod ram;
 
 impl Client {
     pub fn new(origin: Origin) -> Self {
@@ -187,6 +191,7 @@ impl Client {
             agent,
             token: None,
             access: None,
+            memory: Default::default(),
         }
     }
     pub fn signed_in(&self) -> bool {
@@ -196,6 +201,7 @@ impl Client {
         if access.target().origin() != self.origin.display() {
             return Err(Error::Address);
         }
+        self.memory = Default::default();
         self.access = Some(access);
         Ok(())
     }
@@ -316,6 +322,7 @@ impl Client {
         if !account::temporary_bearer(&token) {
             return Err(Error::Invalid);
         }
+        self.memory = Default::default();
         self.token = Some(Zeroizing::new(token));
         Ok(())
     }
@@ -347,6 +354,10 @@ impl Client {
         if !status["hub_name"].is_string() {
             return Err(Error::Invalid);
         }
+        let ram = self.memory.read(&status, || match self.request("system-info", None) {
+            Err(Error::Network | Error::Invalid | Error::Http(_)) => Ok(Value::Null),
+            result => result,
+        })?;
         let acts = self.request("activities", None)?["activities"].take();
         let devices = self.request("inventory", None)?["devices"].take();
         let rf = self.optional("rf/status")?;
@@ -357,6 +368,7 @@ impl Client {
         };
         let state = self.request("activity", None)?;
         let mut hub = Hub::from_json(status, acts, devices, state).ok_or(Error::Invalid)?;
+        hub.ram = ram;
         if rf.is_object() {
             hub.remotes.apply_rf_status(&rf);
         }
@@ -685,6 +697,32 @@ mod tests {
             calls
         });
         (Client::new(origin), worker)
+    }
+
+    #[test]
+    fn legacy_memory_once_per_connection_and_only_for_admin() {
+        let mut responses = Vec::new();
+        for (index, status) in [
+            r#"{"hub_name":"Den","role":"admin"}"#,
+            r#"{"hub_name":"Den","role":"admin"}"#,
+            r#"{"hub_name":"Den","role":"user"}"#,
+            r#"{"hub_name":"Den","role":"admin","mem_total_kb":61000}"#,
+        ].into_iter().enumerate() {
+            responses.push(("200 OK", status));
+            if index == 0 {
+                responses.push(("200 OK", r#"{"mem_total_kb":29100}"#));
+            }
+            for body in [r#"{"activities":[]}"#, r#"{"devices":[]}"#, "{}", "{}", r#"{"activity":1,"state":2}"#] {
+                responses.push(("200 OK", body));
+            }
+        }
+        let (client, worker) = local_fixture(responses);
+        for expected in ["32 MB RAM", "32 MB RAM", "RAM unknown", "64 MB RAM"] {
+            assert_eq!(client.clone().load().unwrap().ram, expected);
+        }
+        let requests = worker.join().unwrap();
+        assert_eq!(requests[1].0, "GET /api/system-info HTTP/1.1");
+        assert_eq!(requests.iter().filter(|(path, _)| path.contains("system-info")).count(), 1);
     }
 
     #[test]

@@ -58,7 +58,7 @@ struct Handsets: View {
                     note = "No remote found. Hold both buttons and try again."
                 } catch HubError.unauthorized { model.handle(HubError.unauthorized, from: api) }
                 catch HubError.http(404) { note = "This Hub needs firmware with PS3 remote support." }
-                catch { note = error.localizedDescription }
+                catch { note = HubError.message(for: error) }
             }
         }
     }

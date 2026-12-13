@@ -156,6 +156,7 @@ struct RetryConnection: View {
 
     var body: some View {
         Button("Retry Hub", systemImage: "wifi.exclamationmark") { Task { await model.refresh() } }
+            .accessibilityHint("Hub unavailable. Try connecting again.")
             .tint(.orange)
             .disabled(model.busy)
     }

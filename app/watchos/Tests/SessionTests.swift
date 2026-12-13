@@ -45,6 +45,18 @@ import XCTest
         }
     }
 
+    func testRejectedWhileRememberingDoesNotOpenDashboard() async throws {
+        let model = session("expiredAtIssue")
+        await model.connect(origin)
+        var form = HubLogin()
+        form.fill(username: "admin", password: "demo")
+        await model.connect(origin, login: form, remember: true)
+        XCTAssertTrue(model.needsLogin)
+        XCTAssertNil(model.hub)
+        XCTAssertNil(try vault.read(origin))
+        XCTAssertEqual(model.message, HubError.unauthorized.localizedDescription)
+    }
+
     func testIncorrectLoginAndStaleSubmission() async throws {
         let model = session()
         await model.connect(origin)
@@ -138,10 +150,12 @@ import XCTest
         let offline = session("offline")
         await offline.resume()
         XCTAssertNotNil(offline.message)
+        XCTAssertEqual(offline.message, HubError.unavailable)
         XCTAssertFalse(offline.needsLogin)
         XCTAssertNotNil(try vault.read(origin))
         let revoked = session("revoked")
         await revoked.resume()
+        XCTAssertEqual(revoked.message, HubError.unauthorized.localizedDescription)
         XCTAssertTrue(revoked.needsLogin)
         XCTAssertNil(try vault.read(origin))
         XCTAssertNil(revoked.access.last)

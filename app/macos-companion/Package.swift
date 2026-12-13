@@ -10,5 +10,7 @@ let package = Package(
         .product(name: "DeviceLibrary", package: "device-library")],
       path: "Sources"),
     .testTarget(
-      name: "HarmonyMacTests", dependencies: ["HarmonyMac"], path: "Tests", exclude: ["fixture.py"]),
+      name: "HarmonyMacTests",
+      dependencies: ["HarmonyMac", .product(name: "DeviceLibrary", package: "device-library")],
+      path: "Tests", exclude: ["fixture.py"]),
   ])
