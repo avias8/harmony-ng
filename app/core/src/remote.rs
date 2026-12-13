@@ -33,8 +33,10 @@ pub fn run(
     action: &str,
     target: &str,
 ) -> Result<Handset, String> {
-    if !matches!(action, "check" | "install" | "first-install" | "root" | "bundle")
-        || (matches!(action, "install" | "first-install" | "root") && !valid_token(target))
+    if !matches!(
+        action,
+        "check" | "usb-check" | "install" | "first-install" | "root" | "bundle" | "bundle-full"
+    ) || (matches!(action, "install" | "first-install" | "root") && !valid_token(target))
     {
         return Err("request".into());
     }
@@ -60,7 +62,11 @@ pub fn run(
         command.env("HNG_ROOT_CONFIRM", target);
     }
     let reply = command
-        .arg(action)
+        .arg(if action == "bundle-full" {
+            "bundle"
+        } else {
+            action
+        })
         // Keep the local unit fingerprint out of the command line, including on retries.
         .env("HNG_HANDSET_EXPECTED", target)
         .stdin(Stdio::null())
@@ -93,7 +99,10 @@ fn parse(
     if msg["version"] != version {
         return Err("bundle".into());
     }
-    if action == "bundle" {
+    if action == "bundle-full" && msg["first_install"] != true {
+        return Err("upgrade_only".into());
+    }
+    if matches!(action, "bundle" | "bundle-full") {
         return Ok(Handset::default());
     }
     let handset: Handset = serde_json::from_value(msg).map_err(|_| "identity")?;
@@ -101,7 +110,7 @@ fn parse(
         return Err("identity".into());
     }
     match (action, handset.state) {
-        ("check", State::Stock)
+        ("check" | "usb-check", State::Stock)
             if handset
                 .stock_version
                 .as_deref()
@@ -174,6 +183,13 @@ mod tests {
             assert!(reply(state, &id).is_err());
         }
         // root must carry a target unit at all.
-        assert!(run(std::path::Path::new("/none"), "4.0.2", Some("x"), "root", "").is_err());
+        assert!(run(
+            std::path::Path::new("/none"),
+            "4.0.2",
+            Some("x"),
+            "root",
+            ""
+        )
+        .is_err());
     }
 }
