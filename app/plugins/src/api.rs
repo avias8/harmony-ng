@@ -341,9 +341,12 @@ pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem>
             } else {
                 Source::Hub
             };
-            let offer = serde_json::from_value::<Offer>(v).ok()?;
+            let mut offer = serde_json::from_value::<Offer>(v).ok()?;
+            // The bridge's pairing flow comes exclusively from its built-in pin.
+            offer.pairing = None;
             Some(Offer { source, ..offer })
         })
+        .filter(|o| !o.download_url.trim().is_empty())
         .filter(|o| o.sha256.len() == 64 && o.sha256.chars().all(|c| c.is_ascii_hexdigit()))
         .collect())
 }

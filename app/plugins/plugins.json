@@ -15,6 +15,7 @@
   },
   {
     "id": "apple-tv",
+    "kind": "device",
     "name": "Apple TV (Companion Link)",
     "version": "1.1.0",
     "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",

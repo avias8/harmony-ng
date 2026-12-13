@@ -2445,6 +2445,7 @@ pub(crate) mod sim {
                 .iter()
                 .map(|(id, name, _)| Offer {
                     id: (*id).to_owned(),
+                    kind: plugins::Kind::Device,
                     name: (*name).to_owned(),
                     version: "1.0.0".to_owned(),
                     description: String::new(),
@@ -2468,6 +2469,7 @@ pub(crate) mod sim {
             0,
             Offer {
                 id: "hello-plugin".to_owned(),
+                kind: plugins::Kind::Device,
                 name: "Hello plugin".to_owned(),
                 version: "1.1.0".to_owned(),
                 description: "An example that answers a test command.".to_owned(),

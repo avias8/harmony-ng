@@ -61,9 +61,24 @@ pub struct Installed {
     pub manifest: Option<Manifest>,
 }
 
+/// Direction of control. Legacy catalogs and manifests describe devices.
+/// A device plugin can have "remote" in its name (for example PS5 Remote Play).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Device,
+    Remote,
+}
+
+/// The PS3 Blu-ray remote is an input even when a Hub omits its metadata.
+pub const PS3_BD_REMOTE_ID: &str = "ps3-bd-remote";
+
 /// The parts of a plugin's manifest the apps read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
+    #[serde(default)]
+    pub kind: Kind,
     #[serde(default)]
     pub pairing: Option<pair::PairSpec>,
     /// Where the plugin is published, which tells two plugins of one id apart.
@@ -132,6 +147,8 @@ pub enum Source {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Offer {
     pub id: String,
+    #[serde(default)]
+    pub kind: Kind,
     pub name: String,
     pub version: String,
     #[serde(default)]
@@ -254,6 +271,29 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
 }
 
 impl Entry {
+    /// Matter has its own smart-home flow. Accept input metadata from either
+    /// side of a merge, but never use an unrelated offer to label a local plugin.
+    pub fn kind(&self) -> Option<Kind> {
+        match self.id() {
+            matter::MATTER_ID => None,
+            PS3_BD_REMOTE_ID => Some(Kind::Remote),
+            _ => {
+                let manifest = self.installed.as_ref().and_then(|i| i.manifest.as_ref());
+                let remote = manifest.is_some_and(|m| m.kind == Kind::Remote)
+                    || (self.offer.as_ref().is_some_and(|o| o.kind == Kind::Remote)
+                        && !matches!(self.state(), State::OtherSource { .. }));
+                Some(if remote { Kind::Remote } else { Kind::Device })
+            }
+        }
+    }
+
+    /// Only a controlled device can be added through the device setup form.
+    pub fn device_setup(&self) -> Option<(&Installed, &pair::DeviceDefinition)> {
+        let installed = self.installed.as_ref()?;
+        let definition = installed.device_definition.as_ref()?;
+        (self.kind() == Some(Kind::Device)).then_some((installed, definition))
+    }
+
     pub fn id(&self) -> &str {
         self.offer
             .as_ref()
@@ -326,6 +366,7 @@ fn fork_update(pin: &Offer, candidate: &Offer) -> bool {
     let v = &candidate.version;
     if candidate.source != Source::Fork
         || candidate.id != pin.id
+        || candidate.kind != pin.kind
         || !candidate.compatible
         || candidate.homepage != pin.homepage
         || !matches!(candidate.unpacked_bytes, Some(1..))
@@ -362,7 +403,11 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
             pin.unpacked_bytes = newer.unpacked_bytes;
         }
     }
-    for mut offer in pins.into_iter().chain(market) {
+    // Reserved ids may only advance a trusted pin above, never stand alone.
+    let community = market
+        .into_iter()
+        .filter(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID));
+    for mut offer in pins.into_iter().chain(community) {
         if matches!(offer.id.as_str(), "apple-tv" | matter::MATTER_ID) {
             let reason = if on_hub.platform.as_deref() != Some("v4") {
                 Some("This download needs a v4 Hub running the Harmony-NG fork. Check for a Hub update in Setup")
@@ -451,6 +496,7 @@ pub(crate) mod tests {
     pub fn offer(id: &str, version: &str) -> Offer {
         Offer {
             id: id.to_owned(),
+            kind: Kind::Device,
             name: id.to_owned(),
             version: version.to_owned(),
             description: String::new(),
@@ -544,6 +590,7 @@ pub(crate) mod tests {
                 ("sha256", json!("bad")),
                 ("version", json!("3.1.2-beta")),
                 ("platform", json!("v4-time64")),
+                ("kind", json!("remote")),
                 ("compatible", json!(false)),
                 ("homepage", json!("https://example.invalid")),
                 ("unpacked_bytes", json!(null)),
@@ -553,6 +600,66 @@ pub(crate) mod tests {
                 assert_eq!(select(&other, &hub).offer.unwrap().version, old, "{key}");
             }
         }
+    }
+
+    #[test]
+    fn input_plugins_are_identified_by_catalog_or_manifest_not_by_name() {
+        use serde_json::json;
+        let body = json!({"marketplace": [
+            {"id":"ps5-remote","name":"Remote Play","version":"1","download_url":"https://example.invalid/device","sha256":"a".repeat(64)},
+            {"id":"handset","name":"Handset","version":"2","kind":"remote","pairing":"matter",
+             "download_url":"https://example.invalid/input","sha256":"b".repeat(64)},
+            {"id":PS3_BD_REMOTE_ID,"name":"PS3","version":"1","kind":"remote","download_url":"","sha256":"c".repeat(64)}
+        ]});
+        let market = api::read_marketplace(200, body.to_string().as_bytes()).unwrap();
+        assert_eq!(market.len(), 2);
+        assert_eq!(market[0].kind, Kind::Device);
+        assert_eq!(market[1].kind, Kind::Remote);
+        assert_eq!(market[1].pairing, None);
+        let hub: OnHub = serde_json::from_value(json!({"plugins": [
+            {"id":"ps5-remote","name":"Console","version":"1","manifest":{"pairing":{"type":"listen"}},"device_definition":{}},
+            {"id":"handset","name":"Handset","version":"1","manifest":{},"device_definition":{}},
+            {"id":"keys","name":"Keys","version":"1","manifest":{"kind":"remote"},"device_definition":{}},
+            {"id":PS3_BD_REMOTE_ID,"name":"PS3","version":"1"},
+            {"id":"legacy","name":"Legacy","version":"1"}
+        ]})).unwrap();
+        let entries = library(vec![], market, &hub);
+        assert_eq!(entries[0].kind(), Some(Kind::Device));
+        assert!(entries[0].device_setup().is_some());
+        assert!(entries[1].can_install(), "a community input update");
+        for entry in &entries[1..4] {
+            assert_eq!(entry.kind(), Some(Kind::Remote), "{}", entry.id());
+            assert!(entry.device_setup().is_none());
+        }
+        assert_eq!(entries[3].state(), State::InstalledOnly);
+        assert_eq!(entries[4].kind(), Some(Kind::Device));
+    }
+
+    #[test]
+    fn only_the_pins_can_offer_matter_and_apple_tv() {
+        let hub: OnHub =
+            serde_json::from_str(r#"{"platform":"v4","ipv6_available":true,"plugins":[]}"#)
+                .unwrap();
+        let mut market = vec![offer(matter::MATTER_ID, "9"), offer("apple-tv", "9")];
+        for row in &mut market {
+            row.kind = Kind::Remote;
+        }
+        market.push(offer("roku-ecp", "1"));
+        let entries = library(built_in(), market.clone(), &hub);
+        assert_eq!(entries[0].kind(), None);
+        assert_eq!(entries[1].kind(), Some(Kind::Device));
+        for entry in &entries[..2] {
+            assert!(entry
+                .offer
+                .as_ref()
+                .unwrap()
+                .download_url
+                .starts_with("https://github.com/avias8/"));
+        }
+        let without_pins = library(vec![], market, &hub);
+        assert_eq!(without_pins.len(), 1);
+        assert_eq!(without_pins[0].id(), "roku-ecp");
+        assert!(without_pins[0].can_install());
     }
 
     #[test]
