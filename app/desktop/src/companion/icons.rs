@@ -1,6 +1,6 @@
 //! Small embedded line icons. Decode once per glyph and colour, never per frame.
 use gpui::{img, prelude::*, px, ImageFormat, RenderImage};
-use hng_desktop::bundled_image;
+use crate::bundled_image;
 use std::{
     cell::RefCell,
     collections::HashMap,

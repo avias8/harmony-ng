@@ -261,7 +261,31 @@ impl Client {
         }
         Ok(())
     }
+    pub fn equipment(
+        &self,
+        call: hng_core::hub::plugins::api::Call,
+    ) -> std::result::Result<Value, String> {
+        let path = match call.path {
+            "/ir/new-device" => "new-device",
+            path => path
+                .strip_prefix("/api/")
+                .ok_or("Unsupported Hub action.")?,
+        };
+        let body = call
+            .body
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| "Invalid Hub request.")?;
+        self.request_timeout(path,body,call.timeout).map_err(|e|match e{
+            Error::Http(409)=>"This item is busy or in use. Check devices, activity steps and button bindings first.".to_string(),
+            other=>other.message(),
+        })
+    }
     fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
+        self.request_timeout(path, body, Duration::from_secs(12))
+    }
+    fn request_timeout(&self, path: &str, body: Option<Value>, timeout: Duration) -> Result<Value> {
         self.verify_peer()?;
         let url = format!("{}/api/{path}", self.origin.url(false));
         let reply = if let Some(body) = body {
@@ -269,7 +293,10 @@ impl Client {
             if let Some(token) = self.bearer() {
                 req = req.header("Authorization", format!("Bearer {token}"));
             }
-            req.send(body.to_string())
+            req.config()
+                .timeout_global(Some(timeout))
+                .build()
+                .send(body.to_string())
         } else {
             let mut req = self.agent.get(&url);
             if let Some(token) = self.bearer() {
@@ -281,7 +308,7 @@ impl Client {
                     .build()
                     .call()
             } else {
-                req.call()
+                req.config().timeout_global(Some(timeout)).build().call()
             }
         };
         let mut reply = reply.map_err(|_| Error::Network)?;

@@ -1273,6 +1273,14 @@ impl Setup {
                     |this, _, cx| this.leave_optional(true, cx))),
             ).into_any_element();
         }
+        if !busy && !p.adding_repository {
+            content = content.child(secondary_button(
+                "manage-gear",
+                "Add or manage devices and remotes",
+                cx,
+                |this, _, cx| this.show_gear(cx),
+            ));
+        }
         let mut choices = div().flex().flex_wrap().gap_2();
         for (i, kind) in [Kind::Device, Kind::Remote].into_iter().enumerate() {
             choices = choices.child(row_button(
@@ -1747,6 +1755,7 @@ impl Setup {
     pub fn open_plugins_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
         sim::reset(state != "plugins-sign-in-off" && state != "plugins-turn-on-short");
         self.begin(Flow::Plugins, window, cx);
+        self.gear_start = state == "plugins-equipment";
         if state == "plugins-hub" {
             return;
         }

@@ -709,6 +709,14 @@ impl Setup {
         if cfg!(windows) {
             top = top.child(self.account_status(cx));
         }
+        if r.busy.is_none() && !r.link_lost {
+            top = top.child(secondary_button(
+                "remote-gear",
+                "Add or manage remotes and devices",
+                cx,
+                |this, _, cx| this.show_gear(cx),
+            ));
+        }
         if r.link_lost {
             let m = text::link_lost(DEVICE);
             top = top.child(problem_card(m.title, m.detail));

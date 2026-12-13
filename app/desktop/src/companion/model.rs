@@ -85,7 +85,7 @@ pub struct Device {
 }
 
 impl Device {
-    fn from_row(raw: Value) -> Option<Self> {
+    pub(super) fn from_row(raw: Value) -> Option<Self> {
         let key = id(&raw["id"])?;
         let commands = raw["commands"]
             .as_array()

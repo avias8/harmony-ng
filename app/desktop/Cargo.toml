@@ -20,7 +20,7 @@ path = "src/companion/main.rs"
 required-features = ["companion"]
 
 [features]
-companion = ["dep:ureq", "dep:rustls", "dep:tungstenite"]
+companion = ["dep:tungstenite"]
 upgrade-only = ["hng-core/remote-update-only"]
 # Windows USB setup for stock firmware with existing owner access, plus upgrades.
 owner-setup = ["hng-core/remote-update-only"]
@@ -34,8 +34,8 @@ hng-core = { path = "../core" }
 serde_json = "1"
 zeroize = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"], optional = true }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"], optional = true }
 
 [dev-dependencies]

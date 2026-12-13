@@ -587,7 +587,24 @@ impl Companion {
         if hub.activities.is_empty() {
             items = items.child(small("No activities yet").p_2());
         }
-        items = items.child(caption("DEVICES").px_2().mt_5().mb_1());
+        items = items.child(
+            line()
+                .px_2()
+                .mt_4()
+                .h(px(36.))
+                .justify_between()
+                .child(caption("DEVICES"))
+                .when(hub.admin, |v| {
+                    v.child(icon_button(
+                        "add-device",
+                        "plus",
+                        "Add or manage devices",
+                        self.may_operate(),
+                        cx,
+                        |this, _, cx| this.open_equipment(Area::Devices, cx),
+                    ))
+                }),
+        );
         for (i, d) in hub.devices.iter().enumerate() {
             let page = Page::Device(d.id.clone());
             let row = label_row(
@@ -1315,13 +1332,29 @@ impl Companion {
         stack()
             .p_6()
             .gap_4()
-            .child(title("Remotes"))
+            .child(
+                line()
+                    .flex_wrap()
+                    .gap_3()
+                    .justify_between()
+                    .child(title("Remotes"))
+                    .when(hub.admin, |v| {
+                        v.child(button(
+                            "add-remotes",
+                            "Add or manage remotes",
+                            Style::Accent,
+                            self.may_operate(),
+                            cx,
+                            |this, _, cx| this.open_equipment(Area::Remotes, cx),
+                        ))
+                    }),
+            )
             .child(small(if self.demo() {
                 "Simulate a key to see live feedback."
             } else if !self.live {
                 "Live key feedback needs the Hub’s event connection."
             } else {
-                "Press any button on a paired remote to test it. Pair new remotes in Setup."
+                "Press any button on a paired remote to test it."
             }))
             .when_some(self.remote_feedback.last.as_ref(), |v, (name, key)| {
                 v.child(

@@ -74,6 +74,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 const LOOK_HELP_AFTER: Duration = Duration::from_secs(25);
 
 struct Setup {
+    gear: Option<Entity<hng_desktop::equipment::Panel>>,
+    gear_demo: Option<hng_desktop::equipment::Link>,
+    gear_start: bool,
     backend: Backend,
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
@@ -213,6 +216,9 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
+            gear: None,
+            gear_demo: None,
+            gear_start: false,
             #[cfg(target_os = "linux")]
             usb_page: linux::UsbPage::Closed,
             upgrade: None,
@@ -579,6 +585,9 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.gear.is_some() {
+            return;
+        }
         if self.handset.is_some() {
             return;
         }
@@ -717,6 +726,70 @@ impl Setup {
     }
 }
 
+impl Setup {
+    fn gear_session(&self) -> Option<&hng_core::hub::plugins::Session> {
+        if self.step != flows::WORK || self.accounts.open() {
+            return None;
+        }
+        match self.flow {
+            Some(Flow::Plugins)
+                if !self.plugins.matter_direct
+                    && self.plugins.busy.is_none()
+                    && self.plugins.device.is_none()
+                    && self.plugins.connect.is_none()
+                    && self.plugins.matter.is_none() =>
+            {
+                self.plugins.session.as_ref()
+            }
+            Some(Flow::Remotes) if self.remotes.busy.is_none() => self.remotes.session.as_ref(),
+            _ => None,
+        }
+        .filter(|s| s.signed_in())
+    }
+    fn show_gear(&mut self, cx: &mut Context<Self>) {
+        use hng_desktop::equipment::{Area, Event, Link, Panel};
+        let Some(session) = self.gear_session().cloned() else {
+            return;
+        };
+        let area = if self.flow == Some(Flow::Plugins) {
+            Area::Devices
+        } else {
+            Area::Remotes
+        };
+        let link = if self.backend == Backend::Simulated {
+            self.gear_demo.get_or_insert_with(||Link::preview(vec![
+                serde_json::json!({"id":"1","name":"Living room TV","manufacturer":"Sony","model":"BRAVIA","type":"TV","controlPort":7,"commands":[{"name":"Volume up"},{"name":"Power"}]}),
+                serde_json::json!({"id":"2","name":"Apple TV","config":{"host":"192.0.2.43","port":0},"type":"plugin:apple-tv","plugin":"apple-tv","commands":[{"name":"Play"},{"name":"Pause"},{"name":"Home"}]})
+            ],vec!["apple-tv".into(),hng_core::hub::plugins::PS3_BD_REMOTE_ID.into()])).clone()
+        } else {
+            Link::setup(session.clone())
+        };
+        let panel = cx.new(|cx| Panel::new(link, area, true, session.host.as_str().to_owned(), cx));
+        cx.subscribe(&panel, move |this, entity, _: &Event, cx| {
+            if this.gear.as_ref() != Some(&entity) {
+                return;
+            }
+            this.gear = None;
+            if this.gear_session().is_none_or(|s| s.host != session.host) {
+                cx.notify();
+                return;
+            }
+            if this.flow == Some(Flow::Plugins) {
+                if let Some((installed, entries)) = entity.read(cx).snapshot() {
+                    this.plugins.entries = entries;
+                    this.plugins.on_hub = Some(installed);
+                }
+            } else if let Some(hands) = entity.read(cx).demo_remotes() {
+                this.remotes.remotes = hands;
+            }
+            cx.notify()
+        })
+        .detach();
+        self.gear = Some(panel);
+        self.gear_start = false;
+        cx.notify()
+    }
+}
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
@@ -724,7 +797,13 @@ impl Render for Setup {
             self.check_expiry(cx);
         }
         self.remotes.viewport_h = f32::from(window.viewport_size().height);
+        if self.gear_session().is_none() {
+            self.gear = None
+        } else if self.gear_start {
+            self.show_gear(cx)
+        }
         let body = match (self.flow, self.step) {
+            _ if self.gear.is_some() => self.gear.clone().unwrap().into_any_element(),
             #[cfg(target_os = "linux")]
             _ if !matches!(self.usb_page, linux::UsbPage::Closed) => self.usb_screen(cx),
             _ if self.handset.is_some() => self.handset_view(cx),
@@ -761,20 +840,22 @@ impl Render for Setup {
             .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(15.0))
-            .child(top_bar(
-                self.upgrade
-                    .as_ref()
-                    .map_or(self.flow.filter(|_| self.handset.is_none()), |_| {
-                        Some(Flow::Update)
-                    }),
-                self.upgrade
-                    .as_ref()
-                    .map_or(self.step, |g| g.stage as usize),
-                self.backend,
-                self.plugins.after_install,
-                self.accounts.open(),
-                self.plugins.matter_direct || self.plugins.matter.is_some(),
-            ))
+            .when(self.gear.is_none(), |v| {
+                v.child(top_bar(
+                    self.upgrade
+                        .as_ref()
+                        .map_or(self.flow.filter(|_| self.handset.is_none()), |_| {
+                            Some(Flow::Update)
+                        }),
+                    self.upgrade
+                        .as_ref()
+                        .map_or(self.step, |g| g.stage as usize),
+                    self.backend,
+                    self.plugins.after_install,
+                    self.accounts.open(),
+                    self.plugins.matter_direct || self.plugins.matter.is_some(),
+                ))
+            })
             .child(body)
     }
 }

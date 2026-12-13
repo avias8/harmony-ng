@@ -6,7 +6,7 @@ mod api;
 mod demo;
 mod edit;
 mod editor;
-mod icons;
+use hng_desktop::icons;
 mod map_view;
 mod mapper;
 mod model;
@@ -26,6 +26,7 @@ use hng_core::hub::{
     remotes::{self, Lights},
 };
 use hng_desktop::account_form::{self, Choice, Form, Selection, SignIn, Submission};
+use hng_desktop::equipment::{self, Area, Link, Panel};
 use hng_desktop::{
     remote_art,
     text_field::{self, TextField},
@@ -164,6 +165,8 @@ struct Companion {
     tab: Tab,
     sidebar: bool,
     editor: Option<Editor>,
+    library: Option<Entity<Panel>>,
+    demo_link: Option<Link>,
     mapper: Option<mapper::Draft>,
     demo_maps: std::collections::HashMap<String, Value>,
     pending: Option<&'static str>,
@@ -308,6 +311,8 @@ impl Companion {
             tab: Tab::Pad,
             sidebar: false,
             editor: None,
+            library: None,
+            demo_link: None,
             mapper: None,
             demo_maps: Default::default(),
             pending: None,
@@ -337,6 +342,65 @@ impl Companion {
         app
     }
 
+    fn open_equipment(&mut self, area: Area, cx: &mut Context<Self>) {
+        if !self.may_operate() {
+            return;
+        }
+        let Some(hub) = self.hub.as_ref().filter(|h| h.admin) else {
+            return;
+        };
+        let source = if let Some(client) = self.client.clone() {
+            Link::live(move |call| client.equipment(call))
+        } else {
+            self.demo_link
+                .get_or_insert_with(|| {
+                    Link::preview(
+                        hub.devices.iter().map(|d| d.raw.clone()).collect(),
+                        vec![
+                            "apple-tv".into(),
+                            hng_core::hub::plugins::PS3_BD_REMOTE_ID.into(),
+                        ],
+                    )
+                })
+                .clone()
+        };
+        let session = self.session;
+        let panel = cx.new(|cx| Panel::new(source, area, false, hub.name.clone(), cx));
+        cx.subscribe(&panel, move |this, entity, ev: &equipment::Event, cx| {
+            if this.session != session || this.library.as_ref() != Some(&entity) {
+                return;
+            }
+            let panel = entity.read(cx);
+            let dirty = panel.changed();
+            if let Some(h) = &mut this.hub {
+                if let Some(rows) = panel.demo_devices() {
+                    h.devices = rows
+                        .into_iter()
+                        .filter_map(model::Device::from_row)
+                        .collect()
+                }
+                if let Some(hands) = panel.demo_remotes() {
+                    h.remotes = hands
+                }
+            }
+            this.library = None;
+            if let equipment::Event::Map(remote) = ev {
+                this.page = Page::Remotes;
+                if !this.need_sync && (this.demo() || !dirty) {
+                    this.open_map(remote.clone(), cx)
+                } else {
+                    this.refresh_then_map(Some(remote.clone()), cx)
+                }
+            } else if (dirty || this.need_sync) && !this.demo() {
+                this.refresh(cx)
+            }
+            cx.notify()
+        })
+        .detach();
+        self.sidebar = false;
+        self.library = Some(panel);
+        cx.notify()
+    }
     fn demo(&self) -> bool {
         self.hub.is_some() && self.client.is_none()
     }
@@ -345,6 +409,7 @@ impl Companion {
             && self.pending.is_none()
             && self.editor.is_none()
             && self.mapper.is_none()
+            && self.library.is_none()
             && !self.need_sync
             && self.hub.as_ref().is_some_and(|h| !h.state.busy)
     }
@@ -528,6 +593,7 @@ impl Companion {
         if self.pending.is_some()
             || self.editor.is_some()
             || self.mapper.is_some()
+            || self.library.is_some()
             || self.preview_only
         {
             return;
@@ -580,6 +646,8 @@ impl Companion {
         self.stream = None;
         self.client = None;
         self.mapper = None;
+        self.library = None;
+        self.demo_link = None;
         self.demo_maps.clear();
         self.hub = None;
         self.online = false;
@@ -607,6 +675,7 @@ impl Companion {
             || self.pending.is_some()
             || self.editor.is_some()
             || self.mapper.is_some()
+            || self.library.is_some()
         {
             return;
         }
@@ -666,7 +735,7 @@ impl Companion {
     }
 
     fn choose(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.is_some() || self.mapper.is_some() {
+        if self.editor.is_some() || self.mapper.is_some() || self.library.is_some() {
             return;
         }
         self.follow = self.hub.as_ref().is_some_and(|h| page == h.selected());
@@ -682,7 +751,14 @@ impl Companion {
         cx.notify();
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.pending.is_some() || self.editor.is_some() || self.mapper.is_some() {
+        self.refresh_then_map(None, cx)
+    }
+    fn refresh_then_map(&mut self, remote: Option<remotes::Remote>, cx: &mut Context<Self>) {
+        if self.pending.is_some()
+            || self.editor.is_some()
+            || self.mapper.is_some()
+            || self.library.is_some()
+        {
             return;
         }
         let Some(client) = self.client.clone() else {
@@ -706,7 +782,25 @@ impl Companion {
                 this.pending = None;
                 this.last_check = Instant::now();
                 match result {
-                    Ok(hub) => this.replace(hub, false),
+                    Ok(hub) => {
+                        this.replace(hub, false);
+                        if let Some(r) = remote {
+                            if this
+                                .hub
+                                .as_ref()
+                                .and_then(|h| h.remotes.get(&r.id))
+                                .is_some_and(|fresh| fresh.kind == r.kind && fresh.model == r.model)
+                                && this.may_operate()
+                            {
+                                this.open_map(r, cx)
+                            } else {
+                                this.problem = Some(
+                                    "Check the current remote and Hub status before mapping."
+                                        .into(),
+                                )
+                            }
+                        }
+                    }
                     Err(e) => {
                         this.online = false;
                         this.failed(e, cx);
@@ -725,6 +819,7 @@ impl Companion {
         if self.follow
             && self.editor.is_none()
             && self.mapper.is_none()
+            && self.library.is_none()
             && self.page != hub.selected()
         {
             self.page = hub.selected();
@@ -836,6 +931,7 @@ impl Companion {
             && self.pending.is_none()
             && self.editor.is_none()
             && self.mapper.is_none()
+            && self.library.is_none()
         {
             self.refresh(cx);
         } else if self.last_check.elapsed()
@@ -1036,7 +1132,9 @@ impl Render for Companion {
         self.width = window.viewport_size().width.into();
         self.height = window.viewport_size().height.into();
         let content = if let Some(hub) = &self.hub {
-            if let Some(draft) = &self.mapper {
+            if let Some(panel) = &self.library {
+                panel.clone().into_any_element()
+            } else if let Some(draft) = &self.mapper {
                 self.map_view(hub, draft, cx)
             } else if let Some(editor) = &self.editor {
                 self.edit_view(hub, editor, cx)

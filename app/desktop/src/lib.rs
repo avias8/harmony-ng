@@ -3,6 +3,9 @@ use gpui::{Image, ImageFormat};
 use std::sync::Arc;
 
 pub mod account_form;
+pub mod equipment;
+#[path = "companion/icons.rs"]
+pub mod icons;
 pub mod remote_art;
 pub mod text_field;
 pub mod theme;

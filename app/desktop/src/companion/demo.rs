@@ -13,7 +13,7 @@ pub fn home() -> Hub {
     let devices = json!([
         {"id":"1","type":"Television","name":"Living Room TV","manufacturer":"LG","model":"OLED C4","controlPort":7,"commands":commands},
         {"id":"2","type":"Audio","name":"AV receiver","manufacturer":"Denon","model":"AVR-X2800H","controlPort":1,"commands":["Mute","VolumeUp","VolumeDown","PowerOn","PowerOff","InputTV","InputMedia","InputMusic","Direct","Surround"]},
-        {"id":"3","type":"Streaming","name":"Apple TV","manufacturer":"Apple","model":"TV 4K","commands":streaming},
+        {"id":"3","type":"Streaming","name":"Apple TV","plugin":"apple-tv","config":{"host":"192.0.2.43","port":0},"manufacturer":"Apple","model":"TV 4K","commands":streaming},
         {"id":"4","type":"Console","name":"Game console","manufacturer":"Sony","model":"PlayStation 5","commands":["PowerOn","PowerOff","Home","Back","Select","Up","Down","Left","Right","Play","Pause"]}
     ]);
     let mut activities = Vec::new();

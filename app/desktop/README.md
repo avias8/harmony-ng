@@ -26,6 +26,40 @@ Touchscreen remote installation is a separate operation.
 For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
 for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
 
+## Devices and Remotes
+
+Both desktop apps share the same equipment screens. In Setup, choose **Manage**
+and open **Devices** or **Remotes**, then sign in to the selected Hub. In
+Companion, administrators can use **+** beside Devices or **Add or manage
+remotes** on the Remotes page. Switch between the tabs without signing in again.
+
+- **Find infrared device** opens the [Harmony IR Archive](https://github.com/pickysysadmin/logitech-harmony-ir-archive).
+  Browsing the public archive requires internet access. The app fetches the brand
+  and model lists separately from the authenticated Hub connection. Searches
+  filter those lists locally. Select the model, review supported Pronto commands,
+  choose a unique name and select **Add to Hub**. This creates a separate IR
+  device. No buttons are sent. If a write is interrupted, refresh and check
+  what was saved before retrying.
+- **Network plugins** lists device plugins. Review the source and version before
+  installing. Choose **Set up** to fill in settings declared by an active plugin.
+  For Apple TV, select an existing endpoint or pair by address and PIN. You can
+  combine with an eligible Apple IR device or keep a separate entry. Hidden
+  entries may still be used by old bindings.
+- **Pair Harmony** uses a free RF slot. Touchscreen firmware is separate.
+  **Remote plugins** includes the PS3 Blu-ray input profile on compatible Hubs.
+  Restoring its profile and pairing the handset are separate steps. In
+  Companion, **Map buttons** opens the mapper for supported remotes.
+- Device removal, unpairing and plugin removal each require confirmation.
+  Deleting a device removes its learned commands. Uninstalling a plugin can
+  erase settings and pairing data. Resolve any activity or mapping references
+  first. Matter retains its own setup path.
+
+For an offline walkthrough, start Setup with `--preview` and
+`HNG_DEMO=plugins-equipment`, or use Companion's demo. The archive, devices,
+pairings and plugin operations in these previews are simulated in memory.
+The optional `equipment::tests::public_archive` test reads the public archive
+and writes only to the in-memory simulator.
+
 ## Linux
 
 For a Hub already running Harmony-NG, [install Companion on its own](linux/companion/README.md).

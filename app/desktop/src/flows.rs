@@ -177,6 +177,9 @@ impl Setup {
     }
 
     pub fn begin(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<Self>) {
+        self.gear = None;
+        self.gear_start = false;
+        self.gear_demo = None;
         if cfg!(feature = "upgrade-only") && flow == Flow::Install {
             return;
         }
@@ -461,10 +464,13 @@ impl Setup {
                     start_tile(
                         "start-plugins",
                         "+".into_any_element(),
-                        "Plugins",
-                        "Manage device and remote plugins.",
+                        "Devices",
+                        "Add infrared devices and network plugins.",
                         cx,
-                        |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                        |this, window, cx| {
+                            this.begin(Flow::Plugins, window, cx);
+                            this.gear_start = true
+                        },
                     )
                     .into_any_element(),
                     start_tile(
@@ -473,7 +479,10 @@ impl Setup {
                         "Remotes",
                         "Pair remotes and test buttons.",
                         cx,
-                        |this, window, cx| this.begin(Flow::Remotes, window, cx),
+                        |this, window, cx| {
+                            this.begin(Flow::Remotes, window, cx);
+                            this.gear_start = true
+                        },
                     )
                     .into_any_element(),
                 ))
