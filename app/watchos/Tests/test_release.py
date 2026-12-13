@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.release import CONTAINER, project_settings, verify_bundle, versions
+from Tests.ci import check_suites, lost_test_service
 from Tests.run import simulator
 
 
@@ -46,6 +47,31 @@ class ReleaseTests(unittest.TestCase):
             (bundle / "embedded.mobileprovision").touch()
             with self.assertRaises(SystemExit):
                 verify_bundle(bundle, CONTAINER, "iphoneos", "1.2.0", "42.1")
+
+    def test_only_a_test_manager_launch_failure_can_restart_the_simulator(self):
+        disconnect = {"testIdentifierString": "HarmonyWatchUITests-Runner encountered an error",
+                      "failureText": "Early unexpected exit, operation never finished bootstrapping - "
+                                     "no restart will be attempted. (Underlying Error: Lost connection to testmanagerd)"}
+        assertion = {"testIdentifierString": "RemoteTests/testActivityAndPower()",
+                     "failureText": "XCTAssertTrue failed"}
+        self.assertTrue(lost_test_service({"failedTests": 1, "testFailures": [disconnect]}))
+        self.assertFalse(lost_test_service({"failedTests": 1, "testFailures": [assertion]}))
+        self.assertFalse(lost_test_service({"failedTests": 2, "testFailures": [disconnect, assertion]}))
+        self.assertFalse(lost_test_service({"failedTests": 1, "testFailures": [
+            dict(disconnect, failureText="The application crashed")]}))
+
+    def test_packaging_requires_both_suites_and_no_skips(self):
+        summary = dict(result="Passed", passedTests=21, failedTests=0, skippedTests=0)
+        bundles = [{"name": name, "result": "Passed", "children": [{"result": "Passed"}]}
+                   for name in ("HarmonyWatchTests", "HarmonyWatchUITests")]
+        tree = {"testNodes": [{"children": bundles}]}
+        check_suites(summary, tree)
+        with self.assertRaises(SystemExit):
+            check_suites(dict(summary, skippedTests=1), tree)
+        with self.assertRaises(SystemExit):
+            check_suites(dict(summary, failedTests=1), tree)
+        with self.assertRaises(SystemExit):
+            check_suites(summary, {"testNodes": [{"children": bundles[:1]}]})
 
     def test_watch_selection_prefers_newest_matching_runtime(self):
         devices = {

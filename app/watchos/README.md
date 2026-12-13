@@ -36,7 +36,7 @@ A remembered login uses a revocable **Harmony-NG · Apple Watch** token with the
 
 The [watchOS workflow](../../.github/workflows/app-watchos.yml) runs on pushes and pull requests that change this app, its shared code, signing configuration, artwork, license or workflow. It also accepts manual runs and tags of the form `watchos-v1.2.3`. These tags are separate from Hub firmware releases.
 
-Each run checks the AutoFill configuration, runs AppleHubKit and packaging tests, builds for device and simulator, and exercises the app on 40 mm and 46 mm simulators using loopback Hubs. A newer push cancels the previous run on that branch. The workflow uses the checked-in Xcode project, so regenerate it when adding Swift files.
+Each watch size gets a separate Mac runner. Both the 40 mm and 46 mm simulators must pass all unit and UI tests against loopback Hubs. If Xcode loses its test service before the UI runner starts, the job can restart that simulator once. Assertion failures block packaging. Once both sizes pass, the build job checks AutoFill, runs AppleHubKit and packaging tests, and builds for device and simulator. A newer push cancels the previous run on that branch. The workflow uses the checked-in Xcode project, so regenerate it when adding Swift files.
 
 Open a successful [GitHub Actions run](https://github.com/avias8/harmony-ng/actions/workflows/app-watchos.yml) and download its **HarmonyWatch** artifact. Branch and pull request builds are kept for 14 days and tag builds for 90 days. After extracting the download, run `shasum -a 256 -c SHA256SUMS` in its directory. The download contains
 
