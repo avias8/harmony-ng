@@ -51,6 +51,7 @@ struct Fake {
     mismatch: Cell<bool>,
     wrong_role: Cell<bool>,
     auth_off: Cell<bool>,
+    stale_after_create: Cell<u8>,
     labels: RefCell<Vec<(String, String, String, String)>>,
     cancel: RefCell<Option<Attempt>>,
 }
@@ -67,6 +68,7 @@ impl Fake {
             mismatch: Cell::new(false),
             wrong_role: Cell::new(false),
             auth_off: Cell::new(false),
+            stale_after_create: Cell::new(0),
             labels: Default::default(),
             cancel: Default::default(),
         }
@@ -106,7 +108,13 @@ impl Fake {
 }
 impl Wire for Fake {
     fn identity(&self, _: IpAddr) -> Option<mdns::FoundHub> {
-        Some(self.peer.borrow().clone())
+        let mut answer = self.peer.borrow().clone();
+        let remaining = self.stale_after_create.get();
+        if answer.auth && remaining > 0 {
+            answer.auth = false;
+            self.stale_after_create.set(remaining - 1)
+        }
+        Some(answer)
     }
     fn exchange(
         &self,
@@ -217,6 +225,20 @@ impl Wire for Fake {
             _ => panic!("unexpected account route"),
         }
     }
+}
+
+#[test]
+fn network_identity_must_match_the_installed_unit_before_credentials() {
+    use sha2::{Digest, Sha256};
+    let hub = Fake::new();
+    let target = hub.target();
+    let fingerprint: [u8; 32] = Sha256::digest(b"unit-a").into();
+    assert!(target.matches_factory_digest(&fingerprint));
+    *hub.peer.borrow_mut() = found("unit-b", 1);
+    assert!(!hub.target().matches_factory_digest(&fingerprint));
+    let manual = Target::from_probe(target.ip(), None, None).unwrap();
+    assert!(!manual.matches_factory_digest(&fingerprint));
+    assert!(hub.calls.borrow().is_empty());
 }
 
 #[test]
@@ -464,6 +486,7 @@ fn fresh_setup_creates_a_local_admin_once_without_a_saved_selection() {
     let a = hub.client(&vault);
     hub.peer.borrow_mut().auth = false;
     hub.auth_off.set(true);
+    hub.stale_after_create.set(1);
     let target = hub.target();
     let attempt = Attempt::default();
     assert!(a
@@ -478,6 +501,7 @@ fn fresh_setup_creates_a_local_admin_once_without_a_saved_selection() {
     let signed = a
         .create_admin(&target, "admin", "fixture", "fixture", &attempt)
         .unwrap();
+    assert_eq!(hub.stale_after_create.get(), 0);
     assert_eq!(signed.username(), "admin");
     assert!(signed.profile().is_none() && a.profiles().unwrap().is_empty());
     assert!(a
