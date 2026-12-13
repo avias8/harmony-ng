@@ -117,6 +117,21 @@ enum Action {
   var address = ""
   @ObservationIgnored private var usesSavedGrant = false
   var login = false
+  private var pickerRAM = UserDefaults.standard.dictionary(forKey: "recentHubRAM") as? [String: String] ?? [:]
+  func ramLabel(for origin: String) -> String {
+    guard recent.contains(origin), let label = pickerRAM[origin],
+      ["32 MB RAM", "64 MB RAM"].contains(label) else { return "RAM unknown" }
+    return label
+  }
+  private func updateRAM(_ origin: String, _ label: String?) {
+    guard !ephemeral else { return }
+    var updated = pickerRAM.filter { recent.contains($0.key) }
+    updated[origin] = label
+    if updated != pickerRAM {
+      pickerRAM = updated
+      UserDefaults.standard.set(updated, forKey: "recentHubRAM")
+    }
+  }
   var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
   var activities = [Activity]()
   var devices = [Device]()
@@ -173,6 +188,7 @@ enum Action {
       return
     }
     recent.removeAll { $0 == origin }
+    updateRAM(origin, nil)
     if address == origin { address = "" }
     if !ephemeral { UserDefaults.standard.set(recent, forKey: "recent") }
   }
@@ -206,6 +222,7 @@ enum Action {
         }
         recent = Array(([origin] + recent.filter { $0 != origin }).prefix(10))
         UserDefaults.standard.set(recent, forKey: "recent")
+        updateRAM(origin, hub?.ramLabel)
       }
       login = false
       selection = .live
@@ -288,6 +305,7 @@ enum Action {
     }
     guard connecting || client === api else { throw CancellationError() }
     hub = info
+    if !connecting { updateRAM(client.origin.absoluteString, info.ramLabel) }
     activities = acts.filter { $0.id != "-1" }.sorted {
       ($0.settings?.order ?? 0) < ($1.settings?.order ?? 0)
     }

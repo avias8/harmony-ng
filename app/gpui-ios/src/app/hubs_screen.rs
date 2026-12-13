@@ -251,10 +251,47 @@ impl HngApp {
     /// Where a Hub that let the phone in goes.
     pub(super) fn hub_opened(&mut self, cx: &mut Context<Self>) {
         match std::mem::take(&mut self.hubs.after_open) {
-            AfterOpen::Remote => self.show_remote(cx),
+            AfterOpen::Remote => {
+                self.show_remote(cx);
+                self.read_selected_hardware(cx);
+            }
             AfterOpen::HubPage => self.open_hub_page(cx),
             AfterOpen::Remotes => self.open_remotes(cx),
         }
+    }
+
+    // Populate the picker after explicit selection without probing any other Hub.
+    fn read_selected_hardware(&mut self, cx: &mut Context<Self>) {
+        let Some(connection) = self.hub.clone() else { return };
+        let reader = connection.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { reader.status() }).await;
+            this.update(cx, |this, cx| {
+                if !this.hub.as_ref().is_some_and(|active| active.same_connection(&connection)) {
+                    return;
+                }
+                match result {
+                    Ok(status) => {
+                        this.apply_hardware(&connection.origin, status);
+                        cx.notify();
+                    }
+                    Err(HubError::Unauthorized) => this.session_rejected(cx),
+                    Err(_) => {}
+                }
+            }).ok();
+        }).detach();
+    }
+
+    fn apply_hardware(&mut self, origin: &str, status: HubStatus) {
+        if let Some(name) = status.hub_name.as_deref().filter(|n| !n.trim().is_empty()) {
+            store::name_hub(origin, name, status.ram);
+            self.hub_name = name.to_string().into();
+        }
+        self.hubs.status = Some(status);
+    }
+
+    pub(super) fn selected_ram(&self) -> Option<&'static str> {
+        self.hubs.status.as_ref().map(|status| status.ram)
     }
 
     pub(super) fn hubs_back(&mut self, cx: &mut Context<Self>) {
@@ -307,7 +344,8 @@ impl HngApp {
                             .text_size(px(size::SUBTITLE))
                             .text_color(dot)
                             .child(ui::dot(dot))
-                            .child(state),
+                            .child(state)
+                            .child(ui::subtitle(hub.ram_label())),
                     )
                     .child(
                         div()
@@ -389,6 +427,7 @@ impl HngApp {
             let h = SavedHub {
                 name: hub.name.clone(),
                 origin: hub.origin.clone(),
+                ram_mb: None,
             };
             nearby = nearby.child(self.hub_card(("nearby-hub", i), h, &Look::Up, cx));
         }
@@ -505,12 +544,7 @@ impl HngApp {
                     return this.session_rejected(cx);
                 }
                 if let Ok(status) = status {
-                    if let Some(name) = status.hub_name.as_deref().filter(|n| !n.trim().is_empty())
-                    {
-                        store::name_hub(&origin, name);
-                        this.hub_name = name.to_string().into();
-                    }
-                    this.hubs.status = Some(status);
+                    this.apply_hardware(&origin, status);
                 }
                 let h = &mut this.hubs;
                 match update {

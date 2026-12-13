@@ -327,7 +327,16 @@ struct Connect: View {
           if discovery.results.isEmpty { Text("Looking for Hubs…").foregroundStyle(.secondary) }
           ForEach(discovery.results.keys.sorted(), id: \.self) { key in
             if let host = discovery.results[key] {
-              Button(key + "  •  " + host) { s.address = host }.buttonStyle(.link)
+              Button { s.address = host } label: {
+                HStack {
+                  VStack(alignment: .leading, spacing: 3) {
+                    Text(key).fontWeight(.medium)
+                    Text(host).lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
+                  }
+                  Spacer()
+                  Text(s.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+              }.buttonStyle(.plain)
             }
           }
           if !s.recent.isEmpty {
@@ -335,7 +344,8 @@ struct Connect: View {
             ScrollView {
               ForEach(s.recent, id: \.self) { host in
                 HStack {
-                  Button(host) { connect(host) }.buttonStyle(.link)
+                  Button(host) { connect(host) }.buttonStyle(.link).lineLimit(1).truncationMode(.middle)
+                  Text(s.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
                   Spacer()
                   Button("Forget") { s.forget(host) }
                 }

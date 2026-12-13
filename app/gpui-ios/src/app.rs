@@ -3201,7 +3201,8 @@ impl HngApp {
                     )
                     // the Hub's name opens the Hubs screen: another Hub is a tap away
                     .when(on_remote || on_home, |d| {
-                        d.child(ui::icon("chevron-down", 16., theme::muted()))
+                        d.when_some(self.selected_ram(), |d, ram| d.child(ui::subtitle(ram)))
+                            .child(ui::icon("chevron-down", 16., theme::muted()))
                             .active(|s| s.opacity(0.7))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
                     }),
