@@ -79,20 +79,30 @@ STEP_ACT = {"id": "77", "name": "KodiAct", "deviceIds": ["59"], "stopSequence": 
 def step_plugin_checks(check, cfg, tmp):
     """Activity steps and device power steps keep their plugin at save and at load"""
 
+    def wait_for_idle(hub, activity):
+        # The last plugin command is logged before the activity releases its
+        # interlock. A dry run or key press at that point can still be refused.
+        deadline = time.monotonic() + 10
+        while True:
+            status, state = hub.http_get("/api/activity")
+            if (status == 200 and isinstance(state, dict) and state.get("activity") == activity
+                    and state.get("busy") is False and state.get("sending") is False and not state.get("queued")):
+                return
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Activity {activity} did not settle: {status} {state}")
+            time.sleep(0.05)
+
     def start_77(hub, log):
         hub.http_post("/api/activity", {"activity": "-1"}, timeout=10)
-        time.sleep(1.0)
+        wait_for_idle(hub, "-1")
         mark = len(open(log, errors="replace").read())
         st, _ = hub.http_post("/api/activity", {"activity": "77"}, timeout=10)
-        sends = []
-        end = time.time() + 6
-        while time.time() < end:
-            time.sleep(0.3)
-            sends = [ln.split("simulated: ", 1)[1].split(" action=")[0]
-                     for ln in open(log, errors="replace").read()[mark:].splitlines()
-                     if "Plugin command simulated" in ln and "dev=59" in ln]
-            if len(sends) >= 3:
-                break
+        if st != 200:
+            return st, []
+        wait_for_idle(hub, "77")
+        sends = [ln.split("simulated: ", 1)[1].split(" action=")[0]
+                 for ln in open(log, errors="replace").read()[mark:].splitlines()
+                 if "Plugin command simulated" in ln and "dev=59" in ln]
         return st, sends
 
     want = ["plugin=kodi dev=59 (Two) cmd=System.Wake", "plugin=kodi dev=59 (Two) cmd=Player.Play",
