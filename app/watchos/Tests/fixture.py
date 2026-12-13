@@ -1,8 +1,8 @@
 """Loopback-only simulated Hubs for watchOS tests and manual previews."""
 
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from threading import Thread
+from threading import Lock, Thread
 from math import ceil
 from time import monotonic
 
@@ -74,6 +74,10 @@ class Hub(BaseHTTPRequestHandler):
         return self.reply({"active": True, "activity": self.server.current, "remainingS": seconds})
 
     def do_GET(self):
+        with self.server.state_lock:
+            self.get_response()
+
+    def get_response(self):
         if not self.allowed():
             return
         if self.mode == "outage" and self.path == "/api/activity":
@@ -114,6 +118,10 @@ class Hub(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        with self.server.state_lock:
+            self.post_response(body)
+
+    def post_response(self, body):
         if self.path == "/test/reset" and not self.server.protected:
             self.server.current = "2"
             self.server.until = 0
@@ -171,6 +179,10 @@ class Hub(BaseHTTPRequestHandler):
         self.reply({"ok": True})
 
     def do_DELETE(self):
+        with self.server.state_lock:
+            self.delete_response()
+
+    def delete_response(self):
         if self.mode == "deleteFailed":
             return self.reply({}, 503)
         if self.allowed():
@@ -181,7 +193,10 @@ class Hub(BaseHTTPRequestHandler):
 
 
 def server(port, protected):
-    hub = HTTPServer(("127.0.0.1", port), Hub)
+    # Keep idle URLSession connections from blocking the next activity poll.
+    # Serialize state changes only after a client has sent its request.
+    hub = ThreadingHTTPServer(("127.0.0.1", port), Hub)
+    hub.state_lock = Lock()
     hub.protected = protected
     hub.session = hub.saved = False
     hub.polls = 0

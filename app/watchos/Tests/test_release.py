@@ -1,6 +1,11 @@
 """Regression checks for watchOS build inputs and packaging. No Apple account required."""
 
+from contextlib import closing
+from http.client import HTTPConnection
 from pathlib import Path
+from socket import create_connection
+from threading import Thread
+import json
 import plistlib
 import sys
 import tempfile
@@ -10,6 +15,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.release import CONTAINER, project_settings, verify_bundle, versions
 from Tests.ci import check_suites, lost_test_service
 from Tests.run import simulator
+from fixture import server
+
+
+class FixtureTests(unittest.TestCase):
+    def test_idle_connection_does_not_block_power_off_or_polling(self):
+        with server(0, False) as hub:
+            worker = Thread(target=hub.serve_forever, daemon=True)
+            worker.start()
+            try:
+                # A simulator can open a connection before it has a request to send.
+                # Keep it idle while a second connection stops and checks the activity.
+                with create_connection(hub.server_address, timeout=2), \
+                     closing(HTTPConnection(*hub.server_address, timeout=2)) as client:
+                    client.request("POST", "/api/poweroff", body=b"{}")
+                    reply = client.getresponse()
+                    self.assertEqual(reply.status, 200)
+                    reply.read()
+                    client.request("GET", "/api/activity")
+                    status = client.getresponse()
+                    self.assertEqual(status.status, 200)
+                    current = json.load(status)
+                    self.assertEqual(current["activity"], "-1")
+                    self.assertIn(current["state"], (3, 0))
+            finally:
+                hub.shutdown()
+                worker.join()
 
 
 class ReleaseTests(unittest.TestCase):
