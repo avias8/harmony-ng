@@ -14,6 +14,8 @@
 #include <arpa/inet.h>
 
 #include "../payload/source/plugin_mgr.h"
+#include "../payload/source/remote_input.h"
+#include "../plugins/ps3-bd-remote/bundled.h"
 #include "../payload/source/cJSON.h"
 #include "../payload/source/http_util.h"
 
@@ -162,6 +164,63 @@ static int manifest_has(const char *id, const char *text) {
     int hit = m && strstr(m, text) != NULL;
     free(m);
     return hit;
+}
+
+static void test_remote_input(void) {
+    char err[256];
+    assert(installed_field(BD_INPUT_ID, "running") == 1);
+    assert(installed_field(BD_INPUT_ID, "pid") == -2);
+    assert(plugin_mgr_is_running(BD_INPUT_ID));
+    assert(plugin_mgr_install_bundled("unknown", err, sizeof(err)) != 0);
+    assert(plugin_mgr_install_bundled(BD_INPUT_ID, err, sizeof(err)) != 0);
+    assert(plugin_mgr_stop(BD_INPUT_ID) == 0);
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running(BD_INPUT_ID));
+    assert(plugin_mgr_start(BD_INPUT_ID) == 0);
+    assert(plugin_mgr_restart(BD_INPUT_ID) == 0);
+    assert(plugin_mgr_set_enabled(BD_INPUT_ID, 0) == 0);
+    assert(plugin_mgr_start(BD_INPUT_ID) != 0);
+    assert(access(BD_INPUT_PATH, F_OK) != 0);
+    sh("rm -rf " SRC " && mkdir -p " SRC);
+    write_file(SRC "/manifest.json", bundled_ps3_remote, 0);
+    sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json");
+    assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) == 0);
+    assert(!plugin_mgr_is_running(BD_INPUT_ID) && installed_field(BD_INPUT_ID, "enabled") == 0);
+    assert(plugin_mgr_set_enabled(BD_INPUT_ID, 1) == 0);
+    cJSON *m = cJSON_Parse(bundled_ps3_remote);
+    cJSON *def = cJSON_GetObjectItem(m, "remote_definition");
+    cJSON *r = cJSON_GetObjectItem(def, "report");
+    cJSON *buttons = cJSON_GetObjectItem(def, "buttons");
+    remote_input_t profile;
+    assert(remote_input_parse(m, &profile));
+    cJSON_AddStringToObject(m, "entrypoint", "anything");
+    assert(!remote_input_parse(m, &profile));
+    cJSON_DeleteItemFromObject(m, "entrypoint");
+    cJSON_AddStringToObject(buttons, "54", "other");
+    assert(!remote_input_parse(m, &profile));
+    cJSON_DeleteItemFromObject(buttons, "54");
+    cJSON_AddStringToObject(buttons, "fe", "not a key");
+    assert(!remote_input_parse(m, &profile));
+    cJSON_DeleteItemFromObject(buttons, "fe");
+    assert(remote_input_parse(m, &profile));
+    cJSON_SetNumberValue(cJSON_GetObjectItem(r, "key_offset"), 13);
+    assert(!remote_input_parse(m, &profile));
+    char *bad = cJSON_PrintUnformatted(m);
+    write_file(SRC "/manifest.json", bad, 0);
+    free(bad);
+    cJSON_Delete(m);
+    sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json");
+    assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) != 0);
+    assert(strstr(err, "remote input") && plugin_mgr_is_running(BD_INPUT_ID));
+    write_file(ROOT "/bt_bd_remote", "test", 0);
+    write_file(ROOT "/bt_remote_map.json", "{}", 0);
+    assert(plugin_mgr_uninstall(BD_INPUT_ID) == 0);
+    assert(!plugin_mgr_is_running(BD_INPUT_ID));
+    assert(access(ROOT "/bt_bd_remote", R_OK) == 0 && access(ROOT "/bt_remote_map.json", R_OK) == 0);
+    assert(plugin_mgr_init() == 0 && installed_field(BD_INPUT_ID, "enabled") == -1);
+    assert(plugin_mgr_install_bundled(BD_INPUT_ID, err, sizeof(err)) == 0);
+    assert(plugin_mgr_is_running(BD_INPUT_ID));
+    printf("[+] Remote profile install, stop, disabled update, validation, removal and restore passed.\n");
 }
 
 int main(void) {
@@ -1040,7 +1099,9 @@ int main(void) {
     assert(access(ROOT "/plugins/test-roku/.source.json", R_OK) == 0);
     int last_pid = installed_field("test-roku", "pid");
     assert(last_pid > 1);
+    test_remote_input();
     plugin_mgr_shutdown();
+    assert(!plugin_mgr_is_running(BD_INPUT_ID));
     assert(pid_gone((pid_t)last_pid));
     assert(plugin_mgr_uninstall("test-roku") == 0);
     printf("[+] URL install SHA-256 checked, download failure reported, shutdown stops plugins.\n");

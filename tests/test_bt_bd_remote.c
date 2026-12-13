@@ -14,6 +14,7 @@
  *     new remote's same key is a press, not a hold */
 #define TEST_DIR "/tmp/hng_bt_bd_remote_test"
 #include "bt_fake_btstack.h"
+#include "../plugins/ps3-bd-remote/bundled.h"
 
 /* bt_remote.c's dispatch_button_event: what the remote map would get */
 static char s_events[16][32];
@@ -55,7 +56,38 @@ static char *read_file(const char *path) {
     return buf;
 }
 
+static void load_plugin(void) {
+    cJSON *m = cJSON_Parse(bundled_ps3_remote);
+    remote_input_t p;
+    CHECK(remote_input_parse(m, &p), "bundled remote profile is valid");
+    cJSON_Delete(m);
+    CHECK(atomic_file_write(BD_INPUT_PATH, &p, sizeof(p)) == 0, "publish remote input");
+}
+
 static void test_names(void) {
+    /* Oracle: all pre-plugin names, including the seven shared BLE aliases. */
+    int count = 0;
+    for (int code = 0; code < 256; code++) {
+        const ps3_key_t *key = ps3_key_by_code(code);
+        const char *name = bt_bdr_button_name(code);
+        if (!key) {
+            CHECK(!name, "no additional keys");
+            continue;
+        }
+        count++;
+        const char *want = key->name;
+        switch (code) {
+            case 0x54: want = "up"; break;
+            case 0x56: want = "down"; break;
+            case 0x57: want = "left"; break;
+            case 0x55: want = "right"; break;
+            case 0x0b: want = "select"; break;
+            case 0x5d: want = "back"; break;
+            case 0x43: want = "home"; break;
+        }
+        CHECK(name && !strcasecmp(name, want), "legacy binding name retained");
+    }
+    CHECK(count == 51, "all 51 supported keys");
     printf("[-] button names\n");
     CHECK(strcmp(bt_bdr_button_name(0x54), "up") == 0 && strcmp(bt_bdr_button_name(0x57), "left") == 0,
           "the D-pad keeps the BLE remote's names");
@@ -180,15 +212,64 @@ static void test_replace_with_key_down(void) {
     bt_bdr_forget();
 }
 
+static void test_plugin_lifecycle(void) {
+    bool taken = false;
+    register_remote(REMOTE, REMOTE_CID);
+    for (int code = 0; code < 256; code++) {
+        const char *name = bt_bdr_button_name(code);
+        if (!name) continue;
+        s_nevents = 0;
+        report(REMOTE_CID, code, 1, &taken);
+        report(REMOTE_CID, code, 1, &taken);
+        report(REMOTE_CID, 0xff, 0, &taken);
+        CHECK(taken && s_nevents == 3 && !strncmp(s_events[0], "press ", 6) &&
+              !strcmp(s_events[0]+6, name) && !strncmp(s_events[1], "hold ", 5) &&
+              !strcmp(s_events[1]+5, name) && !strncmp(s_events[2], "release ", 8) &&
+              !strcmp(s_events[2]+8, name), "press, hold, release for every code");
+    }
+    s_nevents = 0;
+    report(REMOTE_CID, 0x54, 1, &taken);
+    unlink(BD_INPUT_PATH);
+    bt_bdr_poll();
+    bt_bdr_poll();
+    CHECK(s_nevents == 2 && event(1, "release up") && !bt_bdr_connected(), "stop releases once");
+    CHECK(!bt_bdr_is_ours(REMOTE) && read_file(BDR_FILE), "stop keeps pairing but revokes input");
+    bt_bdr_pair_start();
+    CHECK(!bt_bdr_pairing() && !bt_bdr_button_name(0x54), "no pairing or mapping while disabled");
+    load_plugin();
+    CHECK(bt_bdr_on_opened(0, REMOTE_CID, REMOTE) && bt_bdr_connected(), "re-enable without pairing");
+    CHECK(bt_bdr_button_name(0x54) != NULL, "profile is loaded again");
+    remote_input_t next = s_profile;
+    next.key_offset = 6;
+    next.keys[0].code = 0xfd;
+    CHECK(atomic_file_write(BD_INPUT_PATH, &next, sizeof(next)) == 0, "replace plugin");
+    uint8_t pkt[13] = {0xa1, 1, 0, 0, 0, 0x54, 0xfd, 0, 0, 0, 0, 1, 0};
+    bt_bdr_report(REMOTE_CID, pkt, 6);
+    CHECK(s_nevents == 2, "short report ignored");
+    bt_bdr_report(REMOTE_CID, pkt, sizeof(pkt));
+    CHECK(event(2, "press 1"), "new report layout and code loaded live");
+    bt_bdr_forget();
+    load_plugin();
+    bt_bdr_pair_start();
+    bt_bdr_inquiry_result(REMOTE, 0x00250C);
+    bt_bdr_inquiry_complete();
+    unlink(BD_INPUT_PATH);
+    bt_bdr_poll();
+    CHECK(!bt_bdr_pairing() && bt_bdr_on_opened(0, REMOTE_CID, REMOTE) &&
+          !bt_bdr_connected() && !read_file(BDR_FILE), "stop rejects a late pairing");
+}
+
 int main(void) {
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     mkdir(TEST_DIR, 0755);
+    load_plugin();
     test_names();
     test_register();
     test_reports();
     test_forget();
     test_forget_while_connecting();
     test_replace_with_key_down();
+    test_plugin_lifecycle();
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) { printf("[-] test_bt_bd_remote: FAILED\n"); return 1; }
     printf("[-] test_bt_bd_remote: all passed\n");

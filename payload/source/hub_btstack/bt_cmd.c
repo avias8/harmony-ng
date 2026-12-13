@@ -983,6 +983,7 @@ void cmd_poll_timeout(btstack_timer_source_t *ts) {
         btstack_run_loop_trigger_exit();
         return;
     }
+    bt_bdr_poll();
     check_command_file();
     btstack_run_loop_remove_timer(ts);
     btstack_run_loop_set_timer(ts, 100);

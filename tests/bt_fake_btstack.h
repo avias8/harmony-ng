@@ -327,6 +327,7 @@ int gap_inquiry_start(uint8_t duration) { record("inquiry_start %u lap %06x", du
 int gap_inquiry_stop(void) { record("inquiry_stop"); return 0; }
 #ifndef BDR_FILE
 #define BDR_FILE TEST_DIR "/bt_bd_remote"
+#define HARMONY_PLUGINS_RUN_DIR TEST_DIR
 #endif
 #include "../payload/source/hub_btstack/bt_bdr.c"
 

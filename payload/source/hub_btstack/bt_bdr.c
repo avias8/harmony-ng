@@ -9,19 +9,40 @@
  * not this file's. */
 #include "bt_bdr.h"
 #include "bt_pairing.h"
-#include "bt_ps3.h"
+#include "../remote_input.h"
 #include "../atomic_file.h"
-
-#include <ctype.h>
 
 #define BDR_INQUIRY_UNITS 8      /* 8 x 1.28 s */
 #define BDR_LIAC          0x9E8B00
 #define BDR_GIAC          0x9E8B33
 
-/* Report 1 after the 0xa1 DATA header (bt_ps3.h): the key code, and 1 while a key is down */
-#define BDR_REPORT_CODE   5
-#define BDR_REPORT_DOWN   11
-#define BDR_NO_KEY        0xff
+/* Only the plugin manager writes this fixed-size file in RAM, replacing it
+ * atomically. Keep its inode open to detect a replacement even in one tick. */
+static int s_profile_fd = -1;
+static remote_input_t s_profile;
+
+static bool profile_ready(void) {
+    struct stat current, cached;
+    if (stat(BD_INPUT_PATH, &current) == 0 && S_ISREG(current.st_mode) &&
+        current.st_size == (off_t)sizeof(s_profile)) {
+        if (s_profile_fd >= 0 && fstat(s_profile_fd, &cached) == 0 &&
+            cached.st_dev == current.st_dev && cached.st_ino == current.st_ino) return true;
+        int fd = open(BD_INPUT_PATH, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (fd >= 0) {
+            if (read(fd, &s_profile, sizeof(s_profile)) == (ssize_t)sizeof(s_profile) &&
+                s_profile.key_offset < s_profile.length && s_profile.state_offset < s_profile.length &&
+                s_profile.key_offset >= 2 && s_profile.state_offset >= 2) {
+                if (s_profile_fd >= 0) close(s_profile_fd);
+                s_profile_fd = fd;
+                return true;
+            }
+            close(fd);
+        }
+    }
+    if (s_profile_fd >= 0) close(s_profile_fd);
+    s_profile_fd = -1;
+    return false;
+}
 
 static bd_addr_t s_addr;          /* the registered remote */
 static bool s_have;
@@ -85,28 +106,20 @@ static bool is_dropped(const uint8_t *addr) {
 }
 
 bool bt_bdr_is_ours(const bd_addr_t addr) {
-    return is_registered(addr) || is_being_registered(addr) || is_dropped(addr);
+    return is_dropped(addr) || ((is_registered(addr) || is_being_registered(addr)) && profile_ready());
 }
 
-/* The keys the BLE remote has too keep its names, so one map works for both remotes */
-static const struct { uint8_t code; const char *name; } s_shared_names[] = {
-    { 0x54, "up" }, { 0x56, "down" }, { 0x57, "left" }, { 0x55, "right" },
-    /* back is the key printed BACK (Circle), the PS3's own back; RETURN (0x0e) only steps back
-     * in a disc's menus, so it keeps its own name, return */
-    { 0x0b, "select" }, { 0x5d, "back" }, { 0x43, "home" },
-};
+static const char *input_name(uint8_t code) {
+    for (int i = 0; i < INPUT_MAX_KEYS && s_profile.keys[i].name[0]; i++) {
+        const char *name = s_profile.keys[i].name;
+        if (s_profile.keys[i].code == code && memchr(name, 0, sizeof(s_profile.keys[i].name)))
+            return name;
+    }
+    return NULL;
+}
 
 const char *bt_bdr_button_name(uint8_t code) {
-    static char lower[24];
-    for (size_t i = 0; i < sizeof(s_shared_names) / sizeof(s_shared_names[0]); i++) {
-        if (s_shared_names[i].code == code) return s_shared_names[i].name;
-    }
-    const ps3_key_t *k = ps3_key_by_code(code);
-    if (!k) return NULL;
-    size_t n = 0;
-    for (; k->name[n] && n < sizeof(lower) - 1; n++) lower[n] = (char)tolower((unsigned char)k->name[n]);
-    lower[n] = '\0';
-    return lower;
+    return profile_ready() ? input_name(code) : NULL;
 }
 
 static void button(const char *btn, int is_press) {
@@ -121,13 +134,18 @@ static void release_active(void) {
 
 bool bt_bdr_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
     if (hid_cid == 0 || hid_cid != s_cid) return false;
-    if (size < PS3_REPORT_LEN || packet[0] != 0xA1 || packet[1] != 0x01) return true;
-    if (packet[BDR_REPORT_DOWN] != 1) {
+    if (!profile_ready()) {
+        bt_bdr_poll();
+        return true;
+    }
+    if (size < s_profile.length || packet[0] != 0xA1 || packet[1] != s_profile.id) return true;
+    if (packet[s_profile.state_offset] != s_profile.down) {
         release_active();
         status_changed();
         return true;
     }
-    const char *btn = packet[BDR_REPORT_CODE] == BDR_NO_KEY ? NULL : bt_bdr_button_name(packet[BDR_REPORT_CODE]);
+    uint8_t code = packet[s_profile.key_offset];
+    const char *btn = code == s_profile.no_key ? NULL : input_name(code);
     if (!btn) {
         hub_bt_log_debug("BD Remote: report without a known key");
         return true;
@@ -166,7 +184,7 @@ static void pairing_end(const char *why) {
 }
 
 void bt_bdr_pair_start(void) {
-    if (s_pairing) return;
+    if (s_pairing || !profile_ready()) return;
     s_pairing = true;
     s_found = false;
     s_connecting = false;
@@ -179,20 +197,34 @@ void bt_bdr_pair_start(void) {
     else status_changed();
 }
 
-void bt_bdr_forget(void) {
+static void disconnect_input(void) {
     release_active();
     if (s_cid) hid_device_disconnect(s_cid);
     s_cid = 0;
-    bool had = s_have;
-    s_have = false;
-    memset(s_addr, 0, sizeof(s_addr));
-    save();
+    if (s_pairing && !s_connecting) gap_inquiry_stop();
     if (s_pairing && s_connecting) {
         /* the connect cannot be called back: its opened event must still find it ours, not a host */
         memcpy(s_drop_addr, s_pair_addr, 6);
         s_drop = true;
     }
-    if (s_pairing) pairing_end("forgotten");
+    if (s_pairing) pairing_end("cancelled");
+}
+
+/* A stop or uninstall also releases a held key when no further report arrives.
+ * Do no polling I/O at all for sleeping or unregistered remotes. */
+void bt_bdr_poll(void) {
+    if ((s_pairing || s_cid) && !profile_ready()) {
+        disconnect_input();
+        status_changed();
+    }
+}
+
+void bt_bdr_forget(void) {
+    disconnect_input();
+    bool had = s_have;
+    s_have = false;
+    memset(s_addr, 0, sizeof(s_addr));
+    save();
     log_msg(had ? "BD Remote: remote forgotten" : "BD Remote: no remote to forget");
     status_changed();
 }
@@ -212,6 +244,7 @@ void bt_bdr_inquiry_result(const bd_addr_t addr, uint32_t cod) {
 }
 
 void bt_bdr_inquiry_complete(void) {
+    bt_bdr_poll();
     if (!s_pairing || s_connecting) return;
     if (!s_found) {
         pairing_end("no BD Remote in pairing mode found");
@@ -230,6 +263,7 @@ void bt_bdr_inquiry_complete(void) {
 }
 
 bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
+    bt_bdr_poll();
     if (is_dropped(addr) && !is_being_registered(addr)) {
         s_drop = false;
         if (status == ERROR_CODE_SUCCESS && cid) hid_device_disconnect(cid);
@@ -238,6 +272,10 @@ bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
     }
     bool registering = is_being_registered(addr);
     if (!registering && !is_registered(addr)) return false;
+    if (!profile_ready()) {
+        if (status == ERROR_CODE_SUCCESS && cid) hid_device_disconnect(cid);
+        return true;
+    }
     char msg[128];
     if (status != ERROR_CODE_SUCCESS) {
         if (registering) {
@@ -270,7 +308,7 @@ bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
 }
 
 bool bt_bdr_pin_request(const bd_addr_t addr) {
-    if (!is_being_registered(addr)) return false;
+    if (!is_being_registered(addr) || !profile_ready()) return false;
     log_msg("BD Remote: the remote asks for its PIN, answering 0000");
     gap_pin_code_response((uint8_t *)addr, "0000");
     return true;

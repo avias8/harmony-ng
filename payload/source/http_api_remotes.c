@@ -7,6 +7,8 @@
 #include "hub_mqtt.h"
 #include "cJSON.h"
 #include "remote_slots.h"
+#include "plugin_mgr.h"
+#include "remote_input.h"
 
 #include <stdio.h>
 #include <ctype.h>
@@ -1006,6 +1008,11 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         }
         if (!is_proc_running("hub_btstack")) {
             send_json_error(client_fd, 503, "Bluetooth is off");
+            close(client_fd);
+            return 1;
+        }
+        if (!forget && !plugin_mgr_is_running(BD_INPUT_ID)) {
+            send_json_error(client_fd, 409, "Install or enable the PS3 Blu-ray remote plugin before pairing");
             close(client_fd);
             return 1;
         }
