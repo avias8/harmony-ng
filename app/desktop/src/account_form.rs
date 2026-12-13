@@ -294,12 +294,19 @@ impl Form {
                         },
                     )),
             );
+        let mut actions = div().flex().flex_wrap().gap_2();
         if selection.can_remember {
-            content=content.child(info("Remember only on a trusted PC. Windows saves a revocable token for this account."))
-                .child(div().flex().child(action("remember-account","Sign in and remember",cx,|this,cx|
-                    this.authenticate(Choice::Password(Mode::Remember),cx))));
+            content = content.child(info(
+                "On a trusted PC, Windows can save a revocable token for this account.",
+            ));
+            actions = actions.child(action(
+                "remember-account",
+                "Sign in and remember",
+                cx,
+                |this, cx| this.authenticate(Choice::Password(Mode::Remember), cx),
+            ));
         }
-        content = content.child(div().flex().child(action(
+        content = content.child(actions.child(action(
             "password-manager",
             if self.help {
                 "Hide password manager help"
@@ -316,10 +323,18 @@ impl Form {
         )));
         if self.help {
             content = content.child(
-                div().flex().flex_col().gap_2().p_3().bg(theme::card()).rounded_md()
-                    .child(label("Bitwarden or another password manager"))
-                    .child(info(format!("Choose the login for {}. Paste with Ctrl+V, check the address and confirm sign-in.", selection.name)))
-                    .child(self.password_links(cx))
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_3()
+                    .bg(theme::card())
+                    .rounded_md()
+                    .child(label(format!("Choose the login for {}", selection.name)))
+                    .child(info(
+                        "Paste with Ctrl+V, check the address and confirm sign-in.",
+                    ))
+                    .child(self.password_links(cx)),
             );
         }
         content
@@ -356,20 +371,20 @@ impl Form {
             ));
         }
         let guidance = if has_local {
-            "Save both URLs in one entry per Hub. Use Host matching in Bitwarden. The local URL includes this Hub’s ID."
+            "Use one Bitwarden entry per Hub with Host matching. Save both URLs together. The local URL includes this Hub’s ID."
         } else {
             "Use a separate named entry for each Hub. No verified local hostname is available for this address."
         };
         div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_1()
             .child(info(guidance))
+            .child(info(
+                "The AutoFill URL helps find logins. No passwords go there.",
+            ))
             .child(info(account::AUTOFILL_URL).text_color(theme::primary()))
             .child(buttons)
-            .child(info(
-                "The shared URL helps find logins. Your Hub password is never sent there.",
-            ))
     }
 
     pub fn copy_current<V: SignIn>(&self, cx: &mut Context<V>) -> impl IntoElement {
