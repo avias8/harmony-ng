@@ -25,7 +25,9 @@ The standalone packages use `io.github.avias8.harmonyng.companion` for desktop i
 The Debian package owns `/usr/bin/harmony-ng-companion-app`. The existing Setup package
 retains its own command, desktop file and icon. Both share the same Rust implementation.
 The Flatpak uses the beta branch and requests network, display, shared IPC and rendering access.
-Build attestations cover both packages from both architectures. Publishing is a separate step.
+Branch pushes produce tested builds, checksums and GitHub build attestations.
+Pushing a new `linux-companion-preview-N` tag on the Linux branch's history also publishes
+the [standalone Companion preview](linux/COMPANION_RELEASE.md) and updates the download page.
 
 See the [Linux guide](linux/LINUX.md) for downloads, USB checks and the hardware testing limits.
 Both programs support X11 and Wayland. From this directory with the dependencies listed in

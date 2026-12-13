@@ -1,14 +1,15 @@
 """Build standalone Companion downloads without the Setup toolchain or runtime."""
 import argparse
-from datetime import datetime, timezone
 import os
-from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
+from datetime import UTC, datetime
+from pathlib import Path
 from xml.etree import ElementTree
 
 from package_common import ARCHES, copy_file, native
@@ -20,31 +21,49 @@ APP = "io.github.avias8.harmonyng.companion"
 NAME = "harmony-ng-companion"
 COMMAND = NAME + "-app"  # The Setup bundle already owns /usr/bin/harmony-ng-companion.
 VERSION = tomllib.loads((DESKTOP / "Cargo.toml").read_text())["package"]["version"]
-DEB_VERSION = VERSION + "~preview1"
 RUNTIME = "26.08"
 RUNTIME_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 BRANCH = "beta"
+
+
+def versions(preview):
+    """A candidate must never replace an installed preview of the same version."""
+    if not preview:
+        return VERSION, VERSION + "~dev"
+    if not re.fullmatch(r"[1-9][0-9]*", preview):
+        raise ValueError("Expected a positive Companion preview number without leading zeros")
+    return f"{VERSION}-preview.{preview}", f"{VERSION}~preview{preview}"
+
+
+def stage_metadata(path, version, timestamp):
+    tree = ElementTree.parse(path)
+    release = tree.find("./releases/release")
+    if release is None or release.get("version") != VERSION:
+        raise ValueError("Update the Companion release in the AppStream metadata")
+    release.set("version", version)
+    if timestamp:
+        date = datetime.fromtimestamp(int(timestamp), UTC).date()
+        release.set("date", date.isoformat())
+    tree.write(path, encoding="utf-8", xml_declaration=True)
 
 
 def run(*args):
     subprocess.run(args, check=True, timeout=180)
 
 
-def stage(binary, prefix):
+def stage(binary, prefix, expected_version):
     program = prefix / "bin" / COMMAND
     copy_file(binary, program, executable=True)
     native(program)
     version = subprocess.check_output([program, "--version"], text=True, timeout=15).strip()
-    if version != f"Harmony-NG Companion {VERSION}":
-        raise ValueError(f"Expected Companion {VERSION}, got {version!r}")
+    if version != f"Harmony-NG Companion {expected_version}":
+        raise ValueError(f"Expected Companion {expected_version}, got {version!r}")
     share = prefix / "share"
     desktop = share / "applications" / f"{APP}.desktop"
     meta = share / "metainfo" / f"{APP}.metainfo.xml"
     for path in (desktop, meta):
         copy_file(HERE / "companion" / path.name, path)
-    release = ElementTree.parse(meta).find("./releases/release")
-    if release is None or release.get("version") != VERSION:
-        raise ValueError("Update the Companion release in the AppStream metadata")
+    stage_metadata(meta, expected_version, os.getenv("SOURCE_DATE_EPOCH"))
     run("desktop-file-validate", desktop)
     run("appstreamcli", "validate", "--no-net", "--strict", meta)
     icons = share / "icons/hicolor"
@@ -56,7 +75,7 @@ def stage(binary, prefix):
         run("rsvg-convert", "--width", str(px), "--height", str(px), "-o", dest, icon)
 
 
-def debian(files, tmp, output):
+def debian(files, tmp, output, deb_version):
     arch = ARCHES[platform.machine()][0]
     tree = tmp / "deb"
     shutil.copytree(files, tree / "usr")
@@ -65,7 +84,7 @@ def debian(files, tmp, output):
     control = tree / "DEBIAN/control"
     control.parent.mkdir()
     control.write_text(f"""Package: {NAME}
-Version: {DEB_VERSION}
+Version: {deb_version}
 Architecture: {arch}
 Section: net
 Priority: optional
@@ -102,7 +121,7 @@ def flatpak(files, tmp, output):
         "--device=dri", build)
     flags = []
     if epoch := os.getenv("SOURCE_DATE_EPOCH"):
-        stamp = datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        stamp = datetime.fromtimestamp(int(epoch), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         flags.append(f"--timestamp={stamp}")
     run("flatpak", "build-export", *flags, repo, build, BRANCH)
     run("flatpak", "build-bundle", f"--runtime-repo={RUNTIME_REPO}",
@@ -116,8 +135,9 @@ def package(binary, output):
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         files = tmp / "prefix"
-        stage(binary, files)
-        debian(files, tmp, output)
+        version, deb_version = versions(os.getenv("HNG_COMPANION_PREVIEW"))
+        stage(binary, files, version)
+        debian(files, tmp, output, deb_version)
         flatpak(files, tmp, output)
 
 

@@ -20,7 +20,7 @@
   <provides>
     <binary>harmony-ng-companion-app</binary>
   </provides>
-  <url type="homepage">https://github.com/avias8/harmony-ng#linux-setup-and-companion</url>
+  <url type="homepage">https://www.avivarma.ca/harmony-ng/companion/</url>
   <url type="bugtracker">https://github.com/avias8/harmony-ng/issues</url>
   <url type="vcs-browser">https://github.com/avias8/harmony-ng/tree/app/linux-desktop/app/desktop</url>
   <screenshots>
@@ -37,7 +37,7 @@
   <releases>
     <release type="development" version="0.2.0" date="2026-12-13">
       <description>
-        <p>The first independent Linux preview includes Hub discovery, live remote
+        <p>This Linux preview includes Hub discovery, live remote
         feedback, device controls, activity editing and a local demo.</p>
       </description>
     </release>

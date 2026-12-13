@@ -802,7 +802,13 @@ fn main() {
         match arg.as_str() {
             "--preview" => preview = true,
             "--version" => {
-                println!("Harmony-NG Companion {}", env!("CARGO_PKG_VERSION"));
+                let version = env!("CARGO_PKG_VERSION");
+                match option_env!("HNG_COMPANION_PREVIEW") {
+                    Some(n) if !n.is_empty() => {
+                        println!("Harmony-NG Companion {version}-preview.{n}")
+                    }
+                    _ => println!("Harmony-NG Companion {version}"),
+                }
                 return;
             }
             "--connect" => {

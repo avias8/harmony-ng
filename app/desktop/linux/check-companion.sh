@@ -11,6 +11,14 @@ deb="$out/harmony-ng-companion-$(dpkg --print-architecture).deb"
 bundle="$out/Harmony-NG-Companion-$arch.flatpak"
 test "$(dpkg-deb --field "$deb" Architecture)" = "$(dpkg --print-architecture)"
 test "$(dpkg-deb --field "$deb" Package)" = harmony-ng-companion
+versions=$(cd "$src" && python3 -B -c 'import os, package_companion as c
+print(*c.versions(os.getenv("HNG_COMPANION_PREVIEW")))')
+read -r version deb_version <<<"$versions"
+test "$(dpkg-deb --field "$deb" Version)" = "$deb_version"
+if [[ -n ${HNG_COMPANION_PREVIEW:-} ]]; then
+    dpkg --compare-versions "$deb_version" gt "${deb_version%~*}~preview$((HNG_COMPANION_PREVIEW - 1))"
+    dpkg --compare-versions "$deb_version" lt "${deb_version%~*}"
+fi
 depends=$(dpkg-deb --field "$deb" Depends)
 if grep -Eq 'udev|iproute2|openssh|python|harmony-ng-desktop' <<<"$depends"; then
     echo "Unexpected Setup dependency in $depends" >&2
@@ -38,6 +46,8 @@ printf '%s\n' "bin/$command" "share/applications/$app.desktop" \
 (cd deb/usr && find . ! -type d -printf '%P\n' | sort) | diff -u expected -
 test -z "$(find deb -mindepth 1 -maxdepth 1 ! -name usr -print)"
 cmp "$native" "deb/usr/bin/$command"
+test "$("deb/usr/bin/$command" --version)" = "Harmony-NG Companion $version"
+grep -Fq "version=\"$version\"" "deb/usr/share/metainfo/$app.metainfo.xml"
 "deb/usr/bin/$command" --help | grep -F "$command"
 desktop-file-validate "deb/usr/share/applications/$app.desktop"
 appstreamcli validate --strict --no-net "deb/usr/share/metainfo/$app.metainfo.xml"
@@ -74,5 +84,6 @@ PY
 mkdir launcher
 printf '#!/bin/bash\nexec flatpak run --die-with-parent --user --branch=beta %s "$@"\n' "$app" > "launcher/$command"
 chmod +x "launcher/$command"
+test "$("launcher/$command" --version)" = "Harmony-NG Companion $version"
 "launcher/$command" --help | grep -F "$command"
 dbus-run-session -- "$src/smoke.sh" "$work/launcher" "$out/screens/flatpak" --standalone

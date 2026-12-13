@@ -1,6 +1,6 @@
 # Harmony-NG Companion for Linux
 
-[Download Companion](https://github.com/avias8/harmony-ng/releases/tag/linux-companion-preview-1) · [Report an issue](https://github.com/avias8/harmony-ng/issues)
+[Download Companion](https://www.avivarma.ca/harmony-ng/companion/) · [Report an issue](https://github.com/avias8/harmony-ng/issues)
 
 Use a computer as a remote for an existing Harmony-NG Hub on your home network. You can try the demo without a Hub. Companion runs on X11 and Wayland and needs a working Vulkan driver. Mesa's software rendering also works.
 
@@ -10,12 +10,12 @@ Use a computer as a remote for an existing Harmony-NG Hub on your home network. 
 
 Use the Intel or AMD build for most PCs. Choose Arm for a 64-bit ARM computer such as a Raspberry Pi running a 64-bit desktop. If unsure, run `uname -m`. The answer is usually `x86_64` or `aarch64`.
 
-| Linux desktop | Intel or AMD (x86-64) | Arm (ARM64) |
-| --- | --- | --- |
-| Ubuntu 24.04 or compatible Debian systems with glibc 2.39 or newer | [Download .deb](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-amd64.deb) | [Download .deb](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-arm64.deb) |
-| Other distributions with [Flatpak](https://flatpak.org/setup/) | [Download .flatpak](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-x86_64.flatpak) | [Download .flatpak](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-aarch64.flatpak) |
+| Linux desktop | Installer |
+| --- | --- |
+| Ubuntu 24.04 or compatible Debian systems with glibc 2.39 or newer | Ubuntu / Debian (`.deb`) |
+| Other distributions with [Flatpak](https://flatpak.org/setup/) | Flatpak (`.flatpak`) |
 
-1. Download the file for your system. The files are unsigned previews. Use the official GitHub release and [checksums](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/SHA256SUMS.txt).
+1. Choose your processor and installer on the [download page](https://www.avivarma.ca/harmony-ng/companion/). The files are unsigned previews. **Checksums** and **Release notes** on that page refer to the same build. For an older version, use the checksum file from its own GitHub release.
 2. Open the file in your software installer and choose **Install**. On Ubuntu, try **Open With → App Center** for the Debian package. For Flatpak, use a software center with Flatpak support. The first installation may need to download the shared Freedesktop runtime from Flathub.
 3. Open **Harmony-NG Companion Preview**. Select a nearby Hub or type its address. Sign in with your Hub account if prompted. You can also select **Try demo**.
 

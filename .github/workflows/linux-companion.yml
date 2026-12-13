@@ -3,8 +3,10 @@ name: Linux Companion
 on:
   push:
     branches: [app/linux-desktop]
+    tags: ['linux-companion-preview-*']
     paths:
       - '.github/workflows/linux-companion.yml'
+      - 'app/Cargo.*'
       - 'app/core/**'
       - 'app/plugins/**'
       - 'app/remotes/**'
@@ -15,14 +17,50 @@ on:
       - 'app/desktop/linux/**'
       - 'LICENSE'
   workflow_dispatch:
+  pull_request:
+    branches: [app/linux-desktop]
+    paths:
+      - '.github/workflows/linux-companion.yml'
+      - 'app/Cargo.*'
+      - 'app/core/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/desktop/Cargo.*'
+      - 'app/desktop/build.rs'
+      - 'app/desktop/src/**'
+      - 'app/desktop/assets/**'
+      - 'app/desktop/linux/**'
+      - 'LICENSE'
 
 permissions:
   contents: read
 
+concurrency:
+  group: linux-companion-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
+  plan:
+    name: Check Companion release policy
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      preview: ${{ steps.plan.outputs.preview }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test package versions and publication safeguards
+        run: python3 -B app/desktop/linux/test_companion_release.py
+      - name: Validate the event, tag and Linux branch ancestry
+        id: plan
+        run: python3 -I app/desktop/linux/companion_release.py plan >> "$GITHUB_OUTPUT"
+
   companion:
     name: Companion · ${{ matrix.arch }}
-    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +84,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_TARGET_DIR: ${{ github.workspace }}/app/desktop/target
       HNG_GIT_DESCRIBE_OVERRIDE: ${{ github.sha }}
+      HNG_COMPANION_PREVIEW: ${{ needs.plan.outputs.preview }}
       RUSTUP_TOOLCHAIN: 1.100.1
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -88,11 +127,15 @@ jobs:
           compression-level: 0
 
   provenance:
-    name: Attest the four Companion downloads
-    needs: companion
-    if: github.repository == 'avias8/harmony-ng' && github.ref == 'refs/heads/app/linux-desktop'
+    name: Checksum and attest the four Companion downloads
+    needs: [plan, companion]
+    if: >-
+      github.repository == 'avias8/harmony-ng' && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/app/linux-desktop' || needs.plan.outputs.preview != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      manifest: ${{ steps.collect.outputs.manifest }}
     permissions:
       contents: read
       actions: read
@@ -104,17 +147,83 @@ jobs:
         with:
           pattern: companion-*
           path: packages
-      - name: Check the expected paths
+      - name: Collect only the tested downloads and calculate SHA-256
+        id: collect
+        shell: bash
         run: |
-          test -s packages/companion-x86_64/harmony-ng-companion-amd64.deb
-          test -s packages/companion-aarch64/harmony-ng-companion-arm64.deb
-          test -s packages/companion-x86_64/Harmony-NG-Companion-x86_64.flatpak
-          test -s packages/companion-aarch64/Harmony-NG-Companion-aarch64.flatpak
+          set -euo pipefail
+          mkdir downloads
+          for file in \
+            packages/companion-x86_64/harmony-ng-companion-amd64.deb \
+            packages/companion-aarch64/harmony-ng-companion-arm64.deb \
+            packages/companion-x86_64/Harmony-NG-Companion-x86_64.flatpak \
+            packages/companion-aarch64/Harmony-NG-Companion-aarch64.flatpak
+          do
+            [[ -f "$file" && -s "$file" && ! -L "$file" ]]
+            install -m 0644 "$file" downloads/
+          done
+          cd downloads
+          export LC_ALL=C
+          sha256sum Harmony-NG-Companion-*.flatpak harmony-ng-companion-*.deb > SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
+          echo "manifest=$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
-            packages/companion-x86_64/harmony-ng-companion-amd64.deb
-            packages/companion-aarch64/harmony-ng-companion-arm64.deb
-            packages/companion-x86_64/Harmony-NG-Companion-x86_64.flatpak
-            packages/companion-aarch64/Harmony-NG-Companion-aarch64.flatpak
+            downloads/*.deb
+            downloads/*.flatpak
+            downloads/SHA256SUMS.txt
           create-storage-record: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-companion-downloads
+          path: downloads/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  prerelease:
+    name: Publish the numbered Linux Companion preview
+    needs: [plan, provenance]
+    if: >-
+      github.repository == 'avias8/harmony-ng' && github.event_name == 'push' &&
+      github.event.created && !github.event.deleted && !github.event.forced &&
+      startsWith(github.ref, 'refs/tags/linux-companion-preview-') && needs.plan.outputs.preview != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      attestations: read
+    steps:
+      # Read the publisher and its data from the checked tag. Never run code from the artifacts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app/desktop/Cargo.toml
+            /app/desktop/linux/companion_release.py
+            /app/desktop/linux/companion/release-notes.md
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-companion-downloads
+          path: downloads
+      - name: Verify provenance for this tag and commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in downloads/*.deb downloads/*.flatpak downloads/SHA256SUMS.txt; do
+            [[ -f "$file" && ! -L "$file" ]]
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/linux-companion.yml" \
+              --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+          done
+      - name: Verify the draft assets, publish and refresh the download page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST_SHA256: ${{ needs.provenance.outputs.manifest }}
+        run: python3 -I app/desktop/linux/companion_release.py publish
