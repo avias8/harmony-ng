@@ -6,8 +6,10 @@ Only disposable fixture accounts/data are used. Run in an isolated network names
 No household control, provisioning, radio, or firmware update requests are sent.
 """
 import base64
-import unittest
+import json
+from pathlib import Path
 import time
+import unittest
 
 from hub_harness import HubHarness, _http
 
@@ -20,11 +22,15 @@ USERS = {
         {"username": "operator", "password": "fixture-operator", "role": "user"},
     ],
 }
+# Only the observed baseline is authoritative here. Proposed client and RF
+# transitions are not capabilities of the daemon.
+FIXTURE = Path(__file__).parent / "fixtures" / "auth_lifecycle_v1.json"
+BASELINE = json.loads(FIXTURE.read_text(encoding="utf-8"))["baseline"]
 LIFECYCLE = {
     "version": 1,
-    "session_ttl_seconds": 86400,
-    "session_sliding": False,
-    "pat_expires": False,
+    "session_ttl_seconds": BASELINE["session"]["ttl_seconds"],
+    "session_sliding": BASELINE["session"]["sliding"],
+    "pat_expires": BASELINE["account_owned_pat"]["automatic_expiry_seconds"] is not None,
 }
 
 
@@ -50,10 +56,21 @@ class LifecycleMetadata(unittest.TestCase):
     def check_me(self, headers, username, role):
         status, reply = self.hub.http_get("/api/auth/me", headers=headers)
         self.assertEqual(status, 200)
-        self.assertEqual(reply, {
-            "ok": True, "auth_enabled": True, "authenticated": True,
-            "username": username, "role": role, "lifecycle": LIFECYCLE,
+        # Check the field set before comparing values. Unexpected credentials
+        # must not get included in assertion diagnostics.
+        self.assertEqual(set(reply), {
+            "ok", "auth_enabled", "authenticated", "username", "role", "lifecycle",
         })
+        self.assertIs(reply["ok"], True)
+        self.assertIs(reply["auth_enabled"], True)
+        self.assertIs(reply["authenticated"], True)
+        self.assertEqual(reply["username"], username)
+        self.assertEqual(reply["role"], role)
+        policy = reply["lifecycle"]
+        self.assertEqual(set(policy), set(LIFECYCLE))
+        for key, expected in LIFECYCLE.items():
+            self.assertIs(type(policy[key]), type(expected))
+            self.assertEqual(policy[key], expected)
         return reply
 
     def test_session_roles_and_legacy_projection(self):
@@ -95,6 +112,21 @@ class LifecycleMetadata(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertNotIn("lifecycle", reply)
 
+    def test_logout_is_local_to_one_session(self):
+        first = self.login("operator")
+        second = self.login("operator")
+        status, created = self.hub.http_post("/api/auth/tokens", {
+            "name": "Other client", "role": "user",
+        }, headers=first)
+        self.assertEqual(status, 201)
+        remembered = bearer(created["token"])
+        status, _ = self.hub.http_post("/api/auth/logout", {}, headers=first)
+        self.assertEqual(status, 200)
+        status, _ = self.hub.http_get("/api/auth/me", headers=first)
+        self.assertEqual(status, 401)
+        self.check_me(second, "operator", "user")
+        self.check_me(remembered, "pat:Other client", "user")
+
     def test_missing_session_uses_existing_auth_guard(self):
         status, reply = self.hub.http_get("/api/auth/me")
         self.assertEqual(status, 401)
@@ -126,6 +158,14 @@ class LifecycleModes(unittest.TestCase):
             status, reply = hub.http_get("/api/auth/me", headers=session)
             self.assertEqual(status, 401)
             self.assertNotIn("lifecycle", reply)
+            # Explicit sign-in after expiry, using a new temporary session.
+            status, fresh = hub.http_post("/api/auth/token", {
+                "username": "operator", "password": "fixture-operator",
+            })
+            self.assertEqual(status, 200)
+            status, me = hub.http_get("/api/auth/me", headers=bearer(fresh["access_token"]))
+            self.assertEqual(status, 200)
+            self.assertEqual(me["role"], "user")
 
     def test_auth_disabled_preserves_existing_fields(self):
         users = dict(USERS, auth_enabled=False)
