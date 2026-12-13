@@ -57,4 +57,22 @@ await test.check('missing or invalid activity state leaves the current remote al
   assert.deepEqual(app.timer, { active: false });
 });
 
+await test.check('socket failure checks health without bypassing the retry delay', async () => {
+  const app = fixture();
+  app.activeHub = { host: 'localhost' };
+  app.isHubOnline = true;
+  let health = 0;
+  let connects = 0;
+  app.client.isWsConnected = () => false;
+  app.client.getHealth = async () => { health++; return { status: 'ok' }; };
+  app.recordSuccess = () => {};
+  app.client.connectWebSocket = () => connects++;
+  app.client.onWsStatus(false);
+  await Promise.resolve();
+  assert.equal(health, 1);
+  assert.equal(connects, 0);
+  await app.pollHubHealth(true);
+  assert.equal(connects, 1);
+});
+
 test.finish();
