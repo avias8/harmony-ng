@@ -10,12 +10,11 @@ struct Legacy {
     label: &'static str,
 }
 
+#[path = "hub-account/src/ram/capacity.rs"]
+mod capacity;
+
 pub fn label(info: &Value) -> &'static str {
-    match info["mem_total_kb"].as_u64() {
-        Some(24576..=32768) => "32 MB RAM",
-        Some(57344..=65536) => "64 MB RAM",
-        _ => "RAM unknown",
-    }
+    capacity::label(capacity::capacity_mb(info["mem_total_kb"].as_u64()))
 }
 
 impl ConnectionRam {

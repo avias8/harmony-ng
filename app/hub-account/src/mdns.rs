@@ -34,10 +34,10 @@ impl RamHint {
         if !matches!(mb, 32 | 64) || ttl == 0 {
             return None;
         }
-        // Never outlive the Hub's address record or a shorter TXT lifetime.
+        // Match the Apple discovery window and respect shorter TXT lifetimes.
         Some(Self {
             mb,
-            expires: Instant::now() + Duration::from_secs(ttl.min(120).into()),
+            expires: Instant::now() + Duration::from_secs(ttl.min(60).into()),
         })
     }
     pub fn current(self) -> Option<u8> {

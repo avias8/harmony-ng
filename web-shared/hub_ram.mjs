@@ -6,8 +6,8 @@ export function hubRam(status, legacy) {
     (!legacy?.hub_name || status.hub_name === legacy.hub_name) ? legacy : status;
   const kb = source?.mem_total_kb;
   if (Number.isInteger(kb)) {
-    if (kb >= 24576 && kb <= 32768) return '32 MB RAM (est.)';
-    if (kb >= 57344 && kb <= 65536) return '64 MB RAM (est.)';
+    if (kb >= 24576 && kb <= 32768) return '32 MB RAM';
+    if (kb >= 57344 && kb <= 65536) return '64 MB RAM';
   }
   return 'RAM unknown';
 }

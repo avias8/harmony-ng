@@ -165,11 +165,12 @@ pub struct State {
 
 impl State {
     pub fn from_event(event: &Value) -> Option<Self> {
-        match event["type"].as_str()? {
-            "activity_state" => Self::read(event),
-            "snapshot" => Self::read(event.get("activity_state").unwrap_or(event)),
-            _ => None,
-        }
+        let frame = hng_core::hub::remotes::playback::PlaybackFrame::parse(event);
+        // Older builds sent the current state at the top of the snapshot.
+        let row = frame
+            .activity
+            .or_else(|| (event["type"] == "snapshot").then_some(event))?;
+        Self::read(row)
     }
 
     pub fn read(row: &Value) -> Option<Self> {
@@ -207,9 +208,10 @@ pub enum Page {
 
 #[derive(Clone, Debug)]
 pub struct Hub {
-    pub ram: &'static str,
     pub name: String,
     pub version: String,
+    pub ram_mb: Option<u8>,
+    pub measured_unit: Option<String>,
     pub admin: bool,
     pub activities: Vec<Activity>,
     pub devices: Vec<Device>,
@@ -229,6 +231,15 @@ fn rows<T>(v: Value, parse: fn(Value) -> Option<T>) -> Option<Vec<T>> {
 }
 
 impl Hub {
+    pub fn subtitle(&self, show_version: bool) -> String {
+        let memory = hng_core::hub::account::ram::label(self.ram_mb);
+        if show_version && !self.version.is_empty() {
+            format!("{memory}  ·  v{}", self.version)
+        } else {
+            memory.to_owned()
+        }
+    }
+
     pub fn from_json(
         status: Value,
         acts: Value,
@@ -238,9 +249,10 @@ impl Hub {
         let mut activities = rows(acts, Activity::from_row)?;
         activities.sort_by_key(|a| number(&a.raw["order"]).unwrap_or(100));
         Some(Self {
-            ram: "RAM unknown",
             name: status["hub_name"].as_str()?.to_string(),
             version: text(&status, "version").to_owned(),
+            ram_mb: hng_core::hub::account::ram::capacity_mb(status["mem_total_kb"].as_u64()),
+            measured_unit: None,
             admin: status["role"] == "admin" || status["auth_enabled"] == false,
             activities,
             devices: rows(inventory, Device::from_row)?,
@@ -386,6 +398,47 @@ mod tests {
         assert!(after.running("2"));
         assert!(!after.running("1"));
         assert!(State::from_event(&json!({"type":"snapshot","sleep_timer":{}})).is_none());
+    }
+
+    #[test]
+    fn restore_the_activity_even_when_a_timer_is_active() {
+        let snapshot: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/activity-reconnect.json"
+        ))
+        .unwrap();
+        assert!(State::from_event(&snapshot).unwrap().running("3"));
+        let old = json!({"type":"snapshot","state":2,"activity":4});
+        assert!(State::from_event(&old).unwrap().running("4"));
+    }
+
+    #[test]
+    fn ram_uses_only_known_linux_total_ranges() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../../tests/fixtures/hub_ram.json")).unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut status = case["status"].clone();
+            status["hub_name"] = json!("Desk");
+            let hub = Hub::from_json(
+                status,
+                json!([]),
+                json!([]),
+                json!({"activity":"-1","state":0}),
+            )
+            .unwrap();
+            assert_eq!(
+                hub.subtitle(false),
+                case["label"].as_str().unwrap(),
+                "{case}"
+            );
+        }
+        assert_eq!(hng_core::hub::account::ram::capacity_mb(Some(u64::MAX)), None);
+        let mut hub = sample();
+        assert_eq!(hub.subtitle(false), "RAM unknown");
+        hub.version = "4.0.3".into();
+        hub.ram_mb = Some(64);
+        assert_eq!(hub.subtitle(false), "64 MB RAM");
+        assert_eq!(hub.subtitle(true), "64 MB RAM  ·  v4.0.3");
     }
 
     fn sample() -> Hub {

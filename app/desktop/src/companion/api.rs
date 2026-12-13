@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::{
     io::ErrorKind,
     net::{TcpStream, ToSocketAddrs},
-    sync::mpsc,
+    sync::{mpsc, Arc, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -162,17 +162,21 @@ impl Origin {
     }
 }
 
+struct LegacyRam {
+    unit: String,
+    total: Option<u64>,
+}
+
 #[derive(Clone)]
 pub struct Client {
-    memory: ram::ConnectionRam,
+    // Refresh tasks clone this client. Only retain the measurement, never
+    // the full system diagnostics, and never share a cache between logins.
+    legacy_ram: Arc<OnceLock<Result<LegacyRam>>>,
     pub origin: Origin,
     agent: Agent,
     token: Option<Zeroizing<String>>,
     access: Option<Access>,
 }
-
-#[path = "../../../companion_ram.rs"]
-mod ram;
 
 impl Client {
     pub fn new(origin: Origin) -> Self {
@@ -191,7 +195,7 @@ impl Client {
             agent,
             token: None,
             access: None,
-            memory: Default::default(),
+            legacy_ram: Arc::default(),
         }
     }
     pub fn signed_in(&self) -> bool {
@@ -201,7 +205,7 @@ impl Client {
         if access.target().origin() != self.origin.display() {
             return Err(Error::Address);
         }
-        self.memory = Default::default();
+        self.legacy_ram = Arc::default();
         self.access = Some(access);
         Ok(())
     }
@@ -271,7 +275,14 @@ impl Client {
             if let Some(token) = self.bearer() {
                 req = req.header("Authorization", format!("Bearer {token}"));
             }
-            req.call()
+            if path == "system-info" {
+                req.config()
+                    .timeout_global(Some(Duration::from_secs(2)))
+                    .build()
+                    .call()
+            } else {
+                req.call()
+            }
         };
         let mut reply = reply.map_err(|_| Error::Network)?;
         match reply.status().as_u16() {
@@ -322,7 +333,7 @@ impl Client {
         if !account::temporary_bearer(&token) {
             return Err(Error::Invalid);
         }
-        self.memory = Default::default();
+        self.legacy_ram = Arc::default();
         self.token = Some(Zeroizing::new(token));
         Ok(())
     }
@@ -349,15 +360,84 @@ impl Client {
             other => other,
         }
     }
-    pub fn load(&self) -> Result<Hub> {
-        let status = self.request("status", None)?;
+    fn add_legacy_ram(&self, status: &mut Value) -> Result<()> {
+        if !self.signed_in()
+            || status.get("mem_total_kb").is_some()
+            || status["role"] != "admin"
+            || status["auth_enabled"] == false
+        {
+            return Ok(());
+        }
+        let Some(unit) = status["hub_id"]
+            .as_str()
+            .filter(|s| !s.is_empty() && *s != "unknown")
+        else {
+            return Ok(());
+        };
+        let sample = self
+            .legacy_ram
+            .get_or_init(|| {
+                let total = match self.request("system-info", None) {
+                    Ok(info)
+                        if info.get("hub_id").is_none_or(|id| id == unit)
+                            && info
+                                .get("hub_name")
+                                .is_none_or(|n| n == &status["hub_name"]) =>
+                    {
+                        info["mem_total_kb"].as_u64()
+                    }
+                    Err(e @ (Error::Login | Error::Account(_) | Error::Address)) => return Err(e),
+                    _ => None, // optional on older Hubs, including 403 and 404
+                };
+                Ok(LegacyRam {
+                    unit: unit.to_owned(),
+                    total,
+                })
+            })
+            .as_ref()
+            .map_err(|e| *e)?;
+        if sample.unit == unit {
+            if let Some(total) = sample.total {
+                status["mem_total_kb"] = Value::from(total);
+            }
+        }
+        Ok(())
+    }
+
+    fn display_hint(
+        &self,
+        status: &mut Value,
+        nearby: &[FoundHub],
+        confirmed: &account::ram::Confirmed,
+    ) -> Result<Option<u8>> {
+        // A present but unsupported total stays unknown. A hint never becomes
+        // a synthetic measurement or supplies evidence about account identity.
+        if status.get("mem_total_kb").is_some() {
+            return Ok(None);
+        }
+        if let Some(id) = status["hub_id"].as_str() {
+            if let Some(mb) = confirmed.lookup(id, nearby) {
+                return Ok(Some(mb));
+            }
+        }
+        self.add_legacy_ram(status)?;
+        Ok(None)
+    }
+
+    pub fn load(&self, nearby: &[FoundHub], confirmed: &account::ram::Confirmed) -> Result<Hub> {
+        let mut status = self.request("status", None)?;
         if !status["hub_name"].is_string() {
             return Err(Error::Invalid);
         }
-        let ram = self.memory.read(&status, || match self.request("system-info", None) {
-            Err(Error::Network | Error::Invalid | Error::Http(_)) => Ok(Value::Null),
-            result => result,
-        })?;
+        let hint = self.display_hint(&mut status, nearby, confirmed)?;
+        let measured_unit = if self.signed_in()
+            && status["auth_enabled"] != false
+            && status["mem_total_kb"].is_u64()
+        {
+            status["hub_id"].as_str().map(str::to_owned)
+        } else {
+            None
+        };
         let acts = self.request("activities", None)?["activities"].take();
         let devices = self.request("inventory", None)?["devices"].take();
         let rf = self.optional("rf/status")?;
@@ -368,13 +448,14 @@ impl Client {
         };
         let state = self.request("activity", None)?;
         let mut hub = Hub::from_json(status, acts, devices, state).ok_or(Error::Invalid)?;
-        hub.ram = ram;
         if rf.is_object() {
             hub.remotes.apply_rf_status(&rf);
         }
         if bt.is_object() {
             hub.remotes.apply_bt_status(&bt);
         }
+        hub.measured_unit = measured_unit;
+        hub.ram_mb = hub.ram_mb.or(hint);
         hub.mapping = mapping;
         Ok(hub)
     }
@@ -700,29 +781,116 @@ mod tests {
     }
 
     #[test]
-    fn legacy_memory_once_per_connection_and_only_for_admin() {
-        let mut responses = Vec::new();
-        for (index, status) in [
-            r#"{"hub_name":"Den","role":"admin"}"#,
-            r#"{"hub_name":"Den","role":"admin"}"#,
-            r#"{"hub_name":"Den","role":"user"}"#,
-            r#"{"hub_name":"Den","role":"admin","mem_total_kb":61000}"#,
-        ].into_iter().enumerate() {
-            responses.push(("200 OK", status));
-            if index == 0 {
-                responses.push(("200 OK", r#"{"mem_total_kb":29100}"#));
-            }
-            for body in [r#"{"activities":[]}"#, r#"{"devices":[]}"#, "{}", "{}", r#"{"activity":1,"state":2}"#] {
-                responses.push(("200 OK", body));
-            }
+    fn current_hub_reports_memory_without_a_diagnostics_request() {
+        let (client, worker) = local_fixture(vec![
+            (
+                "200 OK",
+                r#"{"hub_name":"Desk","hub_id":"desk","role":"admin","mem_total_kb":30720}"#,
+            ),
+            ("200 OK", r#"{"activities":[]}"#),
+            ("200 OK", r#"{"devices":[]}"#),
+            ("403 Forbidden", "{}"),
+            ("403 Forbidden", "{}"),
+            ("200 OK", r#"{"activity":"-1","state":0}"#),
+        ]);
+        let nearby = [FoundHub {
+            id: "desk".into(),
+            name: "Room".into(),
+            address: [192, 168, 1, 1].into(),
+            auth: true,
+            version: None,
+            ram: account::mdns::RamHint::new(64, 30),
+        }];
+        let hub = client.load(&nearby, &Default::default()).unwrap();
+        assert_eq!(hub.measured_unit, None);
+        assert_eq!(hub.subtitle(true), "32 MB RAM");
+        assert!(worker
+            .join()
+            .unwrap()
+            .iter()
+            .all(|(p, _)| !p.contains("system-info")));
+    }
+
+    #[test]
+    fn legacy_measurement_is_admin_only_and_scoped_to_the_connection_and_unit() {
+        let (mut client, worker) = local_fixture(vec![(
+            "200 OK",
+            r#"{"hub_name":"Desk","mem_total_kb":61440,"mem_free_kb":30720}"#,
+        )]);
+        client.token = Some(Zeroizing::new("fixture".into()));
+        let original = json!({"role":"admin","hub_id":"desk","hub_name":"Desk"});
+        let mut disabled = json!({"role":"admin","hub_id":"desk","auth_enabled":false});
+        client.add_legacy_ram(&mut disabled).unwrap();
+        assert!(disabled.get("mem_total_kb").is_none());
+        let mut confirmed = account::ram::Confirmed::default();
+        confirmed.record("desk", 32);
+        let nearby = [FoundHub {
+            id: "desk".into(),
+            name: "Room".into(),
+            address: [192, 168, 1, 1].into(),
+            auth: true,
+            version: None,
+            ram: account::mdns::RamHint::new(64, 30),
+        }];
+        let mut old = original.clone();
+        assert_eq!(
+            client.display_hint(&mut old, &nearby, &confirmed).unwrap(),
+            Some(64)
+        );
+        assert_eq!(
+            client.display_hint(&mut old, &[], &confirmed).unwrap(),
+            Some(32)
+        );
+        assert!(old.get("mem_total_kb").is_none());
+        let mut user = json!({"role":"user","hub_id":"desk"});
+        client.add_legacy_ram(&mut user).unwrap();
+        assert!(user.get("mem_total_kb").is_none());
+        for c in [&client, &client.clone()] {
+            let mut read = original.clone();
+            c.add_legacy_ram(&mut read).unwrap();
+            assert_eq!(read["mem_total_kb"], 61440);
+            assert!(read.get("mem_free_kb").is_none());
         }
-        let (client, worker) = local_fixture(responses);
-        for expected in ["32 MB RAM", "32 MB RAM", "RAM unknown", "64 MB RAM"] {
-            assert_eq!(client.clone().load().unwrap().ram, expected);
+        let mut other = json!({"role":"admin","hub_id":"other","hub_name":"Desk"});
+        client.add_legacy_ram(&mut other).unwrap();
+        assert!(other.get("mem_total_kb").is_none());
+        assert_eq!(
+            worker.join().unwrap(),
+            vec![("GET /api/system-info HTTP/1.1".into(), true)]
+        );
+        let (mut next, worker) = local_fixture(vec![("200 OK", r#"{"mem_total_kb":30720}"#)]);
+        next.token = Some(Zeroizing::new("fixture".into()));
+        next.add_legacy_ram(&mut other).unwrap();
+        assert_eq!(other["mem_total_kb"], 30720);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn diagnostics_failure_does_not_hide_the_controls_or_revoked_access() {
+        for (code, body) in [
+            ("403 Forbidden", "{}"),
+            ("404 Not Found", "{}"),
+            ("200 OK", "not-json"),
+            ("200 OK", r#"{"mem_total_kb":"61440"}"#),
+            ("200 OK", r#"{"hub_id":"other","mem_total_kb":61440}"#),
+            (
+                "200 OK",
+                r#"{"mem_available_kb":61440,"swap_total_kb":32768}"#,
+            ),
+            ("401 Unauthorized", "{}"),
+        ] {
+            let (mut client, worker) = local_fixture(vec![(code, body)]);
+            client.token = Some(Zeroizing::new("fixture".into()));
+            let mut status = json!({"role":"admin","hub_id":"fixture"});
+            let expected = if code.starts_with("401") {
+                Err(Error::Login)
+            } else {
+                Ok(())
+            };
+            assert_eq!(client.add_legacy_ram(&mut status), expected);
+            assert!(status.get("mem_total_kb").is_none());
+            worker.join().unwrap();
         }
-        let requests = worker.join().unwrap();
-        assert_eq!(requests[1].0, "GET /api/system-info HTTP/1.1");
-        assert_eq!(requests.iter().filter(|(path, _)| path.contains("system-info")).count(), 1);
     }
 
     #[test]

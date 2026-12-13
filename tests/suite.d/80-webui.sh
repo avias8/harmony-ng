@@ -27,6 +27,7 @@ webui_node_test test_webui_legacy_fallback.mjs
 webui_node_test test_webui_sleep_timer.mjs
 webui_node_test test_webui_activity_reconnect.mjs
 webui_node_test test_webui_session.mjs
+webui_node_test test_web_hub_ram.mjs
 webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source

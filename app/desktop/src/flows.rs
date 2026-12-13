@@ -1642,7 +1642,7 @@ mod hub_list_tests {
 
     fn found(name: &str, last: u8) -> FoundHub {
         FoundHub {
-            id: name.to_owned(),
+            id: format!("unit-{last}"),
             name: name.to_owned(),
             address: Ipv4Addr::new(10, 0, 0, last),
             version: Some("4.0.0".to_owned()),

@@ -17,6 +17,7 @@ use gpui::{
     Focusable, FontWeight, KeyBinding, KeyDownEvent, Role, SharedString, TitlebarOptions, Window,
     WindowBounds, WindowOptions,
 };
+use hng_core::hub::account::ram::Confirmed;
 use hng_core::hub::{
     account,
     discover::{self, FoundHub},
@@ -30,6 +31,7 @@ use hng_desktop::{
 };
 use model::{Command, Hub, Page, State};
 use serde_json::Value;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 actions!(companion, [Submit, FocusNext, FocusPrevious]);
@@ -141,9 +143,8 @@ struct Companion {
     saved: Option<Vec<account::Profile>>,
     forget: Option<account::Profile>,
     filter: Entity<TextField>,
-    nearby: Vec<FoundHub>,
-    // Keep last readings in this process only. An IP can be reused by another Hub.
-    picker_ram: std::collections::HashMap<(String, std::net::Ipv4Addr), &'static str>,
+    nearby: Arc<[FoundHub]>,
+    confirmed: Arc<Confirmed>,
     searching: bool,
     login: Option<Origin>,
     preview_only: bool,
@@ -211,7 +212,8 @@ const CLIENT: account::App = account::App::Companion;
 
 fn open_hub(
     origin: Origin,
-    nearby: Vec<FoundHub>,
+    nearby: Arc<[FoundHub]>,
+    confirmed: Arc<Confirmed>,
     submit: Option<Submission>,
     attempt: account::Attempt,
 ) -> api::Result<OpenResult> {
@@ -251,7 +253,7 @@ fn open_hub(
     if !attempt.active() {
         return Err(Error::Account(account::Error::Cancelled));
     }
-    match client.load() {
+    match client.load(&nearby, &confirmed) {
         Ok(hub) => Ok(OpenResult::Connected(Box::new((client, hub)))),
         Err(Error::Login) if challenge.is_some() && !client.signed_in() => {
             Ok(OpenResult::Challenge(client.origin, challenge.unwrap()))
@@ -283,8 +285,8 @@ impl Companion {
             saved: None,
             forget: None,
             filter,
-            nearby: vec![],
-            picker_ram: Default::default(),
+            nearby: Arc::default(),
+            confirmed: Arc::default(),
             searching: false,
             login: None,
             preview_only,
@@ -355,7 +357,7 @@ impl Companion {
             return;
         }
         self.searching = true;
-        self.nearby.clear();
+        self.nearby = Arc::default();
         let session = self.session;
         cx.spawn(async move |this, cx| {
             let (hubs, preferred) = cx
@@ -373,7 +375,7 @@ impl Companion {
             let _ = this.update(cx, |this, cx| {
                 if this.session == session {
                     this.searching = false;
-                    this.nearby = hubs;
+                    this.nearby = hubs.into();
                     if let Some(address) = preferred.filter(|_| {
                         this.pending.is_none()
                             && this.login.is_none()
@@ -429,11 +431,12 @@ impl Companion {
         let session = self.session;
         let attempt = self.form.attempt.clone();
         let nearby = self.nearby.clone();
+        let confirmed = self.confirmed.clone();
         cx.spawn(async move |this, cx| {
             let fence = attempt.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { open_hub(origin, nearby, submission, fence) })
+                .spawn(async move { open_hub(origin, nearby, confirmed, submission, fence) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.session != session || !this.form.attempt.current(&attempt) {
@@ -523,6 +526,10 @@ impl Companion {
     }
 
     fn replace(&mut self, hub: Hub, first: bool) {
+        // Only a completed load for the current session can update history.
+        if let (Some(id), Some(mb)) = (&hub.measured_unit, hub.ram_mb) {
+            Arc::make_mut(&mut self.confirmed).record(id, mb);
+        }
         if first
             || self.follow
             || match &self.page {
@@ -539,14 +546,6 @@ impl Companion {
             self.editor = None;
         }
         self.last_check = Instant::now();
-        if let Some(client) = &self.client {
-            let origin = client.origin.display();
-            if let Some(found) = self.nearby.iter().find(|h| {
-                Origin::parse(&h.address.to_string()).is_ok_and(|o| o.display() == origin)
-            }) {
-                self.picker_ram.insert((found.id.clone(), found.address), hub.ram);
-            }
-        }
         self.hub = Some(hub);
         self.online = true;
     }
@@ -672,6 +671,8 @@ impl Companion {
         let Some(client) = self.client.clone() else {
             return;
         };
+        let nearby = self.nearby.clone();
+        let confirmed = self.confirmed.clone();
         self.pending = Some("Refreshing…");
         self.need_sync = false;
         self.problem = None;
@@ -679,7 +680,7 @@ impl Companion {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { client.load() })
+                .spawn(async move { client.load(&nearby, &confirmed) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.session != session {

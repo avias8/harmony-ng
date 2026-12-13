@@ -551,7 +551,8 @@ and sends a goodbye (TTL 0) on a clean stop.
   | `ram_mb` | optional display estimate, exactly `32` or `64` (see 1.2) |
 
 Accept only a single exact `ram_mb=32` or `ram_mb=64` TXT item in a fresh Hub reply.
-Duplicates, malformed values and expired announcements provide no hint. The optional
+Duplicates, malformed values and expired announcements provide no hint.
+Use a maximum age of 60 seconds, respecting shorter lifetimes. The optional
 item costs 10 bytes including its length. The Hub omits it for unknown totals.
 No free RAM, swap, or detailed diagnostics are broadcast.
 

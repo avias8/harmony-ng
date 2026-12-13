@@ -40,7 +40,7 @@ pub fn home() -> Hub {
         );
     }
     let mut hub = Hub::from_json(
-        json!({"hub_name":"Living Room","version":"4.0.2","role":"admin"}),
+        json!({"hub_name":"Living Room","version":"4.0.2","role":"admin","mem_total_kb":61440}),
         Value::Array(activities),
         devices,
         json!({"state":2,"activity":"2"}),
