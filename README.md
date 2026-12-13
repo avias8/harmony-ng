@@ -2,7 +2,7 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Download an app](#companion-apps) · [Windows and Mac Setup](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Download an app](#companion-apps) · [Linux downloads](#linux-setup-and-companion) · [Desktop Setup](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
 <p align="center">
   <img src=".github/images/iphone-activities.png" width="18%" alt="iPhone activity grid with Watch Apple TV active">
@@ -21,6 +21,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 | --- | --- | --- |
 | **iPhone & iPad** · iOS 15+ | Switch rooms, start activities, control devices and see live button presses. Unlock with Face ID or Touch ID. | [Unsigned IPA · build 5](https://github.com/avias8/harmony-ng/releases/download/apple-preview-2/Harmony-NG-iOS-1.0.0-5.ipa) · [Notes and checksum](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-2) |
 | **Mac Companion** · Apple silicon, macOS 14+ | Start activities from the menu bar, pin a remote and edit command sequences. | [Signed and notarized DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Source](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-macOS-Source.zip) |
+| **Linux Companion** · x86-64 and ARM64 | Control devices and activities, edit sequences and see live button presses on X11 or Wayland. | [Linux packages with Setup](#linux-setup-and-companion) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/linux-preview-1) |
 | **Apple TV** · tvOS 17+ | Configure activities, startup and shutdown steps, device delays and remotes with the Siri Remote. Playback stays on your usual remote. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-tvOS-Source.zip) · Internal TestFlight |
 | **Vision Pro** · visionOS 2+ | Switch activities and send device commands from a floating remote window. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-visionOS-Source.zip) |
 | **Android** · Android 6+ | Use the Hub interface from your phone or tablet. | [Upstream APK releases](https://github.com/iranl/harmony-ng/releases) |
@@ -37,19 +38,22 @@ Sign the iPhone or iPad build with your own Apple Account using AltStore Classic
 
 ## Desktop Setup
 
-Use **Setup** for firmware and backups. For everyday control on a Mac, download [Mac Companion](#companion-apps). Both Setup previews bundle **Hub firmware 4.0.2**.
+Use **Setup** for firmware and backups. For everyday control, use [Companion](#companion-apps). The Setup previews below bundle **Hub firmware 4.0.2**.
 
 > [!WARNING]
-> Use a spare Hub and keep a verified private backup. **Mac Setup has an unresolved USB detection issue.** The Mac installer has passed simulations, but physical installation and migration still need testing. Leave stock touchscreen remotes and their Hubs on Logitech software.
+> Use a spare Hub and keep a verified private backup. **Mac Setup has an unresolved USB detection issue.** The Mac installer has passed simulations, but physical installation and migration still need testing. If you depend on a stock touchscreen remote, keep the remote and Hub on Logitech software. A stock touchscreen cannot control a converted Hub.
 
 | Installer | Before you start |
 | --- | --- |
+| [Linux · Preview 1](#linux-setup-and-companion) | First installation on standard Logitech Hubs and supported touchscreens, plus upgrades for compatible Harmony-NG v4 Hubs. **Linux USB has been tested with virtual devices only.** |
 | [Windows x64 · 0.3.0-rc.1](https://github.com/avias8/harmony-ng/releases/tag/setup-v0.3.0-rc.1) | **Requires an existing Harmony owner key.** Install over USB on Logitech firmware only if the Hub already accepts this PC’s key over SSH, or upgrade a compatible Harmony-NG v4 Hub over Wi-Fi. Unsigned preview, tested in simulation. |
 | [Mac · 0.2.0 preview](https://github.com/avias8/harmony-ng/releases/tag/mac-setup-preview-1) | Experimental installer for Apple silicon on macOS 12+. Keep the app, helper and Hub files together when extracting the ZIP. |
 
+### Windows Setup
+
 [Download Windows Setup (ZIP)](https://github.com/avias8/harmony-ng/releases/download/setup-v0.3.0-rc.1/Harmony-NG-Setup-0.3.0-windows-x64.zip) · [SHA-256 checksum](https://github.com/avias8/harmony-ng/releases/download/setup-v0.3.0-rc.1/Harmony-NG-Setup-0.3.0-windows-x64.zip.sha256) · [Windows guide](https://www.avivarma.ca/harmony-ng/#windows)
 
-**An untouched factory Hub can be detected over USB, but Setup cannot unlock it.** Check the ZIP against the release checksum, extract it to a private folder outside cloud sync and open **Harmony-NG Setup.exe**. Choose **Set up Hub** for an authorized Logitech Hub, **Upgrade Harmony-NG** for a compatible v4 installation or **Manage a Hub** to leave firmware unchanged. The separate runtime archive is for developers.
+**Windows Setup can detect a factory Hub over USB. It needs existing owner access to install.** Check the ZIP against the release checksum, extract it to a private folder outside cloud sync and open **Harmony-NG Setup.exe**. Choose **Set up Hub** for an authorized Logitech Hub, **Upgrade Harmony-NG** for a compatible v4 installation or **Manage a Hub** to leave firmware unchanged. The separate runtime archive is for developers.
 
 If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ Redistributable for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and reopen Setup.
 
@@ -60,6 +64,27 @@ To explore without hardware, run `"Harmony-NG Setup.exe" --preview` in Command P
   <img src=".github/images/mac-setup.png" width="34%" alt="Mac Setup showing four remote models on a simulated Hub">
 </p>
 <p align="center"><em>Apple TV activity editor · Mac Setup remote management</em></p>
+
+### Linux Setup and Companion
+
+Each unsigned download includes both apps for X11 and Wayland. The builds target Ubuntu 24.04 and require glibc 2.39 or later and a working Vulkan driver. Check your CPU with `uname -m`.
+
+| CPU | Debian package with launchers and USB rule | Portable archive |
+| --- | --- | --- |
+| Intel or AMD (`x86_64`) | [amd64.deb](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/harmony-ng-desktop-amd64.deb) | [x86_64.tar.gz](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/Harmony-NG-Linux-x86_64.tar.gz) |
+| 64-bit Arm (`aarch64`) | [arm64.deb](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/harmony-ng-desktop-arm64.deb) | [aarch64.tar.gz](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/Harmony-NG-Linux-aarch64.tar.gz) |
+
+[Linux guide](https://github.com/avias8/harmony-ng/blob/linux-preview-1/app/desktop/linux/LINUX.md) · [SHA-256 checksums](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/SHA256SUMS.txt) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/linux-preview-1)
+
+<p align="center">
+  <img src=".github/images/linux-setup.png" width="42%" alt="Linux Setup with separate install buttons for a Hub and a touchscreen remote, plus a read-only USB check">
+  <img src=".github/images/linux-companion.png" width="54%" alt="Linux Companion in demo mode showing Movie night, its remote and the start and stop commands">
+</p>
+<p align="center"><em>Linux Setup · Linux Companion in demo mode</em></p>
+
+**Help test USB without changing firmware.** Connect one device by data cable. In Setup, choose **Check USB connection**, select **Hub** or **Touchscreen**, then **Check USB**. Use **Copy report** to share the result in a [Linux USB issue](https://github.com/avias8/harmony-ng/issues/new?template=linux-usb.yml). Reports are public once submitted. Leave out serial numbers, credentials, network addresses, keys and backups.
+
+**First installs are experimental.** Use spare equipment. **Install on a Hub** is for the standard O-R0004 Hub. The Pro 2400 Hub uses Ethernet and is outside this wizard. **Install on a remote** is a separate process for touchscreens. The first conversion changes the remote **before a backup is possible**. Companion and Smart Control handsets pair directly.
 
 ## Devices and smart home
 
@@ -78,7 +103,7 @@ In iOS build 5, open **Devices → Device plugins → Apple TV**. Reuse a connec
 
 ## 🚀 Quick Start & Installation
 
-Check the [Windows requirements](#desktop-setup) and your recovery options before changing a Hub. Review imported activities before pairing Matter. A Hub installation leaves the handset unchanged. Windows Setup can update a supported touchscreen only if it already runs Harmony-NG and you have its owner key, USB networking and OpenSSH Client.
+Check the [desktop requirements](#desktop-setup) and your recovery options before changing a Hub. Review imported activities before pairing Matter. A Hub installation leaves the handset unchanged. Windows Setup can update a supported touchscreen only if it already runs Harmony-NG and you have its owner key, USB networking and OpenSSH Client.
 
 <details>
 <summary>Hub web console and touchscreen remote screenshots</summary>

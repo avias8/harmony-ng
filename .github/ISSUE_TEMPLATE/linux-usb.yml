@@ -1,0 +1,50 @@
+name: Linux USB test
+description: Share a successful or unsuccessful read-only Setup check for one Hub or touchscreen.
+title: "[Linux USB] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In **Harmony-NG Setup** on Linux, open **Check USB connection**, choose **Hub** or **Touchscreen**, then choose **Check USB** and **Copy report**. You can leave the device on its current firmware.
+
+        **This issue is public.** Please remove serial numbers, addresses, Wi-Fi details, keys, tokens and backup files. A copied report is enough. No screenshots or full system logs are needed.
+  - type: input
+    id: hardware
+    attributes:
+      label: Device model
+      description: Include whether the device runs Logitech or Harmony-NG software, if known.
+      placeholder: Harmony Elite touchscreen, Logitech software
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Linux distribution, kernel and CPU
+      description: Run `uname -rm` for the kernel and CPU type.
+      placeholder: Ubuntu 24.04, 6.8.0, x86_64
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: How did you install Setup?
+      options:
+        - Debian package (.deb)
+        - Portable archive (.tar.gz)
+        - Built from source
+        - Other or unknown
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Read-only USB result
+      description: Paste the copied report or the USB check command output. If Setup could not open, describe what happened instead.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Other observations
+      description: For example, mention a direct cable or USB adapter, or whether reconnecting the device helped.
