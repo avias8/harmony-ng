@@ -729,7 +729,7 @@ impl Setup {
                 cx,
             ));
         }
-        if r.remotes.ps3_supported && r.remotes.ps3.is_none() {
+        if can_pair_ps3(&r.remotes) {
             row = row.child(ps3_card(
                 r.busy == Some(Busy::Pairing),
                 r.busy.is_some(),
@@ -1147,6 +1147,12 @@ fn confirm_box(cx: &mut Context<Setup>) -> impl IntoElement {
         )
 }
 
+/// Older firmware can pair directly. The Bluetooth status alone tells us
+/// whether to offer pairing, even on Hubs without a plugin catalog.
+fn can_pair_ps3(remotes: &Remotes) -> bool {
+    remotes.ps3_supported && remotes.ps3.is_none()
+}
+
 /// The PS3 remote to pair: its outline, how, and Pair.
 fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> impl IntoElement {
     let design = hng_core::hub::remotes::Family::Ps3.design();
@@ -1411,6 +1417,18 @@ mod sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hub_with_builtin_ps3_support_can_pair_without_plugins() {
+        use serde_json::json;
+        let mut list = Remotes::default();
+        assert!(!can_pair_ps3(&list));
+        list.apply_bt_status(&json!({"bd_remote":{"pairing":false}}));
+        assert!(can_pair_ps3(&list));
+        assert_eq!(remotes::api::pair_ps3().path, "/api/bt-bd-remote");
+        list.apply_bt_status(&json!({"bd_remote":{"addr":"01:02:03:04:05:06"}}));
+        assert!(!can_pair_ps3(&list));
+    }
 
     #[test]
     fn firmware_notice_only_flags_the_affected_remotes() {

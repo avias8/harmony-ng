@@ -91,16 +91,15 @@ impl Setup {
     /// Opens the setup of a device of the installed plugin `id`.
     pub fn open_device(&mut self, id: &str, cx: &mut Context<Self>) {
         let p = &mut self.plugins;
-        let Some(installed) = p
-            .on_hub
-            .as_ref()
-            .and_then(|h| h.plugins.iter().find(|i| i.id == id))
+        let Some((installed, definition)) = p
+            .entries
+            .iter()
+            .find(|entry| entry.id() == id)
+            .and_then(plugins::Entry::device_setup)
         else {
             return;
         };
-        let Some(definition) = installed.device_definition.clone() else {
-            return;
-        };
+        let definition = definition.clone();
         let spec = installed.pairing().cloned();
         let display = if definition.display_name.is_empty() {
             installed.name.clone()

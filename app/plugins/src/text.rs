@@ -3,7 +3,7 @@
 //! log) a [`Device`] says which. Change the wording here, never in an app.
 
 use crate::api::Problem;
-use crate::{shown_size, Entry, NoRoom, Offer, Pairing, State};
+use crate::{shown_size, Entry, Kind, NoRoom, Offer, Pairing, State};
 
 /// Which app is speaking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -387,6 +387,33 @@ pub fn library_heading() -> Message {
 pub const HUB: &str = "Hub";
 pub const FREE_FOR_PLUGINS: &str = "Free for plugins";
 
+pub fn kind_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Device => "Device plugins",
+        Kind::Remote => "Remote plugins",
+    }
+}
+
+pub const PLUGIN_CHOICES: &str =
+    "Choose the devices your Hub controls or the remotes you use to control it.";
+pub const ALL_DEVICE_PLUGINS: &str = "All device plugins";
+pub const OPEN_REMOTES: &str = "Open Remotes";
+pub const REMOTE_INSTALLED: &str = "Open Remotes to pair a supported remote and test its buttons.";
+pub const REMOTE_AFTER_SETUP: &str =
+    "After setup, choose Remotes to pair a supported remote and test its buttons.";
+
+pub fn remote_plugins(empty: bool) -> Message {
+    Message::new(
+        if empty {
+            "No remote plugins listed for this Hub"
+        } else {
+            "Remotes that control your Hub"
+        },
+        "Use Remotes to pair and test buttons. Hubs with built-in PS3 Blu-ray remote support \
+         can pair it there without a plugin.",
+    )
+}
+
 /// An empty library.
 pub fn nothing_to_show() -> Message {
     Message::new(
@@ -492,9 +519,8 @@ pub fn done(pairing: Option<Pairing>, updated: bool) -> Message {
 /// Above the choice of things, in the library.
 pub fn what_do_you_have() -> Message {
     Message::new(
-        "What do you have?",
-        "Pick what is in your living room: the plugins that control it show first. None is \
-         needed for the Hub's remote or its IR devices.",
+        "What should the Hub control?",
+        "Pick your devices to see matching plugins first. Infrared devices need no plugin.",
     )
 }
 

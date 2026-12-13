@@ -1523,10 +1523,14 @@ impl Setup {
              "Each activity becomes a switch. If this Hub came from someone else, skip Matter until you’ve reviewed the activities.",
              "Set up Matter", "Skip Matter", DEVICE_STEP)
         } else {
-            ("Add device plugins?",
-             "Connect Apple TV, Roku, game consoles and other devices over your network.",
-             "Choose only the devices you own. You can add more later from Manage Hub → Plugins.",
-             "Choose plugins", "Skip plugins", DONE)
+            (
+                "Add plugins?",
+                "Connect devices like Apple TV and Roku or check for remote plugins.",
+                "You can add plugins later from Manage Hub → Plugins.",
+                "Choose plugins",
+                "Skip plugins",
+                DONE,
+            )
         };
         step_layout(
             self.narrow,

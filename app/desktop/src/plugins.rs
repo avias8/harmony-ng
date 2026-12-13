@@ -1,4 +1,4 @@
-//! Device plugins and Matter share Hub sign-in, the verified catalog and installation checks.
+//! Devices, remotes and Matter share Hub sign-in, the verified catalog and installation checks.
 //! Matter has a separate review and pairing screen. Codes are read over SSH on demand.
 //!
 //! The Hub installs plugins only with its sign-in on (a plugin runs as root), so a Hub with it
@@ -15,7 +15,8 @@ use hng_core::hub::plugins::matter::{self, Status};
 use hng_core::hub::plugins::pair;
 use hng_core::hub::plugins::text::{Doing, HomeApp, Message};
 use hng_core::hub::plugins::{
-    self, shown_size, Auth, Entry, Offer, OnHub, Pairing, PluginError, Problem, Session, State,
+    self, shown_size, Auth, Entry, Kind, Offer, OnHub, Pairing, PluginError, Problem, Session,
+    State,
 };
 use hng_core::net::Host;
 use hng_core::ssh;
@@ -145,6 +146,8 @@ pub struct PluginStep {
     /// Opened from the end of the install: "Finish" instead of "Back".
     pub after_install: bool,
     pub matter_direct: bool,
+    /// Which list to show outside the dedicated Matter flow.
+    kind: Kind,
     /// Only set between two adjacent optional steps of the same install.
     pub resume_devices: bool,
     activity_names: Option<Vec<String>>,
@@ -184,6 +187,7 @@ impl PluginStep {
             installed: None,
             after_install: false,
             matter_direct: false,
+            kind: Kind::Device,
             resume_devices: false,
             activity_names: None,
             confirm_remove_matter: false,
@@ -550,6 +554,7 @@ impl Setup {
         }
         let p = &mut self.plugins;
         p.busy = Some(Busy::Looking);
+        p.kind = Kind::Device;
         p.activity_names = None;
         p.confirm_remove_matter = false;
         p.problem = None;
@@ -682,6 +687,7 @@ impl Setup {
             return;
         }
         let updated = matches!(entry.state(), State::UpdateAvailable { .. });
+        let setup_device = !updated && entry.kind() == Some(Kind::Device);
         p.problem = None;
         p.busy = Some(Busy::Installing(offer.id.clone()));
         let backend = self.backend;
@@ -708,7 +714,7 @@ impl Setup {
                         // Check the running bridge on upgrades too, including legacy IPv6 migrations.
                         if offer.id == matter::MATTER_ID {
                             this.open_matter(Some(Instant::now()), cx);
-                        } else if !updated && this.defines_device(&offer.id) {
+                        } else if setup_device {
                             this.open_device(&offer.id, cx);
                         }
                     }
@@ -770,15 +776,6 @@ impl Setup {
         });
         self._work = vec![task];
         cx.notify();
-    }
-
-    /// Whether the installed plugin `id` defines a device to set up.
-    fn defines_device(&self, id: &str) -> bool {
-        self.plugins.on_hub.as_ref().is_some_and(|h| {
-            h.plugins
-                .iter()
-                .any(|i| i.id == id && i.device_definition.is_some())
-        })
     }
 
     /// Picks or unpicks a thing; the first pick asks which repositories the Hub has.
@@ -1121,19 +1118,48 @@ impl Setup {
                     |this, _, cx| this.leave_optional(true, cx))),
             ).into_any_element();
         }
-        if device_entries(&p.entries).next().is_none() {
-            let empty = text::nothing_to_show();
-            content = content.child(notice_card(
-                theme::text_variant(),
-                empty.title,
-                empty.detail,
+        let mut choices = div().flex().flex_wrap().gap_2();
+        for (i, kind) in [Kind::Device, Kind::Remote].into_iter().enumerate() {
+            choices = choices.child(row_button(
+                ("plugin-kind", i),
+                text::kind_label(kind),
+                p.kind == kind,
+                !busy && !p.adding_repository,
+                cx,
+                move |this, cx| {
+                    this.plugins.kind = kind;
+                    cx.notify();
+                },
             ));
         }
-        content = content.child(self.what_you_have(cx));
-        if !p.picked.is_empty() {
-            content = content.child(field_label(text::ALL_PLUGINS));
+        content = content.child(choices);
+        let mut entries = plugin_entries(&p.entries, p.kind).peekable();
+        let empty = entries.peek().is_none();
+        match p.kind {
+            Kind::Device => {
+                if empty {
+                    let message = text::nothing_to_show();
+                    content = content.child(notice_card(
+                        theme::text_variant(),
+                        message.title,
+                        message.detail,
+                    ));
+                }
+                content = content.child(self.what_you_have(cx));
+                if !p.picked.is_empty() {
+                    content = content.child(field_label(text::ALL_DEVICE_PLUGINS));
+                }
+            }
+            Kind::Remote => {
+                let message = text::remote_plugins(empty);
+                content =
+                    content.child(notice_card(theme::primary(), message.title, message.detail));
+                if !busy && !p.after_install {
+                    content = content.child(self.open_remotes_button(cx));
+                }
+            }
         }
-        for (i, entry) in device_entries(&p.entries) {
+        for (i, entry) in entries {
             content = content.child(plugin_row(i, entry, None, p.busy.as_ref(), self.narrow, cx));
         }
         let offer = text::connect_app_offer();
@@ -1167,10 +1193,6 @@ impl Setup {
         } else {
             text::DONE
         };
-        let heading = Message::new(
-            "Device plugins",
-            "Choose devices to connect to this Hub. You can return here at any time.",
-        );
         step_layout(
             self.narrow,
             hub_illustration(match &p.busy {
@@ -1180,8 +1202,8 @@ impl Setup {
                 None if p.problem.is_some() => HubLook::Stopped,
                 None => HubLook::Live,
             }),
-            heading.title,
-            heading.detail,
+            text::FLOW_TITLE,
+            text::PLUGIN_CHOICES,
             content,
             footer(
                 back(cx),
@@ -1191,6 +1213,19 @@ impl Setup {
             ),
         )
         .into_any_element()
+    }
+
+    /// Open the existing pairing flow for this Hub, even with an empty remote catalog.
+    fn open_remotes_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div().flex().child(secondary_button(
+            "plugin-remotes",
+            text::OPEN_REMOTES,
+            cx,
+            |this, window, cx| {
+                this.begin(Flow::Remotes, window, cx);
+                this.look_for_remotes(cx);
+            },
+        ))
     }
 
     fn plugins_sign_in_view(&self, back: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
@@ -1271,7 +1306,7 @@ impl Setup {
         let Some(done) = &p.installed else {
             return div().into_any_element();
         };
-        let content = div().flex().flex_col().gap_4().child(details_card(vec![
+        let mut content = div().flex().flex_col().gap_4().child(details_card(vec![
             (text::PLUGIN, done.name.clone()),
             (text::VERSION, done.version.clone()),
             (
@@ -1282,7 +1317,15 @@ impl Setup {
                     .unwrap_or_default(),
             ),
         ]));
-        let heading = text::done(done.pairing, done.updated);
+        let mut heading = text::done(done.pairing, done.updated);
+        if p.kind == Kind::Remote && !p.matter_direct {
+            if p.after_install {
+                heading.detail = text::REMOTE_AFTER_SETUP.to_owned();
+            } else {
+                heading.detail = text::REMOTE_INSTALLED.to_owned();
+                content = content.child(self.open_remotes_button(cx));
+            }
+        }
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Live),
@@ -1790,6 +1833,7 @@ impl Setup {
                 .filter(|s| s.thing == *thing && s.id != matter::MATTER_ID)
             {
                 match p.entries.iter().position(|e| e.id() == s.id) {
+                    Some(i) if p.entries[i].kind() != Some(Kind::Device) => continue,
                     Some(i) => {
                         section = section.child(plugin_row(
                             i,
@@ -1894,12 +1938,12 @@ fn device_choices() -> impl Iterator<Item = Thing> {
         .filter(|thing| *thing != Thing::SmartHome)
 }
 
-fn device_entries(entries: &[Entry]) -> impl Iterator<Item = (usize, &Entry)> {
+fn plugin_entries(entries: &[Entry], kind: Kind) -> impl Iterator<Item = (usize, &Entry)> {
     // Preserve the original index used by install, update and removal callbacks.
     entries
         .iter()
         .enumerate()
-        .filter(|(_, entry)| entry.id() != matter::MATTER_ID)
+        .filter(move |(_, entry)| entry.kind() == Some(kind))
 }
 
 fn installed_bridge(entries: &[Entry]) -> bool {
@@ -2068,11 +2112,7 @@ fn plugin_row(
             move |this, cx| this.open_matter(None, cx),
         ));
     }
-    let defines_device = entry
-        .installed
-        .as_ref()
-        .is_some_and(|i| i.device_definition.is_some());
-    if defines_device && entry.id() != matter::MATTER_ID {
+    if entry.device_setup().is_some() {
         let id = entry.id().to_owned();
         count += 1;
         buttons = buttons.child(row_button(
@@ -2806,11 +2846,54 @@ mod tests {
             .collect();
         assert!(entries.iter().any(|e| e.id() == matter::MATTER_ID));
         assert!(!device_choices().any(|t| t == Thing::SmartHome));
-        assert!(device_entries(&entries).any(|(_, e)| e.id() == "apple-tv"));
-        for (i, entry) in device_entries(&entries) {
+        assert!(plugin_entries(&entries, Kind::Device).any(|(_, e)| e.id() == "apple-tv"));
+        for (i, entry) in plugin_entries(&entries, Kind::Device) {
             assert_ne!(entry.id(), matter::MATTER_ID);
             assert_eq!(entries[i].id(), entry.id());
         }
+    }
+
+    #[test]
+    fn input_and_device_rows_keep_their_actions_and_original_indices() {
+        use serde_json::json;
+        let hub: OnHub = serde_json::from_value(json!({"plugins":[
+            {"id":"ps3-bd-remote","name":"PS3 Blu-ray remote","version":"1",
+             "manifest":{"kind":"remote"},"device_definition":{}},
+            {"id":"roku-ecp","name":"Roku","version":"1","device_definition":{}},
+            {"id":"dial","name":"Dial","version":"1","manifest":{"kind":"remote"}}
+        ]}))
+        .unwrap();
+        let mut input = sim::offer("hello-plugin").unwrap();
+        input.kind = Kind::Remote;
+        input.id = "handset".into();
+        let mut update = input.clone();
+        update.id = "ps3-bd-remote".into();
+        let entries = plugins::library(plugins::built_in(), vec![input, update], &hub);
+        let rows = |kind| {
+            plugin_entries(&entries, kind)
+                .map(|(i, entry)| (i, entry.id()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rows(Kind::Device), [(1, "apple-tv"), (4, "roku-ecp")]);
+        assert_eq!(
+            rows(Kind::Remote),
+            [(2, "handset"), (3, "ps3-bd-remote"), (5, "dial")]
+        );
+        assert_eq!(text::install_button(&entries[2]), Some(text::INSTALL));
+        assert_eq!(text::install_button(&entries[3]), Some(text::UPDATE));
+        assert_eq!(entries[5].state(), State::InstalledOnly);
+        assert!(entries[4].device_setup().is_some());
+        assert!(plugin_entries(&entries, Kind::Remote).all(|(_, e)| e.device_setup().is_none()));
+    }
+
+    #[test]
+    fn no_remote_download_is_advertised_without_a_catalog_offer() {
+        let hub: OnHub = serde_json::from_str(r#"{"plugins":[]}"#).unwrap();
+        let entries = plugins::library(plugins::built_in(), vec![], &hub);
+        assert!(plugin_entries(&entries, Kind::Remote).next().is_none());
+        assert!(text::remote_plugins(true)
+            .detail
+            .contains("without a plugin"));
     }
 
     #[test]

@@ -356,7 +356,7 @@ impl Setup {
                         "start-plugins",
                         "+".into_any_element(),
                         "Plugins",
-                        "Add devices and manage plugins.",
+                        "Manage device and remote plugins.",
                         cx,
                         |this, window, cx| this.begin(Flow::Plugins, window, cx),
                     )
