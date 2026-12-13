@@ -26,13 +26,15 @@
     }
   }
 
-  function switchHub(): void {
+  async function switchHub(): Promise<void> {
+    await auth?.windows?.cancel();
     forgetHubOrigin();
     location.reload();
   }
 </script>
 
 <ScreenTitle title={t('nav.settings')} />
+{#if auth?.notice}<p role="status">{auth.notice}</p>{/if}
 
 {#if auth?.login || hubOrigin}
   <section class="group">

@@ -3,6 +3,7 @@
  * HTTP client's token makes the Hub store reconnect with it (hub.svelte.ts listens).
  */
 import type { HubHttpClient } from './http';
+import type { WindowsAccounts, AccountChoice } from '../platform/windows-accounts';
 import {
   revokeLogin,
   signIn,
@@ -13,6 +14,7 @@ import {
 
 export interface AuthSessionOptions {
   http: HubHttpClient;
+  windows?: WindowsAccounts;
   store: CredentialStore;
   /** Which Hub the kept login belongs to: its origin in the apps, `self` on the Hub's page. */
   hubKey: string;
@@ -29,8 +31,32 @@ export class AuthSession {
 
   constructor(private readonly options: AuthSessionOptions) {}
 
+  get windows() {
+    return this.options.windows;
+  }
+  private revision = 0;
+  notice = $state<string | null>(null);
+
+  private applyNative(login: StoredLogin | null, revision: number): void {
+    if (
+      revision !== this.revision ||
+      this.options.http.baseUrl !== this.options.hubKey ||
+      this.windows?.selected?.origin !== this.options.hubKey
+    )
+      throw new Error('Select your Hub and sign in again.');
+    this.login = login;
+    this.authOff = false;
+    this.notice = this.windows?.notice ?? null;
+    this.options.http.setToken(login?.token ?? null);
+  }
+
   /** Loads the kept login and gives its token to the HTTP client. Call before the app mounts. */
   async restore(): Promise<void> {
+    if (this.windows) {
+      const revision = ++this.revision;
+      this.applyNative(await this.windows.restore(), revision);
+      return;
+    }
     let login: StoredLogin | null = null;
     try {
       login = await this.options.store.load(this.options.hubKey);
@@ -42,7 +68,17 @@ export class AuthSession {
   }
 
   /** Throws `SignInError`; on success the Hub store reconnects with the new token. */
-  async signIn(username: string, password: string): Promise<void> {
+  async signIn(username: string, password: string, choice: AccountChoice = 'once'): Promise<void> {
+    if (this.windows) {
+      if (
+        this.options.http.baseUrl !== this.options.hubKey ||
+        this.windows.selected?.origin !== this.options.hubKey
+      )
+        throw new Error('Select the Hub again.');
+      const revision = ++this.revision;
+      this.applyNative(await this.windows.login(username, password, choice), revision);
+      return;
+    }
     const { http, store, hubKey, kind, tokenName } = this.options;
     const previous = this.login;
     const result = await signIn(http, { username, password, kind, tokenName: tokenName?.() });
@@ -76,6 +112,15 @@ export class AuthSession {
 
   /** Deletes the login on the Hub when it answers, and forgets it here in every case. */
   async signOut(): Promise<void> {
+    if (this.windows) {
+      ++this.revision;
+      const marker = this.login?.token;
+      this.login = null;
+      this.options.http.setToken(null);
+      if (marker) await this.windows.signOut(marker);
+      this.notice = this.windows.notice;
+      return;
+    }
     const { http, store, hubKey } = this.options;
     const login = this.login;
     this.login = null;

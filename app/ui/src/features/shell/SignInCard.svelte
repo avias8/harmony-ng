@@ -3,6 +3,9 @@
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { SignInError } from '../../lib/services/auth';
+  import type { WindowsAccounts, AccountChoice } from '../../lib/platform/windows-accounts';
+  import { forgetHubOrigin } from '../../lib/platform/shell-hub';
+  import { onDestroy, untrack } from 'svelte';
 
   /**
    * The sign-in card shown in place of the screen while the Hub refuses the app (docs/UI_DESIGN.md
@@ -10,16 +13,21 @@
    * token and the shell shows the screen again.
    */
   interface Props {
-    signIn: (username: string, password: string) => Promise<void>;
+    signIn: (username: string, password: string, choice?: AccountChoice) => Promise<void>;
+    windows?: WindowsAccounts;
+    notice?: string | null;
     /** The Hub's name, when known. */
     hubName?: string;
   }
 
-  let { signIn, hubName }: Props = $props();
-
-  let username = $state('');
+  let { signIn, hubName, windows, notice }: Props = $props();
+  const selected = $derived(windows?.selected);
+  let help = $state(false);
+  let copy = $state('');
+  let username = $state(untrack(() => (windows ? 'admin' : '')));
   let password = $state('');
   let busy = $state(false);
+  let passwordField = $state(0);
   let error = $state<string | null>(null);
 
   function messageFor(failure: unknown): string {
@@ -40,14 +48,46 @@
     });
   }
 
-  async function submit(event: SubmitEvent): Promise<void> {
+  onDestroy(() => {
+    username = '';
+    password = '';
+  });
+
+  async function copyUrl(): Promise<void> {
+    if (!selected) return;
+    try {
+      await navigator.clipboard.writeText(selected.autoFill);
+      copy = 'AutoFill URL copied';
+    } catch {
+      copy = 'Select and copy the URL shown above.';
+    }
+  }
+  async function chooseHub(): Promise<void> {
+    username = '';
+    password = '';
+    await windows?.cancel();
+    forgetHubOrigin();
+    location.reload();
+  }
+  function submit(event: SubmitEvent): void {
     event.preventDefault();
-    if (busy || !username.trim() || !password) return;
+    if (!windows) void confirmLogin();
+  }
+  async function confirmLogin(choice?: AccountChoice): Promise<void> {
+    if (busy || (typeof choice !== 'object' && (!username.trim() || !password))) return;
     busy = true;
     error = null;
-    try {
-      await signIn(username.trim(), password);
+    const secret = password;
+    if (windows) {
       password = '';
+      passwordField++;
+    }
+    try {
+      if (choice === undefined) await signIn(username.trim(), secret);
+      else if (typeof choice === 'object') await signIn('', '', choice);
+      else await signIn(username.trim(), secret, choice);
+      password = '';
+      if (windows) username = '';
     } catch (failure) {
       error = messageFor(failure);
     } finally {
@@ -58,30 +98,92 @@
 
 <section class="card" aria-labelledby="sign-in-title">
   <h1 id="sign-in-title" class="title" tabindex="-1">{t('auth.title')}</h1>
-  <p class="body">{hubName ? `${hubName} · ${t('auth.body')}` : t('auth.body')}</p>
+  {#if selected}
+    <p class="body">{selected.name} · {selected.origin}</p>
+    <p class="body">{selected.warning}</p>
+    {#if notice}<p role="status">{notice}</p>{/if}
+    {#each selected.saved as profile (profile.id)}
+      <Button disabled={busy} variant="tonal" onclick={() => void confirmLogin(profile)}>
+        Continue as {profile.username} · {profile.role}
+      </Button>
+    {/each}
+  {:else}
+    <p class="body">{hubName ? `${hubName} · ${t('auth.body')}` : t('auth.body')}</p>
+  {/if}
 
   <form class="form" onsubmit={submit} novalidate>
     <TextField
       label={t('auth.username')}
       bind:value={username}
+      disabled={Boolean(windows && busy)}
       autocomplete="username"
       autocapitalize="none"
       spellcheck={false}
       required
     />
-    <TextField
-      label={t('auth.password')}
-      type="password"
-      bind:value={password}
-      autocomplete="current-password"
-      showPasswordLabel={t('actions.show_password')}
-      hidePasswordLabel={t('actions.hide_password')}
-      error={error ?? undefined}
-      required
-    />
-    <Button type="submit" size="large" loading={busy} disabled={!username.trim() || !password}>
-      {t('auth.submit')}
-    </Button>
+    {#key passwordField}
+      <TextField
+        disabled={Boolean(windows && busy)}
+        label={t('auth.password')}
+        type="password"
+        bind:value={password}
+        autocomplete="current-password"
+        showPasswordLabel={t('actions.show_password')}
+        hidePasswordLabel={t('actions.hide_password')}
+        error={error ?? undefined}
+        required
+      />
+    {/key}
+    {#if windows && selected}
+      <Button
+        type="button"
+        variant="text"
+        aria-expanded={help}
+        onclick={() => {
+          help = !help;
+          copy = '';
+        }}
+      >
+        Password manager help
+      </Button>
+      {#if help}
+        <p class="body">
+          Use one login per Hub in Bitwarden. Add both addresses with Host matching. Paste with
+          Ctrl+V, check the Hub and choose how to sign in.
+        </p>
+        <p class="body">{selected.autoFill}</p>
+        <Button variant="outlined" onclick={() => void copyUrl()}>Copy AutoFill URL</Button>
+        {#if copy}<p role="status">{copy}</p>{/if}
+        <p class="body">
+          The shared URL only identifies Harmony-NG. Your credentials go directly to your Hub.
+        </p>
+      {/if}
+      {#if selected.canRemember}
+        <p class="body">On a trusted PC, Windows can store a revocable token for this account.</p>
+        <Button
+          type="button"
+          disabled={busy || !username.trim() || !password}
+          onclick={() => void confirmLogin('remember')}
+        >
+          Sign in and remember
+        </Button>
+      {/if}
+      <Button
+        type="button"
+        variant="tonal"
+        disabled={busy || !username.trim() || !password}
+        onclick={() => void confirmLogin('once')}
+      >
+        Sign in once
+      </Button>
+      <Button type="button" variant="text" onclick={() => void chooseHub()}>
+        Choose another Hub
+      </Button>
+    {:else}
+      <Button type="submit" size="large" loading={busy} disabled={!username.trim() || !password}>
+        {t('auth.submit')}
+      </Button>
+    {/if}
   </form>
 </section>
 

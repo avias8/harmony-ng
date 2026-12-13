@@ -10,13 +10,16 @@
 //! - Hub discovery (`_harmony-ng._tcp`): through the system's DNS-SD API on macOS and iOS
 //!   (`bonjour.rs`; no multicast entitlement needed), over raw mDNS (`mdns-sd`) on Linux and
 //!   Windows. Android has none yet and takes the Hub's address by hand.
-//! - Sign-in tokens in the Keychain (`credentials.rs`), never the password.
+//! - Apple Keychain in `credentials.rs`, and on Windows a separate local account
+//!   bridge in `windows_accounts.rs`. The Windows WebView keeps no persistent grant.
 
 use serde::Serialize;
 
 #[cfg(target_vendor = "apple")]
 mod bonjour;
 mod credentials;
+#[cfg(windows)]
+mod windows_accounts;
 
 /// The Bonjour service every Harmony-NG Hub advertises (payload/source mDNS responder).
 #[cfg_attr(any(target_vendor = "apple", target_os = "android"), allow(dead_code))]
@@ -208,6 +211,8 @@ pub fn run() {
         .plugin(tauri_plugin_websocket::init())
         .invoke_handler(tauri::generate_handler![
             discover_hubs,
+            #[cfg(windows)]
+            windows_accounts::windows_account,
             shell_platform,
             shell_hub_override,
             credentials::credential_get,

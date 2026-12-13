@@ -5,7 +5,9 @@ import {
   type StoredLogin,
 } from '../services/auth';
 import type { HubFetch } from '../services/http';
+import { isHubDestination } from '../services/hubAddress';
 import { LocalStorageStore } from '../services/storage';
+import { WindowsAccounts, retirePlaintextLogins, noFallback } from './windows-accounts';
 
 export {
   forgetHubOrigin,
@@ -34,8 +36,18 @@ export function normalizeHubOrigin(input: string): string | null {
   try {
     const url = new URL(withScheme);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    if (!url.hostname) return null;
-    const port = url.port || (url.protocol === 'http:' ? '8089' : '');
+    if (
+      !url.hostname ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      !isHubDestination(url.href)
+    )
+      return null;
+    const port =
+      url.port || (url.protocol === 'http:' ? (/:80\/?$/.test(withScheme) ? '80' : '8089') : '');
     return `${url.protocol}//${url.hostname}${port ? `:${port}` : ''}`;
   } catch {
     return null;
@@ -60,6 +72,7 @@ export interface ShellTransport {
   hubOverride(): Promise<string | null>;
   /** Sign-in tokens in the system keychain (macOS, iOS); the UI's storage elsewhere. */
   credentials: CredentialStore;
+  windows?: WindowsAccounts;
   /** This device's name, for the access token's name on the Hub. */
   deviceName(): Promise<string>;
 }
@@ -68,7 +81,8 @@ type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 
 /**
  * Keychain through the shell's `credential_*` commands. Where the shell has no store
- * (`unsupported`: Linux, Windows, Android for now) the login goes to the UI's storage instead.
+ * (`unsupported`: Linux and Android) the login goes to the UI's storage instead.
+ * Windows has an independent native session and must never take this fallback.
  */
 export class KeychainCredentialStore implements CredentialStore {
   private readonly fallback: CredentialStore;
@@ -124,21 +138,31 @@ export async function loadShellTransport(): Promise<ShellTransport> {
     import('@tauri-apps/api/core'),
   ]);
 
+  // A platform lookup failure must not select a plaintext fallback on Windows.
+  const platform = await invoke<string>('shell_platform');
+  const windows = platform === 'windows' ? new WindowsAccounts(invoke) : undefined;
+  if (windows) {
+    retirePlaintextLogins();
+    window.addEventListener('pagehide', () => {
+      void windows.cancel();
+    });
+  }
   const fetch: HubFetch = (input, init) => {
     const headers = new Headers(init.headers);
     // An empty Origin makes the plugin drop the header (feature `unsafe-headers`), as a script
     // or the Home Assistant integration would.
     headers.set('Origin', '');
-    return pluginFetch(input, { ...init, headers });
+    return pluginFetch(input, { ...init, headers, maxRedirections: 0 });
   };
 
   return {
-    fetch,
-    socketFactory: (url) => new ShellSocket(url, PluginWebSocket),
+    windows,
+    fetch: windows?.fetch ?? fetch,
+    socketFactory: (url) => new ShellSocket(url, PluginWebSocket, windows),
     discover: (timeoutMs) => invoke<DiscoveredHub[]>('discover_hubs', { timeoutMs }),
-    platform: () => invoke<string>('shell_platform'),
+    platform: async () => platform,
     hubOverride: () => invoke<string | null>('shell_hub_override'),
-    credentials: new KeychainCredentialStore(invoke),
+    credentials: windows ? noFallback : new KeychainCredentialStore(invoke),
     deviceName: () => invoke<string>('shell_device_name'),
   };
 }
@@ -162,8 +186,8 @@ export class ShellSocket implements HubWebSocket {
   private socket: PluginSocket | null = null;
   private closeRequested = false;
 
-  constructor(url: string, Plugin: PluginSocketClass) {
-    Plugin.connect(url).then(
+  constructor(url: string, Plugin: PluginSocketClass, windows?: WindowsAccounts) {
+    (windows ? windows.socket(url, Plugin) : Plugin.connect(url)).then(
       (socket) => {
         if (this.closeRequested) {
           void socket.disconnect().catch(() => undefined);

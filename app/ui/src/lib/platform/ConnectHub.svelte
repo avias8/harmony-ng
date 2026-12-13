@@ -16,6 +16,25 @@
   }
 
   let { transport }: Props = $props();
+  import type { Profile } from './windows-accounts';
+  let remembered = $state<Profile[]>([]);
+  let removal = $state<Profile | null>(null);
+  let note = $state('');
+  async function forget(profile: Profile): Promise<void> {
+    if (!transport.windows || checking) return;
+    if (removal !== profile) {
+      removal = profile;
+      return;
+    }
+    removal = null;
+    try {
+      await transport.windows.forget(profile);
+      remembered = await transport.windows.profiles();
+      note = 'Saved access removed from this PC. The token on the Hub is unchanged.';
+    } catch {
+      note = 'Could not update Windows Credential Manager.';
+    }
+  }
 
   let hubs = $state<DiscoveredHub[]>([]);
   let searching = $state(false);
@@ -40,10 +59,17 @@
     }
   }
 
-  async function connect(origin: string): Promise<void> {
+  async function connect(origin: string, unit?: string): Promise<void> {
+    if (checking) return;
     error = '';
     checking = origin;
     try {
+      if (transport.windows) {
+        const selected = await transport.windows.select(origin, unit);
+        saveHubOrigin(selected.origin);
+        location.reload();
+        return;
+      }
       const response = await transport.fetch(`${origin}/health`, {
         method: 'GET',
         signal: AbortSignal.timeout(5000),
@@ -52,6 +78,12 @@
       saveHubOrigin(origin);
       location.reload();
     } catch (e) {
+      if (transport.windows) {
+        error =
+          'Choose a local Hub running Harmony-NG on port 8089. For a custom HTTPS address use Companion.';
+        checking = null;
+        return;
+      }
       error = `No Harmony-NG Hub answered at ${origin} (${e instanceof Error ? e.message : String(e)}).`;
       checking = null;
     }
@@ -70,6 +102,17 @@
   // Keep browsing while the screen is open and nothing answered: a Hub that is booting, or the
   // first browse after the Local Network prompt, shows up a few seconds later.
   onMount(() => {
+    if (transport.windows) {
+      note = transport.windows.notice ?? '';
+      void transport.windows
+        .profiles()
+        .then((p) => {
+          remembered = p;
+        })
+        .catch(() => {
+          note = 'Windows Credential Manager is unavailable. You can still sign in once.';
+        });
+    }
     let rounds = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const loop = async (): Promise<void> => {
@@ -101,7 +144,7 @@
               class="hub"
               loading={checking === hub.origin}
               disabled={checking !== null}
-              onclick={() => void connect(hub.origin)}
+              onclick={() => void connect(hub.origin, hub.id)}
             >
               <span class="name">{hub.name}</span>
               <span class="meta">
@@ -120,6 +163,7 @@
   <form onsubmit={connectTyped}>
     <TextField
       label="Hub address"
+      disabled={Boolean(transport.windows && checking)}
       bind:value={address}
       placeholder="192.168.1.20"
       autocapitalize="off"
@@ -130,6 +174,22 @@
     />
     <Button type="submit" disabled={checking !== null}>Connect</Button>
   </form>
+  {#if note}<p role="status">{note}</p>{/if}
+  {#if remembered.length}
+    <section aria-label="Remembered on this computer">
+      <h2>Remembered on this PC</h2>
+      <p>Forget works offline. Sign out while connected to revoke access on the Hub too.</p>
+      {#each remembered as profile (profile.address + profile.id)}
+        <p>{profile.name} · {profile.address} · {profile.username}</p>
+        <Button disabled={checking !== null} variant="tonal" onclick={() => void forget(profile)}>
+          {removal === profile ? 'Confirm local removal' : 'Forget this Hub'}
+        </Button>
+        {#if removal === profile}
+          <Button variant="text" onclick={() => (removal = null)}>Cancel</Button>
+        {/if}
+      {/each}
+    </section>
+  {/if}
 </main>
 
 <style>

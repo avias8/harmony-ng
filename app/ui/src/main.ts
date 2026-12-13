@@ -16,7 +16,16 @@ initTheme();
 // Constant in each build: the Hub's build drops the shell code and the Tauri plugins entirely.
 const shellBuild = import.meta.env.VITE_HNG_SHELL === '1';
 const shell = shellBuild && isTauriShell() ? await loadShellTransport() : null;
-const hubOrigin = shell ? (savedHubOrigin() ?? (await shell.hubOverride())) : null;
+let hubOrigin = shell ? (savedHubOrigin() ?? (await shell.hubOverride())) : null;
+if (shell?.windows && hubOrigin) {
+  try {
+    hubOrigin = (await shell.windows.select(hubOrigin)).origin;
+  } catch {
+    shell.windows.notice =
+      'Check the selected Hub and local network. You can choose another Hub or forget saved access offline.';
+    hubOrigin = null;
+  }
+}
 if (hubOrigin) appHubHttp.setBaseUrl(hubOrigin);
 
 // The kept login goes on the HTTP client before the Hub store opens its first connection. The
@@ -26,6 +35,7 @@ if (shell && hubOrigin) {
   await configureAuth({
     http: appHubHttp,
     store: shell.credentials,
+    windows: shell.windows,
     hubKey: hubOrigin,
     kind: 'token',
     tokenName: () => appTokenName(device),
