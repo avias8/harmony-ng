@@ -221,22 +221,10 @@ pub enum Action {
 fn select(origin: &str, unit: Option<&str>) -> Result<Value, Error> {
     let (epoch, attempt) = state()?.change();
     let name = host(origin)?;
-    let ip = hub::local_address(name)?;
-    let chosen = if let Some(id) = unit {
-        let IpAddr::V4(address) = ip else {
-            return Err(Error::Address);
-        };
-        Some(hub::mdns::FoundHub {
-            address,
-            id: id.into(),
-            name: String::new(),
-            version: None,
-            auth: false,
-        })
-    } else {
-        None
-    };
-    let target = Target::select(&ip.to_string(), chosen.as_ref())?;
+    // Keep the typed hostname until we have compared it with the freshly
+    // advertised identity. Only the verified numeric address is used on wire.
+    let target = Target::select_by_id(name, unit)?;
+    let ip = target.ip();
     let (status, bytes) = Local.exchange(ip, "GET", "/health", None, None)?;
     let info: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
     if status != 200 || info["service"] != "hub_daemon" || info["status"] != "ok" {
@@ -245,7 +233,8 @@ fn select(origin: &str, unit: Option<&str>) -> Result<Value, Error> {
     let profiles = api().for_hub(&target);
     let reply = json!({"epoch":epoch,"name":target.name(),"origin":target.origin(),
         "canRemember":target.identified()&&profiles.is_ok(),"saved":profiles.unwrap_or_default(),
-        "autoFill":hub::AUTOFILL_URL,"warning":hub::HTTP_WARNING});
+        "autoFill":hub::AUTOFILL_URL,"hubUri":target.password_manager_uri(),
+        "warning":hub::HTTP_WARNING});
     let mut view = state()?;
     if !view.attempt.current(&attempt) {
         return Err(Error::Cancelled);

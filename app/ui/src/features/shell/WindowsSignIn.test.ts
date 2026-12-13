@@ -28,6 +28,33 @@ describe('Desktop Hub sign-in card', () => {
     expect(screen.getByLabelText('User name')).toHaveValue('admin');
     expect(signIn).not.toHaveBeenCalled();
   });
+  it('keeps unverified addresses out of Bitwarden and ignores a stale Hub form', async () => {
+    const user = userEvent.setup();
+    const signIn = vi.fn();
+    const windows = new WindowsAccounts(async () => {
+      throw new Error('unexpected call');
+    });
+    windows.selected = {
+      epoch: 4,
+      origin: 'http://192.168.1.86:8089',
+      name: 'First Hub',
+      autoFill: 'https://harmony-ng.downwithmusk.ca/',
+      hubUri: null,
+      warning: 'Unencrypted HTTP',
+      canRemember: false,
+      saved: [],
+    };
+    render(SignInCard, { props: { windows, signIn } });
+    await user.click(screen.getByRole('button', { name: 'Password manager help' }));
+    expect(screen.queryByRole('button', { name: 'Copy Hub URL' })).toBeNull();
+    expect(screen.getByText(/No verified local hostname/)).toBeVisible();
+    const input = screen.getByLabelText('Password');
+    await user.type(input, 'sample entry');
+    windows.selected = { ...windows.selected, epoch: 5, name: 'Second Hub' };
+    await user.click(screen.getByRole('button', { name: 'Sign in once' }));
+    expect(input).toHaveValue('');
+    expect(signIn).not.toHaveBeenCalled();
+  });
   it.each(['once', 'remember'])(
     'requires an explicit %s action after assisted paste',
     async (mode) => {
@@ -41,6 +68,7 @@ describe('Desktop Hub sign-in card', () => {
         origin: 'http://192.168.1.86:8089',
         name: 'Test Hub',
         canRemember: true,
+        hubUri: 'http://harmony-ng-unit-1.local:8089',
         autoFill: 'https://harmony-ng.downwithmusk.ca/',
         warning: 'Unencrypted HTTP',
         saved: [],
@@ -62,6 +90,9 @@ describe('Desktop Hub sign-in card', () => {
       await user.click(screen.getByRole('button', { name: 'Password manager help' }));
       await user.click(screen.getByRole('button', { name: 'Copy AutoFill URL' }));
       expect(await navigator.clipboard.readText()).toBe('https://harmony-ng.downwithmusk.ca/');
+      expect(screen.queryByText(/harmony-ng-unit-1/)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Copy Hub URL' }));
+      expect(await navigator.clipboard.readText()).toBe('http://harmony-ng-unit-1.local:8089');
       expect(signIn).not.toHaveBeenCalled();
       await user.click(
         screen.getByRole('button', {

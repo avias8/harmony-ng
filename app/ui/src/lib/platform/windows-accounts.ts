@@ -18,6 +18,8 @@ interface Selection {
   origin: string;
   warning: string;
   autoFill: string;
+  /** Verified local identifier for explicit copy only. Never a request destination. */
+  hubUri?: string | null;
   saved: Profile[];
   canRemember: boolean;
 }

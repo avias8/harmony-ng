@@ -75,13 +75,20 @@
     password = '';
   });
 
-  async function copyUrl(): Promise<void> {
-    if (!selected) return;
+  async function copyUrl(local = false): Promise<void> {
+    const target = selected;
+    if (!target || windows?.selected !== target) return;
+    const value = local ? target.hubUri : target.autoFill;
+    if (!value) return;
     try {
-      await navigator.clipboard.writeText(selected.autoFill);
-      copy = 'AutoFill URL copied';
+      await navigator.clipboard.writeText(value);
+      if (mounted && target === windows?.selected)
+        copy = local ? 'Hub URL copied' : 'AutoFill URL copied';
     } catch {
-      copy = 'Select and copy the URL shown above.';
+      if (mounted && target === windows?.selected)
+        copy = local
+          ? 'Clipboard unavailable. Retry in Setup.'
+          : 'Select and copy the URL shown above.';
     }
   }
   async function chooseHub(): Promise<void> {
@@ -97,6 +104,13 @@
   }
   async function confirmLogin(choice?: AccountChoice): Promise<void> {
     if (busy || (typeof choice !== 'object' && (!username.trim() || !password))) return;
+    if (windows && (!selected || selected !== windows.selected)) {
+      username = '';
+      password = '';
+      copy = '';
+      error = 'The selected Hub changed. Choose it again.';
+      return;
+    }
     busy = true;
     error = null;
     const secret = password;
@@ -178,11 +192,23 @@
       </Button>
       {#if help}
         <p class="body">
-          Use one login per Hub in Bitwarden. Add both addresses with Host matching. Paste with
-          Ctrl+V, check the Hub and choose how to sign in.
+          Choose the matching Hub entry. Paste with Ctrl+V and confirm sign-in.
+          {#if selected.hubUri}
+            Save both URLs in one Bitwarden entry with Host matching. The local URL includes this
+            Hub’s ID.
+          {:else}
+            Use a separate named entry per Hub. No verified local hostname is available.
+          {/if}
         </p>
         <p class="body">{selected.autoFill}</p>
-        <Button variant="outlined" onclick={() => void copyUrl()}>Copy AutoFill URL</Button>
+        <Button type="button" variant="outlined" onclick={() => void copyUrl()}>
+          Copy AutoFill URL
+        </Button>
+        {#if selected.hubUri}
+          <Button type="button" variant="outlined" onclick={() => void copyUrl(true)}>
+            Copy Hub URL
+          </Button>
+        {/if}
         {#if copy}<p role="status">{copy}</p>{/if}
         <p class="body">
           The shared URL only identifies Harmony-NG. Your credentials go directly to your Hub.
