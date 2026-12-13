@@ -335,6 +335,14 @@ impl Entry {
     pub fn device_setup(&self) -> Option<(&Installed, &pair::DeviceDefinition)> {
         let installed = self.installed.as_ref()?;
         let definition = installed.device_definition.as_ref()?;
+        if installed.id == "apple-tv"
+            && !self
+                .offer
+                .as_ref()
+                .is_some_and(|o| same_source(installed, o))
+        {
+            return None;
+        }
         (self.kind() == Some(Kind::Device)).then_some((installed, definition))
     }
 
@@ -734,10 +742,13 @@ pub(crate) mod tests {
         assert_eq!(e.kind(), Some(Kind::Device));
         assert_eq!(e.offer.unwrap().homepage.as_deref(), Some(APPLE_TV_FORK));
         assert!(entry(&hub).can_install());
+        hub.plugins[0].device_definition = Some(pair::DeviceDefinition::default());
+        assert!(entry(&hub).device_setup().is_some());
         hub.plugins[0].version = "0.2.0".into();
         for origin in [Some("https://github.com/avias8/apple-tv-companion"), None] {
             hub.plugins[0].manifest.as_mut().unwrap().homepage = origin.map(String::from);
             assert!(!entry(&hub).can_install());
+            assert!(entry(&hub).device_setup().is_none());
         }
         hub.plugins[0].manifest.as_mut().unwrap().homepage = Some(APPLE_TV_FORK.into());
         hub.plugins[0].version = "1.1.1".into();

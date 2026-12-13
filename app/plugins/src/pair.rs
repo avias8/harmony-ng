@@ -11,6 +11,8 @@ use serde_json::{json, Map, Value};
 
 use crate::api::{hub_error, Call, Method, Problem, TIMEOUT};
 
+pub mod apple_tv;
+
 /// The manifest's `pairing` block.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PairSpec {
@@ -207,6 +209,13 @@ impl AppleTvTarget {
             host: host.into(),
             port,
         })
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     pub fn address(&self) -> String {
