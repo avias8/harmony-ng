@@ -7,9 +7,24 @@ use hng_core::usb::device::linux::{check_usb, CheckResult, UsbCheck};
 pub enum UsbPage {
     #[default]
     Closed,
-    Ready,
-    Checking,
-    Result(UsbCheck, bool),
+    Ready(DeviceKind),
+    Checking(DeviceKind),
+    Result(Summary, bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    Hub,
+    Remote,
+}
+
+pub struct Summary {
+    kind: DeviceKind,
+    title: &'static str,
+    advice: &'static str,
+    report: String,
+    model: Option<hng_core::hub::remotes::Model>,
+    code: i32,
 }
 
 fn advice(result: CheckResult) -> (&'static str, &'static str) {
@@ -58,69 +73,106 @@ fn report(check: &UsbCheck) -> String {
     text
 }
 
-pub fn cli() -> i32 {
-    if Backend::from_env() == Backend::Simulated {
-        eprintln!("USB checks are unavailable in preview mode. No device was opened.");
-        return 2;
+fn inspect(kind: DeviceKind) -> Summary {
+    if kind == DeviceKind::Remote {
+        // The packaged, pinned helper returns a private per-unit token to
+        // Setup for installs. Never put that token in a USB report.
+        let result = std::env::current_exe()
+            .ok()
+            .and_then(|exe| hng_core::hub::backup::packaged_folder(exe.parent()?))
+            .ok_or_else(|| "bundle".to_string())
+            .and_then(|folder| handset::run(&folder, "usb-check", ""));
+        return remote_report(result);
     }
-    let check = check_usb();
-    println!("{}", report(&check));
-    let (title, hint) = advice(check.result);
-    println!("{title}. {hint}");
-    match check.result {
+    let hub = check_usb();
+    let (title, advice) = advice(hub.result);
+    let code = match hub.result {
         CheckResult::NotFound => 6,
         CheckResult::Permission => 7,
         result if result.passed() => 0,
         _ => 1,
+    };
+    Summary {
+        kind,
+        title,
+        advice,
+        code,
+        report: report(&hub),
+        model: None,
     }
 }
 
-/// Unlike the guided remote readiness check, this only inspects stock USB.
-/// It never tries an owner key, a network connection or a deployment.
-pub fn remote_cli() -> i32 {
+fn remote_report(result: Result<hng_core::remote::Handset, String>) -> Summary {
+    let (model, description, title, advice, code) = match result {
+        Ok(h) => {
+            // Use the known model list, never arbitrary helper or device text.
+            let drawing = handset::drawing(&h.model);
+            (
+                Some(drawing),
+                format!(
+                    "Logitech firmware · {} · Factory identity verified",
+                    drawing.name()
+                ),
+                "Stock touchscreen detected",
+                "Setup verified the model and factory identity. Nothing was changed.",
+                0,
+            )
+        }
+        Err(code) => {
+            let (title, status) = match code.as_str() {
+                "usb" => ("No touchscreen detected", 6),
+                "network" => ("USB network mode detected", 8),
+                "access" => ("USB access needed", 7),
+                "multiple" => ("Multiple USB devices detected", 1),
+                "stock_identity" | "identity" | "unsupported" => ("Cannot verify this remote", 1),
+                "bundle" => ("Remote helper unavailable", 1),
+                _ => ("USB check incomplete", 1),
+            };
+            (None, title.to_string(), title, handset::help(&code), status)
+        }
+    };
+    Summary {
+        kind: DeviceKind::Remote,
+        title,
+        advice,
+        code,
+        model,
+        report: format!(
+            "Harmony-NG Setup {} · Linux {} · Touchscreen USB\n{description}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::ARCH
+        ),
+    }
+}
+
+pub fn cli(kind: DeviceKind) -> i32 {
     if Backend::from_env() == Backend::Simulated {
         eprintln!("USB checks are unavailable in preview mode. No device was opened.");
         return 2;
     }
-    let result = std::env::current_exe()
-        .ok()
-        .and_then(|exe| hng_core::hub::backup::packaged_folder(exe.parent()?))
-        .ok_or_else(|| "bundle".to_string())
-        .and_then(|folder| handset::run(&folder, "usb-check", ""));
-    println!(
-        "Harmony-NG Setup {} · Linux {} · Touchscreen USB",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::ARCH
-    );
-    match result {
-        Ok(h) => {
-            println!(
-                "Logitech firmware · Harmony {} · Factory identity verified",
-                h.model
-            );
-            0
-        }
-        Err(code) => {
-            println!("{}", handset::help(&code));
-            match code.as_str() {
-                "usb" => 6,
-                "access" => 7,
-                "network" => 8,
-                _ => 1,
-            }
-        }
-    }
+    let Summary {
+        title,
+        advice,
+        report,
+        code,
+        ..
+    } = inspect(kind);
+    println!("{report}\n{title}. {advice}");
+    code
 }
 
 impl Setup {
-    fn check_usb(&mut self, cx: &mut Context<Self>) {
-        if self.backend == Backend::Simulated || matches!(self.usb_page, UsbPage::Checking) {
+    fn check_usb(&mut self, kind: DeviceKind, cx: &mut Context<Self>) {
+        if self.backend == Backend::Simulated || matches!(self.usb_page, UsbPage::Checking(_)) {
             return;
         }
-        self.usb_page = UsbPage::Checking;
+        self.usb_page = UsbPage::Checking(kind);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let check = cx.background_executor().spawn(async { check_usb() }).await;
+            let check = cx
+                .background_executor()
+                .spawn(async move { inspect(kind) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.usb_page = UsbPage::Result(check, false);
                 cx.notify();
@@ -130,43 +182,85 @@ impl Setup {
     }
 
     pub fn usb_screen(&self, cx: &mut Context<Self>) -> AnyElement {
-        let checking = matches!(self.usb_page, UsbPage::Checking);
+        use DeviceKind::*;
+        let checking = matches!(self.usb_page, UsbPage::Checking(_));
+        let kind = match &self.usb_page {
+            UsbPage::Result(summary, _) => summary.kind,
+            UsbPage::Checking(kind) | UsbPage::Ready(kind) => *kind,
+            UsbPage::Closed => Hub,
+        };
         let mut look = if checking {
             HubLook::Searching
         } else {
             HubLook::Unplugged
         };
+        let mut drawing = None;
         let mut content = div().flex().flex_col().gap_3();
+        if !checking {
+            let mut types = div().flex().flex_wrap().gap_2();
+            for (k, id, name) in [
+                (Hub, "usb-hub", "Hub"),
+                (Remote, "usb-remote", "Touchscreen"),
+            ] {
+                let select = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                    if kind != k {
+                        this.usb_page = UsbPage::Ready(k);
+                        cx.notify();
+                    }
+                };
+                types = types.child(if k == kind {
+                    primary_button(id, name, true, cx, select).into_any_element()
+                } else {
+                    secondary_button(id, name, cx, select).into_any_element()
+                });
+            }
+            content = content.child(types);
+        }
         let label = match &self.usb_page {
-            UsbPage::Result(check, copied) => {
-                let (title, detail) = advice(check.result);
-                let color = if check.result.passed() {
+            UsbPage::Result(summary, copied) => {
+                drawing = summary.model;
+                let color = if summary.code == 0 {
                     look = HubLook::Live;
                     theme::live()
                 } else {
                     theme::warning()
                 };
-                let text = report(check);
+                let text = summary.report.clone();
                 content = content
-                    .child(notice_card(color, title, detail))
+                    .child(notice_card(color, summary.title, summary.advice))
                     .child(
                         div()
                             .text_size(px(13.0))
                             .text_color(theme::text_variant())
                             .child(text.clone()),
                     )
-                    .child(div().flex().child(secondary_button(
-                        "usb-copy",
-                        if *copied { "Copied" } else { "Copy report" },
-                        cx,
-                        move |this, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                            if let UsbPage::Result(_, copied) = &mut this.usb_page {
-                                *copied = true;
-                                cx.notify();
-                            }
-                        },
-                    )));
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(secondary_button(
+                                "usb-copy",
+                                if *copied { "Copied" } else { "Copy report" },
+                                cx,
+                                move |this, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                                    if let UsbPage::Result(_, copied) = &mut this.usb_page {
+                                        *copied = true;
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                            .child(secondary_button(
+                                "usb-issues",
+                                "Open GitHub Issues",
+                                cx,
+                                |_, _, cx| {
+                                    // Open a blank form. Only the user can share the report.
+                                    cx.open_url("https://github.com/avias8/harmony-ng/issues/new?template=linux-usb.yml");
+                                },
+                            )),
+                    );
                 "Check again"
             }
             _ if self.backend == Backend::Simulated => {
@@ -175,13 +269,16 @@ impl Setup {
                 );
                 "Check USB"
             }
-            UsbPage::Checking => {
+            UsbPage::Checking(_) => {
                 content =
                     content.child("Reading the USB interface and waiting for a status reply…");
                 "Checking…"
             }
             _ => {
-                content = content.child("Connect one Hub directly with a micro-USB data cable. Wait for it to start, then choose Check USB.");
+                content = content.child(match kind {
+                    Hub => "Connect one Hub directly with a micro-USB data cable. Wait for it to start, then choose Check USB.",
+                    Remote => "Connect one charged Logitech touchscreen directly with a data cable. Wake it and choose Check USB. Leave the charging dock disconnected.",
+                });
                 "Check USB"
             }
         };
@@ -192,10 +289,33 @@ impl Setup {
             })
             .into_any_element()
         });
-        step_layout(self.narrow, hub_illustration(look), "Check the Hub’s USB connection",
-            "This read-only test leaves settings and firmware unchanged. The report excludes serial numbers, Wi-Fi details and addresses. Nothing is uploaded.",
-            content, footer(back, primary_button("usb-check", label, !checking && self.backend != Backend::Simulated, cx, |this, _, cx| this.check_usb(cx))))
-            .into_any_element()
+        let art = match kind {
+            Hub => hub_illustration(look).into_any_element(),
+            Remote => remote_art::remote_image(
+                drawing.unwrap_or(hng_core::hub::remotes::Model::Elite),
+                (self.remotes.viewport_h - 180.0).clamp(300.0, 400.0),
+                |_| false,
+                0.0,
+                false,
+            )
+            .into_any_element(),
+        };
+        let check = primary_button(
+            "usb-check",
+            label,
+            !checking && self.backend != Backend::Simulated,
+            cx,
+            move |this, _, cx| this.check_usb(kind, cx),
+        );
+        step_layout(
+            self.narrow,
+            art,
+            "Check USB connection",
+            "This read-only test leaves settings and firmware unchanged. Reports exclude serial numbers, Wi-Fi details and addresses. Nothing is uploaded.",
+            content,
+            footer(back, check),
+        )
+        .into_any_element()
     }
 }
 
@@ -306,6 +426,22 @@ mod tests {
         std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(private_directory(&real).is_err());
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn remote_report_excludes_opaque_fields() {
+        let h = hng_core::remote::Handset {
+            state: hng_core::remote::State::Stock,
+            token: "0123456789abcdef".repeat(4),
+            stock_version: Some("PRIVATE".into()),
+            model: "Elite".into(),
+        };
+        let data = remote_report(Ok(h));
+        assert!(data.report.contains("Elite"));
+        assert!(!data.report.contains("PRIVATE") && !data.report.contains("0123456789abcdef"));
+        assert!(!remote_report(Err("PRIVATE".into()))
+            .report
+            .contains("PRIVATE"));
     }
 
     #[test]

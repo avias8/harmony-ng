@@ -274,30 +274,59 @@ impl Setup {
             cx.notify();
         };
         #[cfg(target_os = "linux")]
-        if cfg!(target_os = "linux") {
+        if matches!(self.usb_page, linux::UsbPage::Closed) {
             let install = !cfg!(feature = "upgrade-only");
+            let remote = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.open_handset(cx);
+            };
+            let choices = div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .when(install, |v| {
+                            v.child(primary_button("install", "Install on a Hub", true, cx, |this, window, cx| {
+                                this.begin(Flow::Install, window, cx)
+                            }))
+                        })
+                        .child(secondary_button(
+                            "setup-remote",
+                            if install { "Install on a remote" } else { "Update a remote" },
+                            cx,
+                            remote,
+                        )),
+                )
+                .child(
+                    div().flex().flex_wrap().gap_2()
+                        .child(secondary_button("manage", "Manage a Hub", cx, manage))
+                        .child(secondary_button("upgrade", "Upgrade a Hub", cx, |this, window, cx| {
+                            this.begin(Flow::Update, window, cx)
+                        })),
+                )
+                .child(action_row(
+                    "usb",
+                    "Check USB connection",
+                    "Test a Hub or touchscreen without changing settings or firmware.",
+                    cx,
+                    |this, _, cx| {
+                        this.usb_page = linux::UsbPage::Ready(linux::DeviceKind::Hub);
+                        cx.notify();
+                    },
+                ));
             return step_layout(
                 self.narrow,
                 hub_illustration(HubLook::Idle),
-                if install { "Set up your Harmony Hub" } else { "Manage your Harmony-NG Hub" },
+                if install { "Set up a Hub or remote" } else { "Manage your Harmony-NG Hub" },
                 if install {
-                    "Install Harmony-NG on a standard Logitech Hub over USB and Wi-Fi, or manage an existing installation on your network."
+                    "Install Harmony-NG on a standard Logitech Hub or touchscreen remote. Manage existing Hubs on your local network."
                 } else {
                     "Connect to an existing Harmony-NG Hub on this network."
                 },
-                div().flex().flex_col().gap_4()
-                    .when(install, |v| v.child(div().flex().child(primary_button(
-                        "install", "Install Harmony-NG", true, cx,
-                        |this, window, cx| this.begin(Flow::Install, window, cx)))))
-                    .child(div().flex().flex_wrap().gap_2()
-                        .child(secondary_button("manage", "Manage a Hub", cx, manage))
-                        .child(secondary_button("upgrade", "Upgrade Harmony-NG", cx,
-                            |this, window, cx| this.begin(Flow::Update, window, cx))))
-                    .child(div().flex().child(secondary_button("setup-remote", "Set up a remote", cx, |this, _, cx| this.open_handset(cx))))
-                    .child(action_row("usb", "Check Hub USB", "Test detection and read the firmware status without changing the Hub.", cx, |this, _, cx| {
-                        this.usb_page = linux::UsbPage::Ready;
-                        cx.notify();
-                    })),
+                choices,
                 div(),
             ).into_any_element();
         }

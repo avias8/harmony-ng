@@ -107,8 +107,8 @@ Priority: optional
 Maintainer: Harmony-NG <avias8@users.noreply.github.com>
 Homepage: https://github.com/avias8/harmony-ng
 Installed-Size: {size}
-Depends: libc6 (>= 2.39), libgcc-s1, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libxcb-xkb1, libx11-6, libx11-xcb1, libwayland-client0, libwayland-cursor0, libvulkan1, openssh-client, iproute2, udev
-Recommends: mesa-vulkan-drivers, fonts-noto-core
+Depends: libc6 (>= 2.39), libgcc-s1, zlib1g, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libxcb-xkb1, libx11-6, libx11-xcb1, libwayland-client0, libwayland-cursor0, libvulkan1, openssh-client, iproute2, udev
+Recommends: mesa-vulkan-drivers, fonts-noto-core, xdg-utils
 Suggests: network-manager
 Description: Harmony-NG Setup and Companion for Linux
  Install or upgrade Harmony-NG on supported owner-controlled hardware.

@@ -2525,10 +2525,10 @@ fn main() {
             return;
         }
         if std::env::args_os().any(|arg| arg == "--check-remote-usb") {
-            std::process::exit(linux::remote_cli());
+            std::process::exit(linux::cli(linux::DeviceKind::Remote));
         }
         if std::env::args_os().any(|arg| arg == "--check-usb") {
-            std::process::exit(linux::cli());
+            std::process::exit(linux::cli(linux::DeviceKind::Hub));
         }
     }
     #[cfg(target_os = "macos")]

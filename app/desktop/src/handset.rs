@@ -83,6 +83,19 @@ impl Review {
     }
 }
 
+pub(super) fn drawing(model: &str) -> Model {
+    match model {
+        "Elite" => Model::Elite,
+        "950" => Model::Harmony950,
+        "Touch" => Model::Touch,
+        "Ultimate One" => Model::UltimateOne,
+        "Ultimate Home" => Model::UltimateHome,
+        "Pro 2400" => Model::Pro2400,
+        "" | "Ultimate" => Model::Ultimate,
+        _ => Model::Unknown,
+    }
+}
+
 fn next_action(state: State) -> Option<&'static str> {
     match state {
         State::Stock => Some("check"),
@@ -303,16 +316,7 @@ impl Setup {
             Page::Converting(model) | Page::Installing(model) => model.as_str(),
             _ => "",
         };
-        let drawing = match model {
-            "Elite" => Model::Elite,
-            "950" => Model::Harmony950,
-            "Touch" => Model::Touch,
-            "Ultimate One" => Model::UltimateOne,
-            "Ultimate Home" => Model::UltimateHome,
-            "Pro 2400" => Model::Pro2400,
-            "" | "Ultimate" => Model::Ultimate,
-            _ => Model::Unknown,
-        };
+        let drawing = drawing(model);
         let review = self.flow == Some(Flow::Install);
         let standalone = self.flow.is_none();
         let stock = matches!(page, Page::Ready(h) if h.state == State::Stock);
@@ -327,7 +331,7 @@ impl Setup {
             Page::Checking => ("Checking your remote".to_owned(),
                 "Setup is checking the model, USB connection and available space.", "Checking…"),
             Page::Ready(h) if h.state == State::Stock => (format!("Convert your Harmony {model}?"),
-                "This remote is in Logitech USB mode. To install Harmony-NG, Setup first switches it to owner-authorized USB network access. This changes the remote’s software and restarts it. No backup is taken by this step — the install afterwards saves and verifies one before it replaces the interface.", "Convert and continue"),
+                "Setup will change the remote’s software to enable USB networking with your owner key, then restart it. You’ll confirm installation separately after the remote reconnects.", "Convert and continue"),
             Page::Converting(_) => ("Switching the remote to USB network access".to_owned(),
                 "Converting the remote and waiting for it to restart once. Leave Setup open, keep the cable connected and keep your computer awake.", "Converting…"),
             Page::Ready(h) if h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
@@ -406,11 +410,11 @@ impl Setup {
                     _ => None,
                 }, |v, version| v.child(notice_card(
                     theme::warning(), format!("Logitech firmware {version}"),
-                    "Setup hasn’t been tested on factory-stock remotes. It won’t update older Logitech firmware automatically. If you rely on this remote, go back and keep your Hub on Logitech software.",
+                    "Conversion from stock firmware is unverified. Setup won’t update older Logitech firmware first. If you depend on this remote, cancel and keep it and the Hub on Logitech software.",
                 )))
                 .when(stock, |v| v.child(
-                    notice_card(theme::warning(), "Keep the USB cable connected",
-                        "This unverified step changes the remote before any backup. An interruption can leave it unable to start. Setup won’t update older Logitech firmware first.")))
+                    notice_card(theme::warning(), "This change happens before backup",
+                        "Keep the cable connected. An interruption can leave the remote unable to start. The next step saves and verifies a backup before replacing the interface.")))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
