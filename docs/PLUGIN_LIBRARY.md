@@ -5,6 +5,14 @@ Both apps let you install, update and remove a Hub's plugins: the setup app on a
 same plugins, run the same checks and say the same things, so a Hub behaves the same whichever
 app is used. This page is the spec both follow. The Hub side is `docs/PLUGINS.md`.
 
+## Device and remote plugins
+
+In desktop Setup, **Device plugins** control equipment and **Remote plugins**
+receive button presses. Matter has its own setup step. The PS3 Blu-ray remote
+is paired under **Remotes**. On firmware advertising the bundled input plugin,
+Setup can enable or restore it locally and checks that it is active. Previous
+firmware retains direct pairing. See [remote plugin lifecycle](PLUGINS.md#remote-input-plugins).
+
 ## Shared code: `app/plugins` (crate `hng-plugins`)
 
 serde (and qrcodegen, which has no dependencies, for the Matter QR code), no network code: each app sends the requests with its own HTTP client (the setup app
