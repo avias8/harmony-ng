@@ -70,6 +70,12 @@ static void test_names(void) {
     for (int code = 0; code < 256; code++) {
         const ps3_key_t *key = ps3_key_by_code(code);
         const char *name = bt_bdr_button_name(code);
+        /* Logitech also sent five console commands with no input in the
+         * bundled BD handset profile. Do not expand its binding table. */
+        if (code == 0x0c || code == 0x10 || code == 0x11 || code == 0x75 || code == 0x76) {
+            CHECK(key && !name, "console-only code has no BD remote input");
+            continue;
+        }
         if (!key) {
             CHECK(!name, "no additional keys");
             continue;
