@@ -135,10 +135,31 @@ impl Wire for Fake {
                 reply(200, json!({"auth_enabled":false}))
             }
             ("GET", "/api/auth/me") if token.is_none() => reply(401, json!({})),
-            ("GET", "/api/auth/me") => reply(
-                200,
-                json!({"auth_enabled":true,"authenticated":true,"username":user,"role":role}),
-            ),
+            ("GET", "/api/auth/me") => {
+                let mut name = user.to_string();
+                if let Some(bearer) = token.and_then(|s| s.strip_prefix("pat_")) {
+                    let i = usize::from_str_radix(bearer, 16).unwrap();
+                    name = format!("pat:{}", self.labels.borrow()[i - 1].1);
+                    name.truncate(31);
+                }
+                reply(
+                    200,
+                    json!({"auth_enabled":true,"authenticated":true,"username":name,"role":role}),
+                )
+            }
+            ("POST", "/api/system-action") => {
+                assert!(self.auth_off.get() && token.is_none());
+                let input = body();
+                assert!(
+                    input["action"] == "auth"
+                        && input["authEnabled"] == true
+                        && input["authUsername"] == user
+                        && input["authPassword"] == "fixture"
+                );
+                self.auth_off.set(false);
+                self.peer.borrow_mut().auth = true;
+                reply(200, json!({"ok":true}))
+            }
             ("POST", "/api/auth/token") => {
                 assert!(token.is_none());
                 if body()["username"] != user || body()["password"] != "fixture" {
@@ -434,4 +455,73 @@ fn stale_reply_and_status_identity_change_cannot_commit() {
     ));
     assert_eq!(hub.count("/api/auth/tokens?id="), 1);
     assert!(a.profiles().unwrap().is_empty());
+}
+
+#[test]
+fn fresh_setup_creates_a_local_admin_once_without_a_saved_selection() {
+    let hub = Fake::new();
+    let vault = Memory::default();
+    let a = hub.client(&vault);
+    hub.peer.borrow_mut().auth = false;
+    hub.auth_off.set(true);
+    let target = hub.target();
+    let attempt = Attempt::default();
+    assert!(a
+        .create_admin(&target, "admin", "fixture", "other", &attempt)
+        .is_err());
+    let cancelled = Attempt::default();
+    cancelled.cancel();
+    assert!(a
+        .create_admin(&target, "admin", "fixture", "fixture", &cancelled)
+        .is_err());
+    assert_eq!(hub.count("/api/system-action"), 0);
+    let signed = a
+        .create_admin(&target, "admin", "fixture", "fixture", &attempt)
+        .unwrap();
+    assert_eq!(signed.username(), "admin");
+    assert!(signed.profile().is_none() && a.profiles().unwrap().is_empty());
+    assert!(a
+        .create_admin(&target, "admin", "fixture", "fixture", &attempt)
+        .is_err());
+    assert_eq!(hub.count("/api/system-action"), 1);
+    assert_eq!(hub.count("/api/auth/tokens"), 0);
+}
+
+#[test]
+fn revoke_only_a_confirmed_sibling_app_for_the_same_owner_on_this_hub() {
+    let hub = Fake::new();
+    let vault = Memory::default();
+    let a = hub.client(&vault);
+    let own = hub.save(&vault);
+    for (i, label, owner) in [
+        (2, "Harmony-NG app (Phone, 2026-12-11)", "admin"),
+        (3, "Home Assistant", "admin"),
+        (4, "Harmony-NG Companion (Windows 050505)", "other"),
+        (5, "Harmony-NG app (TV)", "admin"),
+    ] {
+        hub.labels.borrow_mut().push((
+            format!("tok_{i:08x}"),
+            label.into(),
+            owner.into(),
+            "admin".into(),
+        ));
+    }
+    let devices = a.other_devices(&own).unwrap();
+    assert_eq!(devices.len(), 2);
+    let attempt = Attempt::default();
+    hub.labels.borrow_mut()[1].1 = "Harmony-NG app (changed)".into();
+    assert_eq!(
+        a.revoke_device(&own, &devices[0], &attempt),
+        Err(Error::Changed)
+    );
+    let cancelled = Attempt::default();
+    cancelled.cancel();
+    assert_eq!(
+        a.revoke_device(&own, &devices[1], &cancelled),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(hub.count("/api/auth/tokens?id="), 0);
+    a.revoke_device(&own, &devices[1], &attempt).unwrap();
+    assert_eq!(hub.count("/api/auth/tokens?id=tok_00000005"), 1);
+    assert_eq!(a.profiles().unwrap().len(), 1);
 }

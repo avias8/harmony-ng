@@ -49,6 +49,7 @@ pub enum Error {
     Conflict,
     Unconfirmed,
     Cancelled,
+    CheckAccount,
 }
 impl Error {
     pub fn message(self) -> &'static str {
@@ -66,6 +67,7 @@ impl Error {
             Self::Revoked => "Your Hub session expired or was revoked. Sign in again.",
             Self::Conflict => "This account already has saved access. Use it or forget it before remembering again.",
             Self::Unconfirmed => "Access was removed from this PC. The Hub could not confirm revocation. Remove the app’s token on the Hub.",
+            Self::CheckAccount => "Account setup was interrupted. Select the Hub again and check whether sign-in is on before retrying.",
             Self::Cancelled => "Sign-in cancelled. Choose the Hub and try again.",
         }
     }
@@ -198,12 +200,22 @@ impl Target {
         &self,
         probe: impl FnOnce(IpAddr) -> Option<mdns::FoundHub>,
     ) -> Result<(), Error> {
+        self.check_peer(probe, true)
+    }
+    fn check_peer(
+        &self,
+        probe: impl FnOnce(IpAddr) -> Option<mdns::FoundHub>,
+        require_auth: bool,
+    ) -> Result<(), Error> {
         if let Some(id) = &self.unit {
             let found = probe(self.address).ok_or(Error::Changed)?;
             if found.address != self.address || &found.id != id {
                 return Err(Error::Changed);
             }
-            if !found.auth {
+            if found.auth && !require_auth {
+                return Err(Error::Changed);
+            }
+            if !found.auth && require_auth {
                 return Err(Error::AuthOff);
             }
         }
@@ -308,6 +320,22 @@ pub const STORAGE_ONCE: &str =
 pub const CLEANUP_REQUIRED: &str =
     "Signed in once. Check the Hub’s token list and remove any unused token created for this app.";
 
+/// Public metadata only. The Hub never returns the secret in a listing.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DeviceGrant {
+    target: Target,
+    owner: String,
+    id: String,
+    pub name: String,
+    created: Option<i64>,
+}
+impl DeviceGrant {
+    /// Short public reference to disambiguate duplicate device names.
+    pub fn reference(&self) -> &str {
+        self.id.trim_start_matches("tok_")
+    }
+}
+
 /// Use an independent scope per client. Tokens created for automations, other
 /// clients and other accounts never participate in this flow.
 pub struct Accounts<'a> {
@@ -361,6 +389,72 @@ impl Accounts<'_> {
             .into_iter()
             .filter(|p| p.matches(hub))
             .collect())
+    }
+
+    /// First admin creation is never a password-manager submission. Only Setup
+    /// can call it, and only after a fresh check that the Hub is still open.
+    /// A successful creation gets one temporary session for the install wizard.
+    pub fn create_admin(
+        &self,
+        hub: &Target,
+        user: &str,
+        password: &str,
+        confirm: &str,
+        attempt: &Attempt,
+    ) -> Result<Access, Error> {
+        let user = user.trim();
+        if self.app != App::Setup
+            || user.is_empty()
+            || user.chars().any(char::is_control)
+            || password.is_empty()
+            || password != confirm
+        {
+            return Err(Error::Rejected);
+        }
+        attempt.check()?;
+        hub.check_peer(|ip| self.wire.identity(ip), false)?;
+        let (code, data) = self
+            .wire
+            .exchange(hub.ip(), "GET", "/api/auth/me", None, None)?;
+        if code != 200
+            || !serde_json::from_slice::<Value>(&data)
+                .is_ok_and(|me| me["auth_enabled"] == false && me["ok"] != false)
+        {
+            return Err(Error::Changed);
+        }
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Create<'a> {
+            action: &'static str,
+            auth_enabled: bool,
+            auth_username: &'a str,
+            auth_password: &'a str,
+        }
+        let body = Zeroizing::new(
+            serde_json::to_string(&Create {
+                action: "auth",
+                auth_enabled: true,
+                auth_username: user,
+                auth_password: password,
+            })
+            .map_err(|_| Error::Invalid)?,
+        );
+        hub.check_peer(|ip| self.wire.identity(ip), false)?;
+        attempt.check()?;
+        let (code, reply) = self
+            .wire
+            .exchange(hub.ip(), "POST", "/api/system-action", None, Some(&body))
+            .map_err(|_| Error::CheckAccount)?;
+        drop(body);
+        if !(200..300).contains(&code)
+            || !serde_json::from_slice::<Value>(&reply)
+                .is_ok_and(|v| v.is_object() && v["ok"] != false)
+        {
+            return Err(Error::CheckAccount);
+        }
+        // Do not repeat the write if its reply or the subsequent login was lost.
+        self.sign_in(hub, user, password, Mode::Once, attempt)
+            .map_err(|_| Error::CheckAccount)
     }
 
     /// Only for existing accounts. Creating the first account is a different
@@ -578,7 +672,15 @@ impl Accounts<'_> {
         if me["auth_enabled"] == false {
             return Err(Error::AuthOff);
         }
-        if me["authenticated"] != true || me["auth_enabled"] != true || me["role"] != p.role {
+        // http_auth.c reports pat:<name> in a 32-byte C buffer. Stored
+        // Windows labels are ASCII. The independent inventory confirms the
+        // entire name plus ID, owner and role.
+        let expected = format!("pat:{}", p.label);
+        if me["authenticated"] != true
+            || me["auth_enabled"] != true
+            || me["role"] != p.role
+            || me["username"] != expected.get(..31).unwrap_or(&expected)
+        {
             return Err(Error::Revoked);
         }
         let tokens = self.send(
@@ -638,6 +740,109 @@ impl Accounts<'_> {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// Only the signed-in owner's app grants are eligible. Automation/PIN
+    /// credentials, arbitrary integrations and this session are never offered.
+    pub fn other_devices(&self, access: &Access) -> Result<Vec<DeviceGrant>, Error> {
+        self.check_unit(access)?;
+        if access.profile().is_some() {
+            self.check_profile(access)?;
+        } else {
+            let me = self.send(
+                access.target(),
+                "GET",
+                "/api/auth/me",
+                Some(access.bearer()),
+                None,
+            )?;
+            if me["auth_enabled"] != true
+                || me["authenticated"] != true
+                || me["username"] != access.user
+                || me["role"] != access.role
+            {
+                return Err(Error::Permission);
+            }
+        }
+        let inventory = self.send(
+            access.target(),
+            "GET",
+            "/api/auth/tokens",
+            Some(access.bearer()),
+            None,
+        )?;
+        let tokens = inventory["tokens"].as_array().ok_or(Error::Unsupported)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut result = vec![];
+        for item in tokens {
+            let Some(id) = item["id"].as_str() else {
+                continue;
+            };
+            if !seen.insert(id) {
+                return Err(Error::Invalid);
+            }
+            if item["owner"] != access.user
+                || access.profile().is_some_and(|p| p.id == id)
+                || !hex(id, "tok_", 8)
+                || item["role"] != access.role
+            {
+                continue;
+            }
+            let Some(label) = item["name"].as_str() else {
+                continue;
+            };
+            if label.len() > 63
+                || label.chars().any(char::is_control)
+                || !label.ends_with(')')
+                || ![
+                    "Harmony-NG app (",
+                    "Harmony-NG Setup (Windows ",
+                    "Harmony-NG Desktop (Windows ",
+                    "Harmony-NG Companion (Windows ",
+                ]
+                .iter()
+                .any(|prefix| label.starts_with(prefix))
+            {
+                continue;
+            }
+            result.push(DeviceGrant {
+                target: access.target.clone(),
+                owner: access.user.clone(),
+                id: id.into(),
+                name: label.into(),
+                created: item["created_at"].as_i64(),
+            });
+        }
+        Ok(result)
+    }
+
+    /// Re-read the inventory after confirmation. Bind the selection to this
+    /// exact Hub, account, grant ID and metadata, never to a displayed name.
+    pub fn revoke_device(
+        &self,
+        access: &Access,
+        chosen: &DeviceGrant,
+        attempt: &Attempt,
+    ) -> Result<(), Error> {
+        attempt.check()?;
+        if chosen.target != access.target
+            || chosen.owner != access.user
+            || !self.other_devices(access)?.contains(chosen)
+        {
+            return Err(Error::Changed);
+        }
+        attempt.check()?;
+        let result = self.send(
+            access.target(),
+            "DELETE",
+            &format!("/api/auth/tokens?id={}", chosen.id),
+            Some(access.bearer()),
+            None,
+        )?;
+        if result["ok"] != true {
+            return Err(Error::Invalid);
+        }
+        Ok(())
     }
 
     fn revoke(&self, access: &Access) -> Result<(), Error> {
