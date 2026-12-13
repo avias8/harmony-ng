@@ -1,7 +1,7 @@
 //! Key centres use the coordinate system of each photo. The shared
 //! drawings have different proportions and the PS3 key order differs too.
 use super::{alpha, glow, remote_drawing, theme};
-use gpui::{div, img, prelude::*, px, rgb, Div, Image, ImageFormat};
+use gpui::{div, img, prelude::*, px, rgb, Div, ImageFormat, RenderImage};
 use hng_core::hub::remotes::{design::Key, Model};
 use std::sync::{Arc, LazyLock};
 
@@ -9,16 +9,16 @@ use std::sync::{Arc, LazyLock};
 // stable between live key events so GPUI can reuse its decoded textures.
 macro_rules! product {
     ($name:literal) => {{
-        static IMAGE: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        static IMAGE: LazyLock<Arc<RenderImage>> = LazyLock::new(|| {
             let bytes = include_bytes!(concat!(env!("REMOTE_PHOTO_DIR"), "/", $name));
-            Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
+            crate::hub_art::bundled_image(ImageFormat::Png, bytes)
         });
         &*IMAGE
     }};
 }
 
 struct Photo {
-    image: &'static Arc<Image>,
+    image: &'static Arc<RenderImage>,
     width: u16,
     height: u16,
     keys: &'static [(&'static str, u16, u16)],
@@ -286,11 +286,11 @@ mod tests {
                 assert!(matches!(model, Model::Bluetooth | Model::Unknown));
                 continue;
             };
-            let bytes = &photo.image.bytes;
-            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
-            // PNG IHDR size. A higher-resolution export must keep the key map's aspect ratio.
-            let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
-            let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+            // Decode the PNG as Setup does and check the hotspot coordinate system.
+            let size = photo.image.size(0);
+            let width = size.width.0 as u32;
+            let height = size.height.0 as u32;
+            assert!(width > 0 && height > 0);
             assert_eq!(
                 width * u32::from(photo.height),
                 height * u32::from(photo.width),
