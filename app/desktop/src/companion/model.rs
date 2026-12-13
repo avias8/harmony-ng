@@ -199,6 +199,7 @@ pub enum Page {
 
 #[derive(Clone, Debug)]
 pub struct Hub {
+    pub ram: &'static str,
     pub name: String,
     pub version: String,
     pub admin: bool,
@@ -229,6 +230,7 @@ impl Hub {
         let mut activities = rows(acts, Activity::from_row)?;
         activities.sort_by_key(|a| number(&a.raw["order"]).unwrap_or(100));
         Some(Self {
+            ram: "RAM unknown",
             name: status["hub_name"].as_str()?.to_string(),
             version: text(&status, "version").to_owned(),
             admin: status["role"] == "admin" || status["auth_enabled"] == false,

@@ -58,7 +58,19 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
                 }
             case "/api/status":
                 if request.value(forHTTPHeaderField: "Authorization") != "Bearer token" { status = 401 }
-                response = #"{"hub_name":"Den","role":"user"}"#
+                switch url.host {
+                case "legacy.invalid", "denied.invalid":
+                    response = #"{"hub_name":"Older","role":"admin"}"#
+                case "new.invalid":
+                    response = #"{"hub_name":"New","role":"admin","mem_total_kb":59000}"#
+                default: response = #"{"hub_name":"Den","role":"user"}"#
+                }
+            case "/api/system-info":
+                switch url.host {
+                case "legacy.invalid": response = #"{"mem_total_kb":30000,"mem_free_kb":100}"#
+                case "denied.invalid": status = 403
+                default: Issue.record("Unexpected system info request")
+                }
             case "/api/activities": response = #"{"activities":[{"id":42,"name":"Watch","deviceIds":[5,"7"]}]}"#
             case "/api/activity": response = #"{"activity":42,"state":1}"#
             case "/api/sleep-timer": response = #"{"active":true,"activity":42,"remainingS":725}"#
@@ -206,4 +218,21 @@ private func fixture(_ address: String = "hub.invalid") throws -> HubClient {
     }
     await api.resumeSession(token: "pat_fixture")
     try await api.revokeDeviceToken(id: "tok_1234abcd")
+}
+
+@Test func hubRAM() async throws {
+    for kb in [24576, 32768] { #expect(HubStatus.ram(kb) == "32 MB RAM") }
+    for kb in [57344, 65536] { #expect(HubStatus.ram(kb) == "64 MB RAM") }
+    for kb: Any in [24575, 32769, 57343, 65537, true, "30000"] as [Any] {
+        #expect(HubStatus.ram(kb) == "RAM unknown")
+    }
+    for (host, expected) in [("legacy.invalid", "32 MB RAM"), ("new.invalid", "64 MB RAM"),
+                             ("denied.invalid", "RAM unknown"), ("hub.invalid", "RAM unknown")] {
+        let client = try fixture(host)
+        await client.resumeSession(token: "token")
+        for _ in 0..<2 {
+            let status = try await client.status(includeLegacyRAM: true)
+            #expect(status.ramLabel == expected)
+        }
+    }
 }

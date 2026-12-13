@@ -449,6 +449,7 @@ impl Companion {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(hub.name.clone()),
                     )
+                    .child(small(hub.ram))
                     .when(self.width > 880. && !hub.version.is_empty(), |v| {
                         v.child(small(format!("v{}", hub.version)))
                     }),

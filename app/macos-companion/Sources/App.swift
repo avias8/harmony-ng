@@ -142,6 +142,9 @@ struct Root: View {
                 s.admin ? "Administrator" : "Operator",
                 systemImage: s.online ? "checkmark.circle" : "wifi.slash"
               ).font(.caption).foregroundStyle(.secondary)
+              Label(hub.ramLabel, systemImage: "memorychip")
+                .font(.caption).foregroundStyle(.secondary)
+                .help("Estimated from total usable memory reported by this Hub.")
               Menu {
                 if let policy = hub.policy { Text(policy.detail) }
                 Button("Switch Hub…") { s.leave() }

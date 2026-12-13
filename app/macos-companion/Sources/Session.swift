@@ -262,7 +262,7 @@ enum Action {
   }
   func reload(_ client: HubClient) async throws {
     let connecting = api == nil
-    let info = try await client.status()
+    let info = try await client.status(includeLegacyRAM: true)
     let acts = try await client.activities()
     let items = try await client.devices()
     let revision = activityRevision

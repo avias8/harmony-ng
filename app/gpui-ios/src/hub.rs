@@ -81,15 +81,24 @@ fn agent(timeout: Duration) -> ureq::Agent {
 /// One Hub, at `origin` (`http://10.0.0.245:8089`), with the token to send if any.
 #[derive(Clone)]
 pub struct Hub {
+    memory: ram::ConnectionRam,
     pub origin: String,
     token: Option<String>,
     agent: ureq::Agent,
     rejected: Arc<AtomicBool>,
 }
 
+#[path = "../../companion_ram.rs"]
+mod ram;
+
 impl Hub {
+    pub fn same_connection(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.rejected, &other.rejected)
+    }
+
     pub fn new(origin: &str, token: Option<String>) -> Self {
         Hub {
+            memory: Default::default(),
             origin: origin.trim_end_matches('/').to_string(),
             token,
             agent: agent(Duration::from_secs(8)),
@@ -103,6 +112,11 @@ impl Hub {
 
     pub fn with_token(&self, token: Option<String>) -> Self {
         Hub {
+            memory: if token == self.token {
+                self.memory.clone()
+            } else {
+                Default::default()
+            },
             rejected: if token == self.token {
                 self.rejected.clone()
             } else {
@@ -277,7 +291,13 @@ impl Hub {
 
     /// `GET /api/status`: its name, version and whether an update runs. Any session.
     pub fn status(&self) -> HubResult<HubStatus> {
-        parse(self.get("/api/status")?)
+        let raw = self.get("/api/status")?;
+        let mut status: HubStatus = parse(raw.clone())?;
+        status.ram = self.memory.read(&raw, || match self.get("/api/system-info") {
+            Err(HubError::Unauthorized) => Err(HubError::Unauthorized),
+            result => Ok(result.unwrap_or(Value::Null)),
+        })?;
+        Ok(status)
     }
 
     /// `GET /api/update-status`: what it runs and what it could update to. Admin.
@@ -588,6 +608,8 @@ pub struct StoredLogin {
 /// What `GET /api/status` says of the Hub, as far as the Hubs screen shows it.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct HubStatus {
+    #[serde(skip)]
+    pub ram: &'static str,
     #[serde(default)]
     pub hub_name: Option<String>,
     /// Harmony-NG's version.
@@ -945,6 +967,15 @@ pub fn normalize_origin(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_is_scoped_to_current_hub_and_session() {
+        let first = Hub::new("http://first.invalid", None);
+        assert!(first.same_connection(&first.clone()));
+        assert!(!first.same_connection(&Hub::new("http://second.invalid", None)));
+        assert!(!first.same_connection(&Hub::new(&first.origin, None)));
+        assert!(!first.same_connection(&first.with_token(Some("fixture".into()))));
+    }
 
     #[test]
     fn origins() {

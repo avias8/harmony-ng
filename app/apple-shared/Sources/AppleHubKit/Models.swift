@@ -35,6 +35,19 @@ public struct AccessPolicy: Decodable, Sendable, Equatable {
 }
 
 public struct HubStatus: Sendable {
+    public let ramLabel: String
+
+    // Linux MemTotal is usable KiB. Reserved memory varies by model.
+    static func ram(_ value: Any?) -> String {
+        guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+              let kb = value as? Int else { return "RAM unknown" }
+        switch kb {
+        case 24576...32768: return "32 MB RAM"
+        case 57344...65536: return "64 MB RAM"
+        default: return "RAM unknown"
+        }
+    }
+
     public let policy: AccessPolicy?
     public let name: String
     public let isAdmin: Bool

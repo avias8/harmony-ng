@@ -490,11 +490,15 @@ impl HngApp {
         h.admin_needed = false;
         cx.notify();
         let origin = hub.origin.clone();
+        let connection = hub.clone();
         let task = cx.spawn(async move |this, cx| {
             let (status, update) = cx
                 .background_spawn(async move { (hub.status(), hub.update_status()) })
                 .await;
             this.update(cx, |this, cx| {
+                if !this.hub.as_ref().is_some_and(|active| active.same_connection(&connection)) {
+                    return;
+                }
                 let h = &mut this.hubs;
                 h.busy = None;
                 if matches!(status, Err(HubError::Unauthorized)) {
@@ -725,6 +729,9 @@ impl HngApp {
         }
         if let Some(channel) = h.update.as_ref().and_then(|u| u.channel.clone()) {
             facts.push(("Updates", channel_name(&channel)));
+        }
+        if let Some(status) = &h.status {
+            facts.push(("Hardware", status.ram.to_owned()));
         }
         if let Some(space) = h.status.as_ref().and_then(space) {
             facts.push(("Space", space));

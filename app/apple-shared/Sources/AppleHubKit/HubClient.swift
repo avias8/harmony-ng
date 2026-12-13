@@ -47,6 +47,7 @@ public actor HubClient {
     private let session: URLSession
     private var token: String?
     private var rejected = false
+    private var legacyRAM: String?
     private var checkedAccount = false
     private var policy: AccessPolicy?
     public private(set) var issuedLifetimeSeconds: Int?
@@ -145,7 +146,7 @@ public actor HubClient {
         let response = try await request("auth/logout", [:])
         guard response["ok"] as? Bool == true else { throw HubError.invalidResponse }
     }
-    public func status() async throws -> HubStatus {
+    public func status(includeLegacyRAM: Bool = false) async throws -> HubStatus {
         // Probe once for each newly issued or restored credential. Older Hubs omit lifecycle.
         if token != nil && !checkedAccount {
             let account = try await request("auth/me")
@@ -161,7 +162,26 @@ public actor HubClient {
         if token != nil && json["auth_enabled"] as? Bool == false {
             throw HubError.rejected("The Hub has sign-in turned off.")
         }
-        return HubStatus(policy: policy, name: name, isAdmin: json["role"] as? String == "admin")
+        let admin = json["role"] as? String == "admin"
+        var ram = HubStatus.ram(json["mem_total_kb"])
+        if includeLegacyRAM, admin, json["auth_enabled"] as? Bool != false, json["mem_total_kb"] == nil {
+            if legacyRAM == nil {
+                legacyRAM = "RAM unknown"
+                let stamp = generation
+                do {
+                    let details = try await request("system-info")
+                    legacyRAM = HubStatus.ram(details["mem_total_kb"])
+                } catch HubError.unauthorized {
+                    throw HubError.unauthorized
+                } catch {
+                    guard stamp == generation else { throw CancellationError() }
+                    try Task.checkCancellation()
+                    // Missing optional diagnostics must not block the dashboard.
+                }
+            }
+            ram = legacyRAM ?? "RAM unknown"
+        }
+        return HubStatus(ramLabel: ram, policy: policy, name: name, isAdmin: admin)
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
@@ -218,6 +238,7 @@ extension HubClient {
     public func resumeSession(token: String) {
         generation += 1
         policy = nil
+        legacyRAM = nil
         checkedAccount = false
         issuedLifetimeSeconds = nil
         self.token = token
