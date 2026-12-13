@@ -1,0 +1,433 @@
+//! Follows the Hub's event stream (docs/API.md 10) on a thread of its own, so the remote shows what
+//! the Hub does as it happens instead of polling. Reconnects by itself, with the first frame of
+//! every connection a full snapshot (10.14), so nothing missed while away stays wrong. Actions
+//! that exist only on the WebSocket (`bt_text`, `bt_key`, 10.7) go out on the same connection.
+
+use std::collections::HashMap;
+use std::io::ErrorKind;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::http::HeaderValue;
+use tungstenite::{Message, WebSocket};
+
+use crate::hub::{CurrentActivity, DeviceState, Hub, Progress};
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// Connected (or connected again): what follows is current.
+    Connected,
+    /// The connection dropped; it is being made again.
+    Disconnected,
+    /// The token was refused.
+    Unauthorized,
+    Activity(CurrentActivity),
+    Progress(Progress),
+    /// Device state entries, each whole; the snapshot sends all of them with `full` true.
+    Devices {
+        states: Vec<DeviceState>,
+        full: bool,
+    },
+    /// A configuration file changed: reload the inventory.
+    ConfigChanged,
+    /// The Hub refused an action this app sent (its `ack` with `ok` false): what it was (a
+    /// key's command, the text), when known.
+    Refused {
+        action: String,
+        detail: String,
+        what: Option<String>,
+    },
+    /// What the remotes screen follows: the remotes' status and the keys pressed on them.
+    Remotes(hng_remotes::Event),
+}
+
+/// Stops the thread when dropped.
+pub struct Live {
+    stop: Arc<AtomicBool>,
+    outbox: Outbox,
+}
+
+/// The sending side of the live connection, for other threads (the key sender).
+#[derive(Clone)]
+pub struct Outbox {
+    /// The connection is up: actions sent now go out at once.
+    up: Arc<AtomicBool>,
+    out: mpsc::Sender<Value>,
+}
+
+impl Outbox {
+    pub fn is_up(&self) -> bool {
+        self.up.load(Ordering::Relaxed)
+    }
+
+    /// As `Live::send`.
+    pub fn send(&self, action: Value) -> Result<(), &'static str> {
+        if !self.is_up() {
+            return Err("The Hub's live connection is down");
+        }
+        self.out
+            .send(action)
+            .map_err(|_| "The Hub's live connection is closed")
+    }
+}
+
+impl Live {
+    pub fn outbox(&self) -> Outbox {
+        self.outbox.clone()
+    }
+
+    /// Sends an action (`{"action": "bt_text", ...}`) on the live connection, in order with the
+    /// ones before it. While the connection is down nothing is queued: a key typed then would
+    /// arrive late, so the caller is told instead.
+    pub fn send(&self, action: Value) -> Result<(), &'static str> {
+        self.outbox.send(action)
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn follow(hub: &Hub) -> (Live, async_channel::Receiver<Event>) {
+    let (tx, rx) = async_channel::unbounded();
+    let (out, outbox) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let up = Arc::new(AtomicBool::new(false));
+    let url = ws_url(&hub.origin);
+    let token = hub.token().map(str::to_string);
+    let link = Link {
+        stop: stop.clone(),
+        up: up.clone(),
+        outbox,
+    };
+    thread::Builder::new()
+        .name("hub-events".into())
+        .spawn(move || run(&url, token.as_deref(), &link, &tx))
+        .expect("thread");
+    (
+        Live {
+            stop,
+            outbox: Outbox { up, out },
+        },
+        rx,
+    )
+}
+
+/// `http://10.0.0.5:8089` → `ws://10.0.0.5:8089/ws`.
+pub fn ws_url(origin: &str) -> String {
+    let rest = origin
+        .trim_end_matches('/')
+        .trim_start_matches("http://")
+        .trim_start_matches("https://");
+    format!("ws://{rest}/ws")
+}
+
+/// The thread's side of `Live`.
+struct Link {
+    stop: Arc<AtomicBool>,
+    up: Arc<AtomicBool>,
+    outbox: mpsc::Receiver<Value>,
+}
+
+fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<Event>) {
+    let stop = &*link.stop;
+    let mut wait = Duration::from_millis(500);
+    let mut connected = false;
+    while !stop.load(Ordering::Relaxed) {
+        match connect(url, token) {
+            Ok(mut ws) => {
+                wait = Duration::from_millis(500);
+                connected = true;
+                // Anything left from a connection that dropped is stale.
+                while link.outbox.try_recv().is_ok() {}
+                link.up.store(true, Ordering::Relaxed);
+                if tx.send_blocking(Event::Connected).is_err() {
+                    return;
+                }
+                read(&mut ws, link, tx);
+                link.up.store(false, Ordering::Relaxed);
+                let _ = ws.close(None);
+                if stop.load(Ordering::Relaxed) || tx.send_blocking(Event::Disconnected).is_err() {
+                    return;
+                }
+            }
+            Err(Failure::Unauthorized) => {
+                let _ = tx.send_blocking(Event::Unauthorized);
+                return;
+            }
+            Err(Failure::Other(e)) => {
+                log::info!("hub events: {e}");
+                if connected {
+                    connected = false;
+                    if tx.send_blocking(Event::Disconnected).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+        // Wait in small steps so a stop is seen quickly.
+        let until = Instant::now() + wait;
+        while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(100));
+        }
+        wait = (wait * 2).min(Duration::from_secs(8));
+    }
+}
+
+enum Failure {
+    Unauthorized,
+    Other(String),
+}
+
+fn connect(url: &str, token: Option<&str>) -> Result<WebSocket<TcpStream>, Failure> {
+    let other = |e: &dyn std::fmt::Display| Failure::Other(e.to_string());
+    let mut request = url.into_client_request().map_err(|e| other(&e))?;
+    if let Some(t) = token {
+        let value = HeaderValue::from_str(&format!("Bearer {t}")).map_err(|e| other(&e))?;
+        request.headers_mut().insert("Authorization", value);
+    }
+    let host = request.uri().host().unwrap_or_default().to_string();
+    let port = request.uri().port_u16().unwrap_or(80);
+    let addr = (host.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|e| other(&e))?
+        .next()
+        .ok_or_else(|| Failure::Other(format!("no address for {host}")))?;
+    let stream =
+        TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| other(&e))?;
+    stream.set_nodelay(true).ok();
+    stream
+        // Short, so a key to send waits at most this long for the read to give way.
+        .set_read_timeout(Some(Duration::from_millis(10)))
+        .map_err(|e| other(&e))?;
+    match tungstenite::client(request, stream) {
+        Ok((ws, _)) => Ok(ws),
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)))
+            if r.status() == 401 =>
+        {
+            Err(Failure::Unauthorized)
+        }
+        Err(e) => Err(other(&e)),
+    }
+}
+
+fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<Event>) {
+    let stop = &*link.stop;
+    let mut last_seen = Instant::now();
+    let mut pinged = false;
+    let mut msg_id: u64 = 0;
+    // What each action sent was, until its ack, to name it in a refusal.
+    let mut sent: HashMap<u64, String> = HashMap::new();
+    while !stop.load(Ordering::Relaxed) {
+        while let Ok(mut action) = link.outbox.try_recv() {
+            msg_id += 1;
+            action["msgId"] = json!(msg_id);
+            if sent.len() > 256 {
+                sent.clear();
+            }
+            let what = ["command", "text", "key"]
+                .iter()
+                .find_map(|k| action.get(*k).and_then(Value::as_str));
+            if let Some(what) = what {
+                sent.insert(msg_id, what.to_string());
+            }
+            // Batched: a swipe's keys go out together, flushed once.
+            if ws.write(Message::text(action.to_string())).is_err() {
+                return;
+            }
+        }
+        if ws.flush().is_err() {
+            return;
+        }
+        match ws.read() {
+            Ok(Message::Text(text)) => {
+                last_seen = Instant::now();
+                pinged = false;
+                if let Ok(value) = serde_json::from_str::<Value>(text.as_str()) {
+                    let acked = (value.get("type").and_then(Value::as_str) == Some("ack"))
+                        .then(|| value.get("msgId").and_then(Value::as_u64))
+                        .flatten()
+                        .and_then(|id| sent.remove(&id));
+                    for mut event in parse(&value) {
+                        if let Event::Refused { what, .. } = &mut event {
+                            *what = acked.clone();
+                        }
+                        if tx.send_blocking(event).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+            Ok(Message::Close(_)) => return,
+            Ok(_) => {
+                last_seen = Instant::now();
+                pinged = false;
+            }
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(e) => {
+                log::info!("hub events: {e}");
+                return;
+            }
+        }
+        // A quiet Hub is asked once after 20 s; no answer within 8 s means the link is gone (an
+        // iPhone that slept, a Hub that rebooted), which a blocked read would not notice.
+        let quiet = last_seen.elapsed();
+        if quiet > Duration::from_secs(28) {
+            return;
+        }
+        if quiet > Duration::from_secs(20) && !pinged {
+            pinged = true;
+            let ping = json!({"action": "ping"}).to_string();
+            if ws.send(Message::text(ping)).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// The events of one frame the remote cares about.
+pub fn parse(v: &Value) -> Vec<Event> {
+    let mut out = parse_remote_state(v);
+    if let Some(Value::String(kind)) = v.get("type")
+        && matches!(
+            kind.as_str(),
+            "snapshot" | "rf_status" | "bt_status" | "button"
+        )
+    {
+        let event = hng_remotes::parse_event(&v.to_string());
+        if event != hng_remotes::Event::Other {
+            out.push(Event::Remotes(event));
+        }
+    }
+    out
+}
+
+fn parse_remote_state(v: &Value) -> Vec<Event> {
+    let kind = v.get("type").and_then(Value::as_str).unwrap_or_default();
+    let from = |v: &Value| serde_json::from_value::<CurrentActivity>(v.clone()).ok();
+    let states = |v: Option<&Value>| -> Vec<DeviceState> {
+        v.and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|i| serde_json::from_value(i.clone()).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    match kind {
+        "activity_state" | "pong" => from(v).map(Event::Activity).into_iter().collect(),
+        "activity_progress" => serde_json::from_value(v.clone())
+            .ok()
+            .map(Event::Progress)
+            .into_iter()
+            .collect(),
+        "device_state" => vec![Event::Devices {
+            states: states(v.get("devices")),
+            full: false,
+        }],
+        "config_changed" => {
+            let files = v.get("files").and_then(Value::as_array);
+            let matters = files.is_none_or(|f| {
+                f.iter()
+                    .any(|x| matches!(x.as_str(), Some("devices" | "activities" | "remote_map")))
+            });
+            if matters {
+                vec![Event::ConfigChanged]
+            } else {
+                Vec::new()
+            }
+        }
+        "snapshot" => {
+            let mut out = Vec::new();
+            if let Some(state) = v.get("activity_state").and_then(from) {
+                out.push(Event::Activity(state));
+            }
+            out.push(Event::Devices {
+                states: states(v.get("device_state")),
+                full: true,
+            });
+            out
+        }
+        "ack" if v.get("ok") == Some(&Value::Bool(false)) => {
+            let action = v.get("action").and_then(Value::as_str).unwrap_or("action");
+            let code = v.get("code").and_then(Value::as_u64);
+            let error = v.get("error").and_then(Value::as_str).unwrap_or("refused");
+            vec![Event::Refused {
+                action: action.to_string(),
+                detail: match code {
+                    Some(c) => format!("{error} ({c})"),
+                    None => error.to_string(),
+                },
+                what: None,
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusals() {
+        let ok = json!({"type": "ack", "action": "bt_text", "ok": true, "msgId": 3});
+        assert!(parse(&ok).is_empty());
+        let no = json!({"type": "ack", "action": "bt_key", "ok": false, "code": 503,
+                        "error": "hub_btstack is not running"});
+        match parse(&no).as_slice() {
+            [Event::Refused { action, detail, .. }] => {
+                assert_eq!(action, "bt_key");
+                assert_eq!(detail, "hub_btstack is not running (503)");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn urls() {
+        assert_eq!(ws_url("http://10.0.0.5:8089"), "ws://10.0.0.5:8089/ws");
+        assert_eq!(ws_url("http://hub.local:8089/"), "ws://hub.local:8089/ws");
+    }
+
+    #[test]
+    fn frames() {
+        let snap = json!({"type": "snapshot",
+            "activity_state": {"type": "activity_state", "activity": "12", "state": 2, "queued": null},
+            "device_state": [{"device": "5", "available": true, "power": "on"}]});
+        let events = parse(&snap);
+        assert!(matches!(&events[0], Event::Activity(a) if a.activity == "12" && a.state == 2));
+        assert!(
+            matches!(&events[1], Event::Devices { states, full: true } if states[0].device == "5")
+        );
+
+        let only_settings = json!({"type": "config_changed", "files": ["settings"]});
+        assert!(parse(&only_settings).is_empty());
+        let devices = json!({"type": "config_changed", "files": ["settings", "devices"]});
+        assert!(matches!(parse(&devices)[0], Event::ConfigChanged));
+        let keys = json!({"type": "config_changed", "files": ["remote_map"]});
+        assert!(matches!(parse(&keys)[0], Event::ConfigChanged));
+        let press = json!({"type": "button", "source": "remote_rf", "slot": 2,
+            "button": "VolumeUp", "action": "press"});
+        assert!(matches!(
+            &parse(&press)[..],
+            [Event::Remotes(hng_remotes::Event::Key(k))] if k.button == "VolumeUp" && k.slot == Some(2)
+        ));
+        // the remotes' status is the remotes screen's alone
+        assert!(matches!(
+            &parse(&json!({"type": "bt_status"}))[..],
+            [Event::Remotes(hng_remotes::Event::BtStatus(_))]
+        ));
+        assert!(parse(&json!({"type": "hub_status"})).is_empty());
+    }
+}

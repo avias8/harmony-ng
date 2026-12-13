@@ -1,0 +1,17 @@
+[package]
+name = "tauri-plugin-hng-bonjour"
+version = "0.1.0"
+description = "Harmony-NG Hub discovery on iOS through NWBrowser (Bonjour)"
+edition = "2021"
+rust-version = "1.94"
+license = "MIT"
+publish = false
+links = "tauri-plugin-hng-bonjour"
+
+[dependencies]
+tauri = { version = "2.13.0" }
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2"
+
+[build-dependencies]
+tauri-plugin = { version = "2.8.0", features = ["build"] }

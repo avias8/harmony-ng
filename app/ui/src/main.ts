@@ -2,12 +2,56 @@ import { mount } from 'svelte';
 import './lib/design/tokens.css';
 import { initTheme } from './lib/design/theme.svelte';
 import { initLocale } from './lib/i18n/index.svelte';
-import { configureAppHub } from './lib/services/app-hub';
+import { appHubHttp, configureAppHub } from './lib/services/app-hub';
+import { appTokenName, StorageCredentialStore } from './lib/services/auth';
+import { configureAuth } from './lib/services/auth.svelte';
+import { LocalStorageStore } from './lib/services/storage';
+import { isTauriShell, loadShellTransport, savedHubOrigin } from './lib/platform/shell';
 import App from './App.svelte';
 
 initTheme();
+
+// Inside the Tauri shell the Hub is not the page's origin: the API goes through the shell's
+// plugins, to the Hub chosen on the connect screen.
+// Constant in each build: the Hub's build drops the shell code and the Tauri plugins entirely.
+const shellBuild = import.meta.env.VITE_HNG_SHELL === '1';
+const shell = shellBuild && isTauriShell() ? await loadShellTransport() : null;
+let hubOrigin = shell ? (savedHubOrigin() ?? (await shell.hubOverride())) : null;
+if (shell?.windows && hubOrigin) {
+  try {
+    hubOrigin = (await shell.windows.select(hubOrigin)).origin;
+  } catch {
+    shell.windows.notice =
+      'Check the selected Hub and local network. You can choose another Hub or forget saved access offline.';
+    hubOrigin = null;
+  }
+}
+if (hubOrigin) appHubHttp.setBaseUrl(hubOrigin);
+
+// The kept login goes on the HTTP client before the Hub store opens its first connection. The
+// apps keep a personal access token per Hub in the keychain; the Hub's own page keeps its session.
+if (shell && hubOrigin) {
+  const device = await shell.deviceName().catch(() => '');
+  await configureAuth({
+    http: appHubHttp,
+    store: shell.credentials,
+    windows: shell.windows,
+    pickPassword: shell.pickPassword,
+    hubKey: hubOrigin,
+    kind: 'token',
+    tokenName: () => appTokenName(device),
+  }).restore();
+} else if (!shell) {
+  await configureAuth({
+    http: appHubHttp,
+    store: new StorageCredentialStore(new LocalStorageStore()),
+    hubKey: 'self',
+    kind: 'session',
+  }).restore();
+}
+
 // Before the shell mounts: its getHub() must find the store built on the app's HTTP client.
-configureAppHub();
+if (!shell || hubOrigin) configureAppHub(shell ?? {});
 
 try {
   await initLocale();
@@ -15,8 +59,13 @@ try {
   // The English catalogue is bundled, so the first paint stays in English.
 }
 
-const app = mount(App, {
-  target: document.getElementById('app')!,
-});
+const target = document.getElementById('app')!;
+let app;
+if (shell && !hubOrigin) {
+  const { default: ConnectHub } = await import('./lib/platform/ConnectHub.svelte');
+  app = mount(ConnectHub, { target, props: { transport: shell } });
+} else {
+  app = mount(App, { target });
+}
 
 export default app;

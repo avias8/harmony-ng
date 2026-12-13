@@ -1,0 +1,58 @@
+name: App shell
+
+# The Tauri 2 shell (app/shell, roadmap 5.16 and 5.18): the macOS app and the iOS simulator app.
+# Signs nothing and uploads nothing to Apple; device and store builds stay manual.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/shell/**'
+      - 'app/ui/**'
+      - '.github/workflows/app-shell.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/shell/**'
+      - 'app/ui/**'
+      - '.github/workflows/app-shell.yml'
+
+jobs:
+  apple:
+    name: Shell (macOS and iOS simulator)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: app/shell
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'app/ui/package-lock.json'
+      - name: Install UI dependencies
+        run: npm ci --prefix ../ui
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: aarch64-apple-ios-sim
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/shell
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy (macOS)
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Clippy (iOS simulator)
+        run: cargo clippy --target aarch64-apple-ios-sim --locked -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: macOS app
+        run: cargo tauri build --debug --bundles app
+      - name: iOS simulator app
+        run: cargo tauri ios build --debug --target aarch64-sim

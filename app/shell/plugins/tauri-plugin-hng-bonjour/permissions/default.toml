@@ -1,0 +1,3 @@
+[default]
+description = "No webview commands; the shell calls the plugin from Rust."
+permissions = []

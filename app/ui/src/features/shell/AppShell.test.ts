@@ -272,6 +272,14 @@ describe('AppShell', () => {
     expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
   });
 
+  it('shows the sign-in card instead of the screen when the Hub refuses the app', async () => {
+    const signIn = vi.fn(() => Promise.resolve());
+    const { container } = render(AppShell, { hub: createHub('unauthorized'), auth: { signIn } });
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+    expect(container.querySelectorAll('.banner')).toHaveLength(0);
+  });
+
   it('starts the Hub on mount and disposes it on teardown', async () => {
     const hub = createHub('connected');
     const { unmount } = renderShell(hub);

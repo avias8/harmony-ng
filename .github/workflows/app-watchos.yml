@@ -1,0 +1,96 @@
+name: Harmony-NG for watchOS
+
+on:
+  push:
+    branches: ['**']
+    # Keep these separate from the v* tags used to publish Hub firmware.
+    tags: ['watchos-v*']
+    paths: &watch_inputs
+      - '.github/workflows/app-watchos.yml'
+      - 'app/watchos/**'
+      - 'app/apple-shared/**'
+      - 'app/AppleAutoFill.entitlements'
+      - 'app/apple-passwords/check_domains.py'
+      - 'app/tvos/TV/HubAccess.swift'
+      - 'app/gpui-ios/ios/Assets.xcassets/AppIcon.appiconset/Harmony-NG.png'
+      - 'app/gpui-ios/assets/products/harmony-hub.png'
+      - 'LICENSE'
+  pull_request:
+    paths: *watch_inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watchos-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: app/watchos
+
+jobs:
+  simulator:
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    name: Apple Watch ${{ matrix.size }} mm
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [40, 46]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run watchOS unit and UI tests
+        env:
+          WATCH_SIZE: ${{ matrix.size }}
+          WATCH_DERIVED_DATA: ${{ runner.temp }}/WatchDerivedData
+        run: |
+          xcodebuild -version
+          python3 -B Tests/ci.py
+
+      - name: Save test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: watchOS-tests-${{ matrix.size }}mm-${{ github.run_number }}.${{ github.run_attempt }}
+          path: ${{ runner.temp }}/watch-tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+  build:
+    needs: simulator
+    name: Verify and package watchOS
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the watchOS toolchain and packaging rules
+        run: |
+          xcodebuild -version
+          xcrun --sdk watchos --show-sdk-version
+          python3 -B Tests/test_release.py
+          python3 -B ../apple-passwords/check_domains.py
+
+      - name: Test AppleHubKit
+        run: swift test --package-path ../apple-shared --scratch-path "$RUNNER_TEMP/AppleHubKit"
+
+      - name: Build and verify the device archive and simulator app
+        run: python3 -B scripts/release.py --output "$RUNNER_TEMP/watch-packages"
+
+      - name: Save verified watchOS builds
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: HarmonyWatch-${{ github.run_number }}.${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/watch-packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.ref_type == 'tag' && 90 || 14 }}
