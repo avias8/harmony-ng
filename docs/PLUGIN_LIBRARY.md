@@ -139,6 +139,12 @@ saving the device. An empty port or zero selects discovery. Changing the endpoin
 requires another pairing attempt. The PIN stays a string and is never a device
 setting.
 
+Only the bundled catalog defines the platform, required capabilities and source policy.
+The release tag must end in v followed by the pinned version. Only that suffix can
+change on update. The repository, tag prefix and file name stay fixed. Matter declares
+IPv6 in its needs list. Apple TV requires a known source because two incompatible
+plugins share that ID. A network catalog cannot remove these requirements.
+
 Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
 
 ## What do you have? (the device-first choice)
