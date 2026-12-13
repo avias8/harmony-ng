@@ -120,10 +120,7 @@ fn parse(
             if handset
                 .stock_version
                 .as_deref()
-                .is_some_and(|v| !v.is_empty()) =>
-        {
-            ()
-        }
+                .is_some_and(|v| !v.is_empty()) => {}
         ("check", State::FirstInstall | State::Update) => (),
         // A freshly converted stock remote reports first-install, still the same unit.
         ("root", State::FirstInstall) if !target.is_empty() => (),

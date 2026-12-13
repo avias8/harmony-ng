@@ -66,6 +66,29 @@ impl RemoteFeedback {
 }
 
 #[test]
+fn keyboard_fits_the_tile_and_does_not_keep_a_typed_digit() {
+    let mut inventory = remotes::Remotes::default();
+    inventory.apply_rf_status(&serde_json::json!({"slots": [
+        {"slot": 4, "active": true, "model": "smart_keyboard"}
+    ]}));
+    let remote = &inventory.rf[0];
+    let (w, h) = remote.display_model().design().fit(181., 408.);
+    assert!(w <= 181. && h > 0. && h < w);
+    let mut feedback = RemoteFeedback::default();
+    let key = remotes::KeyPress {
+        slot: Some(4),
+        button: "Number1".into(),
+        source: remotes::KeySource::Rf,
+        press: true,
+    };
+    feedback.key(remote, &key, 100);
+    assert!(feedback.lights.lit(&remote.id, "Number1", 110));
+    assert!(feedback.last.is_none());
+    feedback.lights.expire(100 + remotes::GLOW_MS);
+    assert!(!feedback.lights.active(100));
+}
+
+#[test]
 fn companion_key_feedback_preserves_the_remote_name_and_raw_button() {
     let mut inventory = remotes::Remotes::default();
     inventory.apply_rf_status(&serde_json::json!({"slots": [
@@ -791,6 +814,7 @@ impl Companion {
                 .remote_feedback
                 .lights
                 .active(self.now().saturating_sub(60));
+        self.remote_feedback.lights.expire(self.now());
         if redraw || lighting {
             cx.notify();
         }
