@@ -15,6 +15,12 @@ updates a Hub, and `hng hub restore-setup`, `hng hub rollback` and
 with `hng release verify`. The other device modules are still
 empty stubs until their port from the Python tools.
 
+## AI agents
+
+The optional [Harmony-NG MCP server](mcp/README.md) uses the same install checks, remote models
+and plugin library as Setup. It runs locally and defaults to read-only diagnostics and guidance.
+The owner can separately enable activity controls on enrolled Hubs.
+
 ## Crates
 
 | Path | Crate | What it is |

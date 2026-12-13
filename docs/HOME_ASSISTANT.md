@@ -41,10 +41,11 @@ Hub; one integration for several Hubs.
 Home Assistant must reach port 8089 of the Hub directly.
 
 **Configure.**
-1. Hub: nothing. If "Require authentication" is on (legacy web UI: System page, card "User Accounts
-   & Access Control"), create a Personal Access Token there with role Admin and keep it for the
-   next step (the new web UI has the tokens on its "Users & Auth" page). A User token covers only
-   activities, device commands, raw IR and Bluetooth keys. An operator account can also create its
+1. Hub: nothing. If sign-in ("Require authentication") is on, make a Personal Access Token with
+   role Admin and keep it for the next step: in the Harmony-NG Setup app, Plugins, "Connect
+   another app" (it shows the token once, with Copy); or in the web UI, Settings › System &
+   Services › Open System › "User Accounts & Access Control" › "Personal Access Tokens". A User
+   token covers only activities, device commands, raw IR and Bluetooth keys. An operator account can also create its
    own token (role User) with `POST /api/auth/tokens` (API.md 11.1).
    Each time authentication is turned on, the web UI lists every other account and every token
    (this one too) to check: keep this token (Keep all, or simply do not delete it).
@@ -56,10 +57,11 @@ Home Assistant must reach port 8089 of the Hub directly.
 What the token's role allows: a token of role User can start and stop activities and send device
 commands, raw IR and Bluetooth keys. Checking for and installing a firmware update, the activity
 Help flow, `Sync`, remote wake and sleep and the IR capture mode need a token of role Admin; with a
-User token the Hub answers them with `403`. Where to find the settings: in the legacy web UI (the
-default) the "Require authentication" switch and the Personal Access Tokens are both on the System
-page, in the card "User Accounts & Access Control"; the new web UI has the tokens on its
-"Users & Auth" page and no "Require authentication" switch. mDNS discovery is on by default and can
+User token the Hub answers them with `403`. Where to find the settings: the "Require
+authentication" switch and the Personal Access Tokens are both in the web UI under Settings ›
+System & Services › Open System, in "User Accounts & Access Control" (there is no "Users & Auth"
+page in v4.0.0). Turning sign-in on makes every client without a credential get `401`: Home
+Assistant set up earlier needs a token from then on. mDNS discovery is on by default and can
 be switched off on the System page ("mDNS discovery"); the names and TXT keys the Hub announces are
 in API.md, section 1.11.
 

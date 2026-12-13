@@ -172,7 +172,7 @@ A command can name the remote's key in three ways:
 | Command value or name | Sent as |
 |:---|:---|
 | `PS3:<hex>`, for example `PS3:43` | that BD Remote key code |
-| a BD Remote key name (any case): `PS`, `Triangle`, `Circle`, `Cross`, `Square`, `Start`, `SelectButton`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `TopMenu`, `PopUpMenu`, `Eject`, `Display`, `Time`, `Clear`, `Subtitle`, `Audio`, `Angle`, `StepBack`, `StepForward`, `Return`, `Enter`, `Red`, `Green`, `Yellow`, `Blue`, `0`-`9` | that key |
+| a BD Remote key name (any case): `PS`, `Triangle`, `Circle`, `Cross`, `Square`, `Start`, `SelectButton`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `TopMenu`, `PopUpMenu`, `Eject`, `Display`, `Time`, `Clear`, `Subtitle`, `Audio`, `Angle`, `StepBack`, `StepForward`, `Return`, `Enter`, `Red`, `Green`, `Yellow`, `Blue`, `0`-`9`, `Dash` (`-/--`), `ChannelUp`, `ChannelDown`, `InstantLeft`, `InstantRight` | that key |
 | a keyboard or consumer key | the remote's key of the same meaning, where it has one |
 
 Translated keyboard and consumer keys: arrows, Enter (also `Select`/`OK`), Escape and Backspace
@@ -182,12 +182,16 @@ Stop, Next, Previous, Fast Forward, Rewind, Eject, Info (Display), the colour ke
 `PS3:<hex>` codes go only to a host paired with the PS3 profile; for any other host they are
 dropped and hub-btstack.log names the host ("has no PlayStation 3 profile saved").
 
-Codes: `1`-`9` `00`-`08`, `0` `09`, Enter `0B`, Return `0E`, Clear `0F`, Eject `16`, Top Menu `1A`,
+Codes: `1`-`9` `00`-`08`, `0` `09`, Enter `0B`, Dash `0C`, Return `0E`, Clear `0F`, Channel Up `10`,
+Channel Down `11`, Eject `16`, Top Menu `1A`,
 Time `28`, Previous `30`, Next `31`, Play `32`, Rewind `33`, Fast Forward `34`, Stop `38`, Pause
 `39`, Pop Up Menu `40`, PS `43`, Select `50`, L3 `51`, R3 `52`, Start `53`, Up `54`, Right `55`,
 Down `56`, Left `57`, L2 `58`, R2 `59`, L1 `5A`, R1 `5B`, Triangle `5C`, Circle `5D`, Cross `5E`,
 Square `5F`, Step Back `60`, Step Forward `61`, Subtitle `63`, Audio `64`, Angle `65`, Display
-`70`, Blue `80`, Red `81`, Green `82`, Yellow `83`.
+`70`, Instant Right `75`, Instant Left `76`, Blue `80`, Red `81`, Green `82`, Yellow `83`. Dash,
+the channel keys and the instant keys are not in Linux's `hid-sony.c`: they are the codes the stock
+firmware sent for Logitech's PS3 commands of those names, so a PS3 brought over from a stock Hub
+keeps them; whether a PS3 acts on each was not tried.
 
 ### PIN pairing
 Hosts with legacy PIN pairing (a PS3 registering the Hub as a keyboard, older PCs) get PIN `0000`
