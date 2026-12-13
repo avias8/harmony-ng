@@ -2,6 +2,8 @@ use super::*;
 use std::cell::{Cell, RefCell};
 use vault::Entry;
 
+mod daemon;
+
 #[derive(Default)]
 struct Memory {
     items: RefCell<Vec<(App, Entry)>>,
