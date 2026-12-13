@@ -1,46 +1,109 @@
 # Harmony-NG
 
-**Windows x64 preview for existing Harmony-NG Hubs** · [Check the avias8 fork for Setup downloads](https://github.com/avias8/harmony-ng/releases). Look for **Harmony-NG Setup**. The unsigned preview includes a ZIP and SHA-256 checksum. Firmware inputs are for builders only. The badges below refer to upstream.
+**Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
-[![GitHub Downloads](https://img.shields.io/github/downloads/iranl/harmony-ng/total?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
-[![GitHub Discussions](https://img.shields.io/github/discussions/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/discussions)
-[![Discord](https://img.shields.io/discord/1577466025832742963?style=for-the-badge&logo=discord&logoColor=white&label=Discord&color=5865F2)](https://discord.gg/jRBYkZa4sG)
+[Download an app](#companion-apps) · [Windows and Mac Setup](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
-Independent, open-source local control firmware and companion suite for the **Logitech Harmony Hub**, the **Harmony touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, 950, Touch), **Harmony Companion**, and **Harmony Smart Control** remotes. Restores the core universal remote and smart home functions locally, with zero cloud dependency, after Logitech's end-of-life (EOL).
+<p align="center">
+  <img src=".github/images/iphone-activities.png" width="18%" alt="iPhone activity grid with Watch Apple TV active">
+  <img src=".github/images/mac-companion.png" width="58%" alt="Mac Companion with the Apple TV remote, devices and startup sequence">
+  <img src=".github/images/iphone-remotes.png" width="18%" alt="iPhone highlighting Play on a paired PS3 Blu-ray remote">
+</p>
+<p align="center"><em>iPhone activities · Mac Companion · Live button feedback on iPhone</em></p>
 
-Harmony-NG 4.0.0 brings a **custom modern Linux 6.18 LTS kernel**, upstream wireless with **WPA3-Personal (SAE)**, **USB Wi-Fi 5 (5 GHz)** support, upstream USB Ethernet drivers, a shared C library, and local control extended through community plugins and Home Assistant MQTT integration.
+This independent, open-source fork builds on [Harmony-NG by iranl and contributors](https://github.com/iranl/harmony-ng). It works with Harmony Companion, Smart Control and [touchscreen remotes](#supported-remote-hardware). The screenshots use sample data.
+
+## Companion apps
+
+**You need a Hub running Harmony-NG.** These apps cannot connect to stock Logitech firmware. If your Hub already runs Harmony-NG, join the same trusted network and select the Hub or enter its address. You can also open `http://<hub-ip>:8089` in a browser.
+
+| Platform | What you can do | Preview |
+| --- | --- | --- |
+| **iPhone & iPad** · iOS 15+ | Switch rooms, start activities, control devices and see live button presses. Unlock with Face ID or Touch ID. | [Unsigned IPA · build 5](https://github.com/avias8/harmony-ng/releases/download/apple-preview-2/Harmony-NG-iOS-1.0.0-5.ipa) · [Notes and checksum](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-2) |
+| **Mac Companion** · Apple silicon, macOS 14+ | Start activities from the menu bar, pin a remote and edit command sequences. | [Signed and notarized DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Source](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-macOS-Source.zip) |
+| **Apple TV** · tvOS 17+ | Configure activities, startup and shutdown steps, device delays and remotes with the Siri Remote. Playback stays on your usual remote. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-tvOS-Source.zip) · Internal TestFlight |
+| **Vision Pro** · visionOS 2+ | Switch activities and send device commands from a floating remote window. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-visionOS-Source.zip) |
+| **Android** · Android 6+ | Use the Hub interface from your phone or tablet. | [Upstream APK releases](https://github.com/iranl/harmony-ng/releases) |
+
+### Installing Apple previews
+
+Sign the iPhone or iPad build with your own Apple Account using AltStore Classic and AltServer. The Apple TV and Vision Pro downloads require Xcode on a Mac.
+
+[AltStore source](https://www.avivarma.ca/harmony-ng-ios/altstore.json) · [iOS source](https://github.com/avias8/harmony-ng/tree/apple-preview-2/app/gpui-ios) · [Xcode instructions](https://github.com/avias8/harmony-ng/blob/apple-preview-1/APPLE-INSTALL.md) · [Mac, tvOS and visionOS checksums](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/SHA256SUMS.txt)
+
+**Want to test iOS or Mac?** [Request an invitation by email](https://www.avivarma.ca/harmony-ng-ios/#contact) and mention which platform you use. Keep your email address out of public issues. Mac Companion is available now without an invitation. Check [TestFlight availability](https://www.avivarma.ca/harmony-ng-ios/#beta) for iOS.
+
+**Apple Watch** is planned. There’s no watchOS build to download yet.
+
+## Desktop Setup
+
+Use **Setup** for firmware and backups. For everyday control on a Mac, download [Mac Companion](#companion-apps). Both Setup previews bundle **Hub firmware 4.0.2**.
+
+> [!WARNING]
+> Use a spare Hub and keep a verified private backup. **Mac Setup has an unresolved USB detection issue.** The Mac installer has passed simulations, but physical installation and migration still need testing. Leave stock touchscreen remotes and their Hubs on Logitech software.
+
+| Installer | Before you start |
+| --- | --- |
+| [Windows x64 · 0.2.0-rc.1](https://github.com/avias8/harmony-ng/releases/tag/setup-v0.2.0-rc.1) | Unsigned upgrade for compatible Harmony-NG v4 Hubs only. Use the PC with your owner key. Touchscreen updates require previously authorized USB networking. |
+| [Mac · 0.2.0 preview](https://github.com/avias8/harmony-ng/releases/tag/mac-setup-preview-1) | Experimental installer for Apple silicon on macOS 12+. Keep the app, helper and Hub files together when extracting the ZIP. |
+
+Download the installer ZIP and matching SHA-256 checksum from the release page. Verify the checksum before opening the installer. The separate Windows build input archive is for developers.
+
+<p align="center">
+  <img src=".github/images/tvos-activities.png" width="62%" alt="Apple TV editing the devices and command sequences for Watch TV">
+  <img src=".github/images/mac-setup.png" width="34%" alt="Mac Setup showing four remote models on a simulated Hub">
+</p>
+<p align="center"><em>Apple TV activity editor · Mac Setup remote management</em></p>
+
+## Devices and smart home
+
+- **Apple TV** — The [Apple TV 1.1.0 plugin](https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0) lets your Hub control an Apple TV over the network. The tvOS app above edits your Hub configuration. Leave an existing plugin from an unknown source in place to protect its pairing data.
+- **Matter** — [Matter bridge 0.3.1](https://github.com/avias8/harmony-matter/releases/tag/v0.3.1) exposes activities to Apple Home and Google Home on compatible Hubs with IPv6. Keep pairing codes private.
+- **PS3 Blu-ray remote** — On compatible Hubs, use **Remotes** to pair the handset or restore its bundled profile offline. Find other [community plugins](docs/PLUGINS.md) in the Hub marketplace.
+
+<details>
+<summary>Already have an infrared Apple TV? See how to keep one device on your remote.</summary>
+
+In iOS build 5, open **Devices → Device plugins → Apple TV**. Reuse a connection or pair with the four-digit PIN. Check the device name and ID before choosing **Combine devices** to preserve the original activities and button assignments. If you have two Apple TVs, you can keep them separate.
+
+<img src=".github/images/iphone-apple-tv.png" width="280" alt="iPhone showing the existing infrared Apple TV and the option to keep a separate network device">
+
+</details>
+
+## 🚀 Quick Start & Installation
+
+For a Hub still on Logitech firmware, start with the [first installation guide](docs/FIRST_INSTALL_HUB.md) and review the recovery steps for your model before making changes. The Windows preview above only upgrades existing installations.
+
+<details>
+<summary>Hub web console and touchscreen remote screenshots</summary>
 
 <div align="center">
   <table>
     <tr>
       <td width="65%" align="center">
-        <b>Harmony Hub Web UI & Companion App</b><br>
-        <i>Autonomous local control console (REST & WebSockets)</i><br><br>
+        <b>Hub web console</b><br>
+        <i>Local control from a browser</i><br><br>
         <img src="docs/images/hub_webui.png" alt="Harmony Hub Web UI" width="100%">
       </td>
       <td width="35%" align="center">
-        <b>Harmony Touchscreen Remote</b><br>
-        <i>Real-time native framebuffer UI (240x320 RGB565)</i><br><br>
+        <b>Touchscreen remote</b><br>
+        <i>Activities on a Harmony Elite</i><br><br>
         <img src="docs/images/elite_remote.png" alt="Harmony Remote Interface" width="220px">
       </td>
     </tr>
   </table>
 </div>
 
----
+</details>
 
-## 🚀 Quick Start & Installation
-
-Setting up Harmony-NG takes just a few minutes. Pre-built release bundles containing all binaries, kernel images, scripts, and deployment tools are ready on the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) — **no compilation required**.
+The manual workflow below describes the 4.0.0 source tree on `main`. [Upstream releases](https://github.com/iranl/harmony-ng/releases) have their own version numbers and installation instructions. Use the files and guide for the same release. For upstream support, visit [Discussions](https://github.com/iranl/harmony-ng/discussions) or [Discord](https://discord.gg/jRBYkZa4sG).
 
 | Target | Installation Guide | Requirements |
 | :--- | :--- | :--- |
 | **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable, or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
-| **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
+| **Android Companion App** | [Download the upstream APK](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
 | **Web UI** | Pre-installed on Hub at `http://<hub-ip>:8089` | Modern web browser |
 | **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`) |
 | **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN) via 1-click marketplace |
@@ -68,7 +131,7 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
    The installer saves the stock flash partitions as images in `backups/<hub>-<date>/` (keep that folder: `rollback_kernel6.py` needs it), stages the compressed SquashFS rootfs, writes the Linux 6.18 LTS kernel, merges the data and cache partitions into one ~10 MB storage partition, restarts into the modern kernel, and deploys Harmony-NG 4.0.0. *(Hubs already running Harmony-NG 3.x also upgrade with this single command).*
 
 3. **Step 3: Access Web Console**:
-   Open `http://<YOUR_HUB_IP>:8089` in your browser. Complete setup, pair remotes or Bluetooth devices, and configure activities. Subsequent updates install with one click over the air (OTA) directly from the Web UI. An online update never switches a 3.x Hub to 4: that takes `install_kernel6.py`.
+   Open `http://<YOUR_HUB_IP>:8089` in your browser. Complete setup, pair remotes or Bluetooth devices, and configure activities. Check the release notes for your firmware before updating. The Setup previews above do not enable fork OTA updates. An online update never switches a 3.x Hub to 4: that takes `install_kernel6.py`.
 
 > [!IMPORTANT]
 > **Authentication is off after install**: every device on your network is admin on the Hub until you turn it on (web UI, **System** page, **User Accounts & Access Control**). See [API.md, section 11](docs/API.md#11-authentication--security-architecture).
