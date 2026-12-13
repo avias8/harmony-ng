@@ -51,6 +51,31 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("tools/bin/busybox", pins)
         self.assertFalse(any(key.endswith(".py") for key in pins))
 
+    def test_photo_inputs_are_fixed_and_all_must_reach_the_executable(self):
+        self.assertEqual(len(set(release.HANDSETS)), 8)
+        with patch.object(release, "product_images", return_value={"a.png": b"aaa", "b.png": b"bbb"}):
+            release.verify_photos(b"exe-aaabbb")
+            with self.assertRaisesRegex(ValueError, "b.png"):
+                release.verify_photos(b"exe-aaa")
+        with patch.object(release.subprocess, "check_output", return_value=b"not png"):
+            with self.assertRaisesRegex(ValueError, "Invalid product PNG"):
+                release.product_images()
+
+    def test_public_setup_rejects_development_features(self):
+        for marker in (b"HNG_ROOT_CONFIRM", b"Convert and continue", b"Open the Hub for the install"):
+            with self.assertRaisesRegex(ValueError, "developer features"):
+                release.verify_public_setup(b"exe" + marker)
+
+    def test_owner_requirements_are_at_the_top_and_require_filtered_runtime(self):
+        intro = "\n".join(release.setup.owner_guide().splitlines()[:10])
+        self.assertIn("owner key", intro)
+        self.assertIn("untouched factory Hub cannot be converted", intro)
+        self.assertIn("Unsigned preview", intro)
+        with patch.object(release.setup.platform, "system", return_value="Windows"), \
+                patch.object(release.setup.platform, "machine", return_value="AMD64"):
+            with self.assertRaisesRegex(ValueError, "verified Windows runtime"):
+                release.setup.package(None, b"", owner_setup=True)
+
     def test_no_test_certificate_backup_or_wrong_checksum_can_ship(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -58,15 +83,22 @@ class ReleaseTests(unittest.TestCase):
             path = folder / (root + ".zip")
             checksum = folder / (path.name + ".sha256")
 
-            def pack(extra=None):
+            def pack(extra=None, guide=None):
                 with zipfile.ZipFile(path, "w") as z:
-                    for leaf in ("Harmony-NG Setup.exe", "hng-remote.exe", "LICENSE", "Start Here.txt"):
+                    z.writestr(f"{root}/Start Here.txt", guide if guide is not None else release.setup.owner_guide())
+                    z.writestr(f"{root}/LICENSE", (release.setup.DESKTOP.parents[1] / "LICENSE").read_bytes())
+                    for leaf in ("Harmony-NG Setup.exe", "hng-remote.exe"):
                         z.writestr(f"{root}/{leaf}", "Unsigned preview")
                     if extra:
                         z.writestr(root + "/" + extra, "private")
                 checksum.write_bytes(f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n".encode())
 
-            with patch.object(runtime, "pins", return_value={}), patch.object(release, "verify_exes") as signatures:
+            with (patch.object(runtime, "pins", return_value={}),
+                  patch.object(release, "verify_photos"),
+                  patch.object(release, "verify_exes") as signatures):
+                pack(guide="Unsigned preview")
+                with self.assertRaisesRegex(ValueError, "owner key"):
+                    release.check(folder)
                 pack()
                 self.assertEqual(release.check(folder)["archive"], path.name)
                 signatures.assert_called_once()

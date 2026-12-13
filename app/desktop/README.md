@@ -3,13 +3,21 @@
 Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
+**The [Windows preview](WINDOWS_RELEASE.md) requires existing owner access.**
+A Hub on Logitech firmware must already accept this PC’s Harmony owner key
+over SSH. Connecting an untouched Hub with a USB data cable allows detection
+only. For an existing Harmony-NG v4 Hub, choose **Upgrade Harmony-NG** over
+Wi-Fi or **Manage a Hub** to leave its firmware unchanged. Touchscreen updates
+require a remote that already runs Harmony-NG. If you rely on a Logitech
+touchscreen, keep it and the Hub together on Logitech software.
+
 **Mac Setup is experimental.** Fresh installation is blocked on the test Mac.
 The signed Apple silicon bundle passed offline preflight, but macOS and Setup
 did not detect a supported Hub over USB. Existing-Hub Wi-Fi upgrades have only
 been simulated on that Mac. Avoid using Mac Setup on your only working Hub.
 Touchscreen remote installation is a separate operation.
 
-## Previewing remote photos locally
+## Offline remote artwork
 
 For a local build, set `HNG_REMOTE_PHOTOS` to the absolute path of the iOS
 `app/gpui-ios/assets/products` directory from `spike/gpui-ios` at `69616092`.
@@ -19,8 +27,11 @@ The eight remote PNGs are embedded at compile time and require no network access
 The Ultimate One shares the Ultimate image and the Pro 2400 shares the Elite
 image, as on iOS. Unidentified remotes use the shared drawings.
 
-Leave `HNG_REMOTE_PHOTOS` unset for distribution until image rights are confirmed.
-Cargo rebuilds when the variable changes. The default build uses drawings.
+Windows preview builds use the pinned photo set. Source credits are in
+`Start Here.txt`. Third-party images are separate from the code license.
+Redistribution rights for the Logitech and Newegg images are unconfirmed.
+For a drawings-only build, leave `HNG_REMOTE_PHOTOS` unset. Cargo rebuilds when
+the variable changes.
 
 ## Why GPUI
 
@@ -41,15 +52,15 @@ GPUI is before 1.0 and changes between releases, so the version is pinned (`gpui
 ## Status
 
 The start screen detects the USB Hub. **Set up Hub** opens the wizard for a Hub running
-Logitech firmware. **Manage an existing Hub** opens Matter, Plugins, Remotes, Update and Recovery
-over Wi-Fi. Management becomes the primary action when Harmony-NG is already installed.
+Logitech firmware with existing owner access. **Manage a Hub** opens Matter, Plugins,
+Remotes, Update and Recovery over Wi-Fi.
 
 | Step | Screen |
 |---|---|
 | 0. Start | Detect the Hub and show connection help or the next action. |
 | 1. Connect | Confirm the Hub, then choose **Check Wi-Fi**. |
 | 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Only **Start install** starts firmware installation. |
-| 3. Install | Setup checks the local release, backup destination, selected USB Hub and network before enabling SSH. It then saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
+| 3. Install | The Windows preview checks the local release, backup destination, selected USB Hub and network. It verifies existing SSH access and saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
 | 4. Matter | Optional. Review the Hub’s activities, set up the bridge and pair a home app, or skip this step. |
 | 5. Plugins | Optional. Choose device plugins such as Apple TV or Roku. |
 | 6. Done | Check the version and address, open the web interface or check your remotes. |
@@ -110,7 +121,7 @@ with a password mode: GPUI has no ready-made field.
 
 ## Preview and download candidates
 
-For automated unsigned Windows previews, see [Windows Setup releases](WINDOWS_RELEASE.md). The upgrade channel has a separate build, release tag and firmware input.
+For automated unsigned Windows previews, see [Windows Setup releases](WINDOWS_RELEASE.md). This channel has a separate build, release tag and firmware input.
 
 From this directory, run `cargo run --locked -- --preview` for a simulated Hub already
 connected to Wi-Fi. Check for the amber **Preview · Simulated Hub** label. Use made-up

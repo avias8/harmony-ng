@@ -1,4 +1,4 @@
-"""Prepare and validate the single read-only firmware input for Windows upgrade builds."""
+"""Prepare and validate the single read-only firmware input for Windows Setup builds."""
 import argparse
 from hashlib import sha256
 import io
@@ -64,7 +64,10 @@ if __name__ == "__main__":
     parser.add_argument("command", choices=["prepare", "helper", "package"])
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--owner-setup", action="store_true", help="Windows owner-key installation and upgrades")
     args = parser.parse_args()
+    if args.owner_setup and args.command != "package":
+        parser.error("--owner-setup applies to packaging only")
     if args.command != "helper" and not args.output:
         parser.error("--output is required for prepare and package")
     if args.command == "prepare":
@@ -74,4 +77,4 @@ if __name__ == "__main__":
         if args.command == "helper":
             remote.build(verify(runtime), upgrade_only=True)
         else:
-            setup.package(args.output.resolve(), runtime, upgrade_input=verify)
+            setup.package(args.output.resolve(), runtime, upgrade_input=verify, owner_setup=args.owner_setup)

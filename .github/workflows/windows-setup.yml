@@ -6,6 +6,7 @@ on:
     branches: ['integration/fork-setup-v4']
     paths:
       - 'app/desktop/**'
+      - 'android-app/android/app/src/main/res/mipmap-*/ic_launcher.png'
       - 'app/core/**'
       - 'app/plugins/**'
       - 'app/remotes/**'
@@ -57,6 +58,11 @@ jobs:
           python -B app/desktop/scripts/test_remote_update.py
           if ($LASTEXITCODE) { exit 1 }
           python -B app/desktop/scripts/test_windows_release.py
+      - name: Stage the pinned remote images from this fork
+        run: |
+          python -B app/desktop/scripts/windows_release.py photos --folder app/desktop/target/remote-photos
+          if ($LASTEXITCODE) { exit 1 }
+          "HNG_REMOTE_PHOTOS=$((Resolve-Path app/desktop/target/remote-photos).Path)" >> $env:GITHUB_ENV
       - name: Download the approved runtime for this firmware
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,7 +83,9 @@ jobs:
         run: |
           rustup component add clippy
           if ($LASTEXITCODE) { exit 1 }
-          $flags = @('--locked', '--release', '--manifest-path', 'app/desktop/Cargo.toml', '--features', 'upgrade-only')
+          cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
+          if ($LASTEXITCODE) { exit 1 }
+          $flags = @('--locked', '--release', '--manifest-path', 'app/desktop/Cargo.toml', '--features', 'owner-setup')
           cargo test @flags -- --skip live_scan
           if ($LASTEXITCODE) { exit 1 }
           cargo clippy @flags --all-targets -- -D warnings
@@ -86,7 +94,7 @@ jobs:
       - name: Extract, smoke-test and check the exact download
         id: check
         run: |
-          python -B app/desktop/scripts/upgrade_runtime.py package --source inputs --output download
+          python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source inputs --output download
           if ($LASTEXITCODE) { exit 1 }
           python -B app/desktop/scripts/windows_release.py check --folder download
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -131,16 +139,27 @@ jobs:
           [[ "$(cat "$ARCHIVE.sha256")" == "$DIGEST  $ARCHIVE" ]]
           printf '%s  %s\n' "$DIGEST" "$ARCHIVE" | sha256sum -c -
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          **Windows x64 · unsigned preview for existing Harmony-NG installations only.**
+          **Unsigned Windows x64 preview. Installing on Logitech firmware requires an existing Harmony owner key.**
 
-          Download **$ARCHIVE** under Assets. Extract the whole ZIP and open **Harmony-NG Setup.exe**.
-          Use the PC holding your owner key and choose **Upgrade Harmony-NG**.
-          Includes avias8 $FIRMWARE for compatible v4 Hubs and authorized touchscreen updates over USB.
-          Review activities before adding Matter. This build cannot convert factory Logitech devices.
-          Use a spare Hub. Keep backups private and do not disconnect power during updates.
+          The Hub must already accept your PC’s owner key over SSH. A factory Hub with no owner access can be detected over USB, but this preview cannot unlock it. If you depend on a touchscreen remote still running Logitech software, keep both devices on Logitech.
 
-          Windows may warn about the publisher. There is no public Authenticode signature.
-          Compare the ZIP's SHA-256 before opening it. A matching checksum checks integrity only.
+          ### Get started
+
+          1. Download **$ARCHIVE** under Assets. Check its SHA-256 below. Extract the entire ZIP to a private, writable folder outside cloud sync. Open **Harmony-NG Setup.exe**.
+          2. Choose **Set up Hub** for a supported Logitech Hub with owner access. Connect one Hub with a USB data cable. Select whether to import your devices and activities or start fresh. Setup checks access and identity and saves backups before replacing firmware.
+          3. Already running Harmony-NG? Choose **Upgrade Harmony-NG** on the same network with your owner key. This package includes avias8 $FIRMWARE for compatible v4 Hubs running 4.x through $FIRMWARE. Choose **Manage a Hub** to skip firmware changes.
+          4. Review activities in **Matter** before adding your smart home. Find device control under **Plugins** and input devices under **Remotes**.
+
+          ### What’s included
+
+          - Guided Matter setup with bridge checks, QR and manual codes when available. Keep pairing details private.
+          - Apple TV PIN pairing and the option to combine network control with an existing infrared device. Public downloads stay pinned to Apple TV 1.1.0 and Matter 0.3.1. Removing plugins can erase pairing data.
+          - Offline handset images, Companion button feedback and PS3 Blu-ray remote support on compatible Hubs. Companion and Smart Control can pair directly.
+          - Separate USB updates for supported touchscreens **already running Harmony-NG**. These require USB networking, the remote’s owner key and OpenSSH Client. Updating a Hub does not update its remotes.
+
+          **Early access.** Checked in simulation and with an extracted package. This build has not been validated on physical hardware. Use a spare Hub on a trusted network. Keep backups private, leave power connected and keep the PC awake during installation.
+
+          Windows may warn about the publisher. There is no public Authenticode signature. The checksum verifies the downloaded bytes only. See **Start Here.txt** for offline instructions and image credits.
 
           SHA-256: \`$DIGEST\`
 

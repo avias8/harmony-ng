@@ -58,7 +58,7 @@ def copy_app(folder, mac):
         raise ValueError("Update macos/Info.plist to match Cargo.toml")
 
 
-def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False):
+def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner_setup=False):
     dest = work / "extracted"
     dest.mkdir()
     root = dest / name
@@ -75,7 +75,9 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False):
     for var in ("HARMONY_NG_FOLDER", "HNG_STOCK_BUSYBOX"):
         env.pop(var, None)
     check = [root / (MAC_EXE if mac else WIN_EXE), "--check-bundle"]
-    if upgrade_only:
+    if owner_setup:
+        check.append("--require-owner-setup")
+    elif upgrade_only:
         check.append("--require-upgrade-only")
     subprocess.run(check, cwd=work, env=env, timeout=30, check=True)
     helper = root / ("hng-remote" if mac else "hng-remote.exe")
@@ -118,12 +120,67 @@ def upgrade_guide():
     )
 
 
-def package(output, data, *, signing=None, upgrade_input=None):
+def owner_guide():
+    """Text in the public ZIP. Keep the stock-firmware prerequisite above the fold."""
+    return f"""Harmony-NG Setup {VERSION} for Windows x64 | Unsigned preview
+Includes Hub and supported touchscreen software {HUB_VERSION} from avias8.
+
+Before you start
+  Installing on Logitech firmware requires a Hub that already accepts this PC's
+  Harmony owner key over SSH. An untouched factory Hub cannot be converted by
+  this preview. USB detection alone does not mean a Hub is ready to install.
+  If your only remote is a stock touchscreen, keep it and the Hub on Logitech.
+
+  Use a spare Hub on a trusted network. This build has been checked in simulation.
+  Windows may warn about the publisher. Compare the ZIP's SHA-256 with the
+  release notes before opening Setup. A checksum does not verify the publisher.
+  Extract the entire ZIP to a new, private, writable folder outside cloud sync.
+  Keep Harmony-NG Setup.exe, hng-remote.exe and Hub files together.
+  Keep existing Hub files/backups folders. Never share keys, backups or codes.
+
+Choose a path in Harmony-NG Setup.exe
+  Logitech firmware with owner access
+    Connect one supported Hub to this PC with a USB data cable. Choose Set up Hub.
+    Check the Hub and Wi-Fi, then choose whether to keep devices and activities.
+    Setup verifies owner access and identity and backs up the Hub before replacing
+    firmware. Keep USB power connected and the computer awake until verification.
+
+  Already running Harmony-NG
+    Use the PC with the Hub owner key on the same network. Choose Upgrade
+    Harmony-NG for compatible v4 Hubs running 4.x through {HUB_VERSION}. If you
+    already have this build, choose Manage a Hub to skip the firmware update.
+
+  Matter, plugins and remotes
+    Review activities in Matter before pairing. Keep setup codes private.
+    In Plugins, choose equipment for network control. To combine Apple TV with an
+    infrared device, check the name and address first. Refresh after an error.
+    Removing a plugin can delete its data and pairings.
+    In Remotes, pair or test a handset. PS3 Blu-ray needs compatible Hub firmware.
+    Companion and Smart Control can pair directly. Updating touchscreen remotes
+    requires an existing Harmony-NG installation, owner access, a USB network
+    connection and OpenSSH Client. A Hub install never updates a remote.
+
+To explore without hardware, run "Harmony-NG Setup.exe" --preview from Command
+Prompt in the extracted folder. Look for Simulated Hub and use made-up details.
+
+https://github.com/avias8/harmony-ng/releases
+
+Image credits
+  Harmony handset images from Logitech Harmony support. Smart Control product
+  photograph from Newegg. PS3 Bluetooth remote photo by Evan-Amos. These images
+  are credited separately from the project's software license. Sources:
+  https://github.com/avias8/harmony-ng/blob/69616092/app/gpui-ios/README.md#product-images
+"""
+
+
+def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False):
     target = {("Windows", "amd64"): "windows-x64",
               ("Darwin", "arm64"): "macos-arm64"}.get((platform.system(), platform.machine().lower()))
     if not target:
         raise ValueError("Build on Windows x64 or Apple Silicon")
     mac = target.startswith("macos")
+    if owner_setup and not upgrade_input:
+        raise ValueError("Owner Setup requires the verified Windows runtime")
     if upgrade_input and (mac or signing):
         raise ValueError("Upgrade downloads require the unsigned Windows build")
     if signing and mac:
@@ -156,7 +213,7 @@ def package(output, data, *, signing=None, upgrade_input=None):
             shutil.copy2(DESKTOP / "target" / helper_dir / helper, root / helper)
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            upgrade_guide() if upgrade_input else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
+            owner_guide() if owner_setup else upgrade_guide() if upgrade_input else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"
@@ -187,7 +244,7 @@ def package(output, data, *, signing=None, upgrade_input=None):
             for file in sorted(root.rglob("*")):
                 if file.is_file():
                     package_zip.write(file, file.relative_to(work))
-        smoke_test(archive, work, name, mac, signing, bool(upgrade_input))
+        smoke_test(archive, work, name, mac, signing, bool(upgrade_input), owner_setup)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         checksum = work / (archive.name + ".sha256")
         checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")

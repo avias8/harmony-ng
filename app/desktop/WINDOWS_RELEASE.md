@@ -1,6 +1,19 @@
 # Windows Setup previews
 
-[Windows Setup preview](../../.github/workflows/windows-setup.yml) is the **unsigned Windows x64 upgrade channel** for the avias8 fork. Its ZIP is for owners already running Harmony-NG on compatible v4 devices. It has no factory conversion, local signing certificate, private photos, MCP bundle or OTA publishing step.
+[Windows Setup preview](../../.github/workflows/windows-setup.yml) builds the unsigned Windows x64 download for the avias8 fork.
+
+**Logitech firmware requires existing owner access.** Setup can detect an untouched Hub by USB but cannot give the PC access. The Hub must already accept its Harmony owner key over SSH. This preview does not create keys or enable SSH. Avoid changing a Hub if you depend on a touchscreen still running Logitech software.
+
+| Your equipment | What to choose |
+| --- | --- |
+| Supported Logitech Hub that accepts this PC’s owner key | **Set up Hub** over a USB data cable. Confirm the target and Wi-Fi, choose whether to import devices and activities, then review the installation. Setup verifies access and identity and takes backups before replacing firmware. |
+| Compatible v4 Hub already on Harmony-NG 4.x through 4.0.2 | **Upgrade Harmony-NG** over the same local network with the owner key. Choose **Manage a Hub** to skip firmware changes. |
+| Touchscreen already on Harmony-NG | **Update a remote** with the remote’s owner key, USB networking and OpenSSH Client. Hub installation never updates a remote. |
+| Companion or Smart Control | Pair and test buttons directly in **Remotes**. No touchscreen update is required. |
+
+Keep the ZIP contents together in a private writable folder outside cloud sync. Keep the old `Hub files/backups` directory when replacing a download. Start with a spare Hub on a trusted network. Never share keys, backups or pairing codes. Run `"Harmony-NG Setup.exe" --preview` in Command Prompt to explore with simulated hardware.
+
+The archive includes an update-only remote helper, the checked payload, documentation and license. The helper hash is pinned into Setup. The Windows release job excludes host Python tools, test signatures, MCP and OTA. Eight handset images are read from the fork’s pinned iOS snapshot. See `Start Here.txt` for third-party credits. The software license does not establish image redistribution rights.
 
 ## What triggers a build
 
@@ -27,19 +40,22 @@ For 4.0.2 the expected asset is `setup-runtime-v4.0.2.zip` under `setup-runtime-
 
 ## Local rehearsal
 
-Use Windows x64, the Windows SDK, stable Rust with Clippy, Python 3.14 and PyInstaller 6.22.0. Run from the repository root. Stop on any nonzero exit. This builds without connecting to devices.
+Use Windows x64, the Windows SDK, stable Rust with Clippy, Python 3.14 and PyInstaller 6.22.0. Use a full clone with the fork’s `spike/gpui-ios` history available, including `69616092`. Run from the repository root with the approved runtime in `$dest` and a private, empty output directory in `$download`. Stop on any nonzero exit. These checks use no physical equipment.
 
 ```powershell
 python -B app/desktop/scripts/test_windows_release.py
 python -B app/desktop/scripts/test_package_setup.py
 python -B app/desktop/scripts/test_remote_update.py
+python -B app/desktop/scripts/windows_release.py photos --folder app/desktop/target/remote-photos
+$env:HNG_REMOTE_PHOTOS = (Resolve-Path app/desktop/target/remote-photos).Path
 python -B app/desktop/scripts/upgrade_runtime.py helper --source $dest
 $env:HNG_REMOTE_SHA256 = (Get-Content app/desktop/target/upgrade-helper/sha256 -Raw).Trim()
-$flags = @('--locked', '--release', '--features', 'upgrade-only', '--manifest-path', 'app/desktop/Cargo.toml')
-cargo test @flags
+$flags = @('--locked', '--release', '--features', 'owner-setup', '--manifest-path', 'app/desktop/Cargo.toml')
+cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
+cargo test @flags -- --skip live_scan
 cargo clippy @flags --all-targets -- -D warnings
 cargo build @flags
-python -B app/desktop/scripts/upgrade_runtime.py package --source $dest --output $download
+python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source $dest --output $download
 python -B app/desktop/scripts/windows_release.py check --folder $download
 ```
 
@@ -47,6 +63,6 @@ python -B app/desktop/scripts/windows_release.py check --folder $download
 
 1. Confirm the input, version, support scope, license notices and test results. Check a spare compatible Hub and remote before describing a build as hardware-tested. Never include personal pairing data in a release.
 2. Push the approved integration commit and review the Windows Actions run. Check the workflow came from the intended commit.
-3. After the owner approves **publication**, create a new tag such as `setup-v0.2.0-rc.1` at that commit and push only that tag. Do not reuse a tag after a failed upload. Inspect any partial draft before retrying.
+3. After the owner approves **publication**, create a new tag such as `setup-v0.3.0-rc.1` at that commit and push only that tag. Do not reuse a tag after a failed upload. Inspect any partial draft before retrying.
 4. Verify both GitHub assets while signed out. Compare the public ZIP SHA-256 with its sidecar and release notes. The Pages guide shows the highest complete Setup preview available in the latest 100 public releases. The build input is never shown as a user download. The guide changes must be deployed from the default branch once.
 5. An unsigned ZIP can trigger a Windows warning. The checksum detects a changed download and cannot establish a trusted publisher. Do not ask users to install a test certificate or weaken Windows protection.
