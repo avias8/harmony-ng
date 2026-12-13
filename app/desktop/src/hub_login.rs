@@ -27,8 +27,6 @@ pub(super) struct AccountsPage {
     revoke: Option<DeviceGrant>,
     device_error: Option<&'static str>,
     status: Option<&'static str>,
-    copied: bool,
-    copied_url: bool,
     guide: ClientGuide,
 }
 
@@ -207,11 +205,7 @@ fn open(
 }
 
 pub fn preview(host: &Host) -> Selection {
-    Selection::once(
-        "Preview Hub".into(),
-        format!("http://{}:8089", host.for_url()),
-        false,
-    )
+    Selection::preview(format!("http://{}:8089", host.for_url()))
 }
 
 /// The two credential sources have separate storage and distinct requests.
@@ -960,12 +954,6 @@ impl Setup {
     }
 
     pub fn connected_apps(&self, cx: &mut Context<Self>) -> AnyElement {
-        let origin = self
-            .login
-            .selection
-            .as_ref()
-            .map(|s| s.origin.clone())
-            .unwrap_or_default();
         let mut choices = div().flex().flex_wrap().gap_2();
         for (id, guide, title) in [
             ("phone-guide", ClientGuide::Phone, "iPhone or iPad"),
@@ -983,17 +971,17 @@ impl Setup {
                 cx.notify()
             }));
         }
-        let mut body=div().flex().flex_col().gap_3()
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_3()
             .child(self.account_status(cx))
             .child(ui::label("Connect your other devices"))
             .child(choices)
             .child(ui::info(self.accounts.guide.instructions()))
-            .child(div().flex().child(ui::action("copy-local",if self.accounts.copied{"Hub address copied"}else{"Copy Hub address"},cx,move|this,cx|{
-                cx.write_to_clipboard(ClipboardItem::new_string(origin.clone()));this.accounts.copied=true;cx.notify()
-            })))
+            .child(div().flex().child(self.login.copy_current(cx)))
             .child(ui::label("Save one password-manager login per Hub"))
-            .child(ui::info(format!("Add {} and this Hub’s local address to the same Bitwarden entry. Choose Host matching and use a distinct name for each Hub.",account::AUTOFILL_URL)))
-            .child(div().flex().child(ui::copy_url(self.accounts.copied_url,cx,|this,cx|{this.accounts.copied_url=true;cx.notify()})))
+            .child(self.login.password_links(cx))
             .child(ui::info(account::HTTP_WARNING).text_color(theme::warning()))
             .child(ui::label("Other remembered apps for this account"));
         if let Some(note) = self.accounts.status {

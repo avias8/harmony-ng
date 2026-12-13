@@ -18,6 +18,7 @@ pub struct Selection {
     pub note: Option<&'static str>,
     encrypted: bool,
     can_remember: bool,
+    simulated: bool,
 }
 impl Selection {
     /// Blocking operations run on the background executor. This binds the label
@@ -45,6 +46,7 @@ impl Selection {
             note,
             encrypted: false,
             can_remember,
+            simulated: false,
         })
     }
     /// A manually selected custom endpoint or simulated Hub. Neither looks up
@@ -57,8 +59,20 @@ impl Selection {
             target: None,
             profiles: vec![],
             can_remember: false,
+            simulated: false,
             note: None,
         }
+    }
+    pub fn preview(origin: String) -> Self {
+        let mut selection = Self::once("Preview Hub".into(), origin, false);
+        selection.simulated = true;
+        selection
+    }
+    fn local_uri(&self) -> Option<String> {
+        if self.simulated {
+            return Some("http://harmony-ng-demo.local:8089".into());
+        }
+        self.target.as_ref()?.password_manager_uri()
     }
     pub fn can_remember_new(&self) -> bool {
         self.can_remember && self.profiles.is_empty()
@@ -119,6 +133,13 @@ pub trait SignIn: Sized + 'static {
     fn authenticate(&mut self, choice: Choice, cx: &mut Context<Self>);
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Copied {
+    Address,
+    AutoFill,
+    Local,
+}
+
 pub struct Form {
     user: Entity<TextField>,
     secret: Entity<TextField>,
@@ -126,7 +147,7 @@ pub struct Form {
     pub attempt: Attempt,
     revealed: bool,
     help: bool,
-    copied: bool,
+    copied: Option<Copied>,
 }
 impl Drop for Form {
     fn drop(&mut self) {
@@ -144,7 +165,7 @@ impl Form {
             attempt: Attempt::default(),
             revealed: false,
             help: false,
-            copied: false,
+            copied: None,
         }
     }
 
@@ -163,7 +184,7 @@ impl Form {
         });
         self.revealed = false;
         self.help = false;
-        self.copied = false;
+        self.copied = None;
     }
     pub fn set<V: 'static>(&mut self, selection: Selection, cx: &mut Context<V>) {
         self.reset(cx);
@@ -289,20 +310,98 @@ impl Form {
             |this, cx| {
                 let f = this.form();
                 f.help = !f.help;
-                f.copied = false;
+                f.copied = None;
                 cx.notify();
             },
         )));
         if self.help {
-            content=content.child(div().flex().flex_col().gap_2().p_3().bg(theme::card()).rounded_md()
-                .child(label("Bitwarden or another password manager"))
-                .child(info(format!("Choose the entry for {}. Paste with Ctrl+V, check the address and choose how to sign in.",selection.name)))
-                .child(info("Use a separate login per Hub. In Bitwarden, add both the AutoFill URL and the Hub’s own address with Host matching. The shared URL cannot choose your Hub."))
-                .child(info(account::AUTOFILL_URL).text_color(theme::primary()))
-                .child(div().flex().child(copy_url(self.copied,cx,|this,cx|{this.form().copied=true;cx.notify()})))
-                .child(info("This URL is a label only. Your login goes directly to the selected Hub.")));
+            content = content.child(
+                div().flex().flex_col().gap_2().p_3().bg(theme::card()).rounded_md()
+                    .child(label("Bitwarden or another password manager"))
+                    .child(info(format!("Choose the login for {}. Paste with Ctrl+V, check the address and confirm sign-in.", selection.name)))
+                    .child(self.password_links(cx))
+            );
         }
         content
+    }
+
+    // A password manager can suggest multiple accounts for the shared
+    // domain. The second URI is only copied on demand for the selected unit.
+    pub fn password_links<V: SignIn>(&self, cx: &mut Context<V>) -> Div {
+        let has_local = self
+            .selection
+            .as_ref()
+            .and_then(Selection::local_uri)
+            .is_some();
+        let mut buttons = div().flex().flex_wrap().gap_2().child(action(
+            "copy-autofill",
+            if self.copied == Some(Copied::AutoFill) {
+                "AutoFill URL copied"
+            } else {
+                "Copy AutoFill URL"
+            },
+            cx,
+            |this, cx| this.form().copy_link(Copied::AutoFill, cx),
+        ));
+        if has_local {
+            buttons = buttons.child(action(
+                "copy-unit-url",
+                if self.copied == Some(Copied::Local) {
+                    "Hub URL copied"
+                } else {
+                    "Copy Hub URL"
+                },
+                cx,
+                |this, cx| this.form().copy_link(Copied::Local, cx),
+            ));
+        }
+        let guidance = if has_local {
+            "Save both URLs in one entry per Hub. Use Host matching in Bitwarden. The local URL includes this Hub’s ID."
+        } else {
+            "Use a separate named entry for each Hub. No verified local hostname is available for this address."
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(info(guidance))
+            .child(info(account::AUTOFILL_URL).text_color(theme::primary()))
+            .child(buttons)
+            .child(info(
+                "The shared URL helps find logins. Your Hub password is never sent there.",
+            ))
+    }
+
+    pub fn copy_current<V: SignIn>(&self, cx: &mut Context<V>) -> impl IntoElement {
+        action(
+            "copy-local",
+            if self.copied == Some(Copied::Address) {
+                "Address copied"
+            } else {
+                "Copy current address"
+            },
+            cx,
+            |this, cx| this.form().copy_link(Copied::Address, cx),
+        )
+    }
+
+    fn copy_link<V: 'static>(&mut self, kind: Copied, cx: &mut Context<V>) {
+        let Some(selection) = &self.selection else {
+            return;
+        };
+        let value = match kind {
+            Copied::Address => selection.origin.clone(),
+            Copied::AutoFill => account::AUTOFILL_URL.to_owned(),
+            Copied::Local => {
+                let Some(uri) = selection.local_uri() else {
+                    return;
+                };
+                uri
+            }
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(value));
+        self.copied = Some(kind);
+        cx.notify();
     }
 }
 
@@ -334,26 +433,6 @@ pub fn action<V: 'static>(
         .hover(|s| s.bg(theme::primary_container()))
         .on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
         .child(text)
-}
-
-pub fn copy_url<V: 'static>(
-    copied: bool,
-    cx: &mut Context<V>,
-    done: impl Fn(&mut V, &mut Context<V>) + 'static,
-) -> impl IntoElement {
-    action(
-        "copy-autofill",
-        if copied {
-            "AutoFill URL copied"
-        } else {
-            "Copy AutoFill URL"
-        },
-        cx,
-        move |this, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(account::AUTOFILL_URL.into()));
-            done(this, cx)
-        },
-    )
 }
 
 pub fn label(text: impl Into<String>) -> Div {
@@ -484,6 +563,45 @@ mod tests {
         })
         .unwrap();
     }
+    #[test]
+    fn password_manager_links_never_copy_the_numeric_origin_or_a_previous_selection() {
+        let mut cx = TestAppContext::single();
+        let win = cx.add_window(|_, cx| LoginView {
+            form: Form::new(cx),
+            confirmed: false,
+        });
+        win.update(&mut cx, |view, _, cx| {
+            let form = &mut view.form;
+            form.set(Selection::preview("http://192.168.1.20:8089".into()), cx);
+            form.copy_link(Copied::Address, cx);
+            assert!(form.copied == Some(Copied::Address));
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some("http://192.168.1.20:8089")
+            );
+            form.copy_link(Copied::Local, cx);
+            assert!(form.copied == Some(Copied::Local));
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some("http://harmony-ng-demo.local:8089")
+            );
+            form.copy_link(Copied::AutoFill, cx);
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some(account::AUTOFILL_URL)
+            );
+            form.set(chosen("gateway"), cx);
+            form.copy_link(Copied::Local, cx);
+            assert!(form.copied.is_none());
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some(account::AUTOFILL_URL)
+            );
+            assert!(!view.confirmed);
+        })
+        .unwrap();
+    }
+
     #[test]
     fn abandoned_and_cancelled_selections_cannot_populate_the_next_hub() {
         let mut cx = TestAppContext::single();
