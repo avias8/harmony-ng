@@ -33,6 +33,11 @@ pub fn run(
     action: &str,
     target: &str,
 ) -> Result<Handset, String> {
+    // Enforce the public channel at the helper boundary, independently of the UI.
+    #[cfg(feature = "remote-update-only")]
+    if !matches!(action, "check" | "install" | "bundle") {
+        return Err("upgrade_only".into());
+    }
     if !matches!(action, "check" | "install" | "first-install" | "root" | "bundle")
         || (matches!(action, "install" | "first-install" | "root") && !valid_token(target))
     {
@@ -54,6 +59,7 @@ pub fn run(
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
+    #[cfg(not(feature = "remote-update-only"))]
     if action == "root" {
         // Explicit, per-unit confirmation: the headless helper converts a stock remote only
         // when this matches the target it re-identifies. The GUI sets it on owner confirmation.
@@ -125,6 +131,23 @@ fn parse(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "remote-update-only")]
+    #[test]
+    fn restricted_build_stops_before_looking_for_a_helper() {
+        let token = "a".repeat(64);
+        for action in ["root", "first-install", "anything-else"] {
+            let result = run(Path::new(""), "4.0.2", None, action, &token);
+            assert!(matches!(result, Err(e) if e == "upgrade_only"));
+        }
+        for action in ["bundle", "check", "install"] {
+            let result = run(Path::new(""), "4.0.2", None, action, &token);
+            assert!(matches!(result, Err(e) if e == "bundle"));
+        }
+        let invalid = run(Path::new(""), "4.0.2", None, "install", "");
+        assert!(matches!(invalid, Err(e) if e == "request"));
+    }
+
     #[test]
     fn a_stock_check_never_authorizes_an_install_or_a_different_remote() {
         let id = "1".repeat(64);

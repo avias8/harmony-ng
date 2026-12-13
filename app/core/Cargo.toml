@@ -11,6 +11,10 @@ description = "Device tools shared by the Harmony-NG desktop app and the hng com
 name = "hng_core"
 path = "src/lib.rs"
 
+[features]
+# Public Setup builds may check or update existing Harmony-NG remotes only.
+remote-update-only = []
+
 [dependencies]
 base64.workspace = true
 ed25519-compact.workspace = true
