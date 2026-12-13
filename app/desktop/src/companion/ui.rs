@@ -1184,6 +1184,7 @@ impl Companion {
     }
     fn remotes_view(&self, hub: &Hub, cx: &mut Context<Self>) -> AnyElement {
         let now = self.now();
+        let lights = &self.remote_feedback.lights;
         let height = (self.height - 350.).clamp(260., 408.);
         let mut tiles = div().flex().flex_wrap().gap_4();
         for (i, r) in hub.remotes.list().into_iter().enumerate() {
@@ -1200,8 +1201,8 @@ impl Companion {
             let image = remote_art::remote_image(
                 r.model,
                 height,
-                |k| k.names.iter().any(|n| self.lights.lit(&r.id, n, now)),
-                self.lights.glow(&r.id, now),
+                |k| k.names.iter().any(|n| lights.lit(&r.id, n, now)),
+                lights.glow(&r.id, now),
                 false,
             );
             let mut tile = card()
@@ -1223,7 +1224,6 @@ impl Companion {
                 )
                 .child(image);
             if self.demo() {
-                let name = r.name.clone();
                 let remote = r.clone();
                 tile = tile.child(button(
                     format!("test{i}"),
@@ -1232,15 +1232,13 @@ impl Companion {
                     true,
                     cx,
                     move |this, _, cx| {
-                        let button = "VolumeUp".to_owned();
                         let key = remotes::KeyPress {
                             slot: None,
-                            button: button.clone(),
+                            button: "VolumeUp".into(),
                             press: true,
                             source: remotes::KeySource::Rf,
                         };
-                        this.lights.key(&remote, &key, this.now());
-                        this.last_button = Some((name.clone(), remote_art::key_words(&button)));
+                        this.remote_feedback.key(&remote, &key, this.now());
                         cx.notify()
                     },
                 ));
@@ -1258,7 +1256,7 @@ impl Companion {
             } else {
                 "Press any button on a paired remote to test it. Pair new remotes in Setup."
             }))
-            .when_some(self.last_button.as_ref(), |v, (name, key)| {
+            .when_some(self.remote_feedback.last.as_ref(), |v, (name, key)| {
                 v.child(
                     div()
                         .text_color(theme::live())

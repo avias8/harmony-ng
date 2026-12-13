@@ -37,6 +37,72 @@ enum Tab {
     Commands,
 }
 
+/// Light the raw key and keep its model-specific caption after release.
+#[derive(Default)]
+struct RemoteFeedback {
+    lights: Lights,
+    last: Option<(String, String)>,
+}
+
+impl RemoteFeedback {
+    fn key(&mut self, remote: &remotes::Remote, key: &remotes::KeyPress, now: u64) {
+        self.lights.key(remote, key, now);
+        if key.press {
+            let label = remote
+                .model
+                .companion_home_label(&key.button)
+                .map(str::to_owned)
+                .unwrap_or_else(|| remote_art::key_words(&key.button));
+            self.last = Some((remote.name.clone(), label));
+        }
+    }
+}
+
+#[test]
+fn companion_key_feedback_preserves_the_remote_name_and_raw_button() {
+    let mut inventory = remotes::Remotes::default();
+    inventory.apply_rf_status(&serde_json::json!({"slots": [
+        {"slot": 1, "active": true, "model": "companion", "model_name": "Den"},
+        {"slot": 2, "active": true, "model": "elite", "model_name": "Screen"}
+    ]}));
+    let mut feedback = RemoteFeedback::default();
+    let mut now = 1000;
+    for (slot, name, button, label) in [
+        (1, "Den", "Ha1", "Light 1 · HA1"),
+        (1, "Den", "Ha2", "Light 2 · HA2"),
+        (1, "Den", "Ha3", "Plug 1 · HA3"),
+        (1, "Den", "Ha4", "Plug 2 · HA4"),
+        (1, "Den", "RockerUp", "Rocker up"),
+        (1, "Den", "RockerDown", "Rocker down"),
+        (1, "Den", "VolumeUp", "Volume up"),
+        (2, "Screen", "Ha2", "Ha2"),
+    ] {
+        let mut key = remotes::KeyPress {
+            slot: Some(slot),
+            button: button.into(),
+            press: true,
+            source: remotes::KeySource::Rf,
+        };
+        let remote = inventory.who_pressed(&key).unwrap();
+        feedback.key(remote, &key, now);
+        assert!(feedback.lights.lit(&remote.id, button, now + 1));
+        let expected = (name.to_owned(), label.to_owned());
+        assert_eq!(feedback.last.as_ref(), Some(&expected));
+
+        key.press = false;
+        now += remotes::LIT_MIN_MS + 1;
+        feedback.key(remote, &key, now);
+        assert!(!feedback.lights.lit(&remote.id, button, now + 1));
+        assert_eq!(feedback.last.as_ref(), Some(&expected));
+
+        // A late release of another key must not replace the most recent press.
+        key.button = "Select".into();
+        feedback.key(remote, &key, now + 2);
+        assert_eq!(feedback.last.as_ref(), Some(&expected));
+        now += 500;
+    }
+}
+
 struct Companion {
     root: FocusHandle,
     pad: FocusHandle,
@@ -65,9 +131,8 @@ struct Companion {
     pending: Option<&'static str>,
     problem: Option<String>,
     feedback: Option<(String, Instant)>,
-    lights: Lights,
+    remote_feedback: RemoteFeedback,
     epoch: Instant,
-    last_button: Option<(String, String)>,
     width: f32,
     height: f32,
 }
@@ -120,9 +185,8 @@ impl Companion {
             pending: None,
             problem: None,
             feedback: None,
-            lights: Lights::default(),
+            remote_feedback: RemoteFeedback::default(),
             epoch: Instant::now(),
-            last_button: None,
             width: 1100.,
             height: 780.,
         };
@@ -313,8 +377,7 @@ impl Companion {
         self.editor = None;
         self.problem = None;
         self.feedback = None;
-        self.last_button = None;
-        self.lights = Lights::default();
+        self.remote_feedback = RemoteFeedback::default();
         self.sidebar = false;
         self.login = None;
         self.page = Page::Home;
@@ -500,11 +563,7 @@ impl Companion {
         let event = remotes::parse_event(text);
         if let remotes::Event::Key(key) = &event {
             if let Some(remote) = hub.remotes.who_pressed(key) {
-                self.lights.key(remote, key, now);
-                if key.press {
-                    self.last_button =
-                        Some((remote.name.clone(), remote_art::key_words(&key.button)));
-                }
+                self.remote_feedback.key(remote, key, now);
             }
         }
         hub.remotes.apply(&event);
@@ -548,8 +607,11 @@ impl Companion {
         {
             self.poll(cx);
         }
-        let lighting =
-            self.page == Page::Remotes && self.lights.active(self.now().saturating_sub(60));
+        let lighting = self.page == Page::Remotes
+            && self
+                .remote_feedback
+                .lights
+                .active(self.now().saturating_sub(60));
         if redraw || lighting {
             cx.notify();
         }
