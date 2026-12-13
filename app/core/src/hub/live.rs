@@ -3,7 +3,7 @@
 //! A small client of RFC 6455 on a plain TCP stream, enough for the Hub on the LAN: the upgrade,
 //! the Hub's text frames (put together when split), a pong for each ping (the Hub closes a client
 //! that answers nothing within 10 s of its ping) and the close. No TLS, no extensions. The
-//! session token goes as `?token=` (any role may listen).
+//! bearer goes in a request header to keep it out of URLs (any role may listen).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -32,16 +32,14 @@ impl std::fmt::Debug for Live {
     }
 }
 
-/// Characters a token may hold as they are in a query; anything else is percent-encoded.
-fn query_escape(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+fn authorization(token: Option<&str>) -> Option<String> {
+    match token {
+        Some(t) if !t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic()) => {
+            Some(format!("Authorization: Bearer {t}\r\n"))
+        }
+        Some(_) => None,
+        None => Some(String::new()),
+    }
 }
 
 /// Sixteen bytes for the handshake's key and the frames' masks. They need not be secret: the
@@ -75,12 +73,12 @@ impl Live {
         stream.set_read_timeout(Some(timeout)).map_err(io)?;
         stream.set_write_timeout(Some(timeout)).map_err(io)?;
         let key = base64::engine::general_purpose::STANDARD.encode(noise(port.into()));
-        let path = match token {
-            Some(t) => format!("/ws?token={}", query_escape(t)),
-            None => "/ws".to_owned(),
-        };
+        let authorization = authorization(token).ok_or(NetError::BadResponse {
+            addr,
+            detail: "invalid authentication header",
+        })?;
         let request = format!(
-            "GET {path} HTTP/1.1\r\nHost: {}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+            "GET /ws HTTP/1.1\r\n{authorization}Host: {}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
             host.as_str()
         );
@@ -344,9 +342,9 @@ mod tests {
     }
 
     #[test]
-    fn the_token_is_escaped_in_the_query() {
-        assert_eq!(query_escape("hht_ab-1.x~"), "hht_ab-1.x~");
-        assert_eq!(query_escape("a b&c"), "a%20b%26c");
+    fn token_stays_out_of_the_url_and_cannot_add_headers() {
+        assert!(authorization(Some("invalid\r\nheader")).is_none());
+        assert!(authorization(None).unwrap().is_empty());
     }
 
     #[test]
@@ -388,11 +386,9 @@ mod tests {
         );
         assert!(live.next(wait).is_err(), "the Hub's close ends it");
         let (request, pong) = server.join().unwrap();
-        assert!(
-            request.starts_with("GET /ws?token=hht_1 HTTP/1.1\r\n"),
-            "{request}"
-        );
-        assert!(request.contains("Upgrade: websocket\r\n"), "{request}");
+        assert!(request.starts_with("GET /ws HTTP/1.1\r\n"));
+        assert!(request.contains("Authorization: Bearer hht_1\r\n"));
+        assert!(request.contains("Upgrade: websocket\r\n"));
         assert_eq!(pong[0], 0x8A, "a final pong");
         assert_eq!(pong[1], 0x80 | 1, "masked, one byte");
         assert_eq!(pong[6] ^ pong[2], b'p');

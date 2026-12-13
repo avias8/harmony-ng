@@ -9,113 +9,13 @@
 //! Each answer's TXT record names the Hub: `id` (identifies it), `name` (shown), `ver`, `auth`.
 //! Its address is the A record's, else the address the answer came from.
 
-use std::collections::HashMap;
+pub use hng_hub_account::mdns::{question, read_answer, FoundHub, SERVICE};
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::time::{Duration, Instant};
 
-/// The service the Hub advertises.
-pub const SERVICE: &str = "_harmony-ng._tcp.local";
 const MDNS_GROUP: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(224, 0, 0, 251), 5353);
 /// How long [`discover`] listens by default: Hubs answer within a few hundred milliseconds.
 pub const LISTEN: Duration = Duration::from_millis(1500);
-
-/// A Hub that answered.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FoundHub {
-    /// Its factory unit id: the same Hub, whatever its name or address.
-    pub id: String,
-    /// Its name, as set on the Hub ("Living Room"); "Harmony Hub" when none is set.
-    pub name: String,
-    pub address: Ipv4Addr,
-    /// Its Harmony-NG version.
-    pub version: Option<String>,
-    /// Sign-in is on.
-    pub auth: bool,
-}
-
-/// The question: a PTR question for [`SERVICE`], asking for a unicast answer.
-pub fn question() -> Vec<u8> {
-    let mut packet = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
-    for label in SERVICE.split('.') {
-        packet.push(label.len() as u8);
-        packet.extend_from_slice(label.as_bytes());
-    }
-    packet.push(0);
-    packet.extend_from_slice(&12u16.to_be_bytes()); // PTR
-    packet.extend_from_slice(&0x8001u16.to_be_bytes()); // IN, unicast answer wanted
-    packet
-}
-
-/// The Hub an answer describes, if it is one: its TXT record holds an `id`. `from` is the
-/// address the answer came from, used when it has no A record.
-pub fn read_answer(packet: &[u8], from: Ipv4Addr) -> Option<FoundHub> {
-    let count = |at: usize| -> Option<usize> {
-        Some(usize::from(u16::from_be_bytes([
-            *packet.get(at)?,
-            *packet.get(at + 1)?,
-        ])))
-    };
-    // a response (QR bit), not another computer's question
-    if packet.get(2)? & 0x80 == 0 {
-        return None;
-    }
-    let questions = count(4)?;
-    let records = count(6)? + count(8)? + count(10)?;
-    let mut at = 12;
-    for _ in 0..questions {
-        at = skip_name(packet, at)? + 4;
-    }
-    let mut txt: HashMap<String, String> = HashMap::new();
-    let mut address = None;
-    for _ in 0..records {
-        at = skip_name(packet, at)?;
-        let kind = count(at)?;
-        let length = count(at + 8)?;
-        let data = packet.get(at + 10..at + 10 + length)?;
-        match kind {
-            16 => {
-                let mut rest = data;
-                while let [len, tail @ ..] = rest {
-                    let len = usize::from(*len);
-                    let Some(item) = tail.get(..len) else { break };
-                    if let Ok(item) = std::str::from_utf8(item) {
-                        if let Some((key, value)) = item.split_once('=') {
-                            txt.insert(key.to_owned(), value.to_owned());
-                        }
-                    }
-                    rest = &tail[len..];
-                }
-            }
-            1 if length == 4 => address = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3])),
-            _ => {}
-        }
-        at += 10 + length;
-    }
-    let id = txt.remove("id").filter(|id| !id.is_empty())?;
-    Some(FoundHub {
-        id,
-        name: txt
-            .remove("name")
-            .map(|n| n.trim().to_owned())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Harmony Hub".to_owned()),
-        address: address.unwrap_or(from),
-        version: txt.remove("ver").filter(|v| !v.is_empty()),
-        auth: txt.get("auth").is_some_and(|a| a == "1"),
-    })
-}
-
-/// Past a DNS name at `at`: labels, ending in a zero byte or a two-byte pointer.
-fn skip_name(packet: &[u8], mut at: usize) -> Option<usize> {
-    loop {
-        let len = *packet.get(at)?;
-        match len {
-            0 => return Some(at + 1),
-            l if l & 0xC0 == 0xC0 => return Some(at + 2),
-            l => at += 1 + usize::from(l),
-        }
-    }
-}
 
 /// Asks the network for Harmony-NG Hubs and listens for `listen`; each Hub once (by id),
 /// ordered by name. Blocking, so it runs off any UI thread. Nothing found (or no network) gives

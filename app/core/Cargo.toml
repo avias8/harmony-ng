@@ -22,6 +22,7 @@ hng-remotes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 hng-plugins.workspace = true
+hng-hub-account = { path = "../hub-account" }
 sha2.workspace = true
 md-5.workspace = true
 tar.workspace = true

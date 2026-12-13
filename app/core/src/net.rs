@@ -135,7 +135,7 @@ impl Host {
 }
 
 /// An HTTP answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Response {
     /// The status code, such as 200.
     pub status: u16,
@@ -183,7 +183,7 @@ pub fn get(host: &Host, port: u16, path: &str, timeout: Duration) -> Result<Resp
 }
 
 /// A request beyond a plain `GET`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Request<'a> {
     /// `GET`, `POST`, ...
     pub method: &'a str,
@@ -192,6 +192,23 @@ pub struct Request<'a> {
     pub token: Option<&'a str>,
     /// Sent as `application/json`.
     pub json: Option<&'a str>,
+}
+
+impl std::fmt::Debug for Response {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Response")
+            .field("status", &self.status)
+            .field("length", &self.body.len())
+            .finish()
+    }
+}
+impl std::fmt::Debug for Request<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("authenticated", &self.token.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> Request<'a> {
@@ -250,6 +267,12 @@ pub fn request(
         env!("CARGO_PKG_VERSION")
     );
     if let Some(token) = request.token {
+        if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(NetError::BadResponse {
+                addr,
+                detail: "the authentication header is invalid",
+            });
+        }
         head.push_str(&format!("Authorization: Bearer {token}\r\n"));
     }
     if let Some(json) = request.json {

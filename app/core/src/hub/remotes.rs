@@ -6,7 +6,7 @@ use hng_remotes::api::{Call, Method, Problem};
 use serde_json::Value;
 
 use super::plugins::Session;
-use crate::net::{self, NetError, Request};
+use crate::net::{NetError, Request};
 
 pub use hng_remotes::*;
 
@@ -24,12 +24,7 @@ fn send(session: &Session, call: &Call) -> Result<Value, RemotesError> {
         Method::Get => Request::get(call.path),
         Method::Post => Request::post(call.path, call.body.as_deref().unwrap_or("{}")),
     };
-    let response = net::request(
-        &session.host,
-        net::API_PORT,
-        &request.with_token(session.token()),
-        call.timeout,
-    )?;
+    let response = session.exchange(request, call.timeout)?;
     Ok(api::read(response.status, &response.body)?)
 }
 

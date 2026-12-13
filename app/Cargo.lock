@@ -926,6 +926,7 @@ dependencies = [
  "base64",
  "ed25519-compact",
  "hidapi",
+ "hng-hub-account",
  "hng-plugins",
  "hng-remotes",
  "md-5",
@@ -937,6 +938,17 @@ dependencies = [
  "tar",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "hng-hub-account"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

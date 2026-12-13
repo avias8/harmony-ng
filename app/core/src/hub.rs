@@ -7,6 +7,7 @@
 //! `tools/rollback_kernel6.py` and `build/deploy_hub.py`
 //! (`docs/APP_TOOLS_DESIGN.md`, sections 3 and 4).
 
+pub mod account;
 pub mod backup;
 pub mod config_backup;
 pub mod deploy;

@@ -5,7 +5,7 @@
 //! - **Sign-in.** A plugin runs as root, so the Hub refuses installs while its authentication is
 //!   off, and with it on they need an admin session. [`auth`] says which; [`sign_in`] gets a
 //!   session token; [`turn_on_sign_in`] makes the admin account and turns authentication on
-//!   first. The token is kept by the caller, in memory only.
+//!   first. Desktop accounts can also supply a verified local, revocable grant.
 //! - **The library**, **install, update and remove**: see `hng_plugins`.
 
 pub use hng_plugins::api::Problem;
@@ -18,6 +18,11 @@ pub use hng_plugins::{
 
 use crate::net::{self, Host, NetError, Request, Response};
 use api::Call;
+use hng_hub_account::{Access, Target};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 /// Why a plugin request failed: the Hub could not be reached, or it said no.
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +39,8 @@ pub struct Session {
     pub host: Host,
     port: u16,
     token: Option<String>,
+    access: Option<Access>,
+    invalid: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Session {
@@ -41,7 +48,7 @@ impl std::fmt::Debug for Session {
         // never the token itself
         f.debug_struct("Session")
             .field("host", &self.host)
-            .field("signed_in", &self.token.is_some())
+            .field("signed_in", &self.signed_in())
             .finish()
     }
 }
@@ -53,6 +60,8 @@ impl Session {
             host,
             port: net::API_PORT,
             token: None,
+            access: None,
+            invalid: Default::default(),
         }
     }
 
@@ -63,17 +72,75 @@ impl Session {
             host,
             port: net::API_PORT,
             token: Some(String::new()),
+            access: None,
+            invalid: Default::default(),
         }
     }
 
     /// Signed in.
     pub fn signed_in(&self) -> bool {
-        self.token.is_some()
+        self.access.is_some() || self.token.is_some()
     }
 
     /// The session token, for another of the Hub's routes or its WebSocket. Never log it.
     pub fn token(&self) -> Option<&str> {
-        self.token.as_deref().filter(|t| !t.is_empty())
+        self.access
+            .as_ref()
+            .map(Access::bearer)
+            .or_else(|| self.token.as_deref().filter(|t| !t.is_empty()))
+    }
+
+    /// The validated grant owns both the bearer and the numeric endpoint.
+    pub fn account(access: Access) -> Self {
+        let mut session =
+            Self::open(Host::parse(&access.target().ip().to_string()).expect("numeric address"));
+        session.access = Some(access);
+        session
+    }
+
+    pub fn access(&self) -> Option<&Access> {
+        self.access.as_ref()
+    }
+    pub fn expired(&self) -> bool {
+        self.invalid.load(Ordering::Acquire)
+    }
+    pub fn invalidate(&self) {
+        self.invalid.store(true, Ordering::Release)
+    }
+    pub fn check_target(&self) -> Result<(), NetError> {
+        if self.expired()
+            || self.access.as_ref().is_some_and(|a| {
+                let target: &Target = a.target();
+                self.host.as_str() != target.ip().to_string()
+                    || self.port != net::API_PORT
+                    || target.verify().is_err()
+            })
+        {
+            self.invalidate();
+            return Err(NetError::NotAHub {
+                host: self.host.as_str().to_owned(),
+                port: self.port,
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) fn exchange(
+        &self,
+        request: Request<'_>,
+        timeout: std::time::Duration,
+    ) -> Result<Response, NetError> {
+        self.check_target()?;
+        let response = net::request(
+            &self.host,
+            self.port,
+            &request.with_token(self.token()),
+            timeout,
+        )?;
+        if response.status == 401 && self.signed_in() {
+            self.invalidate()
+        }
+        Ok(response)
     }
 
     /// Sends a shared call, with the token when there is one.
@@ -81,10 +148,10 @@ impl Session {
         let request = Request {
             method: call.method.as_str(),
             path: call.path,
-            token: self.token.as_deref(),
+            token: None,
             json: call.body.as_deref(),
         };
-        net::request(&self.host, self.port, &request, call.timeout)
+        self.exchange(request, call.timeout)
     }
 
     fn signed(self, token: String) -> Self {
@@ -208,6 +275,8 @@ mod tests {
                 host: local(),
                 port,
                 token: None,
+                access: None,
+                invalid: Default::default(),
             },
             server,
         )
@@ -271,6 +340,8 @@ mod tests {
             host: local(),
             port,
             token: None,
+            access: None,
+            invalid: Default::default(),
         };
         let session = turn_on_with(open, "admin", "a long password").unwrap();
         assert_eq!(session.token.as_deref(), Some("hht_2"));
