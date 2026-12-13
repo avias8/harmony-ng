@@ -6,6 +6,7 @@ use std::net::{IpAddr, ToSocketAddrs};
 use zeroize::{Zeroize, Zeroizing};
 
 pub mod mdns;
+pub mod ram;
 mod vault;
 pub use vault::{Profile, SystemVault, Vault};
 

@@ -39,6 +39,7 @@ fn found(id: &str, last: u8) -> mdns::FoundHub {
         name: "TV Room".into(),
         address: [192, 168, 11, last].into(),
         version: None,
+        ram: None,
         auth: true,
     }
 }
