@@ -21,5 +21,15 @@ for size in 16 32 128 256 512; do
  done
 done
 iconutil -c icns "$icons" -o "$res/AppIcon.icns"
-codesign --force --sign - "$app"
+# For website-matched AutoFill, specify a matching Mac profile and signing identity.
+if [ -n "${HNG_MAC_PROFILE:-}" ]; then
+  : "${IDENTITY:?Set IDENTITY to the certificate for HNG_MAC_PROFILE}"
+  python3 ../apple-passwords/sign.py mac "$app"
+else
+  if [ -f "$app/Contents/embedded.provisionprofile" ]; then
+    unlink "$app/Contents/embedded.provisionprofile"
+  fi
+  codesign --force --sign - "$app"
+  codesign --verify --strict "$app"
+fi
 echo "$app"

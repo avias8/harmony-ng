@@ -43,6 +43,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UIResponder", "UIView"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
+hng-apple-passwords = { path = "../apple-passwords" }
 security-framework = { version = "3", default-features = false }
 
 [profile.release]

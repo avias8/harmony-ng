@@ -1318,6 +1318,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 name = "hng-app"
 version = "0.1.0"
 dependencies = [
+ "hng-apple-passwords",
  "libc",
  "mdns-sd",
  "security-framework",
@@ -1328,6 +1329,14 @@ dependencies = [
  "tauri-plugin-hng-bonjour",
  "tauri-plugin-http",
  "tauri-plugin-websocket",
+]
+
+[[package]]
+name = "hng-apple-passwords"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "futures-channel",
 ]
 
 [[package]]

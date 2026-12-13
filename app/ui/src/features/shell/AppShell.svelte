@@ -22,7 +22,10 @@
   let {
     hub = getHub(),
     auth = getAuth(),
-  }: { hub?: ShellHub; auth?: Pick<AuthSession, 'signIn'> | null } = $props();
+  }: {
+    hub?: ShellHub;
+    auth?: (Pick<AuthSession, 'signIn'> & Partial<Pick<AuthSession, 'pickPassword'>>) | null;
+  } = $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
@@ -164,6 +167,7 @@
           <SignInCard
             signIn={(username, password) => auth.signIn(username, password)}
             hubName={hub.snapshot?.hub.hub_name}
+            pickPassword={auth.pickPassword}
           />
         {:else}
           {@render screen()}

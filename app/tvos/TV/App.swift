@@ -52,14 +52,19 @@ struct Root: View {
 struct PickerScreen: View {
     @Environment(Session.self) var model
     @StateObject private var discovery = Discovery()
-    @State private var user = "admin"
-    @State private var password = ""
+    @State private var login = HubLogin()
+    private enum Field { case username, password, signIn }
+    @FocusState private var focus: Field?
+    @Namespace private var loginScope
+    @Environment(\.resetFocus) private var resetFocus
     @State private var host = ""
 
     private func signIn(remember: Bool) {
-        let secret = password
-        password = ""
-        Task { await model.connect(model.address, username: user, password: secret, remember: remember) }
+        guard login.isComplete, !model.busy else { return }
+        let submitted = login
+        let address = model.address
+        login.password = ""
+        Task { await model.connect(address, username: submitted.username, password: submitted.password, remember: remember) }
     }
 
     var body: some View {
@@ -71,24 +76,44 @@ struct PickerScreen: View {
                 Text("By iranl and contributors").font(.caption).foregroundStyle(.secondary)
             }.frame(width: 670)
             VStack(alignment: .leading, spacing: model.needsLogin ? 22 : 32) {
-                Text(model.needsLogin ? "Sign in" : "Choose a Hub").font(.title)
                 if model.needsLogin {
+                    HStack {
+                        Text("Sign in").font(.title)
+                        Spacer()
+                        HubPasswordButton(origin: model.address, login: $login) {
+                            focus = login.isComplete ? .signIn : .username
+                        } onFailure: { model.message = $0 }
+                        .font(.system(size: 28, weight: .medium))
+                    }
                     Text(model.address).foregroundStyle(sky)
                     if !model.address.lowercased().hasPrefix("https://") {
                         Text("This Hub uses unencrypted HTTP. Sign in only on a trusted network.").font(.callout)
                     }
-                    TextField("Username", text: $user).textContentType(.username)
-                    SecureField("Password", text: $password).textContentType(.password)
+                    // Keep these adjacent native fields for Remote / Continuity Keyboard.
+                    TextField("Username", text: $login.username)
+                        .textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .focused($focus, equals: .username)
+                        .submitLabel(.next).onSubmit { focus = login.isComplete ? .signIn : .password }
+                    SecureField("Password", text: $login.password)
+                        .textContentType(.password)
+                        .focused($focus, equals: .password)
+                        .prefersDefaultFocus(!login.username.isEmpty, in: loginScope)
+                        .submitLabel(.done).onSubmit {
+                            if login.isComplete { focus = .signIn }
+                        }
                     Text("Remembering this Hub lets anyone using this Apple TV reopen it with your permissions.")
                         .font(.caption).foregroundStyle(.secondary)
                     Button { signIn(remember: true) } label: {
                         Label("Sign in and remember", systemImage: "key.fill").frame(maxWidth: .infinity)
                     }
+                    .focused($focus, equals: .signIn)
+                    .disabled(!login.isComplete)
                     HStack(spacing: 28) {
-                        Button("Sign in once") { signIn(remember: false) }
-                        Button("Choose another Hub") { password = ""; model.needsLogin = false }
+                        Button("Sign in once") { signIn(remember: false) }.disabled(!login.isComplete)
+                        Button("Choose another Hub") { login = HubLogin(); model.needsLogin = false }
                     }.font(.system(size: 28, weight: .medium))
                 } else {
+                    Text("Choose a Hub").font(.title)
                     let addresses = model.saved + Set(discovery.results.values).subtracting(model.saved).sorted()
                     if !addresses.isEmpty {
                         ScrollView {
@@ -113,7 +138,11 @@ struct PickerScreen: View {
                     Button("Connect") { Task { await model.connect(host) } }.disabled(host.isEmpty)
                 }
                 if model.busy { ProgressView() }
-            }.disabled(model.busy).frame(width: 790)
+            }.focusScope(loginScope).disabled(model.busy).frame(width: 790)
+        }
+        .onChange(of: model.needsLogin && !model.busy, initial: true) { _, ready in
+            // Do not steal focus on every keystroke or when a remote fill updates both fields.
+            if ready { resetFocus(in: loginScope) }
         }
         .onAppear {
             #if DEBUG && targetEnvironment(simulator)

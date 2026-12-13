@@ -56,6 +56,7 @@ export interface ShellTransport {
   /** Hubs answering mDNS; rejects with `unsupported` where the shell has no discovery yet. */
   discover(timeoutMs?: number): Promise<DiscoveredHub[]>;
   platform(): Promise<string>;
+  pickPassword?: () => Promise<[string, string] | null>;
   /** Debug builds of the shell: the Hub from the `HNG_HUB` environment variable, if set. */
   hubOverride(): Promise<string | null>;
   /** Sign-in tokens in the system keychain (macOS, iOS); the UI's storage elsewhere. */
@@ -124,6 +125,7 @@ export async function loadShellTransport(): Promise<ShellTransport> {
     import('@tauri-apps/api/core'),
   ]);
 
+  const platform = await invoke<string>('shell_platform');
   const fetch: HubFetch = (input, init) => {
     const headers = new Headers(init.headers);
     // An empty Origin makes the plugin drop the header (feature `unsafe-headers`), as a script
@@ -136,7 +138,11 @@ export async function loadShellTransport(): Promise<ShellTransport> {
     fetch,
     socketFactory: (url) => new ShellSocket(url, PluginWebSocket),
     discover: (timeoutMs) => invoke<DiscoveredHub[]>('discover_hubs', { timeoutMs }),
-    platform: () => invoke<string>('shell_platform'),
+    platform: async () => platform,
+    pickPassword:
+      ['macos', 'ios'].includes(platform) && window.location.protocol === 'tauri:'
+        ? () => invoke<[string, string] | null>('pick_hub_password')
+        : undefined,
     hubOverride: () => invoke<string | null>('shell_hub_override'),
     credentials: new KeychainCredentialStore(invoke),
     deviceName: () => invoke<string>('shell_device_name'),

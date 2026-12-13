@@ -206,13 +206,15 @@ struct Banner: View {
 struct Connect: View {
   @Environment(Session.self) var s
   @StateObject var discovery = Discovery()
-  @State var username = ""
-  @State var password = ""
+  @State private var account = HubLogin()
+  @FocusState private var passwordFocused: Bool
   @State var remember = true
   func connect(_ host: String) {
+    guard !s.busy, !s.login || account.isComplete else { return }
+    let submitted = account
+    account.password = ""
     Task {
-      await s.connect(host, user: username, password: password, remember: remember)
-      password = ""
+      await s.connect(host, user: submitted.username, password: submitted.password, remember: remember)
     }
   }
   var body: some View {
@@ -232,20 +234,29 @@ struct Connect: View {
         Text(s.login ? "Sign in to your Hub" : "Connect to a Hub").font(.largeTitle.bold())
         if s.login {
           Text(s.address).textSelection(.enabled)
-          Text("Use your local Hub account.").foregroundStyle(.secondary)
-          TextField("Username", text: $username)
-          SecureField("Password", text: $password)
+          HStack {
+            Text("Use your local Hub account.").foregroundStyle(.secondary)
+            Spacer()
+            HubPasswordButton(origin: s.address, login: $account, onFailure: { s.message = $0 })
+              .controlSize(.regular)
+          }
+          TextField("Username", text: $account.username)
+            .textContentType(.username).autocorrectionDisabled()
+            .onSubmit { passwordFocused = true }
+          SecureField("Password", text: $account.password)
+            .textContentType(.password).focused($passwordFocused)
+            .onAppear { passwordFocused = true }
           Toggle("Remember this session in Keychain", isOn: $remember)
           Text("Only the session token is saved, for up to 24 hours.").font(.caption)
           HStack {
             Button("Back") {
-              password = ""
+              account = HubLogin()
               s.login = false
               s.message = nil
             }
             Spacer()
-            Button("Sign In") { connect(s.address) }.keyboardShortcut(.defaultAction).disabled(
-              username.isEmpty || password.isEmpty)
+            Button("Sign In") { connect(s.address) }.keyboardShortcut(.defaultAction)
+              .disabled(!account.isComplete)
           }
         } else {
           Text("Enter the address or choose a Hub on your network.").foregroundStyle(.secondary)

@@ -198,6 +198,34 @@ fn shell_platform() -> &'static str {
     std::env::consts::OS
 }
 
+// The Hub-served web UI and remote pages must never receive native credentials.
+// Only the bundled main view may ask, and the OS confirms the user's selection.
+#[tauri::command]
+async fn pick_hub_password(window: tauri::WebviewWindow) -> Result<Option<(String, String)>, ()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        let local = || {
+            window.label() == "main"
+                && window
+                    .url()
+                    .is_ok_and(|url| url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+        };
+        if !local() {
+            return Err(());
+        }
+        let picked = hng_apple_passwords::pick().await.map_err(|_| ())?;
+        if !local() {
+            return Err(());
+        }
+        Ok(picked.map(|login| (login.username, login.password)))
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        let _ = window;
+        Err(())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -209,6 +237,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             discover_hubs,
             shell_platform,
+            pick_hub_password,
             shell_hub_override,
             credentials::credential_get,
             credentials::credential_set,

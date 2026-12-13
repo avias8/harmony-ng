@@ -39,6 +39,7 @@
       "minimumSystemVersion": "16.4"
     },
     "macOS": {
+      "entitlements": "../AppleAutoFill.entitlements",
       "minimumSystemVersion": "12.0"
     }
   }

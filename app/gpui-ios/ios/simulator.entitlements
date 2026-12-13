@@ -8,5 +8,9 @@
 	<array>
 		<string>SIMULATOR.com.harmony.hubcontrol.gpui</string>
 	</array>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:harmony-ng.downwithmusk.ca</string>
+	</array>
 </dict>
 </plist>

@@ -215,16 +215,11 @@ Gaps met while building it:
   field here is GPUI's own example code (about 600 lines) with a password mode added. Every control
   the Svelte app already has would need writing again.
 - **Text input is young on iOS:**
-  - GPUI could not mark a field as a password for iOS, so Password AutoFill did not offer saved
-    passwords and the keyboard could learn what was typed. Fixed here with a GPUI change
-    (`TextContentType`) on avias8/gpui, branch `ios-text-content-type`, which `Cargo.toml` now
-    uses; to be proposed to zed-industries/gpui.
-  - Marking the fields was not enough: GPUI shows iOS one hidden text view for whichever field
-    has focus, so a saved login picked from the user name field filled only the user name. The
-    same branch adds `autofill_companion`: the user name field names a password partner, GPUI
-    keeps a hidden native password field beside it, and the app copies what AutoFill puts there
-    into its password field. Checked in the simulator with a saved login: one pick fills both
-    and signs in.
+  - The GPUI fork exposes the username and secure password fields as a pair. Starting
+    AutoFill on either field can populate both. A password-only result keeps the editable
+    username. **AutoFill** also opens the system picker on iOS and Mac. Check the Hub
+    and confirm sign-in after filling. See [Apple Password AutoFill](../apple-passwords/README.md)
+    for password manager setup and profiled Mac builds.
   - The Return key arrives as typed text, not a key event; the field turns it into submit.
   - Text that arrives in the same frame as a focus change is dropped: GPUI keeps the old field's
     input handler until the next frame, and that handler refuses text once its field has lost

@@ -16,8 +16,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng
+        CODE_SIGN_ENTITLEMENTS: ../AppleAutoFill.entitlements
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 3
+        CURRENT_PROJECT_VERSION: 5
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: Brand
         TARGETED_DEVICE_FAMILY: "3"

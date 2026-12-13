@@ -74,9 +74,12 @@ class ProtectedHub(Hub):
         self.reply({"ok": False}, 401)
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.rfile.read(int(self.headers["Content-Length"]))
         auth = self.headers.get("Authorization")
         if self.path == "/api/auth/token":
+            if json.loads(body) != {"username": "admin", "password": "test123"}:
+                self.reply({"ok": False}, 401)
+                return
             ProtectedHub.temporary = True
             self.reply({"access_token": "temporary"})
         elif self.path == "/api/auth/tokens" and auth == "Bearer temporary" and self.temporary:

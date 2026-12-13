@@ -1972,6 +1972,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hng-apple-passwords"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "futures-channel",
+]
+
+[[package]]
 name = "hng-gpui"
 version = "0.1.0"
 dependencies = [
@@ -1980,6 +1988,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gpui_platform_ios",
+ "hng-apple-passwords",
  "hng-plugins",
  "hng-remotes",
  "libc",

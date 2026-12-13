@@ -183,6 +183,8 @@ impl HngApp {
         self.hub = None;
         self.login = None;
         self.signing_in = false;
+        #[cfg(target_vendor = "apple")]
+        self.password_request.take();
         self.password.update(cx, |p, cx| p.set_text("", cx));
         self.hubs = HubsState::new();
         self.home = Default::default();

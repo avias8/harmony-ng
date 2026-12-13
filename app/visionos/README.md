@@ -8,6 +8,9 @@ The app uses the local [AppleHubKit](../apple-shared) package and references the
 the iOS Harmony-NG mark with a translucent highlight. Bundle ID `com.avias8.harmonyng`,
 version 1.0.0, build 1.
 
+For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
+for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
+
 ## Build and test
 
 Open `HarmonyVision.xcodeproj` in Xcode with the visionOS SDK installed. Run these

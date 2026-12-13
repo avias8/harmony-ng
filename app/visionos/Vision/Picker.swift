@@ -1,4 +1,5 @@
 import SwiftUI
+import AppleHubKit
 
 final class Discovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
     private let browser = NetServiceBrowser()
@@ -44,8 +45,7 @@ struct HubPicker: View {
     @EnvironmentObject var hub: Session
     @StateObject private var discovery = Discovery()
     @State private var address = ""
-    @State private var username = ""
-    @State private var password = ""
+    @State private var account = HubLogin()
     @FocusState private var focus: Field?
     enum Field { case address, username, password }
 
@@ -65,16 +65,19 @@ struct HubPicker: View {
                     if hub.needsLogin {
                         Text("Sign in").font(.title)
                         Text(hub.origin).foregroundStyle(.secondary)
-                        TextField("Username", text: $username)
+                        TextField("Username", text: $account.username)
+                            .textContentType(.username).submitLabel(.next)
                             .focused($focus, equals: .username)
                             .onSubmit { focus = .password }
-                        SecureField("Password", text: $password)
+                        SecureField("Password", text: $account.password)
+                            .textContentType(.password)
                             .focused($focus, equals: .password)
                             .onSubmit(login)
                         HStack {
-                            Button("Back") { password = ""; hub.leave() }
+                            Button("Back") { account = HubLogin(); hub.leave() }
+                            HubPasswordButton(origin: hub.origin, login: $account, onFailure: { hub.problem = $0 })
                             Button("Sign in", action: login).buttonStyle(.borderedProminent)
-                                .disabled(username.isEmpty || password.isEmpty)
+                                .disabled(!account.isComplete)
                         }
                     } else {
                         Text("Choose a Hub").font(.title)
@@ -111,7 +114,7 @@ struct HubPicker: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .disabled(hub.working).padding(12)
             }
-            .onChange(of: hub.needsLogin) { _, login in focus = login ? .username : nil }
+            .onChange(of: hub.needsLogin) { _, login in focus = login ? .password : nil }
         }
         .padding(36)
         .onAppear { discovery.start() }
@@ -119,9 +122,9 @@ struct HubPicker: View {
     }
 
     private func login() {
-        guard !username.isEmpty, !password.isEmpty else { return }
-        hub.login(username, password)
-        password = ""
+        guard account.isComplete, !hub.working else { return }
+        hub.login(account.username, account.password)
+        account.password = ""
     }
 
     private func choice(_ name: String, _ host: String) -> some View {

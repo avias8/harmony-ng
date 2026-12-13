@@ -2,6 +2,9 @@
 
 Native SwiftUI and AppKit client for macOS 14 or later. This target is independent of the Setup installer. It uses the adjacent AppleHubKit package, iOS app icon, product photographs and button measurements from this checkout. Keep the folder structure intact when building.
 
+For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
+for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
+
 ## Install the Mac preview
 
 [Download Harmony-NG Companion 1.0 for Apple silicon](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Release notes and checksums](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1)

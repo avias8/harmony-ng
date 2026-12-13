@@ -1,6 +1,6 @@
 # Harmony-NG for Apple TV
 
-Native SwiftUI configuration app for tvOS 17 and later. Harmony-NG by iranl and contributors. The icon and handset photos come from the existing GPUI iOS app. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 3.
+Native SwiftUI configuration app for tvOS 17 and later. Harmony-NG by iranl and contributors. The icon and handset photos come from the existing GPUI iOS app. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 5.
 
 Open [HarmonyTV.xcodeproj](HarmonyTV.xcodeproj) with Xcode and choose the HarmonyTV scheme. Regenerate with `xcodegen generate` here after changing project.yml or adding source files.
 
@@ -23,11 +23,17 @@ xcodebuild -project HarmonyTV.xcodeproj -scheme HarmonyTV \
   -derivedDataPath /tmp/harmony-tv-sim CODE_SIGNING_ALLOWED=NO test
 ```
 
-For manual testing launch Debug with the argument `-fixture`. Optionally append `Devices`, `Remotes` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub and leave the password blank. The mock accepts any input. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
+For manual testing launch Debug with the argument `-fixture`. Optionally append `Devices`, `Remotes` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub. The mock expects the synthetic username `admin` and password `test123`. Open the focused password field with Select, enter the fixture password and dismiss the keyboard. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
 
 ## Configure a Hub
 
 Choose a discovered Hub or enter its address on a trusted home network. HTTP is unencrypted. Use a stable address for each Hub and HTTPS where available.
+
+### Fill a saved password
+
+Select **AutoFill with iPhone** to open the nearby sign-in sheet, or select the focused **Password** field to use the iPhone keyboard. The username starts as `admin` and remains editable. Check the selected Hub before you confirm. If several logins are suggested, choose the one named for this Hub.
+
+See [Apple Password AutoFill](../apple-passwords/README.md) for the dedicated Bitwarden URI and signing requirements.
 
 ### Remember a Hub
 

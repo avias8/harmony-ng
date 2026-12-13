@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
@@ -13,14 +14,33 @@
     signIn: (username: string, password: string) => Promise<void>;
     /** The Hub's name, when known. */
     hubName?: string;
+    pickPassword?: () => Promise<[string, string] | null>;
   }
 
-  let { signIn, hubName }: Props = $props();
+  let { signIn, hubName, pickPassword }: Props = $props();
 
-  let username = $state('');
+  let username = $state(untrack(() => (pickPassword ? 'admin' : '')));
   let password = $state('');
   let busy = $state(false);
   let error = $state<string | null>(null);
+
+  async function autofill() {
+    if (!pickPassword || busy) return;
+    const request = pickPassword;
+    busy = true;
+    error = null;
+    try {
+      const selected = await request();
+      if (selected?.[1] && request === pickPassword) {
+        username = selected[0] || username;
+        password = selected[1];
+      }
+    } catch {
+      error = t('auth.autofill_unavailable');
+    } finally {
+      busy = false;
+    }
+  }
 
   function messageFor(failure: unknown): string {
     if (failure instanceof SignInError) {
@@ -60,11 +80,14 @@
   <h1 id="sign-in-title" class="title" tabindex="-1">{t('auth.title')}</h1>
   <p class="body">{hubName ? `${hubName} · ${t('auth.body')}` : t('auth.body')}</p>
 
-  <form class="form" onsubmit={submit} novalidate>
+  <form class="form" onsubmit={submit} autocomplete="on" novalidate>
     <TextField
       label={t('auth.username')}
       bind:value={username}
+      name="username"
       autocomplete="username"
+      autocorrect="off"
+      enterkeyhint="next"
       autocapitalize="none"
       spellcheck={false}
       required
@@ -73,12 +96,20 @@
       label={t('auth.password')}
       type="password"
       bind:value={password}
+      name="password"
       autocomplete="current-password"
+      autocapitalize="none"
+      autocorrect="off"
+      spellcheck={false}
+      enterkeyhint="go"
       showPasswordLabel={t('actions.show_password')}
       hidePasswordLabel={t('actions.hide_password')}
       error={error ?? undefined}
       required
     />
+    {#if pickPassword}
+      <Button variant="tonal" onclick={autofill} disabled={busy}>{t('auth.autofill')}</Button>
+    {/if}
     <Button type="submit" size="large" loading={busy} disabled={!username.trim() || !password}>
       {t('auth.submit')}
     </Button>

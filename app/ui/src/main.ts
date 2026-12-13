@@ -26,6 +26,7 @@ if (shell && hubOrigin) {
   await configureAuth({
     http: appHubHttp,
     store: shell.credentials,
+    pickPassword: shell.pickPassword,
     hubKey: hubOrigin,
     kind: 'token',
     tokenName: () => appTokenName(device),
