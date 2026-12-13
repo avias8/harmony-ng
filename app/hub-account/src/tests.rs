@@ -768,6 +768,48 @@ fn windows_setup_relaunches_without_password_and_revokes_its_own_grant() {
 }
 
 #[test]
+fn watch_and_tv_grants_are_selected_by_verified_id_even_if_names_match() {
+    let hub = Fake::new();
+    let vault = Memory::default();
+    let a = hub.client(&vault);
+    let own = hub.save(&vault);
+    for (i, name, owner, role) in [
+        (2, "Harmony-NG · Apple Watch", "admin", "admin"),
+        (3, "Harmony-NG · Apple TV", "admin", "admin"),
+        (4, "Harmony-NG · Apple TV", "admin", "admin"),
+        (5, "Harmony-NG · Apple TV", "other", "admin"),
+        (6, "Harmony-NG · Apple Watch", "admin", "user"),
+        (7, "Harmony-NG · Apple TV plugin", "admin", "admin"),
+        (8, "Harmony-NG app (hidden\u{202e})", "admin", "admin"),
+        (9, "Harmony-NG · Apple Watch backup", "admin", "admin"),
+    ] {
+        hub.labels.borrow_mut().push((
+            format!("tok_{i:08x}"),
+            name.into(),
+            owner.into(),
+            role.into(),
+        ));
+    }
+    let list = a.other_devices(&own).unwrap();
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[0].name, "Harmony-NG · Apple Watch");
+    assert_eq!(list[1].name, list[2].name);
+    assert_ne!(list[1].reference(), list[2].reference());
+    let mut stale = list[2].clone();
+    stale.created = Some(1);
+    assert_eq!(
+        a.revoke_device(&own, &stale, &Attempt::default()),
+        Err(Error::Changed)
+    );
+    hub.labels.borrow_mut().swap(1, 3);
+    a.revoke_device(&own, &list[2], &Attempt::default())
+        .unwrap();
+    assert_eq!(hub.count("/api/auth/tokens?id=tok_00000004"), 1);
+    assert_eq!(hub.count("/api/auth/tokens?id="), 1);
+    assert_eq!(a.profiles().unwrap().len(), 1);
+}
+
+#[test]
 fn revoke_only_a_confirmed_sibling_app_for_the_same_owner_on_this_hub() {
     let hub = Fake::new();
     let vault = Memory::default();
