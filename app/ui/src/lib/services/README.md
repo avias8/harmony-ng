@@ -64,23 +64,17 @@ The native adapters in this example are supplied by the future Tauri integration
 options after the singleton exists throws instead of silently ignoring them; dispose it first
 when replacing adapters. The first of `start()` or `retry()` adopts the currently selected Hub
 without marking config files stale; a later base URL change is a switch. Calling `start()` again
-on an open socket keeps it as it is. For a store that already had `start()` or `retry()` and
-uses `HubHttpClient`, switch Hubs in this order, without awaiting between calls (including when
-the new token is `null` or unchanged):
+on an open socket keeps it as it is. For a running store with `HubHttpClient`, switch Hubs in one call.
 
 ```ts
-const previousToken = http.token;
-http.setBaseUrl(nextHub.baseUrl);
-http.setToken(nextHub.token ?? null);
-if (http.token === previousToken) getHub().retry();
+http.selectHub(nextHub.baseUrl, nextHub.token ?? null);
 ```
 
-Set the base URL before the token because token changes reconnect immediately. Do not retry
-between those two setters: that would send the previous Hub's token to the new Hub. Any custom
-`webSocketUrl` getter must already point to the selected Hub before setting its token.
-A changed token already triggers the reconnect, so the explicit Retry is needed only when the
-normalized token is unchanged. Custom HTTP adapters without `onTokenChange` must always call
-`retry()` after updating both the base URL and token.
+Use a token verified for the selected unit and account. Omit it to connect without
+credentials. Changing just the base URL clears the old token immediately and waits
+for an explicit start, retry or new token. A custom `webSocketUrl` getter must point
+to the selected Hub before switching. Adapters without `onTokenChange` must call
+`retry()` after updating both the address and token.
 The store detects a changed base URL, replaces its WebSocket client, clears all per-Hub state
 and marks every config file stale. Sequence history and activity-transition polling start fresh;
 the store ignores late responses to its own requests from the previous Hub. Retrying the same
