@@ -100,6 +100,8 @@ Once a plugin is installed (e.g. `roku-ecp`, `android-tv`, or `ps5-wake`):
 
 ### Remote input plugins
 
+See [visual button mapping and plugin setup metadata](INPUT_MAPPER.md) for the desktop Companion editor.
+
 A **device plugin** controls equipment. A **remote plugin** lets a handset control
 the Hub. Set `kind` to `device` or `remote` in the manifest and the catalog.
 Existing plugins without a kind default to device. Setup keeps Matter in its

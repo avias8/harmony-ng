@@ -1274,6 +1274,17 @@ impl Companion {
                         .child(small(battery)),
                 )
                 .child(image);
+            if hub.admin && crate::mapper::supported(r) {
+                let remote = r.clone();
+                tile = tile.child(button(
+                    format!("map{i}"),
+                    "Map buttons",
+                    Style::Selected,
+                    self.may_operate(),
+                    cx,
+                    move |this, _, cx| this.open_map(remote.clone(), cx),
+                ));
+            }
             if self.demo() {
                 let remote = r.clone();
                 tile = tile.child(button(
@@ -1285,7 +1296,12 @@ impl Companion {
                     move |this, _, cx| {
                         let key = remotes::KeyPress {
                             slot: None,
-                            button: "VolumeUp".into(),
+                            button: if remote.kind == remotes::Kind::Ps3 {
+                                "play"
+                            } else {
+                                "VolumeUp"
+                            }
+                            .into(),
                             press: true,
                             source: remotes::KeySource::Rf,
                         };

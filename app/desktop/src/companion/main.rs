@@ -7,6 +7,8 @@ mod demo;
 mod edit;
 mod editor;
 mod icons;
+mod map_view;
+mod mapper;
 mod model;
 mod ui;
 
@@ -162,6 +164,8 @@ struct Companion {
     tab: Tab,
     sidebar: bool,
     editor: Option<Editor>,
+    mapper: Option<mapper::Draft>,
+    demo_maps: std::collections::HashMap<String, Value>,
     pending: Option<&'static str>,
     problem: Option<String>,
     feedback: Option<(String, Instant)>,
@@ -304,6 +308,8 @@ impl Companion {
             tab: Tab::Pad,
             sidebar: false,
             editor: None,
+            mapper: None,
+            demo_maps: Default::default(),
             pending: None,
             problem: None,
             feedback: None,
@@ -338,6 +344,7 @@ impl Companion {
         self.online
             && self.pending.is_none()
             && self.editor.is_none()
+            && self.mapper.is_none()
             && !self.need_sync
             && self.hub.as_ref().is_some_and(|h| !h.state.busy)
     }
@@ -518,7 +525,11 @@ impl Companion {
         cx.notify()
     }
     fn switch_hub(&mut self, cx: &mut Context<Self>) {
-        if self.pending.is_some() || self.editor.is_some() || self.preview_only {
+        if self.pending.is_some()
+            || self.editor.is_some()
+            || self.mapper.is_some()
+            || self.preview_only
+        {
             return;
         }
         self.reset(cx);
@@ -568,6 +579,8 @@ impl Companion {
         self.session += 1;
         self.stream = None;
         self.client = None;
+        self.mapper = None;
+        self.demo_maps.clear();
         self.hub = None;
         self.online = false;
         self.live = false;
@@ -590,7 +603,11 @@ impl Companion {
         cx.notify();
     }
     fn disconnect(&mut self, cx: &mut Context<Self>) {
-        if self.preview_only || self.pending.is_some() || self.editor.is_some() {
+        if self.preview_only
+            || self.pending.is_some()
+            || self.editor.is_some()
+            || self.mapper.is_some()
+        {
             return;
         }
         let old = self.client.take();
@@ -649,7 +666,7 @@ impl Companion {
     }
 
     fn choose(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.is_some() {
+        if self.editor.is_some() || self.mapper.is_some() {
             return;
         }
         self.follow = self.hub.as_ref().is_some_and(|h| page == h.selected());
@@ -665,7 +682,7 @@ impl Companion {
         cx.notify();
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.pending.is_some() || self.editor.is_some() {
+        if self.pending.is_some() || self.editor.is_some() || self.mapper.is_some() {
             return;
         }
         let Some(client) = self.client.clone() else {
@@ -705,7 +722,11 @@ impl Companion {
     fn apply_state(&mut self, state: State) {
         let Some(hub) = &mut self.hub else { return };
         hub.state = state;
-        if self.follow && self.editor.is_none() && self.page != hub.selected() {
+        if self.follow
+            && self.editor.is_none()
+            && self.mapper.is_none()
+            && self.page != hub.selected()
+        {
             self.page = hub.selected();
             self.tab = Tab::Pad;
         }
@@ -810,7 +831,12 @@ impl Companion {
             self.feedback = None;
             redraw = true;
         }
-        if self.need_sync && self.online && self.pending.is_none() && self.editor.is_none() {
+        if self.need_sync
+            && self.online
+            && self.pending.is_none()
+            && self.editor.is_none()
+            && self.mapper.is_none()
+        {
             self.refresh(cx);
         } else if self.last_check.elapsed()
             > Duration::from_secs(if self.live && self.online { 12 } else { 3 })
@@ -1010,7 +1036,9 @@ impl Render for Companion {
         self.width = window.viewport_size().width.into();
         self.height = window.viewport_size().height.into();
         let content = if let Some(hub) = &self.hub {
-            if let Some(editor) = &self.editor {
+            if let Some(draft) = &self.mapper {
+                self.map_view(hub, draft, cx)
+            } else if let Some(editor) = &self.editor {
                 self.edit_view(hub, editor, cx)
             } else {
                 self.console(hub, cx)

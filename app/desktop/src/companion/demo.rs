@@ -50,6 +50,9 @@ pub fn home() -> Hub {
         {"slot":1,"active":true,"model":"companion","model_name":"Harmony Companion","link":{"last_seen_s":5}},
         {"slot":2,"active":true,"model":"elite","model_name":"Harmony Elite","has_screen":true,"battery":{"percent":84},"link":{"last_seen_s":8}}
     ]}));
+    hub.remotes.apply_bt_status(
+        &json!({"running":true,"bd_remote":{"addr":"02:00:00:00:00:01","scoped_mapping":true}}),
+    );
     hub
 }
 
