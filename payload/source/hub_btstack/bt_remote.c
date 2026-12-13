@@ -326,7 +326,63 @@ static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
     }
 }
 
-void dispatch_button_event(const char *btn, int is_press) {
+static cJSON *binding_for(cJSON *activities, const char *act_id, const char *btn) {
+    cJSON *binding = NULL;
+    if (act_id[0] && strcmp(act_id, "-1") != 0) {
+        cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(activities, act_id);
+        if (act_obj && cJSON_IsObject(act_obj)) {
+            binding = cJSON_GetObjectItemCaseSensitive(act_obj, btn);
+        }
+    }
+    if (!binding) {
+        cJSON *def_obj = cJSON_GetObjectItemCaseSensitive(activities, "-1");
+        if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
+        if (def_obj && cJSON_IsObject(def_obj)) {
+            binding = cJSON_GetObjectItemCaseSensitive(def_obj, btn);
+        }
+    }
+
+    return binding;
+}
+
+/* A BD remote has at most one key down. Retain only its small request,
+ * never a pointer into the map: releasing after a reload or activity switch
+ * must reach the device that received the press. */
+static cJSON *bd_held;
+static void bd_send_device(int press) {
+    char body[352];
+    cJSON *action = cJSON_GetObjectItemCaseSensitive(bd_held, "action");
+    if (action && cJSON_SetValuestring(action, press == 2 ? "hold" : press ? "press" : "release") &&
+        cJSON_PrintPreallocated(bd_held, body, sizeof(body), 0))
+        trigger_http_post("/api/ir-send", body);
+    if (!press) {
+        cJSON_Delete(bd_held);
+        bd_held = NULL;
+    }
+}
+
+static void bd_press_device(cJSON *binding, const char *target, const char *cmd) {
+    const char *fields[] = { "commandId", "transport", "plugin" };
+    char check[352];
+    cJSON *req = cJSON_CreateObject();
+    /* Check the longest form before sending anything. */
+    if (!req || !cJSON_AddStringToObject(req, "deviceId", target) ||
+        !cJSON_AddStringToObject(req, "command", cmd) ||
+        !cJSON_AddStringToObject(req, "action", "release") ||
+        !cJSON_AddBoolToObject(req, "live", 1)) goto fail;
+    for (size_t i = 0; i < sizeof(fields)/sizeof(fields[0]); i++) {
+        cJSON *v = cJSON_GetObjectItemCaseSensitive(binding, fields[i]);
+        if (v && (!cJSON_IsString(v) || !cJSON_AddStringToObject(req, fields[i], v->valuestring))) goto fail;
+    }
+    if (!cJSON_PrintPreallocated(req, check, sizeof(check), 0)) goto fail;
+    bd_held = req;
+    bd_send_device(1);
+    return;
+fail:
+    cJSON_Delete(req);
+}
+
+static void dispatch_input(const char *btn, int is_press, bool bd) {
     if (!btn || !btn[0]) return;
     if (is_press == 1) {
         strncpy(g_last_btn, btn, sizeof(g_last_btn) - 1);
@@ -388,6 +444,13 @@ void dispatch_button_event(const char *btn, int is_press) {
         trigger_http_post("/api/button-press", mqtt_body);
     }
 
+    if (bd && bd_held) {
+        if (is_press != 1) {
+            bd_send_device(is_press);
+            return;
+        }
+        bd_send_device(0);
+    }
     char act_id[32] = "-1";
     read_current_activity(act_id, sizeof(act_id));
 
@@ -401,20 +464,16 @@ void dispatch_button_event(const char *btn, int is_press) {
     cJSON *activities = cJSON_GetObjectItemCaseSensitive(map, "activities");
     if (!activities || !cJSON_IsObject(activities)) activities = map;
 
+    /* Prefer the Sony override, including its default, before the shared
+     * Bluetooth map. The original event name is retained for live feedback. */
     cJSON *btn_obj = NULL;
-    if (act_id[0] && strcmp(act_id, "-1") != 0) {
-        cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(activities, act_id);
-        if (act_obj && cJSON_IsObject(act_obj)) {
-            btn_obj = cJSON_GetObjectItemCaseSensitive(act_obj, btn);
-        }
+    if (bd) {
+        char key[32];
+        int len = snprintf(key, sizeof(key), "ps3:%s", btn);
+        if (len > 0 && (size_t)len < sizeof(key)) btn_obj = binding_for(activities, act_id, key);
     }
-    if (!btn_obj) {
-        cJSON *def_obj = cJSON_GetObjectItemCaseSensitive(activities, "-1");
-        if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
-        if (def_obj && cJSON_IsObject(def_obj)) {
-            btn_obj = cJSON_GetObjectItemCaseSensitive(def_obj, btn);
-        }
-    }
+    bool scoped = btn_obj != NULL;
+    if (!btn_obj) btn_obj = binding_for(activities, act_id, btn);
 
     if (!btn_obj || !cJSON_IsObject(btn_obj)) {
         if (!is_press) send_host_release_all();
@@ -460,6 +519,10 @@ void dispatch_button_event(const char *btn, int is_press) {
         }
         hub_bt_log_debug(msg);
     } else if (strcmp(action, "device_cmd") == 0 && target[0] && cmd[0]) {
+        if (scoped) {
+            if (is_press == 1) bd_press_device(btn_obj, target, cmd);
+            return;
+        }
         if (is_bt_device_id(target)) {
             if (!g_host_connected || !g_host_hid_cid) {
                 if (!g_host_reconnect_active) {
@@ -511,6 +574,14 @@ void dispatch_button_event(const char *btn, int is_press) {
             hub_bt_log_debug(msg);
         }
     }
+}
+
+void dispatch_button_event(const char *btn, int is_press) {
+    dispatch_input(btn, is_press, false);
+}
+
+void dispatch_bd_button_event(const char *btn, int is_press) {
+    dispatch_input(btn, is_press, true);
 }
 
 void dispatch_button(const char *btn) {

@@ -133,8 +133,14 @@ static void test_register(void) {
     CHECK(saved && strncmp(saved, "00:11:22:33:44:55", 17) == 0, "the address is saved");
     CHECK(!bt_bdr_on_opened(0, 0x51, OTHER), "another device's link is left to the host code");
     char *st = read_file(STATUS_FILE);
-    CHECK(st && strstr(st, "\"bd_remote\": {\"addr\": \"00:11:22:33:44:55\", \"connected\": true, \"pairing\": false}"),
-          "the status file has bd_remote");
+    cJSON *status = cJSON_Parse(st);
+    cJSON *bd = cJSON_GetObjectItemCaseSensitive(status, "bd_remote");
+    CHECK(input_string_is(bd, "addr", "00:11:22:33:44:55") &&
+          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(bd, "connected")) &&
+          cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(bd, "pairing")) &&
+          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(bd, "scoped_mapping")),
+          "the status file advertises independent BD bindings on the paired remote");
+    cJSON_Delete(status);
 }
 
 static void test_reports(void) {

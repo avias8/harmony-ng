@@ -38,7 +38,7 @@ static uint16_t gattservice_subevent_hid_report_get_report_len(const uint8_t *p)
 static int s_fail;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("[-] FAIL: " __VA_ARGS__); printf("\n"); s_fail = 1; } else { printf("  ok  " __VA_ARGS__); printf("\n"); } } while (0)
 
-#define MAX_REQ 16
+#define MAX_REQ 32
 static char s_req[MAX_REQ][1024];
 static int s_req_count;
 static pthread_mutex_t s_req_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -124,6 +124,43 @@ int main(void) {
           "the release carries \"live\": true: %s", release ? release : "(none)");
     CHECK(find_body("/api/button-press", 0) != NULL, "the button event still goes to /api/button-press");
 
+    /* Same physical key, independent targets. Keep the legacy mapping as fallback. */
+    cJSON *activities = cJSON_GetObjectItemCaseSensitive(get_cached_map(), "activities");
+    cJSON *base = cJSON_GetObjectItemCaseSensitive(activities, "-1");
+    cJSON_AddItemToObject(base, "ps3:up", cJSON_Parse(
+        "{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Cursor Up\","
+        "\"plugin\":\"player\",\"commandId\":\"up2\",\"transport\":\"ip\"}"));
+    cJSON_AddItemToObject(base, "ps3:home", cJSON_Parse("{\"action\":\"activity_start\",\"activityId\":\"4\"}"));
+    cJSON_AddItemToObject(base, "ps3:stop", cJSON_Parse("{\"action\":\"activity_stop\"}"));
+    cJSON *movie = cJSON_AddObjectToObject(activities, "4");
+    cJSON_AddItemToObject(movie, "ps3:up", cJSON_Parse(
+        "{\"action\":\"device_cmd\",\"deviceId\":\"2\",\"command\":\"VolumeUp\"}"));
+    CHECK(binding_for(activities, "4", "ps3:up") != binding_for(activities, "-1", "ps3:up"),
+          "a specific Sony activity overrides its default");
+    dispatch_bd_button_event("up", 1);
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "ps3:up");
+    dispatch_bd_button_event("up", 0);
+    dispatch_button_event("up", 1);
+    dispatch_bd_button_event("home", 1);
+    dispatch_bd_button_event("home", 0);
+    dispatch_bd_button_event("stop", 1);
+    wait_requests(15);
+    const char *bd = find_body("/api/ir-send", 2);
+    CHECK(bd && strstr(bd, "\"deviceId\":\"8\"") && strstr(bd, "\"commandId\":\"up2\"") &&
+        strstr(bd, "\"plugin\":\"player\"") && strstr(bd, "\"transport\":\"ip\""),
+        "PS3 sends the selected network device and command selectors");
+    CHECK(find_body("/api/ir-send", 3) && strstr(find_body("/api/ir-send", 3), "\"release\"") &&
+        strstr(find_body("/api/ir-send", 3), "\"deviceId\":\"8\""),
+        "PS3 releases its original device after a map change");
+    CHECK(find_body("/api/ir-send", 4) && strstr(find_body("/api/ir-send", 4), "\"63\""),
+        "the BLE remote still controls its own device");
+    CHECK(find_body("/api/activity-start", 0) && strstr(find_body("/api/activity-start", 0), "\"4\"") &&
+        !find_body("/api/activity-start", 1) && find_body("/api/activity-stop", 0),
+        "Sony buttons start and stop activities only on press");
+    dispatch_bd_button_event("left", 1);
+    wait_requests(16);
+    CHECK(!find_body("/api/ir-send", 5), "unassigned buttons never send a command");
+    bt_remote_invalidate_map();
     shutdown(s_listen_fd, SHUT_RDWR);
     close(s_listen_fd);
     unlink(MAP_FILE);

@@ -83,7 +83,7 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
     else fprintf(f, "null");
     fprintf(f, "},\n");
     if (v->bdr_addr[0] || v->bdr_pairing) {
-        fprintf(f, "  \"bd_remote\": {\"addr\": "); put_str(f, v->bdr_addr);
+        fprintf(f, "  \"bd_remote\": {\"scoped_mapping\": true, \"addr\": "); put_str(f, v->bdr_addr);
         fprintf(f, ", \"connected\": %s, \"pairing\": %s},\n", v->bdr_connected ? "true" : "false",
                 v->bdr_pairing ? "true" : "false");
     }
