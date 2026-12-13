@@ -26,6 +26,9 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
   to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
   activity's commands again, then asks about each device with only a power toggle.
+- **[Device library](../device-library/README.md)** on iOS and Mac. In the Hub overview, choose
+  **Devices → Add or manage devices** to browse the Harmony IR Archive, import ReadyWare commands,
+  compare updates and manage activity membership.
 - **Device pages** (the Ultimate's Device Browser): a row under the activity's title holds the
   activity (its icon) and each of its devices. Picking a device points the whole remote at it:
   every key uses the device's page in the Hub's map (`devices.<id>`, docs/API.md 7.6), else the

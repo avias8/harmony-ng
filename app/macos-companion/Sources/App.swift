@@ -1,4 +1,5 @@
 import AppleHubKit
+import DeviceLibrary
 import SwiftUI
 
 @main struct Harmony: App {
@@ -99,6 +100,7 @@ struct WindowLevel: NSViewRepresentable {
 let ink = Color(red: 0.067, green: 0.099, blue: 0.16)
 let ice = Color(red: 0.36, green: 0.82, blue: 1)
 struct Root: View {
+  @State private var library = false
   @Environment(Session.self) var s
   @Environment(\.openWindow) var open
   var body: some View {
@@ -119,6 +121,12 @@ struct Root: View {
               }
             }
             Section("Devices") {
+              if s.admin {
+                Button("Add or manage devices", systemImage: "plus.circle") {
+                  s.busy = true
+                  library = true
+                }.disabled(!s.online || s.busy || s.api == nil)
+              }
               ForEach(
                 s.devices.filter { matches($0.name + " " + $0.model + " " + $0.manufacturer) }
               ) { d in
@@ -180,6 +188,17 @@ struct Root: View {
         }
       } else {
         Connect()
+      }
+    }.sheet(isPresented: $library, onDismiss: {
+      s.busy = false
+      Task { await s.refresh() }
+    }) {
+      if let client = s.api {
+        DeviceLibraryView(request: { route, body in
+          guard s.api === client, s.admin, s.online else { throw HubError.unauthorized }
+          return try await client.libraryRequest(route, payload: body)
+        }, close: { library = false })
+        .frame(width: 560, height: 590)
       }
     }.sheet(item: $s.draft) { draft in Editor(draft: draft).interactiveDismissDisabled() }
   }

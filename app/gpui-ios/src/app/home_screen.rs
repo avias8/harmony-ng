@@ -522,6 +522,13 @@ impl HngApp {
                     ),
                 )
             });
+        #[cfg(target_vendor = "apple")]
+        if devices && editable {
+            body = body.child(
+                ui::button("device-library", "Add or manage devices", Tone::Filled)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_library(cx))),
+            );
+        }
         // Preserve the complete inventory for existing activity bindings.
         let visible: Vec<_> = self
             .devices

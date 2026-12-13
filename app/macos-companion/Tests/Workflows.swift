@@ -120,6 +120,17 @@ import Testing
   let resumed = try HubClient(address: host)
   await resumed.resumeSession(token: token)
   #expect(try await resumed.status().name == "Living Room")
+  // The device library uses the same authenticated session and a fixed set of routes.
+  let profile = Data(#"{"name":"CD","type":"Generic","controlPort":7,"commands":[{"name":"Play","raw":"0000 006D 0001 0000 0015 00AD"}]}"#.utf8)
+  let created = try await resumed.libraryRequest("device-save", payload: profile)
+  let saved = try #require(try JSONSerialization.jsonObject(with: created) as? [String: Any])
+  let newID = try #require(saved["deviceId"] as? String)
+  let imported = try await resumed.devices().first { $0.id == newID }
+  #expect(imported?.catalog.first?.name == "Play")
+  do {
+    _ = try await resumed.libraryRequest("poweroff", payload: Data("{}".utf8))
+    Issue.record("Unexpected library request allowed")
+  } catch { #expect(error as? HubError == .invalidAddress) }
   try await get("test/expire")
   await s.refresh()
   #expect(s.login && !s.online && s.hub == nil)

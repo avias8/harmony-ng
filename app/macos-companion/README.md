@@ -21,6 +21,11 @@ To explore without hardware, run `python3 Tests/fixture.py` in a separate termin
 
 Click the remote icon in the macOS menu bar to see the connected Hub and current activity. With the app in front, the Activities menu offers the same controls. Choose a Start action to switch immediately, or All Off to stop. Opening the menu sends nothing. Controls are disabled during editing, transitions and outages. You can reopen the main window or compact remote here. Closing the windows keeps the companion running. Quit Harmony-NG removes the icon.
 
+## Device library in this checkout
+
+Open **Devices → Add or manage devices** in the sidebar. The [device library](../device-library/README.md)
+can import IR profiles, find missing buttons and change activity membership. Build from this checkout to try it.
+
 ## Everyday use
 
 Choose a Bonjour result or enter an address. Plain host names use HTTP port 8089. Use a trusted network or a trusted HTTPS endpoint. Sign in with the Hub account when prompted. Only a session token is optionally saved in Keychain for the exact origin. The Hub normally expires it after 24 hours. Switching leaves remembered sessions available. Sign Out and Forget removes local access and attempts to end the Hub session.

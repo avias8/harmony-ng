@@ -31,6 +31,8 @@ use serde_json::Value;
 
 mod device_panel;
 mod home_screen;
+#[cfg(target_vendor = "apple")]
+mod library;
 mod hubs_screen;
 mod navigation;
 mod plugin_screen;
@@ -318,6 +320,20 @@ impl HngApp {
         };
         #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
         if app.preview_login(cx) || app.preview_plugins(cx) {
+            return app;
+        }
+        #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
+        if std::env::var_os("HNG_LIBRARY_PREVIEW").is_some() {
+            // macos-companion/Tests/fixture.py only. Never read saved Hubs or use a real login.
+            app.hub = Some(Hub::new("http://127.0.0.1:18189", None));
+            app.screen = Screen::Remote;
+            app.home_open = true;
+            app.tasks.push(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                let _ = this.update(cx, |this, cx| this.open_library(cx));
+            }));
             return app;
         }
         app.show_hubs(cx);

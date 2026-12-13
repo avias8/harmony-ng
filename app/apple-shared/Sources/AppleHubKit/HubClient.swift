@@ -181,3 +181,23 @@ extension HubClient {
         _ = try await request("ir-send", body)
     }
 }
+
+#if os(macOS)
+extension HubClient {
+    /// Keep catalog requests on the already authenticated Hub session.
+    public func libraryRequest(_ route: String, payload: Data?) async throws -> Data {
+        let body: Object?
+        switch (route, payload) {
+        case ("inventory", nil), ("activities", nil):
+            body = nil
+        case ("device-save", let data?), ("commands-batch", let data?), ("activity-save", let data?):
+            guard let fields = try JSONSerialization.jsonObject(with: data) as? Object else {
+                throw HubError.invalidResponse
+            }
+            body = fields
+        default: throw HubError.invalidAddress
+        }
+        return try JSONSerialization.data(withJSONObject: await request(route, body))
+    }
+}
+#endif
