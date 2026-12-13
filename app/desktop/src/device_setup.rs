@@ -115,7 +115,7 @@ pub struct DeviceSetup {
     pub name: Entity<TextField>,
     pub fields: Vec<(ConfigField, Entity<TextField>)>,
     pub code: Entity<TextField>,
-    apple_target: Option<pair::AppleTvTarget>,
+    pub(super) apple_target: Option<pair::AppleTvTarget>,
     apple_install: Option<Arc<plugins::Installed>>,
     apple_devices: Option<Inventory>,
     apple_selected: Option<Choice>,
@@ -146,7 +146,7 @@ impl DeviceSetup {
             .unwrap_or_default()
     }
 
-    fn apple_target(&self, cx: &App) -> Result<pair::AppleTvTarget, &'static str> {
+    pub(super) fn apple_target(&self, cx: &App) -> Result<pair::AppleTvTarget, &'static str> {
         pair::AppleTvTarget::parse(&self.host(cx), &self.text_of("port", cx))
     }
 

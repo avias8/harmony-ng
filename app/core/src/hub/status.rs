@@ -23,7 +23,7 @@ use crate::usb::device::{self, Model};
 use crate::usb::UsbError;
 
 /// The Wi-Fi status file.
-const WIFI_STATUS: &str = "/sys/wifi/connect";
+pub(crate) const WIFI_STATUS: &str = "/sys/wifi/connect";
 
 /// Whether an SSH key is installed (Harmony-NG); written, it installs one.
 pub(crate) const SSH_KEY: &str = "/sys/ssh/authorized_keys";
@@ -46,6 +46,22 @@ pub struct HubStatus {
     /// Whether an SSH key is installed: Harmony-NG reports it over USB; `None`
     /// on a stock Hub or when the Hub did not say.
     pub ssh_key: Option<bool>,
+}
+
+impl HubStatus {
+    /// Recognized standard Hub and a usable, private factory identifier.
+    /// Product IDs alone are insufficient to authorize provisioning.
+    pub fn standard_stock_hub(&self) -> bool {
+        self.model == Model::Hub
+            && self.unit.is_some()
+            && matches!(
+                self.system,
+                System::Stock {
+                    skin: Some(97 | 106),
+                    ..
+                }
+            )
+    }
 }
 
 /// What a Hub runs.
@@ -85,7 +101,7 @@ impl Wifi {
     }
 }
 
-/// Opens the first Hub on USB and reads its status.
+/// Opens a single Hub on USB and reads its status.
 pub fn over_usb() -> Result<HubStatus, UsbError> {
     let opened = device::open_hub()?;
     read(opened.model, &mut Client::new(opened.transport))
@@ -153,18 +169,7 @@ fn stock_system<T: Transport>(
                 if fields.is_empty() {
                     continue;
                 }
-                let version = ["fw_ver", "sw_version", "fw_version", "version"]
-                    .iter()
-                    .find_map(|key| value(&fields, key))
-                    .map(str::to_owned);
-                let unit = value(&fields, "serial_number").and_then(UnitId::from_serial);
-                return Ok((
-                    System::Stock {
-                        version,
-                        skin: value(&fields, "skin").and_then(parse_skin),
-                    },
-                    unit,
-                ));
+                return Ok(stock_fields(&fields));
             }
             Err(UsbError::Refused { .. }) => continue,
             Err(other) => return Err(other),
@@ -173,9 +178,19 @@ fn stock_system<T: Transport>(
     Ok((System::Unknown, None))
 }
 
+pub(crate) fn stock_fields(fields: &[(String, String)]) -> (System, Option<UnitId>) {
+    let version = ["fw_ver", "sw_version", "fw_version", "version"]
+        .iter()
+        .find_map(|key| value(fields, key))
+        .map(str::to_owned);
+    let unit = value(fields, "serial_number").and_then(UnitId::from_serial);
+    let skin = value(fields, "skin").and_then(parse_skin);
+    (System::Stock { version, skin }, unit)
+}
+
 /// The `key,value` (or `key=value`, `key value`) lines of a status file;
 /// NUL also ends a line, as stock pads its files with it.
-fn key_values(raw: &[u8]) -> Vec<(String, String)> {
+pub(crate) fn key_values(raw: &[u8]) -> Vec<(String, String)> {
     String::from_utf8_lossy(raw)
         .split(['\0', '\n', '\r'])
         .map(str::trim)

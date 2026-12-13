@@ -160,8 +160,23 @@ impl<T: Transport> Client<T> {
     /// The file is closed again whatever happens; a failed close after a
     /// complete read does not fail the read.
     pub fn read_file(&mut self, path: &str) -> Result<Vec<u8>, UsbError> {
+        self.read_file_limited(path, usize::MAX)
+    }
+
+    /// Bound a status read before trusting the device's four-byte length.
+    pub(crate) fn read_file_limited(
+        &mut self,
+        path: &str,
+        limit: usize,
+    ) -> Result<Vec<u8>, UsbError> {
         let opened = self.open_for_read(path)?;
-        let data = self.read_data(path, opened);
+        let data = if opened.size as usize > limit {
+            Err(UsbError::Unexpected {
+                what: format!("read {path} (too large)"),
+            })
+        } else {
+            self.read_data(path, opened)
+        };
         let _ = self.close(opened.handle);
         data
     }

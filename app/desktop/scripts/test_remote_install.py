@@ -21,7 +21,64 @@ def factory(skin):
         b"unitid", b"12345678901234-000000", b"skin", skin))
 
 
+class LinuxUSB(unittest.TestCase):
+    def test_multiple_handsets_block_detection_but_hub_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bus = Path(tmp)
+            for name, vid, pid in (("hub", "046d", "c129"), ("touch", "046d", "c12b"),
+                                   ("gadget", "0525", "a4a2")):
+                device = bus / name
+                device.mkdir()
+                (device / "idVendor").write_text(vid)
+                (device / "idProduct").write_text(pid)
+                if name != "gadget":
+                    r.linux_single_remote(bus)
+            with self.assertRaisesRegex(r.Stop, "multiple"):
+                r.linux_single_remote(bus)
+
+
 class Remote(unittest.TestCase):
+    def setUp(self):
+        # Never inspect host USB devices, keys, network adapters or real backups.
+        for patcher in (patch.object(r, "linux_single_remote"), patch.object(r.shutil, "which", return_value="mock")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_linux_gadget_identity_and_direct_route(self):
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(r.shutil, "which", return_value="/sbin/ip"),
+              patch.object(r.subprocess, "run") as query):
+            net = Path(tmp)
+            def add(name, vid, pid):
+                dev = net / name / "device"
+                dev.mkdir(parents=True)
+                (dev / "idVendor").write_text(vid)
+                (dev / "idProduct").write_text(pid)
+            add("enx123", "0001", "0002")
+            with self.assertRaisesRegex(r.Stop, "driver"):
+                r.linux_adapter("enx123", net)
+            query.assert_not_called()
+            add("usb0", "0525", "a4a2")
+            for reply in ('[]', '[{"dev":"eth0"}]', '[{"dev":"usb0","gateway":"192.168.2.3"}]'):
+                query.return_value = Mock(returncode=0, stdout=reply)
+                with self.assertRaisesRegex(r.Stop, "route"):
+                    r.linux_adapter("usb0", net)
+            query.return_value = Mock(returncode=0, stdout='[{"dev":"usb0"}]')
+            r.linux_adapter("usb0", net)
+            add("usb1", "046d", "c12b")
+            with self.assertRaisesRegex(r.Stop, "identity"):
+                r.linux_adapter("usb0", net)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux state directories")
+    def test_linux_backups_survive_package_replacement(self):
+        with (tempfile.TemporaryDirectory() as tmp, patch.dict(r.os.environ, {"XDG_STATE_HOME": tmp}),
+              patch.object(r.shutil, "disk_usage", return_value=Mock(free=1024**3))):
+            base = Path(tmp) / "harmony-ng/backups"
+            self.assertEqual(r.backup_folder("a"*64), base / "remotes" / ("a"*64))
+            self.assertEqual(base.stat().st_mode & 0o777, 0o700)
+            base.chmod(0o755)
+            with self.assertRaisesRegex(r.Stop, "backup"):
+                r.backup_folder("a"*64)
+
     def test_models_and_malformed_records(self):
         for skin, name in [(b"0x64", "Ultimate"), (b"102", "Ultimate One"), (b"105", "Ultimate Home"),
                            (b"111", "Elite"), (b"112", "950"), (b"116", "Pro 2400"), (b"99", "Touch")]:
@@ -51,11 +108,12 @@ class Remote(unittest.TestCase):
             result = r.install("check", "")
             detect.assert_called_once_with(check_firmware=False, probe_services=False)
             self.assertEqual(result["state"], "stock")
+            self.assertEqual(r.install("usb-check", ""), result)
             self.assertEqual(result["model"], "Ultimate")
             self.assertEqual(result["stock_version"], "4.15.330")
             self.assertNotIn(info["serial_number"], str(result))
             self.assertEqual(result["token"], r.identity(factory(b"100"))[1])
-            hid.return_value.close.assert_called_once()
+            self.assertEqual(hid.return_value.close.call_count, 2)
             with self.assertRaisesRegex(r.Stop, "changed"):
                 r.install("check", "2" * 64)
             for action in ("install", "first-install"):
@@ -68,6 +126,15 @@ class Remote(unittest.TestCase):
             deploy.assert_not_called()
             link.assert_not_called()
             backup.assert_not_called()
+
+    def test_usb_diagnostic_never_opens_ssh_or_runs_deploy(self):
+        with (patch.object(r, "check_files", return_value="4.0.2"),
+              patch.object(r, "detect_remote_usb_state", return_value=Mock(mode=r.UsbMode.USB_ETHERNET)),
+              patch.object(r, "usb_link") as link, patch.object(r, "run_deploy") as deploy):
+            with self.assertRaisesRegex(r.Stop, "network"):
+                r.install("usb-check", "")
+            link.assert_not_called()
+            deploy.assert_not_called()
 
     def test_archive_must_include_real_files_and_end_markers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -221,6 +288,9 @@ class Remote(unittest.TestCase):
         hid = Mock(mode=r.UsbMode.USB_HID, pid=r.REMOTE_PID)
         eth = Mock(mode=r.UsbMode.USB_ETHERNET, adapter_name="USB", ip_valid=True, ip_address="192.168.2.2")
 
+        fake_backups = patch.object(r, "backup_folder")
+        fake_backups.start()
+        self.addCleanup(fake_backups.stop)
         # A plain check never converts, even with a matching unit.
         with (patch.object(r, "check_files", return_value="4.0.2"),
               patch.object(r, "detect_remote_usb_state", return_value=hid),

@@ -15,6 +15,7 @@ use gpui::{
     ImageFormat, Rgba, SharedString,
 };
 
+use hng_desktop::bundled_image;
 use crate::install::Phase;
 use crate::theme;
 
@@ -115,8 +116,6 @@ const WIDTH: f32 = 264.0;
 const HEIGHT: f32 = 180.0;
 const CENTER: f32 = WIDTH / 2.0;
 const LED_Y: f32 = 146.0;
-use hng_desktop::bundled_image;
-
 static SHELL: LazyLock<Arc<gpui::RenderImage>> = LazyLock::new(|| {
     bundled_image(ImageFormat::Svg, include_bytes!("../assets/hub.svg"))
 });

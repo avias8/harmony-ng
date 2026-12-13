@@ -54,3 +54,7 @@ windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
 gpui_platform = { version = "0.3", features = ["font-kit"] }
+
+# Both Linux window systems are opt-in in GPUI 0.3. Without them it starts headless.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "0.3", features = ["wayland", "x11"] }

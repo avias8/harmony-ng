@@ -59,7 +59,7 @@ pub struct Opened {
     pub transport: Box<dyn Transport>,
 }
 
-/// Opens the first Hub found on USB.
+/// Opens one Hub. Refuses to guess when multiple Hubs are connected.
 pub fn open_hub() -> Result<Opened, UsbError> {
     platform::open_hub()
 }
@@ -68,6 +68,16 @@ pub fn open_hub() -> Result<Opened, UsbError> {
 #[cfg(target_os = "macos")]
 pub fn initialize_on_main_thread() {
     let _ = hidapi::HidApi::new();
+}
+
+/// Count matching interfaces without opening a Hub or collecting serial numbers.
+#[cfg(target_os = "macos")]
+pub fn matching_interfaces() -> Result<usize, hidapi::HidError> {
+    let api = hidapi::HidApi::new()?;
+    Ok(api
+        .device_list()
+        .filter(|d| d.vendor_id() == VENDOR_ID && Model::from_product_id(d.product_id()).is_some())
+        .count())
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -149,175 +159,9 @@ mod platform {
 }
 
 #[cfg(target_os = "linux")]
-mod platform {
-    use std::time::Duration;
-
-    use nusb::descriptors::TransferType;
-    use nusb::transfer::{Buffer, ControlOut, ControlType, In, Interrupt, Out, Recipient};
-    use nusb::{Endpoint, ErrorKind, Interface, MaybeFuture};
-
-    use super::super::frame::{Report, REPORT_LEN};
-    use super::super::UsbError;
-    use super::{Model, Opened, Transport, VENDOR_ID};
-
-    /// How long one report write may take, as in the Python client.
-    const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-
-    /// The HID class code of an interface.
-    const CLASS_HID: u8 = 0x03;
-
-    pub fn open_hub() -> Result<Opened, UsbError> {
-        let devices = nusb::list_devices().wait().map_err(os_error)?;
-        let found = devices
-            .filter(|info| info.vendor_id() == VENDOR_ID)
-            .find_map(|info| Model::from_product_id(info.product_id()).map(|m| (m, info)));
-        let Some((model, info)) = found else {
-            return Err(UsbError::NotFound);
-        };
-
-        let device = info
-            .open()
-            .wait()
-            .map_err(|error| open_error(model, error))?;
-        let config = device
-            .active_configuration()
-            .map_err(|error| UsbError::Os {
-                detail: format!("cannot read the USB configuration: {error}"),
-            })?;
-
-        // the first HID interface with an interrupt IN endpoint, as
-        // parse_hid_endpoints() picks it
-        let mut endpoints = None;
-        for alt in config.interface_alt_settings() {
-            if alt.class() != CLASS_HID {
-                continue;
-            }
-            let interrupt = |input: bool| {
-                alt.endpoints()
-                    .filter(|ep| ep.transfer_type() == TransferType::Interrupt)
-                    .find(|ep| (ep.address() & 0x80 != 0) == input)
-                    .map(|ep| (ep.address(), ep.max_packet_size()))
-            };
-            if let Some(ep_in) = interrupt(true) {
-                endpoints = Some((alt.interface_number(), ep_in, interrupt(false)));
-                break;
-            }
-        }
-        let Some((number, (in_address, in_size), out)) = endpoints else {
-            return Err(UsbError::Os {
-                detail: "no HID interface with an interrupt IN endpoint".into(),
-            });
-        };
-
-        let interface = device
-            .claim_interface(number)
-            .wait()
-            .map_err(|error| open_error(model, error))?;
-        let input = interface
-            .endpoint::<Interrupt, In>(in_address)
-            .map_err(os_error)?;
-        let output = match out {
-            Some((address, _)) => Some(
-                interface
-                    .endpoint::<Interrupt, Out>(address)
-                    .map_err(os_error)?,
-            ),
-            None => None,
-        };
-        Ok(Opened {
-            model,
-            transport: Box::new(Usbfs {
-                interface,
-                input,
-                in_size: in_size.max(REPORT_LEN),
-                output,
-            }),
-        })
-    }
-
-    struct Usbfs {
-        interface: Interface,
-        input: Endpoint<Interrupt, In>,
-        in_size: usize,
-        /// Without an OUT endpoint, reports go as SET_REPORT control requests.
-        output: Option<Endpoint<Interrupt, Out>>,
-    }
-
-    impl Transport for Usbfs {
-        fn write_report(&mut self, report: &Report) -> Result<(), UsbError> {
-            let result = match self.output.as_mut() {
-                Some(output) => {
-                    output
-                        .transfer_blocking(Buffer::from(report.to_vec()), WRITE_TIMEOUT)
-                        .status
-                }
-                None => self
-                    .interface
-                    .control_out(
-                        ControlOut {
-                            control_type: ControlType::Class,
-                            recipient: Recipient::Interface,
-                            request: 0x09, // SET_REPORT
-                            value: 0x0200, // Output report, ID 0
-                            index: u16::from(self.interface.interface_number()),
-                            data: report,
-                        },
-                        WRITE_TIMEOUT,
-                    )
-                    .wait(),
-            };
-            result.map_err(transfer_error)
-        }
-
-        fn read_report(&mut self, timeout: Duration) -> Result<Option<Report>, UsbError> {
-            // one IN transfer stays pending between calls, so a report that
-            // arrives after a timeout is kept for the next read
-            if self.input.pending() == 0 {
-                self.input.submit(Buffer::new(self.in_size));
-            }
-            let Some(done) = self.input.wait_next_complete(timeout) else {
-                return Ok(None);
-            };
-            done.status.map_err(transfer_error)?;
-            let data = &done.buffer[..done.actual_len.min(REPORT_LEN)];
-            let mut report = [0u8; REPORT_LEN];
-            report[..data.len()].copy_from_slice(data);
-            Ok(Some(report))
-        }
-    }
-
-    fn open_error(model: Model, error: nusb::Error) -> UsbError {
-        match error.kind() {
-            ErrorKind::PermissionDenied => UsbError::PermissionDenied {
-                detail: format!(
-                    "the {} is on USB but this user may not open it: add the udev rule of \
-                     docs/FIRST_INSTALL_HUB.md (Prerequisites, Linux), or run as root",
-                    model.name()
-                ),
-            },
-            ErrorKind::Busy => UsbError::Busy {
-                detail: format!("another program holds the {} ({error})", model.name()),
-            },
-            ErrorKind::Disconnected => UsbError::Gone,
-            _ => os_error(error),
-        }
-    }
-
-    fn transfer_error(error: nusb::transfer::TransferError) -> UsbError {
-        match error {
-            nusb::transfer::TransferError::Disconnected => UsbError::Gone,
-            other => UsbError::Os {
-                detail: format!("USB transfer failed: {other}"),
-            },
-        }
-    }
-
-    fn os_error(error: nusb::Error) -> UsbError {
-        UsbError::Os {
-            detail: error.to_string(),
-        }
-    }
-}
+pub mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod platform {

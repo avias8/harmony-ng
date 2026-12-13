@@ -17,7 +17,8 @@ import time
 import deploy_remote as deploy
 import ssh_hostkeys
 from tools.harmony_hid import HarmonyHid
-from tools.usb_state import detect_remote_usb_state, UsbMode, REMOTE_IP, REMOTE_PID, PRO_PID
+from tools.usb_state import (detect_remote_usb_state, UsbMode, REMOTE_IP, REMOTE_PID, PRO_PID,
+                             RNDIS_VID_PIDS, _linux_usb_ids)
 
 MODELS = {99: "Touch", 100: "Ultimate", 102: "Ultimate One", 105: "Ultimate Home",
           108: "Ultimate Home", 111: "Elite", 112: "950", 116: "Pro 2400"}
@@ -100,6 +101,40 @@ def stock_info(pid):
             "state": "stock", "stock_version": version}
 
 
+def linux_single_remote(bus=Path("/sys/bus/usb/devices")):
+    # Before asking the platform HID helper to choose a device, rule out
+    # two stock handsets, two gadgets or a mixture. A standard Hub may stay.
+    candidates = []
+    for item in bus.iterdir():
+        try:
+            ids = tuple(int((item / key).read_text().strip(), 16) for key in ("idVendor", "idProduct"))
+        except FileNotFoundError:
+            continue  # a USB interface, not a device
+        if ids in RNDIS_VID_PIDS:
+            candidates.append(item)
+    if len(candidates) > 1:
+        raise Stop("multiple")
+
+
+def linux_adapter(name, net=Path("/sys/class/net")):
+    # Discovery also accepts name-only matches. A firmware update needs exactly
+    # one known USB gadget, on the chosen route, before even contacting SSH.
+    matches = [item.name for item in net.iterdir() if _linux_usb_ids(item) in RNDIS_VID_PIDS]
+    if len(matches) > 1:
+        raise Stop("identity")
+    if matches != [name]:
+        raise Stop("driver")
+    if not shutil.which("ip"):
+        raise Stop("tools")
+    routes = subprocess.run(["ip", "-j", "route", "get", REMOTE_IP],
+                            capture_output=True, timeout=4, text=True)
+    if routes.returncode:
+        raise Stop("route")
+    rows = json.loads(routes.stdout)
+    if len(rows) != 1 or rows[0].get("dev") != name or rows[0].get("gateway"):
+        raise Stop("route")
+
+
 def usb_link(state=None):
     state = state or detect_remote_usb_state(check_firmware=False, probe_services=False)
     if state.mode == UsbMode.USB_HID:
@@ -112,6 +147,9 @@ def usb_link(state=None):
         sock.connect((REMOTE_IP, 22))
         if sock.getsockname()[0] != state.ip_address:
             raise Stop("route")
+    if sys.platform.startswith("linux"):
+        linux_single_remote()
+        linux_adapter(state.adapter_name)
     # The authenticated owner connection is checked in inspect(), after this route check.
 
 
@@ -149,10 +187,23 @@ def runtime_state(ssh):
 def backup_folder(token):
     if not re.fullmatch("[0-9a-f]{64}", token):
         raise Stop("identity")
-    local = os.environ.get("LOCALAPPDATA")
-    root = Path(local) if local else Path.home() / "Library/Application Support"
-    directory = root / "Harmony-NG/Backups/Remotes" / token
+    if sys.platform.startswith("linux"):
+        root = Path(os.environ.get("XDG_STATE_HOME", ""))
+        if not root.is_absolute():
+            root = Path.home() / ".local/state"
+        base = root / "harmony-ng/backups"
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if base.is_symlink() or base.stat().st_mode & 0o077:
+            raise Stop("backup")
+        directory = base / "remotes" / token
+    else:
+        local = os.environ.get("LOCALAPPDATA")
+        root = Path(local) if local else Path.home() / "Library/Application Support"
+        directory = root / "Harmony-NG/Backups/Remotes" / token
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if sys.platform.startswith("linux") and (directory.parent.is_symlink() or directory.is_symlink()
+                                             or directory.stat().st_mode & 0o077):
+        raise Stop("backup")
     if shutil.disk_usage(directory).free < 512 * 1024**2:
         raise Stop("space")
     return directory
@@ -243,15 +294,30 @@ def run_deploy(key, check):
 def install(action, expected):
     version = check_files()
     if action == "bundle":
-        return {"version": version}
-    if action not in ("check", "install", "first-install", "root"):
+        if sys.platform.startswith("linux"):
+            # Verify the frozen first-install entry point imports offline.
+            import setup_remote
+            if not callable(setup_remote.wait_for_ethernet):
+                raise Stop("bundle")
+        return {"version": version, "first_install": True}
+    if action not in ("check", "usb-check", "install", "first-install", "root"):
         raise Stop("request")
+    linux = sys.platform.startswith("linux")
+    if linux:
+        linux_single_remote()
     state = detect_remote_usb_state(check_firmware=False, probe_services=False)
+    if linux and state.mode == UsbMode.DISCONNECTED and getattr(state, "error_details", ""):
+        raise Stop("access")
+    if action == "usb-check" and state.mode != UsbMode.USB_HID:
+        raise Stop("network" if state.mode == UsbMode.USB_ETHERNET else "usb")
+    if linux and action != "usb-check" and (action == "root" or state.mode == UsbMode.USB_ETHERNET):
+        if not all(shutil.which(cmd) for cmd in ("ssh", "scp", "ssh-keygen", "ip")):
+            raise Stop("tools")
     if state.mode == UsbMode.USB_HID:
         info = stock_info(state.pid)
         if expected and info["token"] != expected:
             raise Stop("changed")
-        if action == "check":
+        if action in ("check", "usb-check"):
             return {"version": version, **info}
         if action != "root":
             # A stock remote is read-only here; converting it is a separate, confirmed action.
@@ -259,6 +325,9 @@ def install(action, expected):
         # Convert this exact, owner-identified unit only, and only on explicit confirmation.
         if not expected or os.environ.get("HNG_ROOT_CONFIRM", "") != expected:
             raise Stop("owner")
+        if linux:
+            # Refuse before conversion if backups cannot be stored.
+            backup_folder(expected)
         root_stock(expected)
         # The remote reboots into USB network mode; re-read it below as a fresh check.
         state = detect_remote_usb_state(check_firmware=False, probe_services=False)

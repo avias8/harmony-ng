@@ -57,6 +57,7 @@ pub struct MatterScreen {
     pub reading: bool,
     pub blocked: Option<matter::Blocked>,
     pub manual: Option<String>,
+    payload: Option<String>,
     pub qr: Option<matter::Qr>,
     pub app: Option<HomeApp>,
     /// The homes the bridge was in when the screen opened, and now.
@@ -74,6 +75,7 @@ impl MatterScreen {
             reading: true,
             blocked: None,
             manual: None,
+            payload: None,
             qr: None,
             app: Some(HomeApp::Apple),
             homes_before: None,
@@ -100,6 +102,7 @@ impl MatterScreen {
     fn clear_codes(&mut self) {
         self.qr = None;
         self.manual = None;
+        self.payload = None;
     }
 
     fn read_bridge(&mut self, found: Option<matter::Pairing>) {
@@ -115,6 +118,7 @@ impl MatterScreen {
         {
             self.qr = found.qr.as_deref().and_then(matter::qr);
             self.manual = found.manual;
+            self.payload = found.qr;
         }
     }
 
@@ -1619,7 +1623,7 @@ impl Setup {
         } else if m.restarting {
             content = content.child(status_chip(theme::primary(), text::PAIRING_AGAIN, true));
         } else if showing {
-            let codes = matter_codes(m.qr.as_ref(), m.manual.as_deref());
+            let codes = matter_codes(m.qr.as_ref(), m.manual.as_deref(), m.payload.as_deref());
             if self.narrow {
                 content = content.child(codes);
             } else {
@@ -1861,13 +1865,18 @@ impl Setup {
                     }
                     s if s.starts_with("plugins-device-") => {
                         let id = match s {
+                            "plugins-device-apple-tv" => "apple-tv",
                             "plugins-device-pin" => "android-tv",
                             "plugins-device-confirm" => "lg-webos",
                             "plugins-device-wol" => "wol",
                             "plugins-device-ps5" => "ps5-remote",
                             _ => "sony-bravia",
                         };
-                        if let Some(offer) = sim::offer(id) {
+                        let offer = plugins::built_in()
+                            .into_iter()
+                            .find(|o| o.id == id)
+                            .or_else(|| sim::offer(id));
+                        if let Some(offer) = offer {
                             let _ = sim::install(&offer);
                         }
                         let (on_hub, entries) = sim::lists();
@@ -1910,8 +1919,11 @@ impl Setup {
             }
         };
         match state {
-            "plugins-device-pin" => {
-                set(d, "host", "192.168.1.60", cx);
+            "plugins-device-apple-tv" | "plugins-device-pin" => {
+                set(d, "host", "192.0.2.42", cx);
+                if id == "apple-tv" {
+                    d.apple_target = d.apple_target(cx).ok();
+                }
                 d.pairing = crate::device_setup::PairState::EnterCode;
             }
             "plugins-device-confirm" => {
@@ -2133,7 +2145,11 @@ fn p_signed_in(setup: &Setup) -> bool {
 }
 
 /// The QR code beside the setup code.
-fn matter_codes(qr: Option<&matter::Qr>, manual: Option<&str>) -> impl IntoElement {
+fn matter_codes(
+    qr: Option<&matter::Qr>,
+    manual: Option<&str>,
+    payload: Option<&str>,
+) -> impl IntoElement {
     div()
         .flex()
         .flex_wrap()
@@ -2144,6 +2160,9 @@ fn matter_codes(qr: Option<&matter::Qr>, manual: Option<&str>) -> impl IntoEleme
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::key())
         .children(qr.map(qr_code))
+        .when_some(payload, |d, text| {
+            d.child(div().text_size(px(12.)).child(format!("For iOS • {text}")))
+        })
         .children(manual.map(|code| {
             div()
                 .flex()

@@ -77,9 +77,35 @@ impl Backend {
 
     /// Sends the settings and waits for the Hub's attempt; blocking, up to [`WIFI_WAIT`] and a
     /// little more.
-    pub fn set_wifi(self, credentials: &Credentials) -> Result<WifiChange, WifiError> {
+    pub fn set_wifi(
+        self,
+        credentials: &Credentials,
+        _selected: Option<hng_core::hub::unit_id::UnitId>,
+    ) -> Result<WifiChange, WifiError> {
         match self {
+            #[cfg(not(target_os = "linux"))]
             Self::Usb => wifi::set_over_usb(credentials, WIFI_WAIT, || {}),
+            #[cfg(target_os = "linux")]
+            Self::Usb => {
+                let opened = hng_core::usb::device::open_hub()?;
+                let mut client = hng_core::usb::client::Client::new(opened.transport);
+                let hub = status::read(opened.model, &mut client)?;
+                // Keep this exact handle until the settings have been sent. A Hub
+                // swapped after selection must never get the network password.
+                if !hub.standard_stock_hub() || hub.unit != _selected {
+                    return Err(UsbError::Os {
+                        detail: "Could not confirm the selected Hub. Reconnect it and go back to the USB step.".into(),
+                    }.into());
+                }
+                wifi::set(
+                    opened.model,
+                    &mut client,
+                    credentials,
+                    WIFI_WAIT,
+                    wifi::POLL_INTERVAL,
+                    || {},
+                )
+            }
             Self::Simulated => {
                 std::thread::sleep(Duration::from_secs(4));
                 Ok(simulated_change(credentials.ssid()))
@@ -184,6 +210,11 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
 
 fn look_usb() -> Detection {
     match status::over_usb() {
+        #[cfg(target_os = "linux")]
+        Ok(found) if matches!(found.system, System::Stock { .. }) && !found.standard_stock_hub() => Detection::Problem {
+            title: "Couldn’t confirm a standard Logitech Hub",
+            detail: "Setup needs a standard Hub with a readable factory ID. Connect one Hub directly, wait for it to start and try again. The Pro 2400 uses Ethernet.".to_owned(),
+        },
         Ok(found) => Detection::Found(found),
         Err(UsbError::NotFound | UsbError::Gone) => Detection::Looking,
         Err(UsbError::NoAnswer { .. }) => Detection::Problem {

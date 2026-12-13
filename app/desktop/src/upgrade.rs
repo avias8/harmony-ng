@@ -170,7 +170,7 @@ impl Setup {
                 .child(item(
                     "1",
                     "Back up and upgrade",
-                    "Save settings on this PC. Keep your devices and activities.",
+                    "Save settings on this computer. Keep your devices and activities.",
                 ))
                 .child(item(
                     "2",
@@ -199,7 +199,7 @@ impl Setup {
                         div()
                             .text_color(theme::warning())
                             .text_size(px(13.))
-                            .child("Keep the Hub powered and this PC awake during the restart."),
+                            .child("Keep the Hub powered and this computer awake during the restart."),
                     )
                 })
                 .child(footer(
@@ -352,7 +352,7 @@ impl Setup {
                     "Choose your remote type. If you have more than one touchscreen, update them one at a time.",
                     body.when(updated,|b|b.child(status_chip(theme::live(),&g.remote_label(),false)))
                         .child(flows::action_row("upgrade-usb","Touchscreen with Harmony-NG",
-                            format!("Back up and install avias8 {version} over USB. Use the PC with the remote’s owner key."),cx,
+                            format!("Back up and install avias8 {version} over USB. Use the computer with the remote’s owner key."),cx,
                             |this,_,cx|this.open_handset(cx)))
                         .child(flows::action_row("upgrade-test","Pair or test buttons",
                             "Companion and Smart Control need no software update. Test a button before pairing again.",cx,
@@ -363,7 +363,7 @@ impl Setup {
             Stage::Summary=>step_layout(self.narrow,hub_illustration(HubLook::Live),"Your Hub is upgraded",
                 "You can return to Matter or Remotes from Manage a Hub at any time.",
                 body.child(details_card(vec![
-                    ("Hub settings","Backed up on this PC".into()),
+                    ("Hub settings","Backed up on this computer".into()),
                     ("Matter",g.home.label().into()),
                     ("Remote software",g.remote_label()),
                     ("Button test",if g.heard {"Button received"}else{"Not confirmed"}.into())]))

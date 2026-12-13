@@ -50,7 +50,7 @@ impl Review {
             Self::Unchecked if updates_only() => ("Do you rely on a touchscreen remote?".to_owned(),
                 "Setup can only update touchscreens already on Harmony-NG. If yours still runs Logitech software, keep both the remote and Hub on Logitech."),
             Self::Unchecked => ("Does your remote have a touchscreen?".to_owned(),
-                "Check it before changing your Hub. Touchscreen remotes need Harmony-NG installed separately. Conversion from Logitech software is unverified. Companion and Smart Control can pair directly."),
+                "Check it first. Touchscreens need a separate install. Conversion from Logitech software is unverified. Companion and Smart Control pair directly."),
             Self::Stock(model) => (format!("Your {model} still runs Logitech software"),
                 "It won’t work with the converted Hub. If you rely on it, go back and keep Logitech for now. Only continue if you have another way to control the Hub."),
             Self::Pending(model) => (format!("Your {model} still needs software"),
@@ -71,6 +71,19 @@ impl Review {
             title,
             detail,
         )
+    }
+}
+
+pub(super) fn drawing(model: &str) -> Model {
+    match model {
+        "Elite" => Model::Elite,
+        "950" => Model::Harmony950,
+        "Touch" => Model::Touch,
+        "Ultimate One" => Model::UltimateOne,
+        "Ultimate Home" => Model::UltimateHome,
+        "Pro 2400" => Model::Pro2400,
+        "" | "Ultimate" => Model::Ultimate,
+        _ => Model::Unknown,
     }
 }
 
@@ -112,11 +125,19 @@ pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, 
     )
 }
 
-fn help(code: &str) -> &'static str {
+pub(crate) fn help(code: &str) -> &'static str {
     match code {
         "stock" if updates_only() => "This preview only updates touchscreens already on Harmony-NG. If you rely on this remote, keep it and its Hub on Logitech software.",
+        "multiple" => "Disconnect other touchscreen remotes or USB network gadgets. Setup needs one remote at a time.",
+        "access" => "Close other Harmony tools. Check that the Harmony-NG USB rule is installed, reconnect the data cable and run Setup as your regular desktop user.",
+        "network" => "The remote is already in USB network mode. Use Check remote in Setup to verify the connection and owner key.",
         "stock" => "The remote reconnected in Logitech USB mode. Check the USB connection again.",
         "stock_identity" => "Logitech USB mode detected. Setup couldn’t confirm the remote’s identity and firmware. Wake the remote and check again.",
+        #[cfg(target_os = "macos")]
+        "driver" => "Check for the remote’s USB Ethernet connection in System Settings → Network. Connect the remote directly with a USB data cable.",
+        #[cfg(target_os = "linux")]
+        "driver" => "Check the remote’s USB Ethernet connection. Install iproute2 and connect only the remote with a data cable.",
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
         "route" => "Another network is using the remote’s address. Disconnect the conflicting network and check again.",
         "owner" => "Use the computer with your remote’s owner key. Make sure the remote’s USB network connection is active.",
@@ -128,6 +149,11 @@ fn help(code: &str) -> &'static str {
         "space" => "Free at least 512 MB on this computer for the backup.",
         "backup" => "Setup couldn’t verify the backup. The software installation was stopped.",
         "bundle" => "The remote software is incomplete or doesn’t match this version. Extract a fresh Setup download.",
+        #[cfg(target_os = "macos")]
+        "tools" => "Setup needs the macOS OpenSSH client. Check that /usr/bin/ssh and /usr/bin/scp are available.",
+        #[cfg(target_os = "linux")]
+        "tools" => "Install the OpenSSH client (ssh, scp and ssh-keygen) and iproute2, then try again.",
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         "tools" => "OpenSSH Client is required. On Windows, enable it under Optional features.",
         "interrupted" => "Setup lost contact with the remote. Keep it powered, wait for it to start and check again.",
         "deploy" | "unconfirmed" => "Installation could not be confirmed. Keep the remote powered, wait for it to start, then check the USB connection again.",
@@ -145,15 +171,22 @@ impl Setup {
     }
 
     pub fn handset_demo(&mut self, state: &str) {
-        if updates_only() && matches!(state, "handset-stock" | "handset-first-install") {
+        if updates_only() && matches!(state, "handset-stock" | "handset-first-install" | "handset-ready") {
             self.handset = Some(Page::Problem("stock".to_owned(), String::new()));
             return;
         }
-        self.handset = Some(Page::Ready(simulated(match state {
-            "handset-stock" => State::Stock,
-            "handset-first-install" => State::FirstInstall,
-            _ => State::Update,
-        })));
+        self.handset = Some(match state {
+            "handset-connect" => Page::Connect,
+            "handset-checking" => Page::Checking,
+            "handset-installing" => Page::Installing(simulated(State::FirstInstall).model),
+            "handset-done" => Page::Done(simulated(State::Installed)),
+            "handset-owner" => Page::Problem("owner".into(), String::new()),
+            "handset-stock" => Page::Ready(simulated(State::Stock)),
+            "handset-first-install" | "handset-ready" => {
+                Page::Ready(simulated(State::FirstInstall))
+            }
+            _ => Page::Ready(simulated(State::Update)),
+        });
     }
 
     fn run_handset(&mut self, cx: &mut Context<Self>) {
@@ -190,7 +223,7 @@ impl Setup {
                             State::Installed
                         } else if upgrading {
                             State::Update
-                        } else if !token.is_empty() {
+                        } else if cfg!(target_os = "linux") || !token.is_empty() {
                             State::Stock
                         } else {
                             State::FirstInstall
@@ -289,23 +322,14 @@ impl Setup {
             Page::Converting(model) | Page::Installing(model) => model.as_str(),
             _ => "",
         };
-        let drawing = match model {
-            "Elite" => Model::Elite,
-            "950" => Model::Harmony950,
-            "Touch" => Model::Touch,
-            "Ultimate One" => Model::UltimateOne,
-            "Ultimate Home" => Model::UltimateHome,
-            "Pro 2400" => Model::Pro2400,
-            "" | "Ultimate" => Model::Ultimate,
-            _ => Model::Unknown,
-        };
+        let drawing = drawing(model);
         let review = self.flow == Some(Flow::Install);
         let standalone = self.flow.is_none();
         let stock = !updates_only() && matches!(page, Page::Ready(h) if h.state == State::Stock);
         let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
             Page::Connect if self.upgrade.is_some() || updates_only() => ("Update your touchscreen remote".to_owned(),
-                "Connect one charged Harmony-NG remote directly to your PC with a USB data cable. Use its USB network connection and the computer with its owner key. Checking won’t change it.", "Check remote"),
+                "Connect one charged Harmony-NG remote directly to your computer with a USB data cable. Use its USB network connection and the computer with its owner key. Checking won’t change it.", "Check remote"),
             Page::Connect if review => ("Check your touchscreen remote".to_owned(),
                 "Keep the Hub plugged in. Use a second USB data cable to connect one charged remote directly to this computer. Checking won’t install anything.", "Check remote"),
             Page::Connect => ("Set up a touchscreen remote".to_owned(),
@@ -336,19 +360,15 @@ impl Setup {
         };
         let back = (!busy && (!done || standalone)).then(|| {
             let label = if stock {
-                "Check again"
+                "Cancel"
             } else if done {
                 "Finish later"
             } else {
                 return_label
             };
             secondary_button("remote-usb-back", label, cx, move |this, _, cx| {
-                if stock {
-                    this.run_handset(cx);
-                } else {
-                    this.handset = None;
-                    cx.notify();
-                }
+                this.handset = None;
+                cx.notify();
             })
             .into_any_element()
         });
@@ -398,11 +418,11 @@ impl Setup {
                     _ => None,
                 }, |v, version| v.child(notice_card(
                     theme::warning(), format!("Logitech firmware {version}"),
-                    "Setup hasn’t been tested on factory-stock remotes. It won’t update older Logitech firmware automatically. If you rely on this remote, go back and keep your Hub on Logitech software.",
+                    "Conversion from stock firmware is unverified. Setup won’t update older Logitech firmware first. If you depend on this remote, cancel and keep it and the Hub on Logitech software.",
                 )))
                 .when(stock, |v| v.child(
-                    notice_card(theme::warning(), "Keep the USB cable connected",
-                        "This unverified step changes the remote before any backup. An interruption can leave it unable to start. Setup won’t update older Logitech firmware first.")))
+                    notice_card(theme::warning(), "This change happens before backup",
+                        "Keep the cable connected. An interruption can leave the remote unable to start. The next step saves and verifies a backup before replacing the interface.")))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
@@ -420,6 +440,7 @@ impl Setup {
                 .when(done && self.backend != Backend::Simulated, |v| {
                     v.child(notice_card(theme::live(),"Backup saved on this computer",
                         if cfg!(windows) {r"Keep the folder %LOCALAPPDATA%\Harmony-NG\Backups\Remotes private."}
+                        else if cfg!(target_os = "linux") {"Keep the remotes folder in your private Harmony-NG backups. The default is ~/.local/state/harmony-ng/backups/remotes."}
                         else {"Keep the folder ~/Library/Application Support/Harmony-NG/Backups/Remotes private."}))
                 }),
             footer(back, button),

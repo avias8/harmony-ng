@@ -11,13 +11,15 @@
 //! Windows: the WLAN API (`wlanapi.dll`, through `windows-sys`, already in the build for
 //! GPUI). Since Windows 11 24H2 it answers "access denied" to apps without location access;
 //! the step then says so and offers Windows' location settings, and typing the name still
-//! works. Elsewhere there is no list (yet): typing only.
+//! works. Linux optionally uses NetworkManager. Typing always works.
 //!
 //! Network names are never logged; they are only drawn.
 
+#[cfg(any(windows, target_os = "linux", test))]
 use std::collections::HashMap;
 
 /// How many rows the list shows at most: the strongest, the computer's own network first.
+#[cfg(any(windows, target_os = "linux", test))]
 pub const MAX_SHOWN: usize = 5;
 
 /// One network, as a row of the list.
@@ -54,8 +56,10 @@ pub enum Security {
     /// Harmony-NG can, once installed.
     Wpa3Only,
     /// 802.1X: a user name and a password, as at work.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     Enterprise,
     /// WEP, from before WPA.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     Wep,
 }
 
@@ -86,10 +90,12 @@ pub enum Scan {
         own_not_on_2_4: bool,
     },
     /// This computer has no Wi-Fi, or it is turned off.
+    #[cfg_attr(not(windows), allow(dead_code))]
     NoWifi,
     /// Windows keeps the list from apps without location access.
     LocationOff,
     /// Something else went wrong; one short line, for the step.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Failed(String),
     /// Not on this system: the step shows the name field only.
     #[cfg_attr(windows, allow(dead_code))]
@@ -98,6 +104,7 @@ pub enum Scan {
 
 /// One access point heard, as the radio reports it.
 #[derive(Debug, Clone)]
+#[cfg(any(windows, target_os = "linux", test))]
 pub struct Heard {
     pub ssid: Vec<u8>,
     /// Its channel's centre frequency, in kHz.
@@ -107,12 +114,14 @@ pub struct Heard {
 }
 
 /// 2.4 GHz: channels 1 to 14.
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn is_2_4_ghz(khz: u32) -> bool {
     (2_400_000..2_500_000).contains(&khz)
 }
 
 /// The security an access point announces, from its information elements (the RSN element,
 /// or the older WPA one) and the "privacy" bit of its capabilities.
+#[cfg(any(windows, test))]
 pub fn security_from_ies(ies: &[u8], privacy: bool) -> Security {
     let mut wpa1 = None;
     let mut rest = ies;
@@ -146,6 +155,7 @@ pub fn security_from_ies(ies: &[u8], privacy: bool) -> Security {
 
 /// The AKM suite types of an RSN or WPA element, given the bytes from its group cipher on:
 /// group cipher (4), pairwise count (2) and suites (4 each), AKM count (2) and suites.
+#[cfg(any(windows, test))]
 fn suites_after_ciphers(body: Option<&[u8]>) -> Option<Vec<u8>> {
     let body = body?;
     let pairwise = usize::from(u16::from_le_bytes([*body.get(4)?, *body.get(5)?]));
@@ -164,6 +174,7 @@ fn suites_after_ciphers(body: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// AKM suite types (IEEE 802.11 table 9-151): 2 and 6 are a password (PSK), 8 and 24 WPA3's
 /// SAE, 18 Enhanced Open; 1, 3, 5 and the others 802.1X.
+#[cfg(any(windows, test))]
 fn from_akms(akms: &[u8]) -> Security {
     if akms.iter().any(|a| matches!(a, 2 | 6)) {
         Security::Personal
@@ -177,6 +188,7 @@ fn from_akms(akms: &[u8]) -> Security {
 /// The rows of the list from what was heard: 2.4 GHz only, hidden networks left out, one
 /// row per name (its strongest access point; joinable if any of them is). The computer's own
 /// network first, then those the Hub can join, each by signal.
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn gather(heard: Vec<Heard>, current: Option<&[u8]>) -> Vec<Network> {
     let mut by_name: HashMap<String, Network> = HashMap::new();
     for ap in heard {
@@ -221,6 +233,10 @@ pub fn scan() -> Scan {
 pub fn open_location_settings() {
     imp::open_location_settings();
 }
+
+#[cfg(target_os = "linux")]
+#[path = "wifi_scan_linux.rs"]
+mod imp;
 
 #[cfg(windows)]
 mod imp {
@@ -397,7 +413,7 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     use super::Scan;
 

@@ -45,7 +45,7 @@ marketplace) plus two:
 | `unpacked_bytes` | The files' size once unpacked, for `fits` |
 | `pairing` | `"matter"` for the Matter bridge: the help shown after its install |
 
-The preview pins Matter 0.3.1 and Apple TV 1.1.0 for v4. Setup requires the Hub to
+Mac Setup and iOS pin Matter 0.3.1 and Apple TV 1.1.0 for v4. Setup requires the Hub to
 report the correct platform and, for Matter, IPv6 availability. Older firmware that
 does not report these capabilities needs an update first. After installation, Setup
 checks that the Hub reports the expected enabled, compatible plugin version.
@@ -107,7 +107,7 @@ client that cannot sign in itself:
 | Sign-in | As above | As above |
 | Library | `library_heading`; the Hub and `FREE_FOR_PLUGINS`; one row per entry: its name, `row_line`, its description, `incompatible`, the `install_button` and `REMOVE`; `INSTALLING` or `REMOVING` on the row that runs | The same |
 | Done | `done(pairing, updated)`; the plugin, version and Hub; for a new Matter bridge, the Matter screen | The same |
-| Matter | After its install, and from the bridge's row (`PAIR`): `matter_heading`; `WHICH_HOME_APP` with one choice per `HomeApp`; the QR code (`SCAN_HINT`) and `SETUP_CODE`; `home_steps(app, Computer)`; `pairing_status`; `PAIR_AGAIN` and `PAIR_AGAIN_DETAIL` while it waits; `no_codes(Computer)` without SSH | `home_steps(app, Phone)` (types the code: the QR code is on the same screen); `no_codes(Phone)` until the codes come over the REST API |
+| Matter | After its install, and from the bridge's row (`PAIR`): `matter_heading`; `WHICH_HOME_APP` with one choice per `HomeApp`; the QR code (`SCAN_HINT`) and `SETUP_CODE`; `home_steps(app, Computer)`; `pairing_status`; `PAIR_AGAIN` and `PAIR_AGAIN_DETAIL` while it waits; `no_codes(Computer)` without SSH | Open Matter on the Hub page. Use setup text from Mac Setup or enter the 11 digits manually. |
 
 Published clients use `release_library`. The built-in offers come first, followed by
 community offers and then installed plugins missing from both catalogs. Each ID
@@ -242,6 +242,12 @@ uncertified bridge (the first Google step says how).
   again with the same code. A bridge already in a home takes another only from that home app's
   own pairing mode (`pairing_status(AlreadyPaired, _)` says where).
 - An update keeps the pairings (`done(Matter, true)`); there is no Matter screen after one.
+
+Mac Setup shows the initial setup text alongside the QR code while the
+unpaired bridge is ready. The iOS app can turn that text into both codes
+locally with Apple's Matter framework on iOS 17.6 or later. A manual code
+alone lacks enough information to reconstruct the original QR. The phone
+clears the displayed codes after a minute or when leaving the screen.
 
 ### Proposed owner-only recovery on iPhone
 
