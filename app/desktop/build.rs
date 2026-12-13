@@ -1,5 +1,5 @@
-// Only local builds with an explicit source folder embed product photos.
-// Keep release builds independent of the iOS checkout and image licenses.
+// The Windows release builder stages only the eight pinned handset images.
+// Local builds without a product directory use the shared drawings.
 fn main() {
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
@@ -28,12 +28,41 @@ fn windows_version() {
         env!("CARGO_PKG_VERSION_PATCH"),
         "0",
     ];
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let icon = out.join("harmony-ng.ico");
+    std::fs::write(&icon, windows_icon()).expect("write Windows icon");
     let rc = include_str!("windows/version.rc")
+        .replace("@ICON@", &icon.to_string_lossy().replace('\\', "/"))
         .replace("@NUMERIC@", &version.join(","))
         .replace("@VERSION@", &version.join("."));
-    let path = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("setup.rc");
+    let path = out.join("setup.rc");
     std::fs::write(&path, rc).expect("write Setup version resource");
     embed_resource::compile_for(path, ["harmony-ng-setup"], embed_resource::NONE)
         .manifest_required()
         .expect("compile Setup version resource");
+}
+
+// ICO accepts PNG frames directly. Reuse the project's existing launcher artwork,
+// keeping Windows Explorer and the taskbar crisp without adding an image encoder.
+#[cfg(windows)]
+fn windows_icon() -> Vec<u8> {
+    let dir = "../../android-app/android/app/src/main/res";
+    let frames = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"];
+    let mut ico = vec![0, 0, 1, 0, frames.len() as u8, 0];
+    let mut images = Vec::new();
+    let first = 6 + frames.len() * 16;
+    for density in frames {
+        let path = format!("{dir}/mipmap-{density}/ic_launcher.png");
+        println!("cargo:rerun-if-changed={path}");
+        let png = std::fs::read(path).expect("read launcher PNG");
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let size = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        assert!((1..=256).contains(&size) && png[16..20] == png[20..24]);
+        ico.extend_from_slice(&[size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
+        ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&((first + images.len()) as u32).to_le_bytes());
+        images.extend_from_slice(&png);
+    }
+    ico.extend_from_slice(&images);
+    ico
 }
