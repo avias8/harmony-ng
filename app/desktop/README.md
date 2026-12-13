@@ -23,6 +23,9 @@ did not detect a supported Hub over USB. Existing-Hub Wi-Fi upgrades have only
 been simulated on that Mac. Avoid using Mac Setup on your only working Hub.
 Touchscreen remote installation is a separate operation.
 
+For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
+for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
+
 ## Linux
 
 For a Hub already running Harmony-NG, [install Companion on its own](linux/companion/README.md).

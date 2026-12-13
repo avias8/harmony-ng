@@ -651,6 +651,13 @@ impl Setup {
                 p.busy = None;
                 match found {
                     Ok((host, auth, read)) => {
+                        #[cfg(target_os = "macos")]
+                        if this.backend == Backend::Usb && p.host.as_ref() != Some(&host) {
+                            p.username.update(cx, |f, cx| {
+                                f.set_text(if auth.auth_enabled { "admin" } else { "" }, cx)
+                            });
+                            p.password.update(cx, |f, cx| f.set_text("", cx));
+                        }
                         p.host = Some(host);
                         p.auth = Some(auth);
                         match read {
@@ -1422,6 +1429,10 @@ impl Setup {
             .child(p.username.clone())
             .child(field_label(text::PASSWORD))
             .child(p.password.clone());
+        #[cfg(target_os = "macos")]
+        if !busy && !turn_on && self.backend == Backend::Usb {
+            content = content.child(crate::macos::autofill_button(cx));
+        }
         if turn_on {
             content = content
                 .child(field_label(text::PASSWORD_AGAIN))

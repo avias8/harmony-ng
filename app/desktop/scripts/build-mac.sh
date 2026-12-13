@@ -41,8 +41,17 @@ done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 rm -rf "$work"
 
-codesign --force --options runtime --sign "${IDENTITY:--}" --timestamp=none "$app"
-codesign --verify --strict "$app"
+# For website-matched AutoFill, specify a matching Mac profile and signing identity.
+if [ -n "${HNG_MAC_PROFILE:-}" ]; then
+  : "${IDENTITY:?Set IDENTITY to the certificate for HNG_MAC_PROFILE}"
+  python3 ../apple-passwords/sign.py mac "$app"
+else
+  if [ -f "$app/Contents/embedded.provisionprofile" ]; then
+    unlink "$app/Contents/embedded.provisionprofile"
+  fi
+  codesign --force --options runtime --sign "${IDENTITY:--}" --timestamp=none "$app"
+  codesign --verify --strict "$app"
+fi
 echo "Built $app"
 
 if [ -n "$into" ]; then

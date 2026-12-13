@@ -52,6 +52,7 @@ windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi"] }
 
 # App Translocation (src/macos.rs): the Security framework takes and gives CFURLs.
 [target.'cfg(target_os = "macos")'.dependencies]
+hng-apple-passwords = { path = "../apple-passwords" }
 core-foundation = "0.10"
 gpui_platform = { version = "0.3", features = ["font-kit"] }
 
