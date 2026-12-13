@@ -255,7 +255,9 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
         cJSON *e = NULL;
         cJSON_ArrayForEach(e, cat) {
             char why[128];
-            int ok = plugin_mgr_version_ok(e, why, sizeof(why)) == 0 && plugin_mgr_platform_ok(e, why, sizeof(why)) == 0;
+            int ok = plugin_mgr_version_ok(e, why, sizeof(why)) == 0 && plugin_mgr_platform_ok(e, why, sizeof(why)) == 0 &&
+                     plugin_mgr_offer_ok(e, why, sizeof(why)) == 0;
+            cJSON_DeleteItemFromObjectCaseSensitive(e, "incompatible_reason");
             cJSON_DeleteItemFromObjectCaseSensitive(e, "compatible");
             cJSON_AddBoolToObject(e, "compatible", ok);
             if (!ok) cJSON_AddStringToObject(e, "incompatible_reason", why);

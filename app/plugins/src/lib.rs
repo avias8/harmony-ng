@@ -77,6 +77,9 @@ pub const PS3_BD_REMOTE_ID: &str = "ps3-bd-remote";
 /// The parts of a plugin's manifest the apps read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
+    /// Hub check of the recorded release URL for a fork pin. Older Hubs omit it.
+    #[serde(default)]
+    pub fork_source: Option<bool>,
     #[serde(default)]
     pub kind: Kind,
     #[serde(default)]
@@ -272,9 +275,8 @@ fn apple_tv_transition(id: &str, a: &str, b: &str) -> bool {
 
 /// Whether an installed plugin and an offer of the same id are one plugin: their homepages'
 /// repositories (`github.com/owner/repo`, whatever the path after it), else their authors.
-/// For Apple TV the homepage is required because another plugin shares its id.
-/// (The Hub records where it installed a plugin from in `.source.json`, but `GET /api/plugins`
-/// does not report it.)
+/// Without source metadata the Apple TV entry is protected from replacement.
+/// Newer Hubs check fork pins against the recorded source without disclosing the URL.
 pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     fn repo(url: &str) -> String {
         let url = url.trim().to_ascii_lowercase();
@@ -294,6 +296,18 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
         s.map(String::as_str).filter(|s| !s.trim().is_empty())
     }
     let manifest = installed.manifest.as_ref();
+    if matches!(installed.id.as_str(), "apple-tv" | matter::MATTER_ID) {
+        if let Some(known) = manifest.and_then(|m| m.fork_source) {
+            // A failed Hub source check is final. A successful check must
+            // still agree with the package identity used by the pairing UI.
+            if !known || installed.id != offer.id || offer.source != Source::BuiltIn {
+                return false;
+            }
+            if manifest.and_then(|m| m.homepage.as_deref()).is_none() {
+                return true;
+            }
+        }
+    }
     if let (Some(a), Some(b)) = (
         given(manifest.and_then(|m| m.homepage.as_ref())),
         given(offer.homepage.as_ref()),
@@ -851,6 +865,24 @@ pub(crate) mod tests {
         assert_eq!(without_pins.len(), 1);
         assert_eq!(without_pins[0].id(), "roku-ecp");
         assert!(without_pins[0].can_install());
+    }
+
+    #[test]
+    fn hub_source_check_takes_precedence_over_the_manifest_homepage() {
+        for pin in built_in() {
+            let mut plugin = installed(&pin.id, "0.0.1");
+            plugin.manifest = Some(Manifest {
+                homepage: pin.homepage.clone(),
+                fork_source: Some(false),
+                ..Default::default()
+            });
+            assert!(!same_source(&plugin, &pin));
+            plugin.manifest.as_mut().unwrap().fork_source = Some(true);
+            assert!(same_source(&plugin, &pin));
+            plugin.manifest.as_mut().unwrap().homepage =
+                Some("https://example.invalid/other".into());
+            assert!(!same_source(&plugin, &pin));
+        }
     }
 
     #[test]

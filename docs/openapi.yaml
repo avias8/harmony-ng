@@ -4797,7 +4797,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. The bundled array lists plugin ids that can be restored offline. Remote profiles have kind remote and can be running without a pid. stopped is true after a stop request (the watchdog does not restart it). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. The fork reports platform and ipv6_available. For Apple TV and Matter, manifest.fork_source indicates whether the recorded source matches the installed fork release. Admin role only. The bundled array lists plugin ids that can be restored offline. Remote profiles have kind remote and can be running without a pid. stopped is true after a stop request (the watchdog does not restart it). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -4895,7 +4895,7 @@ paths:
       tags:
         - Plugins
       summary: List plugins offered by the configured repositories
-      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition), plus repository (the list it came from). Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
+      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition), plus repository (the list it came from). The Hub reserves apple-tv and harmony-matter for the fork catalog. Check compatible and incompatible_reason before offering installation or updates. These reflect the Hub version, platform, Matter IPv6 availability and installed source. The cache lasts 10 minutes. Use refresh=1 to fetch the repositories again.
       parameters:
         - name: refresh
           in: query
@@ -4932,6 +4932,7 @@ paths:
               example:
                 ok: true
                 repositories:
+                  - https://raw.githubusercontent.com/avias8/harmony-ng-plugins/preview/repository.json
                   - https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/repository.json
     post:
       tags:
@@ -4966,6 +4967,7 @@ paths:
               example:
                 ok: true
                 repositories:
+                  - https://raw.githubusercontent.com/avias8/harmony-ng-plugins/preview/repository.json
                   - https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/repository.json
                   - https://raw.githubusercontent.com/user/repo/main/repository.json
         '400':
@@ -4985,6 +4987,8 @@ paths:
         - `url`: the Hub downloads the .tar.gz (at most 1 MB) and checks it against `sha256` (from the request, or from the marketplace entry of that URL). Without either the install is refused. With `dev: true` the URL is a raw manifest.json (or its folder) and the files the manifest lists are installed without an archive (development only); `sha256` is then refused, as raw files cannot be checked.
         - `bundled`: restore a missing data-only plugin from the firmware by id. Send this field alone. The Hub advertises available ids in GET /api/plugins.
         - `archive_base64`: the .tar.gz archive itself, base64 encoded, at most 1 MB (an upload, or the browser download used when the Hub could not download the URL). It needs `sha256`, or `dev: true` for a local build.
+
+        Release updates preserve plugin data. Uninstalling deletes it. The Hub refuses to switch a recorded repository during an update. Apple TV and Matter require matching fork release URLs and a known fork source when updating. A verified proxy upload can recover its source from the cached catalog by id, version and digest.
 
         The upload is base64 inside JSON only. The archive is checked before it is unpacked (no absolute paths, no `..`, no symbolic or hard links), the manifest is validated (safe id, version, a remote input definition or a device entrypoint in the archive, config_fields an array of objects with a key), and the unpacked size is compared with the free space of /tmp and of /data (256 KB stay free). The new version is copied next to the installed one and replaces it only when every file was written; on any error the installed version stays.
       requestBody:
