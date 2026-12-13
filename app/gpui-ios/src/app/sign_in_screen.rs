@@ -102,7 +102,10 @@ impl HngApp {
 
     pub(super) fn sign_in_view(&self, available: f32, cx: &mut Context<Self>) -> AnyElement {
         // Leave both fields and the submit button visible above the software keyboard.
-        let compact = available < 570.;
+        // Reserve the second action’s height before sizing decorative artwork.
+        let two_actions = !cfg!(feature = "manual-hub-selection");
+        let art_space = available - if two_actions { 60. } else { 0. };
+        let compact = art_space < 570.;
         let address = self
             .hub
             .as_ref()
@@ -116,7 +119,7 @@ impl HngApp {
             .gap_3()
             .px(if compact { px(0.) } else { px(8.) });
         if !compact {
-            let width = ((available - 452.) / 2.1).clamp(82., 150.);
+            let width = ((art_space - 452.) / 2.1).clamp(56., 150.);
             form = form.child(
                 div()
                     .flex()
@@ -215,7 +218,7 @@ impl HngApp {
                         this.sign_in(cx)
                     })),
             );
-        if !cfg!(feature = "manual-hub-selection") && !self.signing_in {
+        if two_actions && !self.signing_in {
             form = form.child(
                 ui::button("sign-in-once", "Sign in once", ui::Tone::Tonal).on_click(cx.listener(
                     |this, _: &ClickEvent, window, cx| {
@@ -236,8 +239,8 @@ impl HngApp {
                         }
                     })),
             );
-        } else if cfg!(target_os = "ios") && !compact && !cfg!(feature = "manual-hub-selection") {
-            let message = "If you remember this Hub, unlock it next time with Face ID, Touch ID or your passcode.";
+        } else if cfg!(target_os = "ios") && !compact && two_actions {
+            let message = "Unlock saved logins with Face ID, Touch ID or your passcode.";
             form = form.child(
                 div()
                     .mt_2()
