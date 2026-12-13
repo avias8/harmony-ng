@@ -26,7 +26,7 @@ await t.check('render only visible devices, escape names, open a remote without 
   const calls = [];
   const app = {
     userRole: 'user', inventory: { devices: [
-      { id: '5', name: 'Kitchen <TV>' }, { id: '6', name: 'Hidden', hideInDevicesTab: true },
+      { id: '5', name: 'Kitchen <TV>', model: 'TV <model>', manufacturer: '<maker>', icon: '<icon>', type: null }, { id: '6', name: 'Hidden', hideInDevicesTab: true },
     ] },
     activitiesData: {},
     switchTab: tab => calls.push(tab), startActivity: id => calls.push(id),
@@ -34,7 +34,7 @@ await t.check('render only visible devices, escape names, open a remote without 
   const root = document.createElement('div');
   const container = { firstElementChild: root };
   renderLauncher(container, app, [{id: '9', name: '<Film>', type: 'movie'}]);
-  assert.doesNotMatch(container.innerHTML, /Hidden|data-manage|<Film>|<TV>/);
+  assert.doesNotMatch(container.innerHTML, /Hidden|data-manage|<Film>|<TV>|<model>|<maker>|<icon>/);
   assert.match(container.innerHTML, /Kitchen &lt;TV&gt;/);
   const select = dataset => root.fire('click', {target: {closest: () => ({dataset})}});
   await select({device:'5'});

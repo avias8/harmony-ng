@@ -9,6 +9,12 @@ const drawings = {
   music: '<circle cx="46" cy="37" r="31"/><circle cx="46" cy="37" r="10"/><circle cx="46" cy="37" r="1"/><path d="M23 37a23 23 0 0 1 23-23M30 37a16 16 0 0 1 16-16M85 14v27L68 58m-4 4 7-7" />',
 };
 
+// Hub fields only select a built-in drawing. Only the fixed size enters its SVG.
+function deviceArtwork(d) {
+  const text = value => typeof value === 'string' ? value : '';
+  return getRawDeviceIconSvg(text(d.type), text(d.manufacturer), text(d.model), text(d.icon), 24);
+}
+
 function artwork(a) {
   const type = [a.icon, a.type].join(' ').toLowerCase();
   const kind = /game|playstation|xbox|nintendo/.test(type) ? 'game'
@@ -49,7 +55,7 @@ export function renderLauncher(container, app, activities) {
     ${devices.length || manage ? heading('devices', 'ir', manage) : ''}
     ${devices.length ? `<div class="device-shortcuts">${devices.map(d => `
       <button type="button" data-device="${escapeHtml(d.id)}">
-        <span aria-hidden="true">${getRawDeviceIconSvg(d.type, d.manufacturer, d.model, d.icon, 24)}</span>
+        <span aria-hidden="true">${deviceArtwork(d)}</span>
         <strong>${escapeHtml(d.name)}</strong>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
       </button>`).join('')}</div>` : manage ? `<div class="card muted">${t(allDevices.length ? 'devices_all_hidden' : 'studio_no_devices_stored')}</div>` : ''}
