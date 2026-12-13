@@ -21,7 +21,12 @@ export function setOtaSource(url, hubDefault) {
   // Discard an inherited upstream source, keeping user mirrors intact.
   if (tidy(url).startsWith('https://raw.githubusercontent.com/iranl/harmony-ng/ota')) url = '';
   current = typeof url === 'string' ? url.trim() : '';
-  if (hubDefault !== undefined) official = tidy(hubDefault) === T64_OTA_URL ? T64_OTA_URL : DEFAULT_OTA_URL;
+  if (hubDefault !== undefined) {
+    // A Hub on upstream firmware still reports its own platform before the fork upgrade.
+    const platform = tidy(hubDefault);
+    official = platform === T64_OTA_URL || platform === 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64'
+      ? T64_OTA_URL : DEFAULT_OTA_URL;
+  }
 }
 
 /** The official stable branch of the Hub's platform: ota4, or ota4-time64 on a v4-time64 Hub. */

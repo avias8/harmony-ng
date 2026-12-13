@@ -23,7 +23,12 @@ export function setOtaSource(url, hubDefault) {
   // Discard an inherited upstream source, keeping user mirrors intact.
   if (tidy(url).startsWith('https://raw.githubusercontent.com/iranl/harmony-ng/ota')) url = '';
   current = typeof url === 'string' ? url.trim() : '';
-  if (hubDefault !== undefined) official = tidy(hubDefault) === T64_OTA_URL ? T64_OTA_URL : DEFAULT_OTA_URL;
+  if (hubDefault !== undefined) {
+    // A Hub on upstream firmware still reports its own platform before the fork upgrade.
+    const platform = tidy(hubDefault);
+    official = platform === T64_OTA_URL || platform === 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64'
+      ? T64_OTA_URL : DEFAULT_OTA_URL;
+  }
 }
 
 /** The official stable branch of the Hub's platform: ota4, or ota4-time64 on a v4-time64 Hub. */
@@ -41,6 +46,12 @@ export function officialBetaSource() {
 export function isOfficialSource(url) {
   const u = tidy(url);
   return u === DEFAULT_OTA_URL || u === T64_OTA_URL;
+}
+
+/** A bundle-only notice must never start an in-place update on a fork or inherited channel. */
+export function isReleaseChannel(url) {
+  const source = tidy(url).replace('https://raw.githubusercontent.com/iranl/harmony-ng/', 'https://raw.githubusercontent.com/avias8/harmony-ng/');
+  return isOfficialSource(source) || [V3_OTA_URL, BETA_OTA_URL, T64_BETA_OTA_URL].includes(source);
 }
 
 /** The source without a trailing slash or the old /bin/mips suffix (update.sh strips it too). */
