@@ -50,6 +50,7 @@ struct Fake {
     revoked: Cell<bool>,
     mismatch: Cell<bool>,
     wrong_role: Cell<bool>,
+    ambiguous_logout: Cell<bool>,
     auth_off: Cell<bool>,
     stale_after_create: Cell<u8>,
     labels: RefCell<Vec<(String, String, String, String)>>,
@@ -67,6 +68,7 @@ impl Fake {
             revoked: Cell::new(false),
             mismatch: Cell::new(false),
             wrong_role: Cell::new(false),
+            ambiguous_logout: Cell::new(false),
             auth_off: Cell::new(false),
             stale_after_create: Cell::new(0),
             labels: Default::default(),
@@ -84,20 +86,20 @@ impl Fake {
             .filter(|(_, p, _)| p.starts_with(key))
             .count()
     }
-    fn client<'a>(&'a self, v: &'a Memory) -> Accounts<'a> {
+    fn client<'a>(&'a self, v: &'a dyn Vault) -> Accounts<'a> {
         Accounts {
             wire: self,
             vault: v,
             app: App::Setup,
         }
     }
-    fn save(&self, v: &Memory) -> Access {
+    fn save(&self, v: &dyn Vault) -> Access {
         let access = self
             .client(v)
             .sign_in(
                 &self.target(),
                 self.user.get(),
-                "fixture",
+                "fixture-test",
                 Mode::Remember,
                 &Attempt::default(),
             )
@@ -162,15 +164,18 @@ impl Wire for Fake {
                     input["action"] == "auth"
                         && input["authEnabled"] == true
                         && input["authUsername"] == user
-                        && input["authPassword"] == "fixture"
+                        && input["authPassword"] == "fixture-test"
                 );
                 self.auth_off.set(false);
                 self.peer.borrow_mut().auth = true;
-                reply(200, json!({"ok":true}))
+                reply(
+                    200,
+                    json!({"ok":true, "auth_enabled":true, "to_check":{"users":[{"role":"user"}]}}),
+                )
             }
             ("POST", "/api/auth/token") => {
                 assert!(token.is_none());
-                if body()["username"] != user || body()["password"] != "fixture" {
+                if body()["username"] != user || body()["password"] != "fixture-test" {
                     return reply(401, json!({"error":"discard server text"}));
                 }
                 reply(
@@ -220,6 +225,9 @@ impl Wire for Fake {
             }
             ("DELETE", p) if p.starts_with("/api/auth/tokens?id=tok_") => {
                 assert!(token.is_some_and(|s| hex(s, "pat_", 32)));
+                if self.ambiguous_logout.get() {
+                    return reply(200, json!({}));
+                }
                 reply(200, json!({"ok":true}))
             }
             _ => panic!("unexpected account route"),
@@ -262,13 +270,53 @@ fn password_manager_is_never_a_login_target() {
 }
 
 #[test]
+fn malformed_revocation_is_never_reported_as_a_success() {
+    let hub = Fake::new();
+    let v = Memory::default();
+    let signed = hub.save(&v);
+    hub.ambiguous_logout.set(true);
+    assert!(matches!(
+        hub.client(&v).sign_out(&signed),
+        Err(Error::Unconfirmed)
+    ));
+    assert!(hub.client(&v).profiles().unwrap().is_empty());
+}
+
+#[test]
+fn invalid_first_account_data_stops_before_contacting_the_hub() {
+    let hub = Fake::new();
+    let v = Memory::default();
+    let h = hub.target();
+    for (name, secret) in [
+        ("admin", "short"),
+        ("bad:name", "test test"),
+        ("admin", "\0testtest"),
+        ("admin", "testtest\n"),
+        ("admin", &"界".repeat(43)),
+        (&"a".repeat(32), "testtest"),
+    ] {
+        assert!(hub
+            .client(&v)
+            .create_admin(&h, name, secret, secret, Mode::Once, &Attempt::default())
+            .is_err());
+    }
+    assert!(hub.calls.borrow().is_empty());
+}
+
+#[test]
 fn admin_uses_a_session_once_and_can_revoke_it() {
     let hub = Fake::new();
     let vault = Memory::default();
     let a = hub.client(&vault);
     let h = hub.target();
     let access = a
-        .sign_in(&h, " admin ", "fixture", Mode::Once, &Attempt::default())
+        .sign_in(
+            &h,
+            " admin ",
+            "fixture-test",
+            Mode::Once,
+            &Attempt::default(),
+        )
         .unwrap();
     assert!(access.profile().is_none());
     assert_eq!(hub.count("/api/auth/tokens"), 0);
@@ -317,7 +365,13 @@ fn wrong_password_and_disabled_auth_never_create_access() {
     ));
     hub.auth_off.set(true);
     assert!(matches!(
-        a.sign_in(&h, "admin", "fixture", Mode::Remember, &Attempt::default()),
+        a.sign_in(
+            &h,
+            "admin",
+            "fixture-test",
+            Mode::Remember,
+            &Attempt::default()
+        ),
         Err(Error::AuthOff)
     ));
     assert_eq!(hub.count("/api/auth/tokens"), 0);
@@ -342,18 +396,57 @@ fn same_address_replacement_and_cancelled_selection_never_send_credentials() {
         .unwrap()
         .is_none());
     assert!(matches!(
-        a.sign_in(&h, "admin", "fixture", Mode::Once, &Attempt::default()),
+        a.sign_in(&h, "admin", "fixture-test", Mode::Once, &Attempt::default()),
         Err(Error::Changed)
     ));
     let c = Attempt::default();
     c.cancel();
     assert!(matches!(
-        a.sign_in(&hub.target(), "admin", "fixture", Mode::Once, &c),
+        a.sign_in(&hub.target(), "admin", "fixture-test", Mode::Once, &c),
         Err(Error::Cancelled)
     ));
     assert!(!c.current(&Attempt::default()));
     assert!(matches!(a.sign_out(&access), Err(Error::Unconfirmed)));
     assert_eq!(hub.calls.borrow().len(), marker);
+}
+
+#[test]
+fn companion_startup_only_returns_to_a_single_trusted_hub() {
+    let hub = Fake::new();
+    let v = Memory::default();
+    let mut a = hub.client(&v);
+    let first = found("unit-a", 1);
+    let other = found("unit-b", 2);
+    let choices = [first.clone(), other.clone()];
+    assert!(a.startup_hub(&choices).is_none());
+    a.app = App::Companion;
+    let remember = || {
+        a.sign_in(
+            &hub.target(),
+            hub.user.get(),
+            "fixture-test",
+            Mode::Remember,
+            &Attempt::default(),
+        )
+        .unwrap()
+    };
+    let _first = remember();
+    assert_eq!(a.startup_hub(&choices), Some(first.address));
+    assert!(a.startup_hub(&[]).is_none());
+    assert!(a.startup_hub(&[found("unit-a", 3)]).is_none());
+    assert!(a.startup_hub(&[found("unit-b", 1)]).is_none());
+    assert!(a
+        .startup_hub(&[found("unit-a", 1), found("unit-b", 1)])
+        .is_none());
+    assert!(a
+        .startup_hub(&[mdns::FoundHub {
+            auth: false,
+            ..first
+        }])
+        .is_none());
+    hub.user.set("other");
+    let _second = remember();
+    assert!(a.startup_hub(&choices).is_none());
 }
 
 #[test]
@@ -425,8 +518,14 @@ fn old_firmware_storage_denial_and_role_mismatch_do_not_persist_or_escalate() {
     hub.role.set("user");
     hub.old.set(true);
     let login = || {
-        a.sign_in(&h, "guest", "fixture", Mode::Remember, &Attempt::default())
-            .unwrap()
+        a.sign_in(
+            &h,
+            "guest",
+            "fixture-test",
+            Mode::Remember,
+            &Attempt::default(),
+        )
+        .unwrap()
     };
     assert_eq!(login().notice, Some(ONCE_ONLY));
     hub.old.set(false);
@@ -449,7 +548,13 @@ fn no_identity_means_no_auto_reuse_or_persistent_grant() {
     let h = Target::from_probe(hub.target().ip(), None, None).unwrap();
     assert!(!h.identified());
     let s = a
-        .sign_in(&h, "admin", "fixture", Mode::Remember, &Attempt::default())
+        .sign_in(
+            &h,
+            "admin",
+            "fixture-test",
+            Mode::Remember,
+            &Attempt::default(),
+        )
         .unwrap();
     assert_eq!(s.notice, Some(ONCE_ONLY));
     assert!(a.restore(&h, None, &Attempt::default()).unwrap().is_none());
@@ -465,14 +570,14 @@ fn stale_reply_and_status_identity_change_cannot_commit() {
     let attempt = Attempt::default();
     hub.mismatch.set(true);
     assert!(matches!(
-        a.sign_in(&h, "admin", "fixture", Mode::Remember, &attempt),
+        a.sign_in(&h, "admin", "fixture-test", Mode::Remember, &attempt),
         Err(Error::Changed)
     ));
     assert_eq!(hub.count("/api/auth/tokens"), 0);
     hub.mismatch.set(false);
     *hub.cancel.borrow_mut() = Some(attempt.clone());
     assert!(matches!(
-        a.sign_in(&h, "admin", "fixture", Mode::Remember, &attempt),
+        a.sign_in(&h, "admin", "fixture-test", Mode::Remember, &attempt),
         Err(Error::Cancelled)
     ));
     assert_eq!(hub.count("/api/auth/tokens?id="), 1);
@@ -490,25 +595,176 @@ fn fresh_setup_creates_a_local_admin_once_without_a_saved_selection() {
     let target = hub.target();
     let attempt = Attempt::default();
     assert!(a
-        .create_admin(&target, "admin", "fixture", "other", &attempt)
+        .create_admin(
+            &target,
+            "admin",
+            "fixture-test",
+            "other",
+            Mode::Once,
+            &attempt
+        )
         .is_err());
     let cancelled = Attempt::default();
     cancelled.cancel();
     assert!(a
-        .create_admin(&target, "admin", "fixture", "fixture", &cancelled)
+        .create_admin(
+            &target,
+            "admin",
+            "fixture-test",
+            "fixture-test",
+            Mode::Remember,
+            &cancelled
+        )
         .is_err());
     assert_eq!(hub.count("/api/system-action"), 0);
     let signed = a
-        .create_admin(&target, "admin", "fixture", "fixture", &attempt)
+        .create_admin(
+            &target,
+            "admin",
+            "fixture-test",
+            "fixture-test",
+            Mode::Once,
+            &attempt,
+        )
         .unwrap();
     assert_eq!(hub.stale_after_create.get(), 0);
     assert_eq!(signed.username(), "admin");
     assert!(signed.profile().is_none() && a.profiles().unwrap().is_empty());
     assert!(a
-        .create_admin(&target, "admin", "fixture", "fixture", &attempt)
+        .create_admin(
+            &target,
+            "admin",
+            "fixture-test",
+            "fixture-test",
+            Mode::Once,
+            &attempt
+        )
         .is_err());
     assert_eq!(hub.count("/api/system-action"), 1);
     assert_eq!(hub.count("/api/auth/tokens"), 0);
+}
+
+#[test]
+fn owner_can_choose_remember_at_setup_then_return_or_revoke_without_a_password() {
+    let hub = Fake::new();
+    let vault = Memory::default();
+    hub.peer.borrow_mut().auth = false;
+    hub.auth_off.set(true);
+    let target = hub.target();
+    let attempt = Attempt::default();
+    let mut control = hub.client(&vault);
+    control.app = App::Companion;
+    assert!(control
+        .create_admin(
+            &target,
+            "admin",
+            "fixture-test",
+            "fixture-test",
+            Mode::Remember,
+            &attempt
+        )
+        .is_err());
+    assert_eq!(hub.count("/api/system-action"), 0);
+    let initial = hub
+        .client(&vault)
+        .create_admin(
+            &target,
+            "admin",
+            "fixture-test",
+            "fixture-test",
+            Mode::Remember,
+            &attempt,
+        )
+        .unwrap();
+    assert!(initial.profile().is_some());
+    assert!(initial.review_existing);
+    drop(initial);
+    let resumed = hub
+        .client(&vault)
+        .restore(&target, None, &Attempt::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.username(), "admin");
+    assert_eq!(hub.count("/api/system-action"), 1);
+    assert_eq!(
+        hub.calls
+            .borrow()
+            .iter()
+            .filter(|(_, path, _)| path == "/api/auth/token")
+            .count(),
+        1
+    );
+    assert!(control
+        .restore(&target, None, &Attempt::default())
+        .unwrap()
+        .is_none());
+    hub.client(&vault).sign_out(&resumed).unwrap();
+    assert!(hub.client(&vault).profiles().unwrap().is_empty());
+}
+
+/// The real Windows vault crosses a process boundary. Only a unique test
+/// namespace and a synthetic server-side display label cross via environment.
+/// Both processes use Fake as the entire network transport.
+#[cfg(windows)]
+#[test]
+#[ignore = "explicit opt-in, disposable Windows credential and second process"]
+fn windows_setup_relaunches_without_password_and_revokes_its_own_grant() {
+    const KEY: &str = "HNG_DISPOSABLE_ACCOUNT_TEST_SCOPE";
+    const LABEL: &str = "HNG_DISPOSABLE_ACCOUNT_TEST_LABEL";
+    let hub = Fake::new();
+    let target = hub.target();
+    if let Ok(scope) = std::env::var(KEY) {
+        assert!(!scope.is_empty() && scope.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
+        let label = std::env::var(LABEL).unwrap();
+        hub.labels.borrow_mut().push((
+            "tok_00000001".into(),
+            label,
+            "admin".into(),
+            "admin".into(),
+        ));
+        let vault = SystemVault { test_scope: scope };
+        let api = hub.client(&vault);
+        let access = api
+            .restore(&target, None, &Attempt::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(access.username(), "admin");
+        assert!(hub
+            .calls
+            .borrow()
+            .iter()
+            .all(|(_, p, _)| p != "/api/auth/token"));
+        assert!(vault.entries(App::Companion).unwrap().is_empty());
+        api.sign_out(&access).unwrap();
+        assert_eq!(hub.count("/api/auth/tokens?id="), 1);
+        return;
+    }
+    let scope = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let vault = SystemVault {
+        test_scope: scope.clone(),
+    };
+    assert!(vault.entries(App::Setup).unwrap().is_empty());
+    let profile = hub.save(&vault).profile().unwrap().clone();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "tests::windows_setup_relaunches_without_password_and_revokes_its_own_grant",
+        ])
+        .env(KEY, scope)
+        .env(LABEL, &profile.label)
+        .status();
+    let empty = vault.entries(App::Setup);
+    vault.delete(App::Setup, &profile).unwrap();
+    assert!(child.unwrap().success());
+    assert!(empty.unwrap().is_empty());
 }
 
 #[test]

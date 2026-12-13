@@ -37,6 +37,12 @@ pub fn question() -> Vec<u8> {
 /// The Hub an answer describes, if it is one: its TXT record holds an `id`. `from` is the
 /// address the answer came from, used when it has no A record.
 pub fn read_answer(packet: &[u8], from: Ipv4Addr) -> Option<FoundHub> {
+    parse_answer(packet, from, false)
+}
+
+// A browse reply can be partial. A credential check requires a fresh,
+// unambiguous response from the selected address on the expected service.
+fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHub> {
     let count = |at: usize| -> Option<usize> {
         Some(usize::from(u16::from_be_bytes([
             *packet.get(at)?,
@@ -55,29 +61,61 @@ pub fn read_answer(packet: &[u8], from: Ipv4Addr) -> Option<FoundHub> {
     }
     let mut txt: HashMap<String, String> = HashMap::new();
     let mut address = None;
+    let mut service_port = None;
+    let mut txt_seen = false;
     for _ in 0..records {
         at = skip_name(packet, at)?;
         let kind = count(at)?;
         let length = count(at + 8)?;
         let data = packet.get(at + 10..at + 10 + length)?;
         match kind {
+            33 if directed => {
+                if service_port.is_some() || length < 7 {
+                    return None;
+                }
+                service_port = Some(u16::from_be_bytes([data[4], data[5]]));
+            }
             16 => {
+                if directed && txt_seen {
+                    return None;
+                }
+                txt_seen = true;
                 let mut rest = data;
                 while let [len, tail @ ..] = rest {
                     let len = usize::from(*len);
-                    let Some(item) = tail.get(..len) else { break };
+                    let Some(item) = tail.get(..len) else {
+                        if directed {
+                            return None;
+                        }
+                        break;
+                    };
                     if let Ok(item) = std::str::from_utf8(item) {
                         if let Some((key, value)) = item.split_once('=') {
+                            if directed && matches!(key, "id" | "auth") && txt.contains_key(key) {
+                                return None;
+                            }
                             txt.insert(key.to_owned(), value.to_owned());
                         }
                     }
                     rest = &tail[len..];
                 }
             }
-            1 if length == 4 => address = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3])),
+            1 if length == 4 => {
+                if directed && address.is_some() {
+                    return None;
+                }
+                address = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]))
+            }
             _ => {}
         }
         at += 10 + length;
+    }
+    if directed
+        && (service_port != Some(super::PORT)
+            || address != Some(from)
+            || !matches!(txt.get("auth").map(String::as_str), Some("0" | "1")))
+    {
+        return None;
     }
     let id = txt.remove("id").filter(|id| !id.is_empty())?;
     Some(FoundHub {
@@ -109,7 +147,7 @@ fn checked_answer(buf: &[u8], peer: Ipv4Addr, query_id: [u8; 2]) -> Option<Found
     if buf.get(..2)? != query_id {
         return None;
     }
-    let hub = read_answer(buf, peer)?;
+    let hub = parse_answer(buf, peer, true)?;
     (hub.address == peer && super::valid_id(&hub.id)).then_some(hub)
 }
 
@@ -137,4 +175,65 @@ pub(crate) fn identity(ip: IpAddr) -> Option<FoundHub> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const ID: [u8; 2] = [0x87, 0x54];
+    const PEER: Ipv4Addr = Ipv4Addr::new(192, 168, 7, 25);
+
+    fn answer(txt: &[&str], port: u16) -> Vec<u8> {
+        let mut msg = vec![ID[0], ID[1], 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 3];
+        let mut record = |kind: u16, data: &[u8]| {
+            msg.push(0);
+            msg.extend_from_slice(&kind.to_be_bytes());
+            msg.extend_from_slice(&[0, 1, 0, 0, 0, 30]);
+            msg.extend_from_slice(&(data.len() as u16).to_be_bytes());
+            msg.extend_from_slice(data);
+        };
+        record(12, &[0]);
+        let [hi, lo] = port.to_be_bytes();
+        record(33, &[0, 0, 0, 0, hi, lo, 0]);
+        let mut body = Vec::new();
+        for item in txt {
+            body.push(item.len() as u8);
+            body.extend_from_slice(item.as_bytes());
+        }
+        record(16, &body);
+        record(1, &PEER.octets());
+        msg
+    }
+
+    #[test]
+    fn directed_identity_requires_exact_question_peer_and_service() {
+        let txt = &["id=unit-1", "name=Den", "auth=1"];
+        let packet = answer(txt, 8089);
+        let found = checked_answer(&packet, PEER, ID).unwrap();
+        assert_eq!(found.id, "unit-1");
+        assert!(found.auth);
+        assert!(checked_answer(&packet, PEER, [1, 2]).is_none());
+        assert!(checked_answer(&packet, Ipv4Addr::LOCALHOST, ID).is_none());
+        assert!(checked_answer(&answer(txt, 9090), PEER, ID).is_none());
+        for n in 0..packet.len() {
+            assert!(checked_answer(&packet[..n], PEER, ID).is_none());
+        }
+    }
+
+    #[test]
+    fn missing_or_ambiguous_identity_never_authorizes_reuse() {
+        let cases: &[&[&str]] = &[
+            &["auth=1"],
+            &["auth=1", "id=unknown"],
+            &["id=hub"],
+            &["auth=2", "id=hub"],
+            &["id=a", "id=b", "auth=1"],
+            &["id=a", "auth=0", "auth=1"],
+        ];
+        for txt in cases {
+            assert!(checked_answer(&answer(txt, 8089), PEER, ID).is_none());
+        }
+        let open = checked_answer(&answer(&["auth=0", "id=hub"], 8089), PEER, ID).unwrap();
+        assert!(!open.auth);
+    }
 }

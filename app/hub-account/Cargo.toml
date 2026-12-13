@@ -11,7 +11,7 @@ description = "Hub account sign-in, local identity checks and revocable desktop 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zeroize = "1"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
-sha2 = "0.10"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }

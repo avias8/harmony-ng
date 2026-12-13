@@ -47,6 +47,7 @@ impl Entry {
             secret: self.secret.clone(),
             saved: Some(self.profile.clone()),
             notice: None,
+            review_existing: false,
         }
     }
 }
@@ -70,7 +71,7 @@ pub(super) fn token_label(app: App) -> String {
 #[derive(Default)]
 pub struct SystemVault {
     #[cfg(all(test, windows))]
-    test_scope: String,
+    pub(super) test_scope: String,
 }
 #[cfg(not(windows))]
 impl Vault for SystemVault {
