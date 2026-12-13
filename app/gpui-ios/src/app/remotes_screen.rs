@@ -86,7 +86,10 @@ impl RemotesScreen {
         let Some(remote) = self.remotes.who_pressed(key) else {
             return false;
         };
-        if key.press {
+        if remote.display_model() == Model::SmartKeyboard {
+            // A key may light briefly. Never keep a typed digit in the last-key label.
+            self.last_keys.remove(&remote.id);
+        } else if key.press {
             // Only the feedback text is model-specific. Lights match the original RF name.
             let name = match (remote.model, key.button.as_str()) {
                 (Model::Companion, "Ha1") => "Light 1 · HA1".into(),
@@ -104,6 +107,7 @@ impl RemotesScreen {
 
     /// Leaves the screen: the socket and the work end.
     pub(super) fn stop(&mut self) {
+        self.lights = Lights::default();
         self.live = None;
         self.tasks.clear();
         self.ticker = None;
@@ -277,6 +281,7 @@ impl HngApp {
                     let now = r.now();
                     // one more frame after the last light, to draw it dark
                     let going = r.lights.active(now.saturating_sub(100));
+                    r.lights.expire(now);
                     cx.notify();
                     going
                 });
@@ -435,6 +440,38 @@ mod tests {
     use super::*;
     use hng_remotes::{GLOW_MS, KeySource};
     use serde_json::json;
+
+    #[test]
+    fn keyboard_feedback_is_transient_even_in_a_manual_layout() {
+        let mut screen = RemotesScreen::new();
+        screen.remotes.apply_rf_status(&json!({"slots":[
+            {"slot": 1, "active": true, "model": "unknown"},
+            {"slot": 4, "active": true, "model": "smart_keyboard"}
+        ]}));
+        let id = screen.remotes.rf[0].id.clone();
+        screen.remotes.toggle_keyboard(&id);
+        for slot in [1, 4] {
+            let key = KeyPress {
+                source: KeySource::Rf,
+                slot: Some(slot),
+                button: "Number1".into(),
+                press: true,
+            };
+            let id = screen.remotes.who_pressed(&key).unwrap().id.clone();
+            assert!(screen.record_key(&key, 80));
+            assert!(screen.lights.lit(&id, "Number1", 85));
+            assert!(!screen.last_keys.contains_key(&id));
+            let key = KeyPress {
+                button: "DirectionUp".into(),
+                ..key
+            };
+            assert!(screen.record_key(&key, 90));
+            assert!(screen.lights.lit(&id, "DirectionUp", 95));
+            assert!(!screen.last_keys.contains_key(&id));
+        }
+        screen.stop();
+        assert!(!screen.lights.active(96));
+    }
 
     #[test]
     fn companion_feedback_keeps_the_raw_key_and_last_label_after_release() {

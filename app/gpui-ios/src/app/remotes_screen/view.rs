@@ -241,9 +241,17 @@ impl HngApp {
         let heard = r.lights.glow(&remote.id, now);
         let confirming = r.confirm.as_deref() == Some(remote.id.as_str());
         let unpairing = matches!(&r.busy, Some(Busy::Unpairing(id)) if *id == remote.id);
-        let height = (width * 0.55).clamp(170., 264.);
+        let display = remote.display_model();
+        let wide = display == Model::SmartKeyboard;
+        let max_height = (width * 0.55).clamp(170., 264.);
+        let (art_width, height) = if wide {
+            // Fit the whole drawing above the controls, including on compact phones.
+            display.design().fit(width.min(620.) - 66., max_height)
+        } else {
+            (max_height * 0.49, max_height)
+        };
         let art = remote_image(
-            remote.model,
+            display,
             height,
             |key| {
                 key.names
@@ -333,8 +341,21 @@ impl HngApp {
                     ),
                 );
         }
+        if let Some(label) = text::layout_switch(remote).filter(|_| !confirming && !unpairing) {
+            let id = remote.id.clone();
+            info = info.child(
+                ui::button(("keyboard-layout", i), label, Tone::Tonal)
+                    .h(px(44.))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.remotes.remotes.toggle_keyboard(&id);
+                        this.remotes.last_keys.remove(&id);
+                        cx.notify();
+                    })),
+            );
+        }
         div()
             .flex()
+            .when(wide, |d| d.flex_col())
             .items_center()
             .gap_4()
             .p_4()
@@ -352,13 +373,13 @@ impl HngApp {
             ))
             .child(
                 div()
-                    .w(px(height * 0.49))
+                    .w(px(art_width))
                     .flex_none()
                     .flex()
                     .justify_center()
                     .child(art),
             )
-            .child(info)
+            .child(info.when(wide, |d| d.flex_none().w_full()))
     }
 }
 
@@ -393,6 +414,7 @@ impl RemotesScreen {
                     .child(match key {
                         Some(name) if heard => name.clone(),
                         Some(name) => format!("Last · {name}"),
+                        None if heard => "Button received".into(),
                         None if self.link != Some(true) => "Live test offline".into(),
                         None => "Waiting for a key".into(),
                     }),
