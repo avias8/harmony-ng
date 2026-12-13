@@ -1,4 +1,5 @@
 // Hub-served browser only. No hardware, network, or real credentials.
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
 
@@ -188,5 +189,128 @@ await test.check('closed socket checks the session before reconnecting', async (
     client.disconnectWebSocket();
   }
 });
+
+// Run common session vectors against HarmonyClient, without the reference reducer.
+// The browser exposes a sign-in event; focus and dialog behaviour need a real DOM.
+const contract = JSON.parse(readFileSync(
+  new URL('./fixtures/auth_lifecycle_v1.json', import.meta.url), 'utf8'));
+assert.equal(contract.schema_version, 1);
+
+for (const id of [
+  'hub_restart_ends_ram_session',
+  'late_probe_cannot_restore_rejected_access',
+  'session_rejected_after_password_or_role_change',
+]) {
+  await test.check(id, async () => {
+    const scenario = contract.cases.find(c => c.id === id);
+    assert.equal(scenario.model, 'http');
+    const initial = { ...contract.initial_states.http, ...scenario.initial };
+    assert.equal(initial.credential, 'session');
+    const client = session();
+    const socket = client.ws;
+    const epoch = client.sessionVersion;
+    assert.equal(epoch, initial.epoch);
+    localStorage.setItem('harmony_auth_role', contract.baseline.http_role_names[initial.role]);
+    const controls = Array.from({ length: initial.pending_controls },
+      () => assert.rejects(client.sendCommand('1', 'Up')));
+    assert.equal(client.wsPendingReqs.size, initial.pending_controls);
+
+    const effects = [];
+    const signIn = () => effects.push('show_sign_in');
+    window.addEventListener('harmony:unauthorized', signIn);
+    const remove = localStorage.removeItem;
+    localStorage.removeItem = name => {
+      if (name === key) effects.push('forget_rejected_credential');
+      remove(name);
+    };
+    // A lost transport is already stopped when onclose runs. On rejection
+    // the client initiates the disconnect, even if a probe is still pending.
+    const disconnect = client.disconnectWebSocket.bind(client);
+    client.disconnectWebSocket = () => {
+      effects.push('stop_connections');
+      disconnect();
+    };
+    const cancel = client.cancelSocketCommands.bind(client);
+    client.cancelSocketCommands = () => {
+      if (!effects.length && socket.readyState === 3) effects.push('stop_connections');
+      cancel();
+      effects.push('discard_pending_controls');
+    };
+    let resolveProbe, probe;
+    const writes = [];
+    globalThis.fetch = (path, opts) => {
+      if (opts.method && opts.method !== 'GET') writes.push(path);
+      if (path === '/api/auth/me') {
+        effects.push('verify_current_credential');
+        return new Promise(resolve => { resolveProbe = resolve; });
+      }
+      assert.equal(path, '/api/status');
+      return Promise.resolve(json({}, 401));
+    };
+    try {
+      for (const { event, expect, effects: expected } of scenario.steps) {
+        assert.equal(event.epoch, epoch);
+        effects.length = 0;
+        switch (event.type) {
+          case 'connection_lost': {
+            // Advance only the socket retry timer. Keep the actual HTTP probe pending.
+            const original = globalThis.setTimeout;
+            let retry;
+            try {
+              globalThis.setTimeout = callback => { retry = callback; return 1; };
+              socket.close();
+              socket.onclose();
+            } finally {
+              globalThis.setTimeout = original;
+            }
+            probe = retry();
+            await Promise.all(controls);
+            break;
+          }
+          case 'rejected':
+            if (id === 'hub_restart_ends_ram_session') {
+              resolveProbe(json({ auth_enabled: true, authenticated: false }));
+              await probe;
+            } else {
+              await assert.rejects(client.request('/api/status'), { status: 401 });
+            }
+            break;
+          case 'accepted':
+            resolveProbe(json({
+              auth_enabled: true, authenticated: true,
+              role: contract.baseline.http_role_names[event.role],
+            }));
+            await probe;
+            break;
+          default: assert.fail('Unmapped browser event ' + event.type);
+        }
+        const observed = {
+          status: client.loginRequired ? 'sign_in_required' : client.isWsConnected() ? 'ready' : 'checking',
+          credential: client.token ? 'session' : 'none',
+          pending_controls: client.wsPendingReqs.size,
+          prompt_count: prompts,
+          reconnect: client.isWsConnected() ? 'connect' : 'paused',
+        };
+        for (const [field, value] of Object.entries(expect)) {
+          assert.deepEqual(observed[field], value, field);
+        }
+        assert.deepEqual(effects, expected);
+        assert.equal(client.wsPendingReqs.size, 0);
+        assert.ok(!client.ws || client.ws === socket);
+        assert.equal(client.isWsConnected(), false);
+        assert.deepEqual(writes, []);
+        assert.equal(socket.sent.length, initial.pending_controls);
+        if (client.loginRequired) {
+          assert.ok(!client.wsReconnectTimer);
+          assert.equal(localStorage.getItem(key), null);
+        }
+      }
+    } finally {
+      localStorage.removeItem = remove;
+      window.removeEventListener('harmony:unauthorized', signIn);
+      disconnect();
+    }
+  });
+}
 
 test.finish();
