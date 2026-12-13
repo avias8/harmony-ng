@@ -93,16 +93,16 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         cJSON_AddStringToObject(resp, "role", current_role == ROLE_USER ? "user" : (current_role == ROLE_ADMIN ? "admin" : "anonymous"));
         /* Policy facts, not a credential's remaining lifetime or a refresh grant.
          * The existing request guard and auth_enabled field remain authoritative. */
-        cJSON *lifecycle = cJSON_AddObjectToObject(resp, "lifecycle");
-        /* If memory runs short, omit the optional object as on older Hubs.
-         * A partial policy must never be interpreted as a complete version. */
-        if (lifecycle &&
-            (!cJSON_AddNumberToObject(lifecycle, "version", 1) ||
-             !cJSON_AddNumberToObject(lifecycle, "session_ttl_seconds", AUTH_SESSION_TTL) ||
-             !cJSON_AddBoolToObject(lifecycle, "session_sliding", 0) ||
-             !cJSON_AddBoolToObject(lifecycle, "pat_expires", 0))) {
-            cJSON_DeleteItemFromObjectCaseSensitive(resp, "lifecycle");
-        }
+        /* Static policy only. Use one JSON node instead of a tree per poll.
+         * AUTH_SESSION_TTL is a decimal literal. No request values enter the
+         * raw fragment. If allocation fails the entire optional field is absent. */
+#define POLICY_SECONDS_(n) #n
+#define POLICY_SECONDS(n) POLICY_SECONDS_(n)
+        cJSON_AddRawToObject(resp, "lifecycle",
+            "{\"version\":1,\"session_ttl_seconds\":" POLICY_SECONDS(AUTH_SESSION_TTL)
+            ",\"session_sliding\":false,\"pat_expires\":false}");
+#undef POLICY_SECONDS
+#undef POLICY_SECONDS_
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
