@@ -242,7 +242,7 @@ paths:
         boot_time is null until the clock is set. ir_capture_error is present only while the
         IR receiver has a problem. updating, update_state, update_run (while there is a record of
         the last apply), update_target (restarting only) and update_error (failed only) are those
-        of GET /api/update-status.
+        of GET /api/update-status. Optional mem_total_kb is Linux MemTotal in KiB, excluding swap.
       responses:
         '200':
           description: Status retrieved
@@ -251,6 +251,7 @@ paths:
               example:
                 ok: true
                 hub_name: Living Room Hub
+                mem_total_kb: 61440
                 firmware: 4.15.600
                 hub_id: "20140101120000-000001"
                 version: 2.2.0

@@ -35,6 +35,7 @@
 #include <sys/statvfs.h>
 #include <sys/socket.h>
 #include <sys/utsname.h>
+#include <sys/sysinfo.h>
 
 extern int g_dry_run;
 
@@ -122,6 +123,13 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         char fw_now[128];
         hub_info_firmware(fw_now, sizeof(fw_now));
         cJSON_AddStringToObject(st, "firmware", fw_now);
+        /* Same usable RAM as MemTotal in system-info. Avoid reading /proc or
+         * returning the full diagnostics payload on every Companion connection. */
+        struct sysinfo si;
+        if (sysinfo(&si) == 0 && si.totalram && si.mem_unit) {
+            uint64_t kib = (uint64_t)si.totalram * si.mem_unit / 1024;
+            if (kib) cJSON_AddNumberToObject(st, "mem_total_kb", (double)kib);
+        }
         hub_info_add_status_fields(st, &cs);
         cJSON_AddStringToObject(st, "activity", orch_get_current_activity());
         cJSON_AddNumberToObject(st, "state", (int)orch_get_state());

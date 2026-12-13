@@ -32,11 +32,22 @@ without a web UI: when one is installed, `/` is its `index.html`.
 ### 1.2 Full Hub Status
 #### `GET /api/status`
 Returns high-level hub status, firmware, identity, active activity, flash space, uptime, and MQTT connection status.
+
+Optional integer `mem_total_kb` is Linux MemTotal in KiB, excluding reserved memory and swap.
+Older Hubs can omit it. A client with administrator access can then read the same field
+from `GET /api/system-info` once per connection. Never request higher privileges for a label.
+For the known Hub variants, Companion estimates 32 MB for 24,576–32,768 KiB and 64 MB
+for 57,344–65,536 KiB, inclusive. Values outside these bands, including missing or malformed
+measurements, have unknown capacity. This estimate describes the Hub, not the handset.
+Do not use it as an installation, free RAM or flash-space check.
+[Shared UI cases](../tests/fixtures/hub_ram.json) include both limits and invalid readings.
+
 - **Response `200 OK`**:
   ```json
   {
     "ok": true,
     "hub_name": "Living Room Hub",
+    "mem_total_kb": 61440,
     "firmware": "4.15.600",
     "hub_id": "20140101120000-000001",
     "version": "2.2.0",
