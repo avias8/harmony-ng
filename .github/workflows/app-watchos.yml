@@ -62,7 +62,8 @@ jobs:
           for size in 40 46; do
             echo "::group::Apple Watch ${size} mm"
             result="$RUNNER_TEMP/watch-tests/Watch-$size.xcresult"
-            WATCH_SIZE="$size" python3 -B Tests/run.py -quiet -resultBundlePath "$result"
+            # Keep XCTest assertion locations visible in the Actions log on failure.
+            WATCH_SIZE="$size" python3 -B Tests/run.py -resultBundlePath "$result"
             echo "### Apple Watch ${size} mm" >> "$GITHUB_STEP_SUMMARY"
             xcrun xcresulttool get test-results summary --path "$result" | \
               python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["passedTests"], "tests passed,", r["failedTests"], "failed"); sys.exit(r["passedTests"] == 0 or r["result"] != "Passed")' \

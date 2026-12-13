@@ -31,6 +31,19 @@ import XCTest
         return try JSONDecoder().decode([[String]].self, from: data)
     }
 
+    private func showActivities(_ app: XCUIApplication) -> Bool {
+        let back = app.navigationBars.buttons["BackButton"]
+        let activity = app.buttons["Start Watch TV"]
+        guard back.waitForExistence(timeout: 6), back.isHittable else { return false }
+        back.tap()
+        if activity.waitForExistence(timeout: 4) { return true }
+        // A cold watchOS simulator can drop its first tap. Only retry navigation
+        // if the original remote is still visible. Never replay a Hub command.
+        guard app.buttons["key-Select"].exists, back.exists, back.isHittable else { return false }
+        back.tap()
+        return activity.waitForExistence(timeout: 6)
+    }
+
     func testAddFirstHub() async throws {
         try await resetHub()
         let app = XCUIApplication()
@@ -120,7 +133,7 @@ import XCTest
         app.launchArguments = ["-loginFixture"]
         app.launch()
         XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 10))
-        app.navigationBars.buttons.firstMatch.tap()
+        guard showActivities(app) else { return XCTFail("Could not return to Activities after relaunch") }
         let settings = app.buttons["hub-settings"]
         for _ in 0..<3 where !settings.isHittable { app.swipeUp() }
         XCTAssertTrue(settings.isHittable)
@@ -152,9 +165,8 @@ import XCTest
 
     func testActivityAndPower() async throws {
         let app = try await launch()
-        app.navigationBars.buttons.firstMatch.tap()
+        guard showActivities(app) else { return XCTFail("Could not return to Activities from the remote") }
         let start = app.buttons["Start Watch TV"]
-        XCTAssertTrue(start.waitForExistence(timeout: 5))
         capture("Activities")
         start.tap()
         XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 8))
