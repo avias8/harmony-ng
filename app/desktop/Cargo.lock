@@ -2403,6 +2403,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hng-apple-passwords"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "futures-channel",
+]
+
+[[package]]
 name = "hng-core"
 version = "0.1.0"
 dependencies = [
@@ -2430,6 +2438,7 @@ dependencies = [
  "embed-resource",
  "gpui",
  "gpui_platform",
+ "hng-apple-passwords",
  "hng-core",
  "serde_json",
  "unicode-segmentation",

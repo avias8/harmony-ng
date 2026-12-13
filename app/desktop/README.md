@@ -5,6 +5,9 @@ install one screen at a time, with no Python and no terminal. It is milestone M4
 [`docs/APP_TOOLS_DESIGN.md`](../../docs/APP_TOOLS_DESIGN.md), written in Rust with
 [GPUI](https://gpui.rs/) (the UI framework of the Zed editor).
 
+For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
+for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
+
 ## Previewing remote photos locally
 
 For a local build, set `HNG_REMOTE_PHOTOS` to the absolute path of the iOS

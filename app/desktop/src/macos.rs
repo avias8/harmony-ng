@@ -140,3 +140,71 @@ mod tests {
         );
     }
 }
+
+/// GPUI's drawn fields have no native NSTextField for macOS to fill. Ask
+/// Passwords explicitly, only for an existing account on a real Hub.
+pub fn autofill_button(cx: &mut gpui::Context<crate::Setup>) -> impl gpui::IntoElement {
+    use crate::flows::{Flow, WORK};
+    use crate::install::Stop;
+
+    crate::secondary_button(
+        "hub-autofill",
+        "AutoFill with Passwords",
+        cx,
+        |setup, _, cx| {
+            let flow = setup.flow;
+            let host = match flow {
+                Some(Flow::Plugins) => setup.plugins.host.clone(),
+                Some(Flow::Remotes) => setup.remotes.host.clone(),
+                _ => None,
+            };
+            let Some(host) = host else { return };
+            let task = cx.spawn(async move |this, cx| {
+                let result = hng_apple_passwords::pick().await;
+                this.update(cx, |setup, cx| {
+                    if setup.flow != flow || setup.step != WORK {
+                        return;
+                    }
+                    let (user, password, problem) = match flow {
+                        Some(Flow::Plugins) => {
+                            let p = &mut setup.plugins;
+                            if p.host.as_ref() != Some(&host)
+                                || p.busy.is_some()
+                                || !p.auth.as_ref().is_some_and(|a| a.auth_enabled)
+                                || p.session.as_ref().is_some_and(|s| s.signed_in())
+                            {
+                                return;
+                            }
+                            (&p.username, &p.password, &mut p.problem)
+                        }
+                        Some(Flow::Remotes) => {
+                            let r = &mut setup.remotes;
+                            if r.host.as_ref() != Some(&host)
+                                || r.busy.is_some()
+                                || r.session.is_some()
+                            {
+                                return;
+                            }
+                            (&r.username, &r.password, &mut r.problem)
+                        }
+                        _ => return,
+                    };
+                    match result {
+                        Ok(Some(login)) => {
+                            if !login.username.is_empty() {
+                                user.update(cx, |field, cx| field.set_text(&login.username, cx));
+                            }
+                            password.update(cx, |field, cx| field.set_text(&login.password, cx));
+                            *problem = None;
+                        }
+                        Ok(None) => return,
+                        Err(help) => *problem = Some(Stop::new("AutoFill unavailable", help)),
+                    }
+                    cx.notify();
+                })
+                .ok();
+            });
+            setup._work.push(task);
+        },
+    )
+}
