@@ -36,6 +36,7 @@ struct Dashboard: View {
                 VStack {
                     if let policy = hub.status?.policy { Text(policy.detail).font(.caption) }
                     Text(hub.status?.name ?? "").font(.title2.bold())
+                    Text(hub.status?.ramLabel ?? "RAM unknown").font(.caption).foregroundStyle(.secondary)
                     if hub.offline { Text("Hub unavailable. Reconnecting…").foregroundStyle(.orange) }
                     else { Text(hub.origin).foregroundStyle(.secondary) }
                 }.lineLimit(1)

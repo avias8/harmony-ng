@@ -1,37 +1,6 @@
 import SwiftUI
 import AppleHubKit
 
-final class Discovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    @Published var results = [String: String]()
-    private let browser = NetServiceBrowser()
-    private var services = [NetService]()
-
-    func start() {
-        browser.delegate = self
-        browser.searchForServices(ofType: "_harmony-ng._tcp.", inDomain: "local.")
-    }
-    func stop() {
-        browser.stop()
-        services.forEach { $0.stop() }
-        services.removeAll()
-        results.removeAll()
-    }
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        services.append(service)
-        service.delegate = self
-        service.resolve(withTimeout: 6)
-    }
-    func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
-        services.removeAll { $0 == service }
-        results[service.name] = nil
-    }
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        if let host = sender.hostName, services.contains(sender) {
-            results[sender.name] = "http://" + host.trimmingCharacters(in: CharacterSet(charactersIn: ".")) + ":\(sender.port)"
-        }
-    }
-}
-
 @MainActor @Observable
 final class Session {
     var client: HubClient?
@@ -96,7 +65,7 @@ final class Session {
 
             let info: HubStatus
             do {
-                info = try await api.status()
+                info = try await api.status(includeLegacyRAM: true)
                 let rows = try await api.activities()
                 let inventory = try await api.devices()
                 activities = rows

@@ -98,7 +98,7 @@ final class WatchSession {
             }
             let status: HubStatus
             do {
-                status = try await api.status()
+                status = try await api.status(includeLegacyRAM: true)
                 try await load(api, admin: status.isAdmin)
             } catch {
                 if login != nil { try? await api.logout() }
@@ -169,7 +169,7 @@ final class WatchSession {
         invalidate()
         defer { busy = false }
         do {
-            let status = try await api.status()
+            let status = try await api.status(includeLegacyRAM: true)
             try await load(api, admin: status.isAdmin)
             hub = status
             offline = false

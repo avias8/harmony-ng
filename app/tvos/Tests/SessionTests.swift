@@ -51,6 +51,9 @@ private final class HubStub: URLProtocol, @unchecked Sendable {
             case "/api/status":
                 if mode == "resume" { XCTAssertEqual(auth, "Bearer " + Self.token) }
                 json = #"{"hub_name":"Living Room","role":"\#(role)"}"#
+            case "/api/system-info":
+                XCTAssertTrue(admin)
+                json = #"{"mem_total_kb":29000}"#
             case "/api/activities": json = #"{"activities":[]}"#
             case "/api/inventory": json = #"{"devices":[]}"#
             default: XCTFail("Unexpected route")

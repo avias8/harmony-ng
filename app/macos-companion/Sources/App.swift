@@ -261,7 +261,7 @@ struct Banner: View {
 }
 struct Connect: View {
   @Environment(Session.self) var s
-  @StateObject var discovery = Discovery()
+  @StateObject var discovery = HubDiscovery()
   @State private var account = HubLogin()
   @FocusState private var passwordFocused: Bool
   @State var remember = true
@@ -334,7 +334,7 @@ struct Connect: View {
                     Text(host).lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
                   }
                   Spacer()
-                  Text(s.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
+                  Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
               }.buttonStyle(.plain)
             }
@@ -345,7 +345,7 @@ struct Connect: View {
               ForEach(s.recent, id: \.self) { host in
                 HStack {
                   Button(host) { connect(host) }.buttonStyle(.link).lineLimit(1).truncationMode(.middle)
-                  Text(s.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
+                  Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
                   Spacer()
                   Button("Forget") { s.forget(host) }
                 }

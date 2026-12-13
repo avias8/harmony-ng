@@ -47,6 +47,7 @@ public actor HubClient {
     private let session: URLSession
     private var token: String?
     private var rejected = false
+    private var legacyID: String?
     private var legacyRAM: String?
     private var checkedAccount = false
     private var policy: AccessPolicy?
@@ -164,13 +165,26 @@ public actor HubClient {
         }
         let admin = json["role"] as? String == "admin"
         var ram = HubStatus.ram(json["mem_total_kb"])
-        if includeLegacyRAM, admin, json["auth_enabled"] as? Bool != false, json["mem_total_kb"] == nil {
+        let identity = MemoryAdvertisement.identity(json["hub_id"] as? String)
+        let verified = token != nil && checkedAccount
+        let stamp = generation
+        if verified && ram != "RAM unknown" {
+            await HubMemory.shared.confirm(identity, ram)
+        } else if let prior = await HubMemory.shared.prior(identity) {
+            ram = prior
+        }
+        guard generation == stamp else { throw CancellationError() }
+        if includeLegacyRAM, verified, admin, ram == "RAM unknown", json["mem_total_kb"] == nil {
             if legacyRAM == nil {
                 legacyRAM = "RAM unknown"
-                let stamp = generation
+                legacyID = identity
                 do {
                     let details = try await request("system-info")
-                    legacyRAM = HubStatus.ram(details["mem_total_kb"])
+                    if details["hub_id"] == nil || details["hub_id"] as? String == identity {
+                        let reading = HubStatus.ram(details["mem_total_kb"])
+                        legacyRAM = reading
+                        await HubMemory.shared.confirm(identity, reading)
+                    }
                 } catch HubError.unauthorized {
                     throw HubError.unauthorized
                 } catch {
@@ -179,7 +193,8 @@ public actor HubClient {
                     // Missing optional diagnostics must not block the dashboard.
                 }
             }
-            ram = legacyRAM ?? "RAM unknown"
+            guard generation == stamp else { throw CancellationError() }
+            if legacyID == identity { ram = legacyRAM ?? "RAM unknown" }
         }
         return HubStatus(ramLabel: ram, policy: policy, name: name, isAdmin: admin)
     }
@@ -238,6 +253,7 @@ extension HubClient {
     public func resumeSession(token: String) {
         generation += 1
         policy = nil
+        legacyID = nil
         legacyRAM = nil
         checkedAccount = false
         issuedLifetimeSeconds = nil

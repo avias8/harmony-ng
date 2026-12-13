@@ -80,7 +80,7 @@ final class Session: ObservableObject {
                 if let (name, password) = credentials {
                     try await client.login(username: name, password: password)
                 }
-                let info = try await client.status()
+                let info = try await client.status(includeLegacyRAM: true)
                 let list = try await client.activities()
                 let inventory = try await client.devices()
                 let state = try await client.currentActivity()

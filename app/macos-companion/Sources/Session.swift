@@ -2,42 +2,6 @@ import AppleHubKit
 import Security
 import SwiftUI
 
-final class Discovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
-  @Published var results = [String: String]()
-  private let browser = NetServiceBrowser()
-  private var services = [NetService]()
-
-  func start() {
-    browser.delegate = self
-    browser.searchForServices(ofType: "_harmony-ng._tcp.", inDomain: "local.")
-  }
-  func stop() {
-    browser.stop()
-    services.forEach { $0.stop() }
-    services.removeAll()
-    results.removeAll()
-  }
-  func netServiceBrowser(
-    _ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool
-  ) {
-    services.append(service)
-    service.delegate = self
-    service.resolve(withTimeout: 6)
-  }
-  func netServiceBrowser(
-    _ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool
-  ) {
-    services.removeAll { $0 == service }
-    results[service.name] = nil
-  }
-  func netServiceDidResolveAddress(_ sender: NetService) {
-    if let host = sender.hostName, services.contains(sender) {
-      results[sender.name] =
-        "http://" + host.trimmingCharacters(in: CharacterSet(charactersIn: ".")) + ":\(sender.port)"
-    }
-  }
-}
-
 func activityIcon(_ name: String) -> String {
   for (key, symbol) in [
     ("game", "gamecontroller.fill"), ("music", "music.note"), ("movie", "film"),
@@ -117,21 +81,6 @@ enum Action {
   var address = ""
   @ObservationIgnored private var usesSavedGrant = false
   var login = false
-  private var pickerRAM = UserDefaults.standard.dictionary(forKey: "recentHubRAM") as? [String: String] ?? [:]
-  func ramLabel(for origin: String) -> String {
-    guard recent.contains(origin), let label = pickerRAM[origin],
-      ["32 MB RAM", "64 MB RAM"].contains(label) else { return "RAM unknown" }
-    return label
-  }
-  private func updateRAM(_ origin: String, _ label: String?) {
-    guard !ephemeral else { return }
-    var updated = pickerRAM.filter { recent.contains($0.key) }
-    updated[origin] = label
-    if updated != pickerRAM {
-      pickerRAM = updated
-      UserDefaults.standard.set(updated, forKey: "recentHubRAM")
-    }
-  }
   var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
   var activities = [Activity]()
   var devices = [Device]()
@@ -188,7 +137,6 @@ enum Action {
       return
     }
     recent.removeAll { $0 == origin }
-    updateRAM(origin, nil)
     if address == origin { address = "" }
     if !ephemeral { UserDefaults.standard.set(recent, forKey: "recent") }
   }
@@ -222,7 +170,6 @@ enum Action {
         }
         recent = Array(([origin] + recent.filter { $0 != origin }).prefix(10))
         UserDefaults.standard.set(recent, forKey: "recent")
-        updateRAM(origin, hub?.ramLabel)
       }
       login = false
       selection = .live
@@ -305,7 +252,6 @@ enum Action {
     }
     guard connecting || client === api else { throw CancellationError() }
     hub = info
-    if !connecting { updateRAM(client.origin.absoluteString, info.ramLabel) }
     activities = acts.filter { $0.id != "-1" }.sorted {
       ($0.settings?.order ?? 0) < ($1.settings?.order ?? 0)
     }

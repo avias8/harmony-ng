@@ -59,6 +59,9 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
             case "/api/status":
                 if request.value(forHTTPHeaderField: "Authorization") != "Bearer token" { status = 401 }
                 switch url.host {
+                case "current.invalid": response = #"{"hub_name":"A","hub_id":"fixture-A","role":"admin","mem_total_kb":31000}"#
+                case "moved.invalid": response = #"{"hub_name":"A","hub_id":"fixture-A","role":"admin"}"#
+                case "reused.invalid": response = #"{"hub_name":"A","hub_id":"fixture-B","role":"user"}"#
                 case "legacy.invalid", "denied.invalid":
                     response = #"{"hub_name":"Older","role":"admin"}"#
                 case "new.invalid":
@@ -235,4 +238,59 @@ private func fixture(_ address: String = "hub.invalid") throws -> HubClient {
             #expect(status.ramLabel == expected)
         }
     }
+}
+
+private func memoryTXT(_ fields: String...) -> Data {
+    var data = Data()
+    for field in fields {
+        data.append(UInt8(field.utf8.count))
+        data.append(contentsOf: field.utf8)
+    }
+    return data
+}
+
+@Test @MainActor func discoveryMemory() {
+    let now = ContinuousClock.now
+    let store = HubMemory()
+    let first = UUID(), second = UUID()
+    for value in ["", " 32", "064", "32.0", "32 MB", "128", "64\u{0}"] {
+        #expect(MemoryAdvertisement(memoryTXT("ram_mb=" + value)).label == nil)
+    }
+    #expect(MemoryAdvertisement(memoryTXT("ram_mb=32", "RAM_MB=64")).label == nil)
+    #expect(MemoryAdvertisement(memoryTXT("ram_mb=32").dropLast()).label == nil)
+    store.update(first, MemoryAdvertisement(memoryTXT("id=A", "ram_mb=32"), now: now))
+    store.update(second, MemoryAdvertisement(memoryTXT("id=B", "RAM_MB=64"), now: now))
+    #expect(store.picker(first, now: now) == "32 MB RAM")
+    #expect(store.picker(second, now: now) == "64 MB RAM")
+    #expect(store.picker(first, now: now.advanced(by: .seconds(60))) == "RAM unknown")
+    store.confirm("A", "64 MB RAM")
+    #expect(store.prior("A", now: now) == "32 MB RAM")
+    #expect(store.prior("A", now: now.advanced(by: .seconds(61))) == "64 MB RAM")
+    store.update(first, nil)
+    #expect(store.picker(first) == "RAM unknown")
+    store.update(first, MemoryAdvertisement(memoryTXT("id=C")))
+    store.update(second, MemoryAdvertisement(memoryTXT("id=A")))
+    #expect(store.picker(first) == "RAM unknown")
+    #expect(store.picker(second) == "64 MB RAM")
+    store.confirm("unknown", "64 MB RAM")
+    #expect(store.prior("unknown") == nil)
+}
+
+@Test @MainActor func authenticatedMemoryWins() async throws {
+    let key = UUID()
+    let cache = HubMemory.shared
+    cache.update(key, MemoryAdvertisement(memoryTXT("id=fixture-A", "ram_mb=64")))
+    defer { cache.update(key, nil) }
+    for (host, expected) in [("current.invalid", "32 MB RAM"), ("moved.invalid", "64 MB RAM"),
+                             ("reused.invalid", "RAM unknown")] {
+        let client = try fixture(host)
+        await client.resumeSession(token: "token")
+        let status = try await client.status(includeLegacyRAM: true)
+        #expect(status.ramLabel == expected)
+    }
+    cache.update(key, nil)
+    let moved = try fixture("moved.invalid")
+    await moved.resumeSession(token: "token")
+    let status = try await moved.status(includeLegacyRAM: true)
+    #expect(status.ramLabel == "32 MB RAM")
 }
