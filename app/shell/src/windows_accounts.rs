@@ -405,22 +405,70 @@ pub struct Problem {
     prompt: &'static str,
 }
 
+// Match the Apple picker's local-view boundary. Never return a grant or
+// native response to a WebView that navigated away while we were waiting.
+fn account_window(label: &str, url: &tauri::Url) -> bool {
+    if label != "main" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let packaged = matches!(url.scheme(), "http" | "https")
+        && url.host_str() == Some("tauri.localhost")
+        && url.port().is_none();
+    let dev = cfg!(debug_assertions)
+        && url.scheme() == "http"
+        && url.host_str() == Some("localhost")
+        && url.port() == Some(5173);
+    packaged || dev
+}
+
 #[tauri::command]
-pub async fn windows_account(action: Action) -> Result<Value, Problem> {
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn windows_account(
+    window: tauri::WebviewWindow,
+    action: Action,
+) -> Result<Value, Problem> {
+    let local = || {
+        window
+            .url()
+            .is_ok_and(|url| account_window(window.label(), &url))
+    };
+    let cancelled = || Problem {
+        prompt: Error::Cancelled.message(),
+    };
+    if !local() {
+        return Err(cancelled());
+    }
+    let reply = tauri::async_runtime::spawn_blocking(move || {
         run(action).map_err(|e| Problem {
             prompt: e.message(),
         })
     })
     .await
-    .map_err(|_| Problem {
-        prompt: Error::Cancelled.message(),
-    })?
+    .map_err(|_| cancelled())?;
+    if !local() {
+        return Err(cancelled());
+    }
+    reply
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_packaged_main_window_can_use_the_native_account_command() {
+        let valid = |label: &str, url: &str| account_window(label, &url.parse().unwrap());
+        assert!(valid("main", "http://tauri.localhost/"));
+        assert!(valid("main", "https://tauri.localhost/index.html#/control"));
+        assert!(!valid("aux", "http://tauri.localhost/"));
+        for url in [
+            "http://tauri.localhost:8089/",
+            "https://tauri.localhost.example/",
+            "https://user@tauri.localhost/",
+            hub::AUTOFILL_URL,
+            "http://192.168.1.25:8089/",
+        ] {
+            assert!(!valid("main", url));
+        }
+    }
     #[test]
     fn origin_and_route_are_separate_and_never_accept_identifier_or_gateway() {
         assert_eq!(host("http://hub.local:8089"), Ok("hub.local"));

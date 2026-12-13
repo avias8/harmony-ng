@@ -3,7 +3,31 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { WindowsAccounts } from '../../lib/platform/windows-accounts';
 import SignInCard from './SignInCard.svelte';
-describe('Windows Hub sign-in card', () => {
+describe('Desktop Hub sign-in card', () => {
+  it('leaves manual entry available after cancellation and ignores a picker reply after a Hub change', async () => {
+    const user = userEvent.setup();
+    const signIn = vi.fn();
+    let finish: (v: [string, string] | null) => void = () => {};
+    const pickPassword = () =>
+      new Promise<[string, string] | null>((done) => {
+        finish = done;
+      });
+    const card = render(SignInCard, { props: { signIn, pickPassword, hubName: 'First Hub' } });
+    const picker = screen.getByRole('button', { name: 'AutoFill with Passwords' });
+    await user.click(picker);
+    finish(null);
+    const input = screen.getByLabelText('Password');
+    await user.type(input, 'test entry');
+    expect(input).toHaveValue('test entry');
+    await user.clear(input);
+    await user.click(picker);
+    await card.rerender({ signIn, pickPassword, hubName: 'Second Hub' });
+    finish(['other', 'fixture']);
+    await user.tab();
+    expect(input).toHaveValue('');
+    expect(screen.getByLabelText('User name')).toHaveValue('admin');
+    expect(signIn).not.toHaveBeenCalled();
+  });
   it.each(['once', 'remember'])(
     'requires an explicit %s action after assisted paste',
     async (mode) => {
