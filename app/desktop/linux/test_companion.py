@@ -61,6 +61,8 @@ class Hub(BaseHTTPRequestHandler):
 
     def do_GET(self):
         requests.append(self.path)
+        if self.path == "/health":
+            return self.reply({"status": "ok", "service": "hub_daemon"})
         if not self.allowed():
             return self.reply({}, 401)
         if self.path == "/ws":
@@ -157,12 +159,15 @@ def run(binary, output, port):
             wait_for(lambda: "/api/status" in requests, "authentication challenge")
             time.sleep(.55)
             shot("sign-in")
-            click(710, 360)
+            click(710, 415)
+            key("ctrl+a")
             type_text("alex")
             key("Tab")
             type_text(password)
-            shot("masked")
+            assert not authorized, "filling a password must not submit it"
             key("Return")
+            assert not authorized, "Enter in the field must not silently sign in"
+            click(906, 607)  # Sign in once
             wait_for(lambda: "/ws" in requests, "authenticated WebSocket")
             assert "/api/rf-mapping?slot=3" in requests and not posts
             shot("connected")
@@ -237,7 +242,8 @@ def run(binary, output, port):
             frames.put(None)
             if app.poll() is None:
                 try:
-                    shot("last")
+                    if authorized:
+                        shot("last")
                 finally:
                     app.terminate()
             output_bytes = app.communicate(timeout=10)[0]
