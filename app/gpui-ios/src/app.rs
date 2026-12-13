@@ -128,6 +128,7 @@ pub struct HngApp {
 
     // Connect
     found: Vec<DiscoveredHub>,
+    confirmed_ram: discovery::Confirmed,
     searching: bool,
     search_error: Option<String>,
     address: Entity<TextInput>,
@@ -271,6 +272,7 @@ impl HngApp {
             problems: Problems::load(),
             reporting: false,
             found: Vec::new(),
+            confirmed_ram: Default::default(),
             searching: false,
             search_error: None,
             address,
@@ -371,6 +373,7 @@ impl HngApp {
         if self.searching {
             return;
         }
+        self.found.clear();
         self.searching = true;
         self.search_error = None;
         cx.notify();
@@ -387,6 +390,8 @@ impl HngApp {
                 cx.notify();
             })
             .ok();
+            cx.background_executor().timer(discovery::FRESH).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
     }

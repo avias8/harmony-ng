@@ -260,12 +260,20 @@ impl HngApp {
         }
     }
 
+    fn memory_sources(&self) -> crate::discovery::MemorySources {
+        crate::discovery::MemorySources {
+            confirmed: self.confirmed_ram.clone(),
+            nearby: self.found.iter().map(|h| h.memory.clone()).collect(),
+        }
+    }
+
     // Populate the picker after explicit selection without probing any other Hub.
     fn read_selected_hardware(&mut self, cx: &mut Context<Self>) {
         let Some(connection) = self.hub.clone() else { return };
         let reader = connection.clone();
+        let memory = self.memory_sources();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_spawn(async move { reader.status() }).await;
+            let result = cx.background_spawn(async move { reader.status(&memory) }).await;
             this.update(cx, |this, cx| {
                 if !this.hub.as_ref().is_some_and(|active| active.same_connection(&connection)) {
                     return;
@@ -283,8 +291,11 @@ impl HngApp {
     }
 
     fn apply_hardware(&mut self, origin: &str, status: HubStatus) {
+        if let Some(id) = &status.confirmed_id {
+            self.confirmed_ram.insert(id.clone(), status.ram);
+        }
         if let Some(name) = status.hub_name.as_deref().filter(|n| !n.trim().is_empty()) {
-            store::name_hub(origin, name, status.ram);
+            store::name_hub(origin, name);
             self.hub_name = name.to_string().into();
         }
         self.hubs.status = Some(status);
@@ -325,6 +336,11 @@ impl HngApp {
             Look::Looking => (theme::warning(), "Checking…", 0x2b4367),
         };
         let address = store::shown_address(&hub.origin);
+        let mut matches = self.found.iter().filter(|h| h.origin == hub.origin);
+        let ram = match (matches.next(), matches.next()) {
+            (Some(found), None) => found.memory.picker(&self.confirmed_ram, Instant::now()),
+            _ => "RAM unknown",
+        };
         ui::hub_panel(tint)
             .id(id)
             .active(|d| d.opacity(0.78))
@@ -345,7 +361,7 @@ impl HngApp {
                             .text_color(dot)
                             .child(ui::dot(dot))
                             .child(state)
-                            .child(ui::subtitle(hub.ram_label())),
+                            .child(ui::subtitle(ram)),
                     )
                     .child(
                         div()
@@ -427,7 +443,6 @@ impl HngApp {
             let h = SavedHub {
                 name: hub.name.clone(),
                 origin: hub.origin.clone(),
-                ram_mb: None,
             };
             nearby = nearby.child(self.hub_card(("nearby-hub", i), h, &Look::Up, cx));
         }
@@ -530,9 +545,10 @@ impl HngApp {
         cx.notify();
         let origin = hub.origin.clone();
         let connection = hub.clone();
+        let memory = self.memory_sources();
         let task = cx.spawn(async move |this, cx| {
             let (status, update) = cx
-                .background_spawn(async move { (hub.status(), hub.update_status()) })
+                .background_spawn(async move { (hub.status(&memory), hub.update_status()) })
                 .await;
             this.update(cx, |this, cx| {
                 if !this.hub.as_ref().is_some_and(|active| active.same_connection(&connection)) {

@@ -42,18 +42,6 @@ pub struct SavedHub {
     pub origin: String,
     /// The Hub's own name when it gave one, else its address.
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ram_mb: Option<u8>,
-}
-
-impl SavedHub {
-    pub fn ram_label(&self) -> &'static str {
-        match self.ram_mb {
-            Some(32) => "32 MB RAM",
-            Some(64) => "64 MB RAM",
-            _ => "RAM unknown",
-        }
-    }
 }
 
 /// The Hubs this phone knows, the last used first. The Hub of an older version of the app (the
@@ -83,22 +71,16 @@ pub fn remember_hub(origin: &str, name: Option<&str>) {
 }
 
 /// Gives a known Hub its own name, where it is in the list.
-pub fn name_hub(origin: &str, name: &str, ram: &str) {
+pub fn name_hub(origin: &str, name: &str) {
     let name = name.trim();
     let mut list = saved_hubs();
     let Some(hub) = list.iter_mut().find(|h| h.origin == origin) else {
         return;
     };
-    let reading = match ram {
-        "32 MB RAM" => Some(32),
-        "64 MB RAM" => Some(64),
-        _ => None,
-    };
-    if name.is_empty() || (hub.name == name && hub.ram_mb == reading) {
+    if name.is_empty() || hub.name == name {
         return;
     }
     hub.name = name.to_string();
-    hub.ram_mb = reading;
     write_hubs(&list);
 }
 
@@ -125,7 +107,6 @@ fn with_hub(mut list: Vec<SavedHub>, origin: &str, name: Option<&str>) -> Vec<Sa
         .iter()
         .position(|h| h.origin == origin)
         .map(|i| list.remove(i));
-    let ram_mb = old.as_ref().and_then(|h| h.ram_mb);
     let name = name
         .map(str::trim)
         .filter(|n| !n.is_empty())
@@ -136,7 +117,6 @@ fn with_hub(mut list: Vec<SavedHub>, origin: &str, name: Option<&str>) -> Vec<Sa
         0,
         SavedHub {
             origin: origin.to_string(),
-            ram_mb,
             name,
         },
     );
@@ -322,19 +302,6 @@ mod tests {
         let list = without_hub(list, "http://10.0.0.9:8089");
         assert_eq!(list.len(), 1);
         assert_eq!(shown_address("http://hub.local:8080"), "hub.local:8080");
-    }
-
-    #[test]
-    fn picker_memory_follows_the_address_only() {
-        let mut list: Vec<SavedHub> = serde_json::from_str(r#"[{"origin":"http://a","name":"Den"}]"#).unwrap();
-        assert_eq!(list[0].ram_label(), "RAM unknown");
-        list[0].ram_mb = Some(32);
-        let list = with_hub(list, "http://b", Some("Den"));
-        assert_eq!(list[0].ram_label(), "RAM unknown");
-        let list = with_hub(list, "http://a", None);
-        assert_eq!(list[0].ram_label(), "32 MB RAM");
-        let list = with_hub(without_hub(list, "http://a"), "http://a", None);
-        assert_eq!(list[0].ram_label(), "RAM unknown");
     }
 
     #[test]

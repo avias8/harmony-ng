@@ -3,9 +3,14 @@ use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default)]
-pub struct ConnectionRam(Arc<Mutex<Option<&'static str>>>);
+pub struct ConnectionRam(Arc<Mutex<Option<Legacy>>>);
 
-fn label(info: &Value) -> &'static str {
+struct Legacy {
+    id: Option<String>,
+    label: &'static str,
+}
+
+pub fn label(info: &Value) -> &'static str {
     match info["mem_total_kb"].as_u64() {
         Some(24576..=32768) => "32 MB RAM",
         Some(57344..=65536) => "64 MB RAM",
@@ -26,12 +31,20 @@ impl ConnectionRam {
             return Ok(label(status));
         }
         let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(value) = *cache {
-            return Ok(value);
+        let id = status["hub_id"].as_str();
+        if let Some(value) = cache.as_ref() {
+            return Ok(if value.id.as_deref() == id {
+                value.label
+            } else {
+                "RAM unknown"
+            });
         }
-        *cache = Some("RAM unknown");
+        let reading = cache.insert(Legacy {
+            id: id.map(str::to_owned),
+            label: "RAM unknown",
+        });
         let value = label(&legacy()?);
-        *cache = Some(value);
+        reading.label = value;
         Ok(value)
     }
 }

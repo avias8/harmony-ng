@@ -20,6 +20,67 @@ pub struct DiscoveredHub {
     pub origin: String,
     pub version: Option<String>,
     pub auth: bool,
+    pub memory: MemoryHint,
+}
+
+pub const FRESH: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MemoryHint {
+    id: Option<String>,
+    ram: Option<&'static str>,
+    seen: Instant,
+}
+
+pub fn identity(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.eq_ignore_ascii_case("unknown")
+        && value.bytes().all(|b| b.is_ascii_graphic())
+}
+
+impl MemoryHint {
+    fn new(txt: &HashMap<String, String>, now: Instant) -> Self {
+        Self {
+            id: txt.get("id").filter(|v| identity(v)).cloned(),
+            ram: match txt.get("ram_mb").map(String::as_str) {
+                Some("32") => Some("32 MB RAM"),
+                Some("64") => Some("64 MB RAM"),
+                _ => None,
+            },
+            seen: now,
+        }
+    }
+
+    pub fn picker(&self, confirmed: &Confirmed, now: Instant) -> &'static str {
+        if now.duration_since(self.seen) >= FRESH {
+            return "RAM unknown";
+        }
+        self.ram
+            .or_else(|| confirmed.get(self.id.as_ref()?).copied())
+            .unwrap_or("RAM unknown")
+    }
+}
+
+pub type Confirmed = HashMap<String, &'static str>;
+
+#[derive(Clone, Default)]
+pub struct MemorySources {
+    pub confirmed: Confirmed,
+    pub nearby: Vec<MemoryHint>,
+}
+
+impl MemorySources {
+    pub fn prior(&self, id: &str, now: Instant) -> Option<&'static str> {
+        if !identity(id) {
+            return None;
+        }
+        self.nearby
+            .iter()
+            .find(|ad| ad.id.as_deref() == Some(id) && now.duration_since(ad.seen) < FRESH)
+            .and_then(|ad| ad.ram)
+            .or_else(|| self.confirmed.get(id).copied())
+    }
 }
 
 type DNSServiceRef = *mut c_void;
@@ -236,14 +297,23 @@ extern "C" fn on_addr(
 pub(crate) fn parse_txt(mut bytes: &[u8]) -> HashMap<String, String> {
     let mut map = HashMap::new();
     while let Some((&len, rest)) = bytes.split_first() {
-        let len = (len as usize).min(rest.len());
+        if len as usize > rest.len() {
+            map.remove("ram_mb");
+            map.remove("id");
+            break;
+        }
+        let len = len as usize;
         let (entry, tail) = rest.split_at(len);
         bytes = tail;
         let entry = String::from_utf8_lossy(entry);
         let (k, v) = entry.split_once('=').unwrap_or((&entry, ""));
         if !k.is_empty() {
-            map.entry(k.to_ascii_lowercase())
-                .or_insert_with(|| v.to_string());
+            let key = k.to_ascii_lowercase();
+            if matches!(key.as_str(), "ram_mb" | "id") && map.contains_key(&key) {
+                map.insert(key, String::new());
+                continue;
+            }
+            map.entry(key).or_insert_with(|| v.to_string());
         }
     }
     map
@@ -341,7 +411,12 @@ pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
 
         let txt = &res.txt;
         let hub = DiscoveredHub {
-            id: txt.get("id").cloned().unwrap_or_else(|| name.clone()),
+            memory: MemoryHint::new(txt, Instant::now()),
+            id: txt
+                .get("id")
+                .filter(|s| identity(s))
+                .cloned()
+                .unwrap_or_else(|| name.clone()),
             name: txt.get("name").cloned().unwrap_or_else(|| name.clone()),
             origin: format!("http://{authority}:{}", res.port),
             version: txt.get("ver").cloned(),
@@ -363,7 +438,76 @@ fn remaining(deadline: Instant) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_txt;
+    use super::*;
+
+    fn hint(fields: &[&str], now: Instant) -> MemoryHint {
+        let mut wire = Vec::new();
+        for field in fields {
+            wire.push(field.len() as u8);
+            wire.extend(field.as_bytes());
+        }
+        MemoryHint::new(&parse_txt(&wire), now)
+    }
+
+    #[test]
+    fn strict_memory_txt() {
+        let now = Instant::now();
+        for bad in ["", "032", "64 ", "32MB", "-32", "32.0", "128"] {
+            assert_eq!(hint(&[&format!("ram_mb={bad}")], now).ram, None);
+        }
+        assert_eq!(hint(&["ram_mb=32", "RAM_MB=64"], now).ram, None);
+        assert_eq!(MemoryHint::new(&parse_txt(b"\x0aram_mb=32"), now).ram, None);
+        assert_eq!(hint(&["RAM_MB=64"], now).ram, Some("64 MB RAM"));
+    }
+
+    #[test]
+    fn memory_follows_id_across_address_changes_and_expires() {
+        let now = Instant::now();
+        let mut sources = MemorySources::default();
+        sources.confirmed.insert("unit-a".into(), "32 MB RAM");
+        let moved = hint(&["id=unit-a"], now);
+        let replaced = hint(&["id=unit-b"], now);
+        let fresh = hint(&["id=unit-a", "ram_mb=64"], now);
+        assert_eq!(moved.picker(&sources.confirmed, now), "32 MB RAM");
+        assert_eq!(replaced.picker(&sources.confirmed, now), "RAM unknown");
+        assert_eq!(fresh.picker(&sources.confirmed, now), "64 MB RAM");
+        assert_eq!(fresh.picker(&sources.confirmed, now + FRESH), "RAM unknown");
+        sources.nearby.push(fresh);
+        assert_eq!(sources.prior("unit-a", now), Some("64 MB RAM"));
+        assert_eq!(sources.prior("unit-a", now + FRESH), Some("32 MB RAM"));
+        assert_eq!(sources.prior("unknown", now), None);
+    }
+
+    #[test]
+    fn status_overrides_discovery_and_legacy_is_admin_only_once() {
+        use serde_json::json;
+        let hub = crate::hub::Hub::new("http://fixture.invalid", Some("fixture".into()));
+        let mut sources = MemorySources::default();
+        sources
+            .nearby
+            .push(hint(&["id=a", "ram_mb=64"], Instant::now()));
+        let read = |raw| {
+            hub.status_from(raw, &sources, || panic!("unexpected fallback"))
+                .unwrap()
+        };
+        let direct = read(json!({"hub_id":"a","role":"admin","mem_total_kb":30000}));
+        assert_eq!(direct.ram, "32 MB RAM");
+        assert_eq!(direct.confirmed_id.as_deref(), Some("a"));
+        let advertised = read(json!({"hub_id":"a","role":"admin"}));
+        assert_eq!(advertised.ram, "64 MB RAM");
+        assert!(advertised.confirmed_id.is_none());
+        assert_eq!(read(json!({"hub_id":"b","role":"user"})).ram, "RAM unknown");
+        let old = json!({"hub_id":"b","role":"admin"});
+        let first = hub
+            .status_from(old.clone(), &sources, || Ok(json!({"mem_total_kb":60000})))
+            .unwrap();
+        assert_eq!(first.ram, "64 MB RAM");
+        assert_eq!(read(old).ram, "64 MB RAM");
+        assert_eq!(
+            read(json!({"hub_id":"c","role":"admin"})).ram,
+            "RAM unknown"
+        );
+    }
 
     #[test]
     fn parses_txt_records() {
@@ -380,6 +524,6 @@ mod tests {
     #[test]
     fn truncated_txt_does_not_panic() {
         let txt = parse_txt(b"\x20id=short");
-        assert_eq!(txt["id"], "short");
+        assert!(!txt.contains_key("id"));
     }
 }

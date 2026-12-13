@@ -290,13 +290,38 @@ impl Hub {
     // ---- The Hub itself (docs/API.md 1.2, 2) ---------------------------------------------------
 
     /// `GET /api/status`: its name, version and whether an update runs. Any session.
-    pub fn status(&self) -> HubResult<HubStatus> {
-        let raw = self.get("/api/status")?;
+    pub fn status(&self, sources: &crate::discovery::MemorySources) -> HubResult<HubStatus> {
+        self.status_from(self.get("/api/status")?, sources, || self.get("/api/system-info"))
+    }
+
+    pub(crate) fn status_from(
+        &self,
+        raw: Value,
+        sources: &crate::discovery::MemorySources,
+        legacy: impl FnOnce() -> HubResult<Value>,
+    ) -> HubResult<HubStatus> {
         let mut status: HubStatus = parse(raw.clone())?;
-        status.ram = self.memory.read(&raw, || match self.get("/api/system-info") {
-            Err(HubError::Unauthorized) => Err(HubError::Unauthorized),
-            result => Ok(result.unwrap_or(Value::Null)),
-        })?;
+        let id = raw["hub_id"].as_str().filter(|s| crate::discovery::identity(s));
+        let authenticated = self.token.is_some() && raw["auth_enabled"] != false;
+        let direct = ram::label(&raw);
+        let prior = id.and_then(|v| sources.prior(v, std::time::Instant::now()));
+        if authenticated && direct != "RAM unknown" {
+            status.ram = direct;
+            status.confirmed_id = id.map(str::to_owned);
+        } else if let Some(label) = prior {
+            status.ram = label;
+        } else if authenticated {
+            status.ram = self.memory.read(&raw, || match legacy() {
+                Err(HubError::Unauthorized) => Err(HubError::Unauthorized),
+                Ok(value) if value.get("hub_id").is_some() && value["hub_id"] != raw["hub_id"] => Ok(Value::Null),
+                result => Ok(result.unwrap_or(Value::Null)),
+            })?;
+            if status.ram != "RAM unknown" {
+                status.confirmed_id = id.map(str::to_owned);
+            }
+        } else {
+            status.ram = direct;
+        }
         Ok(status)
     }
 
@@ -610,6 +635,8 @@ pub struct StoredLogin {
 pub struct HubStatus {
     #[serde(skip)]
     pub ram: &'static str,
+    #[serde(skip)]
+    pub confirmed_id: Option<String>,
     #[serde(default)]
     pub hub_name: Option<String>,
     /// Harmony-NG's version.
