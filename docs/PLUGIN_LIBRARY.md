@@ -163,6 +163,34 @@ pairing when the manifest has one, then `ADD_DEVICE`.
 - **The device:** `pair::save_device`, `POST /ir/new-device` as the web UI sends it (config and
   commands as JSON strings, the manifest's `default_commands`), read with `read_saved`.
 
+## One Apple TV on the remote
+
+In desktop Setup, open **Set up a device** on the Apple TV card. Choose a saved
+connection if the network device is already on the Hub. Otherwise pair using the
+four digits on the TV. Select **Combine with** beside the original infrared device,
+then confirm **Combine devices**. Check the remote's Devices list after it syncs.
+For a second physical Apple TV, choose **Add as a separate Apple TV** instead.
+
+The shared planner in `pair::apple_tv` reads `GET /api/devices`. It offers visible
+infrared Apple TVs by name and device ID. A matching network host can be reused.
+Setup compares addresses as text, so use the saved connection when the same TV
+has both a hostname and an IP address. Ambiguous network matches or a port
+conflict require review.
+
+- Setup checks the device list again before saving. For a combined device it uses
+  `POST /api/device-save` on the infrared ID. The original name, activities and
+  remote maps stay in place. Matching commands keep their IDs and infrared codes,
+  and use the plugin for control. Learned commands without a match still use IR.
+- If the separate network entry already exists, Setup verifies the combined
+  device and its commands first. A second save sets `hideOnRemote` and
+  `hideInDevicesTab` on the network entry, guarded by `expectedPairHost`. The old
+  ID remains available to existing bindings and can still appear in admin tools.
+- These two saves are separate. If interrupted, use **Refresh devices**, select
+  the combined device to keep, then **Hide network copy**. Avoid simultaneous
+  edits in other clients while combining. No device is deleted.
+- A different or unknown Apple TV plugin source cannot open this flow.
+  Other clients must adopt the shared planner to offer the same choices.
+
 ## The checks
 
 - **Free space, before anything is sent:** `fits`: the unpacked size plus 256 KB (the Hub's
@@ -172,7 +200,7 @@ pairing when the manifest has one, then `ADD_DEVICE`.
   Install button.
 - **One id, two plugins:** an offer and an installed plugin of the same id are one plugin only
   when `same_source` says so: the repository of their homepages (`github.com/owner/repo`), else
-  their authors; with neither on both sides they count as one. Otherwise the entry is
+  their authors. Apple TV requires the homepage checks described above. Otherwise the entry is
   `State::OtherSource`: "Installed from another source", the installed plugin's own
   description, no Update, and on a suggested row no role or recommendation
   (`suggested_line` → `None`). Example: our apple-tv-companion (id `apple-tv`) against the

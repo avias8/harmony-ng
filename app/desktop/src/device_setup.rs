@@ -13,6 +13,93 @@ use crate::flows::{FINISHED, WORK};
 use crate::install::Stop;
 use crate::plugins::{row_button, sim, stop, stop_for};
 
+use pair::apple_tv::{self, Choice, Inventory, Plan};
+
+fn load_apple_devices(backend: Backend, session: &Session) -> Result<Inventory, Stop> {
+    if backend == Backend::Simulated {
+        return apple_tv::read(200,br#"{"devices":[
+            {"id":"3","type":"IR","manufacturer":"Apple","name":"Living Room Apple TV","model":"Apple TV 4K",
+                "commands":[{"name":"Play","keyCode":"IR:play"}]},
+            {"id":"8","type":"plugin:apple-tv","name":"Apple TV (network)","plugin":"apple-tv",
+                "config":{"host":"192.0.2.43","port":0}}
+        ]}"#).map_err(|_|Stop::new("Preview unavailable","Check the simulated Apple TV list."));
+    }
+    plugins::request(session, apple_tv::devices(), apple_tv::read)
+        .map_err(|e| stop_for(&e, text::Doing::Answer))
+}
+
+fn apple_problem(detail: &str) -> Stop {
+    Stop::new("Check your Apple TV devices", detail)
+}
+
+fn save_apple(session: &Session, before: Inventory, plan: Plan) -> Result<String, Stop> {
+    let load = || load_apple_devices(Backend::Usb, session);
+    let write = |call| {
+        plugins::request(session, call, pair::read_saved)
+            .map_err(|e| stop_for(&e, text::Doing::Answer))
+    };
+    let mut now = load()?;
+    if before != now {
+        return Err(apple_problem(
+            "The Hub’s device list changed. Refresh it and choose again.",
+        ));
+    }
+    let id = if let Some(call) = &plan.write {
+        let saved = write(call.clone())?;
+        now = load()?;
+        saved
+    } else {
+        plan.id
+            .clone()
+            .ok_or_else(|| apple_problem("Choose a device."))?
+    };
+    if let Some(hide) = plan.verify(&now, &id).map_err(apple_problem)? {
+        let partial = || {
+            apple_problem("The combined device is saved. Refresh the list to finish hiding the separate network entry.")
+        };
+        let hidden = write(hide).map_err(|_| partial())?;
+        if plan.duplicate_id() != Some(hidden.as_str()) {
+            return Err(partial());
+        }
+        if plan
+            .verify(&load().map_err(|_| partial())?, &id)
+            .map_err(|_| partial())?
+            .is_some()
+        {
+            return Err(partial());
+        }
+    }
+    Ok(id)
+}
+
+impl DeviceSetup {
+    fn apple_choices(&self) -> Result<Vec<Choice>, &'static str> {
+        let devices = self
+            .apple_devices
+            .as_ref()
+            .ok_or("Refresh the list before saving.")?;
+        let target = self
+            .apple_target
+            .as_ref()
+            .ok_or("Select an Apple TV first.")?;
+        if self.saved_connection && !devices.saved().any(|(_, t)| &t == target) {
+            return Err("This saved connection changed. Choose it again or pair the Apple TV.");
+        }
+        devices.choices(target)
+    }
+
+    fn apple_choice(&self) -> Option<Choice> {
+        if self.pairing != PairState::Paired {
+            return None;
+        }
+        let choices = self.apple_choices().ok()?;
+        if choices.len() == 1 && !matches!(choices[0], Choice::Finish(_)) {
+            return choices.into_iter().next();
+        }
+        self.apple_selected.clone().filter(|c| choices.contains(c))
+    }
+}
+
 /// How the pairing stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairState {
@@ -34,6 +121,10 @@ pub struct DeviceSetup {
     pub fields: Vec<(ConfigField, Entity<TextField>)>,
     pub code: Entity<TextField>,
     apple_target: Option<pair::AppleTvTarget>,
+    apple_devices: Option<Inventory>,
+    apple_selected: Option<Choice>,
+    saved_connection: bool,
+    loading: bool,
     /// The settings that are not essential, shown.
     pub more: bool,
     pub pairing: PairState,
@@ -64,7 +155,8 @@ impl DeviceSetup {
     }
 
     fn busy(&self) -> bool {
-        self.saving
+        self.loading
+            || self.saving
             || matches!(
                 self.pairing,
                 PairState::Starting | PairState::SendingCode | PairState::Waiting
@@ -152,6 +244,10 @@ impl Setup {
             fields,
             code,
             apple_target: None,
+            apple_devices: None,
+            apple_selected: None,
+            saved_connection: false,
+            loading: false,
             more: false,
             pairing: PairState::Idle,
             saving: false,
@@ -159,6 +255,68 @@ impl Setup {
             added: None,
         });
         self.step = FINISHED;
+        if id == "apple-tv" {
+            self.refresh_apple_devices(cx);
+        }
+        cx.notify();
+    }
+
+    fn refresh_apple_devices(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.plugins.session.clone() else {
+            return;
+        };
+        let Some(d) = self.plugins.device.as_mut() else {
+            return;
+        };
+        if d.busy() || d.id != "apple-tv" {
+            return;
+        }
+        d.loading = true;
+        d.apple_selected = None;
+        d.apple_devices = None;
+        d.problem = None;
+        let backend = self.backend;
+        let field = d.code.clone();
+        self._work = vec![cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { load_apple_devices(backend, &session) })
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(d) = this.plugins.device.as_mut().filter(|d| d.code == field) {
+                    d.loading = false;
+                    match result {
+                        Ok(inventory) => d.apple_devices = Some(inventory),
+                        Err(e) => d.problem = Some(e),
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })];
+        cx.notify();
+    }
+
+    fn use_apple_connection(&mut self, target: &pair::AppleTvTarget, cx: &mut Context<Self>) {
+        let Some(d) = self.plugins.device.as_mut() else {
+            return;
+        };
+        if d.busy() || d.id != "apple-tv" {
+            return;
+        }
+        for (f, entity) in &d.fields {
+            let value = match f.key.as_str() {
+                "host" => target.host().to_owned(),
+                "port" => target.port().to_string(),
+                _ => continue,
+            };
+            entity.update(cx, |f, cx| f.set_text(&value, cx));
+        }
+        d.apple_target = Some(target.clone());
+        d.saved_connection = true;
+        d.apple_selected = None;
+        d.pairing = PairState::Paired;
+        d.problem = None;
         cx.notify();
     }
 
@@ -201,6 +359,8 @@ impl Setup {
             };
             let call = target.request(&spec, None);
             d.apple_target = Some(target);
+            d.apple_selected = None;
+            d.saved_connection = false;
             call
         } else {
             pair::start(&d.id, &spec, &host)
@@ -379,7 +539,31 @@ impl Setup {
         if name.is_empty() {
             name = d.definition.display_name.clone();
         }
-        let call = pair::save_device(&d.id, &d.definition, &name, &config);
+        enum Save {
+            Apple(Inventory, Plan),
+            Other(plugins::api::Call),
+        }
+        let save = if d.id == "apple-tv" {
+            let (Some(inventory), Some(target), Some(choice)) =
+                (&d.apple_devices, &d.apple_target, d.apple_choice())
+            else {
+                return;
+            };
+            match inventory.plan(target, &choice, &d.definition, &name, &config) {
+                Ok(plan) => {
+                    name = plan.name.clone();
+                    Save::Apple(inventory.clone(), plan)
+                }
+                Err(message) => {
+                    d.problem = Some(apple_problem(message));
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            Save::Other(pair::save_device(&d.id, &d.definition, &name, &config))
+        };
+        let field = d.code.clone();
         d.problem = None;
         d.saving = true;
         let backend = self.backend;
@@ -391,12 +575,15 @@ impl Setup {
                         std::thread::sleep(Duration::from_millis(600));
                         return Ok("12".to_owned());
                     }
-                    plugins::request(&session, call, pair::read_saved)
-                        .map_err(|e| stop_for(&e, text::Doing::Answer))
+                    match save {
+                        Save::Apple(inventory, plan) => save_apple(&session, inventory, plan),
+                        Save::Other(call) => plugins::request(&session, call, pair::read_saved)
+                            .map_err(|e| stop_for(&e, text::Doing::Answer)),
+                    }
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if let Some(d) = &mut this.plugins.device {
+                if let Some(d) = this.plugins.device.as_mut().filter(|d| d.code == field) {
                     d.saving = false;
                     match result {
                         Ok(_) => d.added = Some(name),
@@ -425,11 +612,27 @@ impl Setup {
                     | PairState::Paired
             );
         if let Some(name) = &d.added {
-            let added = text::device_added(name);
+            let added = match d.apple_choice(){
+                Some(Choice::Combine(_)|Choice::Finish(_))=>Message::new(
+                    format!("{name} is now one device"),
+                    "Your activities and button assignments are still linked to the original device."),
+                Some(Choice::Use(_))=>Message::new(format!("{name} is on the Hub"),"Your existing device was kept."),
+                _=>text::device_added(name)
+            };
             content = content.child(notice_card(theme::live(), added.title, added.detail));
         } else if code_step {
             content = content.child(details_card(vec![
-                ("Device", d.name.read(cx).text().trim().to_owned()),
+                (
+                    "Device",
+                    d.apple_choice()
+                        .and_then(|choice| match choice {
+                            Choice::Combine(id) | Choice::Use(id) | Choice::Finish(id) => {
+                                Some(d.apple_devices.as_ref()?.name(&id).to_owned())
+                            }
+                            Choice::New => None,
+                        })
+                        .unwrap_or_else(|| d.name.read(cx).text().trim().to_owned()),
+                ),
                 (
                     "Apple TV address",
                     d.apple_target
@@ -438,17 +641,24 @@ impl Setup {
                         .unwrap_or_default(),
                 ),
             ]));
-            if let Some(spec) = &d.spec {
+            if let Some(spec) = d.spec.as_ref().filter(|_| !d.saved_connection) {
                 content = content.child(pairing_section(d, spec, cx));
             }
             if !busy {
                 content = content.child(link_button(
                     "apple-edit",
-                    "Change device details",
+                    if d.saved_connection {
+                        "Choose another Apple TV"
+                    } else {
+                        "Change device details"
+                    },
                     cx,
                     |this, cx| {
                         if let Some(d) = &mut this.plugins.device {
                             d.pairing = PairState::Idle;
+                            d.saved_connection = false;
+                            d.apple_selected = None;
+                            d.apple_target = None;
                             d.code.update(cx, |f, cx| f.set_text("", cx));
                             d.problem = None;
                             cx.notify();
@@ -509,25 +719,45 @@ impl Setup {
                 content = content.child(pairing_section(d, spec, cx));
             }
         }
+        if apple && d.added.is_none() && (d.pairing == PairState::Paired || !code_step) {
+            content = content.child(apple_options(d, cx));
+        }
         if let Some(stop) = &d.problem {
             content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
         if d.saving {
-            content = content.child(status_chip(theme::primary(), text::ADDING_DEVICE, true));
+            content = content.child(status_chip(
+                theme::primary(),
+                if apple {
+                    "Checking your Apple TV"
+                } else {
+                    text::ADDING_DEVICE
+                },
+                true,
+            ));
         }
-        let heading = if d.added.is_some() {
+        let heading = if apple && d.added.is_some() {
+            Message::new(
+                "Apple TV is ready",
+                "Sync your remote to refresh its device list.",
+            )
+        } else if d.added.is_some() {
             Message::new("Device added", "Your device is ready to use in activities.")
         } else if apple && d.pairing == PairState::Paired {
             Message::new(
-                "Apple TV paired",
-                "Add it as a new device. Existing infrared devices and activities stay unchanged.",
+                if d.saved_connection {
+                    "Use a saved Apple TV"
+                } else {
+                    "Apple TV paired"
+                },
+                "Choose how this Apple TV should appear on your remote.",
             )
         } else if code_step {
             Message::new("Enter the Apple TV code", "Use the four digits on your TV.")
         } else if apple {
             Message::new(
                 "Set up Apple TV",
-                "Wake your Apple TV and enter its address from Settings › Network. Setup finds the port automatically. You can enter it under More settings.",
+                "Use a saved connection below or wake your Apple TV and enter its address from Settings › Network. Setup finds the port automatically.",
             )
         } else {
             text::device_heading(&d.definition.display_name)
@@ -558,8 +788,15 @@ impl Setup {
         } else {
             primary_button(
                 "device-add",
-                text::ADD_DEVICE,
-                !busy && (!pair::must_pair(d.spec.as_ref()) || d.pairing == PairState::Paired),
+                match d.apple_choice() {
+                    Some(Choice::Combine(_)) => "Combine devices",
+                    Some(Choice::Finish(_)) => "Hide network copy",
+                    Some(Choice::Use(_)) => "Use existing device",
+                    _ => text::ADD_DEVICE,
+                },
+                !busy
+                    && (!apple || d.apple_choice().is_some())
+                    && (!pair::must_pair(d.spec.as_ref()) || d.pairing == PairState::Paired),
                 cx,
                 |this, _, cx| this.device_add(cx),
             )
@@ -706,6 +943,99 @@ fn pairing_section(d: &DeviceSetup, spec: &PairSpec, cx: &mut Context<Setup>) ->
         )));
     }
     section
+}
+
+fn apple_options(d: &DeviceSetup, cx: &mut Context<Setup>) -> impl IntoElement {
+    let mut card = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p(px(16.))
+        .bg(theme::key())
+        .rounded(px(theme::RADIUS_SMALL_CARD));
+    if d.loading {
+        return card.child(status_chip(
+            theme::primary(),
+            "Checking saved devices",
+            true,
+        ));
+    }
+    if let Some(inventory) = &d.apple_devices {
+        if d.pairing == PairState::Paired {
+            match d.apple_choices() {
+                Ok(choices) => {
+                    let selected = d.apple_choice();
+                    let network = choices.iter().any(|v| matches!(v, Choice::Use(_)));
+                    for (i, choice) in choices.into_iter().enumerate() {
+                        let label = match &choice {
+                            Choice::Combine(id) => {
+                                format!("Combine with {} · #{}", inventory.name(id), id)
+                            }
+                            Choice::Use(id) => format!("Use {} · #{}", inventory.name(id), id),
+                            Choice::Finish(id) => format!(
+                                "Keep {} · #{} and hide the network copy",
+                                inventory.name(id),
+                                id
+                            ),
+                            Choice::New => "Add as a separate Apple TV".to_owned(),
+                        };
+                        card = card.child(div().flex().child(row_button(
+                            ("apple-choice", i),
+                            label,
+                            selected.as_ref() == Some(&choice),
+                            !d.busy(),
+                            cx,
+                            move |this, cx| {
+                                if let Some(d) = this.plugins.device.as_mut() {
+                                    d.apple_selected = Some(choice.clone());
+                                    d.problem = None;
+                                    cx.notify();
+                                }
+                            },
+                        )));
+                    }
+                    let detail = match selected {
+                        Some(Choice::Combine(_)) if network => "Keep the original name and buttons. The network copy will be hidden from the remote. Existing activities can still use it.",
+                        Some(Choice::Combine(_)) => "Keep the original name, activities and button assignments. One Apple TV will appear on the remote.",
+                        Some(Choice::New) => "Save this Apple TV as a new device on the Hub.",
+                        Some(Choice::Use(_)) => "Use the device already saved at this address. No new entry will be added.",
+                        Some(Choice::Finish(_)) => "The combined device is already saved. Only the separate network copy will be hidden.",
+                        None => "Choose the original Apple TV that matches this address.",
+                    };
+                    card = card.child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(theme::text_variant())
+                            .child(detail),
+                    );
+                }
+                Err(message) => {
+                    card = card.child(problem_card("Check your devices".into(), message.into()))
+                }
+            }
+        } else {
+            for (i, (name, target)) in inventory.saved().enumerate() {
+                let label = format!("Use saved {} · {}", name, target.address());
+                card = card.child(div().flex().child(row_button(
+                    ("apple-saved", i),
+                    label,
+                    false,
+                    !d.busy(),
+                    cx,
+                    move |this, cx| this.use_apple_connection(&target, cx),
+                )));
+            }
+        }
+    }
+    if !d.busy() {
+        card = card.child(link_button(
+            "apple-refresh",
+            "Refresh devices",
+            cx,
+            |this, cx| this.refresh_apple_devices(cx),
+        ));
+    }
+    card
 }
 
 /// A field's label from the plugin's manifest.
