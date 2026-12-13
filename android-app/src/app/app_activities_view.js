@@ -1,4 +1,5 @@
 import { renderLauncher } from './launcher.js';
+import { hubRam } from '../../../web-shared/hub_ram.mjs';
 import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
@@ -180,6 +181,8 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
     try {
       const status = await this.client.request('/api/status').catch(() => null);
       if (fwEl) fwEl.textContent = (status && status.firmware) || '-';
+      const ram = document.getElementById('dashRamVal');
+      if (ram) ram.textContent = hubRam(status);
       if (status && status.uptime_sec !== undefined) {
         const sec = Number(status.uptime_sec) || 0;
         const days = Math.floor(sec / 86400);
