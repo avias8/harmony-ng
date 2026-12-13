@@ -258,7 +258,7 @@ export function createView() {
               onclick: async () => {
                 const ok = await confirm.ask({
                   title: t('plg_uninstall_title', 'Uninstall Plugin'),
-                  message: t('plg_uninstall_confirm', "Are you sure you want to uninstall '{name}'?", { name: p.name || p.id }),
+                  message: t('plg_uninstall_confirm', "Uninstall '{name}'? This deletes the plugin’s saved settings and pairing data. You may need to pair again.", { name: p.name || p.id }),
                   confirmText: t('plg_uninstall', 'Uninstall'),
                   danger: true
                 });
