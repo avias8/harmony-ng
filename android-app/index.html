@@ -5254,19 +5254,20 @@ harmony_send_command:
     </div>
   </div>
   <!-- Modern Login Modal Dialog -->
-  <div class="modal-overlay" id="loginModalOverlay"
-    style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 99999; align-items: center; justify-content: center;">
+  <dialog id="loginModalOverlay" aria-labelledby="loginTitle" aria-describedby="loginHost"
+    style="margin:auto; color:inherit; background:transparent; border:0; width:min(90%,360px);">
     <div class="modal-card"
-      style="max-width: 360px; width: 90%; background: var(--bg-card, #131722); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: hidden;">
+      style="max-width: 360px; width: 100%; background: var(--bg-card, #131722); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: auto;">
       <div
         style="padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 8px;">
           <div class="brand-icon" style="width: 28px; height: 28px; font-size: 14px;">H</div>
-          <span style="font-weight: 700; font-size: 15px;" data-i18n="sign_in_title">Sign In to Harmony Hub</span>
+          <span style="font-weight: 700; font-size: 15px;" id="loginTitle" data-i18n="sign_in_title">Sign In to Harmony Hub</span>
         </div>
-        <button type="button" id="btnLoginClose" class="btn btn-xs btn-ghost" style="font-size: 16px;">✕</button>
+        <button type="button" id="btnLoginClose" data-i18n-aria-label="close" aria-label="Close" class="btn btn-xs btn-ghost" style="font-size: 16px;">✕</button>
       </div>
       <form id="loginForm" style="padding: 20px;">
+        <p id="loginHost" class="muted" style="overflow-wrap:anywhere;margin-bottom:14px;"></p>
         <div style="margin-bottom: 14px;">
           <label for="loginUsername"
             style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;" data-i18n="username">Username</label>
@@ -5279,14 +5280,14 @@ harmony_send_command:
           <input type="password" id="loginPassword" class="form-control" placeholder="••••••••" required
             autocomplete="current-password" style="width: 100%;">
         </div>
-        <div id="loginErrorMsg"
+        <div id="loginErrorMsg" role="alert" aria-atomic="true"
           style="display: none; color: var(--danger, #ef4444); font-size: 12px; margin-bottom: 12px; padding: 6px 10px; background: rgba(239, 68, 68, 0.1); border-radius: 6px;">
         </div>
         <button type="submit" id="btnLoginSubmit" class="btn btn-primary"
           style="width: 100%; font-weight: 600; justify-content: center; padding: 10px;" data-i18n="login_btn">Sign In</button>
       </form>
     </div>
-  </div>
+  </dialog>
 
   <script type="module" src="./src/app.js"></script>
 </body>
