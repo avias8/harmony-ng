@@ -20,6 +20,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -32,7 +34,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Harmony-NG by iranl and contributors</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find and control Harmony-NG Hubs on your home network.</string>
+	<string>Find and configure Harmony-NG Hubs on your home network.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

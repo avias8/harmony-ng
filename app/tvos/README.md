@@ -1,6 +1,6 @@
 # Harmony-NG for Apple TV
 
-Native SwiftUI companion for tvOS 17 and later. Harmony-NG by iranl and contributors. The icon and handset photos come from the existing GPUI iOS app. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 1.
+Native SwiftUI configuration app for tvOS 17 and later. Harmony-NG by iranl and contributors. The icon and handset photos come from the existing GPUI iOS app. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 2.
 
 Open [HarmonyTV.xcodeproj](HarmonyTV.xcodeproj) with Xcode and choose the HarmonyTV scheme. Regenerate with `xcodegen generate` here after changing project.yml or adding source files.
 
@@ -23,12 +23,17 @@ xcodebuild -project HarmonyTV.xcodeproj -scheme HarmonyTV \
   -derivedDataPath /tmp/harmony-tv-sim CODE_SIGNING_ALLOWED=NO test
 ```
 
-For manual testing launch Debug with the argument `-fixture`. Optionally append `Devices`, `Controls`, `Remotes` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. Stop the fixture with Control-C.
+For manual testing launch Debug with the argument `-fixture`. Optionally append `Devices`, `Remotes` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. Stop the fixture with Control-C.
 
-## Controls and limits
+## Configure a Hub
 
-- Choose a Bonjour service or enter a Hub address. Only recent addresses are saved. Use the minus button to forget one. The password obtains a session token held in memory. Switching Hubs attempts logout. Use HTTP only on a trusted home network.
-- Select an activity to start it. Select the running activity or Controls to open its keypad. Select a device for direct control. Move focus with the Siri Remote, press Select to send one tap, and press Back from the keypad to return. Play/Pause sends a combined key when available. For separate keys the app alternates locally, starting with Play. External playback changes can put that shortcut out of sync.
-- The app polls activity state every three seconds and every second during transitions. Reconnect to reload the catalog and mapping. Remote keys use device-command bindings, then common name aliases. All commands exposes the raw device command list. Held repeats, macros, favorites, live physical key highlighting and configuration editing are outside this version.
-- Administrators can refresh RF and Bluetooth handset status and register a PS3 Blu-ray remote. Bluetooth and Hub firmware with the BD input bridge are required. Hold START and ENTER through registration. Pairing is confirmed only after the Hub reports a registered address.
-- Simulator and local fixture coverage does not verify physical Apple TV behavior, LAN discovery, real infrared output or actual Bluetooth pairing. Signing and distribution are separate.
+Choose a discovered Hub or enter its address on a trusted home network. HTTP is unencrypted. Only recent addresses are saved. Use the minus button to forget an address. The session token stays in memory. Switching Hubs attempts logout.
+
+- Move focus down the left list to inspect activities or devices. Select a row to move to its settings. The app has no playback, activity launch, power or device command controls.
+- Administrators can create activities, change names and display order, select devices and arrange start and stop sequences. Add commands from included devices or insert delays. Remove dependent steps before excluding a device. Editing a sequence never runs it.
+- For existing devices, edit names, power management, warmup and command delays, and visibility on remotes and in the web Devices tab. Use desktop Setup to provision devices, learn commands and push remote configurations.
+- Done or Back closes a settings page and keeps the draft. Save to Hub writes it and reloads the lists. Discard or Back from the main editor asks before throwing changes away. Use Refresh to pick up changes made elsewhere.
+- Activity writes require complete start and stop sequences. The app checks for conflicting edits before saving and preserves unknown step fields. Device saves send only changed fields. The Hub has no atomic compare-and-save, so avoid simultaneous edits in Setup.
+- Remotes retains RF and Bluetooth status and PS3 Blu-ray remote registration. Pair starts registration immediately. Hold START and ENTER until the Hub reports the paired address. Compatible firmware and Bluetooth are required.
+
+The simulator fixture accepts configuration saves in memory. It does not verify LAN discovery, real Hub writes, or Bluetooth registration.

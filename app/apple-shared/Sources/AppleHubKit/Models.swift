@@ -17,23 +17,47 @@ public struct ActivityState: Sendable, Equatable {
 public struct Activity: Identifiable, Sendable, Hashable {
     public let id, name, icon: String
     public let deviceIDs: [String]
+    public let settings: ActivitySettings?
     init?(_ json: Object) {
         guard let key = identifier(json["id"]) else { return nil }
         id = key
         name = json["name"] as? String ?? key
         icon = json["icon"] as? String ?? ""
         deviceIDs = (json["deviceIds"] as? [Any] ?? []).compactMap(identifier)
+        settings = ActivitySettings(json)
     }
 }
+/// A command name alone can be ambiguous on a combined device.
+public struct DeviceCommand: Sendable, Hashable {
+    public let name: String
+    public let id, transport, plugin: String?
+
+    init?(_ raw: Any) {
+        let command = raw as? Object
+        guard let name = command?["name"] as? String ?? raw as? String, !name.isEmpty else { return nil }
+        self.name = name
+        id = identifier(command?["id"])
+        transport = command?["transport"] as? String
+        plugin = command?["plugin"] as? String
+    }
+}
+
 public struct Device: Identifiable, Sendable, Hashable {
     public let id, name, type: String
+    public let catalog: [DeviceCommand]
+    public let manufacturer, model: String
     public let commands: [String]
+    public let settings: DeviceSettings
     init?(_ json: Object) {
         guard let key = identifier(json["id"]) else { return nil }
         id = key
         name = json["name"] as? String ?? key
+        settings = DeviceSettings(json)
         type = json["type"] as? String ?? ""
-        commands = (json["commands"] as? [Any] ?? []).compactMap { ($0 as? Object)?["name"] as? String ?? $0 as? String }
+        manufacturer = json["manufacturer"] as? String ?? ""
+        model = json["model"] as? String ?? ""
+        catalog = (json["commands"] as? [Any] ?? []).compactMap(DeviceCommand.init)
+        commands = catalog.map(\.name)
     }
 }
 public struct Remote: Identifiable, Sendable {

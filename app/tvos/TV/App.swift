@@ -12,8 +12,6 @@ let sky = Color(red: 0.22, green: 0.74, blue: 0.97)
 
 struct Root: View {
     @State private var session = Session()
-    @Environment(\.scenePhase) private var phase
-    @State private var attempt = 0
     var body: some View {
         ZStack {
             RadialGradient(colors: [Color(red: 0.075, green: 0.20, blue: 0.30),
@@ -21,14 +19,13 @@ struct Root: View {
                            center: .topLeading, startRadius: 0, endRadius: 1650).ignoresSafeArea()
             if let hub = session.hub {
                 Dashboard(hub: hub)
-                    .task(id: "\(phase)-\(attempt)") { if phase == .active { await session.monitor() } }
             } else {
                 PickerScreen()
             }
         }
         .environment(session)
         .alert("Harmony-NG", isPresented: Binding(get: { session.message != nil }, set: { if !$0 { session.message = nil } })) {
-            Button("OK") { attempt += 1 }
+            Button("OK") {}
         } message: { Text(session.message ?? "") }
     }
 }

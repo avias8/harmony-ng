@@ -1,5 +1,7 @@
 # Harmony-NG for Apple Vision Pro
 
+[Spatial control design and roadmap](SPATIAL_CONTROL_DESIGN.md) covers room-aware Hub selection, pinned widgets and look-and-pinch controls.
+
 Native SwiftUI window for visionOS 2 or later. Harmony-NG by iranl and contributors.
 The app uses the local [AppleHubKit](../apple-shared) package and references the
 [product artwork](../gpui-ios/assets/products) in place. The spatial icon combines

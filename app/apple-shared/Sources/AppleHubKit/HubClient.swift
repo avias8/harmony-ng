@@ -40,7 +40,7 @@ public actor HubClient {
         self.session = session
     }
 
-    private func request(_ route: String, _ body: [String: Any]? = nil) async throws -> Object {
+    func request(_ route: String, _ body: [String: Any]? = nil) async throws -> Object {
         guard let url = URL(string: "/api/" + route, relativeTo: origin) else { throw HubError.invalidAddress }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         req.httpShouldHandleCookies = false
@@ -55,7 +55,7 @@ public actor HubClient {
         if http.statusCode == 401 { throw HubError.unauthorized }
         guard (200...299).contains(http.statusCode) else { throw HubError.http(http.statusCode) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else { throw HubError.invalidResponse }
-        if json["ok"] as? Bool == false { throw HubError.rejected(json["error"] as? String ?? "Hub rejected the request.") }
+        if json["ok"] as? Bool == false || json["success"] as? Bool == false { throw HubError.rejected(json["error"] as? String ?? "Hub rejected the request.") }
         return json
     }
 
@@ -100,5 +100,42 @@ public actor HubClient {
     public func pairPS3() async throws { _ = try await request("bt-bd-remote", ["action": "pair"]) }
     public func mapping(slot: Int) async throws -> RemoteMapping {
         RemoteMapping(try await request("rf-mapping?slot=\(slot)"))
+    }
+}
+
+extension HubClient {
+    /// Persist only in secure storage scoped to this exact origin.
+    public func sessionToken() -> String? { token }
+    public func resumeSession(token: String) { self.token = token }
+
+    public func eventSocket() throws -> URLSessionWebSocketTask {
+        guard var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { throw HubError.invalidAddress }
+        parts.scheme = parts.scheme == "https" ? "wss" : "ws"
+        parts.path = "/ws"
+        guard let url = parts.url else { throw HubError.invalidAddress }
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        let socket = session.webSocketTask(with: request)
+        socket.delegate = NoRedirect()
+        return socket
+    }
+
+    public func send(deviceID: String, entry: DeviceCommand) async throws {
+        var body: Object = ["deviceId": deviceID, "command": entry.name, "live": true]
+        body["commandId"] = entry.id
+        body["transport"] = entry.transport
+        body["plugin"] = entry.plugin
+        _ = try await request("ir-send", body)
+    }
+}
+
+extension HubClient {
+    public func send(mapped command: Command) async throws {
+        var body: Object = ["deviceId": command.deviceID, "command": command.name, "live": true]
+        body["commandId"] = command.commandID
+        body["transport"] = command.transport
+        body["plugin"] = command.plugin
+        _ = try await request("ir-send", body)
     }
 }
