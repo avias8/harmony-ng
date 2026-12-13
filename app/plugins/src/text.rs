@@ -507,6 +507,15 @@ pub fn install_button(entry: &Entry) -> Option<&'static str> {
 pub const INSTALLING: &str = "The Hub downloads and installs it (up to two minutes)…";
 pub const REMOVING: &str = "Removing…";
 
+/// Warn before confirmation and distinguish deleting a profile from unpairing a remote.
+pub fn removal_warning(id: &str) -> &'static str {
+    match id {
+        crate::matter::MATTER_ID => "Removing Matter deletes saved home connections. You’ll need to pair your home again.",
+        crate::PS3_BD_REMOTE_ID => "Removing this profile stops PS3 remote control and deletes the plugin’s saved data. The Hub keeps its Bluetooth pairings and button assignments.",
+        _ => "Removing this plugin deletes its saved settings and pairing data. You may need to pair again after reinstalling.",
+    }
+}
+
 /// After a removal.
 pub fn removed(name: &str) -> String {
     format!("{name} was removed. Reinstalling may require pairing again.")

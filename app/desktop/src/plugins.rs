@@ -2262,14 +2262,6 @@ fn pair_again(restarting: bool, signed_in: bool, cx: &mut Context<Setup>) -> imp
         )
 }
 
-fn removal_warning(id: &str) -> &'static str {
-    match id {
-        matter::MATTER_ID => "Removing Matter deletes saved home connections. You’ll need to pair your home again.",
-        plugins::PS3_BD_REMOTE_ID => "Removing this profile stops PS3 remote control and deletes the plugin’s saved data. The Hub keeps its Bluetooth pairings and button assignments.",
-        _ => "Removing this plugin deletes its saved settings and pairing data. You may need to pair again after reinstalling.",
-    }
-}
-
 fn full_plugin_row(
     index: usize,
     entry: &Entry,
@@ -2289,7 +2281,7 @@ fn full_plugin_row(
             .child(notice_card(
                 theme::warning(),
                 format!("Remove {}?", entry.name()),
-                removal_warning(entry.id()),
+                text::removal_warning(entry.id()),
             ))
             .child(
                 div()
@@ -3028,9 +3020,9 @@ mod tests {
 
     #[test]
     fn removal_explains_data_loss_before_confirmation() {
-        assert!(removal_warning("apple-tv").contains("pairing data"));
-        assert!(removal_warning(matter::MATTER_ID).contains("home connections"));
-        assert!(removal_warning(plugins::PS3_BD_REMOTE_ID).contains("Bluetooth pairings"));
+        assert!(text::removal_warning("apple-tv").contains("pairing data"));
+        assert!(text::removal_warning(matter::MATTER_ID).contains("home connections"));
+        assert!(text::removal_warning(plugins::PS3_BD_REMOTE_ID).contains("Bluetooth pairings"));
         assert!(text::removed("Apple TV").contains("pairing again"));
     }
 

@@ -766,7 +766,7 @@ fn plugin_row(
     if entry.installed.is_some() {
         if confirming {
             row = row.child(ui::subtitle(
-                "Removal stops this plugin and may erase settings and pairings. Continue?",
+                hng_plugins::text::removal_warning(entry.id()),
             ));
             buttons = buttons.child(ui::button("cancel-remove", "Cancel", Tone::Tonal).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
