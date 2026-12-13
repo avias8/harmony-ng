@@ -604,7 +604,7 @@ impl Setup {
                 )));
             }
             Some(found) => {
-                let choices = hub_choices(found, usb, flow);
+                let choices = hub_choices(found, usb, flow, &self.ram);
                 if choices.is_empty() {
                     content = content.child(
                         div()
@@ -1465,6 +1465,7 @@ pub(crate) fn hub_choices(
     found: &[FoundHub],
     usb: Option<&HubStatus>,
     flow: Flow,
+    history: &hng_core::hub::account::ram::Confirmed,
 ) -> Vec<HubChoice> {
     let usb_address = usb
         .and_then(|status| status.wifi.as_ref())
@@ -1473,9 +1474,12 @@ pub(crate) fn hub_choices(
         .iter()
         .map(|hub| {
             let address = hub.address.to_string();
+            let memory = hng_core::hub::account::ram::label(
+                history.lookup(&hub.id, std::slice::from_ref(hub)),
+            );
             let mut detail = match &hub.version {
-                Some(version) => format!("Harmony-NG {version} · {address}"),
-                None => format!("Harmony-NG · {address}"),
+                Some(version) => format!("Online · {memory} · Harmony-NG {version} · {address}"),
+                None => format!("Online · {memory} · Harmony-NG · {address}"),
             };
             if usb_address.as_deref() == Some(address.as_str()) {
                 detail.push_str(" · plugged in here");
@@ -1643,6 +1647,7 @@ mod hub_list_tests {
             address: Ipv4Addr::new(10, 0, 0, last),
             version: Some("4.0.0".to_owned()),
             auth: true,
+            ram: hng_core::hub::account::mdns::RamHint::new(if last == 121 { 32 } else { 64 }, 120),
         }
     }
 
@@ -1665,8 +1670,11 @@ mod hub_list_tests {
             &[found("Living Room", 121), found("Theatre Hub", 245)],
             Some(&usb),
             Flow::Plugins,
+            &Default::default(),
         );
         assert_eq!(list.len(), 2);
+        assert!(list[0].detail.contains("32 MB RAM"));
+        assert!(list[1].detail.contains("64 MB RAM"));
         assert_eq!(list[0].name, "Living Room");
         assert!(list[0].detail.ends_with("plugged in here"));
         assert!(!list[1].detail.contains("plugged"));
@@ -1679,10 +1687,10 @@ mod hub_list_tests {
             skin: Some(97),
         };
         let usb = on_usb(stock, "10.0.0.121");
-        let plugins = hub_choices(&[], Some(&usb), Flow::Plugins);
+        let plugins = hub_choices(&[], Some(&usb), Flow::Plugins, &Default::default());
         assert!(!plugins[0].usable);
         assert!(plugins[0].detail.contains("install Harmony-NG on it first"));
-        assert!(hub_choices(&[], Some(&usb), Flow::Recover)[0].usable);
-        assert!(hub_choices(&[], None, Flow::Plugins).is_empty());
+        assert!(hub_choices(&[], Some(&usb), Flow::Recover, &Default::default())[0].usable);
+        assert!(hub_choices(&[], None, Flow::Plugins, &Default::default()).is_empty());
     }
 }

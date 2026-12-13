@@ -106,6 +106,7 @@ struct Setup {
     plugins: plugins::PluginStep,
     login: hng_desktop::account_form::Form,
     accounts: hub_login::AccountsPage,
+    ram: hng_core::hub::account::ram::Confirmed,
     remotes: remotes::RemotesStep,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
@@ -243,6 +244,7 @@ impl Setup {
             plugins: plugins::PluginStep::new(cx),
             login: hng_desktop::account_form::Form::new(cx),
             accounts: Default::default(),
+            ram: Default::default(),
             remotes: remotes::RemotesStep::new(cx),
             _watch: watch,
             _work: Vec::new(),

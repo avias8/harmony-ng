@@ -92,9 +92,23 @@ struct Connected {
     view: Result<View, Stop>,
 }
 
-fn content(backend: Backend, page: Page, session: Session) -> Connected {
+fn content(
+    backend: Backend,
+    page: Page,
+    session: Session,
+    nearby: &[FoundHub],
+    history: &account::ram::Confirmed,
+) -> Connected {
     let simulated = backend == Backend::Simulated;
     let view = (|| {
+        if !simulated {
+            if let Some(access) = session.access() {
+                if let Err(error) = account::desktop(CLIENT).setup_ram(access, nearby, history) {
+                    session.invalidate();
+                    return Err(stopped(error));
+                }
+            }
+        }
         Ok(match page {
             Page::Account => {
                 let (devices,issue)=match session.access(){
@@ -151,6 +165,7 @@ fn open(
     address: &str,
     expected: Option<hng_core::hub::unit_id::UnitId>,
     found: Option<&FoundHub>,
+    history: &account::ram::Confirmed,
     known: Option<Session>,
     attempt: &Fence,
 ) -> Result<Opened, Stop> {
@@ -195,7 +210,15 @@ fn open(
     } else {
         None
     };
-    let read = session.map(|s| content(backend, page, s));
+    let read = session.map(|s| {
+        content(
+            backend,
+            page,
+            s,
+            found.map(std::slice::from_ref).unwrap_or_default(),
+            history,
+        )
+    });
     Ok(Opened {
         host,
         selection,
@@ -451,6 +474,7 @@ impl Setup {
         self.plugins.prepare_login(cx);
         self.set_wait(true, true);
         let attempt = self.login.attempt.clone();
+        let history = self.ram.clone();
         let found = self
             .maintain
             .nearby
@@ -473,6 +497,7 @@ impl Setup {
                         &address,
                         expected,
                         found.as_ref(),
+                        &history,
                         known,
                         &fence,
                     )
@@ -563,6 +588,8 @@ impl Setup {
     }
     fn submit_account(&mut self, entry: EntryPoint, cx: &mut Context<Self>) {
         let page = self.page();
+        let history = self.ram.clone();
+        let nearby = self.maintain.nearby.clone().unwrap_or_default();
         let Some(host) = (if page == Page::Remotes {
             self.remotes.host.clone()
         } else {
@@ -580,7 +607,7 @@ impl Setup {
                 .spawn(async move {
                     let signed = entry.connect(backend, host, &fence);
                     drop(entry);
-                    signed.map(|session| content(backend, page, session))
+                    signed.map(|session| content(backend, page, session, &nearby, &history))
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -608,7 +635,10 @@ impl Setup {
         let Connected { session, view } = read;
         self.login.clear(cx);
         self.plugins.username.update(cx, |f, cx| f.set_text("", cx));
-        if session.signed_in() {
+        if !session.expired() && session.signed_in() {
+            if let Some(access) = session.access() {
+                self.ram.remember(access);
+            }
             self.accounts.active = Some(session.clone());
             if let Some(a) = &mut self.plugins.auth {
                 a.auth_enabled = true
@@ -806,8 +836,14 @@ impl Setup {
         for (i, p) in self.accounts.saved.iter().cloned().enumerate() {
             let confirm = self.accounts.forget.as_ref() == Some(&p);
             section = section.child(ui::info(format!(
-                "{} · {} · {}",
-                p.name, p.address, p.username
+                "{} · {} · {} · {}",
+                p.name,
+                p.address,
+                p.username,
+                account::ram::label(
+                    self.ram
+                        .saved(&p, self.maintain.nearby.as_deref().unwrap_or_default())
+                )
             )));
             if !self.is_account_busy() {
                 let mut row = div().flex().gap_2().child(ui::action(
@@ -846,7 +882,15 @@ impl Setup {
             .items_center()
             .justify_between()
             .gap_2()
-            .child(ui::info(format!("{} · {}", a.username(), subtitle)));
+            .child(ui::info(format!(
+                "{} · {} · {}",
+                a.username(),
+                subtitle,
+                account::ram::label(
+                    self.ram
+                        .connected(a, self.maintain.nearby.as_deref().unwrap_or_default())
+                )
+            )));
         if !self.is_account_busy() {
             line = line.child(ui::action("sign-out-setup", "Sign out", cx, |this, cx| {
                 this.sign_out_setup(cx)
