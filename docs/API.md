@@ -34,7 +34,8 @@ without a web UI: when one is installed, `/` is its `index.html`.
 Returns high-level hub status, firmware, identity, active activity, flash space, uptime, and MQTT connection status.
 
 Optional integer `mem_total_kb` is Linux MemTotal in KiB, excluding reserved memory and swap.
-Older Hubs can omit it. A client with administrator access can then read the same field
+The daemon measures this once at startup. Older Hubs can omit it. After checking discovery and
+confirmed history (1.11), a signed-in administrator can read the same field
 from `GET /api/system-info` once per connection. Never request higher privileges for a label.
 For the known Hub variants, Companion estimates 32 MB for 24,576–32,768 KiB and 64 MB
 for 57,344–65,536 KiB, inclusive. Values outside these bands, including missing or malformed
@@ -547,6 +548,19 @@ and sends a goodbye (TTL 0) on a clean stop.
   | `topic` | MQTT base topic, only when `mqtt=1` |
   | `legacy` | `1` when the Logitech protocol shim (1.12) is enabled, else `0` |
   | `name` | raw `hub_name`, for display |
+  | `ram_mb` | optional display estimate, exactly `32` or `64` (see 1.2) |
+
+Accept only a single exact `ram_mb=32` or `ram_mb=64` TXT item in a fresh Hub reply.
+Duplicates, malformed values and expired announcements provide no hint. The optional
+item costs 10 bytes including its length. The Hub omits it for unknown totals.
+No free RAM, swap, or detailed diagnostics are broadcast.
+
+Use the current signed-in `mem_total_kb` measurement first. A present but invalid or
+out-of-range measurement means unknown. When absent, prefer a fresh hint, then the
+last confirmed estimate for this same `hub_id`, then a single signed-in administrator
+fallback for older firmware. Otherwise show “RAM unknown”. Never infer the unit from
+a name or address, write this cache to disk, or use RAM to choose access, a package,
+or update compatibility. The browser uses connected data only.
 
 ### 1.12 Logitech protocol compatibility (port 8088, SSDP)
 With `legacy_enabled` on (capability flag `legacy`), `hub_daemon` speaks the stock Logitech Hub
