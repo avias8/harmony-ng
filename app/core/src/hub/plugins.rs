@@ -11,8 +11,8 @@
 pub use hng_plugins::api::Problem;
 pub use hng_plugins::{
     api, built_in, compare_versions, devices, fits, library, matter, missing, pair, shown_size,
-    text, Auth, Entry, Installed, Kind, Manifest, NoRoom, Offer, OnHub, Pairing, Source, State,
-    Storage, RESERVE,
+    text, Auth, BundledAction, Entry, Installed, Kind, Manifest, NoRoom, Offer, OnHub, Pairing,
+    Source, State, Storage, PS3_BD_REMOTE_ID, RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};
@@ -165,6 +165,18 @@ pub fn marketplace(session: &Session) -> Result<Vec<Offer>, PluginError> {
 /// [`fits`] first.
 pub fn install(session: &Session, offer: &Offer) -> Result<(), PluginError> {
     ask(session, api::install(offer), api::read_install)
+}
+
+pub fn activate_bundled(
+    session: &Session,
+    id: &str,
+    action: BundledAction,
+) -> Result<(), PluginError> {
+    ask(
+        session,
+        api::activate_bundled(id, action),
+        api::read_install,
+    )
 }
 
 /// Removes a plugin's files (its data in `plugin-data` stays). The Hub refuses while a device

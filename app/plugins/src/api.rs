@@ -205,6 +205,17 @@ pub fn install(offer: &Offer) -> Call {
     }
 }
 
+/// The firmware supplies this profile locally, with no download URL or dev mode.
+pub fn activate_bundled(id: &str, action: crate::BundledAction) -> Call {
+    match action {
+        crate::BundledAction::Restore => post("/api/plugins/install", json!({ "bundled": id })),
+        crate::BundledAction::Enable => post(
+            "/api/plugins/action",
+            json!({ "id": id, "action": "enable" }),
+        ),
+    }
+}
+
 /// Removes a plugin's files; its data in `plugin-data` stays. The Hub refuses while a device
 /// uses it (`Problem::Refused` with its sentence). Read with [`read::<serde_json::Value>`](read).
 pub fn remove(id: &str) -> Call {
@@ -457,6 +468,20 @@ mod tests {
         let body = call.body.unwrap();
         assert!(body.contains(&offer.sha256), "{body}");
         assert!(body.contains("releases/download/"), "{body}");
+    }
+
+    #[test]
+    fn offline_restore_and_enable_are_distinct_actions() {
+        let id = crate::PS3_BD_REMOTE_ID;
+        let restore = activate_bundled(id, crate::BundledAction::Restore);
+        assert_eq!(restore.path, "/api/plugins/install");
+        assert_eq!(restore.body, Some(json!({"bundled":id}).to_string()));
+        let enable = activate_bundled(id, crate::BundledAction::Enable);
+        assert_eq!(enable.path, "/api/plugins/action");
+        assert_eq!(
+            enable.body,
+            Some(json!({"id":id,"action":"enable"}).to_string())
+        );
     }
 
     #[test]

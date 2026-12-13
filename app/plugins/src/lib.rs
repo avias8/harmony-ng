@@ -119,8 +119,36 @@ pub struct OnHub {
     #[serde(default)]
     pub ipv6_available: bool,
     pub plugins: Vec<Installed>,
+    /// Plugin ids available offline from this firmware, including removed ones.
+    #[serde(default)]
+    pub bundled: Vec<String>,
     #[serde(default)]
     pub storage: Option<Storage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundledAction {
+    Restore,
+    Enable,
+}
+
+impl OnHub {
+    pub fn bundled_action(&self, id: &str) -> Option<BundledAction> {
+        if !self.bundled.iter().any(|s| s == id) {
+            return None;
+        }
+        match self.plugins.iter().find(|p| p.id == id) {
+            None => Some(BundledAction::Restore),
+            Some(p) if p.compatible && (!p.enabled || !p.running) => Some(BundledAction::Enable),
+            _ => None,
+        }
+    }
+
+    pub fn active(&self, id: &str) -> bool {
+        self.plugins
+            .iter()
+            .any(|p| p.id == id && p.enabled && p.running && p.compatible)
+    }
 }
 
 /// How a plugin pairs with something outside the Hub, for the help shown after its install.
@@ -406,7 +434,8 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
     // Reserved ids may only advance a trusted pin above, never stand alone.
     let community = market
         .into_iter()
-        .filter(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID));
+        .filter(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID))
+        .filter(|o| o.id != PS3_BD_REMOTE_ID || !on_hub.bundled.contains(&o.id));
     for mut offer in pins.into_iter().chain(community) {
         if matches!(offer.id.as_str(), "apple-tv" | matter::MATTER_ID) {
             let reason = if on_hub.platform.as_deref() != Some("v4") {
@@ -546,6 +575,7 @@ pub(crate) mod tests {
         let mut hub = OnHub {
             platform: Some("v4".into()),
             ipv6_available: true,
+            bundled: vec![],
             plugins: vec![installed(matter::MATTER_ID, "0.3.1")],
             storage: None,
         };
@@ -636,6 +666,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn bundled_support_is_advertised_by_the_hub_and_distinct_from_a_download() {
+        let id = PS3_BD_REMOTE_ID;
+        let mut hub: OnHub = serde_json::from_str(r#"{"plugins":[]}"#).unwrap();
+        assert_eq!(hub.bundled_action(id), None);
+        hub.bundled.push(id.into());
+        assert_eq!(hub.bundled_action(id), Some(BundledAction::Restore));
+        assert!(library(vec![], vec![offer(id, "99")], &hub).is_empty());
+        hub.plugins.push(installed(id, "1"));
+        hub.plugins[0].running = false;
+        assert_eq!(hub.bundled_action(id), Some(BundledAction::Enable));
+        assert!(!hub.active(id));
+        hub.plugins[0].enabled = true;
+        hub.plugins[0].running = true;
+        assert_eq!(hub.bundled_action(id), None);
+        assert!(hub.active(id));
+        hub.plugins[0].compatible = false;
+        assert!(!hub.active(id));
+        assert_eq!(hub.bundled_action(id), None);
+    }
+
+    #[test]
     fn only_the_pins_can_offer_matter_and_apple_tv() {
         let hub: OnHub =
             serde_json::from_str(r#"{"platform":"v4","ipv6_available":true,"plugins":[]}"#)
@@ -675,6 +726,7 @@ pub(crate) mod tests {
         let on_hub = OnHub {
             platform: Some("v4".into()),
             ipv6_available: true,
+            bundled: vec![],
             plugins: vec![
                 installed("harmony-matter", "0.0.9"),
                 installed("local-only", "1.0.0"),
@@ -765,6 +817,7 @@ pub(crate) mod tests {
         let on_hub = OnHub {
             platform: Some("v4".into()),
             ipv6_available: true,
+            bundled: vec![],
             plugins: vec![installed("hue", "1.0.0")],
             storage: None,
         };
@@ -778,6 +831,7 @@ pub(crate) mod tests {
         let has_matter = OnHub {
             platform: Some("v4".into()),
             ipv6_available: true,
+            bundled: vec![],
             plugins: vec![installed("harmony-matter", "0.3.0")],
             storage: None,
         };

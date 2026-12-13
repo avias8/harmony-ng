@@ -402,6 +402,15 @@ pub const REMOTE_INSTALLED: &str = "Open Remotes to pair a supported remote and 
 pub const REMOTE_AFTER_SETUP: &str =
     "After setup, choose Remotes to pair a supported remote and test its buttons.";
 
+pub const PS3_READY: &str = "PS3 Blu-ray remote support is ready.";
+pub const PS3_NAME: &str = "PS3 Blu-ray remote";
+pub const PS3_PRESERVED: &str =
+    "Your Hub includes this plugin. Existing pairings and button assignments are kept.";
+pub const PS3_REMOVED: &str =
+    "PS3 remote support removed. Restore it here to use your saved pairing and buttons again.";
+pub const PS3_RESTORE: &str = "Restore PS3 remote support";
+pub const PS3_ENABLE: &str = "Enable PS3 remote support";
+
 pub fn remote_plugins(empty: bool) -> Message {
     Message::new(
         if empty {
@@ -430,6 +439,20 @@ pub fn row_line(entry: &Entry) -> String {
         .as_ref()
         .map(|i| i.version.as_str())
         .unwrap_or_default();
+    if entry.kind() == Some(Kind::Remote) {
+        if let Some(p) = entry.installed.as_ref().filter(|_| entry.offer.is_none()) {
+            let state = if !p.compatible {
+                "Incompatible"
+            } else if !p.enabled {
+                "Disabled"
+            } else if !p.running {
+                "Stopped"
+            } else {
+                "Active"
+            };
+            return format!("{state} · version {installed}");
+        }
+    }
     match (entry.state(), offered) {
         (State::Available, Some(v)) => format!("Version {v} · not installed"),
         (State::Current, _) => format!("Installed, version {installed}"),

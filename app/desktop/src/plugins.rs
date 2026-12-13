@@ -728,6 +728,61 @@ impl Setup {
         cx.notify();
     }
 
+    fn activate_ps3_input(&mut self, action: plugins::BundledAction, cx: &mut Context<Self>) {
+        let p = &mut self.plugins;
+        let Some(session) = p.session.clone() else {
+            return;
+        };
+        if p.busy.is_some() || !p.signed_in() || self.backend == Backend::Simulated {
+            return;
+        }
+        let id = plugins::PS3_BD_REMOTE_ID;
+        p.problem = None;
+        p.notice = None;
+        p.busy = Some(Busy::Installing(id.into()));
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let before =
+                        plugins::on_hub(&session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
+                    if before.bundled_action(id) != Some(action) {
+                        return Err(Stop::new(
+                            "The plugin changed",
+                            "Reopen Plugins to check the remote.",
+                        ));
+                    }
+                    plugins::activate_bundled(&session, id, action)
+                        .map_err(|e| stop_for(&e, Doing::Install))?;
+                    let result = lists(&session)?;
+                    if !result.0.active(id) {
+                        return Err(Stop::new(
+                            "Remote support is still off",
+                            "Check the plugin status before pairing.",
+                        ));
+                    }
+                    Ok(result)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let p = &mut this.plugins;
+                p.busy = None;
+                match result {
+                    Ok((hub, entries)) => {
+                        p.on_hub = Some(hub);
+                        p.entries = entries;
+                        p.notice = Some(text::PS3_READY.into());
+                    }
+                    Err(stop) => p.problem = Some(stop),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        self._work = vec![task];
+        cx.notify();
+    }
+
     fn plugin_remove(&mut self, index: usize, cx: &mut Context<Self>) {
         let p = &mut self.plugins;
         let (Some(session), Some(entry)) = (p.session.clone(), p.entries.get(index).cloned())
@@ -764,6 +819,8 @@ impl Setup {
                         p.entries = entries;
                         p.notice = Some(if id == matter::MATTER_ID {
                             "Matter removed. Pair again after reinstalling.".to_owned()
+                        } else if id == plugins::PS3_BD_REMOTE_ID {
+                            text::PS3_REMOVED.to_owned()
                         } else {
                             text::removed(&name)
                         });
@@ -1151,9 +1208,30 @@ impl Setup {
                 }
             }
             Kind::Remote => {
-                let message = text::remote_plugins(empty);
-                content =
-                    content.child(notice_card(theme::primary(), message.title, message.detail));
+                let action = p
+                    .on_hub
+                    .as_ref()
+                    .and_then(|h| h.bundled_action(plugins::PS3_BD_REMOTE_ID));
+                if let Some(action) = action {
+                    let label = match action {
+                        plugins::BundledAction::Restore => text::PS3_RESTORE,
+                        plugins::BundledAction::Enable => text::PS3_ENABLE,
+                    };
+                    let card = notice_card(theme::primary(), text::PS3_NAME, text::PS3_PRESERVED);
+                    let activate = row_button(
+                        ("activate-ps3-input", 0),
+                        label,
+                        true,
+                        !busy && p.signed_in(),
+                        cx,
+                        move |this, cx| this.activate_ps3_input(action, cx),
+                    );
+                    content = content.child(card).child(div().flex().child(activate));
+                } else {
+                    let message = text::remote_plugins(empty);
+                    content =
+                        content.child(notice_card(theme::primary(), message.title, message.detail));
+                }
                 if !busy && !p.after_install {
                     content = content.child(self.open_remotes_button(cx));
                 }
@@ -2531,6 +2609,7 @@ pub(crate) mod sim {
         let h = hub();
         let on_hub = OnHub {
             platform: Some("v4".to_owned()),
+            bundled: vec![],
             ipv6_available: std::env::var("HNG_DEMO").as_deref() != Ok("plugins-no-ipv6"),
             plugins: h.installed.clone(),
             storage: Some(plugins::Storage {

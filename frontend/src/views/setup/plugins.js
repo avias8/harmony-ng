@@ -21,6 +21,7 @@ export function createView() {
 
   let activeTab = 'installed'; // 'installed' | 'marketplace' | 'repositories'
   let installedPlugins = [];
+  let bundled = [];
   let marketplacePlugins = [];
   let repositories = [];
   let storageInfo = null;
@@ -86,9 +87,11 @@ export function createView() {
     try {
       const plugRes = await api.getPlugins();
       installedPlugins = Array.isArray(plugRes?.plugins) ? plugRes.plugins : [];
+      bundled = Array.isArray(plugRes?.bundled) ? plugRes.bundled : [];
       storageInfo = plugRes?.storage || null;
     } catch (e) {
       installedPlugins = [];
+      bundled = [];
       storageInfo = null;
       loadError = e.message;
     }
@@ -187,7 +190,18 @@ export function createView() {
 
     const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
 
-    if (installedPlugins.length === 0) {
+    const bdRemote = 'ps3-bd-remote';
+    const canRestore = bundled.includes(bdRemote) && !installedPlugins.some(p => p.id === bdRemote);
+    if (canRestore) {
+      list.appendChild(h('button', {
+        className: 'btn btn-primary',
+        text: t('plg_restore_ps3_remote', 'Restore PS3 Blu-ray remote support'),
+        onclick: () => runAction(async () => {
+          await api.restoreBundledPlugin(bdRemote);
+        }, 'plg_action_failed', 'Action failed: {error}')
+      }));
+    }
+    if (installedPlugins.length === 0 && !canRestore) {
       list.appendChild(h('div', { className: 'text-dim', style: { padding: '12px' }, text: t('plg_none_installed', 'No plugins installed yet. Explore the Community Marketplace to add device integrations.') }));
     } else {
       installedPlugins.forEach(p => {
@@ -195,7 +209,10 @@ export function createView() {
         const isEnabled = p.enabled !== false;
 
         const badgeClass = !isEnabled ? 'badge-secondary' : (isRunning ? 'badge-success' : 'badge-danger');
-        const badgeText = !isEnabled ? t('plg_status_disabled', 'Disabled') : (isRunning ? t('plg_status_running', 'Running (PID {pid})', { pid: p.pid }) : t('plg_status_stopped', 'Stopped'));
+        const active = p.kind === 'remote' ? t('plg_remote_active', 'Remote input active')
+          : t('plg_status_running', 'Running (PID {pid})', { pid: p.pid });
+        const badgeText = !isEnabled ? t('plg_status_disabled', 'Disabled')
+          : (isRunning ? active : t('plg_status_stopped', 'Stopped'));
 
         const item = h('div', {
           className: 'card',

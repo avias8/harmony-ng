@@ -362,6 +362,10 @@ export function createSystemApi(client) {
       return client.postJson('/api/plugins/install', body, opts);
     },
 
+    async restoreBundledPlugin(id) {
+      return client.postJson('/api/plugins/install', { bundled: id });
+    },
+
     async pluginAction(id, action) {
       return client.postJson('/api/plugins/action', { id, action });
     },
