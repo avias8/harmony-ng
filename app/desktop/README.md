@@ -417,9 +417,8 @@ the runtime, so the user needs OpenSSH but no Python installation.
 
 ## Build and run
 
-A workspace of its own (`../Cargo.toml` excludes it): GPUI needs a newer Rust than the 1.85
-minimum of `hng` and `hng-core`, and its 600 or so dependencies stay out of their builds and
-lock file.
+The desktop app has its own workspace and lockfile. GPUI requires a newer compiler
+than the Rust 1.87 minimum for `hng` and `hng-core`.
 
 ```sh
 cd app/desktop
