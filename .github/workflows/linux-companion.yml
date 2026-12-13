@@ -1,0 +1,120 @@
+name: Linux Companion
+
+on:
+  push:
+    branches: [app/linux-desktop]
+    paths:
+      - '.github/workflows/linux-companion.yml'
+      - 'app/core/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/desktop/Cargo.*'
+      - 'app/desktop/build.rs'
+      - 'app/desktop/src/**'
+      - 'app/desktop/assets/**'
+      - 'app/desktop/linux/**'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  companion:
+    name: Companion · ${{ matrix.arch }}
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/desktop
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/app/desktop/target
+      HNG_GIT_DESCRIBE_OVERRIDE: ${{ github.sha }}
+      RUSTUP_TOOLCHAIN: 1.100.1
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build, display and packaging dependencies
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libssl-dev libfontconfig-dev libwayland-dev \
+            libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool x11-utils imagemagick fonts-dejavu-core \
+            fonts-noto-core fonts-liberation sway grim dbus-x11 desktop-file-utils python3-pil \
+            flatpak appstream-compose librsvg2-bin librsvg2-common
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          platform=$(python3 -c 'import sys; sys.path.insert(0, "linux"); import package_companion as c; print(c.RUNTIME)')
+          flatpak --user install --noninteractive -y flathub "org.freedesktop.Platform//$platform"
+      - name: Test and build Companion without the Setup runtime
+        run: |
+          rustfmt --edition 2021 --check src/companion/main.rs
+          cargo test --locked --features companion --lib --bin harmony-ng-companion
+          cargo clippy --locked --features companion --lib --bin harmony-ng-companion -- -D warnings
+          cargo build --release --locked --features companion --bin harmony-ng-companion
+      - name: Package the Debian and Flatpak downloads
+        run: python3 linux/package_companion.py
+      - name: Verify both packages on X11 and Wayland with a local test Hub
+        run: linux/check-companion.sh target/companion-downloads target/release/harmony-ng-companion
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: companion-${{ matrix.arch }}
+          path: |
+            app/desktop/target/companion-downloads/*.deb
+            app/desktop/target/companion-downloads/*.flatpak
+            app/desktop/target/companion-downloads/screens/*/*.png
+          if-no-files-found: error
+          compression-level: 0
+
+  provenance:
+    name: Attest the four Companion downloads
+    needs: companion
+    if: github.repository == 'avias8/harmony-ng' && github.ref == 'refs/heads/app/linux-desktop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      # No checkout or execution of repository code in the job with signing access.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: companion-*
+          path: packages
+      - name: Check the expected paths
+        run: |
+          test -s packages/companion-x86_64/harmony-ng-companion-amd64.deb
+          test -s packages/companion-aarch64/harmony-ng-companion-arm64.deb
+          test -s packages/companion-x86_64/Harmony-NG-Companion-x86_64.flatpak
+          test -s packages/companion-aarch64/Harmony-NG-Companion-aarch64.flatpak
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            packages/companion-x86_64/harmony-ng-companion-amd64.deb
+            packages/companion-aarch64/harmony-ng-companion-arm64.deb
+            packages/companion-x86_64/Harmony-NG-Companion-x86_64.flatpak
+            packages/companion-aarch64/Harmony-NG-Companion-aarch64.flatpak
+          create-storage-record: false

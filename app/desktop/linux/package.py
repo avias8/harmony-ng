@@ -11,6 +11,8 @@ import sys
 import tarfile
 import tempfile
 
+from package_common import ARCHES, copy_file, native
+
 HERE = Path(__file__).resolve().parent
 DESKTOP = HERE.parent
 ROOT = DESKTOP.parents[1]
@@ -18,7 +20,6 @@ sys.path.insert(0, str(DESKTOP / "scripts"))
 import upgrade_runtime as runtime
 
 RUNTIME_SHA256 = "1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc"
-ARCHES = {"x86_64": ("amd64", 62), "aarch64": ("arm64", 183)}
 NAMES = ("harmony-ng-setup", "harmony-ng-companion")
 HELPER = DESKTOP / "target" / "remote"
 VERSION = runtime.setup.VERSION + "~preview1"
@@ -30,25 +31,6 @@ def payload(path):
     if hashlib.sha256(data).hexdigest() != RUNTIME_SHA256:
         raise ValueError("The approved setup runtime checksum does not match")
     return data
-
-
-def copy_file(source, path, executable=False):
-    if source.is_symlink() or not source.is_file():
-        raise ValueError(f"Missing or linked input: {source.name}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, path)
-    path.chmod(0o755 if executable else 0o644)
-
-
-def native(source):
-    with source.open("rb") as stream:
-        elf = stream.read(20)
-    machine = int.from_bytes(elf[18:20], "little")
-    if not elf.startswith(b"\x7fELF\x02\x01") or machine != ARCHES[platform.machine()][1]:
-        raise ValueError(f"Wrong executable or architecture for {source.name}")
-    result = subprocess.run(["ldd", source], capture_output=True, text=True, check=True)
-    if "not found" in result.stdout:
-        raise ValueError(f"Missing library for {source.name}")
 
 
 def validate(path):

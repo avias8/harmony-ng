@@ -766,7 +766,35 @@ impl Render for Companion {
     }
 }
 
+// Give the standalone app its own launcher and window identity. An existing
+// Setup package can keep its launcher and command through upgrades and removal.
+fn launcher(executable: &std::path::Path) -> (&'static str, &'static str) {
+    if executable.ends_with("harmony-ng-companion-app") {
+        (
+            "harmony-ng-companion-app",
+            "io.github.avias8.harmonyng.companion",
+        )
+    } else {
+        ("harmony-ng-companion", "harmony-ng-companion")
+    }
+}
+
+#[test]
+fn standalone_and_bundled_launchers_are_distinct() {
+    use std::path::Path;
+    let app = launcher(Path::new("/app/bin/harmony-ng-companion-app"));
+    assert_eq!(
+        app,
+        launcher(Path::new("/usr/bin/harmony-ng-companion-app"))
+    );
+    assert_eq!(app.1, "io.github.avias8.harmonyng.companion");
+    let bundle = launcher(Path::new("/usr/lib/harmony-ng/harmony-ng-companion"));
+    assert_eq!(bundle.1, "harmony-ng-companion");
+    assert_ne!(bundle.0, app.0);
+}
+
 fn main() {
+    let (command, app_id) = launcher(&std::env::current_exe().unwrap_or_default());
     let mut preview = false;
     let mut address = None;
     let mut args = std::env::args().skip(1);
@@ -785,7 +813,7 @@ fn main() {
                 }
             }
             "--help" | "-h" => {
-                println!("harmony-ng-companion [--preview | --connect HOST[:PORT]] [--version]");
+                println!("{command} [--preview | --connect HOST[:PORT]] [--version]");
                 return;
             }
             _ => {
@@ -814,7 +842,7 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
         cx.open_window(
             WindowOptions {
-                app_id: Some("harmony-ng-companion".into()),
+                app_id: Some(app_id.into()),
                 titlebar: Some(TitlebarOptions {
                     title: Some(
                         if preview {

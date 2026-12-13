@@ -133,7 +133,9 @@ def run(binary, output, port):
         env = {**os.environ, "HOME": home, "XDG_STATE_HOME": home, "XDG_CONFIG_HOME": home}
         app = subprocess.Popen([binary, "--connect", f"127.0.0.1:{port}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         try:
-            win = x("search", "--sync", "--onlyvisible", "--pid", app.pid, "--name", "Harmony-NG").splitlines()[0]
+            # Each test owns an isolated Xvfb display. Flatpak applications report
+            # the PID inside their sandbox, which differs from the launcher PID.
+            win = x("search", "--sync", "--onlyvisible", "--name", "Harmony-NG").splitlines()[0]
             x("windowsize", win, 1160, 810)
             x("windowfocus", win)
 

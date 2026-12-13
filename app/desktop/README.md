@@ -8,6 +8,25 @@ for local control. Setup is milestone M4 of
 
 ## Linux
 
+For a Hub already running Harmony-NG, [install Companion on its own](linux/companion/README.md).
+The [Companion workflow](../../.github/workflows/linux-companion.yml) builds and tests both
+CPU architectures without downloading the Setup runtime or assembling firmware. Run these
+commands from `app/desktop` on Ubuntu 24.04 with its build dependencies and the user-installed
+Freedesktop Platform 26.08. The last step installs and removes the beta on a disposable test
+account and runs both packages on private X11 and Wayland displays.
+
+```sh
+cargo build --release --locked --features companion --bin harmony-ng-companion
+python3 linux/package_companion.py
+linux/check-companion.sh target/companion-downloads target/release/harmony-ng-companion
+```
+
+The standalone packages use `io.github.avias8.harmonyng.companion` for desktop integration.
+The Debian package owns `/usr/bin/harmony-ng-companion-app`. The existing Setup package
+retains its own command, desktop file and icon. Both share the same Rust implementation.
+The Flatpak uses the beta branch and requests network, display, shared IPC and rendering access.
+Build attestations cover both packages from both architectures. Publishing is a separate step.
+
 See the [Linux guide](linux/LINUX.md) for downloads, USB checks and the hardware testing limits.
 Both programs support X11 and Wayland. From this directory with the dependencies listed in
 [the Linux build](../../.github/workflows/linux-desktop.yml), try either simulation.
