@@ -43,6 +43,10 @@ struct Profile {
   let skipped: Int
   static let limit = 4_000_000
 
+  func missing(from target: Equipment?) -> [Signal] {
+    commands.filter { target?.codes[$0.name.lowercased()] == nil }
+  }
+
   init(_ data: Data, archive: Bool = false) throws {
     guard data.count <= Self.limit,
       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

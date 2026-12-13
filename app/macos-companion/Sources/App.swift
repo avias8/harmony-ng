@@ -189,19 +189,33 @@ struct Root: View {
       } else {
         Connect()
       }
-    }.sheet(isPresented: $library, onDismiss: {
-      s.busy = false
-      Task { await s.refresh() }
-    }) {
+    }.sheet(
+      isPresented: $library,
+      onDismiss: {
+        s.busy = false
+        Task { await s.refresh() }
+      }
+    ) {
       if let client = s.api {
-        DeviceLibraryView(request: { route, body in
-          guard s.api === client, s.admin, s.online else { throw HubError.unauthorized }
-          return try await client.libraryRequest(route, payload: body)
-        }, close: { library = false })
+        DeviceLibraryView(
+          request: { route, body in
+            guard s.api === client, s.admin, s.online else { throw HubError.unauthorized }
+            return try await client.libraryRequest(route, payload: body)
+          }, readyWare: catalog, close: { library = false }
+        )
         .frame(width: 560, height: 590)
       }
     }.sheet(item: $s.draft) { draft in Editor(draft: draft).interactiveDismissDisabled() }
   }
+  private var catalog: (any ReadyWareCatalog)? {
+    #if DEBUG
+      if s.ephemeral && ProcessInfo.processInfo.environment["HNG_LIBRARY_PREVIEW"] == "readyware" {
+        return DeviceLibraryView.sampleCatalog
+      }
+    #endif
+    return nil
+  }
+
   func matches(_ name: String) -> Bool {
     s.search.isEmpty || name.localizedCaseInsensitiveContains(s.search)
   }

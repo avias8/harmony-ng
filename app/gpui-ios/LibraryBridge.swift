@@ -57,9 +57,15 @@ private final class LibrarySession: @unchecked Sendable {
       let parent = scene.windows.first(where: \.isKeyWindow)?.rootViewController,
       parent.presentedViewController == nil
     else { return }
+    var catalog: (any ReadyWareCatalog)?
+    #if LIBRARY_SIMULATOR
+      if ProcessInfo.processInfo.environment["HNG_LIBRARY_PREVIEW"] == "readyware" {
+        catalog = DeviceLibraryView.sampleCatalog
+      }
+    #endif
     let sheet = UIHostingController(
       rootView: DeviceLibraryView(
-        request: session.request,
+        request: session.request, readyWare: catalog,
         close: { [weak parent] in
           parent?.dismiss(animated: true)
         }))

@@ -1,5 +1,5 @@
 """A loopback-only simulation. No forwarding or hardware access."""
-import sys, base64, hashlib, json, time
+import sys, base64, hashlib, json, time, copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 keys = "DirectionUp DirectionDown DirectionLeft DirectionRight Select Back Menu Guide Home Info Exit Play Pause Stop Rewind FastForward ChannelUp ChannelDown PowerOn PowerOff InputHDMI1".split()
@@ -59,7 +59,7 @@ class Hub(BaseHTTPRequestHandler):
     if route=="auth/token":
         if row=={"username":"alex","password":"demo"}:return self.reply({"access_token":auth["token"]})
         return self.reply({},401)
-    log.append([route,row.copy()])
+    log.append([route,copy.deepcopy(row)])
     if route=="activity-save":
         if "id" in row:next(a for a in activities if a["id"]==row["id"]).update(row)
         else: activities.append(dict(row,id=str(len(activities)+1)))

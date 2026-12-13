@@ -17,6 +17,9 @@ private enum Page: String {
 
 public struct DeviceLibraryView: View {
   private let hub: LibraryHub
+  private let readyWare: (any ReadyWareCatalog)?
+  @State private var finderQuery = ""
+  @State private var results = Results.idle
   private let close: () -> Void
   @State private var cached = false
   private var archive: Archive { Archive(onCached: { cached = true }) }
@@ -42,7 +45,11 @@ public struct DeviceLibraryView: View {
   @State private var updating: Equipment?
   @State private var choosingUpdate = false
 
-  public init(request: @escaping LibraryRequest, close: @escaping () -> Void) {
+  public init(
+    request: @escaping LibraryRequest, readyWare: (any ReadyWareCatalog)? = nil,
+    close: @escaping () -> Void
+  ) {
+    self.readyWare = readyWare
     hub = LibraryHub(request: request)
     self.close = close
   }
@@ -50,7 +57,7 @@ public struct DeviceLibraryView: View {
   private var saving: Bool { page == .review && !busy.isEmpty }
   private var complete: Bool { page == .done || page == .stopped }
   private var available: [Signal] {
-    (profile?.commands ?? []).filter { plan.target?.codes[$0.name.lowercased()] == nil }
+    profile?.missing(from: plan.target) ?? []
   }
   private var accent: Color { Color(red: 0.34, green: 0.86, blue: 0.93) }
   private let gold = Color(red: 1, green: 0.77, blue: 0.36)
@@ -110,6 +117,9 @@ public struct DeviceLibraryView: View {
     .environment(\.colorScheme, .dark)
     .interactiveDismissDisabled()
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+      if case .failure(let error) = result, (error as NSError).code == NSUserCancelledError {
+        return
+      }
       run("Reading infrared commands…") {
         cached = false
         let url = try result.get()
@@ -214,9 +224,14 @@ public struct DeviceLibraryView: View {
         updating = nil
         refresh()
       }
-      tile("ReadyWare", "Search Remote Finder or import JSON", "magnifyingglass", gold) {
+      tile(
+        "ReadyWare",
+        readyWare?.sampleHint == nil
+          ? "Search Remote Finder or import JSON" : "Search sample remotes or import JSON",
+        "magnifyingglass", gold
+      ) {
         updating = nil
-        go(.finder)
+        openFinder()
       }
       caption("ON THIS HUB")
       tile("Manage activities", "Change where a device appears", "square.stack.3d.up.fill", .mint) {
@@ -253,8 +268,7 @@ public struct DeviceLibraryView: View {
       if items.isEmpty {
         tile("Try ReadyWare", "Search for this device online", "magnifyingglass", gold) {
           let phrase = [isBrand ? "" : brand?.name ?? "", query].joined(separator: " ").trimmed
-          go(.finder)
-          query = phrase
+          openFinder(phrase)
         }
       }
       LazyVStack(spacing: 8) {
@@ -277,8 +291,7 @@ public struct DeviceLibraryView: View {
         if !items.isEmpty && !isBrand && !query.isEmpty {
           Button("Search this model in ReadyWare") {
             let phrase = [brand?.name ?? "", query].joined(separator: " ").trimmed
-            go(.finder)
-            query = phrase
+            openFinder(phrase)
           }.foregroundColor(gold).padding()
         }
       }
@@ -296,19 +309,129 @@ public struct DeviceLibraryView: View {
     }
   }
 
-  private var finder: some View {
-    Group {
-      hint("Search ReadyWare’s live catalog in your browser. Only your search terms go to Finder.")
-      search("Brand, model or device type")
-      tile("Open ReadyWare", "readyware.net", "safari", gold) { openURL(ReadyWare.finder(query)) }
-      caption("BRING THE REMOTE BACK")
-      hint("1. Choose a remote in Finder and open its builder.")
-      hint("2. Download the HarmonyNG batch .json file. A single HarmonyNG command works too.")
-      hint("3. Return here and choose the file from Downloads. Leave the device ID as it is.")
-      primary("Import JSON") { importing = true }
-      hint(
-        "For updates, export a fresh copy and select your existing device. RF, Bluetooth and network profiles need separate support."
+  private enum Results {
+    case idle
+    case loading(UUID)
+    case found([ReadyWareMatch])
+    case failed
+    var requestID: UUID? {
+      if case .loading(let id) = self { return id }
+      return nil
+    }
+  }
+
+  private func openFinder(_ phrase: String = "") {
+    cached = false
+    finderQuery = phrase
+    results = .idle
+    go(.finder)
+  }
+
+  private func searchFinder() {
+    guard readyWare != nil, !finderQuery.trimmed.isEmpty else { return }
+    results = .loading(UUID())
+  }
+
+  @ViewBuilder private var finder: some View {
+    HStack {
+      Label("READYWARE", systemImage: "waveform").font(.headline).foregroundColor(gold)
+      Spacer()
+      Link("readyware.net ↗", destination: URL(string: "https://readyware.net/")!)
+    }
+    if let readyWare {
+      hint(readyWare.sampleHint ?? "Search for an infrared remote by brand, model or device type.")
+    } else {
+      hint("Search READYWARE in your browser, then import the HarmonyNG export here.")
+    }
+    HStack {
+      TextField(
+        "Brand, model or device type",
+        text: Binding(
+          get: { finderQuery },
+          set: { term in
+            if finderQuery != term {
+              finderQuery = term
+              results = .idle
+            }
+          })
       )
+      .textFieldStyle(.plain).disableAutocorrection(true).submitLabel(.search)
+      .onSubmit(searchFinder)
+      if !finderQuery.isEmpty {
+        Button {
+          finderQuery = ""
+          results = .idle
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+        }
+        .accessibilityLabel("Clear search")
+      }
+    }.padding().background(card, in: RoundedRectangle(cornerRadius: 14))
+    if let readyWare {
+      primary("Search remotes", action: searchFinder)
+        .disabled(finderQuery.trimmed.isEmpty || results.requestID != nil)
+        .opacity(finderQuery.trimmed.isEmpty ? 0.5 : 1)
+      finderResults(readyWare)
+      caption("MORE WAYS TO ADD A REMOTE")
+    }
+    tile("Open ReadyWare", "Search in your browser with the text above", "safari", gold) {
+      openURL(ReadyWare.finder(finderQuery))
+    }
+    primary("Import JSON") { importing = true }
+    DisclosureGroup("How to export from Remote Finder") {
+      VStack(alignment: .leading, spacing: 8) {
+        hint("1. Choose a remote in Finder and open its builder.")
+        hint("2. Download the HarmonyNG batch JSON file. A single HarmonyNG command works too.")
+        hint("3. Return here and tap Import JSON. Leave the device ID as it is.")
+      }.padding(.top, 8)
+    }
+    hint("Only infrared commands can be imported. Saved buttons keep their current codes.")
+  }
+
+  @ViewBuilder private func finderResults(_ catalog: any ReadyWareCatalog) -> some View {
+    switch results {
+    case .idle:
+      EmptyView()
+    case .loading(let id):
+      ProgressView("Searching remotes…")
+        .task(id: id) {
+          do {
+            let items = try await ReadyWare.matches(finderQuery, in: catalog)
+            guard results.requestID == id else { return }
+            results = .found(items)
+          } catch {
+            guard !Task.isCancelled, results.requestID == id else { return }
+            results = .failed
+          }
+        }
+    case .failed:
+      tile(
+        "Try again", "Search unavailable. Retry or import a JSON file.", "arrow.clockwise", gold,
+        action: searchFinder)
+    case .found(let matches):
+      if matches.isEmpty {
+        Label("No matching IR remotes", systemImage: "magnifyingglass").font(.headline)
+        hint("Check the model number or try just the brand.")
+      } else {
+        caption("\(matches.count) \(matches.count == 1 ? "MATCH" : "MATCHES") · INFRARED")
+        ForEach(matches) { item in
+          tile(item.name, item.category + " · Preview buttons", "av.remote", gold) {
+            run("Loading \(item.name)…") {
+              let record: Profile
+              do {
+                record = try await ReadyWare.profile(for: item, in: catalog)
+              } catch let error as LibraryError {
+                throw error
+              } catch {
+                throw LibraryError("Couldn’t load this remote. Try again or import a JSON file.")
+              }
+              let provider = catalog.sampleHint == nil ? "READYWARE" : "READYWARE sample"
+              try await prepare(
+                record, item.plan, "\(provider) · \(item.name) · \(item.category)")
+            }
+          }
+        }
+      }
     }
   }
 
@@ -330,8 +453,7 @@ public struct DeviceLibraryView: View {
         refresh()
       }
       tile("Check ReadyWare", "Open Finder or choose a new export", "magnifyingglass", gold) {
-        go(.finder)
-        query = [item.brand, item.model].joined(separator: " ").trimmed
+        openFinder([item.brand, item.model].joined(separator: " ").trimmed)
       }
       hint(
         "Choose the right model before adding new commands. Existing buttons, including learned codes, are protected."
@@ -432,6 +554,8 @@ public struct DeviceLibraryView: View {
             }.padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 48).background(
               card, in: RoundedRectangle(cornerRadius: 12))
           }
+          .accessibilityLabel(signal.name)
+          .accessibilityValue(selected.contains(signal.name) ? "Included" : "Excluded")
         }
       }
     }

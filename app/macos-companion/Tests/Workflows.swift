@@ -4,6 +4,10 @@ import Testing
 
 @testable import HarmonyMac
 
+#if DEBUG
+  @testable import DeviceLibrary
+#endif
+
 @MainActor @Test func loopbackWorkflows() async throws {
   let server = Process()
   let pipe = Pipe()
@@ -20,9 +24,10 @@ import Testing
       String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(
         in: .whitespacesAndNewlines)))
   let host = "http://127.0.0.1:\(port)"
-  @discardableResult func get(_ path: String) async throws -> [[Any]] {
-    let (data, response) = try await URLSession.shared.data(
-      from: URL(string: host + "/api/" + path)!)
+  @discardableResult func get(_ path: String, token: String? = nil) async throws -> [[Any]] {
+    var request = URLRequest(url: URL(string: host + "/api/" + path)!)
+    if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+    let (data, response) = try await URLSession.shared.data(for: request)
     try #require((response as? HTTPURLResponse)?.statusCode == 200)
     return try JSONSerialization.jsonObject(with: data) as? [[Any]] ?? []
   }
@@ -121,12 +126,39 @@ import Testing
   await resumed.resumeSession(token: token)
   #expect(try await resumed.status().name == "Living Room")
   // The device library uses the same authenticated session and a fixed set of routes.
-  let profile = Data(#"{"name":"CD","type":"Generic","controlPort":7,"commands":[{"name":"Play","raw":"0000 006D 0001 0000 0015 00AD"}]}"#.utf8)
+  let profile = Data(
+    #"{"name":"CD","type":"Generic","controlPort":7,"commands":[{"name":"Play","raw":"0000 006D 0001 0000 0015 00AD"}]}"#
+      .utf8)
   let created = try await resumed.libraryRequest("device-save", payload: profile)
   let saved = try #require(try JSONSerialization.jsonObject(with: created) as? [String: Any])
   let newID = try #require(saved["deviceId"] as? String)
   let imported = try await resumed.devices().first { $0.id == newID }
   #expect(imported?.catalog.first?.name == "Play")
+  #if DEBUG
+    // The catalog only supplies the missing IR buttons. Use the signed-in client
+    // for inventory, verified installation and activity membership.
+    let library = LibraryHub(request: { try await resumed.libraryRequest($0, payload: $1) })
+    let catalog = DeviceLibraryView.sampleCatalog
+    let results = try await ReadyWare.matches("CD-20", in: catalog)
+    let match = try #require(results.first)
+    let remote = try await ReadyWare.profile(for: match, in: catalog)
+    let target = try #require(try await library.devices().first { $0.id == newID })
+    let music = try #require(try await library.activities().first { $0.name == "Listen to music" })
+    let missing = remote.missing(from: target)
+    #expect(missing.map(\.name) == ["Pause", "Eject"])
+    try await library.apply(Plan(target: target, commands: missing, changes: [music])) { _ in }
+    let updated = try #require(try await library.devices().first { $0.id == newID })
+    #expect(updated.codes["play"] == target.codes["play"])
+    #expect(remote.missing(from: updated).isEmpty)
+    let writes = Array(try await get("log", token: token).suffix(3))
+    #expect(
+      writes.compactMap { $0[0] as? String } == ["device-save", "commands-batch", "activity-save"])
+    let initial = try #require(writes[0][1] as? [String: Any])
+    #expect((initial["commands"] as? [[String: Any]])?.count == 1)
+    let membership = try #require(writes[2][1] as? [String: Any])
+    #expect(membership["deviceIds"] as? [String] == music.members + [newID])
+    #expect((membership["bindings"] as? [String: String])?["extra"] == "keep")
+  #endif
   do {
     _ = try await resumed.libraryRequest("poweroff", payload: Data("{}".utf8))
     Issue.record("Unexpected library request allowed")
