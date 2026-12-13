@@ -64,7 +64,8 @@ const de: Catalog = {
     username: 'Benutzername',
     password: 'Passwort',
     autofill: 'Mit Passwörter ausfüllen',
-    autofill_unavailable: 'Automatisches Ausfüllen ist nicht verfügbar. Gib das Passwort für den Hub ein.',
+    autofill_unavailable:
+      'Automatisches Ausfüllen ist nicht verfügbar. Gib das Passwort für den Hub ein.',
     submit: 'Anmelden',
     invalid: 'Falscher Benutzername oder falsches Passwort.',
     locked: {

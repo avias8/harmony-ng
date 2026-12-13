@@ -16,7 +16,9 @@ pub fn verify_pins(folder: &Path, manifest: &str) -> Result<(), String> {
         let path = folder.join(&name);
         let data = std::fs::read(&path).map_err(|_| format!("Cannot read {name}"))?;
         if path.is_symlink() || format!("{:x}", Sha256::digest(data)) != expected {
-            return Err(format!("Wrong release file: {name}. Extract a fresh Setup download."));
+            return Err(format!(
+                "Wrong release file: {name}. Extract a fresh Setup download."
+            ));
         }
     }
     Ok(())

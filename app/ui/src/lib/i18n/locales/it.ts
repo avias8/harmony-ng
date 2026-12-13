@@ -64,7 +64,8 @@ const it: Catalog = {
     username: 'Nome utente',
     password: 'Password',
     autofill: 'Compila con Password',
-    autofill_unavailable: 'La compilazione automatica non è disponibile. Inserisci la password dell’hub.',
+    autofill_unavailable:
+      'La compilazione automatica non è disponibile. Inserisci la password dell’hub.',
     submit: 'Accedi',
     invalid: 'Nome utente o password errati.',
     locked: {

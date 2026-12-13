@@ -64,7 +64,8 @@ const fr: Catalog = {
     username: "Nom d'utilisateur",
     password: 'Mot de passe',
     autofill: 'Remplir avec Mots de passe',
-    autofill_unavailable: 'Le remplissage automatique est indisponible. Saisissez le mot de passe du Hub.',
+    autofill_unavailable:
+      'Le remplissage automatique est indisponible. Saisissez le mot de passe du Hub.',
     submit: 'Se connecter',
     invalid: "Nom d'utilisateur ou mot de passe incorrect.",
     locked: {
