@@ -90,3 +90,17 @@ private final class LibrarySession: @unchecked Sendable {
     parent.beginSheet(sheet)
   #endif
 }
+
+// Only fixed, user-facing status text crosses the accessibility bridge.
+@_cdecl("hng_announce_status")
+@MainActor func announceHubStatus(_ text: UnsafePointer<CChar>) {
+  let message = String(cString: text)
+  #if os(iOS)
+    UIAccessibility.post(notification: .announcement, argument: message)
+  #else
+    if let window = NSApp.keyWindow {
+      NSAccessibility.post(element: window, notification: .announcementRequested,
+        userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+  #endif
+}

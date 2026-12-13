@@ -5,6 +5,10 @@
 //! password is used once to make a personal access token, the session is ended, and only the token
 //! is kept (docs/API.md 11).
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -27,12 +31,18 @@ pub enum HubError {
 impl std::fmt::Display for HubError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HubError::Unauthorized => write!(f, "Not signed in"),
+            HubError::Unauthorized => write!(f, "Sign in again. Your Hub session ended."),
+            HubError::Status(403, _) => write!(
+                f,
+                "Administrator required. Sign in as a Hub administrator to make this change."
+            ),
+            HubError::Status(502..=504, _) | HubError::Unreachable(_) => {
+                write!(f, "Hub unavailable. Check your connection and try again.")
+            }
             HubError::Locked(Some(s)) => write!(f, "Too many tries. Try again in {s} s."),
             HubError::Locked(None) => write!(f, "Too many tries. Try again later."),
             HubError::Status(code, msg) if msg.is_empty() => write!(f, "The Hub answered {code}"),
             HubError::Status(code, msg) => write!(f, "{msg} ({code})"),
-            HubError::Unreachable(_) => write!(f, "Can't reach the Hub"),
             HubError::Bad(msg) => write!(f, "{msg}"),
         }
     }
@@ -74,6 +84,7 @@ pub struct Hub {
     pub origin: String,
     token: Option<String>,
     agent: ureq::Agent,
+    rejected: Arc<AtomicBool>,
 }
 
 impl Hub {
@@ -82,6 +93,7 @@ impl Hub {
             origin: origin.trim_end_matches('/').to_string(),
             token,
             agent: agent(Duration::from_secs(8)),
+            rejected: Default::default(),
         }
     }
 
@@ -91,8 +103,24 @@ impl Hub {
 
     pub fn with_token(&self, token: Option<String>) -> Self {
         Hub {
+            rejected: if token == self.token {
+                self.rejected.clone()
+            } else {
+                Default::default()
+            },
             token,
             ..self.clone()
+        }
+    }
+
+    // All workers for this grant stop together, including the native library bridge.
+    pub fn rejected(&self) -> bool {
+        self.rejected.load(Ordering::Acquire)
+    }
+
+    pub fn reject(&self) {
+        if self.token.is_some() {
+            self.rejected.store(true, Ordering::Release);
         }
     }
 
@@ -108,6 +136,9 @@ impl Hub {
         bearer: Option<&str>,
     ) -> HubResult<Value> {
         let url = self.url(path);
+        if self.rejected() {
+            return Err(HubError::Unauthorized);
+        }
         let token = bearer.or(self.token.as_deref());
         let auth = token.map(|t| format!("Bearer {t}"));
         let result = match method {
@@ -138,6 +169,10 @@ impl Hub {
         };
         let mut response = result.map_err(|e| HubError::Unreachable(e.to_string()))?;
         let status = response.status().as_u16();
+        if status == 401 && bearer.is_none() {
+            self.reject();
+            return Err(HubError::Unauthorized);
+        }
         let text = response
             .body_mut()
             .read_to_string()
@@ -203,6 +238,9 @@ impl Hub {
         get: bool,
         body: Option<&str>,
     ) -> Result<(u16, Vec<u8>), String> {
+        if self.rejected() {
+            return Ok((401, Vec::new()));
+        }
         let agent = agent(timeout);
         let url = self.url(path);
         let auth = self.token.as_deref().map(|t| format!("Bearer {t}"));
@@ -224,6 +262,10 @@ impl Hub {
         };
         let mut response = result.map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
+        if status == 401 {
+            self.reject();
+            return Ok((status, Vec::new()));
+        }
         let body = response
             .body_mut()
             .read_to_vec()

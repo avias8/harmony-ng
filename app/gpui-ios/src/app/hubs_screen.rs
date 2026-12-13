@@ -90,7 +90,7 @@ pub struct HubsState {
     busy: Option<UpdateBusy>,
     /// The update's state could not be read: why.
     update_problem: Option<String>,
-    /// The Hub shows its updates to an admin only.
+    /// Administrator required.
     admin_needed: bool,
     /// The version that ran when this phone started an update, and the run's id.
     started: Option<(Option<String>, Option<String>)>,
@@ -165,9 +165,7 @@ fn space(status: &HubStatus) -> Option<String> {
 /// What an update that failed to start says.
 fn start_problem(e: &HubError) -> String {
     match e {
-        HubError::Unauthorized | HubError::Status(403, _) => {
-            "Only an admin may update the Hub. Sign in as an admin.".into()
-        }
+        HubError::Unauthorized | HubError::Status(403, _) => e.to_string(),
         HubError::Status(409, m) if !m.is_empty() => format!("{m}."),
         HubError::Status(409, _) => "An update is already running.".into(),
         other => format!("{other}."),
@@ -492,6 +490,9 @@ impl HngApp {
             this.update(cx, |this, cx| {
                 let h = &mut this.hubs;
                 h.busy = None;
+                if matches!(status, Err(HubError::Unauthorized)) {
+                    return this.session_rejected(cx);
+                }
                 if let Ok(status) = status {
                     if let Some(name) = status.hub_name.as_deref().filter(|n| !n.trim().is_empty())
                     {
@@ -509,7 +510,11 @@ impl HngApp {
                             this.follow_update(cx);
                         }
                     }
-                    Err(HubError::Unauthorized | HubError::Status(403, _)) => h.admin_needed = true,
+                    Err(HubError::Unauthorized) => return this.session_rejected(cx),
+                    Err(e @ HubError::Status(403, _)) => {
+                        super::announce_status(&e);
+                        h.admin_needed = true;
+                    }
                     Err(e) => h.update_problem = Some(e.to_string()),
                 }
                 cx.notify();
@@ -543,7 +548,11 @@ impl HngApp {
                 h.busy = None;
                 match checked {
                     Ok(status) => h.update = Some(status),
-                    Err(HubError::Unauthorized | HubError::Status(403, _)) => h.admin_needed = true,
+                    Err(HubError::Unauthorized) => return this.session_rejected(cx),
+                    Err(e @ HubError::Status(403, _)) => {
+                        super::announce_status(&e);
+                        h.admin_needed = true;
+                    }
                     Err(e) => h.update_problem = Some(format!("The check failed: {e}.")),
                 }
                 cx.notify();
@@ -581,6 +590,7 @@ impl HngApp {
                         }
                         this.follow_update(cx);
                     }
+                    Err(HubError::Unauthorized) => return this.session_rejected(cx),
                     Err(e) => h.update_problem = Some(start_problem(&e)),
                 }
                 cx.notify();
@@ -628,6 +638,15 @@ impl HngApp {
                                 u.update_state = Some("restarting".into());
                             }
                             false
+                        }
+                        Err(HubError::Unauthorized) => {
+                            this.session_rejected(cx);
+                            return true;
+                        }
+                        Err(e @ HubError::Status(403, _)) => {
+                            super::announce_status(&e);
+                            h.admin_needed = true;
+                            true
                         }
                         Err(_) => false,
                     };
@@ -822,7 +841,7 @@ impl HngApp {
             return card
                 .child(title("download", theme::muted(), "Software update".into()))
                 .child(ui::subtitle(
-                    "The Hub shows its updates to an admin only. Sign in with its admin account \
+                    "Administrator required. Sign in with its admin account \
                      to see them and install them.",
                 ))
                 .child(

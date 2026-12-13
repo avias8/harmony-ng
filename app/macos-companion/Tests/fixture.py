@@ -24,6 +24,12 @@ routes={"status":status,"activities":{"activities":activities},"activity":state,
  "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log}
 # Optional shared Companion scenario. Exercise a real drop before the running event.
 reconnect = "--reconnect" in sys.argv
+# Opt-in auth lifecycle shared by Swift and Rust. Never record authorization headers.
+lifecycle = "--lifecycle" in sys.argv
+mode = {"name": "online"}
+stats = {"rejected": 0, "attempts": 0, "accepted": 0}
+if lifecycle:
+    auth["required"] = True
 started = Event()
 connections = 0
 if reconnect:
@@ -47,7 +53,34 @@ class Hub(BaseHTTPRequestHandler):
     self.send_header("Content-Length",str(len(data)))
     self.end_headers()
     self.wfile.write(data)
+ def lifecycle_denied(self, write=False):
+    if mode["name"] == "offline":
+        self.reply({},503)
+    elif (mode["name"] == "socket-expired" and self.path == "/ws") or self.headers.get("Authorization") != "Bearer "+auth["token"]:
+        if self.headers.get("Authorization"):
+            stats["rejected"] += 1
+        self.reply({},401)
+    elif mode["name"] == "forbidden" and (write or self.path == "/ws"):
+        self.reply({},403)
+    else:
+        return False
+    return True
  def do_GET(self):
+    if lifecycle:
+        # A rejected WebSocket upgrade is still an HTTP/1.1 handshake.
+        if self.path == "/ws":
+            self.protocol_version = "HTTP/1.1"
+        if self.path.startswith("/api/test/"):
+            action = self.path.split("/")[-1]
+            if action in ("offline","online","forbidden","socket-expired"):
+                mode["name"] = action
+            elif action == "expire":
+                auth.update(token=auth["token"]+"-new")
+            elif action != "stats":
+                return self.reply({},404)
+            return self.reply(stats)
+        if self.lifecycle_denied():
+            return
     if self.path=="/api/test/auth":auth.update(required=True)
     if self.path=="/api/test/expire":auth.update(token="expired")
     if auth["required"] and not self.path.startswith("/api/test/") and self.headers.get("Authorization")!="Bearer "+auth["token"]:
@@ -100,7 +133,12 @@ class Hub(BaseHTTPRequestHandler):
     if route=="auth/token":
         if row=={"username":"alex","password":"demo"}:return self.reply({"access_token":auth["token"]})
         return self.reply({},401)
-    if reconnect:
+    if lifecycle and route != "auth/tokens":
+        stats["attempts"] += 1
+        if self.lifecycle_denied(write=True):
+            return
+        stats["accepted"] += 1
+    if reconnect or lifecycle:
         if self.headers.get("Authorization")!="Bearer "+auth["token"]:
             return self.reply({},401)
         if route=="auth/tokens":return self.reply({},403)

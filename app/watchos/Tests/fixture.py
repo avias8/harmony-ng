@@ -143,6 +143,8 @@ class Hub(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         if self.path == "/api/auth/tokens":
+            if self.mode == "expiredAtIssue":
+                return self.reply({}, 401)
             if self.mode in ("legacy", "full"):
                 return self.reply({}, 404 if self.mode == "legacy" else 409)
             if body.get("role") != ("user" if self.mode == "operator" else "admin"):

@@ -35,6 +35,14 @@ private final class Fixture: URLProtocol {
         case "POST /api/bt-bd-remote", "POST /api/ir-send", "POST /api/auth/logout": break
         default: code = 404
         }
+        if route == "POST /api/ir-send" {
+            switch url.host {
+            case "expired.invalid": code = 401
+            case "operator.invalid": code = 403
+            case "offline.invalid": code = 503
+            default: break
+            }
+        }
         let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -81,6 +89,24 @@ final class SessionTests: XCTestCase {
         try await waitUntil { Fixture.lock.withLock { Fixture.routes.contains("POST /api/auth/logout") } }
         XCTAssertNil(hub.status)
         XCTAssertTrue(hub.devices.isEmpty)
+    }
+
+    func testCommandFailuresKeepTheirDistinctRecoveryPaths() async throws {
+        for (host, prompt) in [("expired.invalid", "Sign in again"), ("operator.invalid", "Administrator required"),
+                               ("offline.invalid", "Hub unavailable")] {
+            let hub = makeSession()
+            hub.connect(host)
+            try await waitUntil { !hub.working }
+            hub.login("admin", "fixture")
+            try await waitUntil { !hub.working }
+            hub.send("2", "OK")
+            try await waitUntil { hub.problem != nil }
+            XCTAssertTrue(hub.problem?.hasPrefix(prompt) == true)
+            XCTAssertEqual(hub.needsLogin, host == "expired.invalid")
+            XCTAssertEqual(hub.offline, host == "offline.invalid")
+            XCTAssertEqual(hub.status == nil, host == "expired.invalid")
+            hub.leave()
+        }
     }
 
     func testOpenHubAndForget() async throws {

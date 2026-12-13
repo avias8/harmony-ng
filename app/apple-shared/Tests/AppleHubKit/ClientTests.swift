@@ -145,3 +145,19 @@ private func fixture() throws -> HubClient {
         #expect(state.remainingSleepSeconds(timer) == nil)
     }
 }
+
+@Test func onlyRejectedGrantsStopRequests() async throws {
+    let client = try fixture()
+    await client.resumeSession(token: "revoked")
+    await #expect(throws: HubError.unauthorized) { try await client.status() }
+    #expect(await client.sessionToken() == nil)
+    // This fixture normally serves activities even without a bearer.
+    await #expect(throws: HubError.unauthorized) { try await client.activities() }
+    await #expect(throws: HubError.unauthorized) { try await client.eventSocket() }
+    try await client.login(username: "alex", password: "fixture")
+    await #expect(throws: HubError.http(403)) { try await client.remotes() }
+    #expect(try await client.status().name == "Den")
+    #expect(HubError.message(for: URLError(.timedOut)) == HubError.unavailable)
+    #expect(HubError.message(for: URLError(.serverCertificateUntrusted)) != HubError.unavailable)
+    #expect(HubError.http(503).localizedDescription == HubError.unavailable)
+}

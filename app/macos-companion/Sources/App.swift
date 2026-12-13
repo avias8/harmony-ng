@@ -199,8 +199,17 @@ struct Root: View {
       if let client = s.api {
         DeviceLibraryView(
           request: { route, body in
-            guard s.api === client, s.admin, s.online else { throw HubError.unauthorized }
-            return try await client.libraryRequest(route, payload: body)
+            guard s.api === client else { throw CancellationError() }
+            guard s.admin else { throw HubError.http(403) }
+            guard s.online else { throw URLError(.notConnectedToInternet) }
+            do { return try await client.libraryRequest(route, payload: body) }
+            catch HubError.unauthorized {
+              if s.api === client {
+                library = false
+                s.failure(HubError.unauthorized)
+              }
+              throw HubError.unauthorized
+            }
           }, readyWare: catalog, close: { library = false }
         )
         .frame(width: 560, height: 590)
@@ -220,16 +229,26 @@ struct Root: View {
     s.search.isEmpty || name.localizedCaseInsensitiveContains(s.search)
   }
 }
+private struct HubNotice: ViewModifier {
+  @Environment(Session.self) var s
+  func body(content: Content) -> some View {
+    content.onChange(of: s.message, initial: true) { _, message in
+      if let message { AccessibilityNotification.Announcement(message).post() }
+    }
+  }
+}
 struct Banner: View {
   @Environment(Session.self) var s
   var body: some View {
     HStack {
-      Image(systemName: s.online ? "info.circle" : "wifi.slash")
-      Text(s.online ? s.message ?? "" : (s.message ?? "Offline") + "  Retrying…")
+      Image(systemName: s.login ? "key" : s.online ? "info.circle" : "wifi.slash")
+        .accessibilityHidden(true)
+      Text((s.message ?? HubError.unavailable) + (s.online || s.login ? "" : " Retrying…"))
+        .modifier(HubNotice())
       Spacer()
-      if !s.online {
+      if !s.online && !s.login {
         Button("Reconnect") { Task { await s.refresh() } }.disabled(s.busy)
-      } else {
+      } else if !s.login {
         Button("Dismiss", systemImage: "xmark") { s.message = nil }.labelStyle(.iconOnly)
           .buttonStyle(.plain)
       }
@@ -265,6 +284,7 @@ struct Connect: View {
       ).foregroundStyle(.white)
       VStack(alignment: .leading, spacing: 16) {
         Text(s.login ? "Sign in to your Hub" : "Connect to a Hub").font(.largeTitle.bold())
+          .accessibilityAddTraits(.isHeader)
         if s.login {
           Text(s.address).textSelection(.enabled)
           HStack {
@@ -324,7 +344,7 @@ struct Connect: View {
             .font(.callout).foregroundStyle(.secondary)
         }
         if s.busy { ProgressView().controlSize(.small) }
-        if let msg = s.message { Text(msg).foregroundStyle(.orange) }
+        if let msg = s.message { Text(msg).modifier(HubNotice()) }
       }.frame(width: 386).padding(55).controlSize(.large).textFieldStyle(.roundedBorder).disabled(
         s.busy)
     }.ignoresSafeArea().onAppear { if !s.ephemeral { discovery.start() } }.onDisappear {

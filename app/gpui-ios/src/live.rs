@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,6 +28,7 @@ pub enum Event {
     Disconnected,
     /// The token was refused.
     Unauthorized,
+    Forbidden,
     Activity(CurrentActivity),
     SleepTimer(Option<SleepTimer>),
     Progress(Progress),
@@ -59,22 +60,32 @@ pub struct Live {
 #[derive(Clone)]
 pub struct Outbox {
     /// The connection is up: actions sent now go out at once.
-    up: Arc<AtomicBool>,
-    out: mpsc::Sender<Value>,
+    epoch: Arc<AtomicUsize>,
+    out: mpsc::Sender<(usize, Value)>,
 }
 
 impl Outbox {
+    #[cfg(test)]
     pub fn is_up(&self) -> bool {
-        self.up.load(Ordering::Relaxed)
+        self.epoch() % 2 == 1
+    }
+
+    // Odd epochs identify a connected socket, even epochs an HTTP-only interval.
+    pub fn epoch(&self) -> usize {
+        self.epoch.load(Ordering::Acquire)
     }
 
     /// As `Live::send`.
     pub fn send(&self, action: Value) -> Result<(), &'static str> {
-        if !self.is_up() {
+        self.send_at(self.epoch(), action)
+    }
+
+    pub fn send_at(&self, epoch: usize, action: Value) -> Result<(), &'static str> {
+        if epoch % 2 == 0 || self.epoch() != epoch {
             return Err("The Hub's live connection is down");
         }
         self.out
-            .send(action)
+            .send((epoch, action))
             .map_err(|_| "The Hub's live connection is closed")
     }
 }
@@ -102,12 +113,13 @@ pub fn follow(hub: &Hub) -> (Live, async_channel::Receiver<Event>) {
     let (tx, rx) = async_channel::unbounded();
     let (out, outbox) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
-    let up = Arc::new(AtomicBool::new(false));
+    let epoch = Arc::new(AtomicUsize::new(0));
     let url = ws_url(&hub.origin);
     let token = hub.token().map(str::to_string);
     let link = Link {
         stop: stop.clone(),
-        up: up.clone(),
+        epoch: epoch.clone(),
+        hub: hub.clone(),
         outbox,
     };
     thread::Builder::new()
@@ -117,7 +129,7 @@ pub fn follow(hub: &Hub) -> (Live, async_channel::Receiver<Event>) {
     (
         Live {
             stop,
-            outbox: Outbox { up, out },
+            outbox: Outbox { epoch, out },
         },
         rx,
     )
@@ -135,8 +147,9 @@ pub fn ws_url(origin: &str) -> String {
 /// The thread's side of `Live`.
 struct Link {
     stop: Arc<AtomicBool>,
-    up: Arc<AtomicBool>,
-    outbox: mpsc::Receiver<Value>,
+    epoch: Arc<AtomicUsize>,
+    hub: Hub,
+    outbox: mpsc::Receiver<(usize, Value)>,
 }
 
 fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<Event>) {
@@ -144,24 +157,33 @@ fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<E
     let mut wait = Duration::from_millis(500);
     let mut connected = false;
     while !stop.load(Ordering::Relaxed) {
+        if link.hub.rejected() {
+            let _ = tx.send_blocking(Event::Unauthorized);
+            return;
+        }
         match connect(url, token) {
             Ok(mut ws) => {
                 wait = Duration::from_millis(500);
                 connected = true;
                 // Anything left from a connection that dropped is stale.
                 while link.outbox.try_recv().is_ok() {}
-                link.up.store(true, Ordering::Relaxed);
+                link.epoch.fetch_add(1, Ordering::AcqRel);
                 if tx.send_blocking(Event::Connected).is_err() {
                     return;
                 }
                 read(&mut ws, link, tx);
-                link.up.store(false, Ordering::Relaxed);
+                link.epoch.fetch_add(1, Ordering::AcqRel);
                 let _ = ws.close(None);
                 if stop.load(Ordering::Relaxed) || tx.send_blocking(Event::Disconnected).is_err() {
                     return;
                 }
             }
+            Err(Failure::Forbidden) => {
+                let _ = tx.send_blocking(Event::Forbidden);
+                return;
+            }
             Err(Failure::Unauthorized) => {
+                link.hub.reject();
                 let _ = tx.send_blocking(Event::Unauthorized);
                 return;
             }
@@ -186,6 +208,7 @@ fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<E
 
 enum Failure {
     Unauthorized,
+    Forbidden,
     Other(String),
 }
 
@@ -207,15 +230,25 @@ fn connect(url: &str, token: Option<&str>) -> Result<WebSocket<TcpStream>, Failu
         TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| other(&e))?;
     stream.set_nodelay(true).ok();
     stream
-        // Short, so a key to send waits at most this long for the read to give way.
-        .set_read_timeout(Some(Duration::from_millis(10)))
+        .set_read_timeout(Some(Duration::from_secs(4)))
         .map_err(|e| other(&e))?;
     match tungstenite::client(request, stream) {
-        Ok((ws, _)) => Ok(ws),
+        Ok((ws, _)) => {
+            // Use a short timeout for key delivery only after the handshake completes.
+            ws.get_ref()
+                .set_read_timeout(Some(Duration::from_millis(10)))
+                .map_err(|e| other(&e))?;
+            Ok(ws)
+        }
         Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)))
             if r.status() == 401 =>
         {
             Err(Failure::Unauthorized)
+        }
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)))
+            if r.status() == 403 =>
+        {
+            Err(Failure::Forbidden)
         }
         Err(e) => Err(other(&e)),
     }
@@ -228,8 +261,15 @@ fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<E
     let mut msg_id: u64 = 0;
     // What each action sent was, until its ack, to name it in a refusal.
     let mut sent: HashMap<u64, String> = HashMap::new();
-    while !stop.load(Ordering::Relaxed) {
-        while let Ok(mut action) = link.outbox.try_recv() {
+    let epoch = link.epoch.load(Ordering::Acquire);
+    while !stop.load(Ordering::Relaxed) && !link.hub.rejected() {
+        while let Ok((issued, mut action)) = link.outbox.try_recv() {
+            if stop.load(Ordering::Relaxed) || link.hub.rejected() {
+                return;
+            }
+            if issued != epoch {
+                continue;
+            }
             msg_id += 1;
             action["msgId"] = json!(msg_id);
             if sent.len() > 256 {
@@ -463,17 +503,25 @@ mod reconnect {
         }
     }
 
-    #[test]
-    fn signed_in_reconnect_restores_both_fields_without_replay() {
+    fn receive(events: &async_channel::Receiver<Event>) -> Option<Event> {
+        let start = Instant::now();
+        loop {
+            match events.try_recv() {
+                Ok(event) => return Some(event),
+                Err(async_channel::TryRecvError::Closed) => return None,
+                Err(async_channel::TryRecvError::Empty) => {
+                    assert!(start.elapsed() < Duration::from_secs(8), "event timeout");
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
+
+    fn fixture(scenario: &str) -> (Fixture, Hub, Hub) {
         let mut server = Fixture(
             Command::new("python3")
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .args([
-                    "-B",
-                    "../macos-companion/Tests/fixture.py",
-                    "0",
-                    "--reconnect",
-                ])
+                .args(["-B", "../macos-companion/Tests/fixture.py", "0", scenario])
                 .stdout(Stdio::piped())
                 .spawn()
                 .unwrap(),
@@ -486,25 +534,77 @@ mod reconnect {
         let anon = Hub::new(&format!("http://127.0.0.1:{port}"), None);
         let login = anon.sign_in("alex", "demo", "fixture").unwrap().unwrap();
         let hub = anon.with_token(Some(login.token));
+        (server, anon, hub)
+    }
+
+    #[test]
+    fn authenticated_lifecycle() {
+        let (_server, anon, hub) = fixture("--lifecycle");
+        let reader = hub.clone();
+        let control = |mode: &str| anon.get(&format!("/api/test/{mode}")).unwrap();
+        control("offline");
+        let offline = hub.start("3").unwrap_err();
+        assert!(offline.to_string().starts_with("Hub unavailable"));
+        assert!(!hub.rejected());
+        control("online");
+        assert_eq!(reader.current().unwrap().activity, "2");
+        control("forbidden");
+        let denied = hub.start("3").unwrap_err();
+        assert!(denied.to_string().starts_with("Administrator required"));
+        let (_socket, events) = follow(&reader);
+        assert!(matches!(receive(&events), Some(Event::Forbidden)));
+        assert!(receive(&events).is_none());
+        assert!(!hub.rejected());
+        control("online");
+        hub.start("3").unwrap();
+        control("expire");
+        let expired = reader.current().unwrap_err();
+        assert!(expired.to_string().starts_with("Sign in again"));
+        assert!(hub.rejected());
+        assert_eq!(hub.power_off(), Err(crate::hub::HubError::Unauthorized));
+        assert!(matches!(
+            hub.raw(&hng_remotes::api::rf_status()),
+            Ok((401, _))
+        ));
+        let (_socket, events) = follow(&hub);
+        assert!(matches!(receive(&events), Some(Event::Unauthorized)));
+        assert!(receive(&events).is_none());
+        let login = hub.sign_in("alex", "demo", "fixture").unwrap().unwrap();
+        let fresh = hub.with_token(Some(login.token));
+        assert_eq!(fresh.current().unwrap().activity, "3");
+        assert!(reader.rejected());
+        assert_eq!(
+            control("stats"),
+            json!({"attempts":3,"accepted":1,"rejected":1})
+        );
+    }
+
+    #[test]
+    fn socket_rejection_stops_http_workers() {
+        let (_server, anon, hub) = fixture("--lifecycle");
+        anon.get("/api/test/expire").unwrap();
+        let (_socket, events) = follow(&hub);
+        assert!(matches!(receive(&events), Some(Event::Unauthorized)));
+        assert!(receive(&events).is_none());
+        assert!(hub.rejected());
+        assert_eq!(hub.start("3"), Err(crate::hub::HubError::Unauthorized));
+        assert_eq!(
+            anon.get("/api/test/stats").unwrap(),
+            json!({"attempts":0,"accepted":0,"rejected":1})
+        );
+    }
+
+    #[test]
+    fn signed_in_reconnect_restores_both_fields_without_replay() {
+        let (_server, _anon, hub) = fixture("--reconnect");
         assert_eq!(hub.current().unwrap().activity, "-1");
         let (live, events) = follow(&hub);
-        let next = || {
-            let start = Instant::now();
-            loop {
-                if let Ok(event) = events.try_recv() {
-                    return event;
-                }
-                assert!(
-                    start.elapsed() < Duration::from_secs(8),
-                    "timed out waiting for frame"
-                );
-                thread::sleep(Duration::from_millis(10));
-            }
-        };
+        let next = || receive(&events).expect("event stream closed");
         assert!(matches!(next(), Event::Connected));
         assert!(matches!(next(), Event::Activity(a) if a.state == 0));
         assert!(matches!(next(), Event::SleepTimer(None)));
         assert!(matches!(next(), Event::Devices { full: true, .. }));
+        let original = live.outbox().epoch();
         hub.send("1", "Up", KeyAction::Tap).unwrap();
         hub.start("3").unwrap();
         loop {
@@ -516,6 +616,11 @@ mod reconnect {
         }
         assert!(!live.outbox().is_up());
         assert!(matches!(next(), Event::Connected));
+        assert!(
+            live.outbox()
+                .send_at(original, json!({"action":"send_command"}))
+                .is_err()
+        );
         // The server repeats its state. Neither frame is an instruction to send anything.
         for _ in 0..2 {
             let activity = loop {

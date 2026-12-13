@@ -107,6 +107,12 @@ final class WatchSession {
             remembered = restoring
             if remember && login != nil {
                 let result = await access.remember(api, admin: status.isAdmin)
+                if await api.sessionToken() == nil {
+                    reset()
+                    needsLogin = true
+                    message = HubError.unauthorized.localizedDescription
+                    return
+                }
                 remembered = result.saved
                 message = result.note
             }
@@ -122,8 +128,9 @@ final class WatchSession {
             needsLogin = true
             access.stopReopening(origin)
             if restoring {
+                message = HubError.unauthorized.localizedDescription
                 do { try access.keychain.remove(origin) }
-                catch { message = error.localizedDescription }
+                catch { message = HubError.message(for: error) }
             } else if login != nil {
                 message = "Check your Hub username and password."
             }
@@ -216,6 +223,8 @@ final class WatchSession {
             await poll()
         } catch HubError.unauthorized {
             handle(HubError.unauthorized, from: api)
+        } catch HubError.http(403) {
+            handle(HubError.http(403), from: api)
         } catch {
             // A timer failure should not interrupt the activity or trigger an automatic retry of a write.
         }
@@ -332,12 +341,17 @@ final class WatchSession {
             access.stopReopening(origin)
             reset()
             needsLogin = true
+            message = HubError.unauthorized.localizedDescription
             if stored {
                 do { try access.keychain.remove(origin) }
-                catch { message = error.localizedDescription }
+                catch { message = HubError.message(for: error) }
             }
         } else {
-            if silent || error is URLError { offline = true }
+            if error as? HubError == .http(403) {
+                if !silent { message = Self.explain(error) }
+                return
+            }
+            if silent || error is URLError || HubError.isUnavailable(error) { offline = true }
             if !silent { message = Self.explain(error) }
         }
     }
@@ -346,9 +360,7 @@ final class WatchSession {
         if let error = error as? HubError {
             if case .rejected = error { return "The Hub couldn’t complete this request." }
             if case .http(429) = error { return "Too many attempts. Wait and try again." }
-            return error.localizedDescription
         }
-        if error is URLError { return "Can’t reach this Hub. Check the address and your Wi-Fi connection." }
-        return error.localizedDescription
+        return HubError.message(for: error)
     }
 }

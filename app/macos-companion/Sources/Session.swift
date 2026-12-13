@@ -115,6 +115,7 @@ enum Action {
   var hub: HubStatus?
   var api: HubClient?
   var address = ""
+  @ObservationIgnored private var usesSavedGrant = false
   var login = false
   var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
   var activities = [Activity]()
@@ -180,6 +181,7 @@ enum Action {
     busy = true
     message = nil
     defer { busy = false }
+    var restoring = false
     do {
       let client = try HubClient(address: host)
       let origin = client.origin.absoluteString
@@ -188,15 +190,16 @@ enum Action {
       if login {
         try await client.login(username: user, password: password)
       } else if recent.contains(origin), !ephemeral, let token = Vault.read(origin) {
+        restoring = true
         await client.resumeSession(token: token)
       }
       try await reload(client)
       api = client
+      usesSavedGrant = restoring
       if !ephemeral {
-        if login && remember, let token = await client.sessionToken(),
-          !Vault.store(token, at: origin)
-        {
-          message = "Connected for now. Keychain couldn’t save this session."
+        if login && remember, let token = await client.sessionToken() {
+          usesSavedGrant = Vault.store(token, at: origin)
+          if !usesSavedGrant { message = "Connected for now. Keychain couldn’t save this session." }
         }
         recent = Array(([origin] + recent.filter { $0 != origin }).prefix(10))
         UserDefaults.standard.set(recent, forKey: "recent")
@@ -206,10 +209,13 @@ enum Action {
       search = ""
       liveTask = Task { await follow() }
     } catch HubError.unauthorized {
-      if !ephemeral && recent.contains(address) { Vault.store(nil, at: address) }
+      if restoring {
+        Vault.store(nil, at: address)
+        message = HubError.unauthorized.localizedDescription
+      }
       if login { message = "Sign-in failed. Check your Hub credentials." }
       login = true
-    } catch { message = error.localizedDescription }
+    } catch { message = HubError.message(for: error) }
   }
   func leave(signOut: Bool = false) {
     guard !busy, draft == nil else { return }
@@ -220,6 +226,7 @@ enum Action {
       Task { try? await old?.logout() }
     }
     api = nil
+    usesSavedGrant = false
     hub = nil
     online = false
     current = nil
@@ -239,6 +246,7 @@ enum Action {
     needsRefresh = false
   }
   func reload(_ client: HubClient) async throws {
+    let connecting = api == nil
     let info = try await client.status()
     let acts = try await client.activities()
     let items = try await client.devices()
@@ -257,9 +265,13 @@ enum Action {
           mapping = try await client.mapping(slot: preferred.id)
           slot = preferred.id
         }
-      } catch { rfProblem = error.localizedDescription }
-      do { bt = try await client.bluetooth() } catch { btProblem = error.localizedDescription }
+      } catch HubError.unauthorized { throw HubError.unauthorized }
+      catch { rfProblem = HubError.message(for: error) }
+      do { bt = try await client.bluetooth() }
+      catch HubError.unauthorized { throw HubError.unauthorized }
+      catch { btProblem = HubError.message(for: error) }
     }
+    guard connecting || client === api else { throw CancellationError() }
     hub = info
     activities = acts.filter { $0.id != "-1" }.sorted {
       ($0.settings?.order ?? 0) < ($1.settings?.order ?? 0)
@@ -287,22 +299,38 @@ enum Action {
     do {
       try await reload(api)
       message = nil
-    } catch { failure(error) }
+    } catch { if api === self.api { failure(error) } }
   }
+  func closeDraft() {
+    draft = nil
+    message = nil
+    if login {
+      leave()
+      message = HubError.unauthorized.localizedDescription
+    }
+  }
+
   func failure(_ error: Error) {
-    message = error.localizedDescription
+    message = HubError.message(for: error)
     if error as? HubError == .unauthorized {
+      if usesSavedGrant { Vault.store(nil, at: address) }
+      usesSavedGrant = false
+      login = true
+      busy = false
       online = false
+      liveTask?.cancel()
+      liveTask = nil
+      api = nil
+      listening = false
+      needsRefresh = false
+      pressed = [:]
       if draft == nil {
-        busy = false
         leave()
-        login = true
-        message = "Your Hub session expired. Sign in again."
-        if !ephemeral { Vault.store(nil, at: address) }
+        message = HubError.unauthorized.localizedDescription
       } else {
-        message = "Session expired. Discard this draft to sign in again."
+        message = "Sign in again. Close this draft to continue. Your changes haven’t been saved."
       }
-    } else if error is URLError {
+    } else if error is URLError || HubError.isUnavailable(error) {
       online = false
     }
   }
@@ -339,23 +367,25 @@ enum Action {
       selection = .live
       feedback = ""
       try await readActivity(api)
-    } catch { failure(error) }
+    } catch { if api === self.api { failure(error) } }
   }
   func save(_ write: (HubClient) async throws -> Void) async {
     guard let api, admin, online, !busy, draft != nil else { return }
     busy = true
     defer { busy = false }
     do { try await write(api) } catch {
-      failure(error)
+      if api === self.api { failure(error) }
       return
     }
+    guard api === self.api else { return }
     draft = nil
     do {
       try await reload(api)
       message = "Saved to Hub."
     } catch {
-      online = false
-      message = "Saved to Hub. Refresh to see the changes."
+      guard api === self.api else { return }
+      failure(error)
+      message = "Saved to Hub. " + HubError.message(for: error)
     }
   }
   var needsRefresh = false
@@ -388,14 +418,15 @@ enum Action {
         try await readActivity(api)
         guard api === self.api, !busy, !Task.isCancelled else { continue }
         tick += 1
-        if admin && (tick % 5 == 0 || bluetooth?.pairing == true),
-          let bt = try? await api.bluetooth(), api === self.api
-        {
-          bluetooth = bt
+        if admin && (tick % 5 == 0 || bluetooth?.pairing == true) {
+          do {
+            let bt = try await api.bluetooth()
+            if api === self.api { bluetooth = bt }
+          } catch HubError.unauthorized { throw HubError.unauthorized }
+          catch { /* Optional status may be unavailable on older Hubs. */ }
         }
       } catch {
-        if api === self.api && !Task.isCancelled && !busy {
-          online = false
+        if api === self.api && !Task.isCancelled && (!busy || error as? HubError == .unauthorized) {
           failure(error)
           if !online { try? await Task.sleep(for: .seconds(4)) }
         }
@@ -404,8 +435,10 @@ enum Action {
   }
   func watch(_ client: HubClient) async {
     while !Task.isCancelled, client === api {
+      var handshake: URLSessionWebSocketTask?
       do {
         let socket = try await client.eventSocket()
+        handshake = socket
         socket.resume()
         try await withTaskCancellationHandler(
           operation: {
@@ -429,6 +462,15 @@ enum Action {
           listening = false
           sleepUntil = nil
           pressed = [:]
+          let code = (handshake?.response as? HTTPURLResponse)?.statusCode
+          if code == 401 || error as? HubError == .unauthorized {
+            failure(HubError.unauthorized)
+            return
+          }
+          if code == 403 {
+            failure(HubError.http(403))
+            return
+          }
         }
       }
       try? await Task.sleep(for: .seconds(4))

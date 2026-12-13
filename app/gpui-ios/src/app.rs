@@ -348,6 +348,9 @@ impl HngApp {
     fn leave_remote(&mut self) {
         self.sleep_until = None;
         self.after_start = None;
+        self.pending = None;
+        self.swiping = None;
+        self.coast = None;
         self.live = None;
         self.tasks.clear();
         self.sender = None;
@@ -446,9 +449,14 @@ impl HngApp {
                     Ok(_) | Err(HubError::Unauthorized) => {
                         store::save_hub(Some(&origin));
                         store::remember_hub(&origin, given.as_deref());
-                        this.show_sign_in(cx);
+                        if this.login.is_some() {
+                            this.session_rejected(cx);
+                        } else {
+                            this.show_sign_in(cx);
+                        }
                     }
                     Err(e) => {
+                        announce_status(&e);
                         this.note_problem(
                             &format!("Couldn't connect: {e}"),
                             format!("GET {origin}/api/auth/me\n{e:?}"),
@@ -469,6 +477,27 @@ impl HngApp {
     }
 
     // ---- Sign in --------------------------------------------------------------------------------
+
+    fn session_rejected(&mut self, cx: &mut Context<Self>) {
+        if let Some(hub) = &self.hub {
+            // Only evict an explicitly rejected bearer. A malformed or incomplete
+            // account response is not proof that a saved login has expired.
+            let confirmed = hub.rejected();
+            hub.reject();
+            // A session-only login may have failed to replace an older saved grant.
+            if confirmed
+                && let Some(rejected) = hub.token()
+                && let Ok(Some(saved)) = store::load_login(&hub.origin)
+                && saved.token == rejected
+            {
+                store::forget_login(&hub.origin);
+            }
+        }
+        self.remotes.stop();
+        self.show_sign_in(cx);
+        self.sign_in_error = Some(HubError::Unauthorized.to_string());
+        announce_status(&HubError::Unauthorized);
+    }
 
     fn show_sign_in(&mut self, cx: &mut Context<Self>) {
         self.leave_remote();
@@ -522,7 +551,9 @@ impl HngApp {
                             );
                         }
                         // A token from an earlier sign-in on this Hub is no longer needed.
-                        if let Some(old) = previous {
+                        if let Some(old) = previous
+                            && !hub.rejected()
+                        {
                             let h = hub.clone();
                             cx.background_spawn(async move { h.revoke(&old) }).detach();
                         }
@@ -540,6 +571,7 @@ impl HngApp {
                             &format!("Couldn't sign in: {e}"),
                             format!("POST /api/auth/token\n{e:?}"),
                         );
+                        announce_status(&e);
                         this.sign_in_error = Some(e.to_string())
                     }
                 }
@@ -579,8 +611,9 @@ impl HngApp {
             while let Ok(failed) = failures.recv().await {
                 let alive = this.update(cx, |this, cx| {
                     if failed.error == HubError::Unauthorized {
-                        this.show_sign_in(cx);
+                        this.session_rejected(cx);
                     } else {
+                        announce_status(&failed.error);
                         this.problem(
                             format!("Couldn't send {}: {}", failed.command, failed.error),
                             format!(
@@ -629,6 +662,10 @@ impl HngApp {
                 };
                 let Some(hub) = hub else { continue };
                 let current = cx.background_spawn(async move { hub.current() }).await;
+                if matches!(current, Err(HubError::Unauthorized)) {
+                    let _ = this.update(cx, |this, cx| this.session_rejected(cx));
+                    return;
+                }
                 if let Ok(current) = current {
                     let alive = this.update(cx, |this, cx| {
                         if this.link != Link::Live {
@@ -679,8 +716,9 @@ impl HngApp {
                         }
                         this.refresh_keymap();
                     }
-                    Err(HubError::Unauthorized) => this.show_sign_in(cx),
+                    Err(HubError::Unauthorized) => this.session_rejected(cx),
                     Err(e) => {
+                        announce_status(&e);
                         this.note_problem(
                             &format!("Couldn't load the Hub's activities and devices: {e}"),
                             format!("GET /api/activities, /api/inventory\n{e:?}"),
@@ -731,7 +769,13 @@ impl HngApp {
                 })
                 .detach();
             }
-            Event::Unauthorized => return self.show_sign_in(cx),
+            Event::Unauthorized => return self.session_rejected(cx),
+            Event::Forbidden => {
+                self.link = Link::Connecting;
+                let error = HubError::Status(403, String::new());
+                announce_status(&error);
+                self.show_snack(error.to_string(), true, cx);
+            }
             Event::Refused {
                 action,
                 detail,
@@ -1348,8 +1392,10 @@ impl HngApp {
                 this.update(cx, |this, cx| {
                     this.pending = None;
                     if e == HubError::Unauthorized {
-                        this.show_sign_in(cx);
+                        this.session_rejected(cx);
                     } else {
+                        announce_status(&e);
+                        this.after_start = None;
                         this.problem(format!("{what}: {e}"), format!("{e:?}"), cx);
                     }
                 })
@@ -3118,7 +3164,7 @@ impl HngApp {
                 .rounded(px(14.))
                 .bg(theme::key())
                 .child(ui::dot(theme::warning()))
-                .child(ui::subtitle("Can't reach the Hub. Reconnecting…"))
+                .child(ui::subtitle("Hub unavailable. Reconnecting…"))
         })
     }
 }
@@ -3453,4 +3499,21 @@ mod tests {
         assert_eq!(k("ctrl-up"), None);
         assert_eq!(k("z"), None);
     }
+}
+
+fn announce_status(error: &HubError) {
+    #[cfg(target_vendor = "apple")]
+    if matches!(
+        error,
+        HubError::Unauthorized | HubError::Status(403 | 502..=504, _) | HubError::Unreachable(_)
+    ) {
+        unsafe extern "C" {
+            fn hng_announce_status(message: *const std::ffi::c_char);
+        }
+        let message = std::ffi::CString::new(error.to_string()).unwrap();
+        // Only called from GPUI's main-thread update closures. Swift copies synchronously.
+        unsafe { hng_announce_status(message.as_ptr()) };
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = error;
 }

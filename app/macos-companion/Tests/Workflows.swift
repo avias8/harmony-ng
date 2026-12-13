@@ -180,22 +180,27 @@ import Testing
   #expect(s.reported["1"] == "on • HDMI")
 }
 
-@MainActor @Test func reconnectRestoresActivityAndTimer() async throws {
+private func startFixture(_ scenario: String) throws -> (Process, Int) {
   let server = Process()
   let pipe = Pipe()
   server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
   server.arguments = [
     URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixture.py")
       .path,
-    "0", "--reconnect",
+    "0", scenario,
   ]
   server.standardOutput = pipe
   try server.run()
-  defer { server.terminate() }
   let port = try #require(
     Int(
       String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)))
+  return (server, port)
+}
+
+@MainActor @Test func reconnectRestoresActivityAndTimer() async throws {
+  let (server, port) = try startFixture("--reconnect")
+  defer { server.terminate() }
   let host = "http://127.0.0.1:\(port)"
   let s = Session(ephemeral: true, fixturePort: port)
   defer { s.leave() }
@@ -229,4 +234,71 @@ import Testing
     "sleep_timer": ["active": true, "activity": "2", "remainingS": 120],
   ])
   #expect(s.sleepUntil == nil && s.active?.id == "3")
+}
+
+@MainActor @Test func authenticatedLifecycle() async throws {
+  let (server, port) = try startFixture("--lifecycle")
+  defer { server.terminate() }
+  let host = "http://127.0.0.1:\(port)"
+  @discardableResult func control(_ name: String) async throws -> [String: Int] {
+    let url = URL(string: host + "/api/test/" + name)!
+    let (data, _) = try await URLSession.shared.data(from: url)
+    return try JSONDecoder().decode([String: Int].self, from: data)
+  }
+  let s = Session(ephemeral: true, fixturePort: port)
+  defer { s.leave() }
+  await s.connect(host)
+  try #require(s.login)
+  await s.connect(host, user: "alex", password: "demo")
+  for _ in 0..<80 where !s.listening { try await Task.sleep(for: .milliseconds(50)) }
+  let client = try #require(s.api)
+  try #require(s.canControl && s.listening)
+  try await control("offline")
+  await s.perform(.start("3"))
+  #expect(!s.online && !s.login && s.message == HubError.unavailable)
+  try await control("online")
+  await s.refresh()
+  #expect(s.online && s.api === client && s.active?.id == "2")
+  try await control("forbidden")
+  await s.perform(.start("3"))
+  #expect(s.online && !s.login && s.message == HubError.http(403).localizedDescription)
+  try await control("online")
+  await s.perform(.start("3"))
+  #expect(s.active?.id == "3")
+  s.draft = .activity(s.active)
+  try await control("expire")
+  await s.refresh()
+  #expect(s.login && !s.online && s.draft != nil && s.api == nil && s.liveTask == nil)
+  #expect(s.message?.contains("Sign in again") == true)
+  await s.refresh()
+  await s.perform(.off)
+  await #expect(throws: HubError.unauthorized) { try await client.powerOff() }
+  s.closeDraft()
+  #expect(s.login && s.hub == nil && s.message == HubError.unauthorized.localizedDescription)
+  await s.connect(host, user: "alex", password: "demo")
+  #expect(s.online && s.active?.id == "3")
+  let stats = try await control("stats")
+  #expect(stats == ["attempts": 3, "accepted": 1, "rejected": 1])
+}
+
+@MainActor @Test func rejectedSocketHandshake() async throws {
+  let (server, port) = try startFixture("--lifecycle")
+  defer { server.terminate() }
+  let host = "http://127.0.0.1:\(port)"
+  for mode in ["forbidden", "socket-expired"] {
+    _ = try await URLSession.shared.data(from: URL(string: host + "/api/test/" + mode)!)
+    let s = Session(ephemeral: true, fixturePort: port)
+    defer { s.leave() }
+    await s.connect(host)
+    await s.connect(host, user: "alex", password: "demo")
+    for _ in 0..<60 where s.message == nil { try await Task.sleep(for: .milliseconds(50)) }
+    if mode == "forbidden" {
+      #expect(s.online && !s.login && s.message == HubError.http(403).localizedDescription)
+      await s.refresh()
+      #expect(s.online && s.active?.id == "2")
+    } else {
+      #expect(s.login && s.liveTask == nil && s.api == nil)
+      #expect(s.message == HubError.unauthorized.localizedDescription)
+    }
+  }
 }

@@ -108,6 +108,14 @@ final class Session {
             remembered = restoring
             if username != nil && remember && !fixture {
                 remembered = await rememberAccess(api, isAdmin: info.isAdmin)
+                // A rejected temporary grant cannot be used even for this launch.
+                if await api.sessionToken() == nil {
+                    activities = []
+                    devices = []
+                    message = HubError.unauthorized.localizedDescription
+                    needsLogin = true
+                    return
+                }
             }
             hasLogin = restoring || username != nil
             client = api
@@ -122,10 +130,13 @@ final class Session {
             defaults.set(saved, forKey: "hubs")
             defaults.set(remembered ? origin : nil, forKey: "resumeHub")
         } catch HubError.unauthorized {
-            if restoring { clearRejectedAccess() }
+            if restoring {
+                message = HubError.unauthorized.localizedDescription
+                clearRejectedAccess()
+            }
             if username != nil { message = "Sign-in failed. Check your username and password." }
             needsLogin = true
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     private func rememberAccess(_ api: HubClient, isAdmin: Bool) async -> Bool {
@@ -170,7 +181,7 @@ final class Session {
     private func clearRejectedAccess() {
         if defaults.string(forKey: "resumeHub") == address { defaults.removeObject(forKey: "resumeHub") }
         do { try keychain.remove(address) }
-        catch { message = error.localizedDescription }
+        catch { message = HubError.message(for: error) }
     }
 
     func forget(_ origin: String) async {
@@ -184,7 +195,7 @@ final class Session {
             defaults.set(saved, forKey: "hubs")
             if defaults.string(forKey: "resumeHub") == origin { defaults.removeObject(forKey: "resumeHub") }
             if let access { await revoke(access, at: origin) }
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     private func revoke(_ access: HubAccess, at origin: String) async {
@@ -215,7 +226,7 @@ final class Session {
                 defer { busy = false }
                 await revoke(stored, at: origin)
             }
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     func leave() {
@@ -242,7 +253,7 @@ final class Session {
             leave()
             needsLogin = true
         }
-        message = error.localizedDescription
+        message = HubError.message(for: error)
     }
 
     var savedMessage: String?
@@ -294,13 +305,13 @@ final class Session {
             remotes = slots
             rfError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api); return }
-        catch { if client === api { rfError = error.localizedDescription } }
+        catch { if client === api { rfError = HubError.message(for: error) } }
         do {
             let state = try await api.bluetooth()
             guard client === api else { return }
             bluetooth = state
             btError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api) }
-        catch { if client === api { btError = error.localizedDescription } }
+        catch { if client === api { btError = HubError.message(for: error) } }
     }
 }

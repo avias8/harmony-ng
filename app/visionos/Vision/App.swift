@@ -35,7 +35,7 @@ struct Dashboard: View {
                 Spacer()
                 VStack {
                     Text(hub.status?.name ?? "").font(.title2.bold())
-                    if hub.offline { Text("Reconnecting…").foregroundStyle(.orange) }
+                    if hub.offline { Text("Hub unavailable. Reconnecting…").foregroundStyle(.orange) }
                     else { Text(hub.origin).foregroundStyle(.secondary) }
                 }.lineLimit(1)
                 Spacer()

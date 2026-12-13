@@ -75,22 +75,21 @@ impl Stop {
 /// The words are the desktop app's (`stop_for`), with "this computer" read as "this phone".
 pub fn stop_for(error: &PluginError, doing: &str) -> Stop {
     match error {
-        PluginError::Hub(HubError::Unreachable(e)) => Stop::new(
-            "The Hub did not answer",
-            format!(
-                "{}. Check that it is on and on this network, then try again.",
-                sentence(e).trim_end_matches('.')
-            ),
+        PluginError::Hub(HubError::Unreachable(_) | HubError::Status(502..=504, _)) => {
+            Stop::new("Hub unavailable", "Check your connection and try again.")
+        }
+        PluginError::Hub(HubError::Status(403, _)) => Stop::new(
+            "Administrator required",
+            "Sign in as a Hub administrator to manage plugins.",
         ),
         PluginError::SignInOff => Stop::new(
             "The Hub's sign-in is off",
             "It installs plugins only with sign-in on, because a plugin runs with full rights \
              on the Hub. Go back and look at the Hub again to turn it on.",
         ),
-        PluginError::Hub(HubError::Unauthorized) => Stop::new(
-            "Signed out",
-            "The Hub ended the session (after 24 hours, or a change of accounts). Sign in again.",
-        ),
+        PluginError::Hub(HubError::Unauthorized) => {
+            Stop::new("Sign in again", "Your Hub session ended.")
+        }
         PluginError::Hub(HubError::Locked(seconds)) => Stop::new(
             "Too many wrong passwords",
             format!(
@@ -471,8 +470,18 @@ mod tests {
         );
         assert_eq!(
             stop_for(&PluginError::Hub(HubError::Unauthorized), "x").title,
-            "Signed out"
+            "Sign in again"
         );
+        for (status, title) in [(403, "Administrator required"), (503, "Hub unavailable")] {
+            assert_eq!(
+                stop_for(
+                    &PluginError::Hub(HubError::Status(status, String::new())),
+                    "x"
+                )
+                .title,
+                title
+            );
+        }
         assert_eq!(
             stop_for(&PluginError::SignInOff, "x").title,
             "The Hub's sign-in is off"
