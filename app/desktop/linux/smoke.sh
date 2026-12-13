@@ -52,6 +52,8 @@ for program in harmony-ng-setup harmony-ng-companion; do
     validate_image "$out/$program-x11.png"
 done
 HNG_ISOLATED_DISPLAY=1 xvfb-run -a -s '-screen 0 1440x950x24' \
+    python3 -B test_setup.py "$root/harmony-ng-setup" "$out/walkthrough"
+HNG_ISOLATED_DISPLAY=1 xvfb-run -a -s '-screen 0 1440x950x24' \
     python3 -B test_companion.py "$root/harmony-ng-companion" "$out/loopback"
 
 printf 'xwayland disable\noutput HEADLESS-1 resolution 1280x820\n' > "$XDG_RUNTIME_DIR/sway.conf"

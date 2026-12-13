@@ -23,6 +23,26 @@ pins its digest in Setup and builds both apps. It checks the unpacked downloads 
 checkout, including firmware tampering, simulated installs, a loopback Hub and software-rendered
 X11 and Wayland sessions. The build does not access physical USB devices or publish a release.
 
+To build from this source on the target CPU, install the build and test dependencies from
+the workflow, including PyInstaller in a virtual environment. From `app/desktop` with that
+environment active, run the following. The script verifies the downloaded runtime against
+its pinned SHA-256 before unpacking. The helper digest must be set before Cargo builds Setup.
+
+```sh
+gh release download setup-runtime-v4.0.2 --repo avias8/harmony-ng --pattern setup-runtime-v4.0.2.zip
+python linux/package.py helper setup-runtime-v4.0.2.zip
+export HNG_REMOTE_SHA256="$(cat target/remote/sha256)"
+cargo build --release --features companion --bins --locked
+python linux/package.py package setup-runtime-v4.0.2.zip
+linux/check-packages.sh target/downloads
+```
+
+The last command checks both first-install capabilities, validates the desktop files and USB
+rule, and runs the applications under Xvfb and headless Sway. The Setup test reads the
+simulated windows with Tesseract and exercises a touchscreen conversion and a Hub installation.
+The Companion test talks to a local HTTP and WebSocket fixture. Screenshots stay in
+`target/downloads/screens`.
+
 ## Previewing remote photos locally
 
 For a local build, set `HNG_REMOTE_PHOTOS` to the absolute path of the iOS
@@ -394,10 +414,9 @@ Settings for trying it and for pictures of it:
 | `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi` (the list of nearby 2.4 GHz networks after a second and a half), `wifi-pick` (a network picked in it), `wifi-pick-location` (Windows keeps the list from apps without location access), `wifi-filled`, `wifi-connecting`, `connect-none` (no Hub ever shows up), `wifi-failed`, `wifi-not-joined`, `wifi-joined`, `wifi-keep`, `install` (the old-setup question not answered yet), `install-fresh` ("Start fresh" picked), `install-running`, `install-switching` (the kernel being written), `install-kernel-incomplete` (the stop after a kernel write that may be incomplete), `install-deploying` (the deploy copying a file), `done` (the setup brought in, with buttons left out) or `done-fresh`; `install-run` presses Start and runs every simulated phase. `connect` opens the install's first step (no state opens the start screen; `start` too, and `start-unplugged` shows it with no Hub on USB). The update and the recovery: `update-hub`, `update`, `update-running`, `update-restarting` (the Hub restarting into its new system), `update-stopped` (a stop that is not urgent), `update-done`, `recover-hub`, `recover` (a setup backup chosen), `recover-firmware`, `recover-running`, `recover-done`. The plugin library: `plugins-hub`, `plugins-sign-in-off` (the offer to turn sign-in on), `plugins-turn-on-short` (a password too short), `plugins-sign-in`, `plugins`, `plugins-installing`, `plugins-no-room`, `plugins-installed` (the Matter pairing help). The remotes screen: `remotes-hub`, `remotes-sign-in`, `remotes`, `remotes-lit` (keys lit, two remotes glowing), `remotes-unpair` (the question on a remote's card), `remotes-ps3` (the Hub looking for a PS3 remote), `remotes-link-lost`, `remotes-empty`, and `remotes-live`, where the simulated remotes' keys light by themselves |
 | `HNG_SCREENSHOT=1` | A real Hub's Wi-Fi name is drawn as "MyHomeWiFi" |
 
-Needs the current stable Rust; on Windows the MSVC toolchain and the Windows SDK, on macOS
-Xcode. On Linux GPUI also builds (with the X11 and Wayland development libraries) and the app
-needs the udev rule of `docs/FIRST_INSTALL_HUB.md` to reach the Hub, but Linux is not a target
-of the installer yet.
+Use the Rust toolchain specified by the workflow for your platform. Windows builds need MSVC
+and the Windows SDK. Mac builds need Xcode. The [Linux guide](linux/LINUX.md) covers the
+USB rule and the two desktop packages.
 
 ### Local Mac validation
 

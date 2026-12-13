@@ -48,7 +48,7 @@ impl Review {
     pub fn card(&self, cx: &mut Context<Setup>) -> impl IntoElement {
         let (title, detail) = match self {
             Self::Unchecked => ("Does your remote have a touchscreen?".to_owned(),
-                "Check it before changing your Hub. Touchscreen remotes need Harmony-NG installed separately. Conversion from Logitech software is unverified. Companion and Smart Control can pair directly."),
+                "Check it first. Touchscreens need a separate install. Conversion from Logitech software is unverified. Companion and Smart Control pair directly."),
             Self::Stock(model) => (format!("Your {model} still runs Logitech software"),
                 "It won’t work with the converted Hub. If you rely on it, go back and keep Logitech for now. Only continue if you have another way to control the Hub."),
             Self::Pending(model) => (format!("Your {model} still needs software"),

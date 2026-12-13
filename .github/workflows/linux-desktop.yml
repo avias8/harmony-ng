@@ -54,7 +54,7 @@ jobs:
             build-essential cmake pkg-config libssl-dev libfontconfig-dev libwayland-dev \
             libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool imagemagick fonts-dejavu-core fonts-noto-core \
-            fonts-liberation sway grim dbus-x11 desktop-file-utils python3-venv python3-pil udev iproute2 openssh-client
+            fonts-liberation sway grim dbus-x11 desktop-file-utils tesseract-ocr tesseract-ocr-eng python3-venv python3-pil udev iproute2 openssh-client
           rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
           /usr/bin/python3 -m venv "$RUNNER_TEMP/python"
           echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"

@@ -1490,12 +1490,33 @@ impl Setup {
             .into_any_element();
         }
 
+        // On Linux both the touchscreen check and the import decision
+        // should be visible before the owner can commit to installation.
+        let beside = cfg!(target_os = "linux") && !self.narrow && self.on_wifi();
+        let illustration = if beside {
+            div()
+                .id("remote-review")
+                .w(px(280.0))
+                .flex_none()
+                .max_h_full()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .when(self.remotes.viewport_h >= 740.0, |column| {
+                    column.child(div().flex().justify_center().child(hub_illustration(HubLook::Idle)))
+                })
+                .child(self.remote_review.card(cx))
+                .into_any_element()
+        } else {
+            hub_illustration(HubLook::Idle).into_any_element()
+        };
         let before = if self.on_wifi() {
             div()
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(self.remote_review.card(cx))
+                .when(!beside, |v| v.child(self.remote_review.card(cx)))
                 .child(old_setup_card(self.old_setup, cx))
                 .into_any_element()
         } else {
@@ -1507,7 +1528,7 @@ impl Setup {
         };
         step_layout(
             self.narrow,
-            hub_illustration(HubLook::Idle),
+            illustration,
             format!("Install Harmony-NG on {}?", self.hub_network().and_then(|w| w.address.as_deref()).unwrap_or("your Hub")),
             "About 10 minutes, including two restarts. Setup enables SSH, then backs up your Logitech settings and firmware before replacing the system.",
             div()
@@ -1519,7 +1540,11 @@ impl Setup {
                 .child(notice_card(
                     theme::warning(),
                     "Keep the USB data cable connected and this computer awake",
-                    "Losing power while writing firmware can leave the Hub unable to start.",
+                    if cfg!(target_os = "linux") {
+                        "Use a spare Hub. Linux installs are unverified. Losing power can leave the Hub unable to start."
+                    } else {
+                        "Losing power while writing firmware can leave the Hub unable to start."
+                    },
                 ))
                 .child(footer(
                     back(cx),
