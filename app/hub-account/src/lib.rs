@@ -1,0 +1,686 @@
+//! Local Hub account authentication only. The AutoFill identifier is display/copy text.
+//! No network client in this crate accepts an arbitrary URL or follows a redirect.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::net::{IpAddr, ToSocketAddrs};
+use zeroize::{Zeroize, Zeroizing};
+
+pub mod mdns;
+mod vault;
+pub use vault::{Profile, SystemVault, Vault};
+
+pub const AUTOFILL_URL: &str = "https://harmony-ng.downwithmusk.ca/";
+pub const AUTOFILL_HOST: &str = "harmony-ng.downwithmusk.ca";
+pub const HTTP_WARNING: &str =
+    "This Hub uses unencrypted HTTP. Sign in only on a trusted local network.";
+pub const DEFAULT_USER: &str = "admin";
+pub const PORT: u16 = 8089;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum App {
+    Setup,
+    Companion,
+    Shell,
+}
+
+impl App {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Setup => "Harmony-NG Setup",
+            Self::Companion => "Harmony-NG Companion",
+            Self::Shell => "Harmony-NG Desktop",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Address,
+    Changed,
+    Unreachable,
+    Rejected,
+    Locked,
+    Permission,
+    AuthOff,
+    Invalid,
+    Unsupported,
+    Storage,
+    Revoked,
+    Conflict,
+    Unconfirmed,
+    Cancelled,
+}
+impl Error {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Address => "Choose a local Hub address. The AutoFill website is only a label in your password manager.",
+            Self::Changed => "The Hub identity changed or could not be confirmed. Select your Hub again.",
+            Self::Unreachable => "Check the Hub and local network, then try again. Saved access was kept.",
+            Self::Rejected => "Check the Hub username and password, then try again.",
+            Self::Locked => "The Hub is limiting sign-in attempts. Wait and try again.",
+            Self::Permission => "This action needs a Hub administrator. Sign in with an authorized account.",
+            Self::AuthOff => "Sign-in is off on this Hub. Select it again to check its settings.",
+            Self::Invalid => "The Hub sent an unexpected reply. Check its address and firmware.",
+            Self::Unsupported => "This Hub cannot confirm remembered access. Sign in once instead.",
+            Self::Storage => "Windows could not update saved access. Check Credential Manager on this PC.",
+            Self::Revoked => "Your Hub session expired or was revoked. Sign in again.",
+            Self::Conflict => "This account already has saved access. Use it or forget it before remembering again.",
+            Self::Unconfirmed => "Access was removed from this PC. The Hub could not confirm revocation. Remove the app’s token on the Hub.",
+            Self::Cancelled => "Sign-in cancelled. Choose the Hub and try again.",
+        }
+    }
+}
+
+pub fn local(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+    }
+}
+
+pub fn reserved(host: &str) -> bool {
+    host.trim()
+        .trim_end_matches('.')
+        .eq_ignore_ascii_case(AUTOFILL_HOST)
+}
+
+/// Resolve once, fail closed on public or ambiguous addresses, then pin the
+/// literal peer throughout the challenge. No credentials in URL components.
+pub fn local_address(host: &str) -> Result<IpAddr, Error> {
+    let name = host.trim().trim_end_matches('.');
+    if reserved(name) || name.is_empty() {
+        return Err(Error::Address);
+    }
+    if let Ok(ip) = name.parse() {
+        return local(ip).then_some(ip).ok_or(Error::Address);
+    }
+    if name.len() > 253
+        || !name.split('.').all(|part| {
+            !part.is_empty()
+                && part.len() <= 63
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        return Err(Error::Address);
+    }
+    let mut addresses = (name, PORT)
+        .to_socket_addrs()
+        .map_err(|_| Error::Unreachable)?
+        .map(|a| a.ip());
+    let first = addresses.next().ok_or(Error::Unreachable)?;
+    if !local(first) || addresses.any(|ip| ip != first) {
+        return Err(Error::Address);
+    }
+    Ok(first)
+}
+fn valid_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        && !matches!(s, "unknown" | "undefined" | "null" | "0")
+}
+fn display_name(s: &str) -> String {
+    let name: String = s
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        .take(80)
+        .collect();
+    if name.trim().is_empty() {
+        "Harmony Hub".into()
+    } else {
+        name.trim().to_owned()
+    }
+}
+
+/// A selected local peer. Unit ID comes from a fresh, directed discovery
+/// response. Nothing from an IP-only selection qualifies for automatic reuse.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Target {
+    address: IpAddr,
+    name: String,
+    unit: Option<String>,
+}
+impl Target {
+    pub fn select(host: &str, chosen: Option<&mdns::FoundHub>) -> Result<Self, Error> {
+        let ip = local_address(host)?;
+        Self::from_probe(ip, chosen, mdns::identity(ip))
+    }
+    fn from_probe(
+        address: IpAddr,
+        chosen: Option<&mdns::FoundHub>,
+        live: Option<mdns::FoundHub>,
+    ) -> Result<Self, Error> {
+        if !local(address) {
+            return Err(Error::Address);
+        }
+        if chosen.is_some_and(|h| h.address != address) {
+            return Err(Error::Changed);
+        }
+        if let Some(hub) = live {
+            if hub.address != address
+                || !valid_id(&hub.id)
+                || chosen.is_some_and(|c| c.id != hub.id)
+            {
+                return Err(Error::Changed);
+            }
+            return Ok(Self {
+                address,
+                name: display_name(&hub.name),
+                unit: Some(hub.id),
+            });
+        }
+        if chosen.is_some() {
+            return Err(Error::Changed);
+        }
+        Ok(Self {
+            address,
+            name: "Manual Hub".into(),
+            unit: None,
+        })
+    }
+    pub fn ip(&self) -> IpAddr {
+        self.address
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn identified(&self) -> bool {
+        self.unit.is_some()
+    }
+    pub fn origin(&self) -> String {
+        format!("http://{}", std::net::SocketAddr::new(self.address, PORT))
+    }
+    pub fn verify(&self) -> Result<(), Error> {
+        self.verify_with(mdns::identity)
+    }
+    fn verify_with(
+        &self,
+        probe: impl FnOnce(IpAddr) -> Option<mdns::FoundHub>,
+    ) -> Result<(), Error> {
+        if let Some(id) = &self.unit {
+            let found = probe(self.address).ok_or(Error::Changed)?;
+            if found.address != self.address || &found.id != id {
+                return Err(Error::Changed);
+            }
+            if !found.auth {
+                return Err(Error::AuthOff);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// There is no Debug or Display implementation for any secret-bearing value.
+#[derive(Clone, Serialize, Deserialize)]
+struct Secret(String);
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.zeroize()
+    }
+}
+fn hex(value: &str, prefix: &str, n: usize) -> bool {
+    value
+        .strip_prefix(prefix)
+        .is_some_and(|rest| rest.len() == n && rest.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+fn bearer(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 512
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-._~+/=".contains(&c))
+}
+
+#[derive(Clone)]
+pub struct Access {
+    target: Target,
+    user: String,
+    role: String,
+    secret: Secret,
+    saved: Option<Profile>,
+    pub notice: Option<&'static str>,
+}
+impl Access {
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+    pub fn username(&self) -> &str {
+        &self.user
+    }
+    pub fn role(&self) -> &str {
+        &self.role
+    }
+    pub fn profile(&self) -> Option<&Profile> {
+        self.saved.as_ref()
+    }
+    /// Only pass to the transport of this access's selected, pinned peer.
+    pub fn bearer(&self) -> &str {
+        &self.secret.0
+    }
+}
+
+/// Adapters use the fixed HTTP port on the supplied *numeric* peer, without
+/// redirects, proxies, cookies, body diagnostics or implicit retries.
+pub trait Wire {
+    fn exchange(
+        &self,
+        address: IpAddr,
+        method: &'static str,
+        path: &str,
+        token: Option<&str>,
+        json: Option<&str>,
+    ) -> Result<(u16, Vec<u8>), Error>;
+    fn identity(&self, ip: IpAddr) -> Option<mdns::FoundHub> {
+        mdns::identity(ip)
+    }
+}
+
+/// Per-view cancellation fence. A cancelled view cannot begin another request,
+/// publish a late login to the next form or keep an in-flight persistent grant.
+#[derive(Clone, Default)]
+pub struct Attempt(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl Attempt {
+    pub fn cancel(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+    pub fn active(&self) -> bool {
+        !self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+    pub fn current(&self, other: &Attempt) -> bool {
+        self.active() && std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+    fn check(&self) -> Result<(), Error> {
+        self.active().then_some(()).ok_or(Error::Cancelled)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Once,
+    Remember,
+}
+
+pub const ONCE_ONLY: &str =
+    "Signed in once. This Hub could not confirm saved access. You can continue with this session.";
+pub const STORAGE_ONCE: &str =
+    "Signed in once. Windows could not save access. Check Credential Manager before trying again.";
+pub const CLEANUP_REQUIRED: &str =
+    "Signed in once. Check the Hub’s token list and remove any unused token created for this app.";
+
+/// Use an independent scope per client. Tokens created for automations, other
+/// clients and other accounts never participate in this flow.
+pub struct Accounts<'a> {
+    pub app: App,
+    pub wire: &'a dyn Wire,
+    pub vault: &'a dyn Vault,
+}
+
+impl Accounts<'_> {
+    fn send(
+        &self,
+        hub: &Target,
+        method: &'static str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> Result<Value, Error> {
+        hub.verify_with(|ip| self.wire.identity(ip))?;
+        let (status, bytes) = self.wire.exchange(hub.ip(), method, path, token, body)?;
+        let bytes = Zeroizing::new(bytes);
+        match status {
+            401 if token.is_some() => return Err(Error::Revoked),
+            401 => return Err(Error::Rejected),
+            403 => return Err(Error::Permission),
+            404 | 405 | 409 => return Err(Error::Unsupported),
+            429 => return Err(Error::Locked),
+            200..=299 => {}
+            _ => return Err(Error::Invalid),
+        }
+        let v: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
+        if !v.is_object() || v["ok"] == false {
+            return Err(Error::Invalid);
+        }
+        Ok(v)
+    }
+
+    pub fn profiles(&self) -> Result<Vec<Profile>, Error> {
+        Ok(self
+            .vault
+            .entries(self.app)?
+            .into_iter()
+            .map(|item| item.profile)
+            .collect())
+    }
+    pub fn for_hub(&self, hub: &Target) -> Result<Vec<Profile>, Error> {
+        if !hub.identified() {
+            return Ok(vec![]);
+        }
+        Ok(self
+            .profiles()?
+            .into_iter()
+            .filter(|p| p.matches(hub))
+            .collect())
+    }
+
+    /// Only for existing accounts. Creating the first account is a different
+    /// workflow and must never call this with a password manager selection.
+    pub fn sign_in(
+        &self,
+        hub: &Target,
+        user: &str,
+        password: &str,
+        mode: Mode,
+        attempt: &Attempt,
+    ) -> Result<Access, Error> {
+        let user = user.trim();
+        if user.is_empty() || user.chars().any(char::is_control) || password.is_empty() {
+            return Err(Error::Rejected);
+        }
+        attempt.check()?;
+        // An open Hub issues a session to *any* password. Never treat it as an
+        // authenticated principal or create a PAT there.
+        match self.send(hub, "GET", "/api/auth/me", None, None) {
+            Err(Error::Rejected) => {}
+            Err(Error::Unsupported) if mode == Mode::Once => {}
+            Ok(me) if me["auth_enabled"] == true => {}
+            Ok(_) => return Err(Error::AuthOff),
+            Err(e) => return Err(e),
+        }
+        if mode == Mode::Remember
+            && hub.identified()
+            && self
+                .for_hub(hub)
+                .is_ok_and(|v| v.iter().any(|p| p.username == user))
+        {
+            return Err(Error::Conflict);
+        }
+        attempt.check()?;
+        #[derive(Serialize)]
+        struct Login<'a> {
+            username: &'a str,
+            password: &'a str,
+        }
+        let body = Zeroizing::new(
+            serde_json::to_string(&Login {
+                username: user,
+                password,
+            })
+            .map_err(|_| Error::Invalid)?,
+        );
+        let mut response = self.send(hub, "POST", "/api/auth/token", None, Some(&body))?;
+        drop(body);
+        let Value::String(token) = response["access_token"].take() else {
+            return Err(Error::Invalid);
+        };
+        if !bearer(&token) || token.starts_with("pat_") {
+            return Err(Error::Invalid);
+        }
+        let role = response["role"].as_str().unwrap_or("");
+        let mut session = Access {
+            target: hub.clone(),
+            user: user.to_owned(),
+            role: role.into(),
+            secret: Secret(token),
+            saved: None,
+            notice: None,
+        };
+        if !attempt.active() || response["username"].as_str().is_some_and(|v| v != user) {
+            let _ = self.revoke(&session);
+            attempt.check()?;
+            return Err(Error::Invalid);
+        }
+        if mode == Mode::Once {
+            return Ok(session);
+        }
+        // Role and unit are checked independently of any form or cached data.
+        match self.remember(&session, attempt) {
+            Ok(kept) => {
+                let _ = self.revoke(&session);
+                if !attempt.active() {
+                    let _ = self.sign_out(&kept);
+                    return Err(Error::Cancelled);
+                }
+                Ok(kept)
+            }
+            Err(e @ (Error::Changed | Error::Cancelled | Error::AuthOff | Error::Revoked)) => {
+                let _ = self.revoke(&session);
+                Err(e)
+            }
+            Err(e) => {
+                session.notice = Some(match e {
+                    Error::Storage => STORAGE_ONCE,
+                    Error::Unconfirmed => CLEANUP_REQUIRED,
+                    _ => ONCE_ONLY,
+                });
+                Ok(session)
+            }
+        }
+    }
+
+    fn check_unit(&self, session: &Access) -> Result<(), Error> {
+        let unit = session.target.unit.as_ref().ok_or(Error::Unsupported)?;
+        let status = self.send(
+            &session.target,
+            "GET",
+            "/api/status",
+            Some(session.bearer()),
+            None,
+        )?;
+        match status["hub_id"].as_str() {
+            Some(id) if id == unit => Ok(()),
+            None | Some("") => Err(Error::Unsupported),
+            _ => Err(Error::Changed),
+        }
+    }
+    fn remember(&self, session: &Access, attempt: &Attempt) -> Result<Access, Error> {
+        let hub = &session.target;
+        let unit = hub.unit.as_ref().ok_or(Error::Unsupported)?;
+        if !matches!(session.role(), "admin" | "user") {
+            return Err(Error::Unsupported);
+        }
+        if self
+            .for_hub(hub)?
+            .iter()
+            .any(|p| p.username == session.user)
+        {
+            return Err(Error::Conflict);
+        }
+        let me = self.send(hub, "GET", "/api/auth/me", Some(session.bearer()), None)?;
+        if me["auth_enabled"] == false {
+            return Err(Error::AuthOff);
+        }
+        if me["auth_enabled"] != true
+            || me["authenticated"] != true
+            || me["username"] != session.user
+            || me["role"] != session.role
+        {
+            return Err(Error::Unsupported);
+        }
+        self.check_unit(session)?;
+        attempt.check()?;
+        let label = vault::token_label(self.app);
+        let body = json!({"name": label, "role": session.role}).to_string();
+        let mut reply = self
+            .send(
+                hub,
+                "POST",
+                "/api/auth/tokens",
+                Some(session.bearer()),
+                Some(&body),
+            )
+            .map_err(|e| match e {
+                Error::Unreachable | Error::Invalid => Error::Unconfirmed,
+                _ => e,
+            })?;
+        let id = reply["id"]
+            .as_str()
+            .filter(|s| hex(s, "tok_", 8))
+            .ok_or(Error::Unconfirmed)?
+            .to_owned();
+        let Value::String(token) = reply["token"].take() else {
+            return Err(Error::Unconfirmed);
+        };
+        let item = vault::Entry {
+            profile: Profile {
+                unit: unit.clone(),
+                address: hub.address,
+                name: hub.name.clone(),
+                username: session.user.clone(),
+                role: session.role.clone(),
+                id,
+                label,
+            },
+            secret: Secret(token),
+        };
+        if !item.valid() {
+            return Err(Error::Unconfirmed);
+        }
+        let kept = item.access(hub);
+        let result = (|| {
+            attempt.check()?;
+            if reply["role"] != session.role || reply["name"] != item.profile.label {
+                return Err(Error::Unsupported);
+            }
+            self.check_profile(&kept)?;
+            attempt.check()?;
+            self.vault.put(self.app, &item)?;
+            if !attempt.active() {
+                self.vault.delete(self.app, &item.profile)?;
+                return Err(Error::Cancelled);
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let cleaned = self.revoke(&kept);
+            return Err(
+                if cleaned.is_err()
+                    && !matches!(e, Error::Changed | Error::AuthOff | Error::Cancelled)
+                {
+                    Error::Unconfirmed
+                } else {
+                    e
+                },
+            );
+        }
+        Ok(kept)
+    }
+
+    fn check_profile(&self, kept: &Access) -> Result<(), Error> {
+        let p = kept.profile().ok_or(Error::Invalid)?;
+        let me = self.send(
+            &kept.target,
+            "GET",
+            "/api/auth/me",
+            Some(kept.bearer()),
+            None,
+        )?;
+        if me["auth_enabled"] == false {
+            return Err(Error::AuthOff);
+        }
+        if me["authenticated"] != true || me["auth_enabled"] != true || me["role"] != p.role {
+            return Err(Error::Revoked);
+        }
+        let tokens = self.send(
+            &kept.target,
+            "GET",
+            "/api/auth/tokens",
+            Some(kept.bearer()),
+            None,
+        )?;
+        if !tokens["tokens"].as_array().is_some_and(|a| {
+            a.iter().any(|t| {
+                t["id"] == p.id
+                    && t["owner"] == p.username
+                    && t["role"] == p.role
+                    && t["name"] == p.label
+            })
+        }) {
+            return Err(Error::Revoked);
+        }
+        Ok(())
+    }
+
+    /// With no explicit account, only a single matching entry can reconnect.
+    /// Never test several credentials against a Hub to see which one works.
+    pub fn restore(
+        &self,
+        hub: &Target,
+        chosen: Option<&Profile>,
+        attempt: &Attempt,
+    ) -> Result<Option<Access>, Error> {
+        attempt.check()?;
+        if !hub.identified() {
+            return Ok(None);
+        }
+        let mut candidates = self.vault.entries(self.app)?.into_iter().filter(|item| {
+            item.valid() && item.profile.matches(hub) && chosen.is_none_or(|p| p == &item.profile)
+        });
+        let Some(entry) = candidates.next() else {
+            return Ok(None);
+        };
+        if candidates.next().is_some() {
+            return Ok(None);
+        }
+        attempt.check()?;
+        let access = entry.access(hub);
+        match self
+            .check_unit(&access)
+            .and_then(|_| self.check_profile(&access))
+        {
+            Ok(()) => {
+                attempt.check()?;
+                Ok(Some(access))
+            }
+            Err(Error::Revoked) => {
+                self.forget(&entry.profile)?;
+                Err(Error::Revoked)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn revoke(&self, access: &Access) -> Result<(), Error> {
+        let token = Some(access.bearer());
+        let result = if let Some(p) = access.profile() {
+            if !hex(&p.id, "tok_", 8) || !p.matches(&access.target) {
+                return Err(Error::Invalid);
+            }
+            self.send(
+                &access.target,
+                "DELETE",
+                &format!("/api/auth/tokens?id={}", p.id),
+                token,
+                None,
+            )
+        } else {
+            self.send(
+                &access.target,
+                "POST",
+                "/api/auth/logout",
+                token,
+                Some("{}"),
+            )
+        };
+        match result {
+            Ok(_) | Err(Error::Revoked) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+    /// Local removal is available offline. Never remove another app's token.
+    pub fn forget(&self, profile: &Profile) -> Result<(), Error> {
+        self.vault.delete(self.app, profile)
+    }
+    pub fn sign_out(&self, access: &Access) -> Result<(), Error> {
+        let local = match access.profile() {
+            Some(p) => self.forget(p),
+            None => Ok(()),
+        };
+        let remote = self.revoke(access);
+        local?;
+        remote.map_err(|_| Error::Unconfirmed)
+    }
+}
+
+#[cfg(test)]
+mod tests;
