@@ -40,13 +40,13 @@ public actor HubClient {
         self.session = session
     }
 
-    func request(_ route: String, _ body: [String: Any]? = nil) async throws -> Object {
+    func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
         guard let url = URL(string: "/api/" + route, relativeTo: origin) else { throw HubError.invalidAddress }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        req.httpMethod = method ?? (body == nil ? "GET" : "POST")
         req.httpShouldHandleCookies = false
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
-            req.httpMethod = "POST"
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
@@ -64,6 +64,28 @@ public actor HubClient {
         guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
         token = value
     }
+    /// Issue a revocable credential using the signed-in account's permissions.
+    public func createDeviceToken(name: String, isAdmin: Bool) async throws -> (id: String, token: String) {
+        guard token != nil else { throw HubError.unauthorized }
+        let role = isAdmin ? "admin" : "user"
+        let result = try await request("auth/tokens", ["name": name, "role": role])
+        guard let id = result["id"] as? String, Self.validTokenID(id),
+              let value = result["token"] as? String, value.hasPrefix("pat_"), value.utf8.count == 36,
+              value.dropFirst(4).allSatisfy({ $0.isHexDigit }),
+              result["role"] as? String == role else { throw HubError.invalidResponse }
+        return (id, value)
+    }
+
+    private static func validTokenID(_ id: String) -> Bool {
+        id.hasPrefix("tok_") && id.utf8.count == 12 && id.dropFirst(4).allSatisfy { $0.isHexDigit }
+    }
+
+    public func revokeDeviceToken(id: String) async throws {
+        guard token != nil else { throw HubError.unauthorized }
+        guard Self.validTokenID(id) else { throw HubError.invalidResponse }
+        _ = try await request("auth/tokens?id=" + id, method: "DELETE")
+    }
+
     public func logout() async throws {
         guard token != nil else { return }
         defer { token = nil }

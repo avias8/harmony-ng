@@ -56,7 +56,8 @@ struct Handsets: View {
                         if state.paired { return }
                     }
                     note = "No remote found. Hold both buttons and try again."
-                } catch HubError.http(404) { note = "This Hub needs firmware with PS3 remote support." }
+                } catch HubError.unauthorized { model.handle(HubError.unauthorized, from: api) }
+                catch HubError.http(404) { note = "This Hub needs firmware with PS3 remote support." }
                 catch { note = error.localizedDescription }
             }
         }

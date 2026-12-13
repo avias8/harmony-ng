@@ -44,6 +44,17 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "67C2CFF2B00306F84D9F63FF"
+               BuildableName = "HarmonyTVTests.xctest"
+               BlueprintName = "HarmonyTVTests"
+               ReferencedContainer = "container:HarmonyTV.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "60F9448B88FF807A5DFDFAC6"
                BuildableName = "HarmonyTVUITests.xctest"
                BlueprintName = "HarmonyTVUITests"

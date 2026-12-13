@@ -14,6 +14,43 @@ final class ConfigurationTests: XCTestCase {
         return app
     }
 
+    func testRememberedLoginAcrossLaunches() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-loginFixture", "-resetFixture"]
+        app.launch()
+        let hub = app.buttons["http://127.0.0.1:18090"]
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        XCTAssertTrue(hub.hasFocus)
+        remote.press(.select)
+        let remember = app.buttons["Sign in and remember"]
+        XCTAssertTrue(remember.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Sign in once"].exists)
+        for _ in 0..<4 where !remember.hasFocus { remote.press(.down) }
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = "Remember Hub"
+        screen.lifetime = .keepAlways
+        add(screen)
+        XCTAssertTrue(remember.hasFocus)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Sign Out"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["-loginFixture"]
+        app.launch()
+        let signOut = app.buttons["Sign Out"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10))
+        XCTAssertFalse(remember.exists)
+        remote.press(.up)
+        for _ in 0..<8 where !signOut.hasFocus { remote.press(.right) }
+        XCTAssertTrue(signOut.hasFocus)
+        remote.press(.select)
+        XCTAssertTrue(hub.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        XCTAssertFalse(signOut.exists)
+    }
+
     func testActivitySettings() {
         let app = launch("Activities")
         XCTAssertTrue(app.buttons["Watch TV"].hasFocus)
