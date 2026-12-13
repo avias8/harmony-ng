@@ -44,10 +44,16 @@ Use **Setup** for firmware and backups. For everyday control on a Mac, download 
 
 | Installer | Before you start |
 | --- | --- |
-| [Windows x64 · 0.2.0-rc.1](https://github.com/avias8/harmony-ng/releases/tag/setup-v0.2.0-rc.1) | Unsigned upgrade for compatible Harmony-NG v4 Hubs only. Use the PC with your owner key. Touchscreen updates require previously authorized USB networking. |
+| [Windows x64 · 0.3.0-rc.1](https://github.com/avias8/harmony-ng/releases/tag/setup-v0.3.0-rc.1) | **Requires an existing Harmony owner key.** Install over USB on Logitech firmware only if the Hub already accepts this PC’s key over SSH, or upgrade a compatible Harmony-NG v4 Hub over Wi-Fi. Unsigned preview, tested in simulation. |
 | [Mac · 0.2.0 preview](https://github.com/avias8/harmony-ng/releases/tag/mac-setup-preview-1) | Experimental installer for Apple silicon on macOS 12+. Keep the app, helper and Hub files together when extracting the ZIP. |
 
-Download the installer ZIP and matching SHA-256 checksum from the release page. Verify the checksum before opening the installer. The separate Windows build input archive is for developers.
+[Download Windows Setup (ZIP)](https://github.com/avias8/harmony-ng/releases/download/setup-v0.3.0-rc.1/Harmony-NG-Setup-0.3.0-windows-x64.zip) · [SHA-256 checksum](https://github.com/avias8/harmony-ng/releases/download/setup-v0.3.0-rc.1/Harmony-NG-Setup-0.3.0-windows-x64.zip.sha256) · [Windows guide](https://www.avivarma.ca/harmony-ng/#windows)
+
+**An untouched factory Hub can be detected over USB, but Setup cannot unlock it.** Check the ZIP against the release checksum, extract it to a private folder outside cloud sync and open **Harmony-NG Setup.exe**. Choose **Set up Hub** for an authorized Logitech Hub, **Upgrade Harmony-NG** for a compatible v4 installation or **Manage a Hub** to leave firmware unchanged. The separate runtime archive is for developers.
+
+If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ Redistributable for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and reopen Setup.
+
+To explore without hardware, run `"Harmony-NG Setup.exe" --preview` in Command Prompt from the extracted folder. Check for **Simulated Hub** before trying the walkthrough.
 
 <p align="center">
   <img src=".github/images/tvos-activities.png" width="62%" alt="Apple TV editing the devices and command sequences for Watch TV">
@@ -72,7 +78,7 @@ In iOS build 5, open **Devices → Device plugins → Apple TV**. Reuse a connec
 
 ## 🚀 Quick Start & Installation
 
-For a Hub still on Logitech firmware, start with the [first installation guide](docs/FIRST_INSTALL_HUB.md) and review the recovery steps for your model before making changes. The Windows preview above only upgrades existing installations.
+Check the [Windows requirements](#desktop-setup) and your recovery options before changing a Hub. Review imported activities before pairing Matter. A Hub installation leaves the handset unchanged. Windows Setup can update a supported touchscreen only if it already runs Harmony-NG and you have its owner key, USB networking and OpenSSH Client.
 
 <details>
 <summary>Hub web console and touchscreen remote screenshots</summary>

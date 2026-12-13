@@ -36,7 +36,7 @@
         <div class="eyebrow">Harmony-NG / User guide</div>
         <h1>Set up your<br>Harmony Hub</h1>
         <p>Control your devices over your home network. Start with a Hub, add one device, then test it in an activity.</p>
-        <a class="action" href="#start">Get started <span aria-hidden="true">↓</span></a>
+        <a class="action" href="#windows">Get started <span aria-hidden="true">↓</span></a>
       </div>
       <svg class="art" viewBox="0 0 260 240" aria-hidden="true" fill="none">
         <defs>
@@ -61,8 +61,13 @@
     </div>
     <section id="windows" aria-labelledby="windows-title">
       <div class="eyebrow">Windows x64 · Unsigned preview</div>
-      <h2 id="windows-title">Upgrade an existing Harmony-NG Hub</h2>
-      <p>Use the PC with your owner key. Setup backs up your settings, updates the Hub, and guides you through Matter and remote setup. This preview is for compatible v4 Hubs and remotes already on Harmony-NG.</p>
+      <h2 id="windows-title">Set up or upgrade your Hub</h2>
+      <p><strong>Use the PC with your Harmony owner key.</strong> A Hub running Logitech firmware must already accept that key over SSH. Setup can detect an untouched factory Hub over USB, but cannot unlock it.</p>
+      <p>If you depend on a touchscreen remote still running Logitech software, keep both the remote and Hub on Logitech. This Windows preview has been tested in simulation. Use a spare Hub.</p>
+      <details>
+        <summary>What is an owner key?</summary>
+        <p>It’s the SSH key pair your Hub already trusts for firmware access. Use the Windows account and PC that hold that key. Your Wi-Fi password and Hub sign-in serve different purposes. If Setup cannot find your key, stop and check the original PC. Keep private keys and backups out of chat, screenshots and cloud sync.</p>
+      </details>
       <div class="windows-download">
         <p id="setup-status" role="status">Find published Windows previews on GitHub.</p>
         <div id="setup-links" hidden>
@@ -70,17 +75,34 @@
           <a id="setup-sha">SHA-256 checksum</a>
           <a id="setup-notes">Release notes</a>
         </div>
-        <a href="https://github.com/avias8/harmony-ng/releases">All GitHub releases ↗</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/tag/setup-v0.3.0-rc.1">Open Windows Setup 0.3.0-rc.1 on GitHub ↗</a>
       </div>
-      <p class="note">Windows may warn about the publisher. Check the ZIP checksum against the release notes, extract the whole ZIP, then open <strong>Harmony-NG Setup.exe</strong>. Choose <strong>Upgrade Harmony-NG</strong>. Use a spare Hub and keep it powered.</p>
+      <ol>
+        <li>Windows may warn about the publisher. Check the SHA-256 checksum against the release notes. Extract the whole ZIP to a private folder outside cloud sync and open <strong>Harmony-NG Setup.exe</strong>.</li>
+        <li><a href="#start">Choose your path below</a>. Setup checks the Hub and backs it up before replacing firmware. Keep the Hub powered and the PC awake. Save your backups privately.</li>
+        <li>Review activities before pairing <strong>Matter</strong>. Add equipment such as Apple TV in <strong>Plugins</strong> and test handset buttons in <strong>Remotes</strong>.</li>
+      </ol>
+      <details>
+        <summary>Windows says VCRUNTIME140.dll is missing</summary>
+        <p>Install the x64 Visual C++ Redistributable from <a href="https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170">Microsoft’s official download page</a>, then reopen Setup. Use the complete runtime package and leave the extracted Setup folder intact.</p>
+      </details>
+      <p class="note">To try Setup without hardware, open Command Prompt in the extracted folder and run <code>"Harmony-NG Setup.exe" --preview</code>. Look for <strong>Simulated Hub</strong>.</p>
     </section>
     <section id="start">
-      <h2>Before you start</h2>
-      <p>Which software is on your Hub?</p>
+      <h2>Which software is on your Hub?</h2>
       <div class="choices">
-        <article><h3>Original Logitech firmware</h3><p>The local web console requires Harmony-NG firmware. Read the installation and recovery instructions for your model before changing the Hub.</p><a href="https://github.com/avias8/harmony-ng/blob/main/docs/FIRST_INSTALL_HUB.md">First installation guide ↗</a></article>
-        <article><h3>Harmony-NG already installed</h3><p>Use a phone or computer on the same home network as the Hub. Have your Hub administrator sign-in ready.</p><a href="#console">Open your Hub’s console ↓</a></article>
+        <article>
+          <h3>Logitech firmware</h3>
+          <p>With existing owner access, connect one supported Hub using a USB data cable. Choose <strong>Set up Hub</strong>, check its identity and Wi-Fi, then keep your devices and activities or start fresh. Review your choice before starting the installation.</p>
+          <a href="#windows">Check the owner key requirement ↑</a>
+        </article>
+        <article>
+          <h3>Harmony-NG already installed</h3>
+          <p>On the same network, use <strong>Upgrade Harmony-NG</strong> for compatible v4 Hubs running 4.x through 4.0.2. Have your owner key ready. To leave firmware unchanged, choose <strong>Manage a Hub</strong> or use the local web console with your administrator sign-in.</p>
+          <a href="#console">Open your Hub’s console ↓</a>
+        </article>
       </div>
+      <p class="note"><strong>Remotes update separately.</strong> Companion and Smart Control pair directly. To update a supported touchscreen already running Harmony-NG, choose <strong>Update a remote</strong>. You’ll need its owner key, USB networking and OpenSSH Client.</p>
     </section>
     <section id="console">
       <h2>Open the console</h2>
