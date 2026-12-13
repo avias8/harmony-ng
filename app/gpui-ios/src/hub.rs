@@ -303,6 +303,9 @@ impl Hub {
         let mut status: HubStatus = parse(raw.clone())?;
         let id = raw["hub_id"].as_str().filter(|s| crate::discovery::identity(s));
         let authenticated = self.token.is_some() && raw["auth_enabled"] != false;
+        if authenticated {
+            status.authenticated_id = id.map(str::to_owned);
+        }
         let direct = ram::label(&raw);
         let prior = id.and_then(|v| sources.prior(v, std::time::Instant::now()));
         if authenticated && direct != "RAM unknown" {
@@ -637,6 +640,8 @@ pub struct HubStatus {
     pub ram: &'static str,
     #[serde(skip)]
     pub confirmed_id: Option<String>,
+    #[serde(skip)]
+    pub authenticated_id: Option<String>,
     #[serde(default)]
     pub hub_name: Option<String>,
     /// Harmony-NG's version.

@@ -64,6 +64,67 @@ impl MemoryHint {
 
 pub type Confirmed = HashMap<String, &'static str>;
 
+/// Session-only display data. Only an authenticated response may bind a saved
+/// card to a Hub. Discovery can invalidate that binding but cannot create one.
+#[derive(Default)]
+pub struct PickerMemory {
+    pub confirmed: Confirmed,
+    saved_ids: HashMap<String, String>,
+}
+
+impl PickerMemory {
+    pub fn observe(&mut self, origin: &str, id: Option<&str>, reading: Option<&'static str>) {
+        self.saved_ids.remove(origin);
+        let Some(id) = id.filter(|s| identity(s)) else {
+            return;
+        };
+        self.saved_ids.retain(|_, old| old != id);
+        self.saved_ids.insert(origin.to_owned(), id.to_owned());
+        if let Some(value) = reading {
+            self.confirmed.insert(id.to_owned(), value);
+        }
+    }
+
+    pub fn forget(&mut self, origin: &str) {
+        if let Some(id) = self.saved_ids.remove(origin) {
+            self.confirmed.remove(&id);
+        }
+    }
+
+    pub fn reconcile(&mut self, found: &[DiscoveredHub]) {
+        self.saved_ids.retain(|origin, id| {
+            found.iter().all(|hub| {
+                let same_id = hub.memory.id.as_ref() == Some(id);
+                (hub.origin == *origin) == same_id
+            })
+        });
+    }
+
+    pub fn label(
+        &self,
+        origin: &str,
+        saved: bool,
+        found: &[DiscoveredHub],
+        now: Instant,
+    ) -> &'static str {
+        let mut matches = found.iter().filter(|h| h.origin == origin);
+        if let Some(hub) = matches.next() {
+            if matches.next().is_some() {
+                return "RAM unknown";
+            }
+            if now.duration_since(hub.memory.seen) < FRESH {
+                return hub.memory.picker(&self.confirmed, now);
+            }
+        }
+        if saved {
+            if let Some(id) = self.saved_ids.get(origin) {
+                return self.confirmed.get(id).copied().unwrap_or("RAM unknown");
+            }
+        }
+        "RAM unknown"
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct MemorySources {
     pub confirmed: Confirmed,
@@ -507,6 +568,39 @@ mod tests {
             read(json!({"hub_id":"c","role":"admin"})).ram,
             "RAM unknown"
         );
+    }
+
+    #[test]
+    fn saved_memory_survives_refresh_but_never_moves_to_a_replacement() {
+        let now = Instant::now();
+        let mut cache = PickerMemory::default();
+        let found = |origin: &str, id: &str| DiscoveredHub {
+            origin: origin.into(),
+            id: id.into(),
+            name: "Same name".into(),
+            auth: true,
+            version: None,
+            memory: hint(&[&format!("id={id}")], now),
+        };
+        cache.observe("one", Some("a"), Some("64 MB RAM"));
+        cache.observe("two", Some("b"), Some("32 MB RAM"));
+        cache.reconcile(&[]);
+        assert_eq!(cache.label("one", true, &[], now), "64 MB RAM");
+        assert_eq!(cache.label("one", false, &[], now), "RAM unknown");
+        assert_eq!(cache.label("two", true, &[], now), "32 MB RAM");
+        let stale = [found("one", "a")];
+        cache.reconcile(&stale);
+        assert_eq!(cache.label("one", true, &stale, now + FRESH), "64 MB RAM");
+        let moved = [found("one", "c"), found("three", "a")];
+        cache.reconcile(&moved);
+        assert_eq!(cache.label("one", true, &moved, now), "RAM unknown");
+        assert_eq!(cache.label("one", true, &[], now), "RAM unknown");
+        assert_eq!(cache.label("three", false, &moved, now), "64 MB RAM");
+        cache.observe("two", Some("c"), None);
+        assert_eq!(cache.label("two", true, &[], now), "RAM unknown");
+        cache.observe("three", Some("a"), None);
+        cache.forget("three");
+        assert_eq!(cache.label("three", true, &moved, now), "RAM unknown");
     }
 
     #[test]

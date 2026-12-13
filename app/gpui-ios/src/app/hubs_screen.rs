@@ -262,7 +262,7 @@ impl HngApp {
 
     fn memory_sources(&self) -> crate::discovery::MemorySources {
         crate::discovery::MemorySources {
-            confirmed: self.confirmed_ram.clone(),
+            confirmed: self.picker_memory.confirmed.clone(),
             nearby: self.found.iter().map(|h| h.memory.clone()).collect(),
         }
     }
@@ -291,9 +291,11 @@ impl HngApp {
     }
 
     fn apply_hardware(&mut self, origin: &str, status: HubStatus) {
-        if let Some(id) = &status.confirmed_id {
-            self.confirmed_ram.insert(id.clone(), status.ram);
-        }
+        self.picker_memory.observe(
+            origin,
+            status.authenticated_id.as_deref(),
+            status.confirmed_id.as_ref().map(|_| status.ram),
+        );
         if let Some(name) = status.hub_name.as_deref().filter(|n| !n.trim().is_empty()) {
             store::name_hub(origin, name);
             self.hub_name = name.to_string().into();
@@ -336,11 +338,8 @@ impl HngApp {
             Look::Looking => (theme::warning(), "Checking…", 0x2b4367),
         };
         let address = store::shown_address(&hub.origin);
-        let mut matches = self.found.iter().filter(|h| h.origin == hub.origin);
-        let ram = match (matches.next(), matches.next()) {
-            (Some(found), None) => found.memory.picker(&self.confirmed_ram, Instant::now()),
-            _ => "RAM unknown",
-        };
+        let saved = self.hubs.saved.iter().any(|h| h.origin == hub.origin);
+        let ram = self.picker_memory.label(&hub.origin, saved, &self.found, Instant::now());
         ui::hub_panel(tint)
             .id(id)
             .active(|d| d.opacity(0.78))
@@ -729,6 +728,7 @@ impl HngApp {
         self.hubs.confirm = None;
         let Some(hub) = self.hub.take() else { return };
         let login = self.login.take();
+        self.picker_memory.forget(&hub.origin);
         let removed = store::forget_hub(&hub.origin);
         self.hubs.looks.remove(&hub.origin);
         self.hub_name = "".into();

@@ -128,7 +128,7 @@ pub struct HngApp {
 
     // Connect
     found: Vec<DiscoveredHub>,
-    confirmed_ram: discovery::Confirmed,
+    picker_memory: discovery::PickerMemory,
     searching: bool,
     search_error: Option<String>,
     address: Entity<TextInput>,
@@ -272,7 +272,7 @@ impl HngApp {
             problems: Problems::load(),
             reporting: false,
             found: Vec::new(),
-            confirmed_ram: Default::default(),
+            picker_memory: Default::default(),
             searching: false,
             search_error: None,
             address,
@@ -384,7 +384,10 @@ impl HngApp {
             this.update(cx, |this, cx| {
                 this.searching = false;
                 match result {
-                    Ok(hubs) => this.found = hubs,
+                    Ok(hubs) => {
+                        this.picker_memory.reconcile(&hubs);
+                        this.found = hubs;
+                    }
                     Err(e) => this.search_error = Some(e),
                 }
                 cx.notify();
