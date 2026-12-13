@@ -202,8 +202,15 @@ class Publish(unittest.TestCase):
         shutil.copy(REPO_DIR / "tools" / "ota_sign.c", root / "tools" / "ota_sign.c")
         # the test release key in the release list too: a release key must be refused as the dev key
         rel_line = (REPO_DIR / "tests" / "ota_test_pubkey.txt").read_text().strip()
-        (root / "payload" / "source" / "ota_keys.h").write_text(KEYS_WITH_DEV.replace(
-            "#define OTA_RELEASE_PUBKEYS \\\n", "#define OTA_RELEASE_PUBKEYS \\\n    { " + rel_line + " }, \\\n"))
+        # The fork defines this on one line. Upstream uses a continued macro.
+        keys, count = re.subn(
+            r"(?m)^(#define[ \t]+OTA_RELEASE_PUBKEYS[ \t]+)",
+            lambda m: m[1] + "{ " + rel_line + " }, ",
+            KEYS_WITH_DEV,
+        )
+        if count != 1:
+            raise AssertionError("expected one release key list in the temporary header")
+        (root / "payload" / "source" / "ota_keys.h").write_text(keys)
         cls.root = root
         # the signature check of the firmware, with the test keys
         cls.verify = pathlib.Path(cls.tmp.name) / "verify"

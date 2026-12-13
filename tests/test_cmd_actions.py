@@ -83,7 +83,7 @@ def main():
                   "the check's result is in the reply", str(r)[:200])
             # 99.0.0 is another major version: shown, but installed with the release bundle only
             check(r is not None and r.get("ota_installable") is False and "release bundle" in r.get("message", "")
-                  and "releases/tag/v99.0.0" in r.get("release_url", ""),
+                  and r.get("release_url") == "https://github.com/avias8/harmony-ng/releases/tag/hub-v99.0.0",
                   "the check's message: another major version, release bundle only", str(r)[:200])
 
             print("[-] a slow update_check does not block the main loop")

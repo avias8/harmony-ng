@@ -131,13 +131,19 @@ class UpdateScript(unittest.TestCase):
     def test_unsafe_setting_ignored(self):
         self.set_update_repo("https://example.invalid/x;reboot")
         self.run_update("check")
-        self.assertTrue(self.urls()[0].startswith("https://raw.githubusercontent.com/iranl/harmony-ng/ota4/"))
+        self.assertTrue(self.urls()[0].startswith("https://raw.githubusercontent.com/avias8/harmony-ng/ota4/"))
+
+    def test_saved_upstream_source_migrates_to_fork(self):
+        self.set_update_repo("https://raw.githubusercontent.com/iranl/harmony-ng/ota4")
+        self.run_update("check")
+        self.assertTrue(self.urls()[0].startswith("https://raw.githubusercontent.com/avias8/harmony-ng/ota4/"))
+        self.assertFalse(any("iranl" in u for u in self.urls()), self.urls())
 
     def test_releases_fallback_follows_github_source(self):
         self.set_update_repo("https://raw.githubusercontent.com/someone/fork/ota")
         self.run_update("check")
         self.assertIn("https://api.github.com/repos/someone/fork/releases/latest", self.urls())
-        self.assertFalse(any("iranl" in u for u in self.urls()), self.urls())
+        self.assertFalse(any("iranl" in u or "avias8" in u for u in self.urls()), self.urls())
 
     def test_no_releases_fallback_for_other_mirror(self):
         self.run_update("check", "https://mirror.example.invalid/ota")
