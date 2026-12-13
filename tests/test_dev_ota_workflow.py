@@ -302,12 +302,25 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertIn("Required before step 3", step6)
         self.assertIn("environment: release", step6)
 
-    def test_actions_pinned_like_the_other_workflows(self):
-        other = set(re.findall(r"uses: (\S+)", "".join(p.read_text() for p in WF.parent.glob("*.yml") if p != WF)))
-        majors = {u.split("@")[0].split("/")[0] + "/" + u.split("@")[0].split("/")[1]: u.split("@")[1] for u in other}
-        for u in re.findall(r"uses: (\S+)", self.text):
-            base = "/".join(u.split("@")[0].split("/")[:2])
-            self.assertEqual(u.split("@")[1], majors.get(base), u)
+    def test_actions_match_the_firmware_release_workflow(self):
+        # Compare the two firmware pipelines. App builds may pin a full commit
+        # or a different toolchain, so the last entry in a set is not a baseline.
+        def action_refs(workflow):
+            for job in workflow["jobs"].values():
+                for step in job.get("steps", []):
+                    if "uses" in step:
+                        path, ref = step["uses"].rsplit("@", 1)
+                        # actions/cache/restore and actions/cache/save share actions/cache.
+                        yield "/".join(path.split("/")[:2]), ref
+
+        release = yaml.safe_load(WF.with_name("release.yml").read_text())
+        expected = {}
+        for action, ref in action_refs(release):
+            expected.setdefault(action, set()).add(ref)
+        actual = list(action_refs(self.wf))
+        self.assertTrue(actual)
+        for action, ref in actual:
+            self.assertEqual(expected.get(action), {ref}, action)
 
 
 class ToolchainStep(unittest.TestCase):
