@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 typealias Object = [String: Any]
@@ -14,6 +15,32 @@ public struct ActivityState: Sendable, Equatable {
     public let state: Int
     public var transitioning: Bool { state == 1 || state == 3 }
 }
+extension ActivityState {
+    // JSONSerialization bridges both numbers and booleans to NSNumber.
+    private static func isBoolean(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber else { return false }
+        return CFGetTypeID(number) == CFBooleanGetTypeID()
+    }
+
+    /// The REST activity and the nested WebSocket activity_state have the same fields.
+    public init?(payload: [String: Any]) {
+        guard !Self.isBoolean(payload["activity"]), !Self.isBoolean(payload["state"]),
+              let id = identifier(payload["activity"]), !id.isEmpty,
+              let state = payload["state"] as? Int, (0...3).contains(state) else { return nil }
+        self.init(id: id, state: state)
+    }
+
+    /// A reconnect snapshot may have no timer, or a timer for a different activity.
+    public func remainingSleepSeconds(_ timer: [String: Any]?) -> Int? {
+        guard state == 2, id != "-1", let timer, Self.isBoolean(timer["active"]),
+              timer["active"] as? Bool == true, !Self.isBoolean(timer["activity"]),
+              !Self.isBoolean(timer["remainingS"]),
+              identifier(timer["activity"]) == id, let seconds = timer["remainingS"] as? Int,
+              (1...14400).contains(seconds) else { return nil }
+        return seconds
+    }
+}
+
 public struct Activity: Identifiable, Sendable, Hashable {
     public let id, name, icon: String
     public let deviceIDs: [String]

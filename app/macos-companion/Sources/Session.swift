@@ -119,7 +119,18 @@ enum Action {
   var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
   var activities = [Activity]()
   var devices = [Device]()
-  var current: ActivityState?
+  var current: ActivityState? {
+    didSet {
+      if oldValue?.id != current?.id || current?.state != 2 { sleepUntil = nil }
+      if current?.transitioning != true { progress = "" }
+    }
+  }
+  private(set) var sleepUntil: Date?
+  @ObservationIgnored private var activityRevision: UInt64 = 0
+  var sleepSummary: String {
+    guard let seconds = sleepUntil?.timeIntervalSinceNow, seconds > 0 else { return "" }
+    return " • Sleep in \(Int(ceil(seconds / 60))) min"
+  }
   var remotes = [Remote]()
   var bluetooth: BluetoothStatus?
   var rfProblem: String?
@@ -231,6 +242,7 @@ enum Action {
     let info = try await client.status()
     let acts = try await client.activities()
     let items = try await client.devices()
+    let revision = activityRevision
     let state = try await client.currentActivity()
     var slots = [Remote]()
     var mapping = RemoteMapping()
@@ -261,7 +273,7 @@ enum Action {
       default: break
       }
     }
-    current = state
+    if revision == activityRevision { current = state }
     remotes = slots
     bluetooth = bt
     map = mapping
@@ -296,6 +308,7 @@ enum Action {
   }
   func perform(_ action: Action) async {
     guard let api, canControl else { return }
+    activityRevision &+= 1
     busy = true
     defer { busy = false }
     do {
@@ -325,7 +338,7 @@ enum Action {
       }
       selection = .live
       feedback = ""
-      current = try await api.currentActivity()
+      try await readActivity(api)
     } catch { failure(error) }
   }
   func save(_ write: (HubClient) async throws -> Void) async {
@@ -346,6 +359,15 @@ enum Action {
     }
   }
   var needsRefresh = false
+  // A suspended HTTP read must never overwrite a newer reconnect snapshot.
+  private func readActivity(_ client: HubClient) async throws {
+    let revision = activityRevision
+    let state = try await client.currentActivity()
+    if client === api && revision == activityRevision && !Task.isCancelled {
+      current = state
+    }
+  }
+
   func follow() async {
     guard let api else { return }
     let events = Task { await watch(api) }
@@ -363,9 +385,8 @@ enum Action {
         continue
       }
       do {
-        let state = try await api.currentActivity()
+        try await readActivity(api)
         guard api === self.api, !busy, !Task.isCancelled else { continue }
-        current = state
         tick += 1
         if admin && (tick % 5 == 0 || bluetooth?.pairing == true),
           let bt = try? await api.bluetooth(), api === self.api
@@ -406,17 +427,39 @@ enum Action {
       } catch {
         if client === api {
           listening = false
+          sleepUntil = nil
           pressed = [:]
         }
       }
       try? await Task.sleep(for: .seconds(4))
     }
   }
+  @discardableResult private func restoreActivity(_ row: [String: Any]?) -> Bool {
+    guard let row, let activity = ActivityState(payload: row) else {
+      needsRefresh = true
+      return false
+    }
+    activityRevision &+= 1
+    current = activity
+    return true
+  }
+
+  private func restoreTimer(_ row: [String: Any]?) {
+    sleepUntil = current?.remainingSleepSeconds(row).map { Date().addingTimeInterval(Double($0)) }
+  }
+
   func event(_ json: [String: Any]) {
     switch json["type"] as? String {
     case "snapshot", "device_state":
       let full = json["type"] as? String == "snapshot"
-      if full { reported = [:] }
+      if full {
+        reported = [:]
+        if restoreActivity(json["activity_state"] as? [String: Any]) {
+          restoreTimer(json["sleep_timer"] as? [String: Any])
+        } else {
+          sleepUntil = nil
+        }
+      }
       for row in json[full ? "device_state" : "devices"] as? [[String: Any]] ?? [] {
         guard let id = row["device"] as? String else { continue }
         let value = [row["power"] as? String, row["input"] as? String].compactMap { $0 }.joined(
@@ -426,14 +469,8 @@ enum Action {
           ? nil : row["available"] as? Bool == false ? "Unavailable" : value
       }
     case "config_changed", "rf_status", "bt_status": needsRefresh = true
-    case "activity_state":
-      if let api, !busy {
-        Task {
-          if let state = try? await api.currentActivity(), api === self.api, !busy {
-            current = state
-          }
-        }
-      }
+    case "activity_state": restoreActivity(json)
+    case "sleep_timer": restoreTimer(json)
     case "activity_progress": progress = json["desc"] as? String ?? ""
     case "button":
       let slot = json["slot"] as? Int ?? 0

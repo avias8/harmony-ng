@@ -106,8 +106,8 @@ public actor HubClient {
     }
     public func currentActivity() async throws -> ActivityState {
         let json = try await request("activity")
-        guard let id = identifier(json["activity"]), let state = json["state"] as? Int else { throw HubError.invalidResponse }
-        return ActivityState(id: id, state: state)
+        guard let state = ActivityState(payload: json) else { throw HubError.invalidResponse }
+        return state
     }
     public func start(activityID: String) async throws { _ = try await request("activity", ["activity": activityID]) }
     public func powerOff() async throws { _ = try await request("poweroff", [:]) }

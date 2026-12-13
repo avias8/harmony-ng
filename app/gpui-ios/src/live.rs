@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use hng_remotes::playback::{PlaybackFrame, SleepTimer};
 use serde_json::{Value, json};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::HeaderValue;
@@ -28,6 +29,7 @@ pub enum Event {
     /// The token was refused.
     Unauthorized,
     Activity(CurrentActivity),
+    SleepTimer(Option<SleepTimer>),
     Progress(Progress),
     /// Device state entries, each whole; the snapshot sends all of them with `full` true.
     Devices {
@@ -296,7 +298,26 @@ fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<E
 
 /// The events of one frame the remote cares about.
 pub fn parse(v: &Value) -> Vec<Event> {
-    let mut out = parse_remote_state(v);
+    let frame = PlaybackFrame::parse(v);
+    let mut out = Vec::new();
+    if let Some(activity) = frame.activity
+        && let Ok(state) = serde_json::from_value::<CurrentActivity>(activity.clone())
+        && !state.activity.is_empty()
+        && (0..=3).contains(&state.state)
+        && activity.get("state").is_some()
+    {
+        out.push(Event::Activity(state));
+    }
+    if let Some(timer) = frame.timer {
+        // Never associate a partial snapshot with a previously running activity.
+        let valid = v["type"] != "snapshot" || !out.is_empty();
+        out.push(Event::SleepTimer(if valid {
+            SleepTimer::parse(timer)
+        } else {
+            None
+        }));
+    }
+    out.extend(parse_remote_state(v));
     if let Some(Value::String(kind)) = v.get("type")
         && matches!(
             kind.as_str(),
@@ -313,7 +334,6 @@ pub fn parse(v: &Value) -> Vec<Event> {
 
 fn parse_remote_state(v: &Value) -> Vec<Event> {
     let kind = v.get("type").and_then(Value::as_str).unwrap_or_default();
-    let from = |v: &Value| serde_json::from_value::<CurrentActivity>(v.clone()).ok();
     let states = |v: Option<&Value>| -> Vec<DeviceState> {
         v.and_then(Value::as_array)
             .map(|items| {
@@ -325,7 +345,6 @@ fn parse_remote_state(v: &Value) -> Vec<Event> {
             .unwrap_or_default()
     };
     match kind {
-        "activity_state" | "pong" => from(v).map(Event::Activity).into_iter().collect(),
         "activity_progress" => serde_json::from_value(v.clone())
             .ok()
             .map(Event::Progress)
@@ -347,17 +366,10 @@ fn parse_remote_state(v: &Value) -> Vec<Event> {
                 Vec::new()
             }
         }
-        "snapshot" => {
-            let mut out = Vec::new();
-            if let Some(state) = v.get("activity_state").and_then(from) {
-                out.push(Event::Activity(state));
-            }
-            out.push(Event::Devices {
-                states: states(v.get("device_state")),
-                full: true,
-            });
-            out
-        }
+        "snapshot" => vec![Event::Devices {
+            states: states(v.get("device_state")),
+            full: true,
+        }],
         "ack" if v.get("ok") == Some(&Value::Bool(false)) => {
             let action = v.get("action").and_then(Value::as_str).unwrap_or("action");
             let code = v.get("code").and_then(Value::as_u64);
@@ -407,8 +419,9 @@ mod tests {
             "device_state": [{"device": "5", "available": true, "power": "on"}]});
         let events = parse(&snap);
         assert!(matches!(&events[0], Event::Activity(a) if a.activity == "12" && a.state == 2));
+        assert!(matches!(&events[1], Event::SleepTimer(None)));
         assert!(
-            matches!(&events[1], Event::Devices { states, full: true } if states[0].device == "5")
+            matches!(&events[2], Event::Devices { states, full: true } if states[0].device == "5")
         );
 
         let only_settings = json!({"type": "config_changed", "files": ["settings"]});
@@ -429,5 +442,103 @@ mod tests {
             [Event::Remotes(hng_remotes::Event::BtStatus(_))]
         ));
         assert!(parse(&json!({"type": "hub_status"})).is_empty());
+        let partial = json!({"type":"snapshot", "activity_state":null,
+                             "sleep_timer":{"active":true,"activity":"12","remainingS":60}});
+        assert!(matches!(parse(&partial)[0], Event::SleepTimer(None)));
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod reconnect {
+    use super::*;
+    use crate::hub::KeyAction;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    struct Fixture(Child);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn signed_in_reconnect_restores_both_fields_without_replay() {
+        let mut server = Fixture(
+            Command::new("python3")
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .args([
+                    "-B",
+                    "../macos-companion/Tests/fixture.py",
+                    "0",
+                    "--reconnect",
+                ])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut port = String::new();
+        BufReader::new(server.0.stdout.take().unwrap())
+            .read_line(&mut port)
+            .unwrap();
+        let port = port.trim().parse::<u16>().unwrap();
+        let anon = Hub::new(&format!("http://127.0.0.1:{port}"), None);
+        let login = anon.sign_in("alex", "demo", "fixture").unwrap().unwrap();
+        let hub = anon.with_token(Some(login.token));
+        assert_eq!(hub.current().unwrap().activity, "-1");
+        let (live, events) = follow(&hub);
+        let next = || {
+            let start = Instant::now();
+            loop {
+                if let Ok(event) = events.try_recv() {
+                    return event;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(8),
+                    "timed out waiting for frame"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        assert!(matches!(next(), Event::Connected));
+        assert!(matches!(next(), Event::Activity(a) if a.state == 0));
+        assert!(matches!(next(), Event::SleepTimer(None)));
+        assert!(matches!(next(), Event::Devices { full: true, .. }));
+        hub.send("1", "Up", KeyAction::Tap).unwrap();
+        hub.start("3").unwrap();
+        loop {
+            match next() {
+                Event::Disconnected => break,
+                Event::Remotes(_) => continue,
+                e => panic!("expected disconnect, got {e:?}"),
+            }
+        }
+        assert!(!live.outbox().is_up());
+        assert!(matches!(next(), Event::Connected));
+        // The server repeats its state. Neither frame is an instruction to send anything.
+        for _ in 0..2 {
+            let activity = loop {
+                match next() {
+                    Event::Activity(a) => break a,
+                    Event::Remotes(_) => continue,
+                    event => panic!("unexpected {event:?}"),
+                }
+            };
+            assert_eq!(activity.running_id(), Some("3"));
+            assert_eq!(activity.state, 2);
+            assert!(
+                matches!(next(), Event::SleepTimer(Some(t)) if t.seconds_for(activity.running_id()) == Some(895))
+            );
+            assert!(
+                matches!(next(), Event::Devices { states, full: true } if states[0].device == "1")
+            );
+        }
+        let log = hub.get("/api/test/reconnect").unwrap();
+        assert_eq!(log["connections"], 2);
+        assert_eq!(log["writes"].as_array().unwrap().len(), 2);
+        assert_eq!(log["writes"][0][0], "ir-send");
+        assert_eq!(log["writes"][0][1]["command"], "Up");
+        assert_eq!(log["writes"][1], json!(["activity", {"activity":"3"}]));
     }
 }

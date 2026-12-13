@@ -31,9 +31,9 @@ use serde_json::Value;
 
 mod device_panel;
 mod home_screen;
+mod hubs_screen;
 #[cfg(target_vendor = "apple")]
 mod library;
-mod hubs_screen;
 mod navigation;
 mod plugin_screen;
 mod remotes_screen;
@@ -146,6 +146,8 @@ pub struct HngApp {
     activities: Vec<Activity>,
     devices: Vec<Device>,
     current: CurrentActivity,
+    activity_revision: u64,
+    sleep_until: Option<Instant>,
     device_states: HashMap<String, DeviceState>,
     loaded: bool,
     remote_error: Option<String>,
@@ -280,6 +282,8 @@ impl HngApp {
             activities: Vec::new(),
             devices: Vec::new(),
             current: CurrentActivity::default(),
+            activity_revision: 0,
+            sleep_until: None,
             device_states: HashMap::new(),
             loaded: false,
             remote_error: None,
@@ -342,6 +346,8 @@ impl HngApp {
 
     /// Stops what follows the Hub: the event stream, the key sender, held keys.
     fn leave_remote(&mut self) {
+        self.sleep_until = None;
+        self.after_start = None;
         self.live = None;
         self.tasks.clear();
         self.sender = None;
@@ -608,7 +614,13 @@ impl HngApp {
         self.tasks.push(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
-                let Ok(hub) = this.update(cx, |this, _| {
+                let Ok(hub) = this.update(cx, |this, cx| {
+                    if let Some(deadline) = this.sleep_until {
+                        if deadline <= Instant::now() {
+                            this.sleep_until = None;
+                        }
+                        cx.notify();
+                    }
                     (this.link != Link::Live)
                         .then(|| this.hub.clone())
                         .flatten()
@@ -633,6 +645,7 @@ impl HngApp {
 
     /// Reads the activities and devices (and, the first time, the current activity) again.
     fn reload(&mut self, with_current: bool, cx: &mut Context<Self>) {
+        let revision = self.activity_revision;
         let Some(hub) = self.hub.clone() else { return };
         self.tasks.retain(|t| !t.is_ready());
         self.tasks.push(cx.spawn(async move |this, cx| {
@@ -659,7 +672,9 @@ impl HngApp {
                         this.remote_map = map;
                         this.loaded = true;
                         this.remote_error = None;
-                        if let Some(current) = current {
+                        if let Some(current) = current
+                            && revision == this.activity_revision
+                        {
                             this.on_activity(current, cx);
                         }
                         this.refresh_keymap();
@@ -683,6 +698,14 @@ impl HngApp {
         match event {
             Event::Connected => self.link = Link::Live,
             Event::Disconnected => {
+                // A new socket restores state, never gestures or a deferred favorite.
+                self.after_start = None;
+                self.held = None;
+                self.armed = None;
+                self.swiping = None;
+                self.coast = None;
+                self.pending = None;
+                self.sleep_until = None;
                 let since = Instant::now();
                 self.link = Link::Lost(since);
                 // The banner shows only once the link has been gone for 2 s.
@@ -729,6 +752,12 @@ impl HngApp {
                 );
             }
             Event::Activity(state) => self.on_activity(state, cx),
+            Event::SleepTimer(timer) => {
+                self.sleep_until = timer
+                    .filter(|_| self.current.state == 2)
+                    .and_then(|t| t.seconds_for(self.current.running_id()))
+                    .map(|seconds| Instant::now() + Duration::from_secs(seconds));
+            }
             Event::Progress(step) => self.on_progress(step),
             Event::Devices { states, full } => {
                 if full {
@@ -773,7 +802,11 @@ impl HngApp {
             }
         }
         let switched = new.running_id() != self.current.running_id();
+        self.activity_revision = self.activity_revision.wrapping_add(1);
         self.current = new;
+        if switched || self.current.state != 2 {
+            self.sleep_until = None;
+        }
         if switched {
             self.device_page = None;
             self.refresh_keymap();
@@ -1672,6 +1705,15 @@ impl HngApp {
 
         // State strip: only what a source reports (docs/UI_DESIGN.md 9).
         let mut chips: Vec<(String, Hsla)> = Vec::new();
+        if let Some(deadline) = self.sleep_until {
+            let minutes = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis()
+                .div_ceil(60_000);
+            if minutes > 0 {
+                chips.push((format!("Sleep in {minutes} min"), theme::text()));
+            }
+        }
         for d in &devices {
             if let Some(s) = self.device_states.get(&d.id) {
                 for (i, fact) in s.facts().into_iter().enumerate() {

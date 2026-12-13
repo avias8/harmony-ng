@@ -131,3 +131,17 @@ private func fixture() throws -> HubClient {
         }
     }
 }
+
+@Test func reconnectSnapshotTimerIsBoundToRunningActivity() throws {
+    let state = try #require(ActivityState(payload: ["activity": 3, "state": 2]))
+    var timer: [String: Any] = ["activity": "3", "active": true, "remainingS": 895]
+    #expect(state.remainingSleepSeconds(timer) == 895)
+    #expect(state.remainingSleepSeconds(nil) == nil)
+    #expect(ActivityState(payload: ["activity": 3, "state": 1])?.remainingSleepSeconds(timer) == nil)
+    #expect(ActivityState(payload: ["activity": 3, "state": false]) == nil)
+    #expect(ActivityState(payload: ["activity": 4, "state": 2])?.remainingSleepSeconds(timer) == nil)
+    for value: Any in [0, -1, 14401, true, "900"] as [Any] {
+        timer["remainingS"] = value
+        #expect(state.remainingSleepSeconds(timer) == nil)
+    }
+}

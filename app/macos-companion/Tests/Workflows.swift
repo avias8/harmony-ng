@@ -179,3 +179,54 @@ import Testing
   s.event(["type": "device_state", "devices": [["device": "1", "power": "on", "input": "HDMI"]]])
   #expect(s.reported["1"] == "on • HDMI")
 }
+
+@MainActor @Test func reconnectRestoresActivityAndTimer() async throws {
+  let server = Process()
+  let pipe = Pipe()
+  server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+  server.arguments = [
+    URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixture.py")
+      .path,
+    "0", "--reconnect",
+  ]
+  server.standardOutput = pipe
+  try server.run()
+  defer { server.terminate() }
+  let port = try #require(
+    Int(
+      String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)))
+  let host = "http://127.0.0.1:\(port)"
+  let s = Session(ephemeral: true, fixturePort: port)
+  defer { s.leave() }
+  await s.connect(host)
+  try #require(s.login)
+  await s.connect(host, user: "alex", password: "demo")
+  for _ in 0..<80 where !s.listening { try await Task.sleep(for: .milliseconds(50)) }
+  try #require(s.listening && s.canControl && s.active == nil)
+  let button = try #require(s.devices.first?.catalog.first { $0.name == "DirectionUp" })
+  await s.perform(.direct("1", button))
+  await s.perform(.start("3"))
+  for _ in 0..<160 where s.sleepUntil == nil { try await Task.sleep(for: .milliseconds(50)) }
+  try #require(s.listening && s.active?.id == "3" && s.current?.state == 2)
+  #expect(s.reported["1"] == "on • HDMI1")
+  #expect(s.sleepSummary.contains("15 min"))
+  await s.perform(.start("3"))
+  let (data, _) = try await URLSession.shared.data(from: URL(string: host + "/api/test/reconnect")!)
+  let log = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(log["connections"] as? Int == 2)
+  let writes = try #require(log["writes"] as? [[Any]])
+  try #require(writes.compactMap { $0[0] as? String } == ["ir-send", "activity"])
+  #expect((writes[1][1] as? [String: String])?["activity"] == "3")
+  s.event(["type": "sleep_timer", "active": false])
+  #expect(s.sleepUntil == nil && s.active?.id == "3")
+  s.event(["type": "sleep_timer", "activity": "3", "active": true, "remainingS": 60])
+  #expect(s.sleepUntil != nil)
+  s.event(["type": "activity_state", "activity": 2, "state": 2])
+  #expect(s.sleepUntil == nil && s.active?.id == "2")
+  s.event([
+    "type": "snapshot", "activity_state": ["activity": "3", "state": 2],
+    "sleep_timer": ["active": true, "activity": "2", "remainingS": 120],
+  ])
+  #expect(s.sleepUntil == nil && s.active?.id == "3")
+}

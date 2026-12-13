@@ -174,7 +174,7 @@ struct Root: View {
               ? "Offline"
               : s.current?.transitioning == true
                 ? "Switching activities…"
-                : s.active.map { "Playing • " + $0.name } ?? "Everything’s off"
+                : s.active.map { "Playing • " + $0.name + s.sleepSummary } ?? "Everything’s off"
           )
           .toolbar {
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await s.refresh() } }
