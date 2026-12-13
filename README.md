@@ -1,5 +1,7 @@
 # Harmony-NG
 
+**Apple early access** · [Get the iPhone and iPad IPA, Apple TV, Vision Pro and Mac Companion](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1) · [Installation guide](APPLE-INSTALL.md)
+
 [![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
 [![GitHub Downloads](https://img.shields.io/github/downloads/iranl/harmony-ng/total?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
@@ -226,7 +228,7 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
    - No account, no cloud service and no telemetry. The Hub contacts an NTP server and, for updates, plugins and code databases, GitHub (the web UI also uses jsDelivr).
 
 ### Not There Yet
-Compared to the stock firmware, these are still open (see [`docs/ROADMAP.md`](docs/ROADMAP.md)): long press and gestures on the touch remotes, device screens and favourite channels on the remote, Home Assistant devices on the remote and the Elite's home keys, and an iOS app.
+Compared to the stock firmware, these are still open (see [`docs/ROADMAP.md`](docs/ROADMAP.md)): long press and gestures on the touch remotes, device screens and favourite channels on the remote, Home Assistant devices on the remote and the Elite's home keys. The iOS app is available in [early access](APPLE-INSTALL.md).
 
 ---
 

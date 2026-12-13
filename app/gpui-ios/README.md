@@ -260,7 +260,7 @@ remotes keep the shared drawing until the Hub can identify a specific model.
   product PNGs. These files are unchanged. The Hub does not report handset colour.
 - The [Smart Control handset](https://c1.neweggimages.com/ProductImageCompressAll1280/80-111-078-09.jpg)
   is framed separately from the Hub in [Newegg's product photo](https://www.newegg.com/logitech-915-000194-universal/p/N82E16880111078).
-  Redistribution rights for the Logitech and Newegg images have not been verified.
+  The publisher confirms permission to distribute the Logitech and Newegg product photos with these apps.
 - The [PS3 Bluetooth remote photo by Evan-Amos](https://commons.wikimedia.org/wiki/File:PS3-Bluetooth-Remote.jpg)
   is public domain. The app shows the original BD remote upright against transparency.
   Both JPEG photos use a clipped SVG layout exported to PNG for fast display.

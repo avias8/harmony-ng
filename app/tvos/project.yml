@@ -17,7 +17,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 1
+        CURRENT_PROJECT_VERSION: 2
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: Brand
         TARGETED_DEVICE_FAMILY: "3"
@@ -27,7 +27,7 @@ targets:
         CFBundleDisplayName: Harmony-NG
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSLocalNetworkUsageDescription: Find and control Harmony-NG Hubs on your home network.
+        NSLocalNetworkUsageDescription: Find and configure Harmony-NG Hubs on your home network.
         NSBonjourServices: ["_harmony-ng._tcp"]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

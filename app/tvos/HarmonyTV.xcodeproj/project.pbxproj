@@ -7,12 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		14264FA4AB0ABA02FB9A48C2 /* ControlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E216FCC38E38B04A3EEED740 /* ControlsTests.swift */; };
 		2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AEADA7BC2AE1A427DA85DD5 /* Session.swift */; };
 		47ADA9BC88B76AE42612D176 /* AppleHubKit in Frameworks */ = {isa = PBXBuildFile; productRef = FE0E7726DCEEDFC5F59609E0 /* AppleHubKit */; };
 		4FE7AC41CF560DE67F22DB26 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1C25A3A7EC45B9C3315A30 /* App.swift */; };
-		73C0F0A7211FB8D8CB5643B8 /* Controller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8238D977CD2CAA9BE6CA0A9 /* Controller.swift */; };
+		59E49DD0CD34EAE68B48ED07 /* SetupPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC62AE61F2E809B947925F1 /* SetupPage.swift */; };
+		74AC56756B54C02246170169 /* ConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69A1405A826D9CF98FB44ADD /* ConfigurationTests.swift */; };
 		A26DC7E44DB1BB5FB44304B8 /* Dashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */; };
+		E903EE40C0FDC18B2FE7A7DC /* SettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */; };
+		F99DB7654A41C4A9D45781A8 /* Handsets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6627B24F3685A8AD6969661 /* Handsets.swift */; };
 		FA2A66C20027AF3DDF9A3914 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -29,13 +31,15 @@
 /* Begin PBXFileReference section */
 		05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dashboard.swift; sourceTree = "<group>"; };
 		0AEADA7BC2AE1A427DA85DD5 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPane.swift; sourceTree = "<group>"; };
 		42093EAF340F72902B80B60D /* HarmonyTVUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HarmonyTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		69A1405A826D9CF98FB44ADD /* ConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationTests.swift; sourceTree = "<group>"; };
 		7C1C25A3A7EC45B9C3315A30 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		BAC62AE61F2E809B947925F1 /* SetupPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupPage.swift; sourceTree = "<group>"; };
+		C6627B24F3685A8AD6969661 /* Handsets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handsets.swift; sourceTree = "<group>"; };
 		C6CCA1AD6564A70ED05FB81E /* apple-shared */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "apple-shared"; path = "../apple-shared"; sourceTree = SOURCE_ROOT; };
 		DF4A5E57029B5C87CEE4E2A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		E216FCC38E38B04A3EEED740 /* ControlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlsTests.swift; sourceTree = "<group>"; };
-		F8238D977CD2CAA9BE6CA0A9 /* Controller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controller.swift; sourceTree = "<group>"; };
 		FE8A93B52FAF0AB5269BE8F0 /* HarmonyTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HarmonyTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -64,10 +68,12 @@
 			children = (
 				7C1C25A3A7EC45B9C3315A30 /* App.swift */,
 				553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */,
-				F8238D977CD2CAA9BE6CA0A9 /* Controller.swift */,
 				05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */,
+				C6627B24F3685A8AD6969661 /* Handsets.swift */,
 				DF4A5E57029B5C87CEE4E2A7 /* Info.plist */,
 				0AEADA7BC2AE1A427DA85DD5 /* Session.swift */,
+				3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */,
+				BAC62AE61F2E809B947925F1 /* SetupPage.swift */,
 			);
 			path = TV;
 			sourceTree = "<group>";
@@ -75,7 +81,7 @@
 		66BFA6F21DDAA12F766688EC /* UITests */ = {
 			isa = PBXGroup;
 			children = (
-				E216FCC38E38B04A3EEED740 /* ControlsTests.swift */,
+				69A1405A826D9CF98FB44ADD /* ConfigurationTests.swift */,
 			);
 			path = UITests;
 			sourceTree = "<group>";
@@ -193,7 +199,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				14264FA4AB0ABA02FB9A48C2 /* ControlsTests.swift in Sources */,
+				74AC56756B54C02246170169 /* ConfigurationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -202,9 +208,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				4FE7AC41CF560DE67F22DB26 /* App.swift in Sources */,
-				73C0F0A7211FB8D8CB5643B8 /* Controller.swift in Sources */,
 				A26DC7E44DB1BB5FB44304B8 /* Dashboard.swift in Sources */,
+				F99DB7654A41C4A9D45781A8 /* Handsets.swift in Sources */,
 				2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */,
+				E903EE40C0FDC18B2FE7A7DC /* SettingsPane.swift in Sources */,
+				59E49DD0CD34EAE68B48ED07 /* SetupPage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -224,7 +232,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = Brand;
 				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				INFOPLIST_FILE = TV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -362,7 +370,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = Brand;
 				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				INFOPLIST_FILE = TV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

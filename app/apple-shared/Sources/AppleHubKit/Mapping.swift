@@ -2,6 +2,7 @@ import Foundation
 
 public struct Command: Sendable, Equatable {
     public let deviceID, name: String
+    var commandID, transport, plugin: String?
     public init(deviceID: String, name: String) {
         self.deviceID = deviceID
         self.name = name
@@ -13,17 +14,36 @@ public struct RemoteMapping: Sendable {
         case send(Command), unavailable
     }
     private var pages: [String: [String: Binding]] = [:]
+    private var devicePages: [String: [String: Binding]] = [:]
     public init() {}
     init(_ json: Object) {
-        for (page, entry) in json["activities"] as? Object ?? json {
+        pages = Self.parse(json["activities"] as? Object ?? json)
+        devicePages = Self.parse(json["devices"] as? Object ?? [:])
+    }
+    private static func parse(_ entries: Object) -> [String: [String: Binding]] {
+        var pages: [String: [String: Binding]] = [:]
+        for (page, entry) in entries {
             guard let keys = entry as? Object else { continue }
             pages[page] = keys.mapValues { value in
                 guard let item = value as? Object, (item["action"] as? String ?? "device_cmd") == "device_cmd",
                       let id = identifier(item["deviceId"]), let command = item["command"] as? String,
                       !command.isEmpty else { return .unavailable }
-                return .send(Command(deviceID: id, name: command))
+                var result = Command(deviceID: id, name: command)
+                result.commandID = identifier(item["commandId"])
+                result.transport = item["transport"] as? String
+                result.plugin = item["plugin"] as? String
+                return .send(result)
             }
         }
+        return pages
+    }
+
+    public func deviceCommand(for key: String, device: Device) -> Command? {
+        if let binding = devicePages[device.id]?[key] {
+            if case .send(let command) = binding { return command }
+            return nil
+        }
+        return command(for: key, activityID: nil, devices: [device])
     }
 
     /// Respect an explicit blank binding. Only guess keys absent from the map.
@@ -38,7 +58,7 @@ public struct RemoteMapping: Sendable {
                 }
             }
         }
-        let aliases = ["Select":["ok","enter","confirm"], "Back":["return","goBack","previous"],
+        let aliases = ["VolumeMute":["mute","mutetoggle"], "Select":["ok","enter","confirm"], "Back":["return","goBack","previous"],
                        "VolumeUp":["volup","volplus"], "VolumeDown":["voldown","volminus"],
                        "ChannelUp":["chup"], "ChannelDown":["chdown"], "FastForward":["ff","forward"],
                        "PlayPause":["playpausetoggle","pauseplay"], "Mute":["volumemute","mutetoggle"]]
