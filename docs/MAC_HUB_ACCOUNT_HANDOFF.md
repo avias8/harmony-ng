@@ -1,17 +1,23 @@
-# Native Hub access • handoff for the Apple clients
+# Native Hub access on Apple platforms and Linux
 
-This is an implementation reference for the owner and Mac agent. No Hub contract, Apple entitlement, association file, DNS record or hosting change is part of the Windows work.
+This is an implementation reference for the owner and the Apple and Linux agents. No Hub contract, Apple entitlement, association file, DNS record or hosting change is part of the Windows work.
 
 ## What to compare
 
-The Windows work is on two **local** Opal branches. The trees are intentionally separate.
+Fetch the two Opal branches from **avias8/harmony-ng**. The trees are intentionally separate.
 
 | Branch | Starting point | Application change |
 | --- | --- | --- |
-| `opal/windows-hub-auth` | `integration/fork-setup-v4` at `23419151` | `b1674e4d` includes Setup, GPUI Companion and the local account flow |
-| `opal/windows-shell-auth` | `spike/gpui-ios` through `0bf83d22` | `228baadd` combines the Apple picker and the Windows Tauri client |
+| `opal/windows-hub-auth` | `integration/fork-setup-v4` at `23419151` | `63e9d827` includes Setup, GPUI Companion and the two password-manager URIs |
+| `opal/windows-shell-auth` | `spike/gpui-ios` through `0bf83d22` | `03ffd5f3` preserves the Apple picker and adds hostname checks to the Windows Tauri client |
 
-The offline daemon test landed in `98c28e7c` and `4644f614`. Both branches have the same `app/hub-account` tree at `1dc92eee62bb53080cc9f0ef31a0477110e674a0`. The shared HTTP and WebSocket service changes are equivalent (`f613c2e2` and `0b8dd158`). Review them once. Integrate the Windows shell changes separately from the desktop work. Avoid replacing either Apple checkout or merging both histories wholesale. The refreshed shell includes the published Apple commits `574a859c` and `372372f5`, plus the standalone Watch app. The Windows changes leave the Apple targets, association and entitlements as received. The separate Mac Setup commit `d441fd30` was still unavailable to Opal. Preserve its native selection and Keychain support when integrating the desktop changes.
+The offline daemon test landed in `98c28e7c` and `4644f614`. The hostname checks landed in `2ea51e34` and `c51ed03e`. Both branches have the same `app/hub-account` tree at `49ee629a3c3929d286305911a9c55cc97086f619`. The shared HTTP and WebSocket service changes are equivalent (`f613c2e2` and `0b8dd158`). Review them once. Integrate the Windows shell changes separately from the desktop work. Avoid replacing either Apple checkout or merging both histories wholesale. The refreshed shell includes the published Apple commits `574a859c` and `372372f5`, plus the standalone Watch app. The Windows changes leave the Apple targets, association and entitlements as received. The separate Mac Setup commit `d441fd30` was still unavailable to Opal. Preserve its native selection and Keychain support when integrating the desktop changes.
+
+## Match the Hub before showing a password
+
+1. Keep the existing [Apple associated domain](https://developer.apple.com/documentation/security/about-the-password-autofill-workflow). Offer **Copy AutoFill URL** and **Copy Hub URL** separately, with a named entry per account and Hub. The second URI is `http://harmony-ng-<unit-id>.local:8089`. It contains the unit identifier. Show the actual name only on demand. Keep it out of public URLs, logs and screenshots. The connection address is a separate control. [Bitwarden’s matching guide](https://bitwarden.com/help/uri-match-detection/) explains the iOS keyboard limitation. Always let the user check and confirm a selection.
+2. Use `Target::password_manager_uri` or the same rules with platform APIs. For a direct Hub, confirm the PTR instance, SRV owner and target, port, TXT owner, ID and authentication flag, and the A record’s name and address all belong to the same fresh reply. Check a typed Harmony hostname against the verified identity before using the numeric peer. Reject mismatches. Offer no derived secondary URI for an unverified endpoint or custom proxy. Keep manual sign-in available for older firmware where safe.
+3. Remembered access is separate from both URIs. A new IP, changed unit or different account must never receive a saved token from a previous selection. Require fresh sign-in after an address change. A verified local hostname is a convenience on a trusted LAN. A new authenticated enrollment protocol or a different firmware API requires owner review.
 
 ## Sign in from Setup through the living room
 
@@ -21,6 +27,12 @@ The offline daemon test landed in `98c28e7c` and `4644f614`. Both branches have 
 4. Give each remembered app instance its own same-role token. Setup recognizes the iPhone and legacy shell convention `Harmony-NG app (<device>, <date>)` (up to 63 UTF-8 bytes), the exact tvOS name `Harmony-NG · Apple TV` and the watchOS name `Harmony-NG · Apple Watch`, alongside Windows labels. Fixed names can repeat. The Setup list shows a creation time when supplied and a short public reference. Revoke by verified token ID and owner, never by label or plugin ID.
 5. On iPhone, iPad and Apple TV, offer normal sign-in and the supported native password selector. Where available, show the remembered app list and allow revocation. The standalone watchOS client connects directly and keeps its own access in Keychain. Do not share the phone’s bearer with Watch or TV. Confirm physical sign-in and revocation. Confirm a remembered endpoint is still the same Hub before reusing a token, especially if DHCP reassigned an IP. The fetched TV and Watch implementations describe storage keyed by origin. Review stable ID and account binding on those clients before rollout.
 6. Verify actual events, activity control and sign-out on approved test equipment. Recheck Windows **Hub access → Refresh remembered apps** after remembering an Apple device. Revoke that single grant, verify only that device needs a new login and confirm its next command requires user action. A grant in the list does not indicate current online presence.
+
+## Linux integration
+
+Use `app/linux-desktop` (compared through `b6be4ec9`). Windows Companion was ported from `d97ff9ee`. Port the shared Rust logic and GPUI interactions selectively, preserving newer Linux CLI options, packaging, metadata, CI, smoke tests and the existing Linux Setup flow. Keep Secret Service support behind Linux-specific code. The current non-Windows `SystemVault` deliberately returns a storage error. Audit the `cfg!(windows)` capability checks, storage notices and account labels when implementing a Linux backend.
+
+Use the desktop’s [Secret Service](https://specifications.freedesktop.org/secret-service/latest/) or another OS-protected backend and test the sandboxed package separately. Store only verified per-device grants. Never store tokens in keyring search attributes. If the keyring is missing, locked or cancelled, leave one-time login usable without a plaintext fallback. Check sign-in, restart, switching, offline forget, revocation, expiry and local URI copy in native and packaged builds.
 
 ## Existing Hub 4.0.2 contract
 

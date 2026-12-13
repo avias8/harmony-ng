@@ -15,7 +15,7 @@ A Hub account is separate from the owner key used for installation. Never paste 
 
 ## Use Bitwarden
 
-Choose **Use a password manager** in Setup or Companion, then **Copy AutoFill URL**. Use a separate, clearly named login for each Hub. For example, replace the placeholder hostname with your actual Hub address.
+Choose **Use a password manager** in Setup or Companion, or **Password manager help** in the Windows shell. Save a separate, clearly named entry for each Hub and account. **Copy AutoFill URL** gives you the shared first URI. When **Copy Hub URL** is available, use it for the second URI. It copies a local hostname that includes the Hub’s identifier. The example below uses a placeholder. Keep the real hostname out of public posts and screenshots.
 
 | Bitwarden field | Value |
 | --- | --- |
@@ -23,9 +23,13 @@ Choose **Use a password manager** in Setup or Companion, then **Copy AutoFill UR
 | Username | `admin` or your Hub username |
 | Password | Existing Hub account password |
 | URI 1 | `https://harmony-ng.downwithmusk.ca/` |
-| URI 2 | `http://<individual-hub-hostname>.local:8089` |
+| URI 2 | `http://harmony-ng-<unit-id>.local:8089` |
 
-Use **Host** matching where available. It checks the hostname and the specified port. [Bitwarden explains URI matching](https://bitwarden.com/help/uri-match-detection/). The first URI identifies the application family. It cannot select the right household Hub. Confirm the entry name and second URI before pasting. The public name is for matching only. The apps never contact it to authenticate, fetch configuration or look up a password. The [iOS support site](https://www.avivarma.ca/harmony-ng-ios/) remains a support link.
+Use **Host** matching where available. It checks the hostname and the specified port. [Bitwarden explains URI matching](https://bitwarden.com/help/uri-match-detection/) and notes that iOS keyboard suggestions use base-domain matching. [Apple’s AutoFill workflow](https://developer.apple.com/documentation/security/about-the-password-autofill-workflow) relies on associated domains to suggest logins. The shared URI cannot pick the right Hub. Confirm the entry name, username and selected Hub before signing in. The apps never submit credentials or configuration to the AutoFill domain. The [iOS support site](https://www.avivarma.ca/harmony-ng-ios/) remains a support link.
+
+**Copy current address** in the connection guide gives you the current numeric endpoint for manual connection. Use **Copy Hub URL** for a stable Bitwarden entry. If the local hostname cannot be verified, the second button is hidden. Keep the named entry with just the first URI and use manual sign-in. For a custom proxy, check its actual address independently. Setup never inserts a temporary IP or unverified proxy address into a saved login.
+
+The local hostname can stay the same when the router assigns a new IP. For safety, Windows still requires fresh sign-in at the new address. Select the right Hub again and remove the obsolete grant from **Hub access** after checking that your new session works. Forget the old account on this PC separately. A wrong or stale Harmony hostname stops sign-in. Select the Hub again from discovery rather than trying a different password.
 
 Windows supports manual selection and paste. The automated checks used sample values. Use the clipboard only on a trusted PC and clear it after use. The app does not read it in the background. Browser-extension matching, automatic Bitwarden desktop fill, biometric unlocking and physical Bitwarden entry have not been validated for these builds.
 
