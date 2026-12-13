@@ -3,6 +3,12 @@
 Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
+In the Windows account review build, choose **Manage a Hub → Hub access** to
+sign in, manage remembered devices or forget a local account. Read the
+[Hub account and Bitwarden guide](../../docs/WINDOWS_HUB_ACCOUNTS.md) and
+[client integration notes](../../docs/MAC_HUB_ACCOUNT_HANDOFF.md). These additions
+are separate from the published preview.
+
 **The [Windows preview](WINDOWS_RELEASE.md) requires existing owner access.**
 A Hub on Logitech firmware must already accept this PC’s Harmony owner key
 over SSH. Connecting an untouched Hub with a USB data cable allows detection
@@ -61,9 +67,10 @@ Remotes, Update and Recovery over Wi-Fi.
 | 1. Connect | Confirm the Hub, then choose **Check Wi-Fi**. |
 | 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Only **Start install** starts firmware installation. |
 | 3. Install | The Windows preview checks the local release, backup destination, selected USB Hub and network. It verifies existing SSH access and saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
+| Hub access (Windows review build) | Check the same Hub after installation, create its local account or sign in, then connect other clients. Skip to continue without configuring sign-in. |
 | 4. Matter | Optional. Review the Hub’s activities, set up the bridge and pair a home app, or skip this step. |
 | 5. Plugins | Optional. Choose device plugins such as Apple TV or Roku. |
-| 6. Done | Check the version and address, open the web interface or check your remotes. |
+| 6. Done | Check the version and address, check your remotes or finish in Setup. Advanced web settings are optional. |
 
 The installer stores stock archives and partition directories in `backups/hub-<fingerprint>/` under the unpacked release (inside `Hub files` in a Setup download). Keep this folder private and preserve it when upgrading. Recovery checks the factory ID in each partition backup, including older flat directories, independently of the network address. Unidentified legacy stock archives stay on disk and are excluded from automatic selection. The original CLI tools may need the explicit path to a scoped archive.
 
@@ -95,7 +102,7 @@ the phone app: `docs/PLUGIN_LIBRARY.md`) works over the network, with the Hub's 
 | Step | Screen |
 |---|---|
 | 1. Hub | Done: as above; Continue reads the Hub's sign-in state (`GET /api/auth/me`) |
-| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. The session token stays in memory and the password fields are emptied once used. Then the library: the plugins built into this app (`app/plugins/plugins.json`, with SHA-256 pins for Apple TV and the separately displayed Matter bridge), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
+| 2. Plugins | Done: a Hub with its sign-in off is offered to turn it on, with an admin account made here (the Hub installs plugins only with sign-in on, since a plugin runs as root); a Hub with it on asks for the account. Setup clears the password fields after use. A one-time session stays in memory. On Windows you can opt into remembering a separate, revocable grant in Credential Manager. Then the library: the plugins built into this app (`app/plugins/plugins.json`, with SHA-256 pins for Apple TV and the separately displayed Matter bridge), the Hub's own marketplace, and what the Hub has that neither lists, each with Install, Update or Remove. Free space for plugins is shown, and an install that would not fit (its unpacked size and the Hub's 256 KB reserve) is stopped before anything is sent. The Hub downloads the archive itself and checks it |
 | 3. Done | Check what was installed. Use the separate Matter screen for home apps. |
 
 The remotes screen (`src/remotes.rs` for the screen, `src/remote_art.rs` for the drawings,
@@ -106,7 +113,7 @@ names and the words are in the shared crate `hng-remotes`, used by the iOS and M
 | Step | Screen |
 |---|---|
 | 1. Hub | Done: as above; Continue reads the Hub's remotes (`GET /api/rf/status` and `/api/bt-status`) |
-| 2. Remotes | Done: with sign-in on, the Hub's admin account first (the plugin library's session is used when it has one for this Hub). Then each remote the Hub knows, drawn as its kind of remote (the Harmony radio remotes, the Bluetooth remote, the PS3 Blu-ray remote): over the Hub's WebSocket (`/ws`), a key pressed on it lights on its drawing and the remote glows; a key not on the drawing is named under it. Unchecking "Listening" asks, then unpairs the remote on the Hub (by its slot for a radio remote). A Hub that knows the PS3 remote and has none shows how to pair it, and Pair. The link to the Hub comes back by itself every few seconds |
+| 2. Remotes | Done: with sign-in on, authenticate to the selected Hub. Windows can reuse the current setup session for the same verified unit, subject to the Hub’s permissions. Then each remote the Hub knows, drawn as its kind of remote (the Harmony radio remotes, the Bluetooth remote, the PS3 Blu-ray remote): over the Hub's WebSocket (`/ws`), a key pressed on it lights on its drawing and the remote glows; a key not on the drawing is named under it. Unchecking "Listening" asks, then unpairs the remote on the Hub (by its slot for a radio remote). A Hub that knows the PS3 remote and has none shows how to pair it, and Pair. The link to the Hub comes back by itself every few seconds |
 
 None of these has run from the app on a real Hub yet. A Hub reset to its factory state needs the
 root over USB before its Logitech setup can go back: `hng hub root`, then the recovery here or
