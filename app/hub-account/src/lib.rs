@@ -343,6 +343,9 @@ pub struct DeviceGrant {
     created: Option<i64>,
 }
 impl DeviceGrant {
+    pub fn created_at(&self) -> Option<i64> {
+        self.created.filter(|timestamp| *timestamp > 0)
+    }
     /// Short public reference to disambiguate duplicate device names.
     pub fn reference(&self) -> &str {
         self.id.trim_start_matches("tok_")
@@ -854,18 +857,19 @@ impl Accounts<'_> {
             let Some(label) = item["name"].as_str() else {
                 continue;
             };
-            if label.len() > 63
-                || label.chars().any(char::is_control)
-                || !label.ends_with(')')
-                || ![
+            // tvOS and watchOS use fixed labels, unlike the dated iPhone
+            // labels. The name is a display hint. Never revoke by name.
+            let apple = matches!(label, "Harmony-NG · Apple TV" | "Harmony-NG · Apple Watch");
+            let named = label.ends_with(')')
+                && [
                     "Harmony-NG app (",
                     "Harmony-NG Setup (Windows ",
                     "Harmony-NG Desktop (Windows ",
                     "Harmony-NG Companion (Windows ",
                 ]
                 .iter()
-                .any(|prefix| label.starts_with(prefix))
-            {
+                .any(|prefix| label.starts_with(prefix));
+            if label.len() > 63 || label != display_name(label) || !(apple || named) {
                 continue;
             }
             result.push(DeviceGrant {
