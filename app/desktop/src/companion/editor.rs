@@ -13,6 +13,7 @@ use serde_json::json;
 
 pub struct Editor {
     draft: Draft,
+    unconfirmed: bool,
     name: Entity<TextField>,
     order: Entity<TextField>,
     delays: [Entity<TextField>; 4],
@@ -60,6 +61,7 @@ impl Editor {
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         Self {
             draft,
+            unconfirmed: false,
             name,
             order,
             delays,
@@ -166,7 +168,9 @@ impl Companion {
         {
             return;
         }
-        let Some(editor) = &self.editor else { return };
+        let Some(editor) = self.editor.as_ref().filter(|e| !e.unconfirmed) else {
+            return;
+        };
         let draft = match editor.prepared(cx) {
             Ok(draft) => draft,
             Err(msg) => {
@@ -202,29 +206,38 @@ impl Companion {
         };
         self.pending = Some("Saving…");
         let session = self.session;
-        cx.spawn(async move |this,cx|{
-            let result=cx.background_executor().spawn(async move { client.save(&draft) }).await;
-            let _=this.update(cx,|this,cx|{
-                if session!=this.session{return}
-                this.pending=None;
-                match result{
-                    Ok(())=>{
-                        this.editor=None;
-                        if !existing {this.follow=false;this.page=Page::Home;}
-                        this.feedback=Some(("Saved on the Hub".into(),Instant::now()));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { client.save(&draft) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if session != this.session {
+                    return;
+                }
+                this.pending = None;
+                match result {
+                    Ok(()) => {
+                        this.editor = None;
+                        if !existing {
+                            this.follow = false;
+                            this.page = Page::Home;
+                        }
+                        this.feedback = Some(("Saved on the Hub".into(), Instant::now()));
                         this.refresh(cx);
                     }
-                    Err(e)=>{
-                        this.failed(e,cx);
-                        if matches!(e,Error::Network|Error::Invalid) {
-                            this.problem=Some("Save could not be confirmed. Discard the draft and refresh before trying again.".into());
-                            this.need_sync=true;
+                    Err(Error::SaveUnconfirmed) => {
+                        if let Some(editor) = &mut this.editor {
+                            editor.unconfirmed = true;
                         }
+                        this.need_sync = true;
                     }
+                    Err(e) => this.failed(e, cx),
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -254,7 +267,11 @@ impl Companion {
             )
             .child(button(
                 "discard",
-                "Cancel",
+                if editor.unconfirmed {
+                    "Close"
+                } else {
+                    "Cancel"
+                },
                 Style::Normal,
                 self.pending.is_none(),
                 cx,
@@ -269,7 +286,11 @@ impl Companion {
                 "save",
                 self.pending.unwrap_or("Save"),
                 Style::Accent,
-                self.pending.is_none() && self.online && !hub.state.busy && editor.timing.is_none(),
+                self.pending.is_none()
+                    && self.online
+                    && !hub.state.busy
+                    && editor.timing.is_none()
+                    && !editor.unconfirmed,
                 cx,
                 |this, _, cx| this.save(cx),
             ));
@@ -350,11 +371,17 @@ impl Companion {
             .size_full()
             .child(header)
             .when_some(self.problem.as_ref(), |v, p| v.child(warning(p)))
-            .when(self.need_sync && self.problem.is_none(), |v| {
-                v.child(warning(
-                    "The Hub changed. Saving will check for conflicting edits.",
-                ))
+            .when(editor.unconfirmed, |v| {
+                v.child(warning(&Error::SaveUnconfirmed.message()))
             })
+            .when(
+                self.need_sync && !editor.unconfirmed && self.problem.is_none(),
+                |v| {
+                    v.child(warning(
+                        "The Hub changed. Saving will check for conflicting edits.",
+                    ))
+                },
+            )
             .child(
                 div()
                     .id("edit-scroll")
@@ -699,4 +726,5 @@ fn toggle_row(
         cx,
         action,
     )
+    .into_any_element()
 }

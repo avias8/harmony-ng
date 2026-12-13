@@ -23,6 +23,7 @@ pub enum Error {
     Http(u16),
     Invalid,
     Rejected,
+    SaveUnconfirmed,
     Network,
     Validation(&'static str),
 }
@@ -50,6 +51,7 @@ impl Error {
             Self::Rejected => {
                 "The Hub declined that action. Refresh to check its current state.".into()
             }
+            Self::SaveUnconfirmed => "The Hub may have saved your changes. Close this draft and check the refreshed list before trying again.".into(),
             Self::Network => {
                 "Can’t reach the Hub. Check the network, address and any HTTPS certificate.".into()
             }
@@ -256,7 +258,15 @@ impl Client {
         let (route, field, save) = draft.routes();
         let fresh = self.request(route, None)?;
         if let Some(body) = draft.validate(&fresh[field]).map_err(Error::Validation)? {
-            self.request(save, Some(body))?;
+            // A new activity has no ID. Retrying after a lost reply could
+            // create a second activity. Only the write can be uncertain.
+            match self.request(save, Some(body)) {
+                Ok(reply) if reply["ok"] == true => {}
+                Ok(_) | Err(Error::Network | Error::Invalid | Error::Http(500..=599)) => {
+                    return Err(Error::SaveUnconfirmed);
+                }
+                Err(e) => return Err(e),
+            }
         }
         Ok(())
     }
@@ -420,6 +430,71 @@ mod tests {
             assert_eq!(Origin::parse(bad), Err(Error::Address), "{bad}");
         }
     }
+    // Exercise the actual HTTP stack. A redirect must reach neither
+    // another origin nor a second endpoint on the authenticated Hub.
+    fn respond_once(headers: String, body: &'static str) -> (Client, thread::JoinHandle<()>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = Origin::parse(&listener.local_addr().unwrap().to_string()).unwrap();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let request: Vec<String> = BufReader::new(&stream)
+                .lines()
+                .map_while(|v| {
+                    let line = v.unwrap();
+                    (!line.is_empty()).then_some(line)
+                })
+                .collect();
+            assert_eq!(request[0], "GET /api/status HTTP/1.1");
+            assert!(request
+                .iter()
+                .any(|line| line.eq_ignore_ascii_case("authorization: Bearer fixture")));
+            write!(
+                stream,
+                "HTTP/1.1 {headers}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let mut client = Client::new(origin);
+        client.token = Some("fixture".into());
+        (client, worker)
+    }
+
+    #[test]
+    fn refuses_auth_redirects() {
+        let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        other.set_nonblocking(true).unwrap();
+        let location = format!("http://{}/elsewhere", other.local_addr().unwrap());
+        let (client, worker) = respond_once(format!("302 Found\r\nLocation: {location}"), "{}");
+        assert_eq!(client.request("status", None), Err(Error::Http(302)));
+        worker.join().unwrap();
+        assert_eq!(other.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn classifies_expired_sessions_and_invalid_responses() {
+        for (status, body, error) in [
+            ("401 Unauthorized", "private server text", Error::Login),
+            ("403 Forbidden", "private server text", Error::Http(403)),
+            ("200 OK", "[]", Error::Invalid),
+            ("200 OK", "private server text", Error::Invalid),
+            (
+                "200 OK",
+                r#"{"ok":false,"error":"private server text"}"#,
+                Error::Rejected,
+            ),
+        ] {
+            let (client, worker) = respond_once(status.into(), body);
+            assert_eq!(client.request("status", None), Err(error));
+            assert!(!error.message().contains("private"));
+            worker.join().unwrap();
+        }
+    }
+
     #[test]
     fn prefers_touchscreen_mapping() {
         assert_eq!(

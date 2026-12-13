@@ -110,18 +110,22 @@ impl Device {
         }
     }
 
-    // A combined device may expose a command by several transports.
+    // A live send can silently choose the first same-named command.
+    // Match the selectors that are actually present in the binding and
+    // refuse stale or ambiguous entries, including a changed command ID.
     pub fn distinct(&self, cmd: &Command) -> bool {
-        let mut named = self.commands.iter().filter(|c| c.name == cmd.name);
-        if named.clone().count() < 2 {
-            return true;
+        if self.id != cmd.device {
+            return false;
         }
-        named.all(|c| {
-            c == cmd
-                || cmd.command_id.is_some() && c.command_id != cmd.command_id
-                || cmd.transport.is_some() && c.transport != cmd.transport
-                || cmd.plugin.is_some() && c.plugin != cmd.plugin
-        })
+        let mut matches = self.commands.iter().filter(|c| {
+            c.name.eq_ignore_ascii_case(&cmd.name)
+                && (cmd.command_id.is_none() || c.command_id == cmd.command_id)
+                && (cmd.transport.is_none() || c.transport == cmd.transport)
+                && (cmd.plugin.is_none() || c.plugin == cmd.plugin)
+        });
+        matches
+            .next()
+            .is_some_and(|first| matches.all(|next| next == first))
     }
 }
 
@@ -270,8 +274,11 @@ impl Hub {
                 let pages = self.mapping.get("activities").unwrap_or(&self.mapping);
                 for k in [a.as_str(), "-1", "default"] {
                     // A null, macro or blank key is an explicit choice.
-                    if let Some(row) = pages[k].get(key) {
-                        return self.mapped(row);
+                    if let Some(page) = pages.get(k) {
+                        let map = page.as_object()?;
+                        if let Some(row) = map.get(key) {
+                            return self.mapped(row);
+                        }
                     }
                 }
                 activity
@@ -281,8 +288,10 @@ impl Hub {
                     .collect()
             }
             Page::Device(d) => {
-                if let Some(row) = self.mapping["devices"][d].get(key) {
-                    return self.mapped(row);
+                if let Some(page) = self.mapping["devices"].get(d) {
+                    if let Some(row) = page.as_object()?.get(key) {
+                        return self.mapped(row);
+                    }
                 }
                 vec![self.device(d)?]
             }
@@ -396,6 +405,23 @@ mod tests {
         assert_eq!(h.resolve(&p, "VolumeUp").unwrap().device, "10");
         h.mapping["activities"]["1"]["Play"]["transport"] = json!("bt");
         assert_eq!(h.resolve(&p, "Play").unwrap().body()["transport"], "bt");
+    }
+    #[test]
+    fn selectors_must_identify_one_real_command() {
+        let mut h = sample();
+        let p = h.selected();
+        let row = |transport| json!({"deviceId":30,"command":"Play","transport":transport});
+        h.mapping = json!({"activities":{"1":{"Play":row("obsolete"),
+            "Select":{"deviceId":30,"command":"Cursor Up","commandId":4},
+            "Home":{"deviceId":30,"command":"Cursor Up","commandId":8}}}});
+        assert!(h.resolve(&p, "Play").is_none());
+        assert!(h.resolve(&p, "Home").is_none());
+        assert_eq!(h.resolve(&p, "Select").unwrap().body()["commandId"], "4");
+        h.mapping["activities"]["1"]["Play"] = row("ir");
+        assert_eq!(h.resolve(&p, "Play").unwrap().body()["transport"], "ir");
+        h.mapping = json!({"activities":{"-1":null,"default":{"Select":{"deviceId":10,"command":"OK"}}},"devices":{"10":false}});
+        assert!(h.resolve(&p, "Select").is_none());
+        assert!(h.resolve(&Page::Device("10".into()), "Select").is_none());
     }
     #[test]
     fn bad_states_and_duplicate_ids_fail_closed() {

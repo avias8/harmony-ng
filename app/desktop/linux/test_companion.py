@@ -104,6 +104,9 @@ class Hub(BaseHTTPRequestHandler):
                 next(a for a in ACTIVITIES if a["id"] == body["id"]).update(body)
             else:
                 ACTIVITIES.append({**body, "id": str(len(ACTIVITIES)+1)})
+                # Save took effect but the response was lost. No retry may
+                # create a duplicate until the user has reviewed the list.
+                return
         elif route == "device-save":
             next(d for d in DEVICES if d["id"] == body["deviceId"]).update(body)
         elif route == "auth/logout":
@@ -207,11 +210,24 @@ def run(binary, output, port):
             click(1105, 34)
             wait_for(lambda: len(posts) == 5, "device patch")
             assert posts[-1] == ("device-save", {"deviceId": "1", "name": "Screen"})
+            click(192, 198)
+            type_text("Radio")
+            click(111, 402)
+            click(1105, 34)
+            wait_for(lambda: len(posts) == 6, "create with interrupted reply")
+            assert posts[-1][0] == "activity-save" and "id" not in posts[-1][1]
+            assert ACTIVITIES[-1]["name"] == "Radio" and ACTIVITIES[-1]["deviceIds"] == ["1"]
+            shot("interrupted-save")
+            click(1105, 34)
+            assert len(posts) == 6 and len(ACTIVITIES) == 3, "never retry a lost save"
+            reads = requests.count("/api/inventory")
+            click(1027, 33)
+            wait_for(lambda: requests.count("/api/inventory") > reads, "reconcile after uncertain save")
             click(100, 777)
-            wait_for(lambda: len(posts) == 6, "power off")
+            wait_for(lambda: len(posts) == 7, "power off")
             assert posts[-1] == ("poweroff", {})
             click(1090, 33)
-            wait_for(lambda: len(posts) == 7, "sign out")
+            wait_for(lambda: len(posts) == 8, "sign out")
             assert posts[-1] == ("auth/logout", {})
             assert not authorized and all(TOKEN not in path for path in requests)
             print("Companion loopback checks passed")

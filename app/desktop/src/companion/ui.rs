@@ -54,6 +54,30 @@ pub fn card() -> Div {
 pub fn dot(color: u32) -> Div {
     div().flex_none().size(px(7.)).rounded_full().bg(rgb(color))
 }
+struct Hint(SharedString);
+
+impl Render for Hint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(330.))
+            .rounded(px(9.))
+            .px_3()
+            .py_2()
+            .shadow_lg()
+            .bg(theme::key_raised())
+            .border_1()
+            .border_color(theme::divider())
+            .text_color(rgb(LIGHT))
+            .text_size(px(13.))
+            .child(self.0.clone())
+    }
+}
+
+fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Hint(text.clone())).into()
+}
+
 pub fn control(
     layout: Div,
     id: impl Into<SharedString>,
@@ -61,7 +85,7 @@ pub fn control(
     enabled: bool,
     cx: &mut Context<Companion>,
     action: impl Fn(&mut Companion, &mut Window, &mut Context<Companion>) + 'static,
-) -> AnyElement {
+) -> gpui::Stateful<Div> {
     layout
         .id(ElementId::Name(id.into()))
         .role(Role::Button)
@@ -77,7 +101,6 @@ pub fn control(
                 .on_click(cx.listener(move |this, _, window, cx| action(this, window, cx)))
         })
         .when(!enabled, |v| v.opacity(0.38))
-        .into_any_element()
 }
 pub fn button(
     id: impl Into<SharedString>,
@@ -106,7 +129,7 @@ pub fn button(
         .text_size(px(13.))
         .child(label.clone())
         .when(enabled, |v| v.hover(|s| s.bg(hover)));
-    control(layout, id, label, enabled, cx, action)
+    control(layout, id, label, enabled, cx, action).into_any_element()
 }
 pub fn icon_button(
     id: impl Into<SharedString>,
@@ -131,6 +154,8 @@ pub fn icon_button(
         cx,
         action,
     )
+    .tooltip(hint(label))
+    .into_any_element()
 }
 pub fn warning(message: &str) -> Div {
     div()
@@ -822,7 +847,7 @@ impl Companion {
             let label = cmd
                 .and_then(|c| {
                     hub.device(&c.device)
-                        .map(|d| format!("{} · {}", c.name, d.name))
+                        .map(|d| format!("{} · {}", remote_art::key_words(&c.name), d.name))
                 })
                 .unwrap_or_else(|| format!("{} unavailable", remote_art::key_words(k)));
             let shape = layout
@@ -840,9 +865,11 @@ impl Companion {
                 })
                 .when(k != "Select", |v| v.child(glyph(k, LIGHT, size)))
                 .when(k == "Select", |v| v.child("OK"));
-            control(shape, k, label, send, cx, move |this, w, cx| {
+            control(shape, k, label.clone(), send, cx, move |this, w, cx| {
                 this.press(k, w, cx)
             })
+            .tooltip(hint(label))
+            .into_any_element()
         };
         let pill = |width: f32, height: f32| {
             line()
