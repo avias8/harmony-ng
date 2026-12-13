@@ -406,7 +406,11 @@ fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
 
 pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
     let manifest = include_str!("../assets/hub-files.json");
-    if cfg!(any(feature = "upgrade-only", feature = "owner-setup", target_os = "linux")) {
+    if cfg!(any(
+        feature = "upgrade-only",
+        feature = "owner-setup",
+        target_os = "linux"
+    )) {
         let mut pins: std::collections::BTreeMap<String, String> =
             serde_json::from_str(manifest).map_err(|e| e.to_string())?;
         // Windows and Linux downloads omit the host Python tools. All deployed files stay pinned.

@@ -196,10 +196,9 @@ impl Setup {
                 .gap_1()
                 .when(issue.is_none(), |v| {
                     v.child(
-                        div()
-                            .text_color(theme::warning())
-                            .text_size(px(13.))
-                            .child("Keep the Hub powered and this computer awake during the restart."),
+                        div().text_color(theme::warning()).text_size(px(13.)).child(
+                            "Keep the Hub powered and this computer awake during the restart.",
+                        ),
                     )
                 })
                 .child(footer(

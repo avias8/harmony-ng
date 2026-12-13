@@ -165,8 +165,12 @@ impl Setup {
             window.on_window_should_close(cx, move |_, cx| {
                 view.upgrade().is_none_or(|view| {
                     let setup = view.read(cx);
-                    !setup.install.running && !setup.maintain.run.running
-                        && !matches!(setup.handset, Some(handset::Page::Installing(_) | handset::Page::Converting(_)))
+                    !setup.install.running
+                        && !setup.maintain.run.running
+                        && !matches!(
+                            setup.handset,
+                            Some(handset::Page::Installing(_) | handset::Page::Converting(_))
+                        )
                         && !matches!(setup.wifi.attempt, Attempt::Running { .. })
                 })
             });
@@ -1566,7 +1570,12 @@ impl Setup {
                 .flex_col()
                 .gap_2()
                 .when(self.remotes.viewport_h >= 740.0, |column| {
-                    column.child(div().flex().justify_center().child(hub_illustration(HubLook::Idle)))
+                    column.child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .child(hub_illustration(HubLook::Idle)),
+                    )
                 })
                 .child(self.remote_review.card())
                 .into_any_element()
@@ -2733,10 +2742,16 @@ fn main() {
             KeyBinding::new("shift-tab", FocusPrevious, None),
         ]);
         // Leave room for the taskbar and window chrome on smaller laptop displays.
-        let max_height = if cfg!(target_os = "macos") { 900.0 } else { 760.0 };
+        let max_height = if cfg!(target_os = "macos") {
+            900.0
+        } else {
+            760.0
+        };
         let height = cx
             .primary_display()
-            .map(|d| (f32::from(d.visible_bounds().size.height) - 64.0).clamp(MIN_WINDOW.1, max_height))
+            .map(|d| {
+                (f32::from(d.visible_bounds().size.height) - 64.0).clamp(MIN_WINDOW.1, max_height)
+            })
             .unwrap_or(640.0);
         let bounds = Bounds::centered(None, size(px(904.0), px(height)), cx);
         cx.open_window(

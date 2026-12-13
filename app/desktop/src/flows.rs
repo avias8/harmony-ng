@@ -197,7 +197,9 @@ impl Setup {
         }
         if flow == Flow::Install {
             #[cfg(target_os = "linux")]
-            { self.detection = Detection::Looking; }
+            {
+                self.detection = Detection::Looking;
+            }
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
             self.install_unit = None;
@@ -307,23 +309,37 @@ impl Setup {
                         .flex_wrap()
                         .gap_2()
                         .when(install, |v| {
-                            v.child(primary_button("install", "Install on a Hub", true, cx, |this, window, cx| {
-                                this.begin(Flow::Install, window, cx)
-                            }))
+                            v.child(primary_button(
+                                "install",
+                                "Install on a Hub",
+                                true,
+                                cx,
+                                |this, window, cx| this.begin(Flow::Install, window, cx),
+                            ))
                         })
                         .child(secondary_button(
                             "setup-remote",
-                            if install { "Install on a remote" } else { "Update a remote" },
+                            if install {
+                                "Install on a remote"
+                            } else {
+                                "Update a remote"
+                            },
                             cx,
                             remote,
                         )),
                 )
                 .child(
-                    div().flex().flex_wrap().gap_2()
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
                         .child(secondary_button("manage", "Manage a Hub", cx, manage))
-                        .child(secondary_button("upgrade", "Upgrade a Hub", cx, |this, window, cx| {
-                            this.begin(Flow::Update, window, cx)
-                        })),
+                        .child(secondary_button(
+                            "upgrade",
+                            "Upgrade a Hub",
+                            cx,
+                            |this, window, cx| this.begin(Flow::Update, window, cx),
+                        )),
                 )
                 .child(action_row(
                     "usb",

@@ -171,7 +171,12 @@ impl Setup {
     }
 
     pub fn handset_demo(&mut self, state: &str) {
-        if updates_only() && matches!(state, "handset-stock" | "handset-first-install" | "handset-ready") {
+        if updates_only()
+            && matches!(
+                state,
+                "handset-stock" | "handset-first-install" | "handset-ready"
+            )
+        {
             self.handset = Some(Page::Problem("stock".to_owned(), String::new()));
             return;
         }
@@ -458,8 +463,16 @@ mod tests {
     fn public_setup_rejects_non_update_actions_before_starting_a_helper() {
         assert!(updates_only());
         assert!(help("stock").contains("Logitech software"));
-        for action in ["root", "first_install", "first-install", "convert", "unknown"] {
-            assert!(matches!(run(std::path::Path::new(""), action, "x"), Err(e) if e == "upgrade_only"));
+        for action in [
+            "root",
+            "first_install",
+            "first-install",
+            "convert",
+            "unknown",
+        ] {
+            assert!(
+                matches!(run(std::path::Path::new(""), action, "x"), Err(e) if e == "upgrade_only")
+            );
         }
     }
 
@@ -485,7 +498,11 @@ mod tests {
     #[test]
     fn stock_can_only_recheck_and_install_requires_an_authorized_review() {
         assert_eq!(next_action(State::Stock), Some("check"));
-        let first = if updates_only() { "check" } else { "first-install" };
+        let first = if updates_only() {
+            "check"
+        } else {
+            "first-install"
+        };
         assert_eq!(next_action(State::FirstInstall), Some(first));
         assert_eq!(next_action(State::Update), Some("install"));
         assert_eq!(next_action(State::Installed), None);
