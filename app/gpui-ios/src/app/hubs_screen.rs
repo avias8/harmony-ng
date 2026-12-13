@@ -737,6 +737,16 @@ impl HngApp {
             },
         ));
 
+        if let Some(login) = &self.login {
+            if let Some(policy) = login.policy {
+                facts.push(("Session limit", policy.session_limit()));
+                if !policy.pat_expires {
+                    facts.push(("Device tokens", "No automatic expiry".into()));
+                }
+            } else if let Some(seconds) = login.issued_seconds {
+                facts.push(("Session limit", format!("{seconds} s from sign-in")));
+            }
+        }
         let mut actions = div()
             .flex()
             .flex_col()

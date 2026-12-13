@@ -47,6 +47,7 @@ private final class HubStub: URLProtocol, @unchecked Sendable {
                 if mode == "deleteFailed" { status = 503 }
             case "/api/auth/logout":
                 XCTAssertEqual(auth, "Bearer temporary")
+            case "/api/auth/me": json = #"{"auth_enabled":true,"authenticated":true}"#
             case "/api/status":
                 if mode == "resume" { XCTAssertEqual(auth, "Bearer " + Self.token) }
                 json = #"{"hub_name":"Living Room","role":"\#(role)"}"#

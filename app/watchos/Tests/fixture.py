@@ -95,6 +95,7 @@ class Hub(BaseHTTPRequestHandler):
         if self.mode == "operator" and self.path.startswith("/api/rf"):
             return self.reply({}, 400)
         data = {
+            "/api/auth/me": {"auth_enabled":True,"authenticated":True},
             "/api/status": {"hub_name": "Living Room", "role": "user" if self.mode == "operator" else "admin",
                             "auth_enabled": self.server.protected and self.mode != "open"},
             "/api/activities": {"activities": ACTIVITIES},

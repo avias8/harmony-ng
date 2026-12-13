@@ -47,6 +47,10 @@ public actor HubClient {
     private let session: URLSession
     private var token: String?
     private var rejected = false
+    private var checkedAccount = false
+    private var policy: AccessPolicy?
+    public private(set) var issuedLifetimeSeconds: Int?
+    private var generation = 0
 
     public init(address: String, session: URLSession = URLSession(configuration: .ephemeral)) throws {
         let raw = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -62,6 +66,7 @@ public actor HubClient {
     }
 
     func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
+        let stamp = generation
         let signingIn = route == "auth/token"
         guard !rejected || signingIn else { throw HubError.unauthorized }
         let credential = signingIn ? nil : token
@@ -75,12 +80,16 @@ public actor HubClient {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await session.data(for: req, delegate: NoRedirect())
+        guard stamp == generation else { throw CancellationError() }
         guard let http = response as? HTTPURLResponse else { throw HubError.invalidResponse }
         if http.statusCode == 401 {
             // A delayed response must never invalidate a newer login.
             if let credential, credential == token {
                 token = nil
                 rejected = true
+                generation += 1
+                policy = nil
+                issuedLifetimeSeconds = nil
             }
             throw HubError.unauthorized
         }
@@ -94,6 +103,9 @@ public actor HubClient {
         let result = try await request("auth/token", ["username": username, "password": password])
         guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
         resumeSession(token: value)
+        if let lifetime = result["expires_in"] as? Int, lifetime > 0 {
+            issuedLifetimeSeconds = lifetime
+        }
     }
     /// Issue a revocable credential using the signed-in account's permissions.
     public func createDeviceToken(name: String, isAdmin: Bool) async throws -> (id: String, token: String) {
@@ -114,19 +126,42 @@ public actor HubClient {
     public func revokeDeviceToken(id: String) async throws {
         guard token != nil else { throw HubError.unauthorized }
         guard Self.validTokenID(id) else { throw HubError.invalidResponse }
-        _ = try await request("auth/tokens?id=" + id, method: "DELETE")
+        let result = try await request("auth/tokens?id=" + id, method: "DELETE")
+        guard result["ok"] as? Bool == true else { throw HubError.invalidResponse }
     }
 
     public func logout() async throws {
         guard token != nil else { return }
-        defer { token = nil }
+        let stamp = generation
+        defer {
+            if generation == stamp {
+                token = nil
+                issuedLifetimeSeconds = nil
+                policy = nil
+                generation += 1
+            }
+        }
+        guard token?.hasPrefix("pat_") != true else { throw HubError.invalidResponse }
         let response = try await request("auth/logout", [:])
         guard response["ok"] as? Bool == true else { throw HubError.invalidResponse }
     }
     public func status() async throws -> HubStatus {
+        // Probe once for each newly issued or restored credential. Older Hubs omit lifecycle.
+        if token != nil && !checkedAccount {
+            let account = try await request("auth/me")
+            guard account["auth_enabled"] as? Bool == true,
+                  account["authenticated"] as? Bool == true else {
+                throw HubError.rejected("The Hub didn’t verify this login. Check its sign-in settings.")
+            }
+            policy = AccessPolicy.read(account["lifecycle"])
+            checkedAccount = true
+        }
         let json = try await request("status")
         guard let name = json["hub_name"] as? String else { throw HubError.invalidResponse }
-        return HubStatus(name: name, isAdmin: json["role"] as? String == "admin" || json["auth_enabled"] as? Bool == false)
+        if token != nil && json["auth_enabled"] as? Bool == false {
+            throw HubError.rejected("The Hub has sign-in turned off.")
+        }
+        return HubStatus(policy: policy, name: name, isAdmin: json["role"] as? String == "admin")
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
@@ -181,6 +216,10 @@ extension HubClient {
     /// Persist only in secure storage scoped to this exact origin.
     public func sessionToken() -> String? { token }
     public func resumeSession(token: String) {
+        generation += 1
+        policy = nil
+        checkedAccount = false
+        issuedLifetimeSeconds = nil
         self.token = token
         rejected = false
     }

@@ -19,7 +19,7 @@ state={"activity":"2","state":2}
 bt={"enabled":True}
 log=[]
 auth={"required":False,"token":"mock-session"}
-routes={"status":status,"activities":{"activities":activities},"activity":state,"inventory":{"devices":devices},"bt-status":bt,
+routes={"auth/me":{"auth_enabled":True,"authenticated":True},"status":status,"activities":{"activities":activities},"activity":state,"inventory":{"devices":devices},"bt-status":bt,
  "rf/status":{"slots":[dict(slot=1,active=True,model="companion",name="Harmony Companion",battery={"percent":84}),dict(slot=2,active=True,model="elite",name="Harmony Elite",has_screen=True,battery={"percent":68})]},
  "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log}
 # Optional shared Companion scenario. Exercise a real drop before the running event.
@@ -29,6 +29,7 @@ lifecycle = "--lifecycle" in sys.argv
 mode = {"name": "online"}
 stats = {"rejected": 0, "attempts": 0, "accepted": 0}
 if lifecycle:
+    routes["auth/me"]["lifecycle"] = dict(version=1, session_ttl_seconds=86400, session_sliding=False, pat_expires=False)
     auth["required"] = True
 started = Event()
 release = Event()
@@ -154,7 +155,7 @@ class Hub(BaseHTTPRequestHandler):
     row=json.loads(self.rfile.read(int(self.headers.get("Content-Length",0))) or b"{}")
     route=self.path[5:]
     if route=="auth/token":
-        if row=={"username":"alex","password":"demo"}:return self.reply({"access_token":auth["token"]})
+        if row=={"username":"alex","password":"demo"}:return self.reply({"access_token":auth["token"], "expires_in":86400})
         return self.reply({},401)
     if lifecycle and route != "auth/tokens":
         stats["attempts"] += 1

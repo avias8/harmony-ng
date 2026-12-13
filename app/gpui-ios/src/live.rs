@@ -545,9 +545,13 @@ mod reconnect {
         let session = anon.sign_in_once("alex", "demo").unwrap().unwrap();
         assert_eq!(control("issued"), before);
         assert!(session.token_id.is_none());
+        assert_eq!(session.issued_seconds, Some(86400));
+        assert_eq!(session.policy.unwrap().session_limit(), "24 h from sign-in");
         control("issue");
         let personal = anon.sign_in("alex", "demo", "fixture").unwrap().unwrap();
         assert!(personal.token_id.is_some());
+        assert!(personal.issued_seconds.is_none());
+        assert!(!personal.policy.unwrap().pat_expires);
         for login in [&session, &personal] {
             control("offline");
             assert!(anon.revoke(login).is_err());

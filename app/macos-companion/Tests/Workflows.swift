@@ -253,6 +253,7 @@ private func startFixture(_ scenario: String) throws -> (Process, Int) {
   for _ in 0..<80 where !s.listening { try await Task.sleep(for: .milliseconds(50)) }
   let client = try #require(s.api)
   try #require(s.canControl && s.listening)
+  #expect(s.hub?.policy?.sessionTTLSeconds == 86400)
   try await control("offline")
   await s.perform(.start("3"))
   #expect(!s.online && !s.login && s.message == HubError.unavailable)

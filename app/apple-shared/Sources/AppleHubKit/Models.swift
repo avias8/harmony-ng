@@ -6,7 +6,36 @@ func identifier(_ value: Any?) -> String? {
     value as? String ?? (value as? Int).map(String.init)
 }
 
+/// Hub-wide issuance rules, never a countdown or proof of the caller's grant type.
+public struct AccessPolicy: Decodable, Sendable, Equatable {
+    public let version: Int
+    public let sessionTTLSeconds: Int
+    public let sliding: Bool
+    public let personalTokensExpire: Bool
+    enum CodingKeys: String, CodingKey {
+        case version, sessionTTLSeconds = "session_ttl_seconds"
+        case sliding = "session_sliding", personalTokensExpire = "pat_expires"
+    }
+
+    static func read(_ raw: Any?) -> Self? {
+        guard let raw = raw as? Object,
+              let data = try? JSONSerialization.data(withJSONObject: raw),
+              let policy = try? JSONDecoder().decode(Self.self, from: data),
+              policy.version == 1, policy.sessionTTLSeconds > 0 else { return nil }
+        return policy
+    }
+
+    public var detail: String {
+        let seconds = sessionTTLSeconds
+        let duration = seconds % 3600 == 0 ? "\(seconds / 3600) h" : "\(seconds) s"
+        let session = sliding ? "Sliding session limit" : "Session limit from sign-in"
+        let token = personalTokensExpire ? "" : " Device tokens have no automatic expiry."
+        return "\(session) · \(duration). Access can end earlier.\(token)"
+    }
+}
+
 public struct HubStatus: Sendable {
+    public let policy: AccessPolicy?
     public let name: String
     public let isAdmin: Bool
 }

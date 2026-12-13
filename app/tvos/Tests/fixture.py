@@ -70,6 +70,8 @@ class ProtectedHub(Hub):
         auth = self.headers.get("Authorization")
         if ((auth == "Bearer temporary" and self.temporary) or
                 (auth == "Bearer " + self.token and self.remembered)):
+            if self.path == "/api/auth/me":
+                return self.reply({"auth_enabled":True,"authenticated":True})
             return super().do_GET()
         self.reply({"ok": False}, 401)
 

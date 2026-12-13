@@ -82,6 +82,7 @@ final class WatchSession {
         if let login {
             guard needsLogin, origin == address, login.isComplete else { return }
         }
+        accessGeneration += 1
         busy = true
         message = nil
         defer { busy = false }
@@ -163,6 +164,7 @@ final class WatchSession {
 
     func refresh() async {
         guard let api = client, !busy else { return }
+        accessGeneration += 1
         busy = true
         invalidate()
         defer { busy = false }
@@ -184,6 +186,7 @@ final class WatchSession {
                 return
             }
         } else if current?.state != 2 { return }
+        accessGeneration += 1
         busy = true
         invalidate()
         defer { busy = false }
@@ -288,17 +291,30 @@ final class WatchSession {
         }
     }
 
+    private var accessGeneration = 0
     func leave() {
         guard !busy else { return }
         let old = client
         let temporary = signedIn && !remembered
         access.stopReopening(origin)
         reset()
-        if temporary { Task { try? await old?.logout() } }
+        accessGeneration += 1
+        let stamp = accessGeneration
+        if temporary {
+            Task {
+                do { try await old?.logout() }
+                catch {
+                    if stamp == accessGeneration && client == nil && !busy {
+                        message = "Signed out here. The Hub didn’t confirm sign-out."
+                    }
+                }
+            }
+        }
     }
 
     func remove(_ address: String, forget: Bool) async {
         guard !busy, client == nil || address == origin else { return }
+        accessGeneration += 1
         busy = true
         defer { busy = false }
         let old = client
@@ -308,7 +324,6 @@ final class WatchSession {
             message = try await access.revoke(address)
             if temporary {
                 do { try await old?.logout() }
-                catch HubError.unauthorized { /* The session has already expired. */ }
                 catch { message = "Signed out on this watch. The Hub couldn’t confirm ending the temporary session." }
             }
             if forget { access.removeAddress(address) }

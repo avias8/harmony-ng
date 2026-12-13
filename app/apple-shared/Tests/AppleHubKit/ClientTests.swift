@@ -10,7 +10,10 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
         let url = request.url!
         var response = #"{"ok":true}"#
         var status = 200
-        if request.httpMethod == "POST" {
+        if request.httpMethod == "DELETE" {
+            #expect(url.path == "/api/auth/tokens" && url.query == "id=tok_1234abcd")
+            if url.host == "ambiguous.invalid" { response = "{}" }
+        } else if request.httpMethod == "POST" {
             var data = request.httpBody ?? Data()
             if let stream = request.httpBodyStream {
                 stream.open()
@@ -28,7 +31,7 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
             case "/api/auth/token":
                 #expect(json?["username"] as? String == "alex")
                 #expect(json?["password"] as? String == "fixture")
-                response = #"{"access_token":"token"}"#
+                response = #"{"access_token":"token","expires_in":86400}"#
             case "/api/activity": #expect(json?["activity"] as? String == "42")
             case "/api/sleep-timer":
                 #expect(json?["activity"] as? String == "42")
@@ -47,6 +50,12 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
             }
         } else {
             switch url.path {
+            case "/api/auth/me":
+                switch url.host {
+                case "open.invalid": response = #"{"auth_enabled":false,"authenticated":true}"#
+                case "rc.invalid": response = #"{"auth_enabled":true,"authenticated":true,"lifecycle":{"version":1,"session_ttl_seconds":86400,"session_sliding":false,"pat_expires":false,"future":42}}"#
+                default: response = #"{"auth_enabled":true,"authenticated":true}"#
+                }
             case "/api/status":
                 if request.value(forHTTPHeaderField: "Authorization") != "Bearer token" { status = 401 }
                 response = #"{"hub_name":"Den","role":"user"}"#
@@ -66,10 +75,10 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
     }
 }
 
-private func fixture() throws -> HubClient {
+private func fixture(_ address: String = "hub.invalid") throws -> HubClient {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [Fixture.self]
-    return try HubClient(address: "hub.invalid", session: URLSession(configuration: config))
+    return try HubClient(address: address, session: URLSession(configuration: config))
 }
 
 @Test func addresses() throws {
@@ -160,4 +169,41 @@ private func fixture() throws -> HubClient {
     #expect(HubError.message(for: URLError(.timedOut)) == HubError.unavailable)
     #expect(HubError.message(for: URLError(.serverCertificateUntrusted)) != HubError.unavailable)
     #expect(HubError.http(503).localizedDescription == HubError.unavailable)
+}
+
+@Test func sessionPolicyIsNotAnExpiryClock() async throws {
+    for address in ["hub.invalid", "rc.invalid", "open.invalid"] {
+        let api = try fixture(address)
+        try await api.login(username: "alex", password: "fixture")
+        #expect(await api.issuedLifetimeSeconds == 86400)
+        if address == "open.invalid" {
+            await #expect(throws: HubError.self) { try await api.status() }
+            continue
+        }
+        let info = try await api.status()
+        #expect(!info.isAdmin)
+        if address == "rc.invalid" {
+            let policy = try #require(info.policy)
+            #expect(policy.sessionTTLSeconds == 86400 && !policy.sliding && !policy.personalTokensExpire)
+        } else { #expect(info.policy == nil) }
+        await api.resumeSession(token: "token")
+        #expect(await api.issuedLifetimeSeconds == nil)
+        _ = try await api.status()
+        #expect(await api.issuedLifetimeSeconds == nil)
+    }
+    #expect(AccessPolicy.read(["version": 2]) == nil)
+}
+
+@Test func logoutDoesNotRevokeAPersonalToken() async throws {
+    let api = try fixture()
+    await api.resumeSession(token: "pat_fixture")
+    await #expect(throws: HubError.invalidResponse) { try await api.logout() }
+    #expect(await api.sessionToken() == nil)
+    let unconfirmed = try fixture("ambiguous.invalid")
+    await unconfirmed.resumeSession(token: "pat_fixture")
+    await #expect(throws: HubError.invalidResponse) {
+        try await unconfirmed.revokeDeviceToken(id: "tok_1234abcd")
+    }
+    await api.resumeSession(token: "pat_fixture")
+    try await api.revokeDeviceToken(id: "tok_1234abcd")
 }

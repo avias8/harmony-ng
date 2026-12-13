@@ -452,7 +452,11 @@ impl HngApp {
                 this.hub = Some(hub);
                 this.login = login;
                 match me {
-                    Ok(me) if !me.auth_enabled || me.authenticated => {
+                    Ok(me) if me.verified() || (!me.auth_enabled && this.login.is_none()) => {
+                        if let Some(login) = this.login.as_mut() {
+                            login.policy = me.lifecycle;
+                            login.role = me.role.unwrap_or_else(|| "user".into());
+                        }
                         store::save_hub(Some(&origin));
                         store::remember_hub(&origin, given.as_deref());
                         this.hub_opened(cx);

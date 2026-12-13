@@ -72,9 +72,11 @@ final class Session {
         await connect(origin, automatic: true)
     }
 
+    private var accessGeneration = 0
     func connect(_ input: String, username: String? = nil, password: String = "",
                  remember: Bool = false, automatic: Bool = false, fixture: Bool = false) async {
         guard !busy, client == nil else { return }
+        accessGeneration += 1
         busy = true
         defer { busy = false }
         var restoring = false
@@ -207,8 +209,6 @@ final class Session {
             } else {
                 try await api.logout()
             }
-        } catch HubError.unauthorized, HubError.http(404) {
-            // Already removed by the Hub.
         } catch {
             message = "Sign-in removed from this Apple TV. Couldn’t confirm removal on the Hub. Check its access tokens."
         }
@@ -231,7 +231,18 @@ final class Session {
 
     func leave() {
         let old = client
-        if !remembered { Task { try? await old?.logout() } }
+        accessGeneration += 1
+        let stamp = accessGeneration
+        if !remembered {
+            Task {
+                do { try await old?.logout() }
+                catch {
+                    if stamp == accessGeneration && client == nil && !needsLogin {
+                        message = "Signed out here. The Hub didn’t confirm sign-out."
+                    }
+                }
+            }
+        }
         defaults.removeObject(forKey: "resumeHub")
         hasLogin = false
         remembered = false

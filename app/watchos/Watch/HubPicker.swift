@@ -151,6 +151,7 @@ struct HubSettings: View {
     var body: some View {
         List {
             VStack(alignment: .leading, spacing: 4) {
+                if let policy = model.hub?.policy { Text(policy.detail).font(.footnote) }
                 Text(model.hub?.name ?? "Hub").font(.headline)
                 Text(model.origin).font(.footnote).foregroundStyle(.secondary)
                 if model.signedIn {

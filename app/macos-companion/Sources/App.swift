@@ -143,6 +143,7 @@ struct Root: View {
                 systemImage: s.online ? "checkmark.circle" : "wifi.slash"
               ).font(.caption).foregroundStyle(.secondary)
               Menu {
+                if let policy = hub.policy { Text(policy.detail) }
                 Button("Switch Hub…") { s.leave() }
                 Button("Sign Out and Forget") { s.leave(signOut: true) }
               } label: {

@@ -135,7 +135,16 @@ final class Session: ObservableObject {
         needsLogin = false
         offline = false
         panel = .activities
-        Task { try? await old?.logout() }
+        revision += 1
+        let stamp = revision
+        Task {
+            do { try await old?.logout() }
+            catch {
+                if client == nil && stamp == revision {
+                    problem = "Signed out here. The Hub didn’t confirm sign-out."
+                }
+            }
+        }
     }
 
     private func fail(_ error: Error, on source: HubClient) {

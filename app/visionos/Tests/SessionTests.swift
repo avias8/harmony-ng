@@ -20,6 +20,8 @@ private final class Fixture: URLProtocol {
         var code = 200
         var body = "{}"
         switch route {
+        case "GET /api/auth/me": body = #"{"auth_enabled":true,"authenticated":true}"#
+        case "POST /api/auth/logout": body = #"{"ok":true}"#
         case "GET /api/status":
             if url.host == "locked.local" && request.value(forHTTPHeaderField: "Authorization") != "Bearer fixture" {
                 code = 401
@@ -32,7 +34,7 @@ private final class Fixture: URLProtocol {
         case "GET /api/rf/status": body = #"{"slots":[{"slot":0,"model":"elite","active":true}]}"#
         case "GET /api/bt-status":
             body = paired ? #"{"bd_remote":{"addr":"11:22:33:44:55:66"}}"# : #"{"enabled":true}"#
-        case "POST /api/bt-bd-remote", "POST /api/ir-send", "POST /api/auth/logout": break
+        case "POST /api/bt-bd-remote", "POST /api/ir-send": break
         default: code = 404
         }
         if route == "POST /api/ir-send" {

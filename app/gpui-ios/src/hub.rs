@@ -430,10 +430,23 @@ impl Hub {
         let session = str_field(&login, "access_token")
             .ok_or_else(|| HubError::Bad("The Hub sent no token".into()))?;
         let username = str_field(&login, "username").unwrap_or_else(|| username.to_string());
-        let role = str_field(&login, "role").unwrap_or_else(|| "user".into());
+        // A token response is not proof the Hub checked credentials. Probe before
+        // persisting anything or asking for a long-lived token.
+        let account = anon.with_token(Some(session.clone())).me()?;
+        if !account.verified() {
+            return Err(HubError::Bad("The Hub didn’t verify this login.".into()));
+        }
+        let policy = account.lifecycle;
+        let issued_seconds = login["expires_in"].as_u64().filter(|v| *v > 0);
+        let role = account
+            .role
+            .or_else(|| str_field(&login, "role"))
+            .unwrap_or_else(|| "user".into());
 
         let Some(token_name) = token_name else {
             return Ok(Some(StoredLogin {
+                policy,
+                issued_seconds,
                 token: session,
                 token_id: None,
                 username,
@@ -453,6 +466,8 @@ impl Hub {
                 token.map(|token| {
                     Some(StoredLogin {
                         token,
+                        policy,
+                        issued_seconds: None,
                         token_id: str_field(&made, "id"),
                         role: str_field(&made, "role").unwrap_or(role.clone()),
                         username: username.clone(),
@@ -462,6 +477,8 @@ impl Hub {
             // The Hub declined a personal token. Session lifetime is set by the Hub.
             Err(HubError::Status(403, _)) => {
                 return Ok(Some(StoredLogin {
+                    policy,
+                    issued_seconds,
                     token: session,
                     token_id: None,
                     username,
@@ -557,6 +574,11 @@ fn parse<T: for<'de> Deserialize<'de>>(v: Value) -> HubResult<T> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredLogin {
+    // Per-connection metadata. Never reconstruct a deadline from a saved credential.
+    #[serde(skip)]
+    pub policy: Option<AccessPolicy>,
+    #[serde(skip)]
+    pub issued_seconds: Option<u64>,
     pub token: String,
     pub token_id: Option<String>,
     pub username: String,
@@ -633,10 +655,51 @@ impl UpdateStatus {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Me {
+    pub role: Option<String>,
+    #[serde(default, deserialize_with = "optional_policy")]
+    pub lifecycle: Option<AccessPolicy>,
     #[serde(default = "yes")]
     pub auth_enabled: bool,
     #[serde(default)]
     pub authenticated: bool,
+}
+
+impl Me {
+    pub fn verified(&self) -> bool {
+        self.auth_enabled && self.authenticated
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct AccessPolicy {
+    version: u32,
+    session_ttl_seconds: u64,
+    session_sliding: bool,
+    pub pat_expires: bool,
+}
+
+impl AccessPolicy {
+    pub fn session_limit(self) -> String {
+        let seconds = self.session_ttl_seconds;
+        let duration = if seconds % 3600 == 0 {
+            format!("{} h", seconds / 3600)
+        } else {
+            format!("{seconds} s")
+        };
+        let rule = if self.session_sliding {
+            "sliding"
+        } else {
+            "from sign-in"
+        };
+        format!("{duration} {rule}")
+    }
+}
+
+fn optional_policy<'de, D: Deserializer<'de>>(d: D) -> Result<Option<AccessPolicy>, D::Error> {
+    let value = Value::deserialize(d)?;
+    Ok(serde_json::from_value::<AccessPolicy>(value)
+        .ok()
+        .filter(|p| p.version == 1 && p.session_ttl_seconds > 0))
 }
 
 fn yes() -> bool {
@@ -976,8 +1039,35 @@ mod tests {
     }
 
     #[test]
+    fn lifecycle_is_optional_and_never_proves_authentication() {
+        for raw in [
+            json!(null),
+            json!({"version":2}),
+            json!({"version":1,"pat_expires":"no"}),
+        ] {
+            let me: Me = serde_json::from_value(
+                json!({"auth_enabled":true,"authenticated":true,"lifecycle":raw}),
+            )
+            .unwrap();
+            assert!(me.verified() && me.lifecycle.is_none());
+        }
+        let me: Me = serde_json::from_value(json!({
+            "auth_enabled": false, "authenticated": true,
+            "lifecycle": {
+                "version": 1, "session_ttl_seconds": 86400,
+                "session_sliding": false, "pat_expires": false, "other": 1
+            }
+        }))
+        .unwrap();
+        assert!(!me.verified());
+        assert_eq!(me.lifecycle.unwrap().session_limit(), "24 h from sign-in");
+    }
+
+    #[test]
     fn stored_login_matches_svelte_shape() {
         let v = serde_json::to_value(StoredLogin {
+            policy: None,
+            issued_seconds: Some(86400),
             token: "pat_x".into(),
             token_id: Some("tok_1".into()),
             username: "avi".into(),
