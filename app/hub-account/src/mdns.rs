@@ -53,6 +53,11 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
     if packet.get(2)? & 0x80 == 0 {
         return None;
     }
+    // A directed credential probe only accepts a complete, successful
+    // response. Ordinary discovery remains tolerant of partial replies.
+    if directed && (count(2)? & 0x7a0f != 0 || count(6)? == 0) {
+        return None;
+    }
     let questions = count(4)?;
     let records = count(6)? + count(8)? + count(10)?;
     let mut at = 12;
@@ -62,12 +67,20 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
     let mut txt: HashMap<String, String> = HashMap::new();
     let mut address = None;
     let mut service_port = None;
-    let mut txt_seen = false;
+    let mut names = RecordNames::default();
     for _ in 0..records {
+        let owner = at;
         at = skip_name(packet, at)?;
         let kind = count(at)?;
         let length = count(at + 8)?;
         let data = packet.get(at + 10..at + 10 + length)?;
+        if directed && matches!(kind, 1 | 12 | 16 | 33) {
+            // Ignore only the mDNS cache-flush bit on an Internet record.
+            if count(at + 2)? & 0x7fff != 1 || packet.get(at + 4..at + 8)? == [0; 4] {
+                return None;
+            }
+            names.record(packet, owner, kind, at + 10, length)?;
+        }
         match kind {
             33 if directed => {
                 if service_port.is_some() || length < 7 {
@@ -76,10 +89,6 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
                 service_port = Some(u16::from_be_bytes([data[4], data[5]]));
             }
             16 => {
-                if directed && txt_seen {
-                    return None;
-                }
-                txt_seen = true;
                 let mut rest = data;
                 while let [len, tail @ ..] = rest {
                     let len = usize::from(*len);
@@ -118,6 +127,9 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
         return None;
     }
     let id = txt.remove("id").filter(|id| !id.is_empty())?;
+    if directed {
+        names.verify(&id)?;
+    }
     Some(FoundHub {
         id,
         name: txt
@@ -129,6 +141,104 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
         version: txt.remove("ver").filter(|v| !v.is_empty()),
         auth: txt.get("auth").is_some_and(|a| a == "1"),
     })
+}
+
+// The Hub emits compressed DNS names. Return the end of the encoded name as
+// well as the expanded name so a PTR/SRV cannot run into the next record.
+// Only support the Hub's label format, where dots separate labels.
+fn dns_name(packet: &[u8], start: usize) -> Option<(String, usize)> {
+    let mut text = String::new();
+    let mut at = start;
+    let mut end = None;
+    let mut jumps = 0;
+    loop {
+        match *packet.get(at)? {
+            0 => return Some((text, end.unwrap_or(at + 1))),
+            len @ 1..=63 => {
+                at += 1;
+                let label = packet.get(at..at + usize::from(len))?;
+                if !label
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || b" -_".contains(b))
+                {
+                    return None;
+                }
+                if !text.is_empty() {
+                    text.push('.');
+                }
+                text.push_str(std::str::from_utf8(label).ok()?);
+                if text.len() > 253 {
+                    return None;
+                }
+                at += label.len();
+            }
+            hi @ 0xc0..=0xff => {
+                let ptr = usize::from(u16::from_be_bytes([hi & 0x3f, *packet.get(at + 1)?]));
+                jumps += 1;
+                if jumps > 16 || ptr < 12 || ptr >= at {
+                    return None;
+                }
+                end.get_or_insert(at + 2);
+                at = ptr;
+            }
+            _ => return None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct RecordNames {
+    instance: Option<String>,
+    service: Option<(String, String)>,
+    txt: Option<String>,
+    address: Option<String>,
+}
+
+impl RecordNames {
+    fn record(
+        &mut self,
+        packet: &[u8],
+        owner: usize,
+        kind: usize,
+        start: usize,
+        len: usize,
+    ) -> Option<()> {
+        let (name, _) = dns_name(packet, owner)?;
+        let value = |skip: usize| {
+            if len <= skip {
+                return None;
+            }
+            let (value, end) = dns_name(packet, start + skip)?;
+            (end == start + len).then_some(value)
+        };
+        match kind {
+            12 if self.instance.is_none() && name.eq_ignore_ascii_case(SERVICE) => {
+                self.instance = Some(value(0)?)
+            }
+            33 if self.service.is_none() => self.service = Some((name, value(6)?)),
+            16 if self.txt.is_none() => self.txt = Some(name),
+            1 if self.address.is_none() && len == 4 => self.address = Some(name),
+            _ => return None,
+        }
+        Some(())
+    }
+
+    // Do not combine the ID of one unit with the address of a different
+    // unit in a mixed packet. These checks are consistency, not proof of
+    // ownership. HTTP and discovery still require a trusted local network.
+    fn verify(self, id: &str) -> Option<()> {
+        let instance = self.instance?;
+        let (label, suffix) = instance.split_once('.')?;
+        let (owner, host) = self.service?;
+        let expected = super::unit_hostname(id)?;
+        (!label.is_empty()
+            && suffix.eq_ignore_ascii_case(SERVICE)
+            && instance.eq_ignore_ascii_case(&owner)
+            && instance.eq_ignore_ascii_case(&self.txt?)
+            && host.eq_ignore_ascii_case(&expected)
+            && host.eq_ignore_ascii_case(&self.address?))
+        .then_some(())
+    }
 }
 
 /// Past a DNS name at `at`: labels, ending in a zero byte or a two-byte pointer.
@@ -183,26 +293,97 @@ mod tests {
     const ID: [u8; 2] = [0x87, 0x54];
     const PEER: Ipv4Addr = Ipv4Addr::new(192, 168, 7, 25);
 
+    fn encoded(name: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for label in name.split('.') {
+            bytes.push(label.len() as u8);
+            bytes.extend_from_slice(label.as_bytes());
+        }
+        bytes.push(0);
+        bytes
+    }
+
     fn answer(txt: &[&str], port: u16) -> Vec<u8> {
         let mut msg = vec![ID[0], ID[1], 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 3];
-        let mut record = |kind: u16, data: &[u8]| {
-            msg.push(0);
+        let mut record = |name: &str, kind: u16, data: &[u8]| {
+            msg.extend(encoded(name));
             msg.extend_from_slice(&kind.to_be_bytes());
             msg.extend_from_slice(&[0, 1, 0, 0, 0, 30]);
             msg.extend_from_slice(&(data.len() as u16).to_be_bytes());
             msg.extend_from_slice(data);
         };
-        record(12, &[0]);
+        let instance = format!("Room.{SERVICE}");
+        let id = txt
+            .iter()
+            .find_map(|s| s.strip_prefix("id="))
+            .unwrap_or("none");
+        let host = format!("harmony-ng-{id}.local");
+        record(SERVICE, 12, &encoded(&instance));
         let [hi, lo] = port.to_be_bytes();
-        record(33, &[0, 0, 0, 0, hi, lo, 0]);
+        let mut srv = vec![0, 0, 0, 0, hi, lo];
+        srv.extend(encoded(&host));
+        record(&instance, 33, &srv);
         let mut body = Vec::new();
         for item in txt {
             body.push(item.len() as u8);
             body.extend_from_slice(item.as_bytes());
         }
-        record(16, &body);
-        record(1, &PEER.octets());
+        record(&instance, 16, &body);
+        record(&host, 1, &PEER.octets());
         msg
+    }
+
+    #[test]
+    fn hostname_and_all_owners_must_describe_one_live_service() {
+        let msg = answer(&["id=unit-a", "auth=1"], 8089);
+        assert!(checked_answer(&msg, PEER, ID).is_some());
+        // Every occurrence matters, including the service, each instance
+        // owner, SRV target, TXT identity and the address record's owner.
+        for part in ["_harmony-ng", "Room", "unit-a"] {
+            let mut count = 0;
+            for (at, _) in msg
+                .windows(part.len())
+                .enumerate()
+                .filter(|(_, b)| *b == part.as_bytes())
+            {
+                let mut altered = msg.clone();
+                altered[at + part.len() - 1] = b'z';
+                assert!(checked_answer(&altered, PEER, ID).is_none());
+                count += 1;
+            }
+            assert!(count >= 3);
+        }
+        let mut truncated = msg.clone();
+        truncated[2] |= 2;
+        assert!(checked_answer(&truncated, PEER, ID).is_none());
+        let mut gone = msg;
+        let ttl = gone.len() - 7;
+        gone[ttl] = 0;
+        assert!(checked_answer(&gone, PEER, ID).is_none());
+    }
+
+    #[test]
+    fn compressed_names_have_bounded_lengths_and_backreferences() {
+        let mut packet = vec![0; 12];
+        packet.extend(encoded(SERVICE));
+        let at = packet.len();
+        packet.extend([3, b'D', b'e', b'n', 0xc0, 12]);
+        assert_eq!(
+            dns_name(&packet, at),
+            Some((format!("Den.{SERVICE}"), at + 6))
+        );
+        for bad in [
+            vec![0xc0],
+            vec![0xc0, 0],
+            vec![0xc0, at as u8],
+            vec![1, b'.', 0],
+            vec![0x80, 0],
+            vec![1, b'D', 0xc0, at as u8],
+        ] {
+            packet.truncate(at);
+            packet.extend(bad);
+            assert!(dns_name(&packet, at).is_none());
+        }
     }
 
     #[test]

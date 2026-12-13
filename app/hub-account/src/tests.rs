@@ -252,6 +252,57 @@ fn network_identity_must_match_the_installed_unit_before_credentials() {
 }
 
 #[test]
+fn stable_password_manager_uri_is_bound_to_the_unit_and_never_the_ip() {
+    let first = found("unit-a", 1);
+    let moved = found("unit-a", 2);
+    let replacement = found("unit-b", 1);
+    let select = |peer: &mdns::FoundHub| {
+        Target::from_probe(peer.address.into(), None, Some(peer.clone())).unwrap()
+    };
+    let old = select(&first);
+    let new = select(&moved);
+    let other = select(&replacement);
+    assert_eq!(
+        old.password_manager_uri().as_deref(),
+        Some("http://harmony-ng-unit-a.local:8089")
+    );
+    assert_eq!(new.password_manager_uri(), old.password_manager_uri());
+    assert_ne!(old.password_manager_uri(), other.password_manager_uri());
+    assert_ne!(old.origin(), new.origin());
+    assert_eq!(old.origin(), other.origin());
+    assert!(new.check_hostname("HARMONY-NG-unit-A.LocAL.").is_ok());
+    assert!(matches!(
+        other.check_hostname("harmony-ng-unit-a.local"),
+        Err(Error::Changed)
+    ));
+    let unknown = Target::from_probe(first.address.into(), None, None).unwrap();
+    assert!(unknown.password_manager_uri().is_none());
+    assert!(matches!(
+        unknown.check_hostname("harmony-ng-unit-a.local"),
+        Err(Error::Changed)
+    ));
+    for id in [
+        "",
+        "0",
+        "UNKNOWN",
+        "NULL",
+        "undefined",
+        "-",
+        "A-",
+        "a.b",
+        "a_b",
+        "a/local",
+        "a:8089",
+        "a@b",
+        "x\n",
+    ] {
+        assert!(unit_hostname(id).is_none());
+    }
+    assert!(unit_hostname(&"a".repeat(63 - HOST_PREFIX.len())).is_some());
+    assert!(unit_hostname(&"a".repeat(64 - HOST_PREFIX.len())).is_none());
+}
+
+#[test]
 fn password_manager_is_never_a_login_target() {
     assert_eq!(AUTOFILL_URL, "https://harmony-ng.downwithmusk.ca/");
     for input in [
