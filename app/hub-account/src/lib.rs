@@ -818,6 +818,64 @@ impl Accounts<'_> {
         Ok(())
     }
 
+    /// Setup's read-only release gate. Never mint, remove, or return an access
+    /// token. The caller must first match the target to a verified unit backup.
+    pub fn verify_setup_update(
+        &self,
+        hub: &Target,
+        version: &str,
+        lifecycle_build: Option<&str>,
+    ) -> Result<(), Error> {
+        if self.app != App::Setup || !hub.identified() {
+            return Err(Error::Permission);
+        }
+        let mut entries = self
+            .vault
+            .entries(self.app)?
+            .into_iter()
+            .filter(|e| e.valid() && e.profile.matches(hub));
+        let entry = entries.next().ok_or(Error::Permission)?;
+        if entries.next().is_some() || entry.profile.role != "admin" {
+            return Err(Error::Permission);
+        }
+        let access = entry.access(hub);
+        self.check_unit(&access)?;
+        self.check_profile(&access)?;
+        let get = |path| self.send(hub, "GET", path, Some(access.bearer()), None);
+        let status = get("/api/status")?;
+        if status["role"] != "admin"
+            || status["auth_enabled"] != true
+            || status["updating"] != false
+            || status["version"] != version
+        {
+            return Err(Error::Changed);
+        }
+        if let Some(build) = lifecycle_build {
+            let me = get("/api/auth/me")?;
+            let policy = &me["lifecycle"];
+            if status["commit"] != build
+                || me["authenticated"] != true
+                || me["role"] != "admin"
+                || policy["version"] != 1
+                || policy["session_ttl_seconds"] != 86400
+                || policy["session_sliding"] != false
+                || policy["pat_expires"] != false
+            {
+                return Err(Error::Changed);
+            }
+        }
+        let active = get("/api/activity")?;
+        if active["activity"] != "-1"
+            || active["state"] != 0
+            || active["busy"] != false
+            || active["sending"] != false
+            || active.get("queued") != Some(&Value::Null)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
     /// With no explicit account, only a single matching entry can reconnect.
     /// Never test several credentials against a Hub to see which one works.
     pub fn restore(

@@ -43,6 +43,8 @@ fn found(id: &str, last: u8) -> mdns::FoundHub {
     }
 }
 struct Fake {
+    busy: Cell<bool>,
+    lifecycle: Cell<bool>,
     peer: RefCell<mdns::FoundHub>,
     user: Cell<&'static str>,
     role: Cell<&'static str>,
@@ -61,6 +63,8 @@ struct Fake {
 impl Fake {
     fn new() -> Self {
         Self {
+            busy: Cell::new(false),
+            lifecycle: Cell::new(false),
             peer: RefCell::new(found("unit-a", 1)),
             user: Cell::new("admin"),
             role: Cell::new("admin"),
@@ -156,7 +160,8 @@ impl Wire for Fake {
                 }
                 reply(
                     200,
-                    json!({"auth_enabled":true,"authenticated":true,"username":name,"role":role}),
+                    json!({"auth_enabled":true,"authenticated":true,"username":name,"role":role,
+                     "lifecycle": if self.lifecycle.get() { json!({"version":1,"session_ttl_seconds":86400,"session_sliding":false,"pat_expires":false}) } else { Value::Null }}),
                 )
             }
             ("POST", "/api/system-action") => {
@@ -191,8 +196,17 @@ impl Wire for Fake {
                 } else {
                     self.peer.borrow().id.clone()
                 };
-                reply(200, json!({"hub_id":id}))
+                reply(
+                    200,
+                    json!({"hub_id":id,"auth_enabled":true,"version":"4.0.2","commit":"fixture",
+                                   "role":role,"updating":false}),
+                )
             }
+            ("GET", "/api/activity") => reply(
+                200,
+                json!({"activity":"-1","state":0,"busy":self.busy.get(),
+                                  "queued":null,"sending":false}),
+            ),
             ("POST", "/api/auth/tokens") => {
                 if self.old.get() {
                     return reply(403, json!({}));
@@ -899,4 +913,49 @@ fn revoke_only_a_confirmed_sibling_app_for_the_same_owner_on_this_hub() {
     a.revoke_device(&own, &devices[1], &attempt).unwrap();
     assert_eq!(hub.count("/api/auth/tokens?id=tok_00000005"), 1);
     assert_eq!(a.profiles().unwrap().len(), 1);
+}
+
+#[test]
+fn release_guard_only_reads_the_matching_remembered_admin_and_idle_state() {
+    let hub = Fake::new();
+    let vault = Memory::default();
+    let accounts = hub.client(&vault);
+    let target = hub.target();
+    let check = || accounts.verify_setup_update(&target, "4.0.2", None);
+    assert!(check().is_err());
+    hub.save(&vault);
+    hub.calls.borrow_mut().clear();
+    assert_eq!(check(), Ok(()));
+    assert!(accounts
+        .verify_setup_update(&target, "4.0.3", None)
+        .is_err());
+    let policy = |build| accounts.verify_setup_update(&target, "4.0.2", Some(build));
+    assert!(policy("fixture").is_err());
+    hub.lifecycle.set(true);
+    assert!(policy("other").is_err());
+    assert_eq!(policy("fixture"), Ok(()));
+    hub.busy.set(true);
+    assert!(check().is_err());
+    hub.busy.set(false);
+    hub.mismatch.set(true);
+    assert!(check().is_err());
+    hub.mismatch.set(false);
+    hub.revoked.set(true);
+    assert!(check().is_err());
+    assert_eq!(vault.items.borrow().len(), 1);
+    assert!(hub.calls.borrow().iter().all(|c| c.0 == "GET"));
+}
+
+#[test]
+fn release_guard_refuses_operator() {
+    let hub = Fake::new();
+    hub.role.set("user");
+    let vault = Memory::default();
+    hub.save(&vault);
+    hub.calls.borrow_mut().clear();
+    assert!(hub
+        .client(&vault)
+        .verify_setup_update(&hub.target(), "4.0.2", None)
+        .is_err());
+    assert!(hub.calls.borrow().is_empty());
 }
