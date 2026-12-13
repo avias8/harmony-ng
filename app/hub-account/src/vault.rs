@@ -46,6 +46,7 @@ impl Entry {
             role: self.profile.role.clone(),
             secret: self.secret.clone(),
             saved: Some(self.profile.clone()),
+            ram: Default::default(),
             notice: None,
             review_existing: false,
         }

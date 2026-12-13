@@ -306,6 +306,7 @@ pub fn temporary_bearer(value: &str) -> bool {
 
 #[derive(Clone)]
 pub struct Access {
+    ram: std::sync::Arc<ram::Session>,
     target: Target,
     user: String,
     role: String,
@@ -632,6 +633,7 @@ impl Accounts<'_> {
             role: role.into(),
             secret: Secret(token),
             saved: None,
+            ram: Default::default(),
             notice: None,
             review_existing: false,
         };
@@ -678,7 +680,12 @@ impl Accounts<'_> {
             None,
         )?;
         match status["hub_id"].as_str() {
-            Some(id) if id == unit => Ok(()),
+            Some(id) if id == unit => {
+                if self.app == App::Setup {
+                    session.ram.observe(&status);
+                }
+                Ok(())
+            }
             None | Some("") => Err(Error::Unsupported),
             _ => Err(Error::Changed),
         }
@@ -746,7 +753,9 @@ impl Accounts<'_> {
         if !item.valid() {
             return Err(Error::Unconfirmed);
         }
-        let kept = item.access(hub);
+        let mut kept = item.access(hub);
+        // Same unit and sign-in. Keep the display measurement in process only.
+        kept.ram = session.ram.clone();
         let result = (|| {
             attempt.check()?;
             if reply["role"] != session.role || reply["name"] != item.profile.label {

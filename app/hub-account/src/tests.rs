@@ -51,6 +51,7 @@ struct Fake {
     fail: Cell<Option<Error>>,
     old: Cell<bool>,
     revoked: Cell<bool>,
+    total: Cell<Option<u64>>,
     mismatch: Cell<bool>,
     wrong_role: Cell<bool>,
     ambiguous_logout: Cell<bool>,
@@ -69,6 +70,7 @@ impl Fake {
             fail: Cell::new(None),
             old: Cell::new(false),
             revoked: Cell::new(false),
+            total: Cell::new(None),
             mismatch: Cell::new(false),
             wrong_role: Cell::new(false),
             ambiguous_logout: Cell::new(false),
@@ -186,13 +188,18 @@ impl Wire for Fake {
                     json!({"access_token":"hht_fixture","username":user,"role":role,"expires_in":86400}),
                 )
             }
+            ("GET", "/api/system-info") => reply(200, json!({"mem_total_kb":61440})),
             ("GET", "/api/status") => {
                 let id = if self.mismatch.get() {
                     "other-unit".to_owned()
                 } else {
                     self.peer.borrow().id.clone()
                 };
-                reply(200, json!({"hub_id":id}))
+                let mut body = json!({"hub_id":id,"role":role,"auth_enabled":true});
+                if let Some(kb) = self.total.get() {
+                    body["mem_total_kb"] = json!(kb);
+                }
+                reply(200, body)
             }
             ("POST", "/api/auth/tokens") => {
                 if self.old.get() {
@@ -900,4 +907,58 @@ fn revoke_only_a_confirmed_sibling_app_for_the_same_owner_on_this_hub() {
     a.revoke_device(&own, &devices[1], &attempt).unwrap();
     assert_eq!(hub.count("/api/auth/tokens?id=tok_00000005"), 1);
     assert_eq!(a.profiles().unwrap().len(), 1);
+}
+
+#[test]
+fn setup_ram_uses_checked_status_then_discovery_then_history_then_admin_only() {
+    for (total, hint, cached, role, expected, requests) in [
+        (Some(30000), Some(64), None, "admin", Some(32), 0),
+        (Some(49000), Some(64), None, "admin", None, 0),
+        (None, Some(32), Some(64), "admin", Some(32), 0),
+        (None, None, Some(32), "admin", Some(32), 0),
+        (None, None, None, "user", None, 0),
+        (None, None, None, "admin", Some(64), 1),
+    ] {
+        let hub = Fake::new();
+        let vault = Memory::default();
+        hub.role.set(role);
+        hub.total.set(total);
+        let a = hub.client(&vault);
+        let mut nearby = [hub.peer.borrow().clone()];
+        nearby[0].ram = hint.and_then(|mb| mdns::RamHint::new(mb, 120));
+        let mut history = ram::Confirmed::default();
+        if let Some(mb) = cached {
+            history.record("unit-a", mb)
+        }
+        let access = a
+            .sign_in(
+                &hub.target(),
+                "admin",
+                "fixture-test",
+                Mode::Once,
+                &Attempt::default(),
+            )
+            .unwrap();
+        for grant in [&access, &access.clone()] {
+            a.setup_ram(grant, &nearby, &history).unwrap();
+            assert_eq!(history.connected(grant, &nearby), expected);
+        }
+        history.remember(&access);
+        assert_eq!(hub.count("/api/status"), 1);
+        assert_eq!(hub.count("/api/system-info"), requests);
+        if total.is_none() && hint.is_some() {
+            assert_eq!(history.lookup("unit-a", &[]), cached);
+        }
+    }
+    let hub = Fake::new();
+    let vault = Memory::default();
+    hub.total.set(Some(60000));
+    let remembered = hub.save(&vault);
+    let prior = hub.count("/api/status");
+    let history = ram::Confirmed::default();
+    hub.client(&vault)
+        .setup_ram(&remembered, &[], &history)
+        .unwrap();
+    assert_eq!(history.connected(&remembered, &[]), Some(64));
+    assert_eq!(hub.count("/api/status"), prior);
 }
