@@ -143,7 +143,7 @@ fn skip_name(packet: &[u8], mut at: usize) -> Option<usize> {
     }
 }
 
-fn checked_answer(buf: &[u8], peer: Ipv4Addr, query_id: [u8; 2]) -> Option<FoundHub> {
+pub(super) fn checked_answer(buf: &[u8], peer: Ipv4Addr, query_id: [u8; 2]) -> Option<FoundHub> {
     if buf.get(..2)? != query_id {
         return None;
     }
