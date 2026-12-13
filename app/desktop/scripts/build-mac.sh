@@ -21,7 +21,8 @@ while [ $# -gt 0 ]; do
 done
 export MACOSX_DEPLOYMENT_TARGET=12.0
 
-cargo build --release --locked
+# GPUI 0.3 uses NoopTextSystem on macOS without this platform feature.
+cargo build --release --locked --features gpui_platform/font-kit
 app="target/release/Harmony-NG Setup.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
