@@ -1,0 +1,23 @@
+const assert = require("node:assert/strict");
+const { pickSetup } = require("../docs/windows-setup.js");
+const tag = "setup-v0.2.0-rc.2";
+const file = "Harmony-NG-Setup-0.2.0-windows-x64.zip";
+const candidate = {
+  tag_name: tag, published_at: "2026-12-12", prerelease: true,
+  assets: [file, file + ".sha256"].map(name => ({
+    name, state: "uploaded", size: 1234, browser_download_url: "https://invalid.example"
+  }))
+};
+for (const change of [
+  { draft: true }, { prerelease: false }, { published_at: null }, { tag_name: "setup-runtime-v4.0.2" },
+  { tag_name: "v4.0.2" }, { tag_name: tag + "/bad" }, { tag_name: "setup-v0.3.0-rc.1" },
+  { assets: candidate.assets.slice(0, 1) }, { assets: candidate.assets.map(a => ({ ...a, size: 0 })) },
+  { assets: candidate.assets.map(a => ({ ...a, state: "starter" })) }
+]) assert.equal(pickSetup([{ ...candidate, ...change }]), undefined);
+assert.equal(pickSetup([]), undefined);
+const newer = { ...candidate, tag_name: "setup-v0.2.0-rc.10" };
+const result = pickSetup([candidate, newer]);
+assert.equal(result.zip, "https://github.com/avias8/harmony-ng/releases/download/setup-v0.2.0-rc.10/" + file);
+assert.equal(result.sha, result.zip + ".sha256");
+assert.equal(result.notes, "https://github.com/avias8/harmony-ng/releases/tag/setup-v0.2.0-rc.10");
+console.log("Windows Setup release selection passed");
