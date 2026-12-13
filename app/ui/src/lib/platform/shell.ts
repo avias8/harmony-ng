@@ -68,6 +68,7 @@ export interface ShellTransport {
   /** Hubs answering mDNS; rejects with `unsupported` where the shell has no discovery yet. */
   discover(timeoutMs?: number): Promise<DiscoveredHub[]>;
   platform(): Promise<string>;
+  pickPassword?: () => Promise<[string, string] | null>;
   /** Debug builds of the shell: the Hub from the `HNG_HUB` environment variable, if set. */
   hubOverride(): Promise<string | null>;
   /** Sign-in tokens in the system keychain (macOS, iOS); the UI's storage elsewhere. */
@@ -161,6 +162,10 @@ export async function loadShellTransport(): Promise<ShellTransport> {
     socketFactory: (url) => new ShellSocket(url, PluginWebSocket, windows),
     discover: (timeoutMs) => invoke<DiscoveredHub[]>('discover_hubs', { timeoutMs }),
     platform: async () => platform,
+    pickPassword:
+      ['macos', 'ios'].includes(platform) && window.location.protocol === 'tauri:'
+        ? () => invoke<[string, string] | null>('pick_hub_password')
+        : undefined,
     hubOverride: () => invoke<string | null>('shell_hub_override'),
     credentials: windows ? noFallback : new KeychainCredentialStore(invoke),
     deviceName: () => invoke<string>('shell_device_name'),

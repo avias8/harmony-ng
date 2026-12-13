@@ -63,6 +63,8 @@ const es: Catalog = {
     body: 'Este Hub pide un nombre de usuario y una contraseña.',
     username: 'Nombre de usuario',
     password: 'Contraseña',
+    autofill: 'Autorrellenar con Contraseñas',
+    autofill_unavailable: 'Autorrelleno no disponible. Introduce la contraseña del Hub.',
     submit: 'Iniciar sesión',
     invalid: 'Nombre de usuario o contraseña incorrectos.',
     locked: {

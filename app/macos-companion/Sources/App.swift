@@ -1,4 +1,5 @@
 import AppleHubKit
+import DeviceLibrary
 import SwiftUI
 
 @main struct Harmony: App {
@@ -99,6 +100,7 @@ struct WindowLevel: NSViewRepresentable {
 let ink = Color(red: 0.067, green: 0.099, blue: 0.16)
 let ice = Color(red: 0.36, green: 0.82, blue: 1)
 struct Root: View {
+  @State private var library = false
   @Environment(Session.self) var s
   @Environment(\.openWindow) var open
   var body: some View {
@@ -119,6 +121,12 @@ struct Root: View {
               }
             }
             Section("Devices") {
+              if s.admin {
+                Button("Add or manage devices", systemImage: "plus.circle") {
+                  s.busy = true
+                  library = true
+                }.disabled(!s.online || s.busy || s.api == nil)
+              }
               ForEach(
                 s.devices.filter { matches($0.name + " " + $0.model + " " + $0.manufacturer) }
               ) { d in
@@ -181,6 +189,17 @@ struct Root: View {
       } else {
         Connect()
       }
+    }.sheet(isPresented: $library, onDismiss: {
+      s.busy = false
+      Task { await s.refresh() }
+    }) {
+      if let client = s.api {
+        DeviceLibraryView(request: { route, body in
+          guard s.api === client, s.admin, s.online else { throw HubError.unauthorized }
+          return try await client.libraryRequest(route, payload: body)
+        }, close: { library = false })
+        .frame(width: 560, height: 590)
+      }
     }.sheet(item: $s.draft) { draft in Editor(draft: draft).interactiveDismissDisabled() }
   }
   func matches(_ name: String) -> Bool {
@@ -206,13 +225,15 @@ struct Banner: View {
 struct Connect: View {
   @Environment(Session.self) var s
   @StateObject var discovery = Discovery()
-  @State var username = ""
-  @State var password = ""
+  @State private var account = HubLogin()
+  @FocusState private var passwordFocused: Bool
   @State var remember = true
   func connect(_ host: String) {
+    guard !s.busy, !s.login || account.isComplete else { return }
+    let submitted = account
+    account.password = ""
     Task {
-      await s.connect(host, user: username, password: password, remember: remember)
-      password = ""
+      await s.connect(host, user: submitted.username, password: submitted.password, remember: remember)
     }
   }
   var body: some View {
@@ -232,20 +253,29 @@ struct Connect: View {
         Text(s.login ? "Sign in to your Hub" : "Connect to a Hub").font(.largeTitle.bold())
         if s.login {
           Text(s.address).textSelection(.enabled)
-          Text("Use your local Hub account.").foregroundStyle(.secondary)
-          TextField("Username", text: $username)
-          SecureField("Password", text: $password)
+          HStack {
+            Text("Use your local Hub account.").foregroundStyle(.secondary)
+            Spacer()
+            HubPasswordButton(origin: s.address, login: $account, onFailure: { s.message = $0 })
+              .controlSize(.regular)
+          }
+          TextField("Username", text: $account.username)
+            .textContentType(.username).autocorrectionDisabled()
+            .onSubmit { passwordFocused = true }
+          SecureField("Password", text: $account.password)
+            .textContentType(.password).focused($passwordFocused)
+            .onAppear { passwordFocused = true }
           Toggle("Remember this session in Keychain", isOn: $remember)
           Text("Only the session token is saved, for up to 24 hours.").font(.caption)
           HStack {
             Button("Back") {
-              password = ""
+              account = HubLogin()
               s.login = false
               s.message = nil
             }
             Spacer()
-            Button("Sign In") { connect(s.address) }.keyboardShortcut(.defaultAction).disabled(
-              username.isEmpty || password.isEmpty)
+            Button("Sign In") { connect(s.address) }.keyboardShortcut(.defaultAction)
+              .disabled(!account.isComplete)
           }
         } else {
           Text("Enter the address or choose a Hub on your network.").foregroundStyle(.secondary)

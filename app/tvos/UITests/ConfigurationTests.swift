@@ -14,6 +14,98 @@ final class ConfigurationTests: XCTestCase {
         return app
     }
 
+    private func enterPassword(_ text: String, in app: XCUIApplication) {
+        remote.press(.select)
+        // tvOS presents its own secure text input when the full-screen keyboard opens.
+        let entry = app.secureTextFields.matching(NSPredicate(format: "placeholderValue != %@", "Password")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 4))
+        entry.typeText(text)
+        remote.press(.menu)
+        XCTAssertTrue(app.secureTextFields["Password"].waitForExistence(timeout: 4))
+    }
+
+    func testRememberedLoginAcrossLaunches() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-loginFixture", "-resetFixture"]
+        app.launch()
+        let hub = app.buttons["http://127.0.0.1:18090"]
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        XCTAssertTrue(hub.hasFocus)
+        remote.press(.select)
+        let remember = app.buttons["Sign in and remember"]
+        XCTAssertTrue(remember.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Sign in once"].exists)
+        XCTAssertTrue(app.buttons["AutoFill with iPhone"].exists)
+        XCTAssertEqual(app.textFields["Username"].value as? String, "admin")
+        let password = app.secureTextFields["Password"]
+        XCTAssertTrue(password.wait(for: \.hasFocus, toEqual: true, timeout: 3))
+        XCTAssertFalse(remember.isEnabled)
+        enterPassword("test123", in: app)
+        XCTAssertTrue(remember.wait(for: \.isEnabled, toEqual: true, timeout: 3))
+        for _ in 0..<4 where !remember.hasFocus { remote.press(.down) }
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = "Remember Hub"
+        screen.lifetime = .keepAlways
+        add(screen)
+        XCTAssertTrue(remember.hasFocus)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Sign Out"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["-loginFixture"]
+        app.launch()
+        let signOut = app.buttons["Sign Out"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10))
+        XCTAssertFalse(remember.exists)
+        remote.press(.up)
+        for _ in 0..<8 where !signOut.hasFocus { remote.press(.right) }
+        XCTAssertTrue(signOut.hasFocus)
+        remote.press(.select)
+        XCTAssertTrue(hub.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        XCTAssertFalse(signOut.exists)
+    }
+
+    func testRemoteCanChangeAccountOrLeaveWithoutSaving() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-loginFixture", "-resetFixture"]
+        app.launch()
+        let hub = app.buttons["http://127.0.0.1:18090"]
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        remote.press(.select)
+        let password = app.secureTextFields["Password"]
+        XCTAssertTrue(password.wait(for: \.hasFocus, toEqual: true, timeout: 5))
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = "Password ready for Remote"
+        screen.lifetime = .keepAlways
+        add(screen)
+        remote.press(.up)
+        XCTAssertTrue(app.textFields["Username"].hasFocus)
+        remote.press(.up)
+        XCTAssertTrue(app.buttons["AutoFill with iPhone"].hasFocus)
+        remote.press(.down)
+        remote.press(.down)
+        XCTAssertTrue(password.hasFocus)
+        enterPassword("example", in: app)
+        let back = app.buttons["Choose another Hub"]
+        // Wait for the native keyboard's dismissal before driving focus again.
+        XCTAssertTrue(app.buttons["Sign in once"].wait(for: \.isEnabled, toEqual: true, timeout: 3))
+        for _ in 0..<4 where !back.hasFocus {
+            remote.press(app.buttons["Sign in once"].hasFocus ? .right : .down)
+            if back.wait(for: \.hasFocus, toEqual: true, timeout: 1) { break }
+        }
+        XCTAssertTrue(back.hasFocus)
+        remote.press(.select)
+        XCTAssertTrue(hub.waitForExistence(timeout: 5))
+        remote.press(.select)
+        XCTAssertTrue(password.wait(for: \.hasFocus, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.buttons["Sign in once"].isEnabled)
+        XCTAssertFalse(app.buttons["Sign in and remember"].isEnabled)
+    }
+
     func testActivitySettings() {
         let app = launch("Activities")
         XCTAssertTrue(app.buttons["Watch TV"].hasFocus)

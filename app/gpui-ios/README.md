@@ -26,6 +26,9 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   widths, and the second tap for those marked "confirm") and its Favourites; the number pad goes
   to the setup's number pad device. Fix it (the wrench) is the remote's Help: the Hub sends the
   activity's commands again, then asks about each device with only a power toggle.
+- **[Device library](../device-library/README.md)** on iOS and Mac. In the Hub overview, choose
+  **Devices → Add or manage devices** to browse the Harmony IR Archive, import ReadyWare commands,
+  compare updates and manage activity membership.
 - **Device pages** (the Ultimate's Device Browser): a row under the activity's title holds the
   activity (its icon) and each of its devices. Picking a device points the whole remote at it:
   every key uses the device's page in the Hub's map (`devices.<id>`, docs/API.md 7.6), else the
@@ -215,16 +218,11 @@ Gaps met while building it:
   field here is GPUI's own example code (about 600 lines) with a password mode added. Every control
   the Svelte app already has would need writing again.
 - **Text input is young on iOS:**
-  - GPUI could not mark a field as a password for iOS, so Password AutoFill did not offer saved
-    passwords and the keyboard could learn what was typed. Fixed here with a GPUI change
-    (`TextContentType`) on avias8/gpui, branch `ios-text-content-type`, which `Cargo.toml` now
-    uses; to be proposed to zed-industries/gpui.
-  - Marking the fields was not enough: GPUI shows iOS one hidden text view for whichever field
-    has focus, so a saved login picked from the user name field filled only the user name. The
-    same branch adds `autofill_companion`: the user name field names a password partner, GPUI
-    keeps a hidden native password field beside it, and the app copies what AutoFill puts there
-    into its password field. Checked in the simulator with a saved login: one pick fills both
-    and signs in.
+  - The GPUI fork exposes the username and secure password fields as a pair. Starting
+    AutoFill on either field can populate both. A password-only result keeps the editable
+    username. **AutoFill** also opens the system picker on iOS and Mac. Check the Hub
+    and confirm sign-in after filling. See [Apple Password AutoFill](../apple-passwords/README.md)
+    for password manager setup and profiled Mac builds.
   - The Return key arrives as typed text, not a key event; the field turns it into submit.
   - Text that arrives in the same frame as a focus change is dropped: GPUI keeps the old field's
     input handler until the next frame, and that handler refuses text once its field has lost

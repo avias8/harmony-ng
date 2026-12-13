@@ -24,7 +24,10 @@
     auth = getAuth(),
   }: {
     hub?: ShellHub;
-    auth?: (Pick<AuthSession, 'signIn'> & Partial<Pick<AuthSession, 'windows' | 'notice'>>) | null;
+    auth?:
+      | (Pick<AuthSession, 'signIn'> &
+          Partial<Pick<AuthSession, 'windows' | 'notice' | 'pickPassword'>>)
+      | null;
   } = $props();
 
   const router = createRouter();
@@ -172,6 +175,7 @@
             windows={auth.windows}
             notice={auth.notice}
             hubName={hub.snapshot?.hub.hub_name}
+            pickPassword={auth.pickPassword}
           />
         {:else}
           {@render screen()}

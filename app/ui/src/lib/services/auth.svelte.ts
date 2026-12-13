@@ -21,6 +21,7 @@ export interface AuthSessionOptions {
   kind: LoginKind;
   /** Name of the access token the apps make; called at each sign-in. */
   tokenName?: () => string;
+  pickPassword?: () => Promise<[string, string] | null>;
 }
 
 export class AuthSession {
@@ -30,6 +31,10 @@ export class AuthSession {
   authOff = $state(false);
 
   constructor(private readonly options: AuthSessionOptions) {}
+
+  get pickPassword() {
+    return this.options.pickPassword;
+  }
 
   get windows() {
     return this.options.windows;

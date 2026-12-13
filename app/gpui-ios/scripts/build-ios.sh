@@ -36,8 +36,8 @@ cp ../../LICENSE "$app/LICENSE.txt"
 # The development installer doesn't use Xcode's Info.plist build phase.
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$app/Info.plist"
 plutil -replace CFBundleExecutable -string hng-gpui "$app/Info.plist"
-plutil -replace CFBundleShortVersionString -string 0.1.0 "$app/Info.plist"
-plutil -replace CFBundleVersion -string 1 "$app/Info.plist"
+plutil -replace CFBundleShortVersionString -string 1.0.0 "$app/Info.plist"
+plutil -replace CFBundleVersion -string 7 "$app/Info.plist"
 plutil -insert MinimumOSVersion -string "$IPHONEOS_DEPLOYMENT_TARGET" "$app/Info.plist"
 plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
 plutil -insert CFBundleSupportedPlatforms -json '["iPhoneOS"]' "$app/Info.plist"
@@ -73,6 +73,7 @@ cat > "$work/ent.plist" <<PLIST
   <key>keychain-access-groups</key><array><string>$TEAM.$BUNDLE_ID</string></array>
 </dict></plist>
 PLIST
+python3 ../apple-passwords/sign.py ios "$PROFILE" "$work/ent.plist"
 cp "$PROFILE" "$app/embedded.mobileprovision"
 codesign --force --sign "$IDENTITY" --entitlements "$work/ent.plist" --timestamp=none "$app"
 codesign --verify --strict "$app"

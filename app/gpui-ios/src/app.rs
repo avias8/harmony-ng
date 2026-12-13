@@ -31,6 +31,8 @@ use serde_json::Value;
 
 mod device_panel;
 mod home_screen;
+#[cfg(target_vendor = "apple")]
+mod library;
 mod hubs_screen;
 mod navigation;
 mod plugin_screen;
@@ -135,6 +137,8 @@ pub struct HngApp {
     username: Entity<TextInput>,
     password: Entity<TextInput>,
     signing_in: bool,
+    #[cfg(target_vendor = "apple")]
+    password_request: Option<Task<()>>,
     login_locked: bool,
     sign_in_error: Option<String>,
 
@@ -207,8 +211,11 @@ impl HngApp {
                 .with_icon("account")
                 .with_companion(TextContentType::Password)
         });
-        let password = cx
-            .new(|cx| TextInput::new("Password", TextContentType::Password, cx).with_icon("lock"));
+        let password = cx.new(|cx| {
+            TextInput::new("Password", TextContentType::Password, cx)
+                .with_icon("lock")
+                .with_companion(TextContentType::Username)
+        });
         let tv_text = cx.new(|cx| TextInput::new("Type here", TextContentType::Unspecified, cx));
         let subscriptions = vec![
             cx.subscribe_in(&tv_text, window, |this, _, _: &Edited, _, cx| {
@@ -230,8 +237,20 @@ impl HngApp {
                 &username,
                 window,
                 |this, _, filled: &CompanionFilled, _, cx| {
-                    this.password
-                        .update(cx, |password, cx| password.set_text(&filled.0, cx));
+                    if this.screen == Screen::SignIn && !this.signing_in {
+                        this.password.update(cx, |p, cx| p.set_text(&filled.0, cx));
+                    }
+                },
+            ),
+            // Starting from Password can also select a different account than the
+            // prefilled admin. Keep admin if the provider supplies only a password.
+            cx.subscribe_in(
+                &password,
+                window,
+                |this, _, filled: &CompanionFilled, _, cx| {
+                    if this.screen == Screen::SignIn && !this.signing_in && !filled.0.is_empty() {
+                        this.username.update(cx, |u, cx| u.set_text(&filled.0, cx));
+                    }
                 },
             ),
             cx.subscribe_in(&password, window, |this, _, _: &Submitted, window, cx| {
@@ -254,6 +273,8 @@ impl HngApp {
             username,
             password,
             signing_in: false,
+            #[cfg(target_vendor = "apple")]
+            password_request: None,
             login_locked: false,
             sign_in_error: None,
             activities: Vec::new(),
@@ -298,7 +319,21 @@ impl HngApp {
             _subscriptions: subscriptions,
         };
         #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
-        if app.preview_plugins(cx) {
+        if app.preview_login(cx) || app.preview_plugins(cx) {
+            return app;
+        }
+        #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
+        if std::env::var_os("HNG_LIBRARY_PREVIEW").is_some() {
+            // macos-companion/Tests/fixture.py only. Never read saved Hubs or use a real login.
+            app.hub = Some(Hub::new("http://127.0.0.1:18189", None));
+            app.screen = Screen::Remote;
+            app.home_open = true;
+            app.tasks.push(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                let _ = this.update(cx, |this, cx| this.open_library(cx));
+            }));
             return app;
         }
         app.show_hubs(cx);
@@ -436,6 +471,7 @@ impl HngApp {
         self.home_open = false;
         self.login_locked = false;
         self.screen = Screen::SignIn;
+        self.username.update(cx, |u, cx| u.set_text("admin", cx));
         self.sign_in_error = None;
         self.password.update(cx, |p, cx| p.set_text("", cx));
         cx.notify();
@@ -454,6 +490,8 @@ impl HngApp {
             return;
         }
         self.signing_in = true;
+        #[cfg(target_vendor = "apple")]
+        self.password_request.take();
         self.sign_in_error = None;
         cx.notify();
         let name = hub::token_name(&store::device_name(), &store::today());

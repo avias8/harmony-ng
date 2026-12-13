@@ -40,13 +40,13 @@ public actor HubClient {
         self.session = session
     }
 
-    func request(_ route: String, _ body: [String: Any]? = nil) async throws -> Object {
+    func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
         guard let url = URL(string: "/api/" + route, relativeTo: origin) else { throw HubError.invalidAddress }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        req.httpMethod = method ?? (body == nil ? "GET" : "POST")
         req.httpShouldHandleCookies = false
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
-            req.httpMethod = "POST"
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
@@ -64,6 +64,28 @@ public actor HubClient {
         guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
         token = value
     }
+    /// Issue a revocable credential using the signed-in account's permissions.
+    public func createDeviceToken(name: String, isAdmin: Bool) async throws -> (id: String, token: String) {
+        guard token != nil else { throw HubError.unauthorized }
+        let role = isAdmin ? "admin" : "user"
+        let result = try await request("auth/tokens", ["name": name, "role": role])
+        guard let id = result["id"] as? String, Self.validTokenID(id),
+              let value = result["token"] as? String, value.hasPrefix("pat_"), value.utf8.count == 36,
+              value.dropFirst(4).allSatisfy({ $0.isHexDigit }),
+              result["role"] as? String == role else { throw HubError.invalidResponse }
+        return (id, value)
+    }
+
+    private static func validTokenID(_ id: String) -> Bool {
+        id.hasPrefix("tok_") && id.utf8.count == 12 && id.dropFirst(4).allSatisfy { $0.isHexDigit }
+    }
+
+    public func revokeDeviceToken(id: String) async throws {
+        guard token != nil else { throw HubError.unauthorized }
+        guard Self.validTokenID(id) else { throw HubError.invalidResponse }
+        _ = try await request("auth/tokens?id=" + id, method: "DELETE")
+    }
+
     public func logout() async throws {
         guard token != nil else { return }
         defer { token = nil }
@@ -89,6 +111,26 @@ public actor HubClient {
     }
     public func start(activityID: String) async throws { _ = try await request("activity", ["activity": activityID]) }
     public func powerOff() async throws { _ = try await request("poweroff", [:]) }
+
+    /// Read the Hub's remaining seconds, or set a new duration (zero cancels).
+    /// Pin starts to the activity shown by the caller, even if a remote switches it.
+    public func sleepTimer(for activityID: String, minutes: Int? = nil) async throws -> Int? {
+        guard !activityID.isEmpty, activityID != "-1" else { throw HubError.invalidResponse }
+        let result: Object
+        if let minutes {
+            guard (0...240).contains(minutes) else { throw HubError.invalidResponse }
+            result = try await request("sleep-timer", ["activity": activityID, "minutes": minutes])
+        } else {
+            result = try await request("sleep-timer")
+        }
+        guard let active = result["active"] as? Bool else { throw HubError.invalidResponse }
+        guard active else { return nil }
+        guard identifier(result["activity"]) == activityID else { throw HubError.http(409) }
+        guard let seconds = result["remainingS"] as? Int, (0...14400).contains(seconds)
+        else { throw HubError.invalidResponse }
+        return seconds
+    }
+
     public func send(deviceID: String, command: String) async throws {
         _ = try await request("ir-send", ["deviceId": deviceID, "command": command, "live": true])
     }
@@ -139,3 +181,23 @@ extension HubClient {
         _ = try await request("ir-send", body)
     }
 }
+
+#if os(macOS)
+extension HubClient {
+    /// Keep catalog requests on the already authenticated Hub session.
+    public func libraryRequest(_ route: String, payload: Data?) async throws -> Data {
+        let body: Object?
+        switch (route, payload) {
+        case ("inventory", nil), ("activities", nil):
+            body = nil
+        case ("device-save", let data?), ("commands-batch", let data?), ("activity-save", let data?):
+            guard let fields = try JSONSerialization.jsonObject(with: data) as? Object else {
+                throw HubError.invalidResponse
+            }
+            body = fields
+        default: throw HubError.invalidAddress
+        }
+        return try JSONSerialization.data(withJSONObject: await request(route, body))
+    }
+}
+#endif

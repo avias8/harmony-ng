@@ -2,6 +2,9 @@
 
 Native SwiftUI and AppKit client for macOS 14 or later. This target is independent of the Setup installer. It uses the adjacent AppleHubKit package, iOS app icon, product photographs and button measurements from this checkout. Keep the folder structure intact when building.
 
+For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
+for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
+
 ## Install the Mac preview
 
 [Download Harmony-NG Companion 1.0 for Apple silicon](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Release notes and checksums](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1)
@@ -17,6 +20,11 @@ To explore without hardware, run `python3 Tests/fixture.py` in a separate termin
 ## Menu bar
 
 Click the remote icon in the macOS menu bar to see the connected Hub and current activity. With the app in front, the Activities menu offers the same controls. Choose a Start action to switch immediately, or All Off to stop. Opening the menu sends nothing. Controls are disabled during editing, transitions and outages. You can reopen the main window or compact remote here. Closing the windows keeps the companion running. Quit Harmony-NG removes the icon.
+
+## Device library in this checkout
+
+Open **Devices → Add or manage devices** in the sidebar. The [device library](../device-library/README.md)
+can import IR profiles, find missing buttons and change activity membership. Build from this checkout to try it.
 
 ## Everyday use
 

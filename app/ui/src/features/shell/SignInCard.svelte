@@ -18,17 +18,37 @@
     notice?: string | null;
     /** The Hub's name, when known. */
     hubName?: string;
+    pickPassword?: () => Promise<[string, string] | null>;
   }
 
-  let { signIn, hubName, windows, notice }: Props = $props();
+  let { signIn, hubName, windows, notice, pickPassword }: Props = $props();
   const selected = $derived(windows?.selected);
   let help = $state(false);
   let copy = $state('');
-  let username = $state(untrack(() => (windows ? 'admin' : '')));
+  let username = $state(untrack(() => (windows || pickPassword ? 'admin' : '')));
   let password = $state('');
   let busy = $state(false);
   let passwordField = $state(0);
   let error = $state<string | null>(null);
+
+  async function autofill() {
+    if (!pickPassword || busy) return;
+    const request = pickPassword;
+    const selectedHub = hubName;
+    busy = true;
+    error = null;
+    try {
+      const selected = await request();
+      if (selected?.[1] && request === pickPassword && selectedHub === hubName && mounted) {
+        username = selected[0] || username;
+        password = selected[1];
+      }
+    } catch {
+      error = t('auth.autofill_unavailable');
+    } finally {
+      busy = false;
+    }
+  }
 
   function messageFor(failure: unknown): string {
     if (failure instanceof SignInError) {
@@ -48,7 +68,9 @@
     });
   }
 
+  let mounted = true;
   onDestroy(() => {
+    mounted = false;
     username = '';
     password = '';
   });
@@ -111,12 +133,15 @@
     <p class="body">{hubName ? `${hubName} · ${t('auth.body')}` : t('auth.body')}</p>
   {/if}
 
-  <form class="form" onsubmit={submit} novalidate>
+  <form class="form" onsubmit={submit} autocomplete="on" novalidate>
     <TextField
       label={t('auth.username')}
       bind:value={username}
+      name="username"
       disabled={Boolean(windows && busy)}
       autocomplete="username"
+      autocorrect="off"
+      enterkeyhint="next"
       autocapitalize="none"
       spellcheck={false}
       required
@@ -127,7 +152,12 @@
         label={t('auth.password')}
         type="password"
         bind:value={password}
+        name="password"
         autocomplete="current-password"
+        autocapitalize="none"
+        autocorrect="off"
+        spellcheck={false}
+        enterkeyhint="go"
         showPasswordLabel={t('actions.show_password')}
         hidePasswordLabel={t('actions.hide_password')}
         error={error ?? undefined}
@@ -180,6 +210,11 @@
         Choose another Hub
       </Button>
     {:else}
+      {#if pickPassword}
+        <Button type="button" variant="tonal" onclick={autofill} disabled={busy}>
+          {t('auth.autofill')}
+        </Button>
+      {/if}
       <Button type="submit" size="large" loading={busy} disabled={!username.trim() || !password}>
         {t('auth.submit')}
       </Button>

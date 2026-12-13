@@ -74,6 +74,8 @@ const en = {
     body: 'This Hub asks for a user name and password.',
     username: 'User name',
     password: 'Password',
+    autofill: 'AutoFill with Passwords',
+    autofill_unavailable: 'AutoFill is unavailable. Enter your Hub password.',
     submit: 'Sign in',
     invalid: 'Wrong user name or password.',
     locked: {

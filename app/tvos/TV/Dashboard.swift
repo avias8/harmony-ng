@@ -110,6 +110,12 @@ struct Dashboard: View {
                     } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh")
                 }
                 Button("Switch Hub") { model.leave() }
+                if model.hasLogin {
+                    Button { Task { await model.signOut() } } label: {
+                        Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+                            .labelStyle(.iconOnly)
+                    }.accessibilityLabel("Sign Out")
+                }
             }.font(.system(size: 28)).frame(maxWidth: .infinity, alignment: .trailing)
         }.focusSection()
     }

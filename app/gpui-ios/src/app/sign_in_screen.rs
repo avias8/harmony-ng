@@ -62,6 +62,44 @@ impl HngApp {
             )
     }
 
+    // GPUI draws its own fields. Offer the system picker even when the
+    // keyboard has no suggestions, including on the desktop.
+    #[cfg(target_vendor = "apple")]
+    fn request_password(&mut self, cx: &mut Context<Self>) {
+        let Some(hub) = &self.hub else { return };
+        if self.screen != Screen::SignIn || self.signing_in || self.password_request.is_some() {
+            return;
+        }
+        let origin = hub.origin.clone();
+        self.password_request = Some(cx.spawn(async move |this, cx| {
+            let result = hng_apple_passwords::pick().await;
+            this.update(cx, |this, cx| {
+                this.password_request.take();
+                if this.screen != Screen::SignIn
+                    || this.signing_in
+                    || !this.hub.as_ref().is_some_and(|hub| hub.origin == origin)
+                {
+                    return;
+                }
+                match result {
+                    Ok(Some(login)) => {
+                        if !login.username.is_empty() {
+                            this.username
+                                .update(cx, |u, cx| u.set_text(&login.username, cx));
+                        }
+                        this.password
+                            .update(cx, |p, cx| p.set_text(&login.password, cx));
+                        this.sign_in_error = None;
+                    }
+                    Ok(None) => {}
+                    Err(help) => this.sign_in_error = Some(help.into()),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     pub(super) fn sign_in_view(&self, available: f32, cx: &mut Context<Self>) -> AnyElement {
         // Leave both fields and the submit button visible above the software keyboard.
         let compact = available < 570.;
@@ -88,6 +126,20 @@ impl HngApp {
                     .child(ui::hub_art(width)),
             );
         }
+        let password_row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().min_w_0().flex_1().child(self.password.clone()));
+        #[cfg(target_vendor = "apple")]
+        let password_row = password_row.child(
+            ui::button("autofill", "AutoFill", ui::Tone::Tonal)
+                .flex_none()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    window.dismiss_virtual_keyboard();
+                    this.request_password(cx);
+                })),
+        );
         form = form
             .child(
                 div()
@@ -113,7 +165,7 @@ impl HngApp {
                     }),
             )
             .child(self.username.clone())
-            .child(self.password.clone())
+            .child(password_row)
             .when_some(self.sign_in_error.clone(), |d, error| {
                 d.child(
                     div()
@@ -195,5 +247,28 @@ impl HngApp {
             .items_center()
             .child(form)
             .into_any_element()
+    }
+}
+
+// Synthetic, offline sign-in states. No Hub or Keychain is opened.
+#[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
+impl HngApp {
+    pub(super) fn preview_login(&mut self, cx: &mut Context<Self>) -> bool {
+        let Ok(from) = std::env::var("HNG_LOGIN_PREVIEW") else {
+            return false;
+        };
+        self.hub_name = "Living Room".into();
+        self.show_sign_in(cx);
+        match from.as_str() {
+            "password" => self.password.update(cx, |field, cx| {
+                field.set_text("example", cx);
+                cx.emit(super::CompanionFilled("operator".into()));
+            }),
+            "username" => self.username.update(cx, |_, cx| {
+                cx.emit(super::CompanionFilled("example".into()));
+            }),
+            _ => {}
+        }
+        true
     }
 }

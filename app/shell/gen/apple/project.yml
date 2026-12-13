@@ -45,6 +45,8 @@ targets:
       path: hng-app_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        NSLocalNetworkUsageDescription: Harmony-NG finds and controls your Harmony Hubs on this network.
+        NSBonjourServices: ["_harmony-ng._tcp"]
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
@@ -60,6 +62,8 @@ targets:
         CFBundleVersion: "0.1.0"
     entitlements:
       path: hng-app_iOS/hng-app_iOS.entitlements
+      properties:
+        com.apple.developer.associated-domains: ["webcredentials:harmony-ng.downwithmusk.ca"]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -77,6 +81,7 @@ targets:
     dependencies:
       - framework: libapp.a
         embed: false
+      - sdk: AuthenticationServices.framework
       - sdk: CoreGraphics.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework

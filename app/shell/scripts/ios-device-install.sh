@@ -31,6 +31,7 @@ cat > "$work/ent.plist" <<PLIST
 </dict></plist>
 PLIST
 
+python3 ../apple-passwords/sign.py ios "$PROFILE" "$work/ent.plist"
 cp "$PROFILE" "$app/embedded.mobileprovision"
 codesign --force --sign "$IDENTITY" --entitlements "$work/ent.plist" --timestamp=none "$app"
 codesign --verify --strict "$app"

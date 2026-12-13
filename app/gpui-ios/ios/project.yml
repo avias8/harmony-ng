@@ -15,6 +15,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng
+        CODE_SIGN_ENTITLEMENTS: ../../AppleAutoFill.entitlements
         # Match the Keychain group linked by build.rs on the simulator.
         "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]": com.harmony.hubcontrol.gpui
         INFOPLIST_FILE: Info.plist
@@ -22,7 +23,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "7"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ENABLE_DEBUG_DYLIB: NO
         ARCHS: arm64

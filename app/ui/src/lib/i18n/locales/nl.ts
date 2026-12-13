@@ -63,6 +63,8 @@ const nl: Catalog = {
     body: 'Deze Hub vraagt om een gebruikersnaam en wachtwoord.',
     username: 'Gebruikersnaam',
     password: 'Wachtwoord',
+    autofill: 'Vul in met Wachtwoorden',
+    autofill_unavailable: 'Automatisch invullen is niet beschikbaar. Voer je Hub-wachtwoord in.',
     submit: 'Aanmelden',
     invalid: 'Onjuiste gebruikersnaam of onjuist wachtwoord.',
     locked: {

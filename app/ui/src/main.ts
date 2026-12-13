@@ -36,6 +36,7 @@ if (shell && hubOrigin) {
     http: appHubHttp,
     store: shell.credentials,
     windows: shell.windows,
+    pickPassword: shell.pickPassword,
     hubKey: hubOrigin,
     kind: 'token',
     tokenName: () => appTokenName(device),

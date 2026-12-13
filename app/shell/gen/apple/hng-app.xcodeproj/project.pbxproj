@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		01BEF354B11D1F4971732412 /* AuthenticationServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A96E5D3B77F372E96D6D710 /* AuthenticationServices.framework */; };
 		0776F5450A0541A854D8D78D /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 6E4A7A922B232ADBD7E6570E /* main.mm */; };
 		2940F1406689002B5E223185 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FC9B690AD269851093ED69CE /* WebKit.framework */; };
 		3AEF8E0CF319724D62F9AB4D /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 99965D240B8C9B07580F4518 /* CoreGraphics.framework */; };
@@ -28,6 +29,7 @@
 		48BEEB25C2CE5F2475324EE0 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		59D5E3DD652955ED786FED12 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5FD7285042669D3DC2F53816 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		6A96E5D3B77F372E96D6D710 /* AuthenticationServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AuthenticationServices.framework; path = System/Library/Frameworks/AuthenticationServices.framework; sourceTree = SDKROOT; };
 		6E4A7A922B232ADBD7E6570E /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		6F7AC129E52C07E14B15CA26 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		87FC606C01657B24780908FB /* hng-app_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "hng-app_iOS.entitlements"; sourceTree = "<group>"; };
@@ -48,6 +50,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				524CF971C4720CAC19069A0B /* libapp.a in Frameworks */,
+				01BEF354B11D1F4971732412 /* AuthenticationServices.framework in Frameworks */,
 				3AEF8E0CF319724D62F9AB4D /* CoreGraphics.framework in Frameworks */,
 				BD510732C4C083E134D08083 /* Metal.framework in Frameworks */,
 				6F57EE5C227BEC83B8DA4DEF /* MetalKit.framework in Frameworks */,
@@ -81,6 +84,7 @@
 		3056C9864570DB5CE6B5ACCC /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
+				6A96E5D3B77F372E96D6D710 /* AuthenticationServices.framework */,
 				99965D240B8C9B07580F4518 /* CoreGraphics.framework */,
 				39ABC0A3080ADD10BE165C09 /* libapp.a */,
 				ACF206B819589D00C664C70A /* Metal.framework */,

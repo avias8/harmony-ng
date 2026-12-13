@@ -35,6 +35,7 @@ zeroize = "1"
 tauri-plugin-hng-bonjour = { path = "plugins/tauri-plugin-hng-bonjour" }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
+hng-apple-passwords = { path = "../apple-passwords" }
 libc = "0.2"
 # Keychain storage of the Hub sign-in token (src/credentials.rs).
 security-framework = { version = "3", default-features = false }

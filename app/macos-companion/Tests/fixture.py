@@ -63,6 +63,13 @@ class Hub(BaseHTTPRequestHandler):
     if route=="activity-save":
         if "id" in row:next(a for a in activities if a["id"]==row["id"]).update(row)
         else: activities.append(dict(row,id=str(len(activities)+1)))
+    elif route=="device-save" and "deviceId" not in row:
+        item=dict(row,id=str(len(devices)+1))
+        devices.append(item)
+        return self.reply({"ok":True,"deviceId":item["id"]})
+    elif route=="commands-batch":
+        next(d for d in devices if d["id"]==row["deviceId"])["commands"].extend(row["commands"])
+        return self.reply({"ok":True,"count":len(row["commands"])})
     elif route=="device-save":next(d for d in devices if d["id"]==row["deviceId"]).update(row)
     elif route=="activity":state.update(activity=row["activity"],state=2)
     elif route=="poweroff":state.update(activity="-1",state=0)
