@@ -120,7 +120,25 @@ fn valid_id(s: &str) -> bool {
         && s.len() <= 128
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-        && !matches!(s, "unknown" | "undefined" | "null" | "0")
+        && !["unknown", "undefined", "null", "0"]
+            .iter()
+            .any(|v| s.eq_ignore_ascii_case(v))
+}
+
+// Mirrors the mDNS responder in payload/source/hub_mdns.c. A hostname
+// can reveal a factory identifier. Do not put it on the public domain,
+// log it or manufacture a second URI from a display name or a bare IP.
+const HOST_PREFIX: &str = "harmony-ng-";
+fn unit_hostname(unit: &str) -> Option<String> {
+    if !valid_id(unit)
+        || HOST_PREFIX.len() + unit.len() > 63
+        || !unit.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || unit.starts_with('-')
+        || unit.ends_with('-')
+    {
+        return None;
+    }
+    Some(format!("{HOST_PREFIX}{unit}.local"))
 }
 fn display_name(s: &str) -> String {
     let name: String = s
@@ -146,7 +164,38 @@ pub struct Target {
 impl Target {
     pub fn select(host: &str, chosen: Option<&mdns::FoundHub>) -> Result<Self, Error> {
         let ip = local_address(host)?;
-        Self::from_probe(ip, chosen, mdns::identity(ip))
+        Self::from_probe(ip, chosen, mdns::identity(ip))?.check_hostname(host)
+    }
+    // Some clients select a discovery entry by ID before resolving its
+    // hostname. Resolve once and verify both inputs against the live peer.
+    pub fn select_by_id(host: &str, unit: Option<&str>) -> Result<Self, Error> {
+        let target = Self::select(host, None)?;
+        if unit.is_some() && target.unit.as_deref() != unit {
+            return Err(Error::Changed);
+        }
+        Ok(target)
+    }
+    fn check_hostname(self, host: &str) -> Result<Self, Error> {
+        let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        if normalized.starts_with(HOST_PREFIX)
+            && normalized.ends_with(".local")
+            && !self
+                .unit
+                .as_deref()
+                .and_then(unit_hostname)
+                .is_some_and(|name| name.eq_ignore_ascii_case(&normalized))
+        {
+            // An obsolete .local record must never select a replacement
+            // Hub, even if that Hub has its own valid saved account.
+            return Err(Error::Changed);
+        }
+        Ok(self)
+    }
+    /// Secondary password-manager URI. Only direct, identified Hubs qualify.
+    /// Network requests continue to use the pinned numeric peer in origin().
+    pub fn password_manager_uri(&self) -> Option<String> {
+        let host = unit_hostname(self.unit.as_deref()?)?;
+        Some(format!("http://{host}:{PORT}"))
     }
     fn from_probe(
         address: IpAddr,

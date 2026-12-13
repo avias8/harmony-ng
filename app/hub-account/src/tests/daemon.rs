@@ -146,6 +146,10 @@ fn first_account_to_other_devices_on_the_c_daemon() {
         vault: &vault,
     };
     let hub = Target::from_probe(PEER, None, pipe.identity(PEER)).unwrap();
+    assert_eq!(
+        hub.password_manager_uri().as_deref(),
+        Some("http://harmony-ng-20140101120000-000001.local:8089")
+    );
     let attempt = Attempt::default();
     let pw = format!(
         "test-only-{}",
