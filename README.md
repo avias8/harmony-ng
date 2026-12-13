@@ -21,7 +21,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 | --- | --- | --- |
 | **iPhone & iPad** · iOS 15+ | Switch rooms, start activities, control devices and see live button presses. Unlock with Face ID or Touch ID. | [Unsigned IPA · build 5](https://github.com/avias8/harmony-ng/releases/download/apple-preview-2/Harmony-NG-iOS-1.0.0-5.ipa) · [Notes and checksum](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-2) |
 | **Mac Companion** · Apple silicon, macOS 14+ | Start activities from the menu bar, pin a remote and edit command sequences. | [Signed and notarized DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Source](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-macOS-Source.zip) |
-| **Linux Companion** · x86-64 and ARM64 | Control devices and activities, edit sequences and see live button presses on X11 or Wayland. | [Download Companion · Debian or Flatpak](https://www.avivarma.ca/harmony-ng/companion/) · [GitHub release](https://github.com/avias8/harmony-ng/releases/tag/linux-companion-preview-1) |
+| **Linux Companion** · x86-64 and ARM64 | Control devices and activities, edit sequences and see live button presses on X11 or Wayland. | [Download Companion · Debian or Flatpak](https://www.avivarma.ca/harmony-ng/companion/) · [GitHub previews](https://github.com/avias8/harmony-ng/releases?q=linux-companion-preview) |
 | **Apple TV** · tvOS 17+ | Configure activities, startup and shutdown steps, device delays and remotes with the Siri Remote. Playback stays on your usual remote. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-tvOS-Source.zip) · Internal TestFlight |
 | **Vision Pro** · visionOS 2+ | Switch activities and send device commands from a floating remote window. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-visionOS-Source.zip) |
 | **Android** · Android 6+ | Use the Hub interface from your phone or tablet. | [Upstream APK releases](https://github.com/iranl/harmony-ng/releases) |
@@ -67,7 +67,7 @@ To explore without hardware, run `"Harmony-NG Setup.exe" --preview` in Command P
 
 ### Linux Setup and Companion
 
-**Already running Harmony-NG?** [Get Companion for Linux](https://www.avivarma.ca/harmony-ng/companion/) as a standalone Debian package or Flatpak. Open the file in your software installer, then launch **Harmony-NG Companion Preview** and choose a Hub or **Try demo**. These [GitHub preview downloads](https://github.com/avias8/harmony-ng/releases/tag/linux-companion-preview-1) are unsigned and update manually.
+**Already running Harmony-NG?** [Get Companion for Linux](https://www.avivarma.ca/harmony-ng/companion/) as a standalone Debian package or Flatpak. Open the file in your software installer, then launch **Harmony-NG Companion Preview** and choose a Hub or **Try demo**. These previews are unsigned and update manually. The download page links to the checksums and release notes for the current build.
 
 **Installing Harmony-NG on a Hub or remote?** The following downloads include Setup and Companion together. If you installed one of these, you already have Companion. These unsigned bundles target Ubuntu 24.04 on X11 or Wayland and require glibc 2.39 or later and a working Vulkan driver. Check your CPU with `uname -m`.
 
