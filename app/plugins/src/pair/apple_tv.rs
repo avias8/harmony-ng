@@ -311,6 +311,49 @@ impl Inventory {
 }
 
 impl Plan {
+    /// Recheck the snapshot before writing and verify both writes independently.
+    /// A lost reply never authorizes hiding a device or a blind retry.
+    pub fn execute<E>(
+        &self,
+        before: &Inventory,
+        mut load: impl FnMut() -> Result<Inventory, E>,
+        mut write: impl FnMut(Call) -> Result<String, E>,
+        apple_problem: impl Fn(&'static str) -> E + Copy,
+    ) -> Result<String, E> {
+        let mut now = load()?;
+        if before != &now {
+            return Err(apple_problem(
+                "The Hub’s device list changed. Refresh it and choose again.",
+            ));
+        }
+        let id = if let Some(call) = &self.write {
+            let saved = write(call.clone())?;
+            now = load()?;
+            saved
+        } else {
+            self.id
+                .clone()
+                .ok_or_else(|| apple_problem("Choose a device."))?
+        };
+        if let Some(hide) = self.verify(&now, &id).map_err(apple_problem)? {
+            let partial = || {
+                apple_problem("The combined device is saved. Refresh the list to finish hiding the separate network entry.")
+            };
+            let hidden = write(hide).map_err(|_| partial())?;
+            if self.duplicate_id() != Some(hidden.as_str()) {
+                return Err(partial());
+            }
+            if self
+                .verify(&load().map_err(|_| partial())?, &id)
+                .map_err(|_| partial())?
+                .is_some()
+            {
+                return Err(partial());
+            }
+        }
+        Ok(id)
+    }
+
     pub fn duplicate_id(&self) -> Option<&str> {
         self.duplicate.as_ref().map(|d| text(d, "id"))
     }
@@ -489,6 +532,56 @@ mod tests {
         let done = list(vec![saved, old]);
         assert!(merge.verify(&done, "3").unwrap().is_none());
         assert!(matches!(done.choices(&tv()).unwrap().as_slice(),[Choice::Use(id)] if id=="3"));
+    }
+
+    #[test]
+    fn stale_and_interrupted_writes_never_hide_the_wrong_device() {
+        let before = list(vec![ir(), net()]);
+        let save = plan(&before, Choice::Combine("3".into()));
+        let partial = list(vec![combined(&save), net()]);
+        let stale = save.execute(
+            &before,
+            || Ok(partial.clone()),
+            |_| panic!("stale write"),
+            |s| s,
+        );
+        assert!(stale.is_err());
+        let mut snapshots = [before.clone(), partial.clone()].into_iter();
+        let mut writes = 0;
+        let interrupted = save.execute(
+            &before,
+            || Ok(snapshots.next().unwrap()),
+            |_| {
+                writes += 1;
+                if writes == 1 {
+                    Ok("3".into())
+                } else {
+                    Err("lost response")
+                }
+            },
+            |s| s,
+        );
+        assert_eq!(writes, 2);
+        assert!(interrupted.unwrap_err().contains("Refresh"));
+        let retry = plan(&partial, Choice::Finish("3".into()));
+        let mut hidden = net();
+        hidden["hideOnRemote"] = json!(true);
+        hidden["hideInDevicesTab"] = json!(true);
+        let after = list(vec![combined(&save), hidden]);
+        let mut snapshots = [partial.clone(), after].into_iter();
+        let result = retry.execute(
+            &partial,
+            || Ok(snapshots.next().unwrap()),
+            |call| {
+                let body: Value = serde_json::from_str(&call.body.unwrap()).unwrap();
+                assert_eq!(body["deviceId"], "8");
+                assert_eq!(body["hideOnRemote"], true);
+                assert!(body.get("commands").is_none());
+                Ok("8".into())
+            },
+            |s| s,
+        );
+        assert_eq!(result.unwrap(), "3");
     }
 
     #[test]

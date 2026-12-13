@@ -216,7 +216,7 @@ pub fn activate_bundled(id: &str, action: crate::BundledAction) -> Call {
     }
 }
 
-/// Removes a plugin's files; its data in `plugin-data` stays. The Hub refuses while a device
+/// Removes a plugin and potentially its saved data. The Hub refuses while a device
 /// uses it (`Problem::Refused` with its sentence). Read with [`read::<serde_json::Value>`](read).
 pub fn remove(id: &str) -> Call {
     post("/api/plugins/uninstall", json!({ "id": id }))

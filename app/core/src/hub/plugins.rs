@@ -10,9 +10,10 @@
 
 pub use hng_plugins::api::Problem;
 pub use hng_plugins::{
-    api, built_in, compare_versions, devices, fits, library, matter, missing, pair, same_source,
-    shown_size, text, Auth, BundledAction, Entry, Installed, Kind, Manifest, NoRoom, Offer, OnHub,
-    Pairing, Source, State, Storage, PS3_BD_REMOTE_ID, RESERVE,
+    api, built_in, compare_versions, devices, fits, library, matter, missing, pair,
+    release_library, same_source, shown_size, text, verified_install, Auth, BundledAction, Entry,
+    Installed, Kind, Manifest, NoRoom, Offer, OnHub, Pairing, Source, State, Storage,
+    PS3_BD_REMOTE_ID, RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};
@@ -179,7 +180,7 @@ pub fn activate_bundled(
     )
 }
 
-/// Removes a plugin's files (its data in `plugin-data` stays). The Hub refuses while a device
+/// Removes the plugin and its saved data, including pairing keys. The Hub refuses while a device
 /// uses it.
 pub fn remove(session: &Session, id: &str) -> Result<(), PluginError> {
     ask(session, api::remove(id), api::read).map(done)

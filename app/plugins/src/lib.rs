@@ -298,7 +298,17 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
         given(manifest.and_then(|m| m.homepage.as_ref())),
         given(offer.homepage.as_ref()),
     ) {
-        return repo(a) == repo(b) || apple_tv_transition(&installed.id, a, b);
+        if installed.id == "apple-tv" {
+            // Older manifests linked the repository root. A different package
+            // path in that monorepo cannot vouch for the pairing format.
+            let url = a.to_ascii_lowercase();
+            let root = url.trim_end_matches('/').trim_end_matches(".git");
+            let root = root.strip_prefix("https://").unwrap_or(root);
+            let root = root.strip_prefix("www.").unwrap_or(root);
+            return (matches!(b, APPLE_TV_ORIGINAL | APPLE_TV_FORK) && (a == b || root == repo(b)))
+                || apple_tv_transition(&installed.id, a, b);
+        }
+        return repo(a) == repo(b);
     }
     // The private Companion plugin shares the public id. An author alone is
     // insufficient to identify which pairing format is already on the Hub.
@@ -314,7 +324,40 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     true
 }
 
+/// Published clients use the reviewed archives even if the Hub advertises a preview.
+pub fn release_library(mut market: Vec<Offer>, hub: &OnHub) -> Vec<Entry> {
+    market.retain(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID));
+    library(built_in(), market, hub)
+}
+
+pub fn verified_install(offer: &Offer, hub: &OnHub) -> bool {
+    hub.plugins.iter().any(|p| {
+        p.id == offer.id
+            && p.version == offer.version
+            && p.compatible
+            && p.enabled
+            && (offer.id != "apple-tv"
+                || (p.running
+                    && same_source(p, offer)
+                    && p.manifest.as_ref().is_some_and(|m| m.kind == Kind::Device)
+                    && p.pairing().is_some_and(|s| {
+                        s.kind == pair::PairKind::PinDisplay && s.pin_length == Some(4)
+                    })
+                    && p.device_definition.as_ref().is_some_and(|d| {
+                        d.host_field().is_some() && !d.default_commands.is_empty()
+                    })))
+    })
+}
+
 impl Entry {
+    pub fn protected_apple_tv(&self) -> bool {
+        self.id() == "apple-tv"
+            && self
+                .installed
+                .as_ref()
+                .is_some_and(|p| !self.offer.as_ref().is_some_and(|o| same_source(p, o)))
+    }
+
     /// Matter has its own smart-home flow. Accept input metadata from either
     /// side of a merge, but never use an unrelated offer to label a local plugin.
     pub fn kind(&self) -> Option<Kind> {
@@ -335,11 +378,12 @@ impl Entry {
     pub fn device_setup(&self) -> Option<(&Installed, &pair::DeviceDefinition)> {
         let installed = self.installed.as_ref()?;
         let definition = installed.device_definition.as_ref()?;
-        if installed.id == "apple-tv"
-            && !self
-                .offer
-                .as_ref()
-                .is_some_and(|o| same_source(installed, o))
+        if self.protected_apple_tv()
+            || (installed.id == "apple-tv"
+                && (!installed.pairing().is_some_and(|spec| {
+                    spec.kind == pair::PairKind::PinDisplay && spec.pin_length == Some(4)
+                }) || definition.host_field().is_none()
+                    || definition.default_commands.is_empty()))
         {
             return None;
         }
@@ -732,6 +776,10 @@ pub(crate) mod tests {
             "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.1/apple-tv-plugin.tar.gz"
         }]});
         let offers = api::read_marketplace(200, catalog.to_string().as_bytes()).unwrap();
+        let pinned = release_library(offers.clone(), &hub);
+        let apple = pinned.iter().find(|e| e.id() == "apple-tv").unwrap();
+        assert_eq!(apple.offer.as_ref().unwrap().version, "1.1.0");
+        assert!(!apple.can_install());
         let entry = |h: &OnHub| {
             library(built_in(), offers.clone(), h)
                 .into_iter()
@@ -743,9 +791,24 @@ pub(crate) mod tests {
         assert_eq!(e.offer.unwrap().homepage.as_deref(), Some(APPLE_TV_FORK));
         assert!(entry(&hub).can_install());
         hub.plugins[0].device_definition = Some(pair::DeviceDefinition::default());
+        assert!(entry(&hub).device_setup().is_none());
+        hub.plugins[0].device_definition = Some(
+            serde_json::from_value(serde_json::json!({
+                "config_fields":[{"key":"host"}],"default_commands":[{"name":"Play"}]
+            }))
+            .unwrap(),
+        );
+        hub.plugins[0].manifest.as_mut().unwrap().pairing = Some(
+            serde_json::from_value(serde_json::json!({"type":"pin_display","pin_length":4}))
+                .unwrap(),
+        );
         assert!(entry(&hub).device_setup().is_some());
         hub.plugins[0].version = "0.2.0".into();
-        for origin in [Some("https://github.com/avias8/apple-tv-companion"), None] {
+        for origin in [
+            Some("https://github.com/avias8/apple-tv-companion"),
+            Some("https://github.com/iranl/harmony-ng-plugins/tree/main/private"),
+            None,
+        ] {
             hub.plugins[0].manifest.as_mut().unwrap().homepage = origin.map(String::from);
             assert!(!entry(&hub).can_install());
             assert!(entry(&hub).device_setup().is_none());

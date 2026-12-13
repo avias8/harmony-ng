@@ -509,7 +509,7 @@ pub const REMOVING: &str = "Removing…";
 
 /// After a removal.
 pub fn removed(name: &str) -> String {
-    format!("{name} was removed. Its settings stay on the Hub, for a later install.")
+    format!("{name} was removed. Reinstalling may require pairing again.")
 }
 
 // After an install.
