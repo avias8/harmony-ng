@@ -244,8 +244,10 @@ fn hex(value: &str, prefix: &str, n: usize) -> bool {
         .strip_prefix(prefix)
         .is_some_and(|rest| rest.len() == n && rest.bytes().all(|b| b.is_ascii_hexdigit()))
 }
-fn bearer(value: &str) -> bool {
-    !value.is_empty()
+/// A one-time login must never smuggle in a persistent token or a header.
+pub fn temporary_bearer(value: &str) -> bool {
+    !value.starts_with("pat_")
+        && !value.is_empty()
         && value.len() <= 512
         && value
             .bytes()
@@ -260,6 +262,9 @@ pub struct Access {
     secret: Secret,
     saved: Option<Profile>,
     pub notice: Option<&'static str>,
+    /// Firmware flagged pre-existing accounts or grants on enabling sign-in.
+    /// Never retain the raw inventory or assume that it is safe to remove.
+    pub review_existing: bool,
 }
 impl Access {
     pub fn target(&self) -> &Target {
@@ -388,6 +393,28 @@ impl Accounts<'_> {
             .map(|item| item.profile)
             .collect())
     }
+    /// Offer an automatic return on Companion's initial discovery only. Do
+    /// not choose between accounts or rely on a name, an IP or an unsolicited
+    /// advertisement alone. Selection and restore still re-probe the peer.
+    pub fn startup_hub(&self, found: &[mdns::FoundHub]) -> Option<std::net::Ipv4Addr> {
+        if self.app != App::Companion {
+            return None;
+        }
+        let profiles = self.profiles().ok()?;
+        let [profile] = profiles.as_slice() else {
+            return None;
+        };
+        let mut candidates = found
+            .iter()
+            .filter(|h| h.id == profile.unit || profile.address == h.address);
+        let peer = candidates.next()?;
+        (peer.auth
+            && profile.address == peer.address
+            && profile.unit == peer.id
+            && candidates.next().is_none())
+        .then_some(peer.address)
+    }
+
     pub fn for_hub(&self, hub: &Target) -> Result<Vec<Profile>, Error> {
         if !hub.identified() {
             return Ok(vec![]);
@@ -401,20 +428,26 @@ impl Accounts<'_> {
 
     /// First admin creation is never a password-manager submission. Only Setup
     /// can call it, and only after a fresh check that the Hub is still open.
-    /// A successful creation gets one temporary session for the install wizard.
+    /// The default is one temporary session. Remembering is a separate, explicit
+    /// choice and uses exactly the same verification as an existing account.
     pub fn create_admin(
         &self,
         hub: &Target,
         user: &str,
         password: &str,
         confirm: &str,
+        mode: Mode,
         attempt: &Attempt,
     ) -> Result<Access, Error> {
         let user = user.trim();
         if self.app != App::Setup
             || user.is_empty()
+            || user.len() >= 32
+            || user.contains(':')
             || user.chars().any(char::is_control)
-            || password.is_empty()
+            || password.chars().count() < 8
+            || password.len() > 128
+            || password.contains(['\0', '\r', '\n'])
             || password != confirm
         {
             return Err(Error::Rejected);
@@ -454,12 +487,17 @@ impl Accounts<'_> {
             .exchange(hub.ip(), "POST", "/api/system-action", None, Some(&body))
             .map_err(|_| Error::CheckAccount)?;
         drop(body);
-        if !(200..300).contains(&code)
-            || !serde_json::from_slice::<Value>(&reply)
-                .is_ok_and(|v| v.is_object() && v["ok"] != false)
-        {
+        let reply: Value = serde_json::from_slice(&reply).map_err(|_| Error::CheckAccount)?;
+        if !(200..300).contains(&code) || reply["ok"] != true || reply["auth_enabled"] == false {
             return Err(Error::CheckAccount);
         }
+        let review_existing = reply["to_check"]["tokens_unreadable"] == true
+            || ["users", "tokens"].iter().any(|key| {
+                reply["to_check"][*key]
+                    .as_array()
+                    .is_some_and(|list| !list.is_empty())
+            });
+        drop(reply);
         // The 4.0.2 mDNS responder refreshes its TXT auth flag every ten
         // seconds. Only poll the same unit and never repeat the account write.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(13);
@@ -474,8 +512,11 @@ impl Accounts<'_> {
             }
         }
         // Do not repeat the write if its reply or the subsequent login was lost.
-        self.sign_in(hub, user, password, Mode::Once, attempt)
-            .map_err(|_| Error::CheckAccount)
+        let mut access = self
+            .sign_in(hub, user, password, mode, attempt)
+            .map_err(|_| Error::CheckAccount)?;
+        access.review_existing = review_existing;
+        Ok(access)
     }
 
     /// Only for existing accounts. Creating the first account is a different
@@ -528,7 +569,7 @@ impl Accounts<'_> {
         let Value::String(token) = response["access_token"].take() else {
             return Err(Error::Invalid);
         };
-        if !bearer(&token) || token.starts_with("pat_") {
+        if !temporary_bearer(&token) {
             return Err(Error::Invalid);
         }
         let role = response["role"].as_str().unwrap_or("");
@@ -539,6 +580,7 @@ impl Accounts<'_> {
             secret: Secret(token),
             saved: None,
             notice: None,
+            review_existing: false,
         };
         if !attempt.active() || response["username"].as_str().is_some_and(|v| v != user) {
             let _ = self.revoke(&session);
@@ -889,7 +931,9 @@ impl Accounts<'_> {
             )
         };
         match result {
-            Ok(_) | Err(Error::Revoked) => Ok(()),
+            Ok(value) if value["ok"] == true => Ok(()),
+            Ok(_) => Err(Error::Invalid),
+            Err(Error::Revoked) => Ok(()),
             Err(e) => Err(e),
         }
     }
