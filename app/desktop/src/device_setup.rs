@@ -14,6 +14,7 @@ use crate::install::Stop;
 use crate::plugins::{row_button, sim, stop, stop_for};
 
 use pair::apple_tv::{self, Choice, Inventory, Plan};
+use std::sync::Arc;
 
 fn load_apple_devices(backend: Backend, session: &Session) -> Result<Inventory, Stop> {
     if backend == Backend::Simulated {
@@ -34,20 +35,32 @@ fn apple_problem(detail: &str) -> Stop {
 
 // A private plugin can have the same id. Recheck before sending a PIN or
 // writing a device, even if the library was opened before a plugin change.
-fn check_apple_plugin(session: &Session) -> Result<(), Stop> {
+fn check_apple_plugin(
+    session: &Session,
+    expected: Option<&plugins::Installed>,
+) -> Result<(), Stop> {
     let hub = plugins::on_hub(session).map_err(|e| stop_for(&e, text::Doing::ListPlugins))?;
-    if !plugins::release_library(vec![], &hub).iter().any(|e|
-        e.id() == "apple-tv" && e.device_setup().is_some() && hub.active(e.id()))
+    if expected.is_none()
+        || !hub.active("apple-tv")
+        || !crate::plugins::unchanged(&hub, "apple-tv", expected)
     {
-        return Err(apple_problem("Refresh Plugins and check your Apple TV installation."));
+        return Err(apple_problem(
+            "The Apple TV plugin changed or stopped. Reopen Plugins before continuing.",
+        ));
     }
     Ok(())
 }
 
-fn save_apple(session: &Session, before: Inventory, plan: Plan) -> Result<String, Stop> {
-    check_apple_plugin(session)?;
+fn save_apple(
+    session: &Session,
+    before: Inventory,
+    plan: Plan,
+    expected: Option<&plugins::Installed>,
+) -> Result<String, Stop> {
+    check_apple_plugin(session, expected)?;
     let load = || load_apple_devices(Backend::Usb, session);
     let write = |call| {
+        check_apple_plugin(session, expected)?;
         plugins::request(session, call, pair::read_saved)
             .map_err(|e| stop_for(&e, text::Doing::Answer))
     };
@@ -103,6 +116,7 @@ pub struct DeviceSetup {
     pub fields: Vec<(ConfigField, Entity<TextField>)>,
     pub code: Entity<TextField>,
     pub(super) apple_target: Option<pair::AppleTvTarget>,
+    apple_install: Option<Arc<plugins::Installed>>,
     apple_devices: Option<Inventory>,
     apple_selected: Option<Choice>,
     saved_connection: bool,
@@ -152,13 +166,14 @@ fn pair_call(
     session: &Session,
     id: &str,
     call: hng_core::hub::plugins::api::Call,
+    expected: Option<&plugins::Installed>,
 ) -> Result<Answer, Stop> {
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_millis(500));
         return Ok(sim::pair(id, call.body.as_deref().unwrap_or("")));
     }
     if id == "apple-tv" {
-        check_apple_plugin(session)?;
+        check_apple_plugin(session, expected)?;
     }
     plugins::request(session, call, pair::read).map_err(|e| match e {
         PluginError::Hub(hng_core::hub::plugins::Problem::Refused { message, .. }) => {
@@ -180,6 +195,7 @@ impl Setup {
         else {
             return;
         };
+        let apple_install = (id == "apple-tv").then(|| Arc::new(installed.clone()));
         let definition = definition.clone();
         let spec = installed.pairing().cloned();
         let display = if definition.display_name.is_empty() {
@@ -229,6 +245,7 @@ impl Setup {
             fields,
             code,
             apple_target: None,
+            apple_install,
             apple_devices: None,
             apple_selected: None,
             saved_connection: false,
@@ -352,12 +369,15 @@ impl Setup {
         };
         d.pairing = PairState::Starting;
         let id = d.id.clone();
+        let expected = d.apple_install.clone();
         let backend = self.backend;
         let task = cx.spawn(async move |this, cx| {
             let first = {
-                let (session, id) = (session.clone(), id.clone());
+                let (session, id, expected) = (session.clone(), id.clone(), expected.clone());
                 cx.background_executor()
-                    .spawn(async move { pair_call(backend, &session, &id, call) })
+                    .spawn(
+                        async move { pair_call(backend, &session, &id, call, expected.as_deref()) },
+                    )
                     .await
             };
             let answered_wait;
@@ -390,10 +410,18 @@ impl Setup {
                     return;
                 }
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                let (session, id2) = (session.clone(), id.clone());
+                let (session, id2, expected) = (session.clone(), id.clone(), expected.clone());
                 let answer = cx
                     .background_executor()
-                    .spawn(async move { pair_call(backend, &session, &id2, pair::status(&id2)) })
+                    .spawn(async move {
+                        pair_call(
+                            backend,
+                            &session,
+                            &id2,
+                            pair::status(&id2),
+                            expected.as_deref(),
+                        )
+                    })
                     .await;
                 next = match answer {
                     Ok(a) => pair::next(spec.kind, &a, false),
@@ -449,6 +477,7 @@ impl Setup {
         d.problem = None;
         d.pairing = PairState::SendingCode;
         let id = d.id.clone();
+        let expected = d.apple_install.clone();
         let call = match &d.apple_target {
             Some(target) => target.request(&spec, Some(&code)),
             None => pair::pin(&id, &spec, &d.host(cx), &code),
@@ -457,7 +486,7 @@ impl Setup {
         let task = cx.spawn(async move |this, cx| {
             let answer = cx
                 .background_executor()
-                .spawn(async move { pair_call(backend, &session, &id, call) })
+                .spawn(async move { pair_call(backend, &session, &id, call, expected.as_deref()) })
                 .await;
             this.update(cx, |this, cx| match answer {
                 Ok(a) => {
@@ -524,6 +553,7 @@ impl Setup {
         if name.is_empty() {
             name = d.definition.display_name.clone();
         }
+        let expected = d.apple_install.clone();
         enum Save {
             Apple(Inventory, Plan),
             Other(plugins::api::Call),
@@ -561,7 +591,9 @@ impl Setup {
                         return Ok("12".to_owned());
                     }
                     match save {
-                        Save::Apple(inventory, plan) => save_apple(&session, inventory, plan),
+                        Save::Apple(inventory, plan) => {
+                            save_apple(&session, inventory, plan, expected.as_deref())
+                        }
                         Save::Other(call) => plugins::request(&session, call, pair::read_saved)
                             .map_err(|e| stop_for(&e, text::Doing::Answer)),
                     }

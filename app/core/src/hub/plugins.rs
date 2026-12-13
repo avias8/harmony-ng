@@ -180,7 +180,7 @@ pub fn activate_bundled(
     )
 }
 
-/// Removes a plugin's files (its data in `plugin-data` stays). The Hub refuses while a device
+/// Removes the plugin and its saved data, including pairing keys. The Hub refuses while a device
 /// uses it.
 pub fn remove(session: &Session, id: &str) -> Result<(), PluginError> {
     ask(session, api::remove(id), api::read).map(done)

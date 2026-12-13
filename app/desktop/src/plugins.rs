@@ -155,7 +155,7 @@ pub struct PluginStep {
     /// Only set between two adjacent optional steps of the same install.
     pub resume_devices: bool,
     activity_names: Option<Vec<String>>,
-    confirm_remove_matter: bool,
+    confirm_remove: Option<plugins::Installed>,
     pub matter: Option<MatterScreen>,
     pub device: Option<DeviceSetup>,
     /// Connect another app: a key for Home Assistant or a script.
@@ -194,7 +194,7 @@ impl PluginStep {
             kind: Kind::Device,
             resume_devices: false,
             activity_names: None,
-            confirm_remove_matter: false,
+            confirm_remove: None,
             matter: None,
             device: None,
             connect: None,
@@ -296,11 +296,40 @@ fn sign_in(
     Ok((session, on_hub, entries))
 }
 
+/// Recheck the exact snapshot the owner saw. In particular, an existing
+/// installation must not turn into a fresh install (or vice versa).
+pub(super) fn unchanged(hub: &OnHub, id: &str, expected: Option<&plugins::Installed>) -> bool {
+    let mut installed = hub.plugins.iter().filter(|p| p.id == id);
+    if installed.next() != expected || installed.next().is_some() {
+        return false;
+    }
+    id != "apple-tv"
+        || !plugins::release_library(vec![], hub)
+            .iter()
+            .any(Entry::protected_apple_tv)
+}
+
+fn install_allowed(hub: &OnHub, offer: &Offer, expected: Option<&plugins::Installed>) -> bool {
+    // Resolve the public pin independently of the row the caller supplies.
+    unchanged(hub, &offer.id, expected)
+        && plugins::release_library(vec![offer.clone()], hub)
+            .iter()
+            .any(|entry| entry.offer.as_ref() == Some(offer) && entry.can_install())
+}
+
+fn plugin_changed() -> Stop {
+    Stop::new(
+        "The plugin changed",
+        "Refresh Plugins and check its version and source before continuing.",
+    )
+}
+
 /// Installs, then reads the lists again.
 fn install_offer(
     backend: Backend,
     session: &Session,
     offer: &Offer,
+    expected: Option<&plugins::Installed>,
 ) -> Result<(OnHub, Vec<Entry>), Stop> {
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_secs(3));
@@ -308,12 +337,8 @@ fn install_offer(
     }
     // Check again at click time. The Hub may have changed since the library opened.
     let before = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
-    let permitted = plugins::library(vec![offer.clone()], vec![], &before);
-    if !permitted[0].can_install() {
-        return Err(Stop::new(
-            "The plugin changed",
-            "Reopen Plugins to check its version and source before installing.",
-        ));
+    if !install_allowed(&before, offer, expected) {
+        return Err(plugin_changed());
     }
     plugins::install(session, offer).map_err(|e| stop_for(&e, Doing::Install))?;
     let result = lists(session)?;
@@ -365,20 +390,26 @@ fn ask_bridge(
 fn remove_plugin(
     backend: Backend,
     session: &Session,
-    id: &str,
+    expected: &plugins::Installed,
 ) -> Result<(OnHub, Vec<Entry>), Stop> {
+    let id = &expected.id;
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_secs(1));
         return sim::remove(id);
     }
-    if id == "apple-tv" {
-        let before = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
-        if plugins::release_library(vec![], &before).iter().any(Entry::protected_apple_tv) {
-            return Err(Stop::new("Apple TV changed", "Refresh the library before continuing."));
-        }
+    let before = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
+    if !unchanged(&before, id, Some(expected)) {
+        return Err(plugin_changed());
     }
     plugins::remove(session, id).map_err(|e| stop_for(&e, Doing::Remove))?;
-    lists(session)
+    let result = lists(session)?;
+    if result.0.plugins.iter().any(|p| p.id == *id) {
+        return Err(Stop::new(
+            "Removal could not be confirmed",
+            "Refresh Plugins to check what is still installed.",
+        ));
+    }
+    Ok(result)
 }
 
 impl Setup {
@@ -562,7 +593,7 @@ impl Setup {
         p.busy = Some(Busy::Looking);
         p.kind = Kind::Device;
         p.activity_names = None;
-        p.confirm_remove_matter = false;
+        p.confirm_remove = None;
         p.problem = None;
         p.notice = None;
         p.session = None;
@@ -701,7 +732,9 @@ impl Setup {
             let chosen = offer.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { install_offer(backend, &session, &chosen) })
+                .spawn(async move {
+                    install_offer(backend, &session, &chosen, entry.installed.as_ref())
+                })
                 .await;
             this.update(cx, |this, cx| {
                 let p = &mut this.plugins;
@@ -789,21 +822,27 @@ impl Setup {
         cx.notify();
     }
 
-    fn plugin_remove(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn plugin_remove(&mut self, index: usize, confirmed: bool, cx: &mut Context<Self>) {
         let p = &mut self.plugins;
-        let (Some(session), Some(entry)) = (p.session.clone(), p.entries.get(index).cloned())
-        else {
+        let (Some(session), Some(entry)) = (p.session.clone(), p.entries.get(index)) else {
+            return;
+        };
+        let Some(installed) = entry.installed.as_ref() else {
             return;
         };
         if p.busy.is_some() || entry.protected_apple_tv() {
             return;
         }
-        if entry.id() == matter::MATTER_ID && !p.confirm_remove_matter {
-            p.confirm_remove_matter = true;
+        if !confirmed {
+            p.confirm_remove = Some(installed.clone());
             cx.notify();
             return;
         }
-        p.confirm_remove_matter = false;
+        let Some(expected) = p.confirm_remove.take().filter(|seen| seen == installed) else {
+            p.problem = Some(plugin_changed());
+            cx.notify();
+            return;
+        };
         let id = entry.id().to_owned();
         let name = entry.name().to_owned();
         p.problem = None;
@@ -811,10 +850,9 @@ impl Setup {
         p.busy = Some(Busy::Removing(id.clone()));
         let backend = self.backend;
         let task = cx.spawn(async move |this, cx| {
-            let gone = id.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { remove_plugin(backend, &session, &gone) })
+                .spawn(async move { remove_plugin(backend, &session, &expected) })
                 .await;
             this.update(cx, |this, cx| {
                 let p = &mut this.plugins;
@@ -1139,31 +1177,13 @@ impl Setup {
                 return self.upgrade_bridge(content, cx);
             }
             // Reuse the trusted offer and the compatibility checks from Plugins.
-            if p.confirm_remove_matter {
-                content = content.child(notice_card(theme::warning(), "Remove Matter and delete its pairings?",
-                    "This removes saved home connections. Choose Cancel to keep them and retry pairing."))
-                    .child(row_button(("cancel-matter-remove", 0), "Cancel", false, true, cx, |this, cx| {
-                        this.plugins.confirm_remove_matter = false;
-                        cx.notify();
-                    }));
-                if let Some(i) = p.entries.iter().position(|e| e.id() == matter::MATTER_ID) {
-                    content = content.child(row_button(
-                        ("confirm-matter-remove", 0),
-                        "Delete Matter and pairings",
-                        false,
-                        !busy,
-                        cx,
-                        move |this, cx| this.plugin_remove(i, cx),
-                    ));
-                }
-            } else if let Some((i, entry)) = p
+            if let Some((i, entry)) = p
                 .entries
                 .iter()
                 .enumerate()
                 .find(|(_, entry)| entry.id() == matter::MATTER_ID)
             {
-                content =
-                    content.child(plugin_row(i, entry, None, p.busy.as_ref(), self.narrow, cx));
+                content = content.child(full_plugin_row(i, entry, p, self.narrow, cx));
             } else {
                 content = content.child(notice_card(
                     theme::warning(),
@@ -1190,6 +1210,7 @@ impl Setup {
                 !busy && !p.adding_repository,
                 cx,
                 move |this, cx| {
+                    this.plugins.confirm_remove = None;
                     this.plugins.kind = kind;
                     cx.notify();
                 },
@@ -1244,7 +1265,7 @@ impl Setup {
             }
         }
         for (i, entry) in entries {
-            content = content.child(plugin_row(i, entry, None, p.busy.as_ref(), self.narrow, cx));
+            content = content.child(full_plugin_row(i, entry, p, self.narrow, cx));
         }
         let offer = text::connect_app_offer();
         content = content.child(
@@ -2166,6 +2187,65 @@ fn pair_again(restarting: bool, signed_in: bool, cx: &mut Context<Setup>) -> imp
         )
 }
 
+fn removal_warning(id: &str) -> &'static str {
+    match id {
+        matter::MATTER_ID => "Removing Matter deletes saved home connections. You’ll need to pair your home again.",
+        plugins::PS3_BD_REMOTE_ID => "Removing this profile stops PS3 remote control and deletes the plugin’s saved data. The Hub keeps its Bluetooth pairings and button assignments.",
+        _ => "Removing this plugin deletes its saved settings and pairing data. You may need to pair again after reinstalling.",
+    }
+}
+
+fn full_plugin_row(
+    index: usize,
+    entry: &Entry,
+    p: &PluginStep,
+    narrow: bool,
+    cx: &mut Context<Setup>,
+) -> AnyElement {
+    if !entry.protected_apple_tv()
+        && entry.installed.is_some()
+        && entry.installed == p.confirm_remove
+    {
+        let enabled = p.busy.is_none();
+        return div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(notice_card(
+                theme::warning(),
+                format!("Remove {}?", entry.name()),
+                removal_warning(entry.id()),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(row_button(
+                        ("cancel-plugin-remove", index),
+                        "Cancel",
+                        false,
+                        enabled,
+                        cx,
+                        |this, cx| {
+                            this.plugins.confirm_remove = None;
+                            cx.notify();
+                        },
+                    ))
+                    .child(row_button(
+                        ("confirm-plugin-remove", index),
+                        "Remove and delete data",
+                        false,
+                        enabled,
+                        cx,
+                        move |this, cx| this.plugin_remove(index, true, cx),
+                    )),
+            )
+            .into_any_element();
+    }
+    plugin_row(index, entry, None, p.busy.as_ref(), narrow, cx).into_any_element()
+}
+
 /// One plugin: its name, version and state, what it does, and its buttons.
 /// `suggested`: shown for a thing picked, with its role and what it does for it (element ids
 /// apart from the full list's).
@@ -2232,7 +2312,7 @@ fn plugin_row(
             false,
             free_hand,
             cx,
-            move |this, cx| this.plugin_remove(index, cx),
+            move |this, cx| this.plugin_remove(index, false, cx),
         ));
     }
     let mut text =
@@ -2638,7 +2718,7 @@ pub(crate) mod sim {
                 total_bytes: 8_000_000,
             }),
         };
-        let entries = plugins::library(plugins::built_in(), market(), &on_hub);
+        let entries = plugins::release_library(market(), &on_hub);
         (on_hub, entries)
     }
 
@@ -2777,6 +2857,104 @@ pub(crate) mod sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_rows_and_clicks_ignore_previews_and_keep_community_plugins() {
+        let hub: OnHub = serde_json::from_value(serde_json::json!({
+            "platform":"v4","ipv6_available":true,"plugins":[]
+        }))
+        .unwrap();
+        let market = serde_json::json!({"marketplace":[
+            {"id":"apple-tv", "name":"Apple TV", "platform":"v4","compatible":true,
+             "repository":plugins::api::PREVIEW_CATALOG,"version":"1.1.1","unpacked_bytes":58626,
+             "homepage":"https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv",
+             "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.1/apple-tv-plugin.tar.gz","sha256":"a".repeat(64)},
+            {"id":"harmony-matter","name":"Matter","platform":"v4","compatible":true,
+             "repository":plugins::api::PREVIEW_CATALOG,"version":"0.3.2","unpacked_bytes":1200000,
+             "homepage":"https://github.com/avias8/harmony-matter",
+             "download_url":"https://github.com/avias8/harmony-matter/releases/download/v0.3.2/harmony-matter.tar.gz","sha256":"b".repeat(64)},
+            {"id":"roku-ecp","name":"Roku","version":"1.0.0","compatible":true,
+             "download_url":"https://example.invalid/roku.tar.gz","sha256":"c".repeat(64)}
+        ]});
+        let offers = plugins::api::read_marketplace(200, market.to_string().as_bytes()).unwrap();
+        assert_eq!(offers.len(), 3);
+        let rows = plugins::release_library(offers.clone(), &hub);
+        let preview = plugins::library(plugins::built_in(), offers.clone(), &hub);
+        for (id, pin, newer) in [
+            ("apple-tv", "1.1.0", "1.1.1"),
+            (matter::MATTER_ID, "0.3.1", "0.3.2"),
+        ] {
+            let row = rows.iter().find(|e| e.id() == id).unwrap();
+            let pinned = row.offer.as_ref().unwrap();
+            assert_eq!(pinned.version, pin);
+            assert!(install_allowed(&hub, pinned, None));
+            // The same fixture really would have been promoted by the old path.
+            let promoted = preview
+                .iter()
+                .find(|e| e.id() == id)
+                .unwrap()
+                .offer
+                .as_ref()
+                .unwrap();
+            assert_eq!(promoted.version, newer);
+            assert!(!install_allowed(&hub, promoted, None));
+            let mut tampered = pinned.clone();
+            tampered.sha256 = "0".repeat(64);
+            assert!(!install_allowed(&hub, &tampered, None));
+            let mut newer_hub = hub.clone();
+            newer_hub.plugins.push(
+                serde_json::from_value(serde_json::json!({
+                    "id":id,"name":id,"version":newer,"manifest":{"homepage":promoted.homepage}
+                }))
+                .unwrap(),
+            );
+            assert!(!install_allowed(
+                &newer_hub,
+                pinned,
+                newer_hub.plugins.first()
+            ));
+        }
+        let roku = rows.iter().find(|e| e.id() == "roku-ecp").unwrap();
+        assert!(install_allowed(&hub, roku.offer.as_ref().unwrap(), None));
+    }
+
+    #[test]
+    fn stale_or_private_apple_tv_cannot_pass_the_pre_write_check() {
+        let offer = plugins::built_in()
+            .into_iter()
+            .find(|o| o.id == "apple-tv")
+            .unwrap();
+        let mut hub:OnHub=serde_json::from_value(serde_json::json!({
+            "platform":"v4","plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.0.1",
+            "enabled":true,"running":true,"manifest":{"homepage":offer.homepage,"author":offer.author}}]
+        })).unwrap();
+        let selected = hub.plugins[0].clone();
+        assert!(unchanged(&hub, "apple-tv", Some(&selected)));
+        assert!(install_allowed(&hub, &offer, Some(&selected)));
+        assert!(!install_allowed(&hub, &offer, None));
+        for source in [
+            None,
+            Some("https://github.com/avias8/apple-tv-companion"),
+            Some("https://github.com/iranl/harmony-ng-plugins/tree/main/another-app"),
+        ] {
+            hub.plugins[0].manifest.as_mut().unwrap().homepage = source.map(String::from);
+            assert!(!unchanged(&hub, "apple-tv", Some(&selected)));
+            assert!(!unchanged(&hub, "apple-tv", hub.plugins.first()));
+            assert!(!install_allowed(&hub, &offer, hub.plugins.first()));
+        }
+        hub.plugins.clear();
+        assert!(!unchanged(&hub, "apple-tv", Some(&selected)));
+        hub.plugins.extend([selected.clone(), selected.clone()]);
+        assert!(!unchanged(&hub, "apple-tv", Some(&selected)));
+    }
+
+    #[test]
+    fn removal_explains_data_loss_before_confirmation() {
+        assert!(removal_warning("apple-tv").contains("pairing data"));
+        assert!(removal_warning(matter::MATTER_ID).contains("home connections"));
+        assert!(removal_warning(plugins::PS3_BD_REMOTE_ID).contains("Bluetooth pairings"));
+        assert!(text::removed("Apple TV").contains("pairing again"));
+    }
 
     #[test]
     fn the_simulated_hub_installs_and_removes() {
