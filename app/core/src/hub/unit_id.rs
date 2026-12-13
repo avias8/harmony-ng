@@ -32,6 +32,11 @@ else
 fi"#;
 
 impl UnitId {
+    /// Network login after installation must use the same physical unit.
+    pub fn matches_account(self, selected: &super::account::Target) -> bool {
+        selected.matches_factory_digest(&self.0)
+    }
+
     pub fn from_serial(serial: &str) -> Option<Self> {
         let bytes = serial.as_bytes();
         if bytes.len() != 21

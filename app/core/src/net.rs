@@ -83,6 +83,11 @@ impl Host {
             .strip_prefix('[')
             .and_then(|t| t.strip_suffix(']'))
             .unwrap_or(text);
+        // This name is an AutoFill identifier only. Keep every Setup path,
+        // including older Hub transports, from treating it as a Hub.
+        if hng_hub_account::reserved(bare) {
+            return Err(NetError::BadAddress(text.to_owned()));
+        }
         if bare.parse::<IpAddr>().is_ok() {
             return Ok(Self(bare.to_owned()));
         }
@@ -457,6 +462,8 @@ mod tests {
         for bad in [
             "",
             "http://192.168.1.10",
+            "HARMONY-NG.downwithmusk.ca",
+            hng_hub_account::AUTOFILL_HOST,
             "192.168.1.10:8089",
             "a b",
             "-x.local",
