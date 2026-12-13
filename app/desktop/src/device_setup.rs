@@ -33,7 +33,7 @@ pub struct DeviceSetup {
     pub name: Entity<TextField>,
     pub fields: Vec<(ConfigField, Entity<TextField>)>,
     pub code: Entity<TextField>,
-    pairing_host: String,
+    apple_target: Option<pair::AppleTvTarget>,
     /// The settings that are not essential, shown.
     pub more: bool,
     pub pairing: PairState,
@@ -57,6 +57,10 @@ impl DeviceSetup {
             .host_field()
             .map(|f| self.text_of(&f.key, cx))
             .unwrap_or_default()
+    }
+
+    fn apple_target(&self, cx: &App) -> Result<pair::AppleTvTarget, &'static str> {
+        pair::AppleTvTarget::parse(&self.host(cx), &self.text_of("port", cx))
     }
 
     fn busy(&self) -> bool {
@@ -147,7 +151,7 @@ impl Setup {
             name,
             fields,
             code,
-            pairing_host: String::new(),
+            apple_target: None,
             more: false,
             pairing: PairState::Idle,
             saving: false,
@@ -186,12 +190,25 @@ impl Setup {
             return;
         }
         d.problem = None;
-        d.pairing_host = host.clone();
+        let call = if d.id == "apple-tv" {
+            let target = match d.apple_target(cx) {
+                Ok(target) => target,
+                Err(message) => {
+                    d.problem = Some(Stop::new("Check the Apple TV address and port", message));
+                    cx.notify();
+                    return;
+                }
+            };
+            let call = target.request(&spec, None);
+            d.apple_target = Some(target);
+            call
+        } else {
+            pair::start(&d.id, &spec, &host)
+        };
         d.pairing = PairState::Starting;
         let id = d.id.clone();
         let backend = self.backend;
         let task = cx.spawn(async move |this, cx| {
-            let call = pair::start(&id, &spec, &host);
             let first = {
                 let (session, id) = (session.clone(), id.clone());
                 cx.background_executor()
@@ -269,11 +286,15 @@ impl Setup {
             cx.notify();
             return;
         }
-        if d.id == "apple-tv" && d.pairing_host != d.host(cx) {
+        if d.id == "apple-tv"
+            && !d
+                .apple_target(cx)
+                .is_ok_and(|t| d.apple_target.as_ref() == Some(&t))
+        {
             d.pairing = PairState::Idle;
             d.code.update(cx, |f, cx| f.set_text("", cx));
             d.problem = Some(Stop::new(
-                "The address changed",
+                "The address or port changed",
                 "Pair again with this Apple TV.",
             ));
             cx.notify();
@@ -282,10 +303,13 @@ impl Setup {
         d.code.update(cx, |f, cx| f.set_text("", cx));
         d.problem = None;
         d.pairing = PairState::SendingCode;
-        let (id, host) = (d.id.clone(), d.host(cx));
+        let id = d.id.clone();
+        let call = match &d.apple_target {
+            Some(target) => target.request(&spec, Some(&code)),
+            None => pair::pin(&id, &spec, &d.host(cx), &code),
+        };
         let backend = self.backend;
         let task = cx.spawn(async move |this, cx| {
-            let call = pair::pin(&id, &spec, &host, &code);
             let answer = cx
                 .background_executor()
                 .spawn(async move { pair_call(backend, &session, &id, call) })
@@ -322,10 +346,15 @@ impl Setup {
             cx.notify();
             return;
         }
-        if d.id == "apple-tv" && d.pairing == PairState::Paired && d.pairing_host != d.host(cx) {
+        if d.id == "apple-tv"
+            && d.pairing == PairState::Paired
+            && !d
+                .apple_target(cx)
+                .is_ok_and(|t| d.apple_target.as_ref() == Some(&t))
+        {
             d.pairing = PairState::Idle;
             d.problem = Some(Stop::new(
-                "The address changed",
+                "The address or port changed",
                 "Pair again with this Apple TV before adding it.",
             ));
             cx.notify();
@@ -401,7 +430,13 @@ impl Setup {
         } else if code_step {
             content = content.child(details_card(vec![
                 ("Device", d.name.read(cx).text().trim().to_owned()),
-                ("Apple TV address", d.pairing_host.clone()),
+                (
+                    "Apple TV address",
+                    d.apple_target
+                        .as_ref()
+                        .map(|t| t.address())
+                        .unwrap_or_default(),
+                ),
             ]));
             if let Some(spec) = &d.spec {
                 content = content.child(pairing_section(d, spec, cx));
@@ -492,7 +527,7 @@ impl Setup {
         } else if apple {
             Message::new(
                 "Set up Apple TV",
-                "Wake your Apple TV and enter its network address from Settings › Network.",
+                "Wake your Apple TV and enter its address from Settings › Network. Setup finds the port automatically. You can enter it under More settings.",
             )
         } else {
             text::device_heading(&d.definition.display_name)

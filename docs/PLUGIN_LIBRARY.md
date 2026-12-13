@@ -116,8 +116,19 @@ x.y.z release from the fork's preview catalog. The Hub sets the catalog URL and
 compatibility. Setup checks both, the v4 platform, matching homepage, exact fork
 release URL, unpacked size and SHA-256 format. The Hub checks the downloaded bytes
 against that digest. The built-in identity and pairing instructions stay in place.
-An Apple TV installation with missing or conflicting source information cannot be
-updated from the card. This protection applies to Setup. Other clients may differ.
+The public Apple TV 1.1.0 manifest lists the original project's Apple TV homepage.
+Setup recognizes that exact path and the matching path in the avias8 fork as the
+same device plugin. The release URL and preview catalog must still belong to
+the fork. If the installed homepage is missing or belongs to another repository,
+Setup blocks the update even if the author's name matches. This protects the
+private Companion plugin, which has a different pairing format.
+
+After installation, desktop Setup checks that Apple TV is running with a device
+definition, commands, a host field and a four-digit PIN prompt. It uses the same
+host and optional Companion port when starting pairing, submitting the PIN and
+saving the device. An empty port or zero selects discovery. Changing the endpoint
+requires another pairing attempt. The PIN stays a string and is never a device
+setting.
 
 Versions compare part by part as numbers (`0.10.0` after `0.9.1`).
 

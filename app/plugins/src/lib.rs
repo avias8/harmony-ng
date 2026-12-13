@@ -257,9 +257,22 @@ pub enum State {
     OtherSource { installed: String },
 }
 
+// The released 1.1.0 manifest retained the upstream homepage. Only these exact
+// two paths describe the transition to the fork, never our private Companion app.
+const APPLE_TV_ORIGINAL: &str = "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv";
+const APPLE_TV_FORK: &str = "https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv";
+
+fn apple_tv_transition(id: &str, a: &str, b: &str) -> bool {
+    id == "apple-tv"
+        && matches!(
+            (a, b),
+            (APPLE_TV_ORIGINAL, APPLE_TV_FORK) | (APPLE_TV_FORK, APPLE_TV_ORIGINAL)
+        )
+}
+
 /// Whether an installed plugin and an offer of the same id are one plugin: their homepages'
 /// repositories (`github.com/owner/repo`, whatever the path after it), else their authors.
-/// Without source metadata the Apple TV entry is protected from replacement.
+/// For Apple TV the homepage is required because another plugin shares its id.
 /// (The Hub records where it installed a plugin from in `.source.json`, but `GET /api/plugins`
 /// does not report it.)
 pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
@@ -285,7 +298,12 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
         given(manifest.and_then(|m| m.homepage.as_ref())),
         given(offer.homepage.as_ref()),
     ) {
-        return repo(a) == repo(b);
+        return repo(a) == repo(b) || apple_tv_transition(&installed.id, a, b);
+    }
+    // The private Companion plugin shares the public id. An author alone is
+    // insufficient to identify which pairing format is already on the Hub.
+    if installed.id == "apple-tv" {
+        return false;
     }
     if let (Some(a), Some(b)) = (
         given(manifest.and_then(|m| m.author.as_ref())),
@@ -293,9 +311,7 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     ) {
         return person(a) == person(b);
     }
-    // Two incompatible Apple TV implementations share this id. An unknown origin
-    // must not turn the private Companion plugin into a catalog update.
-    installed.id != "apple-tv"
+    true
 }
 
 impl Entry {
@@ -396,7 +412,12 @@ fn fork_update(pin: &Offer, candidate: &Offer) -> bool {
         || candidate.id != pin.id
         || candidate.kind != pin.kind
         || !candidate.compatible
-        || candidate.homepage != pin.homepage
+        || (candidate.homepage != pin.homepage
+            && !apple_tv_transition(
+                &pin.id,
+                pin.homepage.as_deref().unwrap_or_default(),
+                candidate.homepage.as_deref().unwrap_or_default(),
+            ))
         || !matches!(candidate.unpacked_bytes, Some(1..))
         || v.split('.').count() != 3
         || !v
@@ -426,6 +447,7 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
             .max_by(|a, b| compare_versions(&a.version, &b.version))
         {
             pin.version.clone_from(&newer.version);
+            pin.homepage.clone_from(&newer.homepage);
             pin.download_url.clone_from(&newer.download_url);
             pin.sha256.clone_from(&newer.sha256);
             pin.unpacked_bytes = newer.unpacked_bytes;
@@ -687,6 +709,50 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn apple_tv_fork_upgrade_keeps_public_lineage_and_protects_private_pairing() {
+        let mut hub: OnHub = serde_json::from_value(serde_json::json!({
+            "platform":"v4", "plugins":[{
+                "id":"apple-tv", "name":"Apple TV", "version":"1.1.0",
+                "manifest":{"homepage":APPLE_TV_ORIGINAL}
+            }]
+        }))
+        .unwrap();
+        let catalog = serde_json::json!({"marketplace":[{
+            "id":"apple-tv","name":"Apple TV","version":"1.1.1","homepage":APPLE_TV_FORK,
+            "repository":api::PREVIEW_CATALOG,"platform":"v4","kind":"device","compatible":true,
+            "unpacked_bytes":59000,"sha256":"a".repeat(64),
+            "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.1/apple-tv-plugin.tar.gz"
+        }]});
+        let offers = api::read_marketplace(200, catalog.to_string().as_bytes()).unwrap();
+        let entry = |h: &OnHub| {
+            library(built_in(), offers.clone(), h)
+                .into_iter()
+                .find(|e| e.id() == "apple-tv")
+                .unwrap()
+        };
+        let e = entry(&hub);
+        assert_eq!(e.kind(), Some(Kind::Device));
+        assert_eq!(e.offer.unwrap().homepage.as_deref(), Some(APPLE_TV_FORK));
+        assert!(entry(&hub).can_install());
+        hub.plugins[0].version = "0.2.0".into();
+        for origin in [Some("https://github.com/avias8/apple-tv-companion"), None] {
+            hub.plugins[0].manifest.as_mut().unwrap().homepage = origin.map(String::from);
+            assert!(!entry(&hub).can_install());
+        }
+        hub.plugins[0].manifest.as_mut().unwrap().homepage = Some(APPLE_TV_FORK.into());
+        hub.plugins[0].version = "1.1.1".into();
+        let offline = library(built_in(), vec![], &hub);
+        assert_eq!(
+            offline
+                .iter()
+                .find(|e| e.id() == "apple-tv")
+                .unwrap()
+                .state(),
+            State::Current
+        );
+    }
+
+    #[test]
     fn only_the_pins_can_offer_matter_and_apple_tv() {
         let hub: OnHub =
             serde_json::from_str(r#"{"platform":"v4","ipv6_available":true,"plugins":[]}"#)
@@ -793,12 +859,19 @@ pub(crate) mod tests {
             None,
         ));
         assert!(same_source(&ours, &upstream));
-        // no homepage on one side: the authors decide
+        // An author alone cannot identify which Apple TV plugin was installed.
         ours.manifest = Some(manifest(None, Some("harmony-ng contributors")));
         assert!(!same_source(&ours, &upstream));
         ours.manifest = Some(manifest(None, Some(" harmony-ng community")));
-        assert!(same_source(&ours, &upstream));
+        assert!(!same_source(&ours, &upstream));
         ours.manifest = None;
+        assert!(!same_source(&ours, &upstream));
+        // Other plugins still fall back to comparing authors.
+        ours.id = "other".into();
+        upstream.id = ours.id.clone();
+        ours.manifest = Some(manifest(None, Some(" harmony-ng community")));
+        assert!(same_source(&ours, &upstream));
+        ours.manifest = Some(manifest(None, Some("other author")));
         assert!(!same_source(&ours, &upstream));
     }
 

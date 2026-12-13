@@ -319,15 +319,26 @@ fn install_offer(
 
 /// An HTTP success only acknowledges the request. Verify the Hub's actual inventory.
 fn verify_install(offer: &Offer, hub: &OnHub) -> Result<(), Stop> {
-    if !hub
-        .plugins
-        .iter()
-        .any(|p| p.id == offer.id && p.version == offer.version && p.compatible && p.enabled)
-    {
+    if !hub.plugins.iter().any(|p| {
+        p.id == offer.id
+            && p.version == offer.version
+            && p.compatible
+            && p.enabled
+            && (offer.id != "apple-tv"
+                || (p.running
+                    && plugins::same_source(p, offer)
+                    && p.manifest.as_ref().is_some_and(|m| m.kind == Kind::Device)
+                    && p.pairing().is_some_and(|s| {
+                        s.kind == pair::PairKind::PinDisplay && s.pin_length == Some(4)
+                    })
+                    && p.device_definition.as_ref().is_some_and(|d| {
+                        d.host_field().is_some() && !d.default_commands.is_empty()
+                    })))
+    }) {
         return Err(Stop::new(
             "Installation could not be confirmed",
             format!(
-                "The Hub did not report an enabled copy of {} {}. Check Plugins before retrying.",
+                "The Hub did not confirm a usable copy of {} {}. Check Plugins before retrying.",
                 offer.name, offer.version
             ),
         ));
@@ -2823,12 +2834,38 @@ mod tests {
     }
 
     #[test]
+    fn apple_tv_install_requires_a_running_device_with_a_four_digit_prompt() {
+        let offer = plugins::built_in()
+            .into_iter()
+            .find(|o| o.id == "apple-tv")
+            .unwrap();
+        let (def, mut manifest) = sim::manifest("apple-tv");
+        manifest.as_mut().unwrap().homepage = offer.homepage.clone();
+        let mut hub: OnHub = serde_json::from_value(serde_json::json!({"platform":"v4","plugins":[{
+            "id":"apple-tv","name":"Apple TV","version":offer.version,"enabled":true,"running":true
+        }]}))
+        .unwrap();
+        hub.plugins[0].manifest = manifest;
+        hub.plugins[0].device_definition = def;
+        assert!(verify_install(&offer, &hub).is_ok());
+        hub.plugins[0].running = false;
+        assert!(verify_install(&offer, &hub).is_err());
+        hub.plugins[0].running = true;
+        hub.plugins[0].manifest.as_mut().unwrap().kind = Kind::Remote;
+        assert!(verify_install(&offer, &hub).is_err());
+        hub.plugins[0].manifest.as_mut().unwrap().kind = Kind::Device;
+        hub.plugins[0].manifest.as_mut().unwrap().pairing = None;
+        assert!(verify_install(&offer, &hub).is_err());
+    }
+
+    #[test]
     fn apple_tv_preview_pairs_and_saves_real_commands_without_a_pin_in_the_device() {
         let (def, manifest) = sim::manifest("apple-tv");
         let def = def.unwrap();
         let spec = manifest.unwrap().pairing.unwrap();
         let host = "192.0.2.42";
-        let start = pair::start("apple-tv", &spec, host);
+        let target = pair::AppleTvTarget::parse(host, "49153").unwrap();
+        let start = target.request(&spec, None);
         assert_eq!(
             pair::next(
                 spec.kind,
@@ -2838,7 +2875,7 @@ mod tests {
             pair::Next::EnterCode
         );
         for (code, expected) in [("1234", false), ("0420", true)] {
-            let call = pair::pin("apple-tv", &spec, host, code);
+            let call = target.request(&spec, Some(code));
             assert_eq!(
                 matches!(
                     pair::next(spec.kind, &sim::pair("apple-tv", &call.body.unwrap()), true),
@@ -2847,7 +2884,11 @@ mod tests {
                 expected
             );
         }
-        let cfg = def.config(&[("host".to_owned(), host.to_owned())]);
+        let cfg = def.config(&[
+            ("host".to_owned(), host.to_owned()),
+            ("port".into(), "49153".into()),
+        ]);
+        assert_eq!(cfg["port"], 49153);
         let body = pair::save_device("apple-tv", &def, "Apple TV", &cfg)
             .body
             .unwrap();

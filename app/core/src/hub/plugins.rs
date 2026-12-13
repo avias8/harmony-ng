@@ -10,9 +10,9 @@
 
 pub use hng_plugins::api::Problem;
 pub use hng_plugins::{
-    api, built_in, compare_versions, devices, fits, library, matter, missing, pair, shown_size,
-    text, Auth, BundledAction, Entry, Installed, Kind, Manifest, NoRoom, Offer, OnHub, Pairing,
-    Source, State, Storage, PS3_BD_REMOTE_ID, RESERVE,
+    api, built_in, compare_versions, devices, fits, library, matter, missing, pair, same_source,
+    shown_size, text, Auth, BundledAction, Entry, Installed, Kind, Manifest, NoRoom, Offer, OnHub,
+    Pairing, Source, State, Storage, PS3_BD_REMOTE_ID, RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};

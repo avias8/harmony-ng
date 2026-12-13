@@ -173,6 +173,63 @@ pub fn must_pair(spec: Option<&PairSpec>) -> bool {
     spec.is_some_and(|s| s.supported && matches!(s.kind, PairKind::PinDisplay | PairKind::Confirm))
 }
 
+/// Keep the same Companion Link endpoint through both requests and the saved
+/// configuration. A blank port and zero both mean automatic discovery.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppleTvTarget {
+    host: String,
+    port: u16,
+}
+
+impl AppleTvTarget {
+    pub fn parse(host: &str, port: &str) -> Result<Self, &'static str> {
+        let host = host.trim();
+        // The Hub and plugin both have a 64-byte host buffer including the terminator.
+        if host.is_empty()
+            || host.len() > 63
+            || host.starts_with(['.', '-'])
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        {
+            return Err("Enter the Apple TV IP address or host name without a URL or port (up to 63 characters).");
+        }
+        const INVALID_PORT: &str =
+            "Use a port from 1 to 65535 or leave it blank for automatic discovery.";
+        let port = match port.trim() {
+            "" => 0,
+            s if s.bytes().all(|b| b.is_ascii_digit()) => {
+                s.parse::<u16>().map_err(|_| INVALID_PORT)?
+            }
+            _ => return Err(INVALID_PORT),
+        };
+        Ok(Self {
+            host: host.into(),
+            port,
+        })
+    }
+
+    pub fn address(&self) -> String {
+        if self.port == 0 {
+            self.host.clone()
+        } else {
+            format!("{}:{}", self.host, self.port)
+        }
+    }
+
+    pub fn request(&self, spec: &PairSpec, pin: Option<&str>) -> Call {
+        let mut body = json!({"id":"apple-tv", "host": self.host, "action": "start"});
+        if self.port != 0 {
+            body["port"] = json!(self.port);
+        }
+        if let Some(code) = pin {
+            body["action"] = json!("pin");
+            body["pin"] = json!(code.trim());
+        }
+        pair_call(body, spec)
+    }
+}
+
 /// Starts a pairing (`action: start`): the plugin starts if it is not running. `host` is sent
 /// whenever the spec needs one (so wol's Find MAC works).
 pub fn start(id: &str, spec: &PairSpec, host: &str) -> Call {
@@ -417,6 +474,38 @@ mod tests {
         assert_eq!(c.get("host"), Some(&json!("192.168.1.80")));
         assert_eq!(c.get("idle_timeout_s"), Some(&json!(0)));
         assert!(!c.contains_key("account_id"));
+    }
+
+    #[test]
+    fn apple_tv_keeps_its_port_and_leading_zero_across_both_steps() {
+        let spec = spec(r#"{"type":"pin_display","pin_length":4}"#);
+        let tv = AppleTvTarget::parse(" den.local ", " 49153 ").unwrap();
+        let body = |tv: &AppleTvTarget, pin| {
+            let call = tv.request(&spec, pin);
+            assert_eq!(call.path, "/api/plugins/pair");
+            serde_json::from_str::<Value>(&call.body.unwrap()).unwrap()
+        };
+        assert_eq!(tv.address(), "den.local:49153");
+        assert_eq!(
+            body(&tv, None),
+            json!({"id":"apple-tv", "action":"start","host":"den.local","port":49153})
+        );
+        assert_eq!(
+            body(&tv, Some("0420")),
+            json!({"id":"apple-tv","action":"pin","host":"den.local","port":49153,"pin":"0420"})
+        );
+        let auto = AppleTvTarget::parse("den.local", "").unwrap();
+        assert_eq!(AppleTvTarget::parse("den.local", "0").unwrap(), auto);
+        assert_ne!(tv, auto);
+        assert_ne!(tv, AppleTvTarget::parse("den.local", "49154").unwrap());
+        assert_ne!(tv, AppleTvTarget::parse("bed.local", "49153").unwrap());
+        assert!(body(&auto, None).get("port").is_none());
+        for bad in ["-1", "+1", "0.5", "1e2", "65536", "NaN"] {
+            assert!(AppleTvTarget::parse("den.local", bad).is_err());
+        }
+        for bad in ["", "http://den.local", "den.local:55", &"a".repeat(64)] {
+            assert!(AppleTvTarget::parse(bad, "").is_err());
+        }
     }
 
     #[test]
