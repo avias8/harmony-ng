@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use hng_core::hub::backup::{self, BackupError};
 use hng_core::hub::deploy::{self, DeployError, StockOutcome, StockSetup};
-use hng_core::hub::root::{self, RootError, SshWait, Stage};
+use hng_core::hub::root;
+#[cfg(not(feature = "owner-setup"))]
+use hng_core::hub::root::{RootError, SshWait, Stage};
 use hng_core::hub::status::{self, System};
 use hng_core::hub::system::{self, Mode, SystemError};
 use hng_core::hub::unit_id::UnitId;
@@ -52,6 +54,8 @@ impl Phase {
     pub fn title(self) -> &'static str {
         match self {
             Self::Network => "Check the installation files and Hub",
+            Self::Key if cfg!(feature = "owner-setup") => "Check this PC’s owner key",
+            Self::Root if cfg!(feature = "owner-setup") => "Verify access to the selected Hub",
             Self::Key => "Make this computer's key for the Hub",
             Self::Root => "Open the Hub for the install",
             Self::Backup => "Back up the Logitech setup",
@@ -72,6 +76,8 @@ impl Phase {
     pub fn doing(self) -> &'static str {
         match self {
             Self::Network => "asking the Hub",
+            Self::Key if cfg!(feature = "owner-setup") => "checking the existing key",
+            Self::Root if cfg!(feature = "owner-setup") => "checking the Hub’s identity",
             Self::Key => "making the key",
             Self::Root => "the Hub restarts",
             Self::Backup => "copying to this computer",
@@ -197,6 +203,9 @@ pub fn run(
                 find_on_network(target)
             }
             Phase::Key => owner_key(),
+            #[cfg(feature = "owner-setup")]
+            Phase::Root => verify_owner_access(target),
+            #[cfg(not(feature = "owner-setup"))]
             Phase::Root => open_hub(target, progress),
             Phase::Backup => back_up(target, progress),
             Phase::System => switch_system(target, progress),
@@ -257,7 +266,55 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
     })
 }
 
+/// Local availability only. Access and session identity still need to be verified on the Hub.
+pub(crate) fn has_owner_key() -> bool {
+    owner_key::ssh_dir()
+        .and_then(|dir| owner_key::find(&dir))
+        .is_ok_and(|key| key.is_some())
+}
+
+/// The Windows release only reads an existing key. Never create or install a key here.
+#[cfg(feature = "owner-setup")]
+fn owner_key() -> Result<Ran, Stop> {
+    let dir = owner_key::ssh_dir().map_err(|_| missing_key())?;
+    require_owner_key(&dir)
+}
+
+#[cfg(feature = "owner-setup")]
+fn missing_key() -> Stop {
+    Stop::new(
+        "Use the PC with your Hub’s owner key",
+        "This Hub must already accept this PC’s Harmony owner key. Setup cannot unlock a factory Hub or create access. Your firmware is unchanged.",
+    )
+}
+
+#[cfg(feature = "owner-setup")]
+fn require_owner_key(dir: &Path) -> Result<Ran, Stop> {
+    owner_key::find(dir)
+        .ok()
+        .flatten()
+        .ok_or_else(missing_key)?;
+    Ok(Ran::done("existing key found"))
+}
+
+/// Authenticate before taking a backup. Recheck the same identity at every later connection.
+#[cfg(feature = "owner-setup")]
+fn verify_owner_access(target: &Target) -> Result<Ran, Stop> {
+    target.unit()?;
+    let host = host(target)?;
+    let setup = ssh_setup()?;
+    let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+        .map_err(|error| {
+            let mut stop = ssh_stop(&error);
+            stop.detail.push_str(" This preview requires existing owner access. It cannot enable SSH on a factory Hub.");
+            stop
+        })?;
+    target.verify_session(&mut session)?;
+    Ok(Ran::done("owner access and Hub identity verified"))
+}
+
 /// This computer's key for its Hubs, the one the Python tools use too; made when there is none.
+#[cfg(not(feature = "owner-setup"))]
 fn owner_key() -> Result<Ran, Stop> {
     let key = owner_key::ssh_dir()
         .and_then(|dir| owner_key::find_or_create(&dir))
@@ -340,10 +397,10 @@ fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
 
 pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
     let manifest = include_str!("../assets/hub-files.json");
-    if cfg!(feature = "upgrade-only") {
+    if cfg!(any(feature = "upgrade-only", feature = "owner-setup")) {
         let mut pins: std::collections::BTreeMap<String, String> =
             serde_json::from_str(manifest).map_err(|e| e.to_string())?;
-        // The upgrade archive never includes host Python tools. All deployed files stay pinned.
+        // Windows downloads omit the host Python tools. All deployed files stay pinned.
         pins.retain(|path, _| !path.ends_with(".py"));
         let filtered = serde_json::to_string(&pins).map_err(|e| e.to_string())?;
         return hng_core::hub::preflight::verify_pins(folder, &filtered);
@@ -376,6 +433,7 @@ fn preflight(target: &Target) -> Result<(), Stop> {
 
 /// Check the device again on the same USB handle used for the operation. After a
 /// system switch USB may be unavailable, so a retry needs a verified SSH session.
+#[cfg(not(feature = "owner-setup"))]
 fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let host = host(target)?;
     if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
@@ -969,6 +1027,8 @@ pub(crate) fn preview_version() -> &'static str {
 fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let (seconds, summary) = match phase {
         Phase::Network => (2, format!("at {}", target.address)),
+        Phase::Key if cfg!(feature = "owner-setup") => (1, "existing key found".to_owned()),
+        Phase::Root if cfg!(feature = "owner-setup") => (1, "owner access verified".to_owned()),
         Phase::Key => (1, "made".to_owned()),
         Phase::Root => (5, "SSH open".to_owned()),
         Phase::Backup => (4, "2.1 MB saved".to_owned()),
@@ -985,7 +1045,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         Phase::Check => (2, format!("version {}", preview_version())),
         other => return Err(not_an_install_phase(other)),
     };
-    if phase == Phase::Root {
+    if phase == Phase::Root && !cfg!(feature = "owner-setup") {
         for percent in (0..=100).step_by(25) {
             progress(format!("sending the SSH server, {percent}%"));
             std::thread::sleep(Duration::from_millis(500));
@@ -1066,6 +1126,19 @@ mod tests {
         assert!(touchscreen_notice(503, b"").is_none());
         assert!(touchscreen_notice(200, b"invalid").is_none());
         assert!(touchscreen_notice(200, br#"{"slots":[]}"#).is_none());
+    }
+
+    #[cfg(feature = "owner-setup")]
+    #[test]
+    fn missing_owner_key_stops_without_creating_files() {
+        let dir = std::env::temp_dir().join(format!("hng-owner-empty-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let result = require_owner_key(&dir);
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(matches!(result, Err(stop) if stop.detail.contains("already accept")));
+        assert_eq!(Phase::Key.title(), "Check this PC’s owner key");
+        assert_eq!(Phase::Root.title(), "Verify access to the selected Hub");
     }
 
     #[test]

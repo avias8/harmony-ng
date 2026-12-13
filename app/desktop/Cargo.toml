@@ -1,6 +1,6 @@
 [package]
 name = "hng-desktop"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 description = "The Harmony-NG installer: a desktop app for Windows and macOS (GPUI)"
@@ -14,7 +14,9 @@ name = "harmony-ng-setup"
 path = "src/main.rs"
 
 [features]
-upgrade-only = []
+upgrade-only = ["hng-core/remote-update-only"]
+# Windows USB setup for stock firmware with existing owner access, plus upgrades.
+owner-setup = ["hng-core/remote-update-only"]
 
 [dependencies]
 gpui = "0.3"

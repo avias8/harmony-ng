@@ -45,8 +45,10 @@ impl Review {
         }
     }
 
-    pub fn card(&self, cx: &mut Context<Setup>) -> impl IntoElement {
+    pub fn card(&self) -> impl IntoElement {
         let (title, detail) = match self {
+            Self::Unchecked if updates_only() => ("Do you rely on a touchscreen remote?".to_owned(),
+                "Setup can only update touchscreens already on Harmony-NG. If yours still runs Logitech software, keep both the remote and Hub on Logitech."),
             Self::Unchecked => ("Does your remote have a touchscreen?".to_owned(),
                 "Check it before changing your Hub. Touchscreen remotes need Harmony-NG installed separately. Conversion from Logitech software is unverified. Companion and Smart Control can pair directly."),
             Self::Stock(model) => (format!("Your {model} still runs Logitech software"),
@@ -60,32 +62,22 @@ impl Review {
             Self::Unknown => ("Remote compatibility unconfirmed".to_owned(),
                 "Check the remote again before changing the Hub if you depend on it."),
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .items_start()
-            .child(notice_card(
-                if matches!(self, Self::Verified(_)) {
-                    theme::live()
-                } else {
-                    theme::warning()
-                },
-                title,
-                detail,
-            ))
-            .child(secondary_button(
-                "check-before-hub",
-                "Check a remote",
-                cx,
-                |this, _, cx| this.open_handset(cx),
-            ))
+        notice_card(
+            if matches!(self, Self::Verified(_)) {
+                theme::live()
+            } else {
+                theme::warning()
+            },
+            title,
+            detail,
+        )
     }
 }
 
 fn next_action(state: State) -> Option<&'static str> {
     match state {
         State::Stock => Some("check"),
+        State::FirstInstall if updates_only() => Some("check"),
         State::FirstInstall => Some("first-install"),
         State::Update => Some("install"),
         _ => None,
@@ -101,7 +93,15 @@ fn simulated(state: State) -> Handset {
     }
 }
 
+pub(crate) fn updates_only() -> bool {
+    cfg!(any(feature = "owner-setup", feature = "upgrade-only"))
+        || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1")
+}
+
 pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, String> {
+    if updates_only() && !matches!(action, "bundle" | "check" | "install") {
+        return Err("upgrade_only".to_owned());
+    }
     let folder = hub.parent().ok_or("bundle")?;
     hng_core::remote::run(
         folder,
@@ -114,6 +114,7 @@ pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, 
 
 fn help(code: &str) -> &'static str {
     match code {
+        "stock" if updates_only() => "This preview only updates touchscreens already on Harmony-NG. If you rely on this remote, keep it and its Hub on Logitech software.",
         "stock" => "The remote reconnected in Logitech USB mode. Check the USB connection again.",
         "stock_identity" => "Logitech USB mode detected. Setup couldn’t confirm the remote’s identity and firmware. Wake the remote and check again.",
         "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
@@ -144,6 +145,10 @@ impl Setup {
     }
 
     pub fn handset_demo(&mut self, state: &str) {
+        if updates_only() && matches!(state, "handset-stock" | "handset-first-install") {
+            self.handset = Some(Page::Problem("stock".to_owned(), String::new()));
+            return;
+        }
         self.handset = Some(Page::Ready(simulated(match state {
             "handset-stock" => State::Stock,
             "handset-first-install" => State::FirstInstall,
@@ -168,9 +173,7 @@ impl Setup {
             Some(Page::Problem(_, token)) => ("check", token.clone(), Page::Checking),
             _ => return,
         };
-        let upgrading = cfg!(feature = "upgrade-only")
-            || self.upgrade.is_some()
-            || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1");
+        let upgrading = updates_only() || self.upgrade.is_some();
         if upgrading && !matches!(action, "check" | "install") {
             return;
         }
@@ -231,6 +234,9 @@ impl Setup {
     /// remote re-identifies as the same unit in first-install state and the normal install path
     /// (with its mandatory, verified backup) takes over.
     fn root_handset(&mut self, cx: &mut Context<Self>) {
+        if updates_only() {
+            return;
+        }
         let Some(Page::Ready(h)) = &self.handset else {
             return;
         };
@@ -295,10 +301,10 @@ impl Setup {
         };
         let review = self.flow == Some(Flow::Install);
         let standalone = self.flow.is_none();
-        let stock = matches!(page, Page::Ready(h) if h.state == State::Stock);
+        let stock = !updates_only() && matches!(page, Page::Ready(h) if h.state == State::Stock);
         let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
-            Page::Connect if self.upgrade.is_some() => ("Update your touchscreen remote".to_owned(),
+            Page::Connect if self.upgrade.is_some() || updates_only() => ("Update your touchscreen remote".to_owned(),
                 "Connect one charged Harmony-NG remote directly to your PC with a USB data cable. Use its USB network connection and the computer with its owner key. Checking won’t change it.", "Check remote"),
             Page::Connect if review => ("Check your touchscreen remote".to_owned(),
                 "Keep the Hub plugged in. Use a second USB data cable to connect one charged remote directly to this computer. Checking won’t install anything.", "Check remote"),
@@ -306,13 +312,14 @@ impl Setup {
                 "Connect one charged remote directly with a USB data cable. Setup will check the model and whether it can install Harmony-NG. Leave the charging dock disconnected.", "Check remote"),
             Page::Checking => ("Checking your remote".to_owned(),
                 "Setup is checking the model, USB connection and available space.", "Checking…"),
-            Page::Ready(h) if h.state == State::Stock => (format!("Convert your Harmony {model}?"),
+            Page::Ready(h) if updates_only() && h.state != State::Update => ("This remote needs Harmony-NG first".to_owned(),help("upgrade_only"),"Check again"),
+            Page::Ready(h) if !updates_only() && h.state == State::Stock => (format!("Convert your Harmony {model}?"),
                 "This remote is in Logitech USB mode. To install Harmony-NG, Setup first switches it to owner-authorized USB network access. This changes the remote’s software and restarts it. No backup is taken by this step — the install afterwards saves and verifies one before it replaces the interface.", "Convert and continue"),
             Page::Converting(_) => ("Switching the remote to USB network access".to_owned(),
                 "Converting the remote and waiting for it to restart once. Leave Setup open, keep the cable connected and keep your computer awake.", "Converting…"),
-            Page::Ready(h) if h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
+            Page::Ready(h) if !updates_only() && h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
                 "This replaces the Logitech interface on the remote. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
-            Page::Ready(_) if self.upgrade.is_some() => (format!("Update your Harmony {model}?"),
+            Page::Ready(_) if self.upgrade.is_some() || updates_only() => (format!("Update your Harmony {model}?"),
                 "Install the matching avias8 software. Setup saves and verifies a backup first, then restarts the remote and checks both files. Keep the USB cable connected.", "Back up and update"),
             Page::Ready(_) => (format!("Update your Harmony {model}?"),
                 "Setup will back up this remote on your computer, install the matching software and restart it. Keep it connected until verification finishes.", "Install on remote"),
@@ -324,6 +331,7 @@ impl Setup {
                 "Setup verified the remote software. You can now disconnect the remote. Keep the Hub connected and review its installation.", "Review Hub install"),
             Page::Done(_) => (format!("Harmony {model} is ready"),
                 "Setup verified the remote software. Press a button on the Remotes screen to test it. Choose Pair remote only if it isn’t already paired.", if standalone {"Choose a Hub"} else {"Test buttons"}),
+            Page::Problem(code, _) if code == "stock" && updates_only() => ("This remote still runs Logitech software".to_owned(),help(code),"Check again"),
             Page::Problem(code, _) => ("Check the remote".to_owned(),help(code),"Check again"),
         };
         let back = (!busy && (!done || standalone)).then(|| {
@@ -424,6 +432,16 @@ impl Setup {
 mod tests {
     use super::*;
 
+    #[cfg(any(feature = "owner-setup", feature = "upgrade-only"))]
+    #[test]
+    fn public_setup_rejects_non_update_actions_before_starting_a_helper() {
+        assert!(updates_only());
+        assert!(help("stock").contains("Logitech software"));
+        for action in ["root", "first_install", "first-install", "convert", "unknown"] {
+            assert!(matches!(run(std::path::Path::new(""), action, "x"), Err(e) if e == "upgrade_only"));
+        }
+    }
+
     #[test]
     fn hub_review_distinguishes_a_check_from_a_verified_install() {
         let mut review = Review::default();
@@ -446,7 +464,8 @@ mod tests {
     #[test]
     fn stock_can_only_recheck_and_install_requires_an_authorized_review() {
         assert_eq!(next_action(State::Stock), Some("check"));
-        assert_eq!(next_action(State::FirstInstall), Some("first-install"));
+        let first = if updates_only() { "check" } else { "first-install" };
+        assert_eq!(next_action(State::FirstInstall), Some(first));
         assert_eq!(next_action(State::Update), Some("install"));
         assert_eq!(next_action(State::Installed), None);
         assert_eq!(next_action(State::Bundle), None);

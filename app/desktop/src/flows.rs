@@ -192,6 +192,9 @@ impl Setup {
         if flow == Flow::Install {
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
+            self.missing_stock_key = cfg!(feature = "owner-setup")
+                && self.backend == Backend::Usb
+                && !install::has_owner_key();
             self.old_setup = None;
         } else {
             self.find_hubs(cx);
@@ -234,10 +237,18 @@ impl Setup {
         };
         let (heading, help) = match &self.detection {
             Detection::Found(status) => match status.system {
+                System::Stock { .. } if cfg!(feature = "owner-setup") => (
+                    "Set up your Logitech Hub",
+                    "Installation requires a Hub that already accepts this PC’s Harmony owner key. Setup can’t unlock an untouched Hub.",
+                ),
                 System::Stock { .. } => ("Your Hub is connected", "Check Wi-Fi and choose which settings to keep. You’ll review everything before installation."),
                 System::HarmonyNg => ("Your Hub runs Harmony-NG", "Upgrade your existing setup over Wi-Fi or manage this Hub."),
                 System::Unknown => ("Check the USB connection", "Setup could not identify the firmware. Wait for the Hub to start, then reconnect the data cable."),
             },
+            Detection::Looking if cfg!(feature = "owner-setup") => (
+                "Set up or upgrade your Hub",
+                "Connect a Logitech Hub with existing owner access by USB, or upgrade Harmony-NG over Wi-Fi. Both need your Hub’s owner key.",
+            ),
             Detection::Looking => ("Set up or upgrade your Hub", "Connect a new Hub by USB, or upgrade an existing Harmony-NG Hub over Wi-Fi."),
             Detection::Problem { .. } => ("Check the USB connection", "Resolve the connection issue below. Setup will check again automatically."),
         };
@@ -320,7 +331,7 @@ impl Setup {
                         .child(button)
                         .child(secondary_button(
                             "setup-remote",
-                            "Set up a remote",
+                            if cfg!(feature = "owner-setup") { "Update a remote" } else { "Set up a remote" },
                             cx,
                             |this, _, cx| this.open_handset(cx),
                         )),

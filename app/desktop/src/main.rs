@@ -91,6 +91,7 @@ struct Setup {
     focus: FocusHandle,
     wifi: WifiStep,
     install: InstallStep,
+    missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
     /// What to do with the setup made in Logitech's app; asked before the install starts.
@@ -207,6 +208,7 @@ impl Setup {
                 _scan: None,
             },
             install: InstallStep::default(),
+            missing_stock_key: false,
             narrow: false,
             old_setup: None,
             maintain: MaintainStep::new(cx),
@@ -240,6 +242,7 @@ impl Setup {
             return;
         }
         self.flow = Some(Flow::Install);
+        self.missing_stock_key = cfg!(feature = "owner-setup") && state == "owner-key-missing";
         if state == "connect-none" {
             // as if it had looked for half a minute already
             self.looking_since = Instant::now().checked_sub(Duration::from_secs(30));
@@ -323,7 +326,12 @@ impl Setup {
             "install-running" => {
                 self.go_to(INSTALL, window, cx);
                 let mut phases = vec![PhaseState::Pending; PHASES.len()];
-                for (i, summary) in ["at 192.168.1.50", "made", "SSH open"].iter().enumerate() {
+                let checks = if cfg!(feature = "owner-setup") {
+                    ["at 192.168.1.50", "existing key found", "owner access verified"]
+                } else {
+                    ["at 192.168.1.50", "made", "SSH open"]
+                };
+                for (i, summary) in checks.iter().enumerate() {
                     phases[i] = PhaseState::Done((*summary).to_owned());
                 }
                 phases[3] = PhaseState::Running;
@@ -674,7 +682,9 @@ impl Render for Setup {
             (None, _) => self.start_screen(cx).into_any_element(),
             (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),
             (Some(Flow::Install), WIFI) => self.wifi_step(window, cx).into_any_element(),
-            (Some(Flow::Install), INSTALL) => self.install_step(cx).into_any_element(),
+            (Some(Flow::Install), INSTALL) => self
+                .install_step(window.viewport_size().width < px(900.), cx)
+                .into_any_element(),
             (Some(Flow::Install), MATTER_STEP | DEVICE_STEP) => self.optional_step(cx),
             (Some(Flow::Install), _) => self.done_step(cx).into_any_element(),
             (Some(flow), flows::HUB) => self.hub_step(flow, cx).into_any_element(),
@@ -723,6 +733,7 @@ fn step_layout(
     content: impl IntoElement,
     footer: impl IntoElement,
 ) -> impl IntoElement {
+    let help = help.into();
     div()
         .flex_1()
         // no taller than the window below the top bar: the content column scrolls instead
@@ -763,12 +774,14 @@ fn step_layout(
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(question.into()),
                         )
-                        .child(
-                            div()
-                                .text_color(theme::text_variant())
-                                .line_height(px(22.0))
-                                .child(help.into()),
-                        )
+                        .when(!help.is_empty(), |v| {
+                            v.child(
+                                div()
+                                    .text_color(theme::text_variant())
+                                    .line_height(px(22.0))
+                                    .child(help),
+                            )
+                        })
                         .child(content),
                 ),
         )
@@ -809,7 +822,7 @@ fn top_bar(
         ("Matter", &["Hub", "Bridge", "Home app"])
     } else {
         (
-            flow.map_or("Harmony-NG Setup", Flow::title),
+            flow.map_or(concat!("Harmony-NG Setup  ·  ", env!("CARGO_PKG_VERSION")), Flow::title),
             flow.map_or(&[], Flow::steps),
         )
     };
@@ -912,12 +925,18 @@ impl Setup {
             } else {
                 HubLook::Searching
             }),
-            if found {
+            if stock && self.missing_stock_key {
+                "Use the PC with your owner key"
+            } else if found {
                 "Is this the right Hub?"
             } else {
                 "Plug in your Harmony Hub"
             },
-            if stock {
+            if stock && self.missing_stock_key {
+                "Setup couldn’t find a Harmony owner key on this PC. This Hub must already accept the key. Setup cannot unlock a factory Hub."
+            } else if stock && cfg!(feature = "owner-setup") {
+                "Keep just this Hub connected. Setup will verify its identity and existing owner access before backing it up. Factory Hubs without owner access cannot be installed."
+            } else if stock {
                 "Check the firmware and network address. Keep only this Hub connected by USB."
             } else if found {
                 "Setup needs a Hub running Logitech firmware. Return to the start screen to manage Harmony-NG."
@@ -930,7 +949,7 @@ impl Setup {
                     secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
                         .into_any_element(),
                 ),
-                primary_button("continue", "Check Wi-Fi", stock, cx, |this, window, cx| {
+                primary_button("continue", "Check Wi-Fi", stock && !self.missing_stock_key, cx, |this, window, cx| {
                     this.go_to(WIFI, window, cx)
                 }),
             ),
@@ -1393,7 +1412,7 @@ impl Setup {
         cx.notify();
     }
 
-    fn install_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn install_step(&self, single_column: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let back = |cx: &mut Context<Self>| {
             Some(
                 secondary_button("back", "Back", cx, |this, window, cx| {
@@ -1407,7 +1426,7 @@ impl Setup {
                 self.narrow,
                 hub_illustration(HubLook::Live),
                 "This Hub runs Harmony-NG already",
-                "There is nothing to install. Its web UI updates it.",
+                "Go back to the start screen and choose Upgrade Harmony-NG to check for an update.",
                 div(),
                 footer(back(cx), div()),
             )
@@ -1466,13 +1485,16 @@ impl Setup {
             .into_any_element();
         }
 
+        // On short screens, pin both import choices above the power warning.
+        // Neither the selected option nor the alternative can hide behind Start.
+        let compact = self.remotes.viewport_h < 716.;
         let before = if self.on_wifi() {
             div()
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(self.remote_review.card(cx))
-                .child(old_setup_card(self.old_setup, cx))
+                .child(self.remote_review.card())
+                .when(!compact, |v| v.child(old_setup_card(self.old_setup, false, cx)))
                 .into_any_element()
         } else {
             problem_card(
@@ -1481,24 +1503,55 @@ impl Setup {
             )
             .into_any_element()
         };
+        let address = self.hub_network().and_then(|w| w.address.as_deref()).unwrap_or("your Hub");
+        let minimal = cfg!(feature = "owner-setup") && self.remotes.viewport_h < 600.;
         step_layout(
-            self.narrow,
+            single_column || compact,
             hub_illustration(HubLook::Idle),
-            format!("Install Harmony-NG on {}?", self.hub_network().and_then(|w| w.address.as_deref()).unwrap_or("your Hub")),
-            "About 10 minutes, including two restarts. Setup enables SSH, then backs up your Logitech settings and firmware before replacing the system.",
+            if minimal {
+                format!("Back up and install on {address}?")
+            } else {
+                format!("Install Harmony-NG on {address}?")
+            },
+            if minimal {
+                ""
+            } else if compact && cfg!(feature = "owner-setup") {
+                "Setup checks access and backs up this Hub before installing."
+            } else if cfg!(feature = "owner-setup") {
+                "Setup checks your key and Hub, then backs up the firmware and settings before installing. Allow about 10 minutes."
+            } else {
+                "About 10 minutes, including two restarts. Setup enables SSH, then backs up your Logitech settings and firmware before replacing the system."
+            },
             div()
                 .flex()
                 .flex_col()
                 .gap_4()
                 .child(before),
             div().flex_none().flex().flex_col().pt_2()
+                .when(compact && self.on_wifi(), |v| {
+                    v.child(div().flex().justify_center().pb_2()
+                        .child(old_setup_card(self.old_setup, true, cx)))
+                })
                 .child(notice_card(
                     theme::warning(),
                     "Keep the USB data cable connected and this computer awake",
                     "Losing power while writing firmware can leave the Hub unable to start.",
                 ))
                 .child(footer(
-                    back(cx),
+                    Some(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(back(cx))
+                            .child(secondary_button(
+                                "check-before-hub",
+                                "Check a remote",
+                                cx,
+                                |this, _, cx| this.open_handset(cx),
+                            ))
+                            .into_any_element(),
+                    ),
                     primary_button(
                         "start",
                         self.remote_review.install_label(),
@@ -1628,7 +1681,7 @@ impl Setup {
                 "check-remotes",
                 hng_core::hub::remotes::text::AFTER_INSTALL.0,
                 if warning.is_some() {
-                    "Wake the remote to refresh its status. Choose Install remote software for a USB update."
+                    "Wake the remote to refresh its status. Update compatible Harmony-NG touchscreens separately over USB."
                 } else {
                     "Test a button or pair a remote. Touchscreen remotes need their own Harmony-NG installation."
                 },
@@ -1901,31 +1954,33 @@ fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement 
 }
 
 /// The question before the install: keep the setup made in Logitech's app, or start fresh.
-fn old_setup_card(chosen: Option<OldSetup>, cx: &mut Context<Setup>) -> impl IntoElement {
+fn old_setup_card(chosen: Option<OldSetup>, compact: bool, cx: &mut Context<Setup>) -> impl IntoElement {
     div()
         .flex()
-        .flex_col()
         .gap_2()
-        .p(px(16.0))
-        .rounded(px(theme::RADIUS_SMALL_CARD))
-        .bg(theme::key())
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .child("What should happen to your Logitech setup?"),
-        )
+        .when(!compact, |v| {
+            v.flex_col()
+                .p(px(16.0))
+                .rounded(px(theme::RADIUS_SMALL_CARD))
+                .bg(theme::key())
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("What would you like to bring over?"),
+                )
+        })
         .child(choice_row(
             "keep-setup",
             "Keep my devices and activities",
-            "Import your existing setup into Harmony-NG.",
+            "",
             chosen == Some(OldSetup::Keep),
             cx,
             |this, _| this.old_setup = Some(OldSetup::Keep),
         ))
         .child(choice_row(
             "start-fresh",
-            "Start fresh",
-            "Skip the import. Choose this for a second-hand Hub.",
+            if compact { "Start fresh" } else { "Start fresh without importing devices or activities" },
+            "",
             chosen == Some(OldSetup::StartFresh),
             cx,
             |this, _| this.old_setup = Some(OldSetup::StartFresh),
@@ -1957,7 +2012,8 @@ fn choice_row(
         .flex()
         .items_start()
         .gap_3()
-        .p(px(12.0))
+        .px(px(12.0))
+        .py(px(if detail.is_empty() { 9.0 } else { 12.0 }))
         .rounded(px(theme::RADIUS_FIELD))
         .bg(if chosen {
             theme::primary_container()
@@ -2492,6 +2548,12 @@ fn secondary_button(
 fn main() {
     // Packaging smoke test. Only accept the adjacent payload, never a checkout or the CWD.
     if std::env::args_os().any(|arg| arg == "--check-bundle") {
+        if std::env::args_os().any(|arg| arg == "--require-owner-setup")
+            && !cfg!(all(feature = "owner-setup", not(feature = "upgrade-only"), remote_photos))
+        {
+            eprintln!("Expected Windows owner-key Setup with bundled remote artwork.");
+            std::process::exit(1);
+        }
         if std::env::args_os().any(|arg| arg == "--require-upgrade-only")
             && !cfg!(feature = "upgrade-only")
         {
