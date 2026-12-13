@@ -18,6 +18,7 @@ mod device_setup;
 mod flows;
 mod handset;
 mod hub_art;
+mod hub_login;
 mod install;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -89,6 +90,7 @@ struct Setup {
     focus: FocusHandle,
     wifi: WifiStep,
     install: InstallStep,
+    install_unit: Option<hng_core::hub::unit_id::UnitId>,
     missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
@@ -98,6 +100,8 @@ struct Setup {
     maintain: MaintainStep,
     /// The plugin library.
     plugins: plugins::PluginStep,
+    login: hng_desktop::account_form::Form,
+    accounts: hub_login::AccountsPage,
     remotes: remotes::RemotesStep,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
@@ -147,7 +151,10 @@ enum Attempt {
 
 impl Setup {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let backend = Backend::from_env();
+        Self::with_backend(Backend::from_env(), window, cx)
+    }
+
+    fn with_backend(backend: Backend, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let watch = cx.spawn(async move |this, cx| loop {
             // the first screen only: a look opens the Hub, which would get in the way of the
             // Wi-Fi write, and the later steps know the Hub already
@@ -206,11 +213,14 @@ impl Setup {
                 _scan: None,
             },
             install: InstallStep::default(),
+            install_unit: None,
             missing_stock_key: false,
             narrow: false,
             old_setup: None,
             maintain: MaintainStep::new(cx),
             plugins: plugins::PluginStep::new(cx),
+            login: hng_desktop::account_form::Form::new(cx),
+            accounts: Default::default(),
             remotes: remotes::RemotesStep::new(cx),
             _watch: watch,
             _work: Vec::new(),
@@ -325,7 +335,11 @@ impl Setup {
                 self.go_to(INSTALL, window, cx);
                 let mut phases = vec![PhaseState::Pending; PHASES.len()];
                 let checks = if cfg!(feature = "owner-setup") {
-                    ["at 192.168.1.50", "existing key found", "owner access verified"]
+                    [
+                        "at 192.168.1.50",
+                        "existing key found",
+                        "owner access verified",
+                    ]
                 } else {
                     ["at 192.168.1.50", "made", "SSH open"]
                 };
@@ -545,6 +559,12 @@ impl Setup {
         ) {
             if self.step == flows::HUB {
                 self.look_at_hub(cx);
+            } else if cfg!(windows) && self.step == flows::WORK {
+                if self.show_login() {
+                    self.login.next_field(window, cx);
+                } else {
+                    window.focus_next(cx)
+                }
             } else if self.flow == Some(Flow::Plugins)
                 && self.step == flows::WORK
                 && !self.plugins.session.as_ref().is_some_and(|s| s.signed_in())
@@ -670,6 +690,9 @@ impl Setup {
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
+        if cfg!(windows) {
+            self.check_expiry(cx);
+        }
         self.remotes.viewport_h = f32::from(window.viewport_size().height);
         let body = match (self.flow, self.step) {
             _ if self.handset.is_some() => self.handset_view(cx),
@@ -715,6 +738,7 @@ impl Render for Setup {
                     .map_or(self.step, |g| g.stage as usize),
                 self.backend,
                 self.plugins.after_install,
+                self.accounts.open(),
                 self.plugins.matter_direct || self.plugins.matter.is_some(),
             ))
             .child(body)
@@ -806,6 +830,7 @@ fn top_bar(
     step: usize,
     backend: Backend,
     after_install: bool,
+    accounts: bool,
     matter: bool,
 ) -> impl IntoElement {
     let (flow, step) = if after_install && flow == Some(Flow::Plugins) {
@@ -816,11 +841,16 @@ fn top_bar(
     } else {
         (flow, step)
     };
-    let (title, steps): (_, &[&str]) = if matter && flow == Some(Flow::Plugins) {
+    let (title, steps): (_, &[&str]) = if accounts {
+        ("Hub access", &["Hub", "Account"])
+    } else if matter && flow == Some(Flow::Plugins) {
         ("Matter", &["Hub", "Bridge", "Home app"])
     } else {
         (
-            flow.map_or(concat!("Harmony-NG Setup  ·  ", env!("CARGO_PKG_VERSION")), Flow::title),
+            flow.map_or(
+                concat!("Harmony-NG Setup  ·  ", env!("CARGO_PKG_VERSION")),
+                Flow::title,
+            ),
             flow.map_or(&[], Flow::steps),
         )
     };
@@ -947,9 +977,13 @@ impl Setup {
                     secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
                         .into_any_element(),
                 ),
-                primary_button("continue", "Check Wi-Fi", stock && !self.missing_stock_key, cx, |this, window, cx| {
-                    this.go_to(WIFI, window, cx)
-                }),
+                primary_button(
+                    "continue",
+                    "Check Wi-Fi",
+                    stock && !self.missing_stock_key,
+                    cx,
+                    |this, window, cx| this.go_to(WIFI, window, cx),
+                ),
             ),
         )
     }
@@ -1331,6 +1365,7 @@ impl Setup {
             .zip(PHASES)
             .any(|(state, phase)| phase == Phase::Root && matches!(state, PhaseState::Done(_)));
         let doing = Arc::new(Mutex::new(None));
+        self.install_unit = target.unit;
         self.install = InstallStep {
             list: &PHASES,
             phases: vec![PhaseState::Pending; PHASES.len()],
@@ -1402,6 +1437,9 @@ impl Setup {
             this.update(cx, |this, cx| {
                 this.install.running = false;
                 this.step = MATTER_STEP;
+                if cfg!(windows) {
+                    this.account_after_install(cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -1492,7 +1530,9 @@ impl Setup {
                 .flex_col()
                 .gap_4()
                 .child(self.remote_review.card())
-                .when(!compact, |v| v.child(old_setup_card(self.old_setup, false, cx)))
+                .when(!compact, |v| {
+                    v.child(old_setup_card(self.old_setup, false, cx))
+                })
                 .into_any_element()
         } else {
             problem_card(
@@ -1501,7 +1541,10 @@ impl Setup {
             )
             .into_any_element()
         };
-        let address = self.hub_network().and_then(|w| w.address.as_deref()).unwrap_or("your Hub");
+        let address = self
+            .hub_network()
+            .and_then(|w| w.address.as_deref())
+            .unwrap_or("your Hub");
         let minimal = cfg!(feature = "owner-setup") && self.remotes.viewport_h < 600.;
         step_layout(
             single_column || compact,
@@ -1693,35 +1736,28 @@ impl Setup {
             hub_illustration(HubLook::Live),
             "Your Hub runs Harmony-NG",
             if self.old_setup == Some(OldSetup::StartFresh) {
-                "It starts with no devices or activities: open its web UI to add yours. The \
-                 backup of its old system stays on this computer."
+                "You can add devices in Plugins or open the advanced web settings. Your original backup stays on this computer."
             } else if not_read {
-                "Its setup from Logitech's app could not be read: open its web UI to add your \
-                 devices. The backup of its old system stays on this computer."
+                "Setup couldn’t read your earlier devices. Your original backup stays on this computer."
             } else {
-                "Its devices and activities from Logitech's app came along: open its web UI to \
-                 check them. What could not come along is listed in the backups folder."
+                "Your devices and activities came across. Check the import summary for any items that need attention."
             },
             content,
             footer(
-                None,
-                primary_button(
-                    "open-web-ui",
-                    if self.backend == Backend::Simulated {
-                        "Back to start"
-                    } else {
-                        "Open the web UI"
-                    },
-                    self.backend == Backend::Simulated || web_ui.is_some(),
-                    cx,
-                    move |this, _, cx| {
-                        if this.backend == Backend::Simulated {
-                            this.go_start(cx);
-                        } else if let Some(url) = &web_ui {
-                            cx.open_url(url);
-                        }
-                    },
-                ),
+                web_ui
+                    .filter(|_| self.backend != Backend::Simulated)
+                    .map(|url| {
+                        secondary_button(
+                            "open-web-ui",
+                            "Advanced web settings",
+                            cx,
+                            move |_, _, cx| cx.open_url(&url),
+                        )
+                        .into_any_element()
+                    }),
+                primary_button("setup-complete", "Done", true, cx, |this, _, cx| {
+                    this.go_start(cx)
+                }),
             ),
         )
     }
@@ -1952,7 +1988,11 @@ fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement 
 }
 
 /// The question before the install: keep the setup made in Logitech's app, or start fresh.
-fn old_setup_card(chosen: Option<OldSetup>, compact: bool, cx: &mut Context<Setup>) -> impl IntoElement {
+fn old_setup_card(
+    chosen: Option<OldSetup>,
+    compact: bool,
+    cx: &mut Context<Setup>,
+) -> impl IntoElement {
     div()
         .flex()
         .gap_2()
@@ -1977,7 +2017,11 @@ fn old_setup_card(chosen: Option<OldSetup>, compact: bool, cx: &mut Context<Setu
         ))
         .child(choice_row(
             "start-fresh",
-            if compact { "Start fresh" } else { "Start fresh without importing devices or activities" },
+            if compact {
+                "Start fresh"
+            } else {
+                "Start fresh without importing devices or activities"
+            },
             "",
             chosen == Some(OldSetup::StartFresh),
             cx,
@@ -2547,7 +2591,11 @@ fn main() {
     // Packaging smoke test. Only accept the adjacent payload, never a checkout or the CWD.
     if std::env::args_os().any(|arg| arg == "--check-bundle") {
         if std::env::args_os().any(|arg| arg == "--require-owner-setup")
-            && !cfg!(all(feature = "owner-setup", not(feature = "upgrade-only"), remote_photos))
+            && !cfg!(all(
+                feature = "owner-setup",
+                not(feature = "upgrade-only"),
+                remote_photos
+            ))
         {
             eprintln!("Expected Windows owner-key Setup with bundled remote artwork.");
             std::process::exit(1);

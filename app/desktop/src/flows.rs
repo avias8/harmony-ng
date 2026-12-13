@@ -155,6 +155,9 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
+        if cfg!(windows) {
+            self.disconnect_accounts(cx);
+        }
         if self.upgrade.take().is_some() {
             self.plugins.session = None;
             self.remotes.session = None;
@@ -177,6 +180,9 @@ impl Setup {
         if cfg!(feature = "upgrade-only") && flow == Flow::Install {
             return;
         }
+        if cfg!(windows) {
+            self.disconnect_accounts(cx);
+        }
         self.flow = Some(flow);
         self.step = 0;
         if flow == Flow::Update {
@@ -192,6 +198,7 @@ impl Setup {
         if flow == Flow::Install {
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
+            self.install_unit = None;
             self.missing_stock_key = cfg!(feature = "owner-setup")
                 && self.backend == Backend::Usb
                 && !install::has_owner_key();
@@ -331,7 +338,11 @@ impl Setup {
                         .child(button)
                         .child(secondary_button(
                             "setup-remote",
-                            if cfg!(feature = "owner-setup") { "Update a remote" } else { "Set up a remote" },
+                            if cfg!(feature = "owner-setup") {
+                                "Update a remote"
+                            } else {
+                                "Set up a remote"
+                            },
                             cx,
                             |this, _, cx| this.open_handset(cx),
                         )),
@@ -352,6 +363,15 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_3()
+                .when(cfg!(windows), |view| {
+                    view.child(action_row(
+                        "hub-access",
+                        "Hub access",
+                        "Set up sign-in, connect other apps or forget a Hub.",
+                        cx,
+                        |this, window, cx| this.open_account(window, cx),
+                    ))
+                })
                 .child(action_row(
                     "start-matter",
                     "Matter",
@@ -541,6 +561,22 @@ impl Setup {
         content = content
             .child(field_label("Or type its address"))
             .child(m.address.clone());
+        if cfg!(windows)
+            && matches!(flow, Flow::Plugins | Flow::Remotes)
+            && (looking || self.accounts.first)
+        {
+            // Do not leave the address editable while restoring a grant or
+            // while continuing an installation bound to the USB identity.
+            content = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(field_label("Selected Hub"))
+                .child(typed.clone());
+        }
+        if self.accounts.manage {
+            content = content.child(self.saved_hubs(cx));
+        }
         if looking {
             content = content.child(status_chip(theme::primary(), "Looking at the Hub…", true));
         } else if let Some(stop) = problem {
@@ -559,6 +595,7 @@ impl Setup {
             }),
             match flow {
                 Flow::Update => "Choose a Hub to upgrade".into(),
+                Flow::Plugins if self.accounts.open() => "Choose a Hub for sign-in".into(),
                 Flow::Plugins if self.plugins.matter_direct => {
                     "Which Hub should connect to your home?".into()
                 }
@@ -568,6 +605,8 @@ impl Setup {
             },
             if flow == Flow::Update {
                 "Use the computer with your Hub’s owner key on the same Wi-Fi network. Setup will check your version before making changes.".into()
+            } else if self.accounts.open() {
+                "Use your local Hub account. Each app can have its own access.".into()
             } else if flow == Flow::Plugins {
                 text::which_hub(Device::Computer).detail
             } else if flow == Flow::Remotes {
@@ -580,16 +619,29 @@ impl Setup {
             content,
             footer(
                 Some(
-                    secondary_button("back", "Back", cx, |this, _, cx| {
-                        if this.flow == Some(Flow::Update) && this.maintain.looking {
-                            return;
-                        }
-                        if this.plugins.after_install && this.flow == Some(Flow::Plugins) {
-                            this.leave_optional(false, cx);
+                    secondary_button(
+                        "back",
+                        if self.accounts.first {
+                            "Skip for now"
                         } else {
-                            this.go_start(cx);
-                        }
-                    })
+                            "Back"
+                        },
+                        cx,
+                        |this, _, cx| {
+                            if this.accounts.first {
+                                this.finish_account(cx);
+                                return;
+                            }
+                            if this.flow == Some(Flow::Update) && this.maintain.looking {
+                                return;
+                            }
+                            if this.plugins.after_install && this.flow == Some(Flow::Plugins) {
+                                this.leave_optional(false, cx);
+                            } else {
+                                this.go_start(cx);
+                            }
+                        },
+                    )
                     .into_any_element(),
                 ),
                 primary_button(

@@ -1,7 +1,12 @@
-//! Single-origin REST and WebSocket sessions. A token lives in memory only.
+//! Single-origin REST and WebSocket sessions. Windows may retain a verified per-Hub grant.
 //! Do not follow redirects, consult proxy settings, or log server bodies.
 use crate::model::{Command, Hub, State};
+use hng_core::hub::{
+    account::{self, Access, App as ClientApp},
+    discover::FoundHub,
+};
 use hng_core::net::{Host, API_PORT};
+use hng_desktop::account_form::Selection;
 use serde_json::{json, Value};
 use std::{
     io::ErrorKind,
@@ -12,6 +17,7 @@ use std::{
 };
 use tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig, Message};
 use ureq::Agent;
+use zeroize::Zeroizing;
 
 const HTTP_LIMIT: u64 = 4 * 1024 * 1024;
 const FRAME_LIMIT: usize = 1024 * 1024;
@@ -20,6 +26,8 @@ const FRAME_LIMIT: usize = 1024 * 1024;
 pub enum Error {
     Address,
     Login,
+    Gateway,
+    Account(account::Error),
     Http(u16),
     Invalid,
     Rejected,
@@ -32,6 +40,8 @@ impl Error {
     pub fn message(self) -> String {
         match self {
             Self::Address => "Enter a Hub IP address or host name, optionally with a port.".into(),
+            Self::Gateway=>"This address needs a gateway or browser sign-in before the Hub is reachable. Use the Hub’s local address. Companion can’t import browser cookies.".into(),
+            Self::Account(e)=>e.message().into(),
             Self::Login => "Sign in with your Hub account.".into(),
             Self::Http(403) => "This action needs a Hub administrator account.".into(),
             Self::Http(409) => {
@@ -101,6 +111,9 @@ impl Origin {
             (address, None)
         };
         let host = Host::parse(name).map_err(|_| Error::Address)?;
+        if account::reserved(host.as_str()) {
+            return Err(Error::Address);
+        }
         let port = match port {
             None if tls => 443,
             None => API_PORT,
@@ -124,8 +137,28 @@ impl Origin {
     pub fn display(&self) -> String {
         self.url(false)
     }
-    pub fn encrypted(&self) -> bool {
-        self.tls
+    pub fn direct(&self) -> bool {
+        !self.tls && self.port == API_PORT
+    }
+    pub fn challenge(mut self, nearby: &[FoundHub]) -> Result<(Self, Selection)> {
+        let name = self.host.as_str().to_string();
+        let selection = if self.direct() {
+            let hub = nearby.iter().find(|hub| hub.address.to_string() == name);
+            let selected =
+                Selection::local(ClientApp::Companion, &name, hub).map_err(Error::Account)?;
+            let ip = selected.target.as_ref().ok_or(Error::Address)?.ip();
+            self.host = Host::parse(&ip.to_string()).map_err(|_| Error::Address)?;
+            selected
+        } else {
+            if !self.tls {
+                let ip = account::local_address(&name).map_err(Error::Account)?;
+                self.host = Host::parse(&ip.to_string()).map_err(|_| Error::Address)?;
+            }
+            let mut s = Selection::once(name, self.display(), self.tls);
+            s.note=Some("Custom address. Check that you trust this endpoint before signing in. This session stays in memory.");
+            s
+        };
+        Ok((self, selection))
     }
 }
 
@@ -133,7 +166,8 @@ impl Origin {
 pub struct Client {
     pub origin: Origin,
     agent: Agent,
-    token: Option<String>,
+    token: Option<Zeroizing<String>>,
+    access: Option<Access>,
 }
 
 impl Client {
@@ -152,22 +186,83 @@ impl Client {
             origin,
             agent,
             token: None,
+            access: None,
         }
     }
     pub fn signed_in(&self) -> bool {
-        self.token.is_some()
+        self.token.is_some() || self.access.is_some()
+    }
+    pub fn attach(&mut self, access: Access) -> Result<()> {
+        if access.target().origin() != self.origin.display() {
+            return Err(Error::Address);
+        }
+        self.access = Some(access);
+        Ok(())
+    }
+    pub fn access(&self) -> Option<&Access> {
+        self.access.as_ref()
+    }
+    pub fn remembered(&self) -> bool {
+        self.access.as_ref().is_some_and(|a| a.profile().is_some())
+    }
+    fn bearer(&self) -> Option<&str> {
+        self.access
+            .as_ref()
+            .map(Access::bearer)
+            .or_else(|| self.token.as_ref().map(|s| s.as_str()))
+    }
+    fn verify_peer(&self) -> Result<()> {
+        if account::reserved(self.origin.host.as_str()) {
+            return Err(Error::Address);
+        }
+        if let Some(a) = &self.access {
+            if a.target().origin() != self.origin.display() {
+                return Err(Error::Address);
+            }
+            a.target().verify().map_err(Error::Account)?;
+        }
+        Ok(())
+    }
+    /// A browser identity challenge is separate from a Hub login. Require
+    /// the firmware's public health reply before offering a custom endpoint
+    /// any credentials. Do not follow redirects or forward web cookies.
+    pub fn check_gateway(&self) -> Result<()> {
+        if self.origin.direct() {
+            return Ok(());
+        }
+        self.verify_peer()?;
+        let mut reply = self
+            .agent
+            .get(format!("{}/health", self.origin.display()))
+            .call()
+            .map_err(|_| Error::Network)?;
+        if reply.status().as_u16() != 200 {
+            return Err(Error::Gateway);
+        }
+        let bytes = reply
+            .body_mut()
+            .with_config()
+            .limit(8192)
+            .read_to_vec()
+            .map_err(|_| Error::Gateway)?;
+        let health: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Gateway)?;
+        if health["status"] != "ok" || health["service"] != "hub_daemon" {
+            return Err(Error::Gateway);
+        }
+        Ok(())
     }
     fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
+        self.verify_peer()?;
         let url = format!("{}/api/{path}", self.origin.url(false));
         let reply = if let Some(body) = body {
             let mut req = self.agent.post(&url).content_type("application/json");
-            if let Some(token) = &self.token {
+            if let Some(token) = self.bearer() {
                 req = req.header("Authorization", format!("Bearer {token}"));
             }
             req.send(body.to_string())
         } else {
             let mut req = self.agent.get(&url);
-            if let Some(token) = &self.token {
+            if let Some(token) = self.bearer() {
                 req = req.header("Authorization", format!("Bearer {token}"));
             }
             req.call()
@@ -178,12 +273,14 @@ impl Client {
             200..=299 => (),
             code => return Err(Error::Http(code)),
         }
-        let bytes = reply
-            .body_mut()
-            .with_config()
-            .limit(HTTP_LIMIT)
-            .read_to_vec()
-            .map_err(|_| Error::Invalid)?;
+        let bytes = Zeroizing::new(
+            reply
+                .body_mut()
+                .with_config()
+                .limit(HTTP_LIMIT)
+                .read_to_vec()
+                .map_err(|_| Error::Invalid)?,
+        );
         let v: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
         if !v.is_object() {
             return Err(Error::Invalid);
@@ -193,19 +290,46 @@ impl Client {
         }
         Ok(v)
     }
-    pub fn login(&mut self, username: String, password: String) -> Result<()> {
+    pub fn login(&mut self, username: &str, password: &str) -> Result<()> {
+        if self.origin.direct() || self.signed_in() {
+            return Err(Error::Address);
+        }
+        self.check_gateway()?;
+        match self.request("auth/me", None) {
+            Err(Error::Login) => {}
+            Ok(me) if me["auth_enabled"] == true => {}
+            Ok(_) => return Err(Error::Account(account::Error::AuthOff)),
+            Err(Error::Http(300..=399 | 403)) => return Err(Error::Gateway),
+            Err(e) => return Err(e),
+        }
         let body = json!({"username":username,"password":password});
-        let reply = self.request("auth/token", Some(body))?;
-        let token = reply["access_token"]
+        let mut reply = self.request("auth/token", Some(body))?;
+        if reply["username"]
             .as_str()
-            .filter(|t| !t.is_empty() && t.len() <= 4096 && t.bytes().all(|b| b.is_ascii_graphic()))
-            .ok_or(Error::Invalid)?;
-        self.token = Some(token.into());
+            .is_some_and(|reply_user| reply_user != username)
+        {
+            return Err(Error::Invalid);
+        }
+        let Value::String(token) = reply["access_token"].take() else {
+            return Err(Error::Invalid);
+        };
+        if !account::temporary_bearer(&token) {
+            return Err(Error::Invalid);
+        }
+        self.token = Some(Zeroizing::new(token));
         Ok(())
     }
     pub fn logout(self) -> Result<()> {
+        if let Some(a) = &self.access {
+            return account::desktop(ClientApp::Companion)
+                .sign_out(a)
+                .map_err(Error::Account);
+        }
         if self.signed_in() {
-            self.request("auth/logout", Some(json!({})))?;
+            let reply = self.request("auth/logout", Some(json!({})))?;
+            if reply["ok"] != true {
+                return Err(Error::Invalid);
+            }
         }
         Ok(())
     }
@@ -335,6 +459,7 @@ impl Listener {
 
 impl Client {
     fn read_events(&self, tx: &mpsc::SyncSender<Event>, cancel: &mpsc::Receiver<()>) -> Option<()> {
+        self.verify_peer().ok()?;
         let addrs = (self.origin.host.as_str(), self.origin.port)
             .to_socket_addrs()
             .ok()?;
@@ -349,7 +474,7 @@ impl Client {
         let mut req = format!("{}/ws", self.origin.url(true))
             .into_client_request()
             .ok()?;
-        if let Some(token) = &self.token {
+        if let Some(token) = self.bearer() {
             let mut value: tungstenite::http::HeaderValue =
                 format!("Bearer {token}").parse().ok()?;
             value.set_sensitive(true);
@@ -460,8 +585,166 @@ mod tests {
             .unwrap();
         });
         let mut client = Client::new(origin);
-        client.token = Some("fixture".into());
+        client.token = Some(Zeroizing::new("fixture".into()));
         (client, worker)
+    }
+
+    #[test]
+    fn explicit_https_and_ports_survive_without_loading_windows_accounts() {
+        for (address, expected, socket) in [
+            (
+                "https://hub.example/",
+                "https://hub.example:443",
+                "wss://hub.example:443",
+            ),
+            (
+                "https://hub.example:9443",
+                "https://hub.example:9443",
+                "wss://hub.example:9443",
+            ),
+            (
+                "127.0.0.1:9091",
+                "http://127.0.0.1:9091",
+                "ws://127.0.0.1:9091",
+            ),
+        ] {
+            let (origin, selection) = Origin::parse(address).unwrap().challenge(&[]).unwrap();
+            assert_eq!(origin.display(), expected);
+            assert_eq!(origin.url(true), socket);
+            assert!(selection.target.is_none() && selection.profiles.is_empty());
+        }
+        for bad in [
+            account::AUTOFILL_URL,
+            "http://harmony-ng.downwithmusk.ca:8089",
+            "HARMONY-NG.DOWNWITHMUSK.CA",
+            "https://user:pass@hub.test",
+            "https://hub.test/?token=example",
+            "https://hub.test/path",
+        ] {
+            assert!(Origin::parse(bad).is_err());
+        }
+        assert!(Origin::parse("192.0.2.7:9999")
+            .unwrap()
+            .challenge(&[])
+            .is_err());
+    }
+
+    fn local_fixture(
+        responses: Vec<(&'static str, &'static str)>,
+    ) -> (Client, thread::JoinHandle<Vec<(String, bool)>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let origin = Origin::parse(&l.local_addr().unwrap().to_string()).unwrap();
+        let worker = thread::spawn(move || {
+            let mut calls = vec![];
+            for (status, body) in responses {
+                let start = Instant::now();
+                let mut stream = loop {
+                    if let Ok((c, _)) = l.accept() {
+                        break c;
+                    }
+                    if start.elapsed() > Duration::from_secs(5) {
+                        panic!("fixture request timed out")
+                    }
+                    thread::sleep(Duration::from_millis(3))
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(4)))
+                    .unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut request = String::new();
+                reader.read_line(&mut request).unwrap();
+                let mut length = 0;
+                let mut authorized = false;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse::<usize>().unwrap();
+                        }
+                        if name.eq_ignore_ascii_case("authorization") {
+                            authorized = true;
+                        }
+                    }
+                }
+                let mut data = Zeroizing::new(vec![0; length]);
+                reader.read_exact(&mut data).unwrap();
+                if request.starts_with("POST /api/auth/token ") {
+                    let login: Value = serde_json::from_slice(&data).unwrap();
+                    assert!(login["username"] == "operator" && login["password"] == "fixture")
+                }
+                calls.push((request.trim().to_string(), authorized));
+                write!(stream,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+            }
+            calls
+        });
+        (Client::new(origin), worker)
+    }
+
+    #[test]
+    fn browser_challenge_does_not_get_a_hub_login() {
+        for (code, body) in [
+            ("302 Found\r\nLocation: https://gateway.invalid/login", ""),
+            ("403 Forbidden", ""),
+            ("200 OK", "<html>Sign in</html>"),
+        ] {
+            let (mut client, worker) = local_fixture(vec![(code, body)]);
+            assert_eq!(client.login("operator", "fixture"), Err(Error::Gateway));
+            let seen = worker.join().unwrap();
+            assert_eq!(seen, vec![("GET /health HTTP/1.1".to_string(), false)]);
+            assert!(!client.signed_in());
+        }
+    }
+
+    #[test]
+    fn custom_local_port_logs_in_once_then_uses_header_and_signs_out() {
+        let (mut client, worker) = local_fixture(vec![
+            ("200 OK", r#"{"status":"ok","service":"hub_daemon"}"#),
+            ("401 Unauthorized", "{}"),
+            (
+                "200 OK",
+                r#"{"access_token":"fixture-only","username":"operator","role":"user"}"#,
+            ),
+            ("200 OK", r#"{"ok":true}"#),
+            ("200 OK", r#"{"ok":true}"#),
+        ]);
+        client.login("operator", "fixture").unwrap();
+        assert!(client.signed_in() && !client.remembered());
+        client.request("status", None).unwrap();
+        client.logout().unwrap();
+        assert_eq!(
+            worker.join().unwrap(),
+            vec![
+                ("GET /health HTTP/1.1".into(), false),
+                ("GET /api/auth/me HTTP/1.1".into(), false),
+                ("POST /api/auth/token HTTP/1.1".into(), false),
+                ("GET /api/status HTTP/1.1".into(), true),
+                ("POST /api/auth/logout HTTP/1.1".into(), true)
+            ]
+        );
+    }
+    #[test]
+    fn custom_endpoint_rejects_a_different_user_or_persistent_grant() {
+        for reply in [
+            r#"{"access_token":"pat_fixture","username":"operator"}"#,
+            r#"{"access_token":"short-lived","username":"other"}"#,
+            r#"{"access_token":"bad\\nheader"}"#,
+        ] {
+            let (mut client, worker) = local_fixture(vec![
+                ("200 OK", r#"{"status":"ok","service":"hub_daemon"}"#),
+                ("200 OK", r#"{"auth_enabled":true,"authenticated":false}"#),
+                ("200 OK", reply),
+            ]);
+            assert_eq!(client.login("operator", "fixture"), Err(Error::Invalid));
+            assert!(!client.signed_in());
+            worker.join().unwrap();
+        }
     }
 
     #[test]

@@ -222,7 +222,7 @@ impl RemotesStep {
 }
 
 /// What the screens say about a request that failed.
-fn stop_for(error: &RemotesError, doing: &str) -> Stop {
+pub(super) fn stop_for(error: &RemotesError, doing: &str) -> Stop {
     match error {
         RemotesError::Net(e) => Stop::new(
             "The Hub did not answer",
@@ -303,9 +303,25 @@ fn sign_in(
 }
 
 /// The WebSocket's thread: connects, sends what comes, connects again after a drop.
-fn feed(host: Host, token: Option<String>, out: Sender<Feed>, stop: Arc<AtomicBool>) {
+fn feed(session: Session, out: Sender<Feed>, stop: Arc<AtomicBool>) {
     while !stop.load(Ordering::Relaxed) {
-        if let Ok(mut live) = Live::connect(&host, net::API_PORT, token.as_deref()) {
+        if session.check_target().is_err() {
+            let _ = out.send(Feed::Lost);
+            return;
+        }
+        let connected = Live::connect(&session.host, net::API_PORT, session.token());
+        if matches!(
+            connected,
+            Err(net::NetError::BadResponse {
+                detail: "the Hub refused the WebSocket: sign in first",
+                ..
+            })
+        ) {
+            session.invalidate();
+            let _ = out.send(Feed::Lost);
+            return;
+        }
+        if let Ok(mut live) = connected {
             {
                 if out.send(Feed::Back).is_err() {
                     return;
@@ -343,7 +359,9 @@ fn feed(host: Host, token: Option<String>, out: Sender<Feed>, stop: Arc<AtomicBo
 impl Setup {
     /// The remotes of the Hub at `address`, opened from the end of the install.
     pub fn remotes_for(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let carry = self.take_journey();
         self.begin(Flow::Remotes, window, cx);
+        self.resume_journey(carry);
         self.remotes.after_install = true;
         self.maintain
             .address
@@ -359,6 +377,10 @@ impl Setup {
             .map(|t| t.address.clone())
             .unwrap_or_else(|| self.maintain.address.read(cx).text().trim().to_owned());
         if address.is_empty() || self.remotes.busy.is_some() {
+            return;
+        }
+        if cfg!(windows) {
+            self.open_windows_hub(address, cx);
             return;
         }
         let r = &mut self.remotes;
@@ -446,7 +468,7 @@ impl Setup {
     }
 
     /// Signed in, with the list: the WebSocket starts, and its drain.
-    fn remotes_open(&mut self, session: Session, list: Remotes, cx: &mut Context<Self>) {
+    pub(super) fn remotes_open(&mut self, session: Session, list: Remotes, cx: &mut Context<Self>) {
         let r = &mut self.remotes;
         r.remotes = list;
         r.feedback = ButtonFeedback::default();
@@ -460,9 +482,8 @@ impl Setup {
             }
             // a screenshot's state stays as it was set: no feed
         } else {
-            let host = session.host.clone();
-            let token = session.token().map(str::to_owned);
-            std::thread::spawn(move || feed(host, token, out, thread_stop));
+            let grant = session.clone();
+            std::thread::spawn(move || feed(grant, out, thread_stop));
         }
         r.session = Some(session);
         r.link = Some(Link {
@@ -638,6 +659,11 @@ impl Setup {
 
     fn remotes_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.remotes.stop();
+        if cfg!(windows) {
+            self.leave_form(cx);
+            self.remotes.session = None;
+            self.take_journey();
+        }
         self.remotes.problem = None;
         self.step = HUB;
         let field = self.maintain.address.read(cx).focus_handle(cx);
@@ -660,6 +686,9 @@ impl Setup {
         })
         .into_any_element();
         if r.needs_sign_in() {
+            if cfg!(windows) {
+                return self.hub_login_view(Some(back), cx);
+            }
             return self.remotes_sign_in_view(back, cx);
         }
         if let Some(screen) = &r.radio {
@@ -668,6 +697,9 @@ impl Setup {
         let now = r.now();
         let list = r.remotes.list();
         let mut top = div().flex().flex_col().gap_3().max_w(px(640.0));
+        if cfg!(windows) {
+            top = top.child(self.account_status(cx));
+        }
         if r.link_lost {
             let m = text::link_lost(DEVICE);
             top = top.child(problem_card(m.title, m.detail));
@@ -681,7 +713,8 @@ impl Setup {
             top = top.child(notice_card(theme::warning(), warning.title, warning.detail));
         }
         // what the cards above take from the drawings' height
-        let above = if r.link_lost { 130.0 } else { 0.0 }
+        let above = if cfg!(windows) && r.session.as_ref().is_some_and(|s|s.access().is_some()){52.}else{0.}
+            + if r.link_lost { 130.0 } else { 0.0 }
             + if r.problem.is_some() { 130.0 } else { 0.0 }
             + if r.notice.is_some() || matches!(r.busy, Some(Busy::Unpairing(_))) {
                 44.0
@@ -853,6 +886,9 @@ impl Setup {
             .address
             .update(cx, |field, cx| field.set_text("192.168.1.50", cx));
         let host = Host::parse("192.168.1.50").expect("an address");
+        if cfg!(windows) {
+            self.account_demo(&host, cx);
+        }
         let r = &mut self.remotes;
         r.host = Some(host.clone());
         r.auth = Some(sim::auth());
@@ -1226,9 +1262,12 @@ fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> 
 }
 
 /// The simulated Hub's remotes, in memory.
-mod sim {
+pub(super) mod sim {
     use super::*;
     use serde_json::{json, Value};
+
+    #[cfg(test)]
+    pub static TEST_FLOW: StdMutex<()> = StdMutex::new(());
 
     struct SimHub {
         rf: Vec<Value>,
@@ -1358,7 +1397,7 @@ mod sim {
 
     /// The simulated WebSocket: the snapshot, status changes, and a remote's keys pressed now
     /// and then, as someone trying them.
-    pub fn feed(out: Sender<Feed>, stop: Arc<AtomicBool>) {
+    pub(super) fn feed(out: Sender<Feed>, stop: Arc<AtomicBool>) {
         let script = [
             (Some(1), KeySource::Rf, "DirectionUp"),
             (Some(1), KeySource::Rf, "Select"),
@@ -1582,6 +1621,7 @@ mod tests {
 
     #[test]
     fn the_simulated_hub_unpairs_and_pairs() {
+        let _guard = sim::TEST_FLOW.lock().unwrap_or_else(|e| e.into_inner());
         sim::reset(false);
         let r = sim::remotes();
         assert_eq!(r.list().len(), 4, "three RF remotes and the Bluetooth one");

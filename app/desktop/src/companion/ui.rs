@@ -212,27 +212,11 @@ impl Companion {
         let narrow = self.width < 810.;
         let mut content = stack().w_full().max_w(px(444.)).gap_4().flex_none();
         let mut info = stack().w(px(286.)).flex_none().gap_3();
-        if let Some(origin) = &self.login {
+        if self.login.is_some() {
             content = content
                 .child(title("Sign in to your Hub"))
-                .child(small(origin.display()))
-                .child(
-                    stack()
-                        .gap_2()
-                        .child(caption("HUB USERNAME"))
-                        .child(self.user.clone()),
-                )
-                .child(
-                    stack()
-                        .gap_2()
-                        .child(caption("PASSWORD"))
-                        .child(self.password.clone()),
-                )
-                .child(small(if origin.encrypted() {
-                    "This session stays in memory until you sign out or quit."
-                } else {
-                    "This Hub uses unencrypted HTTP. Sign in only on a trusted local network."
-                }));
+                .child(small(self.form.title()))
+                .child(self.form.render(!enabled, cx));
         } else {
             let mut found = stack().gap_2().child(
                 line()
@@ -286,8 +270,58 @@ impl Companion {
                 ));
             }
             content=content.child(title("Connect to a Hub")).child(found)
-                .child(stack().gap_2().child(caption("HUB ADDRESS")).child(self.address.clone()))
-                .child(small("Use a local IP address, host name or HTTPS address. The default HTTP port is 8089."));
+                .when(enabled,|v|v.child(stack().gap_2().child(caption("HUB ADDRESS")).child(self.address.clone())))
+                .when(!enabled,|v|v.child(small("Checking the selected Hub…")))
+                .child(small("Enter a local Hub or a trusted HTTPS address. HTTP defaults to 8089 and HTTPS to 443. You can specify a port."));
+            if cfg!(windows) && enabled {
+                content = content.child(line().child(account_form::action(
+                    "saved-hubs",
+                    if self.saved.is_some() {
+                        "Hide saved accounts"
+                    } else {
+                        "Saved accounts on this PC"
+                    },
+                    cx,
+                    |this, cx| this.saved_accounts(cx),
+                )));
+                if let Some(saved) = &self.saved {
+                    content=content.child(small(if saved.is_empty(){"No accounts remembered by Companion."}
+                        else{"Forget removes access from this PC only. Connect and sign out to revoke it on the Hub."}));
+                    for (i, p) in saved.iter().cloned().enumerate() {
+                        let confirm = self.forget.as_ref() == Some(&p);
+                        let mut actions = line().gap_2().child(account_form::action(
+                            ("forget-profile", i),
+                            if confirm {
+                                "Confirm local removal"
+                            } else {
+                                "Forget this Hub"
+                            },
+                            cx,
+                            {
+                                let item = p.clone();
+                                move |this, cx| this.forget_account(item.clone(), cx)
+                            },
+                        ));
+                        if confirm {
+                            actions = actions.child(account_form::action(
+                                "cancel-removal",
+                                "Cancel",
+                                cx,
+                                |this, cx| {
+                                    this.forget = None;
+                                    cx.notify()
+                                },
+                            ))
+                        }
+                        content = content
+                            .child(small(format!(
+                                "{} · {} · {}",
+                                p.name, p.address, p.username
+                            )))
+                            .child(actions);
+                    }
+                }
+            }
         }
         content = content
             .when_some(self.problem.as_ref(), |v, m| v.child(warning(m)))
@@ -316,7 +350,7 @@ impl Companion {
                     .child(button(
                         "connect",
                         self.pending.unwrap_or(if self.login.is_some() {
-                            "Sign in"
+                            "Sign in once"
                         } else {
                             "Connect"
                         }),
@@ -435,6 +469,16 @@ impl Companion {
                     can_leave,
                     cx,
                     |this, _, cx| this.refresh(cx),
+                ))
+            })
+            .when(self.client.as_ref().is_some_and(Client::remembered), |v| {
+                v.child(button(
+                    "choose-another",
+                    "Switch Hub",
+                    Style::Normal,
+                    can_leave,
+                    cx,
+                    |this, _, cx| this.switch_hub(cx),
                 ))
             })
             .when(!self.preview_only, |v| {

@@ -2,8 +2,8 @@
 //! Matter has a separate review and pairing screen. Codes are read over SSH on demand.
 //!
 //! The Hub installs plugins only with its sign-in on (a plugin runs as root), so a Hub with it
-//! off is offered to turn it on, with an admin account made here. The session token stays in
-//! memory; the password fields are emptied once they have done their work.
+//! off is offered to turn it on, with an admin account made here. Setup keeps temporary
+//! sessions in memory. Windows users can opt in to a separate revocable app token.
 //!
 //! The work runs off the UI thread. The simulated Hub (`HNG_SIMULATE=1`) keeps its plugins in
 //! memory, for trying the screens.
@@ -202,6 +202,30 @@ impl PluginStep {
         }
     }
 
+    pub(super) fn prepare_login(&mut self, cx: &mut Context<Setup>) {
+        self.username = cx.new(|cx| TextField::new("New admin username", text::USER_NAME_HINT, cx));
+        self.password =
+            cx.new(|cx| TextField::new("New Hub password", text::PASSWORD_HINT, cx).password());
+        self.confirm = cx.new(|cx| {
+            TextField::new("Confirm new Hub password", text::PASSWORD_AGAIN_HINT, cx).password()
+        });
+        self.kind = Kind::Device;
+        self.activity_names = None;
+        self.confirm_remove = None;
+        self.installed = None;
+        self.entries.clear();
+        self.on_hub = None;
+        self.auth = None;
+        self.host = None;
+        self.notice = None;
+        self.picked.clear();
+        self.official_listed = None;
+    }
+
+    pub(super) fn set_review(&mut self, names: Option<Vec<String>>) {
+        self.activity_names = names;
+    }
+
     /// Leaves the Matter screen: stops its reads and closes its SSH connection.
     pub fn close_matter(&mut self) {
         self.matter = None;
@@ -236,7 +260,7 @@ pub(crate) fn stop_for(error: &PluginError, doing: Doing) -> Stop {
 
 /// What the Hub has and can get. The marketplace is optional: a Hub that cannot reach its
 /// repositories still has the plugins built into this app.
-fn lists(session: &Session) -> Result<(OnHub, Vec<Entry>), Stop> {
+pub(super) fn lists(session: &Session) -> Result<(OnHub, Vec<Entry>), Stop> {
     let on_hub = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
     let market = plugins::marketplace(session).unwrap_or_default();
     let entries = plugins::release_library(market, &on_hub);
@@ -419,6 +443,7 @@ impl Setup {
             .update(cx, |field, cx| field.set_text(address, cx));
         let p = &mut self.plugins;
         if std::mem::take(&mut p.resume_devices)
+            && !cfg!(windows)
             && !matter
             && p.session
                 .as_ref()
@@ -566,8 +591,16 @@ impl Setup {
         }
         let after_install = self.plugins.after_install;
         let matter = self.plugins.matter_direct;
+        let carry = if after_install && cfg!(windows) {
+            self.take_journey()
+        } else {
+            None
+        };
         self.go_start(cx);
         if after_install {
+            if cfg!(windows) {
+                self.resume_journey(carry);
+            }
             self.flow = Some(Flow::Install);
             self.plugins.resume_devices = advance && matter && self.plugins.signed_in();
             self.step = optional_target(matter, advance);
@@ -583,6 +616,10 @@ impl Setup {
             .map(|t| t.address.clone())
             .unwrap_or_else(|| self.maintain.address.read(cx).text().trim().to_owned());
         if address.is_empty() || self.plugins.busy.is_some() {
+            return;
+        }
+        if cfg!(windows) {
+            self.open_windows_hub(address, cx);
             return;
         }
         let p = &mut self.plugins;
@@ -637,6 +674,10 @@ impl Setup {
 
     /// Signs in, or turns the sign-in on first; checks the form before anything is sent.
     pub fn plugins_sign_in(&mut self, cx: &mut Context<Self>) {
+        if cfg!(windows) {
+            self.create_first_account(hng_core::hub::account::Mode::Once, cx);
+            return;
+        }
         let p = &mut self.plugins;
         let (Some(host), Some(auth)) = (p.host.clone(), p.auth.clone()) else {
             return;
@@ -1102,28 +1143,52 @@ impl Setup {
         let p = &self.plugins;
         let back = |cx: &mut Context<Self>| {
             Some(
-                secondary_button("back", text::BACK, cx, |this, window, cx| {
-                    if this.plugins.after_install {
-                        this.leave_optional(false, cx);
-                        return;
-                    }
-                    if this.plugins.busy.is_some() {
-                        return;
-                    }
-                    this.step = HUB;
-                    this.plugins.problem = None;
-                    let field = this.maintain.address.read(cx).focus_handle(cx);
-                    window.focus(&field, cx);
-                    cx.notify();
-                })
+                secondary_button(
+                    "back",
+                    if self.accounts.first {
+                        "Skip for now"
+                    } else {
+                        text::BACK
+                    },
+                    cx,
+                    |this, window, cx| {
+                        if this.accounts.first {
+                            this.finish_account(cx);
+                            return;
+                        }
+                        if this.plugins.after_install {
+                            this.leave_optional(false, cx);
+                            return;
+                        }
+                        if this.plugins.busy.is_some() {
+                            return;
+                        }
+                        if cfg!(windows) {
+                            this.leave_form(cx);
+                            this.plugins.session = None;
+                            this.take_journey();
+                        }
+                        this.step = HUB;
+                        this.plugins.problem = None;
+                        let field = this.maintain.address.read(cx).focus_handle(cx);
+                        window.focus(&field, cx);
+                        cx.notify();
+                    },
+                )
                 .into_any_element(),
             )
         };
         if !p.signed_in() {
             return self.plugins_sign_in_view(back(cx), cx);
         }
+        if self.accounts.open() {
+            return self.connected_apps(cx);
+        }
         let busy = p.busy.is_some();
         let mut content = div().flex().flex_col().gap_3();
+        if cfg!(windows) {
+            content = content.child(self.account_status(cx));
+        }
         if let Some(free) = p.free_bytes() {
             content = content.child(details_card(vec![
                 (
@@ -1332,6 +1397,13 @@ impl Setup {
     fn plugins_sign_in_view(&self, back: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.plugins;
         let turn_on = p.auth.as_ref().is_some_and(|a| !a.auth_enabled);
+        if cfg!(windows) {
+            return if turn_on {
+                self.create_admin_view(back, cx)
+            } else {
+                self.hub_login_view(back, cx)
+            };
+        }
         let busy = p.busy.is_some();
         let mut content = div().flex().flex_col().gap_3();
         if turn_on {
@@ -1670,6 +1742,9 @@ impl Setup {
         let Ok((host, auth, read)) = sim::look(host) else {
             return;
         };
+        if cfg!(windows) {
+            self.account_demo(&host, cx);
+        }
         let p = &mut self.plugins;
         p.host = Some(host.clone());
         p.auth = Some(auth);
@@ -2021,7 +2096,7 @@ fn optional_target(matter: bool, advance: bool) -> usize {
     }
 }
 
-fn activities_for_review(backend: Backend, session: &Session) -> Option<Vec<String>> {
+pub(super) fn activities_for_review(backend: Backend, session: &Session) -> Option<Vec<String>> {
     if backend == Backend::Simulated {
         return Some(vec!["Watch TV".into(), "Play a game".into()]);
     }
@@ -2448,6 +2523,9 @@ fn numbered_steps(steps: Vec<String>) -> impl IntoElement {
 /// The simulated Hub's plugins, in memory.
 pub(crate) mod sim {
     use super::*;
+
+    #[cfg(test)]
+    pub static TEST_FLOW: StdMutex<()> = StdMutex::new(());
 
     struct SimHub {
         auth_enabled: bool,
@@ -2939,6 +3017,7 @@ mod tests {
 
     #[test]
     fn the_simulated_hub_installs_and_removes() {
+        let _guard = sim::TEST_FLOW.lock().unwrap_or_else(|e| e.into_inner());
         sim::reset(true);
         let offer = plugins::built_in().remove(0);
         let (_, entries) = sim::install(&offer).unwrap();

@@ -73,6 +73,7 @@ pub struct TextField {
     /// Read out by screen readers, as the field's name.
     label: SharedString,
     masked: bool,
+    sensitive: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -93,6 +94,7 @@ impl TextField {
             placeholder: placeholder.into(),
             label: label.into(),
             masked: false,
+            sensitive: false,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -104,6 +106,7 @@ impl TextField {
 
     /// A password field: bullets on screen, nothing to the clipboard.
     pub fn password(mut self) -> Self {
+        self.sensitive = true;
         self.masked = true;
         self
     }
@@ -114,6 +117,7 @@ impl TextField {
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.content = text.to_owned().into();
+        self.last_layout = None;
         self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
         self.marked_range = None;
@@ -216,7 +220,7 @@ impl TextField {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.masked && !self.selected_range.is_empty() {
+        if !self.sensitive && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -224,7 +228,7 @@ impl TextField {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.masked && !self.selected_range.is_empty() {
+        if !self.sensitive && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -358,7 +362,7 @@ impl EntityInputHandler for TextField {
     ) -> Option<String> {
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
-        if self.masked {
+        if self.sensitive {
             // the system's text services see bullets, not the password
             return Some(BULLET.repeat(self.content[range].chars().count()));
         }
@@ -669,7 +673,11 @@ impl Render for TextField {
             .id(ElementId::Name(self.label.clone()))
             .key_context("TextField")
             .track_focus(&self.focus_handle(cx))
-            .role(gpui::Role::TextInput)
+            .role(if self.sensitive {
+                gpui::Role::PasswordInput
+            } else {
+                gpui::Role::TextInput
+            })
             .aria_label(self.label.clone())
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::backspace))

@@ -18,9 +18,11 @@ use gpui::{
     WindowBounds, WindowOptions,
 };
 use hng_core::hub::{
+    account,
     discover::{self, FoundHub},
     remotes::{self, Lights},
 };
+use hng_desktop::account_form::{self, Choice, Form, Selection, SignIn, Submission};
 use hng_desktop::{
     remote_art,
     text_field::{self, TextField},
@@ -43,8 +45,9 @@ struct Companion {
     root: FocusHandle,
     pad: FocusHandle,
     address: Entity<TextField>,
-    user: Entity<TextField>,
-    password: Entity<TextField>,
+    form: Form,
+    saved: Option<Vec<account::Profile>>,
+    forget: Option<account::Profile>,
     filter: Entity<TextField>,
     nearby: Vec<FoundHub>,
     searching: bool,
@@ -85,6 +88,91 @@ fn set(field: &Entity<TextField>, value: &str, cx: &mut Context<Companion>) {
     field.update(cx, |f, cx| f.set_text(value, cx));
 }
 
+impl SignIn for Companion {
+    fn form(&mut self) -> &mut Form {
+        &mut self.form
+    }
+    fn authenticate(&mut self, choice: Choice, cx: &mut Context<Self>) {
+        let Some(origin) = self.login.clone() else {
+            return;
+        };
+        if self.pending.is_some() || self.preview_only || self.hub.is_some() {
+            return;
+        }
+        match self.form.take(choice, cx) {
+            Ok(submit) => self.authorize(origin, Some(submit), cx),
+            Err(msg) => {
+                self.problem = Some(msg.into());
+                cx.notify();
+            }
+        }
+    }
+}
+
+enum OpenResult {
+    Challenge(Origin, Selection),
+    Connected(Box<(Client, Hub)>),
+}
+
+const CLIENT: account::App = account::App::Companion;
+
+fn open_hub(
+    origin: Origin,
+    nearby: Vec<FoundHub>,
+    submit: Option<Submission>,
+    attempt: account::Attempt,
+) -> api::Result<OpenResult> {
+    if !attempt.active() {
+        return Err(Error::Account(account::Error::Cancelled));
+    }
+    let (client, challenge) = if let Some(post) = submit {
+        let mut client = Client::new(origin);
+        if let Some(target) = &post.target {
+            if target.origin() != client.origin.display() {
+                return Err(Error::Address);
+            }
+            let access = post.authenticate(CLIENT).map_err(Error::Account)?;
+            client.attach(access)?;
+        } else {
+            if !matches!(post.choice, Choice::Password(account::Mode::Once))
+                || !post.attempt.active()
+            {
+                return Err(Error::Address);
+            }
+            client.login(&post.username, &post.password)?;
+        }
+        drop(post);
+        (client, None)
+    } else {
+        let (origin, mut selection) = origin.challenge(&nearby)?;
+        let mut client = Client::new(origin);
+        client.check_gateway()?;
+        if let Some(access) = selection
+            .restore(CLIENT, &attempt)
+            .map_err(Error::Account)?
+        {
+            client.attach(access)?
+        }
+        (client, Some(selection))
+    };
+    if !attempt.active() {
+        return Err(Error::Account(account::Error::Cancelled));
+    }
+    match client.load() {
+        Ok(hub) => Ok(OpenResult::Connected(Box::new((client, hub)))),
+        Err(Error::Login) if challenge.is_some() && !client.signed_in() => {
+            Ok(OpenResult::Challenge(client.origin, challenge.unwrap()))
+        }
+        Err(error) => {
+            // A transport error does not revoke an existing remembered login.
+            if client.signed_in() && !client.remembered() {
+                let _ = client.logout();
+            }
+            Err(error)
+        }
+    }
+}
+
 impl Companion {
     fn new(
         window: &mut Window,
@@ -98,8 +186,9 @@ impl Companion {
             root: cx.focus_handle(),
             pad: cx.focus_handle().tab_stop(true),
             address: field("Hub address", "harmony-hub.local or 192.168.1.50", cx),
-            user: field("Hub username", "Username", cx),
-            password: cx.new(|cx| TextField::new("Hub password", "Password", cx).password()),
+            form: Form::new(cx),
+            saved: None,
+            forget: None,
             filter,
             nearby: vec![],
             searching: false,
@@ -134,7 +223,7 @@ impl Companion {
             set(&app.address, &address, cx);
             app.connect(cx);
         } else {
-            app.discover(cx);
+            app.discover_for_startup(cfg!(windows), cx);
             window.focus(&app.address.read(cx).focus_handle(cx), cx);
         }
         cx.spawn(async move |weak, cx| loop {
@@ -166,6 +255,9 @@ impl Companion {
             })
     }
     fn discover(&mut self, cx: &mut Context<Self>) {
+        self.discover_for_startup(false, cx)
+    }
+    fn discover_for_startup(&mut self, startup: bool, cx: &mut Context<Self>) {
         if self.preview_only || self.searching || self.hub.is_some() {
             return;
         }
@@ -173,14 +265,32 @@ impl Companion {
         self.nearby.clear();
         let session = self.session;
         cx.spawn(async move |this, cx| {
-            let hubs = cx
+            let (hubs, preferred) = cx
                 .background_executor()
-                .spawn(async { discover::discover(discover::LISTEN) })
+                .spawn(async move {
+                    let found = discover::discover(discover::LISTEN);
+                    let preferred = if startup {
+                        account::desktop(CLIENT).startup_hub(&found)
+                    } else {
+                        None
+                    };
+                    (found, preferred)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.session == session {
                     this.searching = false;
                     this.nearby = hubs;
+                    if let Some(address) = preferred.filter(|_| {
+                        this.pending.is_none()
+                            && this.login.is_none()
+                            && this.saved.is_none()
+                            && this.problem.is_none()
+                            && this.address.read(cx).text().is_empty()
+                    }) {
+                        set(&this.address, &address.to_string(), cx);
+                        this.connect(cx);
+                    }
                     cx.notify();
                 }
             });
@@ -192,81 +302,131 @@ impl Companion {
         if self.preview_only || self.pending.is_some() || self.hub.is_some() {
             return;
         }
-        // When showing credentials the origin is fixed to the challenge.
-        let (origin, credentials) = if let Some(origin) = self.login.clone() {
-            let username = self.user.read(cx).text().trim().to_owned();
-            let password = self.password.read(cx).text().to_owned();
-            if username.is_empty() || password.is_empty() {
-                self.problem = Some("Enter both your Hub username and password.".into());
+        if self.login.is_some() {
+            self.authenticate(Choice::Password(account::Mode::Once), cx);
+            return;
+        }
+        self.form.reset(cx);
+        self.saved = None;
+        self.forget = None;
+        match Origin::parse(self.address.read(cx).text()) {
+            Ok(origin) => self.authorize(origin, None, cx),
+            Err(e) => {
+                self.problem = Some(e.message());
                 cx.notify();
-                return;
             }
-            set(&self.password, "", cx);
-            (origin, Some((username, password)))
-        } else {
-            match Origin::parse(self.address.read(cx).text()) {
-                Ok(o) => (o, None),
-                Err(e) => {
-                    self.problem = Some(e.message());
-                    cx.notify();
-                    return;
-                }
-            }
-        };
-        let signing = credentials.is_some();
+        }
+    }
+
+    fn authorize(
+        &mut self,
+        origin: Origin,
+        submission: Option<Submission>,
+        cx: &mut Context<Self>,
+    ) {
+        let signing = submission.is_some();
         self.pending = Some(if signing {
             "Signing in…"
         } else {
             "Connecting…"
         });
         self.problem = None;
-        self.session += 1;
         self.searching = false;
+        self.session += 1;
         let session = self.session;
-        let endpoint = origin.clone();
+        let attempt = self.form.attempt.clone();
+        let nearby = self.nearby.clone();
         cx.spawn(async move |this, cx| {
+            let fence = attempt.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move {
-                    let mut client = Client::new(endpoint);
-                    if let Some((user, password)) = credentials {
-                        client.login(user, password)?;
-                    }
-                    match client.load() {
-                        Ok(hub) => Ok((client, hub)),
-                        Err(e) => {
-                            let _ = client.logout();
-                            Err(e)
-                        }
-                    }
-                })
+                .spawn(async move { open_hub(origin, nearby, submission, fence) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.session != session {
+                if this.session != session || !this.form.attempt.current(&attempt) {
                     return;
                 }
                 this.pending = None;
                 match result {
-                    Ok((client, hub)) => {
+                    Ok(OpenResult::Connected(connection)) => {
+                        let (client, hub) = *connection;
                         this.login = None;
+                        this.form.reset(cx);
+                        this.problem = client.access().and_then(|a| a.notice.map(String::from));
                         this.stream = Some(Listener::start(client.clone()));
                         this.client = Some(client);
                         this.replace(hub, true);
                     }
-                    Err(Error::Login) => {
+                    Ok(OpenResult::Challenge(origin, selection)) => {
                         this.login = Some(origin);
-                        if signing {
-                            this.problem =
-                                Some("Sign-in failed. Check your Hub account and password.".into());
-                        }
+                        this.form.set(selection, cx);
                     }
-                    Err(e) => this.problem = Some(e.message()),
+                    Err(e) => {
+                        if matches!(
+                            e,
+                            Error::Account(account::Error::Changed | account::Error::AuthOff)
+                                | Error::Gateway
+                        ) {
+                            this.form.reset(cx);
+                            this.login = None;
+                        } else if matches!(e, Error::Account(account::Error::Revoked)) {
+                            if let Some(s) = &mut this.form.selection {
+                                s.profiles.clear()
+                            }
+                        }
+                        this.problem = Some(if signing && e == Error::Login {
+                            "Check your Hub username and password.".into()
+                        } else {
+                            e.message()
+                        });
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+    fn saved_accounts(&mut self, cx: &mut Context<Self>) {
+        if self.preview_only || self.login.is_some() || self.pending.is_some() {
+            return;
+        }
+        self.forget = None;
+        if self.saved.take().is_none() {
+            match account::desktop(CLIENT).profiles() {
+                Ok(profiles) => self.saved = Some(profiles),
+                Err(e) => self.problem = Some(e.message().into()),
+            }
+        }
+        cx.notify();
+    }
+    fn forget_account(&mut self, item: account::Profile, cx: &mut Context<Self>) {
+        if self.preview_only || self.pending.is_some() || self.login.is_some() {
+            return;
+        }
+        let Some(saved) = self.saved.as_mut() else {
+            return;
+        };
+        if !saved.contains(&item) {
+            return;
+        }
+        if self.forget.as_ref() != Some(&item) {
+            self.forget = Some(item)
+        } else {
+            self.forget = None;
+            match account::desktop(CLIENT).forget(&item) {
+                Ok(()) => saved.retain(|p| p != &item),
+                Err(e) => self.problem = Some(e.message().into()),
+            }
+        }
+        cx.notify()
+    }
+    fn switch_hub(&mut self, cx: &mut Context<Self>) {
+        if self.pending.is_some() || self.editor.is_some() || self.preview_only {
+            return;
+        }
+        self.reset(cx);
+        self.discover(cx)
     }
 
     fn replace(&mut self, hub: Hub, first: bool) {
@@ -297,6 +457,9 @@ impl Companion {
         self.searching = false;
         self.login = None;
         self.problem = None;
+        self.form.reset(cx);
+        self.saved = None;
+        self.forget = None;
         self.replace(demo::home(), true);
         window.focus(&self.pad, cx);
         cx.notify();
@@ -321,9 +484,10 @@ impl Companion {
         self.login = None;
         self.page = Page::Home;
         self.follow = true;
-        for field in [&self.password, &self.user, &self.filter] {
-            set(field, "", cx);
-        }
+        self.form.reset(cx);
+        self.saved = None;
+        self.forget = None;
+        set(&self.filter, "", cx);
         cx.notify();
     }
     fn disconnect(&mut self, cx: &mut Context<Self>) {
@@ -345,11 +509,14 @@ impl Companion {
                         return;
                     }
                     this.pending = None;
-                    if result.is_err() && result != Err(Error::Login) {
-                        this.problem = Some(
-                            "This computer forgot the session. The Hub could not confirm sign-out."
-                                .into(),
-                        );
+                    if let Err(e) = result {
+                        this.problem = match e {
+                            Error::Login => None,
+                            Error::Account(e) => Some(e.message().into()),
+                            _ => Some(
+                                "Session ended locally. The Hub could not confirm sign-out.".into(),
+                            ),
+                        }
                     }
                     cx.notify();
                 });
@@ -361,11 +528,18 @@ impl Companion {
 
     fn failed(&mut self, e: Error, cx: &mut Context<Self>) {
         self.pending = None;
-        if e == Error::Login {
-            let origin = self.client.as_ref().map(|c| c.origin.clone());
+        if matches!(
+            e,
+            Error::Login
+                | Error::Account(
+                    account::Error::Changed | account::Error::Revoked | account::Error::AuthOff
+                )
+        ) {
             self.reset(cx);
-            self.login = origin;
-            self.problem = Some("Your Hub session ended. Sign in again.".into());
+            self.problem = Some(
+                "Your Hub session ended. Select the Hub again to check its identity and sign in."
+                    .into(),
+            );
         } else {
             self.problem = Some(e.message());
             if matches!(e, Error::Network | Error::Invalid) {
@@ -756,8 +930,10 @@ impl Render for Companion {
             .text_size(px(14.))
             .key_context("Companion")
             .track_focus(&self.root)
-            .on_action(cx.listener(|this, _: &Submit, _, cx| {
-                if this.hub.is_none() {
+            .on_action(cx.listener(|this, _: &Submit, window, cx| {
+                if this.login.is_some() {
+                    this.form.next_field(window, cx)
+                } else if this.hub.is_none() {
                     this.connect(cx);
                 }
             }))
