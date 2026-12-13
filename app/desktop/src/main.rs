@@ -23,10 +23,8 @@ mod install;
 mod macos;
 mod maintain;
 mod plugins;
-mod remote_art;
 mod remotes;
-mod text_field;
-mod theme;
+use hng_desktop::{remote_art, text_field, theme};
 mod upgrade;
 mod wifi_scan;
 

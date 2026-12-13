@@ -3,7 +3,8 @@ name = "hng-desktop"
 version = "0.3.0"
 edition = "2021"
 license = "MIT"
-description = "The Harmony-NG installer: a desktop app for Windows and macOS (GPUI)"
+description = "Harmony-NG Setup and Companion desktop apps (GPUI)"
+default-run = "harmony-ng-setup"
 publish = false
 
 # its own workspace: see the exclude in ../Cargo.toml
@@ -13,7 +14,13 @@ publish = false
 name = "harmony-ng-setup"
 path = "src/main.rs"
 
+[[bin]]
+name = "harmony-ng-companion"
+path = "src/companion/main.rs"
+required-features = ["companion"]
+
 [features]
+companion = ["dep:ureq", "dep:rustls", "dep:tungstenite"]
 upgrade-only = ["hng-core/remote-update-only"]
 # Windows USB setup for stock firmware with existing owner access, plus upgrades.
 owner-setup = ["hng-core/remote-update-only"]
@@ -25,6 +32,10 @@ unicode-segmentation = "1.14"
 hng-core = { path = "../core" }
 # the simulated Hub's status objects (already in the build through hng-core)
 serde_json = "1"
+zeroize = "1"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"], optional = true }
+tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"], optional = true }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

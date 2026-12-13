@@ -11,7 +11,7 @@ macro_rules! product {
     ($name:literal) => {{
         static IMAGE: LazyLock<Arc<RenderImage>> = LazyLock::new(|| {
             let bytes = include_bytes!(concat!(env!("REMOTE_PHOTO_DIR"), "/", $name));
-            crate::hub_art::bundled_image(ImageFormat::Png, bytes)
+            crate::bundled_image(ImageFormat::Png, bytes)
         });
         &*IMAGE
     }};
