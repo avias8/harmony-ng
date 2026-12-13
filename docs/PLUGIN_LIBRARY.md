@@ -109,19 +109,28 @@ client that cannot sign in itself:
 | Done | `done(pairing, updated)`; the plugin, version and Hub; for a new Matter bridge, the Matter screen | The same |
 | Matter | After its install, and from the bridge's row (`PAIR`): `matter_heading`; `WHICH_HOME_APP` with one choice per `HomeApp`; the QR code (`SCAN_HINT`) and `SETUP_CODE`; `home_steps(app, Computer)`; `pairing_status`; `PAIR_AGAIN` and `PAIR_AGAIN_DETAIL` while it waits; `no_codes(Computer)` without SSH | `home_steps(app, Phone)` (types the code: the QR code is on the same screen); `no_codes(Phone)` until the codes come over the REST API |
 
-The library's order: the built-in catalog first (the Matter bridge first), then the Hub's
-marketplace, then what the Hub has that neither lists (Remove only). An id appears once: the
-first list wins, with one exception. A built-in pin can advance to a newer numeric
-x.y.z release from the fork's preview catalog. The Hub sets the catalog URL and
-compatibility. Setup checks both, the v4 platform, matching homepage, exact fork
-release URL, unpacked size and SHA-256 format. The Hub checks the downloaded bytes
-against that digest. The built-in identity and pairing instructions stay in place.
-The public Apple TV 1.1.0 manifest lists the original project's Apple TV homepage.
-Setup recognizes that exact path and the matching path in the avias8 fork as the
-same device plugin. The release URL and preview catalog must still belong to
-the fork. If the installed homepage is missing or belongs to another repository,
-Setup blocks the update even if the author's name matches. This protects the
-private Companion plugin, which has a different pairing format.
+Published clients use `release_library`. The built-in offers come first, followed by
+community offers and then installed plugins missing from both catalogs. Each ID
+appears once. Apple TV 1.1.0 and Matter 0.3.1 remain pinned even if the fork
+advertises a newer compatible preview. A newer installation stays in place.
+The general `library` function can select a preview for development. Keep that
+behavior out of release downloads and installation requests.
+
+The public Apple TV 1.1.0 manifest points to the original project's Apple TV
+page. Setup recognizes the corresponding page in the avias8 fork and legacy
+repository roots. A different package path, a missing homepage or an author
+match alone cannot establish compatibility. Setup blocks pairing, editing,
+updating and removal of a protected Apple TV plugin.
+
+Windows Setup re-reads the installed plugin before sending a PIN, saving either
+device record, replacing a plugin or removing it. If the selected installation
+changed, reopen Plugins. These checks happen before each request and do not
+lock the Hub against simultaneous changes by another client.
+
+**Removing a plugin deletes its data, including stored pairing keys.** Use
+Cancel to keep the configuration. The Hub refuses removal while a device
+depends on the plugin. Removing the PS3 profile stops remote input, while
+Bluetooth registration and button maps are stored separately.
 
 After installation, desktop Setup checks that Apple TV is running with a device
 definition, commands, a host field and a four-digit PIN prompt. It uses the same
@@ -234,10 +243,32 @@ uncertified bridge (the first Google step says how).
   own pairing mode (`pairing_status(AlreadyPaired, _)` says where).
 - An update keeps the pairings (`done(Matter, true)`); there is no Matter screen after one.
 
-**Open:** the bridge could answer `POST /api/plugins/pair {"id":"harmony-matter","action":"start"}`
-as a `listen` pairing (`docs/PLUGINS.md`) whose status carries the code; both apps would then
-show it over the REST API, and the phone could show the QR code. That needs a harmony-matter
-release, which needs the owner's OK.
+### Proposed owner-only recovery on iPhone
+
+Keep initial recovery on the desktop over owner-key SSH for now. The phone
+can render a QR code from setup text supplied by the owner. A manual code
+alone supports manual entry.
+
+Do not put the initial secret in general plugin status, a public URL or a
+WebSocket event. The Hub's ordinary admin role also covers requests when
+authentication is disabled and trusted loopback clients
+(`payload/source/http_auth.c`). A future recovery operation needs all of the
+following before returning any commissioning material.
+
+- Require enabled authentication, a fresh owner proof bound to the specific
+  Hub and an encrypted channel authenticated by the client. Reject ordinary
+  operator sessions, generic access tokens and unauthenticated clients.
+- Require a ready bridge with usable IPv6 and a listening Matter socket.
+  Have the bridge confirm zero external fabrics and an active commissioning
+  window at the time of retrieval. If any check is unavailable, return status
+  only. Use home-app sharing for a commissioned bridge. An expired window
+  needs an explicit owner action to reopen.
+- Return the sensitive response only to the requesting session, with caching
+  disabled. Keep secrets out of logs, analytics, crash reports, screenshots
+  and app storage. Clear the display on backgrounding, Hub switch, sign-out,
+  commissioning or expiry. Test every refusal with synthetic credentials.
+
+This is a design proposal. No HTTP recovery endpoint ships in this change.
 
 ## Changing it together
 

@@ -1,9 +1,13 @@
 ﻿# Harmony-NG Setup (desktop)
 
-The installer people open on Windows or macOS: it finds the Hub on USB and walks through the
-install one screen at a time, with no Python and no terminal. It is milestone M4 of
-[`docs/APP_TOOLS_DESIGN.md`](../../docs/APP_TOOLS_DESIGN.md), written in Rust with
-[GPUI](https://gpui.rs/) (the UI framework of the Zed editor).
+Windows Setup guides owners through Hub installation without a terminal.
+It is written in Rust with [GPUI](https://gpui.rs/).
+
+**Mac Setup is experimental.** Fresh installation is blocked on the test Mac.
+The signed Apple silicon bundle passed offline preflight, but macOS and Setup
+did not detect a supported Hub over USB. Existing-Hub Wi-Fi upgrades have only
+been simulated on that Mac. Avoid using Mac Setup on your only working Hub.
+Touchscreen remote installation is a separate operation.
 
 ## Previewing remote photos locally
 
@@ -223,7 +227,7 @@ can reach the bridge from their home apps.
 
 The Hub and remote use the avias8 update channels and release public key.
 This candidate requires a signed feed before wireless updates will be available.
-Apple TV and Matter are reserved for the avias8 catalog. Other devices use community catalogs.
+Setup pins Apple TV 1.1.0 and Matter 0.3.1 from avias8. Newer installed versions stay in place. Other devices can use community catalogs. Removing a plugin deletes its saved data and may require pairing again.
 
 ### Upgrade an existing Harmony-NG Hub
 
