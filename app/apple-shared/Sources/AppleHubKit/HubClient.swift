@@ -111,6 +111,26 @@ public actor HubClient {
     }
     public func start(activityID: String) async throws { _ = try await request("activity", ["activity": activityID]) }
     public func powerOff() async throws { _ = try await request("poweroff", [:]) }
+
+    /// Read the Hub's remaining seconds, or set a new duration (zero cancels).
+    /// Pin starts to the activity shown by the caller, even if a remote switches it.
+    public func sleepTimer(for activityID: String, minutes: Int? = nil) async throws -> Int? {
+        guard !activityID.isEmpty, activityID != "-1" else { throw HubError.invalidResponse }
+        let result: Object
+        if let minutes {
+            guard (0...240).contains(minutes) else { throw HubError.invalidResponse }
+            result = try await request("sleep-timer", ["activity": activityID, "minutes": minutes])
+        } else {
+            result = try await request("sleep-timer")
+        }
+        guard let active = result["active"] as? Bool else { throw HubError.invalidResponse }
+        guard active else { return nil }
+        guard identifier(result["activity"]) == activityID else { throw HubError.http(409) }
+        guard let seconds = result["remainingS"] as? Int, (0...14400).contains(seconds)
+        else { throw HubError.invalidResponse }
+        return seconds
+    }
+
     public func send(deviceID: String, command: String) async throws {
         _ = try await request("ir-send", ["deviceId": deviceID, "command": command, "live": true])
     }

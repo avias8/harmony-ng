@@ -1,6 +1,6 @@
 # AppleHubKit
 
-Shared Swift client for Harmony-NG by iranl and contributors. The library has no UI dependency. See [the Hub API](../../docs/API.md) and [the TV example](../tvos/TV/Session.swift).
+Shared Swift client and SwiftUI password picker for Harmony-NG by iranl and contributors. See [the Hub API](../../docs/API.md), [the TV example](../tvos/TV/Session.swift) and [the watchOS remote](../watchos/README.md).
 
 Create one `HubClient(address:)` per Hub session. Plain names, IP addresses and HTTP URLs default to port 8089. Specify HTTPS for a TLS proxy. Credentials in URLs, redirects, query strings and base paths are rejected. HTTP is unencrypted. Use a trusted LAN.
 

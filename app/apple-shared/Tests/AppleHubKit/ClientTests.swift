@@ -30,6 +30,13 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
                 #expect(json?["password"] as? String == "fixture")
                 response = #"{"access_token":"token"}"#
             case "/api/activity": #expect(json?["activity"] as? String == "42")
+            case "/api/sleep-timer":
+                #expect(json?["activity"] as? String == "42")
+                switch json?["minutes"] as? Int {
+                case 30: response = #"{"active":true,"activity":"42","remainingS":1800}"#
+                case 0: response = #"{"active":false,"activity":null,"remainingS":null}"#
+                default: Issue.record("Unexpected timer duration")
+                }
             case "/api/ir-send":
                 #expect(json?["deviceId"] as? String == "5")
                 #expect(json?["command"] as? String == "Select")
@@ -45,6 +52,7 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
                 response = #"{"hub_name":"Den","role":"user"}"#
             case "/api/activities": response = #"{"activities":[{"id":42,"name":"Watch","deviceIds":[5,"7"]}]}"#
             case "/api/activity": response = #"{"activity":42,"state":1}"#
+            case "/api/sleep-timer": response = #"{"active":true,"activity":42,"remainingS":725}"#
             case "/api/bt-status": response = #"{"bd_remote":{"addr":"00:00:00:00:00:00","pairing":true}}"#
             case "/api/rf/status": status = 403
             case "/api/inventory": response = #"{"ok":false,"error":"busy"}"#
@@ -109,4 +117,17 @@ private func fixture() throws -> HubClient {
     #expect(key("Back","20")?.name == "Exit")
     #expect(key("VolumeUp")?.deviceID == "7")
     #expect(key("DirectionUp")?.name == "Up")
+}
+
+@Test func watchSleepTimer() async throws {
+    let client = try fixture()
+    #expect(try await client.sleepTimer(for: "42") == 725)
+    #expect(try await client.sleepTimer(for: "42", minutes: 30) == 1800)
+    #expect(try await client.sleepTimer(for: "42", minutes: 0) == nil)
+    await #expect(throws: HubError.http(409)) { try await client.sleepTimer(for: "7") }
+    for invalid in [-1, 241] {
+        await #expect(throws: HubError.invalidResponse) {
+            try await client.sleepTimer(for: "42", minutes: invalid)
+        }
+    }
 }

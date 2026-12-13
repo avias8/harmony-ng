@@ -1,7 +1,5 @@
-#if !os(watchOS)
 import AuthenticationServices
 import SwiftUI
-#endif
 
 /// A Passwords entry can be saved for this URL. Apple matches the host via
 /// webcredentials. Nothing in the authentication flow loads this page.
@@ -23,11 +21,13 @@ public struct HubLogin {
     }
 }
 
-#if !os(watchOS)
 /// A user-initiated alternative to the native keyboard's AutoFill menu. On tvOS
 /// Authentication Services presents the nearby-device sign-in sheet. Selecting
 /// a credential fills the form, leaving the destination and remember choice visible.
 public struct HubPasswordButton: View {
+    #if os(watchOS)
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     @StateObject private var request = PasswordRequest()
     @Binding private var login: HubLogin
     private let origin: String
@@ -64,7 +64,13 @@ public struct HubPasswordButton: View {
             #endif
         }
         .disabled(request.pending)
+        #if os(watchOS)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { request.stop() }
+        }
+        #else
         .background(WindowReader(request: request))
+        #endif
         .onChange(of: origin) { _, _ in request.stop() }
         .onDisappear { request.stop() }
     }
@@ -75,7 +81,7 @@ private final class PasswordRequest: NSObject, ObservableObject, ASAuthorization
     static let help = "Save your Hub login in your password manager for \(hubPasswordSite) or enter it in the Password field."
     #if os(macOS)
     weak var view: NSView?
-    #else
+    #elseif !os(watchOS)
     weak var view: UIView?
     #endif
     @Published private(set) var pending = false
@@ -84,17 +90,22 @@ private final class PasswordRequest: NSObject, ObservableObject, ASAuthorization
 
     func start(_ completion: @escaping (Result<ASPasswordCredential, Error>) -> Void) {
         guard controller == nil else { return }
+        #if !os(watchOS)
         guard let window = view?.window else { return completion(.failure(HubError.invalidResponse)) }
+        #endif
         let next = ASAuthorizationController(authorizationRequests: [ASAuthorizationPasswordProvider().createRequest()])
         self.completion = completion
         controller = next
-        presenter = Presenter(window)
         pending = true
         next.delegate = self
+        #if !os(watchOS)
+        presenter = Presenter(window)
         next.presentationContextProvider = presenter
+        #endif
         next.performRequests()
     }
 
+    #if !os(watchOS)
     // A request belongs to this form's window, even when other windows are open.
     private var presenter: Presenter?
     @MainActor
@@ -103,18 +114,27 @@ private final class PasswordRequest: NSObject, ObservableObject, ASAuthorization
         init(_ window: ASPresentationAnchor) { self.window = window }
         func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor { window }
     }
+    #endif
 
     func stop() {
+        #if os(watchOS)
+        // watchOS owns the presentation. Detach the old request's delegate
+        // so a late selection can never populate a replacement sign-in form.
+        reset()
+        #else
         let old = controller
         reset()
         if #available(tvOS 18, *) { old?.cancel() }
+        #endif
     }
 
     private func reset() {
         controller?.delegate = nil
+        #if !os(watchOS)
         controller?.presentationContextProvider = nil
-        controller = nil
         presenter = nil
+        #endif
+        controller = nil
         completion = nil
         pending = false
     }
@@ -144,11 +164,10 @@ private struct WindowReader: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ view: NSView, context: Context) { request.view = view }
 }
-#else
+#elseif !os(watchOS)
 private struct WindowReader: UIViewRepresentable {
     let request: PasswordRequest
     func makeUIView(context: Context) -> UIView { UIView() }
     func updateUIView(_ view: UIView, context: Context) { request.view = view }
 }
-#endif
 #endif
