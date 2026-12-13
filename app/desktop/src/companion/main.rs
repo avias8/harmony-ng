@@ -51,7 +51,10 @@ struct RemoteFeedback {
 impl RemoteFeedback {
     fn key(&mut self, remote: &remotes::Remote, key: &remotes::KeyPress, now: u64) {
         self.lights.key(remote, key, now);
-        if key.press {
+        if remote.family == remotes::Family::SmartKeyboard {
+            // Provide temporary feedback without retaining typed digits.
+            self.last = None;
+        } else if key.press {
             let label = remote
                 .model
                 .companion_home_label(&key.button)

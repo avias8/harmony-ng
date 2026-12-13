@@ -1242,9 +1242,10 @@ impl Companion {
                     )
                 })
                 .unwrap_or_default();
+            let display = r.display_model();
             let image = remote_art::remote_image(
-                r.model,
-                height,
+                display,
+                display.design().fit(181., height).1,
                 |k| k.names.iter().any(|n| lights.lit(&r.id, n, now)),
                 lights.glow(&r.id, now),
                 false,

@@ -89,13 +89,24 @@ pub struct Remote {
     pub model: Model,
     /// Absent for screenless or unidentified remotes without a touchscreen indication.
     pub touchscreen: Option<TouchscreenFirmware>,
-    /// Its body, which says how it is drawn: `model.family()`.
+    /// Its drawing. An unknown slot can be shown as a keyboard for this view.
     pub family: Family,
     /// The model's name ("Harmony Companion"), for people.
     pub name: String,
     pub battery: Option<Battery>,
     /// Linked now (Bluetooth), or heard from in the last minute (RF).
     pub connected: bool,
+}
+
+impl Remote {
+    /// Use a manually selected keyboard drawing without changing the Hub's model or ID.
+    pub fn display_model(&self) -> Model {
+        if self.model == Model::Unknown && self.family == Family::SmartKeyboard {
+            Model::SmartKeyboard
+        } else {
+            self.model
+        }
+    }
 }
 
 /// The remotes a Hub knows, kept current from its status objects.
@@ -121,6 +132,35 @@ fn real_address(v: Option<&Value>) -> bool {
         .is_some_and(|a| !a.is_empty() && a.chars().any(|c| c.is_ascii_hexdigit() && c != '0'))
 }
 
+// Older Hubs may have a product name but no model id. Never infer a keyboard
+// from a HID event (Companions send those too), a generic "Smart" or a skin.
+fn rf_model(slot: &Value, number: u8) -> Model {
+    let id = slot
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    if id == "unknown" {
+        // An identified touchscreen, Sprite or receiver takes precedence over a label.
+        if matches!(
+            slot.get("equad_id").and_then(Value::as_u64),
+            Some(0x4021 | 0x401e | 0x4026 | 0x4027 | 0x880e)
+        ) {
+            return Model::Unknown;
+        }
+        let label = slot.get("name").and_then(Value::as_str).unwrap_or_default();
+        let product = slot.get("model_name").and_then(Value::as_str);
+        if matches!(
+            product,
+            Some("Harmony Smart Keyboard" | "Harmony Smart Keyboard Remote")
+        ) || label == "Smart Keyboard"
+            || label == format!("Smart Keyboard (Slot {number})")
+        {
+            return Model::SmartKeyboard;
+        }
+    }
+    Model::from_rf_id(id)
+}
+
 impl Remotes {
     /// Every remote, RF slots first, in the order the Hub numbers them.
     pub fn list(&self) -> Vec<&Remote> {
@@ -135,6 +175,20 @@ impl Remotes {
         self.list().into_iter().find(|r| r.id == id)
     }
 
+    /// Local drawing choice only. A later identification by the Hub wins.
+    pub fn toggle_keyboard(&mut self, id: &str) {
+        if let Some(remote) = self
+            .rf
+            .iter_mut()
+            .find(|r| r.id == id && r.model == Model::Unknown)
+        {
+            remote.family = match remote.family {
+                Family::SmartKeyboard => Family::Generic,
+                _ => Family::SmartKeyboard,
+            };
+        }
+    }
+
     /// From the `GET /api/rf/status` object (or the `rf_status` event, which is the same).
     pub fn apply_rf_status(&mut self, status: &Value) {
         self.rf_running = status.get("running").and_then(Value::as_bool) != Some(false);
@@ -145,9 +199,7 @@ impl Remotes {
             .filter(|s| s.get("active").and_then(Value::as_bool) == Some(true))
             .filter_map(|s| {
                 let slot = u8::try_from(s.get("slot")?.as_u64()?).ok()?;
-                let model = s.get("model").and_then(Value::as_str).unwrap_or("unknown");
-                let model = Model::from_rf_id(model);
-                let family = model.family();
+                let model = rf_model(s, slot);
                 let name = s
                     .get("model_name")
                     .and_then(Value::as_str)
@@ -159,6 +211,17 @@ impl Remotes {
                     .filter(|i| !i.is_empty())
                     .map(str::to_owned)
                     .unwrap_or_else(|| format!("rf-slot-{slot}"));
+                let family = if model == Model::Unknown
+                    && self.rf.iter().any(|old| {
+                        old.id == id
+                            && old.kind == Kind::Rf { slot }
+                            && old.model == Model::Unknown
+                            && old.family == Family::SmartKeyboard
+                    }) {
+                    Family::SmartKeyboard
+                } else {
+                    model.family()
+                };
                 let battery = s.get("battery").and_then(|b| {
                     Some(Battery {
                         percent: u8::try_from(b.get("percent")?.as_u64()?.min(100)).ok()?,
@@ -365,8 +428,13 @@ struct LitKey {
 impl Lights {
     /// A key event of `remote` at `now`.
     pub fn key(&mut self, remote: &Remote, key: &KeyPress, now: u64) {
-        self.forget(now);
+        self.expire(now);
         let placed = remote.family.design().key_for(&key.button).is_some();
+        // The fallback caption and key history must never contain arbitrary
+        // keyboard input. Only known remote controls have lighting state.
+        if remote.family == Family::SmartKeyboard && !placed {
+            return;
+        }
         if key.press {
             self.glows.retain(|(id, _)| id != &remote.id);
             self.glows.push((remote.id.clone(), now + GLOW_MS));
@@ -375,8 +443,12 @@ impl Lights {
                 self.unplaced
                     .push((remote.id.clone(), key.button.clone(), now + GLOW_MS));
             }
-            self.keys
-                .retain(|k| !(k.remote == remote.id && k.key == key.button));
+            // RF keyboard dispatch has one active control. Do not accumulate
+            // a sequence of recent digits when the user moves to another key.
+            self.keys.retain(|k| {
+                k.remote != remote.id
+                    || (remote.family != Family::SmartKeyboard && k.key != key.button)
+            });
             self.keys.push(LitKey {
                 remote: remote.id.clone(),
                 key: key.button.clone(),
@@ -424,7 +496,8 @@ impl Lights {
         self.keys.iter().any(|k| now < k.until) || self.glows.iter().any(|(_, u)| now < *u)
     }
 
-    fn forget(&mut self, now: u64) {
+    /// Drop stale controls even if no further event arrives. Call on animation ticks.
+    pub fn expire(&mut self, now: u64) {
         self.keys.retain(|k| now < k.until);
         self.glows.retain(|(_, u)| now < *u);
         self.unplaced.retain(|(_, _, u)| now < *u);
@@ -553,6 +626,109 @@ mod tests {
                 (Model::Unknown, Family::Generic, "Harmony remote"),
             ]
         );
+    }
+
+    #[test]
+    fn keyboard_needs_positive_identification() {
+        let mut r = Remotes::default();
+        r.apply_rf_status(&json!({"slots": [
+            {"slot":1,"active":true,"model":"smart_keyboard"},
+            {"slot":2,"active":true,"model":"unknown","model_name":"Harmony Smart Keyboard"},
+            {"slot":3,"active":true,"name":"Smart Keyboard (Slot 3)"},
+            {"slot":4,"active":true,"model":"unknown","equad_id":16417,"skin":108,"name":"Smart Keyboard"},
+            {"slot":5,"active":true,"model":"companion","name":"Smart Keyboard"},
+            {"slot":6,"active":true,"model":"unknown","name":"Smart"}
+        ]}));
+        for remote in &r.rf[..3] {
+            assert_eq!(remote.model, Model::SmartKeyboard);
+            assert_eq!(remote.family, Family::SmartKeyboard);
+            assert_eq!(remote.name, "Harmony Smart Keyboard");
+        }
+        assert_eq!(r.rf[3].model, Model::Unknown);
+        assert_eq!(r.rf[4].model, Model::Companion);
+        assert_eq!(r.rf[5].model, Model::Unknown);
+    }
+
+    #[test]
+    fn manual_keyboard_view_is_local_and_only_for_unknown_slots() {
+        let mut r = Remotes::default();
+        let mut status = json!({"slots":[{"slot":3,"active":true,"model":"unknown"}]});
+        r.apply_rf_status(&status);
+        let id = "rf-slot-3";
+        r.toggle_keyboard(id);
+        r.apply_rf_status(&status);
+        assert_eq!(r.rf[0].family, Family::SmartKeyboard);
+        assert_eq!(r.rf[0].model, Model::Unknown);
+        assert_eq!(r.rf[0].display_model(), Model::SmartKeyboard);
+        r.toggle_keyboard(id);
+        assert_eq!(r.rf[0].display_model(), Model::Unknown);
+        assert_eq!(r.rf[0].family, Family::Generic);
+        r.toggle_keyboard(id);
+        status["slots"][0]["model"] = json!("ultimate_home");
+        r.apply_rf_status(&status);
+        r.toggle_keyboard(id);
+        assert_eq!(r.rf[0].family, Family::Ultimate);
+        assert!(text::layout_switch(&r.rf[0]).is_none());
+    }
+
+    #[test]
+    fn keyboard_feedback_only_lights_named_controls_in_its_slot() {
+        let mut r = Remotes::default();
+        r.apply(&parse_event(
+            r#"{"type":"snapshot","rf_status":{"slots":[
+            {"slot":1,"model":"companion","active":true},
+            {"slot":2,"model":"smart_keyboard","active":true}]}}"#,
+        ));
+        let mut lights = Lights::default();
+        let keyboard = &r.rf[1];
+        let event = |name: &str, action: &str, t, lights: &mut Lights| {
+            let Event::Key(k) = parse_event(
+                &json!({
+                    "type":"button", "slot":2, "source":"remote_rf", "button":name,
+                    "action":action
+                })
+                .to_string(),
+            ) else {
+                panic!()
+            };
+            lights.key(r.who_pressed(&k).unwrap(), &k, t);
+        };
+        for name in ["Unknown", "A", "KeyA", "V", "Text"] {
+            event(name, "press", 0, &mut lights);
+        }
+        assert!(lights.keys.is_empty() && lights.unplaced.is_empty() && !lights.active(0));
+        for (name, label) in [
+            ("Escape", "Esc"),
+            ("Tab", "Tab"),
+            ("Insert", "Ins"),
+            ("Delete", "Del"),
+            ("Backspace", "⌫"),
+            ("Home", "◀"),
+            ("End", "▶"),
+            ("Number0", "0"),
+            ("Number7", "7"),
+            ("NumberEnter", "Enter"),
+            ("DirectionUp", "▲"),
+            ("DirectionDown", "▼"),
+            ("DirectionLeft", "◀"),
+            ("DirectionRight", "▶"),
+            ("VolumeUp", "V+"),
+            ("Play", "▶"),
+            ("Red", "B"),
+            ("Green", "V"),
+            ("Yellow", "N"),
+            ("Blue", "M"),
+        ] {
+            assert_eq!(keyboard.family.design().key_for(name).unwrap().label, label);
+            event(name, "press", 100, &mut lights);
+            event(name, "release", 110, &mut lights);
+            assert!(lights.lit(&keyboard.id, name, 120));
+            assert!(!lights.lit(&r.rf[0].id, name, 120));
+            assert!(!lights.lit(&keyboard.id, name, 100 + LIT_MIN_MS));
+            assert_eq!(lights.keys.len(), 1);
+        }
+        lights.expire(100 + LIT_MIN_MS);
+        assert!(lights.keys.is_empty());
     }
 
     #[test]

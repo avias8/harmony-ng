@@ -46,7 +46,7 @@ impl Photo {
                 SMART_CONTROL,
             ),
             Ps3 => (product!("ps3-bd.png"), 170, 690, PS3),
-            Bluetooth | Unknown => return None,
+            Bluetooth | Unknown | SmartKeyboard => return None,
         };
         Some(Self {
             image,
@@ -283,7 +283,10 @@ mod tests {
     fn every_identified_handset_has_a_bundled_photo_and_all_its_keys() {
         for model in Model::ALL {
             let Some(photo) = Photo::for_model(model) else {
-                assert!(matches!(model, Model::Bluetooth | Model::Unknown));
+                assert!(matches!(
+                    model,
+                    Model::Bluetooth | Model::Unknown | Model::SmartKeyboard
+                ));
                 continue;
             };
             // Decode the PNG as Setup does and check the hotspot coordinate system.
