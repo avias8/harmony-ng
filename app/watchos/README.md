@@ -55,7 +55,7 @@ The workflow has read-only repository access. It never needs Apple credentials, 
 
 ## Build and test
 
-Open [HarmonyWatch.xcodeproj](HarmonyWatch.xcodeproj) and run **HarmonyWatch** on a watchOS simulator. The iOS container is only for packaging a watch-only archive. The app uses [AppleHubKit](../apple-shared), the existing Apple Keychain helper, and the iOS app’s icon and Hub image. Regenerate the project with `xcodegen generate` in this directory after changing the target specification or adding a Swift file.
+Open [HarmonyWatch.xcodeproj](HarmonyWatch.xcodeproj) and run **HarmonyWatch** on a watchOS simulator. The iOS container is only for packaging a watch-only archive. The app uses [AppleHubKit](../apple-shared), the existing Apple Keychain helper, and the iOS app’s icon. Regenerate the project with `xcodegen generate` in this directory after changing the target specification or adding a Swift file.
 
 For a signed device build, select a development team with an Associated Domains profile for `com.avias8.harmonyng.watch.watchkitapp`. The shared entitlement is in [AppleAutoFill.entitlements](../AppleAutoFill.entitlements). The archive container uses `com.avias8.harmonyng.watch`.
 
