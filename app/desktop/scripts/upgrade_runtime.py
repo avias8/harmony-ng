@@ -65,6 +65,7 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--owner-setup", action="store_true", help="Windows or Mac owner-key installation and upgrades")
+    parser.add_argument("--arch", choices=["arm64", "x86_64"], help="macOS target architecture")
     args = parser.parse_args()
     if args.owner_setup and args.command != "package":
         parser.error("--owner-setup applies to packaging only")
@@ -75,6 +76,7 @@ if __name__ == "__main__":
     else:
         runtime = (args.source / RUNTIME).read_bytes()
         if args.command == "helper":
-            remote.build(verify(runtime), upgrade_only=True)
+            remote.build(verify(runtime), upgrade_only=True, target_arch=args.arch)
         else:
-            setup.package(args.output.resolve(), runtime, upgrade_input=verify, owner_setup=args.owner_setup)
+            setup.package(args.output.resolve(), runtime, upgrade_input=verify, owner_setup=args.owner_setup,
+                          target_arch=args.arch)

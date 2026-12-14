@@ -51,7 +51,7 @@ def mac_app(app):
         ent.write_bytes(plistlib.dumps(entitlements))
         shutil.copyfile(path, contents / "embedded.provisionprofile")
         subprocess.run(["codesign", "--force", "--options", "runtime", "--sign", os.environ["IDENTITY"],
-                        "--timestamp=none", "--entitlements", str(ent), str(app)], check=True)
+                        "--timestamp", "--entitlements", str(ent), str(app)], check=True)
         subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
         subprocess.run(["codesign", "-d", "--extract-certificates=" + work + "/cert", str(app)], check=True)
         if (Path(work) / "cert0").read_bytes() not in profile["DeveloperCertificates"]:

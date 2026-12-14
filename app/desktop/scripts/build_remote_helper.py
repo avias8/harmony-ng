@@ -37,7 +37,7 @@ def windows_version(version):
         VarFileInfo([VarStruct('Translation', [1033, 1200])])])"""
 
 
-def build(data, *, upgrade_only=False):
+def build(data, *, upgrade_only=False, target_arch=None):
     if sha256(data).hexdigest() != REMOTE_SHA:
         raise ValueError("Remote ZIP checksum mismatch")
     dest = HERE.parent / "target" / ("upgrade-helper" if upgrade_only else "remote")
@@ -48,18 +48,27 @@ def build(data, *, upgrade_only=False):
             if z.read("VERSION").decode().strip() != VERSION or z.read("bin/platform").strip() != b"v4":
                 raise ValueError("Wrong remote version or platform")
             z.extractall(content)
-        version_args = []
+        platform_args = []
         if sys.platform == "win32":
             cargo = tomllib.loads((ROOT / "app/desktop/Cargo.toml").read_text("utf8"))
             resource = Path(tmp) / "version.txt"
             resource.write_text(windows_version(cargo["package"]["version"]), encoding="utf8")
-            version_args = ["--version-file", str(resource)]
-        subprocess.run([sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm", *version_args,
+            platform_args = ["--version-file", str(resource)]
+        elif sys.platform == "darwin" and target_arch:
+            if target_arch not in {"arm64", "x86_64"}:
+                raise ValueError("Expected macOS arch arm64 or x86_64")
+            platform_args = ["--target-arch", target_arch]
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm", *platform_args,
                         "--name", "hng-remote", "--paths", str(ROOT), "--paths", str(ROOT / "tools"),
                         "--paths", str(ROOT / "remote"), "--distpath", str(dest),
                         "--add-data", f"{content}:.", str(HERE / ("remote_update.py" if upgrade_only else "remote_install.py"))], cwd=tmp, check=True)
     binary = dest / ("hng-remote.exe" if sys.platform == "win32" else "hng-remote")
-    subprocess.run([binary, "bundle"], timeout=60, check=True)
+    if sys.platform == "darwin" and target_arch:
+        actual = subprocess.check_output(["lipo", "-archs", str(binary)], text=True).strip()
+        if actual != target_arch:
+            raise RuntimeError(f"Expected {target_arch} hng-remote binary, got '{actual}'")
+    if not (sys.platform == "darwin" and target_arch == "x86_64"):
+        subprocess.run([binary, "bundle"], timeout=60, check=True)
     digest = sha256(binary.read_bytes()).hexdigest()
     (dest / "sha256").write_text(digest, encoding="ascii")
     print("Remote helper ready", VERSION, digest)
@@ -69,9 +78,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--remote-zip", type=Path)
     parser.add_argument("--upgrade-only", action="store_true")
+    parser.add_argument("--target-arch", choices=["arm64", "x86_64"])
     args = parser.parse_args()
     if args.remote_zip:
-        build(args.remote_zip.read_bytes(), upgrade_only=args.upgrade_only)
+        build(args.remote_zip.read_bytes(), upgrade_only=args.upgrade_only, target_arch=args.target_arch)
     else:
         with urllib.request.urlopen(REMOTE_URL, timeout=90) as response:
-            build(response.read(), upgrade_only=args.upgrade_only)
+            build(response.read(), upgrade_only=args.upgrade_only, target_arch=args.target_arch)

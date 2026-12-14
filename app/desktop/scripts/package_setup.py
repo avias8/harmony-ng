@@ -49,8 +49,12 @@ def copy_app(folder, mac):
         return
     app = Path(APP + ".app")
     # Only the files created by scripts/build-mac.sh belong in the bundle.
-    for relative in [MAC_EXE, app / "Contents/Info.plist", app / "Contents/Resources/AppIcon.icns",
-                     app / "Contents/_CodeSignature/CodeResources"]:
+    files = [MAC_EXE, app / "Contents/Info.plist", app / "Contents/Resources/AppIcon.icns",
+             app / "Contents/_CodeSignature/CodeResources"]
+    profile = app / "Contents/embedded.provisionprofile"
+    if (RELEASE / profile).is_file():
+        files.append(profile)
+    for relative in files:
         (folder / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(RELEASE / relative, folder / relative)
     info = plistlib.loads((folder / app / "Contents/Info.plist").read_bytes())
@@ -120,9 +124,14 @@ def upgrade_guide():
     )
 
 
-def owner_guide(mac=False):
+def owner_guide(mac=False, target=None):
     """The checked public runtime never enrols a new owner or converts a handset."""
-    platform_label = "Apple silicon | Experimental preview" if mac else "Windows x64 | Unsigned preview"
+    if mac:
+        platform_label = ("Intel Mac (x86_64) | Experimental preview"
+                          if target == "macos-x86_64"
+                          else "Apple silicon | Experimental preview")
+    else:
+        platform_label = "Windows x64 | Unsigned preview"
     show = "Show in Finder" if mac else "Show in File Explorer"
     platform_help = (
         "Mac USB detection is unconfirmed. If the Hub is missing, stop here.\n"
@@ -193,11 +202,14 @@ Image credits
 """
 
 
-def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False):
+def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False, target_arch=None):
+    host = platform.system()
+    arch = target_arch.lower() if (host == "Darwin" and target_arch) else platform.machine().lower()
     target = {("Windows", "amd64"): "windows-x64",
-              ("Darwin", "arm64"): "macos-arm64"}.get((platform.system(), platform.machine().lower()))
+              ("Darwin", "arm64"): "macos-arm64",
+              ("Darwin", "x86_64"): "macos-x86_64"}.get((host, arch))
     if not target:
-        raise ValueError("Build on Windows x64 or Apple Silicon")
+        raise ValueError("Build on Windows x64 or macOS (arm64 or x86_64)")
     mac = target.startswith("macos")
     if owner_setup and not upgrade_input:
         raise ValueError("Owner Setup requires the verified Windows runtime input shared with Mac Setup")
@@ -233,7 +245,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
             shutil.copy2(DESKTOP / "target" / helper_dir / helper, root / helper)
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            owner_guide(mac=mac) if owner_setup else upgrade_guide() if upgrade_input else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
+            owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"
@@ -277,13 +289,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hub-zip", type=Path, help="use a local copy of the pinned Hub ZIP")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--arch", choices=["arm64", "x86_64"])
     args = parser.parse_args()
     if args.hub_zip:
         data = args.hub_zip.read_bytes()
     else:
         with urllib.request.urlopen(HUB_URL, timeout=90) as response:
             data = response.read()
-    package(args.output.resolve(), data)
+    package(args.output.resolve(), data, target_arch=args.arch)
 
 
 if __name__ == "__main__":

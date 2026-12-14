@@ -90,6 +90,10 @@ class ReleaseTests(unittest.TestCase):
             self.assertLess(guide.index("Stop here"), guide.index("Continue installation"))
         self.assertIn("Mac USB detection is unconfirmed", release.setup.owner_guide(mac=True))
         self.assertNotIn(".exe", release.setup.owner_guide(mac=True))
+        intel_guide = release.setup.owner_guide(mac=True, target="macos-x86_64")
+        self.assertIn("Intel Mac (x86_64)", intel_guide)
+        self.assertIn("Show in Finder", intel_guide)
+        self.assertNotIn(".exe", intel_guide)
 
     def test_shared_mac_owner_package_copies_only_filtered_input_and_update_helper(self):
         setup = release.setup
@@ -130,6 +134,17 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(archive.read(f"{name}/Hub files/VERSION"), b"sample")
                 self.assertIn(b"Show in Finder", archive.read(f"{name}/Start Here.txt"))
                 self.assertFalse(any(n.endswith(".exe") for n in archive.namelist()))
+            with (patch.object(setup, "DESKTOP", desktop),
+                  patch.object(setup.platform, "system", return_value="Darwin"),
+                  patch.object(setup.platform, "machine", return_value="arm64"),
+                  patch.object(setup, "copy_app", side_effect=copy_app),
+                  patch.object(setup, "smoke_test")):
+                setup.package(folder, b"checked input", upgrade_input=filtered, owner_setup=True,
+                              target_arch="x86_64")
+            intel_name = f"Harmony-NG-Setup-{setup.VERSION}-macos-x86_64"
+            with zipfile.ZipFile(folder / (intel_name + ".zip")) as archive:
+                guide = archive.read(f"{intel_name}/Start Here.txt").decode("utf8")
+                self.assertIn("Intel Mac (x86_64)", guide)
 
     def test_no_test_certificate_backup_or_wrong_checksum_can_ship(self):
         with tempfile.TemporaryDirectory() as tmp:

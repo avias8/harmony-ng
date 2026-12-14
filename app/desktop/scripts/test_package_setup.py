@@ -49,6 +49,31 @@ class PackagingTests(unittest.TestCase):
                 setup.copy_app(folder, False)
             self.assertEqual(list(folder.iterdir()), [folder / setup.WIN_EXE])
 
+    def test_mac_copy_app_includes_embedded_profile_only_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = Path(tmp) / "release"
+            app = release / (setup.APP + ".app")
+            (app / "Contents/MacOS").mkdir(parents=True)
+            (app / "Contents/Resources").mkdir(parents=True)
+            (app / "Contents/_CodeSignature").mkdir(parents=True)
+            (app / "Contents/MacOS/harmony-ng-setup").write_bytes(b"bin")
+            (app / "Contents/Resources/AppIcon.icns").write_bytes(b"icns")
+            (app / "Contents/_CodeSignature/CodeResources").write_bytes(b"sig")
+            (app / "Contents/Info.plist").write_bytes(
+                setup.plistlib.dumps({"CFBundleShortVersionString": setup.VERSION})
+            )
+            dest1 = Path(tmp) / "out1"
+            dest1.mkdir()
+            with patch.object(setup, "RELEASE", release):
+                setup.copy_app(dest1, True)
+            self.assertFalse((dest1 / setup.APP / "Contents/embedded.provisionprofile").exists())
+            (app / "Contents/embedded.provisionprofile").write_bytes(b"profile")
+            dest2 = Path(tmp) / "out2"
+            dest2.mkdir()
+            with patch.object(setup, "RELEASE", release):
+                setup.copy_app(dest2, True)
+            self.assertTrue((dest2 / (setup.APP + ".app/Contents/embedded.provisionprofile")).is_file())
+
 
 class WindowsTestSigningTests(unittest.TestCase):
     def setUp(self):
