@@ -1,6 +1,8 @@
 **Use your computer as a Harmony remote.** Companion $version controls activities and devices on a Hub already running Harmony-NG. Try the built-in demo without hardware.
 
-If you installed the [combined Linux preview](https://github.com/$repo/releases/tag/linux-preview-1), you already have Companion. These standalone packages leave Setup, firmware, owner keys and USB rules alone.
+This preview adds direct Matter bridge installation, Apple Home and Google Home guidance, the full plugin library and READYWARE JSON import. Review the selected Hub and storage requirements before installing a plugin. Hardware pairing and Flatpak import through the desktop file portal still need testing.
+
+If you installed the [combined Linux preview](https://github.com/$repo/releases/tag/linux-preview-2), you already have Companion. These standalone packages leave Setup, firmware, owner keys and USB rules alone.
 
 ## Download one file
 

@@ -3,6 +3,8 @@
 import hashlib
 import itertools
 import json
+import plistlib
+import tomllib
 import shutil
 import subprocess
 import tempfile
@@ -58,6 +60,16 @@ class PlanningTests(unittest.TestCase):
                 release.preview_number(REF, "push", dict(PUSH, **changes))
         with self.assertRaises(ValueError):
             release.preview_number(REF, "workflow_dispatch", PUSH)
+
+    def test_desktop_versions_match_setup(self):
+        desktop = package.DESKTOP
+        setup = tomllib.loads((desktop / "Cargo.toml").read_text())["package"]["version"]
+        self.assertEqual(package.VERSION, setup)
+        for folder in (desktop / "macos", desktop.parent / "macos-companion",
+                       desktop.parent / "gpui-ios/macos"):
+            with self.subTest(folder=folder):
+                info = plistlib.loads((folder / "Info.plist").read_bytes())
+                self.assertEqual(info["CFBundleShortVersionString"], setup)
 
     def test_versions_and_staged_metadata(self):
         version = package.VERSION

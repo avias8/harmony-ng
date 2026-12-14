@@ -84,6 +84,37 @@ fn no_tar_stops_on_disk_and_requires_explicit_choice() {
 }
 
 #[test]
+fn cancellation_discards_copy_and_approval_results() {
+    for approving in [false, true] {
+        let mut app = TestAppContext::single();
+        let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+        win.update(&mut app, |this, w, cx| {
+            this.open_on("install-backup-no-tar", w, cx);
+            this.begin_settings_backup(cx);
+            if !approving {
+                this.cancel_backup(cx);
+            }
+        })
+        .unwrap();
+        settle(&mut app);
+        if approving {
+            win.update(&mut app, |this, _, cx| {
+                this.continue_from_backup(cx);
+                assert!(this.copying_stock());
+                this.cancel_backup(cx);
+            })
+            .unwrap();
+            settle(&mut app);
+        }
+        win.update(&mut app, |this, _, _| {
+            idle(this);
+            assert!(this.stock_backup.is_none() && this.flow.is_none());
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn failures_cannot_continue_even_after_retry() {
     for (case, why) in [
         ("no-tools", export::Error::Tools),

@@ -13,8 +13,8 @@ use hng_core::hub::{
     plugins::{self as p, Entry, OnHub},
     remotes::{self as r, Remote},
 };
-pub use io::{supplement_memory, Link};
-use io::{Catalog, Hands, Result};
+pub use io::{supplement_memory, Catalog, Link};
+use io::{Hands, Result};
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -273,6 +273,52 @@ impl Panel {
                 this.go(Screen::Review(p, selected), cx)
             },
         );
+    }
+    #[cfg(target_os = "linux")]
+    fn import_readyware(&mut self, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Open READYWARE JSON".into()),
+        });
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let result = picker.await;
+            let _ = this.update(cx, |panel, cx| {
+                if panel.generation != generation
+                    || !matches!(panel.screen, Screen::Overview)
+                    || panel.busy.is_some()
+                {
+                    return;
+                }
+                let paths = match result {
+                    Ok(Ok(Some(paths))) => paths,
+                    Ok(Ok(None)) => return,
+                    _ => {
+                        panel.problem =
+                            Some("Cannot open the file chooser. Check your desktop portal.".into());
+                        cx.notify();
+                        return;
+                    }
+                };
+                let [path] = paths.as_slice() else { return };
+                let path = path.clone();
+                panel.work(
+                    "Checking infrared commands…",
+                    cx,
+                    move |_| Profile::readyware(&path),
+                    |panel, profile, cx| {
+                        panel
+                            .name
+                            .update(cx, |f, cx| f.set_text("Infrared device", cx));
+                        let selected = vec![true; profile.commands.len()];
+                        panel.go(Screen::Review(profile, selected), cx);
+                    },
+                );
+            });
+        })
+        .detach();
     }
     fn install_ir(&mut self, cx: &mut Context<Self>) {
         let Screen::Review(p, include) = &self.screen else {

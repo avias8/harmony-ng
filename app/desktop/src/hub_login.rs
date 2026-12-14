@@ -22,7 +22,7 @@ pub(super) struct AccountsPage {
     /// Session carried during this journey only. Never match merely by address.
     active: Option<Session>,
     saved: Vec<Profile>,
-    saved_task: Option<Task<()>>,
+    vault_task: Option<Task<()>>,
     forget: Option<Profile>,
     others: Vec<DeviceGrant>,
     revoke: Option<DeviceGrant>,
@@ -351,7 +351,7 @@ impl Setup {
         self.accounts.active = grant
     }
     pub fn leave_form(&mut self, cx: &mut Context<Self>) {
-        self.accounts.saved_task = None;
+        self.accounts.vault_task = None;
         self.login.reset(cx);
         for field in [&self.plugins.password, &self.plugins.confirm] {
             field.update(cx, |f, cx| f.set_text("", cx));
@@ -383,7 +383,7 @@ impl Setup {
         self.begin(Flow::Plugins, window, cx);
         self.accounts.manage = true;
         if self.backend != Backend::Simulated && ui::supports_saved(CLIENT) {
-            self.refresh_saved(None, cx);
+            self.load_saved(None, cx);
         }
         cx.notify();
     }
@@ -718,7 +718,7 @@ impl Setup {
     fn forget_setup(&mut self, p: Profile, cx: &mut Context<Self>) {
         if self.backend == Backend::Simulated
             || !self.accounts.manage
-            || self.accounts.saved_task.is_some()
+            || self.accounts.vault_task.is_some()
             || !self.accounts.saved.contains(&p)
             || self.is_account_busy()
         {
@@ -728,17 +728,21 @@ impl Setup {
             self.accounts.forget = Some(p);
         } else {
             self.accounts.forget = None;
-            self.refresh_saved(Some(p), cx);
+            self.load_saved(Some(p), cx);
         }
         cx.notify()
     }
-    // A Keychain prompt must never stall discovery or the GPUI event loop.
+    // A credential store prompt must never stall discovery or the GPUI event loop.
     // A new Hub selection resets the form and invalidates this request.
-    fn refresh_saved(&mut self, remove: Option<Profile>, cx: &mut Context<Self>) {
+    fn load_saved(&mut self, remove: Option<Profile>, cx: &mut Context<Self>) {
         let attempt = self.login.attempt.clone();
         let removing = remove.is_some();
-        self.accounts.status = Some("Checking saved access…");
-        self.accounts.saved_task = Some(cx.spawn(async move |this, cx| {
+        self.accounts.status = Some(if removing {
+            "Removing saved account…"
+        } else {
+            "Checking saved accounts…"
+        });
+        self.accounts.vault_task = Some(cx.spawn(async move |this, cx| {
             let fence = attempt.clone();
             let result = cx.background_executor().spawn(async move {
                 let api = ui::accounts(CLIENT);
@@ -754,7 +758,7 @@ impl Setup {
                 if !this.accounts.manage || !this.login.attempt.current(&attempt) {
                     return;
                 }
-                this.accounts.saved_task = None;
+                this.accounts.vault_task = None;
                 this.accounts.status = match result {
                     Ok(saved) => {
                         this.accounts.saved = saved;

@@ -340,7 +340,7 @@ pub fn stock_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
         return Vec::new();
     };
     let dir = unit.backup_dir(&backups);
-    restore_stock::find_stock_backups(&dir, Some(&info.tag))
+    let mut choices: Vec<_> = restore_stock::find_stock_backups(&dir, Some(&info.tag))
         .into_iter()
         .filter(|b| b.kind != restore_stock::BackupKind::Rolling)
         .map(|b| {
@@ -354,6 +354,34 @@ pub fn stock_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
                 path: b.path,
                 label,
             }
+        })
+        .collect();
+    if let Ok(root) = crate::stock_backup::private_root() {
+        let mut exports = verified_exports(&root, unit);
+        exports.append(&mut choices);
+        return exports;
+    }
+    choices
+}
+
+fn verified_exports(root: &Path, unit: UnitId) -> Vec<BackupChoice> {
+    let dir = unit.backup_dir(root);
+    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        return vec![];
+    }
+    restore_stock::find_stock_backups(&dir, None)
+        .into_iter()
+        .filter(|b| {
+            b.kind == restore_stock::BackupKind::Dated
+                && hng_core::hub::stock_export::verify_export(&b.path, unit).is_ok()
+        })
+        .map(|b| BackupChoice {
+            label: format!(
+                "Verified settings · {} · {} KiB",
+                day_label(b.modified),
+                b.bytes.div_ceil(1024)
+            ),
+            path: b.path,
         })
         .collect()
 }
@@ -494,7 +522,7 @@ pub(crate) fn verify_fork(target: &Target) -> Result<(), Stop> {
 /// setup restore).
 fn reach(target: &Target) -> Result<Ran, Stop> {
     let info = look(Backend::Usb, &target.address)?;
-    if target.job == Job::Update && (info.unit.is_none() || info.unit != target.unit) {
+    if info.unit.is_none() || info.unit != target.unit {
         return Err(install::identity_stop());
     }
     if target.job == Job::Update {
@@ -546,7 +574,7 @@ fn reach(target: &Target) -> Result<Ran, Stop> {
 
 fn back_up_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let (mut session, setup) = connect(&target.address)?;
-    if target.job == Job::Update && Some(recovery_unit(&mut session)?) != target.unit {
+    if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
     progress("copying to this computer".to_owned());
@@ -730,6 +758,9 @@ fn restore_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
     let (mut session, setup) = connect(&target.address)?;
+    if Some(recovery_unit(&mut session)?) != target.unit {
+        return Err(install::identity_stop());
+    }
     let request = setup_restore::Request {
         backup: path.clone(),
         dir: writable_backups(&setup.folder)?,
@@ -778,6 +809,9 @@ fn reset_login(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran,
     reset_auth::validate(action).map_err(|e| Stop::new("Check the new account", e.to_string()))?;
     progress("updating Hub sign-in over SSH".to_owned());
     let (mut session, _) = connect(&target.address)?;
+    if Some(recovery_unit(&mut session)?) != target.unit {
+        return Err(install::identity_stop());
+    }
     let report = reset_auth::reset_auth(&mut session, action).map_err(|e| match e {
         ResetAuthError::Ssh(ssh) => install::ssh_stop(&ssh),
         ResetAuthError::InvalidInput(msg) => Stop::new("Check the new account", msg.to_owned()),
@@ -798,7 +832,7 @@ fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, S
     };
     let (mut session, setup) = connect(&target.address)?;
     let unit = recovery_unit(&mut session)?;
-    if UnitId::from_backup(dir) != Some(unit) {
+    if Some(unit) != target.unit || UnitId::from_backup(dir) != Some(unit) {
         return Err(install::identity_stop());
     }
     let request = rollback::RollbackRequest::new(dir, &setup.folder, false);
@@ -870,8 +904,22 @@ fn restore_stock(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
     let (mut session, setup) = connect(&target.address)?;
-    let backups_dir = recovery_unit(&mut session)?.backup_dir(&writable_backups(&setup.folder)?);
-    if path.parent() != Some(backups_dir.as_path()) {
+    let unit = recovery_unit(&mut session)?;
+    if Some(unit) != target.unit {
+        return Err(install::identity_stop());
+    }
+    let backups_dir = unit.backup_dir(&writable_backups(&setup.folder)?);
+    let verified = crate::stock_backup::private_root()
+        .ok()
+        .is_some_and(|root| path.parent() == Some(unit.backup_dir(&root).as_path()));
+    if verified {
+        hng_core::hub::stock_export::verify_export(path, unit).map_err(|_| {
+            Stop::new(
+                "Backup verification failed",
+                "Check the archive and SHA-256 file. Nothing was restored.",
+            )
+        })?;
+    } else if path.parent() != Some(backups_dir.as_path()) {
         return Err(install::identity_stop());
     }
     let checked = restore_stock::check(restore_stock::Request {
@@ -884,7 +932,12 @@ fn restore_stock(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     })
     .map_err(|e| Stop::new("The backup cannot be put back", format!("{e}.")))?;
     let mut last = None;
-    let done = restore_stock::restore_stock(&mut session, &checked, &mut |stage| {
+    let restore = if verified {
+        restore_stock::restore_export
+    } else {
+        restore_stock::restore_stock
+    };
+    let done = restore(&mut session, &checked, &mut |stage| {
         let words = match stage {
             restore_stock::Stage::Checking => "checking the Hub".to_owned(),
             restore_stock::Stage::Stopping => "stopping its programs".to_owned(),
@@ -1034,6 +1087,13 @@ mod tests {
         assert!(hub.upgrade_issue(Backend::Usb, release).is_some());
         assert!(hub.upgrade_issue(Backend::Simulated, None).is_some());
         assert!(hub.upgrade_issue(Backend::Simulated, release).is_none());
+        if release == Some("4.0.2") {
+            hub.version = Some("4.0.3".into());
+            assert!(hub
+                .upgrade_issue(Backend::Simulated, release)
+                .unwrap()
+                .contains("downgrade"));
+        }
         for bad in ["4.99.0", "3.1.0", "unknown", "4.0"] {
             hub.version = Some(bad.into());
             assert!(hub.upgrade_issue(Backend::Simulated, release).is_some());
@@ -1044,6 +1104,28 @@ mod tests {
             hub.platform = other.into();
             assert!(hub.upgrade_issue(Backend::Simulated, release).is_some());
         }
+    }
+
+    #[test]
+    fn recovery_lists_only_the_selected_units_intact_export() {
+        use hng_core::hub::stock_export::fixture::{self, Case};
+        let root = tempfile::tempdir().unwrap();
+        let unit = fixture::unit();
+        let export =
+            fixture::capture(Case::Good, &unit.backup_dir(root.path()), &mut |_| {}).unwrap();
+        assert_eq!(verified_exports(root.path(), unit)[0].path, export.path());
+        let other = UnitId::from_serial("99999999999999-999999").unwrap();
+        let wrong = other.backup_dir(root.path());
+        std::fs::create_dir_all(&wrong).unwrap();
+        for path in [
+            export.path().to_owned(),
+            export.path().with_extension("tar.sha256"),
+        ] {
+            std::fs::copy(&path, wrong.join(path.file_name().unwrap())).unwrap();
+        }
+        assert!(verified_exports(root.path(), other).is_empty());
+        std::fs::write(export.path().with_extension("tar.sha256"), b"bad").unwrap();
+        assert!(verified_exports(root.path(), unit).is_empty());
     }
 
     #[test]

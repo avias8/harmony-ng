@@ -74,6 +74,7 @@ pub(super) struct Failure {
 }
 pub(super) enum Page {
     Busy(Arc<Mutex<String>>),
+    Cancelling(Arc<Mutex<String>>),
     Failed(Arc<Failure>),
     Saved(Box<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
@@ -120,7 +121,7 @@ fn backup_problem(error: export::Error) -> Stop {
 
 /// Always choose a private application data directory, never the working
 /// directory, Downloads, or a Parallels share containing the unzipped app.
-fn private_root() -> Result<PathBuf, Stop> {
+pub(super) fn private_root() -> Result<PathBuf, Stop> {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
@@ -258,7 +259,7 @@ fn approve(
 
 impl Setup {
     pub(super) fn copying_stock(&self) -> bool {
-        matches!(self.stock_backup, Some(Page::Busy(_)))
+        matches!(self.stock_backup, Some(Page::Busy(_) | Page::Cancelling(_)))
     }
 
     pub(super) fn backup_target(&self) -> Option<install::Target> {
@@ -357,7 +358,7 @@ impl Setup {
                 .spawn(async move { copy(selection, &shared) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                if !view.backup_running(&progress) {
+                if !view.accept_backup_result(&progress, cx) {
                     return;
                 }
                 let still_here = view
@@ -375,6 +376,24 @@ impl Setup {
         })
         .detach();
     }
+    fn cancel_backup(&mut self, cx: &mut Context<Self>) {
+        if let Some(Page::Busy(id)) = &self.stock_backup {
+            self.stock_backup = Some(Page::Cancelling(id.clone()));
+            cx.notify();
+        }
+    }
+
+    // Let the read-only worker close its files and USB session before starting
+    // another journey. Even successful approval must be discarded on cancel.
+    fn accept_backup_result(&mut self, id: &Arc<Mutex<String>>, cx: &mut Context<Self>) -> bool {
+        if matches!(&self.stock_backup, Some(Page::Cancelling(p)) if Arc::ptr_eq(p, id)) {
+            self.stock_backup = None;
+            self.go_start(cx);
+            return false;
+        }
+        self.backup_running(id)
+    }
+
     fn backup_running(&self, id: &Arc<Mutex<String>>) -> bool {
         matches!(&self.stock_backup,Some(Page::Busy(p)) if Arc::ptr_eq(p,id))
     }
@@ -481,7 +500,7 @@ impl Setup {
                 .spawn(async move { approve(saved, &target, backend, resume) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                if !view.backup_running(&progress) {
+                if !view.accept_backup_result(&progress, cx) {
                     return;
                 }
                 let still_here = view
@@ -522,6 +541,12 @@ impl Setup {
                 narrow,hub_illustration(HubLook::Working),"Checking your backup",
                 "Keep USB and Wi-Fi connected. Setup will pause before installation.",
                 notice_card(theme::primary(),"Logitech settings",progress.lock().unwrap_or_else(|e|e.into_inner()).clone()),
+                secondary_button("cancel-backup","Cancel installation",cx,|this,_,cx|this.cancel_backup(cx)),
+            ).into_any_element(),
+            Page::Cancelling(_)=>step_layout(
+                narrow,hub_illustration(HubLook::Idle),"Installation cancelled",
+                "Keep USB connected until the current check finishes.",
+                hng_desktop::account_form::info("Setup will keep any completed backup and return to the start screen."),
                 div(),
             ).into_any_element(),
             Page::Failed(problem)=>{

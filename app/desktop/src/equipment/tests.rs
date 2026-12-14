@@ -291,3 +291,39 @@ fn plugin_install_checks_space_again_before_any_post() {
     let error = link.plugins(apple, false).unwrap_err();
     assert!(error.contains("free space"), "{error}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn readyware_accepts_single_and_batch_exports_and_strips_non_ir_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fixture.json");
+    let row = serde_json::json!({"name":"Power","raw":"0000 006d 0000 0001 0015 00ad","plugin":"unknown","deviceId":"1","httpPath":"/unused","port":5});
+    for doc in [
+        row.clone(),
+        serde_json::json!({"commands":[row,row,{"name":"bad","raw":"1234"}]}),
+    ] {
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let p = Profile::readyware(&path).unwrap();
+        assert_eq!(
+            p.commands,
+            vec![serde_json::json!({"name":"Power","raw":"0000 006D 0000 0001 0015 00AD"})]
+        );
+        assert_eq!(p.skipped, if doc["commands"].is_array() { 2 } else { 0 });
+        p.install(&Link::preview(vec![], vec![]), "Fictional TV")
+            .unwrap();
+    }
+    for bad in [
+        "[]",
+        "{}",
+        "{",
+        "{\"name\":\"Macro\",\"raw\":\"0000 006D 0001 0000 0000 0010\"}",
+    ] {
+        std::fs::write(&path, bad).unwrap();
+        assert!(Profile::readyware(&path).is_err());
+    }
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(4_000_001)
+        .unwrap();
+    assert!(Profile::readyware(&path).is_err());
+}

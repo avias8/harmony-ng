@@ -166,6 +166,16 @@ impl Panel {
                     |s, cx| s.apple_sheet(-1, cx),
                 ));
             }
+            #[cfg(target_os = "linux")]
+            {
+                intro = intro.child(self.button(
+                    "readyware",
+                    "Import READYWARE JSON",
+                    Style::Plain,
+                    cx,
+                    |s, cx| s.import_readyware(cx),
+                ));
+            }
             hero = hero.child(intro).when(self.wide, |v| {
                 v.child(
                     line()
@@ -913,7 +923,7 @@ impl Panel {
         }
         out.child(bar)
             .child(choices)
-            .child(note("Source · Harmony IR Archive by pickysysadmin"))
+            .child(note(if self.model_list.is_some() {"Source · Harmony IR Archive by pickysysadmin"} else {"Source · Local READYWARE JSON. Only infrared command names and signals will be saved."}))
     }
     fn confirmation(&self, action: &Action, cx: &mut Context<Self>) -> Div {
         let (heading,warning,cta,danger)=match action{
@@ -996,6 +1006,8 @@ impl Panel {
                         Screen::Review(..) => {
                             if let Some((b, rows)) = s.model_list.take() {
                                 s.go(Screen::Models(b, rows), cx)
+                            } else {
+                                s.go(Screen::Overview, cx)
                             }
                         }
                         _ => s.go(Screen::Overview, cx),

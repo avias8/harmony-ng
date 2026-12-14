@@ -1,6 +1,8 @@
-# Harmony-NG for Linux
+# Harmony-NG for Linux 0.60.0 · Preview 2
 
 This download includes **Setup** and **Companion**. Setup installs the bundled avias8 Harmony-NG 4.0.2 release, upgrades compatible v4 installations and manages backups. Companion controls an existing Harmony-NG Hub over your local network.
+
+The bundled runtime is 4.0.2 even though the repository firmware is 4.0.3. Leave newer Hubs on their current version. Setup and Companion remember sign-ins separately using Linux Secret Service. If secure storage is unavailable, use one-time sign-in.
 
 **Hardware testing preview.** Linux USB detection has been exercised with virtual devices. First installs, upgrades, migration and recovery still need physical testing. Start with a spare Hub or remote, keep a private backup and leave equipment you rely on unchanged. Converting stock firmware can leave a device unable to start. A successful USB check only confirms communication.
 
@@ -13,7 +15,7 @@ Use a graphical Linux desktop with X11 or Wayland, glibc 2.39 or later and a wor
 | x86_64 (Intel or AMD) | `harmony-ng-desktop-amd64.deb` | `Harmony-NG-Linux-x86_64.tar.gz` |
 | aarch64 (64-bit Arm) | `harmony-ng-desktop-arm64.deb` | `Harmony-NG-Linux-aarch64.tar.gz` |
 
-Download your file and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/avias8/harmony-ng/releases/tag/linux-preview-1). From that folder run `sha256sum --ignore-missing -c SHA256SUMS.txt` and check that your file shows **OK**. These preview packages are unsigned.
+Download your file and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/avias8/harmony-ng/releases/tag/linux-preview-2). From that folder run `sha256sum --ignore-missing -c SHA256SUMS.txt` and check that your file shows **OK**. These preview packages are unsigned.
 
 ### Install the desktop launchers
 
@@ -72,6 +74,8 @@ Exit codes are 0 for a successful read, 6 when no matching device is found, 7 fo
 - Choose whether to import the Logitech setup or start fresh. Review the selection and the touchscreen warning. The installer checks the factory identity, sets up owner access, verifies a stock backup, switches the Hub system and deploys and checks the bundled software. USB permission alone never starts an installation.
 - Keep USB, power and Wi-Fi connected. Disable computer sleep and leave Setup open. If interrupted, keep the device powered and follow the error shown. Avoid repeated resets. Check imported activities and devices before using them.
 
+After installation, choose **Secure your Hub** or **Skip for now**. To return later, open **Hub access**. Setup and Companion use separate revocable grants in your unlocked Secret Service collection. Forgetting a Hub in Setup works offline and leaves Companion connected. Sign out while online to revoke the Setup grant on the Hub. If the keyring is unavailable, choose **Sign in once**.
+
 For an existing compatible Harmony-NG v4 Hub, use **Upgrade a Hub** on the same network with the original owner key. Use **Manage a Hub** for configuration, pairing and recovery from matching backups. Setup cannot verify a backup made for another unit.
 
 ## Install on a touchscreen remote
@@ -87,6 +91,10 @@ Setup recognizes Touch, Ultimate, Ultimate One, Ultimate Home, Elite, 950 and Pr
 
 ## Use Companion
 
+Open **Add Matter support** from the sidebar on an administrator connection. Check storage, RAM and IPv6 support, review the bridge source, then confirm. For first pairing, use the code from Setup or your bridge log. Choose Apple Home or Google Home for instructions. **Reopen pairing** restarts the bridge. Add another home through the already paired home app. Open **Plugin library** for other plugins.
+
+Under Devices, **Import READYWARE JSON** opens a local HarmonyNG JSON export up to 4 MB. Check the command list and name before choosing **Add to Hub**. Only learned infrared signals and command names are imported. **Find infrared device** searches the separate Harmony IR Archive.
+
 Select a nearby Hub or enter its address. Plain HTTP defaults to port 8089. Use it only on a trusted local network. HTTPS needs a valid certificate and defaults to port 443. Sign in with the Hub account if requested. **Sign in once** keeps access in memory. For a local Hub with a verified identity and support for revocable tokens, **Sign in and remember** stores only the Companion grant and its account metadata. Passwords are never saved. Custom addresses with a different port or HTTPS use one-time sign-in.
 
 Native Companion uses the unlocked default Secret Service collection. Flatpak uses the Secret portal for its encrypted keyring. If storage is unavailable, unlock your keyring and reconnect or sign in once. An automatic return requires a single saved account and a matching Hub identity and address. **Saved accounts → Forget this Hub** removes local access only. **Sign out** requests revocation on the connected Hub. If the Hub was offline, check its token list.
@@ -99,6 +107,8 @@ Linux debug builds display the checked-in handset photos. Release builds use dra
 - Administrators can create and edit activities and adjust device settings. Save re-reads the Hub and checks for conflicting edits. Someone can still edit between that read and the write. If a save cannot be confirmed, close the draft and check the refreshed list before trying again. Configuration changes do not update remote firmware.
 
 ## Keep your recovery files
+
+To put verified Logitech settings back, return the same Hub to Logitech firmware first, then choose its settings under **Recover your Hub**. Keep the original TAR and SHA-256 filenames together in their per-Hub folder under `Harmony-NG/Backups/Logitech`. Recovery checks the unit, contents and checksum again. Earlier checkpoint exports without a unit tag cannot be verified automatically. Keep those files and any existing firmware backups.
 
 Backups are under `$XDG_STATE_HOME/harmony-ng/backups`, normally `~/.local/state/harmony-ng/backups`. Touchscreen archives are in `remotes` inside that directory. Use a private location accessible only to your account. Setup also uses the Harmony owner key in `~/.ssh` and a separate Harmony known-hosts file. Keep encrypted copies of backups and keys. Never share them in support requests.
 

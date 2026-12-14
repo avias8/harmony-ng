@@ -9,6 +9,7 @@ mod editor;
 use hng_desktop::icons;
 mod map_view;
 use hng_desktop::{mapper, model};
+mod plugins;
 mod ui;
 
 use api::{Client, Error, Event, Listener, Origin};
@@ -165,6 +166,7 @@ struct Companion {
     sidebar: bool,
     editor: Option<Editor>,
     library: Option<Entity<Panel>>,
+    plugins: Option<plugins::Plugins>,
     demo_link: Option<Link>,
     mapper: Option<mapper::Draft>,
     demo_maps: std::collections::HashMap<String, Value>,
@@ -311,6 +313,7 @@ impl Companion {
             sidebar: false,
             editor: None,
             library: None,
+            plugins: None,
             demo_link: None,
             mapper: None,
             demo_maps: Default::default(),
@@ -417,6 +420,7 @@ impl Companion {
             && self.editor.is_none()
             && self.mapper.is_none()
             && self.library.is_none()
+            && self.plugins.is_none()
             && !self.need_sync
             && self.hub.as_ref().is_some_and(|h| !h.state.busy)
     }
@@ -629,6 +633,7 @@ impl Companion {
             || self.editor.is_some()
             || self.mapper.is_some()
             || self.library.is_some()
+            || self.plugins.is_some()
             || self.preview_only
         {
             return;
@@ -684,6 +689,7 @@ impl Companion {
         self.client = None;
         self.mapper = None;
         self.library = None;
+        self.plugins = None;
         self.demo_link = None;
         self.demo_maps.clear();
         self.hub = None;
@@ -713,6 +719,7 @@ impl Companion {
             || self.editor.is_some()
             || self.mapper.is_some()
             || self.library.is_some()
+            || self.plugins.is_some()
         {
             return;
         }
@@ -772,7 +779,11 @@ impl Companion {
     }
 
     fn choose(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.is_some() || self.mapper.is_some() || self.library.is_some() {
+        if self.editor.is_some()
+            || self.mapper.is_some()
+            || self.library.is_some()
+            || self.plugins.is_some()
+        {
             return;
         }
         self.follow = self.hub.as_ref().is_some_and(|h| page == h.selected());
@@ -795,6 +806,7 @@ impl Companion {
             || self.editor.is_some()
             || self.mapper.is_some()
             || self.library.is_some()
+            || self.plugins.is_some()
         {
             return;
         }
@@ -857,6 +869,7 @@ impl Companion {
             && self.editor.is_none()
             && self.mapper.is_none()
             && self.library.is_none()
+            && self.plugins.is_none()
             && self.page != hub.selected()
         {
             self.page = hub.selected();
@@ -969,6 +982,7 @@ impl Companion {
             && self.editor.is_none()
             && self.mapper.is_none()
             && self.library.is_none()
+            && self.plugins.is_none()
         {
             self.refresh(cx);
         } else if self.last_check.elapsed()
@@ -1169,7 +1183,9 @@ impl Render for Companion {
         self.width = window.viewport_size().width.into();
         self.height = window.viewport_size().height.into();
         let content = if let Some(hub) = &self.hub {
-            if let Some(panel) = &self.library {
+            if let Some(page) = &self.plugins {
+                self.plugins_view(page, cx)
+            } else if let Some(panel) = &self.library {
                 panel.clone().into_any_element()
             } else if let Some(draft) = &self.mapper {
                 self.map_view(hub, draft, cx)

@@ -12,8 +12,8 @@ use zeroize::Zeroizing;
 
 pub fn supports_saved(app: App) -> bool {
     cfg!(windows)
-        || (cfg!(target_os = "macos") && matches!(app, App::Setup | App::Companion))
-        || (cfg!(target_os = "linux") && app == App::Companion)
+        || (cfg!(any(target_os = "macos", target_os = "linux"))
+            && matches!(app, App::Setup | App::Companion))
 }
 
 pub fn accounts(app: App) -> account::Accounts<'static> {
@@ -25,7 +25,7 @@ pub fn accounts(app: App) -> account::Accounts<'static> {
         };
     }
     #[cfg(target_os = "linux")]
-    if app == App::Companion {
+    if supports_saved(app) {
         return account::Accounts {
             vault: &crate::linux_vault::LinuxVault,
             ..account::desktop(app)
@@ -342,7 +342,7 @@ impl Form {
                 if cfg!(target_os = "macos") {
                     "Remember this Hub on a trusted Mac. Keychain saves a revocable app token. Your password stays out of the app’s saved data."
                 } else if cfg!(target_os = "linux") {
-                    "On a trusted computer, Companion can save a revocable token in your desktop keyring."
+                    "On a trusted computer, this app can save a revocable token in your desktop keyring."
                 } else {
                     "On a trusted PC, Windows can save a revocable token for this account."
                 },

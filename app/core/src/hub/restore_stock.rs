@@ -506,6 +506,24 @@ pub fn restore_stock(
     checked: &Checked,
     progress: &mut dyn FnMut(Stage),
 ) -> Result<Restored, RestoreError> {
+    restore_inner(remote, checked, progress, false)
+}
+
+/// Recheck the actual bytes about to be transferred before touching the Hub.
+pub fn restore_export(
+    remote: &mut dyn Remote,
+    checked: &Checked,
+    progress: &mut dyn FnMut(Stage),
+) -> Result<Restored, RestoreError> {
+    restore_inner(remote, checked, progress, true)
+}
+
+fn restore_inner(
+    remote: &mut dyn Remote,
+    checked: &Checked,
+    progress: &mut dyn FnMut(Stage),
+    verified: bool,
+) -> Result<Restored, RestoreError> {
     let request = &checked.request;
     let host = remote.host().to_owned();
     let ssh = |changed: Changed| move |error: SshError| RestoreError::Ssh { error, changed };
@@ -550,6 +568,14 @@ pub fn restore_stock(
         })
     };
     let mut archives = vec![(request.backup.clone(), read(&request.backup)?, false)];
+    if verified {
+        super::stock_export::verify_buffer(&request.backup, &archives[0].1).map_err(|_| {
+            RestoreError::NotABackup {
+                path: request.backup.clone(),
+                reason: "The settings backup no longer matches its checksum.".to_owned(),
+            }
+        })?;
+    }
     if let Some((copy, _)) = &stock_extra {
         archives.push((copy.clone(), read(copy)?, true));
     }
@@ -1220,6 +1246,35 @@ mod tests {
     fn run(hub: &mut FakeHub, request: Request) -> Result<Restored, RestoreError> {
         let checked = check(request)?;
         restore_stock(hub, &checked, &mut |_| {})
+    }
+
+    #[test]
+    fn verified_export_restores_to_a_simulated_stock_hub() {
+        use super::super::stock_export::fixture::{self, Case};
+        let dir = Dir::new("recover-intact");
+        let (mut hub, mut req) = scenario("normal", &dir);
+        let receipt = fixture::capture(Case::Good, &dir.backups(), &mut |_| {}).unwrap();
+        super::super::stock_export::verify_export(receipt.path(), fixture::unit()).unwrap();
+        req.backup = receipt.path().to_owned();
+        let checked = check(req).unwrap();
+        restore_export(&mut hub, &checked, &mut |_| {}).unwrap();
+        assert!(hub.ran(STOP_ALL));
+    }
+
+    #[test]
+    fn changed_export_stops_before_stopping_programs() {
+        use super::super::stock_export::fixture::{self, Case};
+        let dir = Dir::new("verify-export");
+        let (mut hub, mut req) = scenario("normal", &dir);
+        let receipt = fixture::capture(Case::Good, &dir.backups(), &mut |_| {}).unwrap();
+        req.backup = receipt.path().to_owned();
+        let checked = check(req).unwrap();
+        fs::write(receipt.path(), stock_backup()).unwrap();
+        assert!(matches!(
+            restore_export(&mut hub, &checked, &mut |_| {}),
+            Err(RestoreError::NotABackup { .. })
+        ));
+        assert!(!hub.ran(STOP_ALL));
     }
 
     /// The recorder's scenarios.
