@@ -7,8 +7,8 @@ use hng_core::{
         stock_export::{self as export, fixture, Receipt},
         unit_id::UnitId,
     },
+    hub_ssh::{self as ssh, SshError},
     owner_key,
-    ssh::{self, SshError},
 };
 use install::Stop;
 use std::path::{Path, PathBuf};

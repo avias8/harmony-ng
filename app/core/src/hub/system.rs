@@ -62,8 +62,8 @@ use sha2::Sha256;
 use thiserror::Error;
 
 use crate::hub::deploy::{hub_images_cmd, parse_hub_images};
+use crate::hub_ssh::{Remote, SshError};
 use crate::output::Output;
-use crate::ssh::{Remote, SshError};
 
 /// The rescue boot's scripts (`build/kernel6`), staged with the image.
 pub const RESCUE_SCRIPTS: [&str; 4] = ["rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh"];
@@ -1691,7 +1691,7 @@ fn rescue_busybox_later(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssh::Output as Answer;
+    use crate::hub_ssh::Output as Answer;
     use std::collections::HashMap;
     use std::io::Write;
 

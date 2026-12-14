@@ -1,7 +1,7 @@
 //! Local-only rehearsal for Setup. The interface has no transport, address or
 //! account parameter. Every exchange is checked against synthetic read requests.
 use super::*;
-use crate::ssh::Output;
+use crate::hub_ssh::Output;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Case {

@@ -46,8 +46,8 @@ use thiserror::Error;
 use crate::hub::backup;
 use crate::hub::config_backup::{self, ConfigBackup, ConfigBackupError};
 use crate::hub::stock_setup;
+use crate::hub_ssh::{Remote, SshError};
 use crate::output::Output;
-use crate::ssh::{Remote, SshError};
 
 /// The programs a deploy needs (one without hub_rf left a Hub without its RF daemon).
 pub const REQUIRED_PROGRAMS: [&str; 4] = ["hub_daemon", "hub_rf", "hub_btstack", "hub_util"];
@@ -625,7 +625,7 @@ struct Deploy<'a> {
 
 impl Deploy<'_> {
     /// A command; its answer (the Python tool's `run_ssh`, which never raises).
-    fn sh(&mut self, command: &str) -> Result<crate::ssh::Output, DeployError> {
+    fn sh(&mut self, command: &str) -> Result<crate::hub_ssh::Output, DeployError> {
         Ok(self.hub.exec(command, b"", RUN)?)
     }
 
@@ -1082,7 +1082,7 @@ impl Deploy<'_> {
                 ),
                 (Some(path), false) => {
                     let host = self.hub.host().to_owned();
-                    if let Err(e) = crate::ssh::record_host_key(&host, &line, path) {
+                    if let Err(e) = crate::hub_ssh::record_host_key(&host, &line, path) {
                         self.notes
                             .push(format!("the Hub's Ed25519 host key was not recorded: {e}"));
                     }
@@ -1516,7 +1516,7 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssh::Output as Answer;
+    use crate::hub_ssh::Output as Answer;
     use std::io::Write;
 
     const ELF: [u8; 64] = {

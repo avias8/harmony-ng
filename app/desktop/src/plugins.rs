@@ -18,8 +18,8 @@ use hng_core::hub::plugins::{
     self, shown_size, Auth, Entry, Kind, Offer, OnHub, Pairing, PluginError, Problem, Session,
     State,
 };
+use hng_core::hub_ssh as ssh;
 use hng_core::net::Host;
-use hng_core::ssh;
 
 use super::*;
 use crate::connect_app::ConnectApp;
@@ -1065,7 +1065,11 @@ impl Setup {
             return self.connected_apps(cx);
         }
         let busy = p.busy.is_some();
-        let mut content = div().flex().flex_col().gap_3().child(self.account_status(cx));
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.account_status(cx));
         if let Some(hub) = &p.on_hub {
             let mut label = div().flex().flex_col().gap_1().min_w_0().flex_1();
             if let Some(host) = &p.host {

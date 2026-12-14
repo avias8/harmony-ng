@@ -3,17 +3,11 @@
 Rust workspace for the device tools of the Harmony-NG app: the library
 `hng-core` and the command-line tool `hng`. It follows the milestones of
 [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): M0 (the workspace,
-the error and output contract, the command-line skeleton) is done; M1 (USB)
-reads a Hub over USB with `hng hub status --usb`; the first step of M2 sets its
-Wi-Fi over USB with `hng hub wifi`, and `hng hub ssh-key` installs an SSH key
-on a Harmony-NG Hub over USB, and `hng hub root` roots a stock Hub over USB
-(SSH with this computer's key), `hng hub backup` saves the rooted stock Hub
-over SSH, `hng hub system` switches it to the Linux 6.18 system (or updates a
-Hub on it) and `hng hub deploy` installs Harmony-NG on it; `hng hub update`
-updates a Hub, and `hng hub restore-setup`, `hng hub rollback` and
-`hng hub restore-stock` recover one; the first step of M3 checks a downloaded release
-with `hng release verify`. The other device modules are still
-empty stubs until their port from the Python tools.
+the error and output contract, the command-line skeleton, and the upstream `ssh`
+module), M1 (USB), and M2/M3 device flows (`hub::status`, `hub::wifi`,
+`hub::ssh_key`, `hub::root`, `hub::backup`, `hub::system`, `hub::config_backup`,
+`hub::deploy`, `hub::setup_restore`, `hub::rollback`, `hub::restore_stock`,
+`hub::stock_setup`, `owner_key`, `release`).
 
 ## AI agents
 
@@ -25,7 +19,7 @@ The owner can separately enable activity controls on enrolled Hubs.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information; `usb` (the stock HID protocol and the USB device per system, ported from `tools/harmony_hid.py`), `hub::status`, `hub::wifi`, `hub::ssh_key`, `hub::root`, `hub::backup` (the stock backup), `hub::system` (the switch to Linux 6.18 and its update, from `tools/install_kernel6.py`), `hub::config_backup` (the setup backup before a deploy, from `tools/backup_hub.py`), `hub::deploy` (the deploy, from `build/deploy_hub.py`), `hub::setup_restore` (a setup backup put back), `hub::rollback` (back to the stock firmware, from `tools/rollback_kernel6.py`), `hub::restore_stock` (a stock backup put back, from `tools/restore_stock.py`), `hub::stock_setup` (the Logitech setup brought into Harmony-NG, from the stock import of `tools/migrate_hub_configs.py`), `owner_key` (this computer's SSH key for its Hubs) and `ssh` (the SSH client: `russh`, host keys shared with the Python tools). Stub modules for `steps`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, the upstream SSH client (`ssh`); fork device modules (`usb`, `hub::*`, `hub_ssh`, `net`, `owner_key`, `release`). Stub modules for `steps`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -33,7 +27,7 @@ will come later; this workspace only contains the library and the CLI.
 
 ## Requirements
 
-Stable Rust, version 1.87 or newer (`rust-version` in `Cargo.toml`).
+Stable Rust, version 1.89 or newer (`rust-version` in `Cargo.toml`).
 
 ## Build and test
 
@@ -365,12 +359,8 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 3 | Not implemented yet |
 | 4 | I/O failure (also a device that refused a request or did not answer, kind `device`) |
 | 5 | Output serialization failure |
-| 6 | No Hub found |
-| 7 | No permission on the USB device |
-| 8 | Device busy (another program holds it) |
-| 9 | Precondition failed (the Hub cannot do it as it is) |
-| 10 | Verification failed (it was done, but the check after it failed) |
-| 11 | Interrupted, can resume (reserved for M3) |
+| 11 | Interrupted, can resume (step engine) |
+| 16 | SSH host key changed or unknown |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
@@ -385,7 +375,7 @@ contract.
 
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
 build of `hng` on Linux, macOS and Windows when the workspace changes, checks
-the workspace against the declared MSRV (1.87) with `cargo check --locked`, and
+the workspace against the declared MSRV (1.89) with `cargo check --locked`, and
 uploads the binary as an artifact.
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the

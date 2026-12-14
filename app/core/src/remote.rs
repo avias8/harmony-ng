@@ -52,7 +52,11 @@ pub fn run(
     });
     let expected = digest.ok_or("bundle")?;
     let bytes = fs::read(&program).map_err(|_| "bundle")?;
-    if format!("{:x}", Sha256::digest(bytes)) != expected {
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if actual != expected {
         return Err("bundle".into());
     }
     let mut command = Command::new(&program);

@@ -14,9 +14,9 @@ use hng_core::hub::root::{RootError, SshWait, Stage};
 use hng_core::hub::status::{self, System};
 use hng_core::hub::system::{self, Mode, SystemError};
 use hng_core::hub::unit_id::UnitId;
+use hng_core::hub_ssh::{self as ssh, SshError};
 use hng_core::net::{self, Host};
 use hng_core::owner_key;
-use hng_core::ssh::{self, SshError};
 use hng_core::usb::UsbError;
 
 use crate::detect::Backend;

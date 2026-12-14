@@ -1,6 +1,6 @@
 //! Match the stock USB serial to the factory unitid (payload/source/mfg_id.h).
 //! Only the fingerprint survives the read. Neither serial nor fingerprint is logged.
-use crate::ssh::{Remote, SshError};
+use crate::hub_ssh::{Remote, SshError};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};

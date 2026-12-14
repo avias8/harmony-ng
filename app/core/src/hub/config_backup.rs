@@ -25,7 +25,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::hub::backup::timestamp;
-use crate::ssh::{Remote, SshError};
+use crate::hub_ssh::{Remote, SshError};
 
 /// What the golden backup holds: the stock state's files.
 pub const GOLDEN_PATHS: &str =
@@ -463,7 +463,7 @@ fn file_name(path: &Path) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::ssh::Output as Answer;
+    use crate::hub_ssh::Output as Answer;
     use std::io::Write;
 
     /// A tar holding `files`, whole (with its end blocks).

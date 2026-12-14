@@ -34,8 +34,8 @@ use thiserror::Error;
 
 use crate::hub::config_backup::{self, ConfigBackup, ConfigBackupError};
 use crate::hub::deploy::{RESTART, STOP};
+use crate::hub_ssh::{Remote, SshError};
 use crate::output::Output;
-use crate::ssh::{Remote, SshError};
 
 const QUICK: Duration = Duration::from_secs(30);
 const RUN: Duration = Duration::from_secs(300);
@@ -473,7 +473,7 @@ fn name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssh::Output as Answer;
+    use crate::hub_ssh::Output as Answer;
     use std::io::Write;
 
     fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {

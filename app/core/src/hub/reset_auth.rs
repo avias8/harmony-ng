@@ -12,8 +12,8 @@ use thiserror::Error;
 use zeroize::Zeroizing;
 
 use crate::hub::account::{valid_username, MAX_PASSWORD_BYTES, MIN_PASSWORD_CHARS};
+use crate::hub_ssh::{Remote, SshError};
 use crate::output::Output;
-use crate::ssh::{Remote, SshError};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -124,7 +124,10 @@ fn redact(text: &str, secret: Option<&str>) -> String {
 }
 
 /// Reset or disable Hub web UI authentication on `remote`.
-pub fn reset_auth(remote: &mut dyn Remote, action: &ResetAction) -> Result<ResetReport, ResetAuthError> {
+pub fn reset_auth(
+    remote: &mut dyn Remote,
+    action: &ResetAction,
+) -> Result<ResetReport, ResetAuthError> {
     validate(action)?;
 
     let (action_name, username, secret, command, input) = match action {
@@ -188,7 +191,7 @@ pub fn reset_auth(remote: &mut dyn Remote, action: &ResetAction) -> Result<Reset
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssh::Output as SshOutput;
+    use crate::hub_ssh::Output as SshOutput;
     use std::io::Write;
 
     #[derive(Default)]
@@ -198,12 +201,17 @@ mod tests {
     }
 
     impl Remote for MockRemote {
-        fn exec(&mut self, command: &str, input: &[u8], _: Duration) -> Result<SshOutput, SshError> {
+        fn exec(
+            &mut self,
+            command: &str,
+            input: &[u8],
+            _: Duration,
+        ) -> Result<SshOutput, SshError> {
             self.calls.push((command.to_owned(), input.to_vec()));
-            let (status, stdout, stderr) = self
-                .reply
-                .take()
-                .unwrap_or((Some(0), b"[+] ok\n".to_vec(), Vec::new()));
+            let (status, stdout, stderr) =
+                self.reply
+                    .take()
+                    .unwrap_or((Some(0), b"[+] ok\n".to_vec(), Vec::new()));
             Ok(SshOutput {
                 status,
                 stdout,

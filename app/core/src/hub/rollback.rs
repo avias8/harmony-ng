@@ -42,8 +42,8 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::hub::system::complete_backup;
+use crate::hub_ssh::{Remote, SshError};
 use crate::output::Output;
-use crate::ssh::{Remote, SshError};
 
 /// The stock data and cache partitions, each.
 pub const STOCK_PART: usize = 0x50_0000;
@@ -495,7 +495,7 @@ impl Hub<'_> {
     }
 }
 
-fn failure(out: &crate::ssh::Output) -> String {
+fn failure(out: &crate::hub_ssh::Output) -> String {
     if out.stderr_text().is_empty() {
         out.status.map_or_else(
             || "no exit status".to_owned(),
@@ -832,7 +832,7 @@ pub fn rollback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssh::Output as Answer;
+    use crate::hub_ssh::Output as Answer;
     use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::io::Write;

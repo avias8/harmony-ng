@@ -24,7 +24,7 @@
 //!
 //! The root over USB (the Python tool's step 1) is not here: the caller does it first with
 //! [`crate::hub::root`] (Wi-Fi first with [`crate::hub::wifi`] when the Hub has none,
-//! [`crate::hub::status::over_usb`] says), waits for SSH, connects a [`crate::ssh::Session`] and
+//! [`crate::hub::status::over_usb`] says), waits for SSH, connects a [`crate::hub_ssh::Session`] and
 //! passes it to [`restore_stock`]. [`check`] runs before the root, as the Python tool checks its
 //! files before USB. [`find_stock_backups`] lists what can be restored for a Hub, so the app can
 //! offer it.
@@ -52,8 +52,8 @@ use thiserror::Error;
 
 use crate::hub::backup::{BUSYBOX_LOOKUP, BUSYBOX_PROBE, GOLDEN, LATEST, STAGED_BUSYBOX};
 use crate::hub::config_backup::{tar_is_complete, STOCK_FILES_CMD};
+use crate::hub_ssh::{Remote, SshError};
 use crate::output::Output;
-use crate::ssh::{Remote, SshError};
 
 /// Stops every program but Dropbear (step 2 of the Python tool).
 pub const STOP_ALL: &str = "killall -9 init.sh hub_daemon hub_btstack hub_rf hub_dhcpd hub_portal \
@@ -962,7 +962,7 @@ fn files(dir: &Path) -> Vec<(String, PathBuf, u64, u64)> {
 mod tests {
     use super::*;
     use crate::hub::config_backup::tests::archive;
-    use crate::ssh::Output as Answer;
+    use crate::hub_ssh::Output as Answer;
     use std::io::Write;
 
     // the files, the same in the recorder (tests/fixtures/restore_stock_transcript.py)

@@ -25,8 +25,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::hub_ssh::{Remote, SshError};
 use crate::output::Output;
-use crate::ssh::{Remote, SshError};
 
 /// Prints the path of a BusyBox the Hub has already (a run before staged one), or an empty line.
 pub const BUSYBOX_LOOKUP: &str = "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; \
@@ -394,7 +394,11 @@ fn pick_busybox(
     })?;
     if let Some(pin) = tool_sha256 {
         use sha2::{Digest, Sha256};
-        if format!("{:x}", Sha256::digest(&bytes)) != pin {
+        let actual: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if actual != pin {
             return Err(BackupError::BusyboxFile {
                 path: path.to_owned(),
                 reason: "the archive tool does not match this Setup release".into(),
@@ -700,7 +704,7 @@ pub(crate) fn timestamp(at: SystemTime) -> String {
 
 /// A command that answered with a failure, in a few words: its exit status and its first error
 /// line.
-fn failed(what: &str, out: &crate::ssh::Output) -> String {
+fn failed(what: &str, out: &crate::hub_ssh::Output) -> String {
     let status = out.status.map_or_else(
         || "no exit status".to_owned(),
         |s| format!("exit status {s}"),
@@ -770,7 +774,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::ssh::Output as Answer;
+    use crate::hub_ssh::Output as Answer;
     use std::io::Write;
 
     /// A stock Hub as far as the backup sees it.

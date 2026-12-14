@@ -2,7 +2,7 @@
 //! for space. Keep a verified per-Hub copy across reboot and application exits.
 use super::system::{self, Images, Installed, Plan, Request, Stage, SystemError};
 use super::unit_id::UnitId;
-use crate::ssh::Remote;
+use crate::hub_ssh::Remote;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -23,7 +23,10 @@ fn error(detail: &str) -> SystemError {
 }
 
 fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 fn local(path: &Path, e: std::io::Error) -> SystemError {
     SystemError::Local {
@@ -240,7 +243,7 @@ sync"#
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssh::{Output, SshError};
+    use crate::hub_ssh::{Output, SshError};
 
     struct Hub {
         icons: Option<Vec<u8>>,

@@ -27,7 +27,7 @@ use hng_core::hub::rollback::{self, RollbackError};
 use hng_core::hub::setup_restore::{self, RestoreError};
 use hng_core::hub::system::{self, Installed, Mode, SystemError};
 use hng_core::hub::unit_id::UnitId;
-use hng_core::ssh::{self, Remote};
+use hng_core::hub_ssh::{self as ssh, Remote};
 
 use crate::detect::Backend;
 use crate::install::{self, Phase, Ran, Stop};
@@ -772,16 +772,13 @@ fn reset_login(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran,
             "Go back and choose how to reset sign-in.",
         ));
     };
-    reset_auth::validate(action)
-        .map_err(|e| Stop::new("Check the new account", e.to_string()))?;
+    reset_auth::validate(action).map_err(|e| Stop::new("Check the new account", e.to_string()))?;
     progress("updating Hub sign-in over SSH".to_owned());
     let (mut session, _) = connect(&target.address)?;
     let report = reset_auth::reset_auth(&mut session, action).map_err(|e| match e {
         ResetAuthError::Ssh(ssh) => install::ssh_stop(&ssh),
         ResetAuthError::InvalidInput(msg) => Stop::new("Check the new account", msg.to_owned()),
-        ResetAuthError::RemoteFailed(msg) => {
-            Stop::new("The Hub sign-in could not be reset", msg)
-        }
+        ResetAuthError::RemoteFailed(msg) => Stop::new("The Hub sign-in could not be reset", msg),
     })?;
     let summary = match report.username {
         Some(user) => format!("admin account '{user}' updated"),
@@ -1081,7 +1078,8 @@ mod walkthroughs {
             resume: false,
         };
         for phase in install::PHASES {
-            let result = install::run(Backend::Simulated, None, phase, &target, &mut |_| {}).unwrap();
+            let result =
+                install::run(Backend::Simulated, None, phase, &target, &mut |_| {}).unwrap();
             assert_eq!(result.installed.is_some(), phase == Phase::Check);
             assert!(result.setup.is_none());
         }
@@ -1101,7 +1099,8 @@ mod walkthroughs {
             if matches!(phase, Phase::System | Phase::Deploy) {
                 assert!(backed_up);
             }
-            let result = install::run(Backend::Simulated, None, phase, &target, &mut |_| {}).unwrap();
+            let result =
+                install::run(Backend::Simulated, None, phase, &target, &mut |_| {}).unwrap();
             backed_up |= phase == Phase::Backup;
             assert_eq!(result.installed.is_some(), phase == Phase::Check);
             assert_eq!(result.setup.is_some(), phase == Phase::Deploy);

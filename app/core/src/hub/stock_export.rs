@@ -2,7 +2,7 @@
 //! trusted owner session. Nothing is staged on the Hub. No recovery image,
 //! account material, or firmware command is part of this protocol.
 use super::{backup, unit_id::UnitId};
-use crate::ssh::{Remote, SshError};
+use crate::hub_ssh::{Remote, SshError};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -153,13 +153,30 @@ impl Receipt {
     }
 }
 
+struct HashWriter<'a>(&'a mut Sha256);
+
+impl Write for HashWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn disk_digest(path: &Path) -> Result<String, Error> {
     let f = File::open(path).map_err(|_| Error::Digest)?;
     let mut hash = Sha256::new();
-    if io::copy(&mut f.take(MAX_BYTES + 1), &mut hash).map_err(|_| Error::Digest)? > MAX_BYTES {
+    let mut writer = HashWriter(&mut hash);
+    if io::copy(&mut f.take(MAX_BYTES + 1), &mut writer).map_err(|_| Error::Digest)? > MAX_BYTES {
         return Err(Error::Archive);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex(&hash.finalize()))
 }
 
 /// The first failed step wins. Never turn a disconnected channel into an
@@ -388,7 +405,7 @@ pub fn export(
         let expected = local_tar::build(remote, &mut writer, notify)?;
         (Method::ComputerArchive, Some(expected))
     };
-    let digest = format!("{:x}", writer.hash.finalize());
+    let digest = hex(&writer.hash.finalize());
     file.sync_all()?;
     drop(file);
     let after = cache_empty(remote)?;

@@ -847,7 +847,7 @@ fn private_key(key: Option<&std::path::Path>) -> Result<std::path::PathBuf, Erro
 }
 
 fn known_hosts() -> Result<std::path::PathBuf, Error> {
-    hng_core::ssh::known_hosts_file().ok_or_else(|| Error::InvalidArguments {
+    hng_core::hub_ssh::known_hosts_file().ok_or_else(|| Error::InvalidArguments {
         message: "no home folder for ~/.ssh/harmony_ng_known_hosts: set HARMONY_KNOWN_HOSTS"
             .to_owned(),
     })
@@ -906,7 +906,7 @@ fn hub_deploy(
     };
 
     note(json, &format!("Connecting to {}", host.as_str()));
-    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut session = hng_core::hub_ssh::Session::connect(&host, &key, &known_hosts)?;
     let mut last = String::new();
     let mut progress = |stage: Stage| {
         let words = match stage {
@@ -958,7 +958,7 @@ fn hub_restore_setup(
     let key = private_key(key)?;
     let known_hosts = known_hosts()?;
     note(json, &format!("Connecting to {}", host.as_str()));
-    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut session = hng_core::hub_ssh::Session::connect(&host, &key, &known_hosts)?;
     let backup = match backup {
         Some(path) => path.to_owned(),
         None => {
@@ -1026,7 +1026,7 @@ fn run_system(
     print: bool,
 ) -> Result<bool, Error> {
     use hng_core::hub::system::{self, Files, Installed, Plan, Stage};
-    use hng_core::ssh::{Remote, Session};
+    use hng_core::hub_ssh::{Remote, Session};
 
     let host = hng_core::net::Host::parse(ip)?;
     let folder = hng_core::hub::backup::harmony_folder();
@@ -1182,14 +1182,14 @@ fn hub_update(
 ) -> Result<(), Error> {
     use hng_core::hub::config_backup;
     use hng_core::hub::system::{self, Mode};
-    use hng_core::ssh::Remote;
+    use hng_core::hub_ssh::Remote;
 
     // an update is for a Hub on Harmony-NG's system: `hng hub system` switches the others
     {
         let host = hng_core::net::Host::parse(ip)?;
         let mut session =
-            hng_core::ssh::Session::connect(&host, &private_key(key)?, &known_hosts()?)?;
-        let ask = |session: &mut hng_core::ssh::Session, command: &str| {
+            hng_core::hub_ssh::Session::connect(&host, &private_key(key)?, &known_hosts()?)?;
+        let ask = |session: &mut hng_core::hub_ssh::Session, command: &str| {
             session
                 .exec(command, b"", std::time::Duration::from_secs(30))
                 .map(|o| o.stdout_text())
@@ -1236,7 +1236,7 @@ fn hub_update(
         let key_path = private_key(key)?;
         let known_hosts = known_hosts()?;
         note(json, "Backing up the Hub's setup");
-        let mut session = hng_core::ssh::Session::connect(&host, &key_path, &known_hosts)?;
+        let mut session = hng_core::hub_ssh::Session::connect(&host, &key_path, &known_hosts)?;
         let saved = config_backup::back_up(
             &mut session,
             &config_backup::Request {
@@ -1280,7 +1280,7 @@ fn hub_rollback(
     json: bool,
 ) -> Result<(), Error> {
     use hng_core::hub::rollback::{self, RollbackRequest, Stage};
-    use hng_core::ssh::{Remote, Session};
+    use hng_core::hub_ssh::{Remote, Session};
 
     let host = hng_core::net::Host::parse(ip)?;
     let folder =
@@ -1400,7 +1400,7 @@ fn hub_restore_stock(
     let key = private_key(key)?;
     let known_hosts = known_hosts()?;
     note(json, &format!("Connecting to {}", host.as_str()));
-    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut session = hng_core::hub_ssh::Session::connect(&host, &key, &known_hosts)?;
     let mut last = String::new();
     let done = restore_stock::restore_stock(&mut session, &checked, &mut |stage| {
         let words = match stage {
@@ -1459,7 +1459,7 @@ fn hub_backup(
     };
 
     note(json, &format!("Connecting to {}", host.as_str()));
-    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut session = hng_core::hub_ssh::Session::connect(&host, &key, &known_hosts)?;
     let mut last_mb = None;
     let taken = backup::backup_stock(&mut session, &request, &mut |stage| match stage {
         Stage::Checking => note(json, "Checking that the Hub is stock"),
@@ -1532,7 +1532,7 @@ fn hub_reset_auth(
     let key = private_key(key)?;
     let known_hosts = known_hosts()?;
     note(json, &format!("Connecting to {}", host.as_str()));
-    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let mut session = hng_core::hub_ssh::Session::connect(&host, &key, &known_hosts)?;
     let report = reset_auth::reset_auth(&mut session, &action)?;
     print_result(&report, json)
 }
