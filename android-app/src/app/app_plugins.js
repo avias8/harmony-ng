@@ -1,3 +1,4 @@
+import { installRelease } from '../../../web-shared/plugin_update.mjs';
 import { libraryFilter, presentCard, sameConnection, summary } from '../../../web-shared/plugin_library.mjs';
 import { HarmonyAppHubsNetwork } from './app_hubs_network.js';
 import { escapeHtml, showToast, showConfirm } from './app_icons_ui.js';
@@ -34,6 +35,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     if (tab !== this.activePluginTab || !loaded) return;
     if (tab === 'marketplace') await this.refreshMarketplace(force || !!this._marketplaceStale);
     if (tab === 'repos') await this.refreshRepositories();
+    return this.installedPlugins;
   }
 
   bindPluginEvents() {
@@ -394,6 +396,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
 
     container.innerHTML = this.marketplaceCatalog.map(item => {
       const installed = installedMap.get(item.id);
+      const pending = installed?.update_pending === true;
       // only a newer catalog release is an update (a Hub may hold a newer one than the catalog
       // offers it, e.g. a release for a newer Harmony-NG installed before its minimum was known)
       // or the same version built for this Hub's platform: an installed plugin the Hub does not
@@ -403,16 +406,16 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         || (installed.compatible === false && item.compatible !== false)));
       const isUpToDate = installed && !isUpdateAvailable;
 
-      const reason = escapeHtml(item.incompatible_reason || '') ||
+      const reason = escapeHtml(pending ? installed.incompatible_reason || t('plg_lib_unconfirmed') : item.incompatible_reason || '') ||
         tfHtml('plg_needs_version', { version: String(item.min_harmony_version || '').replace(/^v/, '') });
       const label = isUpdateAvailable ? tfHtml('plg_update_to', { version: item.version }) : t('plg_install');
       return `
         <article class="pl-card">
           <div class="pl-primary">
-            ${item.compatible === false
+            ${pending || item.compatible === false
               ? `<span class="pl-warning">${reason}</span>`
               : isUpToDate ? `<span class="pl-done">${t('plg_lib_installed')}</span>`
-              : `<button type="button" class="btn btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}">${label}</button>`}
+              : `<button type="button" class="btn btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}" data-version="${escapeHtml(item.version || '')}">${label}</button>`}
           </div>
           ${item.device_definition ? `<div class="pl-extra">${t('plg_supports')} <strong>${escapeHtml(item.device_definition.display_name || item.device_definition.device_type)}</strong></div>` : ''}
         </article>
@@ -421,55 +424,49 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     container.querySelectorAll('.pl-card').forEach((card, i) => presentCard(card, this.marketplaceCatalog[i], false, t));
     if (this.activePluginTab === 'marketplace') this._filterLibrary?.(container, this.marketplaceCatalog);
 
+    if (!this.client) return;
+    const client = this.client, connected = sameConnection(client);
     container.querySelectorAll('.btn-install-plugin').forEach(btn => {
       btn.addEventListener('click', async () => {
+        if (btn.disabled || this.client !== client || !connected()) return;
         const url = btn.getAttribute('data-url');
         const id = btn.getAttribute('data-id');
         const sha = btn.getAttribute('data-sha') || '';
         const label = btn.textContent;
         btn.disabled = true;
         btn.textContent = t('plg_installing_btn');
-        try { await this.installPluginWithFallback(url, id, sha); }
+        try { await this.installPluginWithFallback(url, id, sha, btn.getAttribute('data-version')); }
         finally { btn.disabled = false; btn.textContent = label; }
       });
     });
   }
 
   /* Installs a plugin and reports it in toasts; returns the reason of a failure, '' when it worked */
-  async installPluginWithFallback(downloadUrl, pluginId, sha256 = '') {
+  async installPluginWithFallback(downloadUrl, pluginId, sha256 = '', version = '') {
+    const client = this.client, connected = sameConnection(client);
+    const current = () => this.client === client && connected();
     try {
       showToast(tf('plg_downloading_installing', { id: pluginId }), 'info');
-      // Step 1: Direct Hub install via URL
-      const res = await this.client.installPlugin(downloadUrl);
-      if (res && res.error) throw new Error(res.error);
-      showToast(tf('plg_installed_ok', { id: pluginId }), 'success');
-      await this.switchPluginTab('installed');
+      const relayed = await installRelease(client, { id: pluginId, version, download_url: downloadUrl, sha256 }, {
+        current, t,
+        fallback: () => showToast(t('plg_browser_fallback'), 'info'),
+        refresh: async () => {
+          // Device Studio can run without the Plugins panel mounted.
+          if (document.getElementById('installedPluginsList')) return this.switchPluginTab('installed');
+          const reply = await client.getPlugins();
+          const rows = Array.isArray(reply) ? reply : reply?.plugins;
+          if (!current() || reply?.ok === false || !Array.isArray(rows)) return;
+          this.installedPlugins = rows;
+          this.updateDeviceStudioPluginTypes();
+          return rows;
+        },
+      });
+      showToast(tf(relayed ? 'plg_installed_ok_fallback' : 'plg_installed_ok', { id: pluginId }), 'success');
+      return '';
     } catch (err) {
-      // Only when the Hub could not download (502), and only with the published checksum: a
-      // refusal (checksum, authentication, flash space) or a timeout (the Hub may still be
-      // installing) is never retried from the browser
-      if (err.status !== 502 || !sha256) {
-        showToast(tf('plg_installation_failed', { error: err.message }), 'error');
-        return err.message || 'failed';
-      }
-      console.warn('Hub direct download failed, attempting client-side browser proxy fallback:', err);
-      try {
-        showToast(t('plg_browser_fallback'), 'info');
-        // Step 2: Fetch via browser client and upload as base64 archive; the Hub checks the SHA-256
-        const response = await fetch(downloadUrl);
-        if (!response.ok) throw new Error(`Browser download HTTP ${response.status}`);
-        const blob = await response.blob();
-        const base64 = await this.blobToBase64(blob);
-        const res = await this.client.installPlugin(base64, false, sha256);
-        if (res && res.error) throw new Error(res.error);
-        showToast(tf('plg_installed_ok_fallback', { id: pluginId }), 'success');
-        await this.switchPluginTab('installed');
-      } catch (fallbackErr) {
-        showToast(tf('plg_installation_failed', { error: fallbackErr.message }), 'error');
-        return fallbackErr.message || 'failed';
-      }
+      if (current()) showToast(tf('plg_installation_failed', { error: err.message }), 'error');
+      return err.message || 'failed';
     }
-    return '';
   }
 
   async handlePluginArchiveUpload(file) {
@@ -505,19 +502,6 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       };
       reader.onerror = reject;
       reader.readAsDataURL(file);
-    });
-  }
-
-  blobToBase64(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result;
-        const b64 = result.includes(',') ? result.split(',')[1] : result;
-        resolve(b64);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
     });
   }
 
@@ -656,8 +640,10 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
      report (optional): onInstall() is called once the user said yes, and report.reason is set to
      'not_offered', 'declined' or 'failed' (report.error: why) when it returns null. */
   async ensurePluginInstalled(pluginId, report = {}) {
-    const find = () => (this.installedPlugins || []).find(p => p.id === pluginId) || null;
-    if (find()) return find();
+    const client = this.client, connected = sameConnection(client);
+    const current = () => this.client === client && connected();
+    const find = () => (this.installedPlugins || []).find(p => p.id === pluginId && p.update_pending !== true) || null;
+    if ((this.installedPlugins || []).some(p => p.id === pluginId)) return find();
     let entry = null;
     try {
       const res = await this.client.getPluginMarketplace();
@@ -665,6 +651,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
       entry = list.find(p => p && p.id === pluginId && p.compatible !== false) || null;
     } catch (_) { /* reported below */ }
+    if (!current()) return null;
     if (!entry || !entry.download_url) {
       showToast(tf('combined_plugin_not_found', { id: pluginId }), 'error');
       report.reason = 'not_offered';
@@ -675,14 +662,10 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       report.reason = 'declined';
       return null;
     }
+    if (!current()) return null;
     if (typeof report.onInstall === 'function') report.onInstall();
-    const error = await this.installPluginWithFallback(entry.download_url, pluginId, entry.sha256 || '');
-    try {
-      const res = await this.client.getPlugins();
-      this.installedPlugins = Array.isArray(res) ? res : (res?.plugins || []);
-    } catch (_) { /* the check below fails */ }
-    this.updateDeviceStudioPluginTypes();
-    const plug = find();
+    const error = await this.installPluginWithFallback(entry.download_url, pluginId, entry.sha256 || '', entry.version);
+    const plug = !error && current() ? find() : null;
     if (!plug) {
       report.reason = 'failed';
       report.error = error || '';

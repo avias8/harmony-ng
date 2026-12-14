@@ -137,6 +137,7 @@ export default {
     "plg_tab_repositories_short": "Repositories",
     "plg_lib_back": "Back to list",
     "plg_lib_about": "About this plugin",
+    "plg_lib_unconfirmed": "Couldn’t confirm the installed version. Refresh Plugins before trying again.",
     "plg_lib_manage": "Manage plugin",
     "plg_lib_advanced": "Advanced",
     "plg_lib_remove": "Removing this plugin deletes saved settings and pairings.",

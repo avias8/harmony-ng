@@ -58,6 +58,7 @@ export default {
     "plg_lib_rss": "RSS for prosessen (medrekna delt minne)",
     "plg_lib_back": "Tilbake til lista",
     "plg_lib_about": "Om tillegget",
+    "plg_lib_unconfirmed": "Klarte ikkje å stadfeste den installerte versjonen. Oppdater lista over tillegg før du prøver på nytt.",
     "plg_lib_manage": "Administrer tillegg",
     "plg_lib_advanced": "Avansert",
     "plg_lib_remove": "Fjerning av tillegget slettar lagra innstillingar og samankoplingar.",

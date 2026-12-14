@@ -353,6 +353,13 @@ function profile(facts, extra, p, kind, installed, t) {
 export function presentCard(card, p, installed, t) {
   const { title, art, kind } = pluginInfo(p);
   const hero = el('div', 'pl-art pl-' + art);
+  const pending = installed && p.update_pending === true;
+  if (pending) {
+    // A mismatched settings receipt needs recovery, never a fresh install,
+    // removal or an attempt to start a possibly incompatible package.
+    card.querySelector('.pl-primary')?.remove();
+    card.querySelector('.pl-extra')?.remove();
+  }
   const primary = card.querySelector('.pl-primary');
   const extra = card.querySelector('.pl-extra');
   const status = p.enabled === false ? 'disabled' : p.running === true ? 'running'
@@ -419,8 +426,8 @@ export function presentCard(card, p, installed, t) {
   actions.appendChild(expand);
   if (primary) actions.appendChild(primary);
   card.append(hero, copy);
-  if (installed && p.compatible === false && clean(p.incompatible_reason)) {
-    copy.appendChild(el('span', 'pl-warning', p.incompatible_reason));
+  if (pending || (installed && p.compatible === false && clean(p.incompatible_reason))) {
+    copy.appendChild(el('span', 'pl-warning', clean(p.incompatible_reason) || t('plg_lib_unconfirmed')));
   }
   card.append(actions, facts);
 }

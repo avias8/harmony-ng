@@ -137,6 +137,7 @@ export default {
     "plg_tab_repositories_short": "Dépôts",
     "plg_lib_back": "Retour à la liste",
     "plg_lib_about": "À propos du module",
+    "plg_lib_unconfirmed": "Impossible de confirmer la version installée. Actualisez la liste des modules avant de réessayer.",
     "plg_lib_manage": "Gérer le module",
     "plg_lib_advanced": "Avancé",
     "plg_lib_remove": "La suppression du module efface les réglages et les appairages enregistrés.",

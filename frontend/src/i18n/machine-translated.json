@@ -1,6 +1,7 @@
 {
   "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.js reports what is left.",
   "de": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "confirm_btn",
     "cancel_btn",
@@ -732,6 +733,7 @@
     "np_try_again"
   ],
   "fr": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "confirm_btn",
     "cancel_btn",
@@ -1459,6 +1461,7 @@
     "np_try_again"
   ],
   "nl": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "confirm_btn",
     "cancel_btn",
@@ -2190,6 +2193,7 @@
     "np_try_again"
   ],
   "es": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "confirm_btn",
     "cancel_btn",
@@ -2921,6 +2925,7 @@
     "np_try_again"
   ],
   "it": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "confirm_btn",
     "cancel_btn",
@@ -3652,6 +3657,7 @@
     "np_try_again"
   ],
   "nb": [
+    "plg_lib_unconfirmed",
     "act_editor_sub",
     "auth_check_account",
     "auth_check_intro",
@@ -5100,6 +5106,7 @@
     "np_try_again"
   ],
   "nn": [
+    "plg_lib_unconfirmed",
     "act_editor_sub",
     "auth_check_account",
     "auth_check_intro",

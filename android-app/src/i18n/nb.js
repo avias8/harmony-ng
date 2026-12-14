@@ -58,6 +58,7 @@ export default {
     "plg_lib_rss": "Prosessens RSS (inkludert delt minne)",
     "plg_lib_back": "Tilbake til listen",
     "plg_lib_about": "Om tillegget",
+    "plg_lib_unconfirmed": "Kunne ikke bekrefte installert versjon. Oppdater listen over tillegg før du prøver på nytt.",
     "plg_lib_manage": "Administrer tillegg",
     "plg_lib_advanced": "Avansert",
     "plg_lib_remove": "Fjerning av tillegget sletter lagrede innstillinger og sammenkoblinger.",

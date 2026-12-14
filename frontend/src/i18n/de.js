@@ -137,6 +137,7 @@ export default {
     "plg_tab_repositories_short": "Repositorys",
     "plg_lib_back": "Zur Liste",
     "plg_lib_about": "Über das Plugin",
+    "plg_lib_unconfirmed": "Die installierte Version konnte nicht bestätigt werden. Bitte zuerst die Plugin-Liste aktualisieren.",
     "plg_lib_manage": "Plugin verwalten",
     "plg_lib_advanced": "Erweitert",
     "plg_lib_remove": "Beim Entfernen werden gespeicherte Einstellungen und Kopplungen gelöscht.",

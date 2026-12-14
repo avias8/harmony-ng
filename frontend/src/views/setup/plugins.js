@@ -1,3 +1,4 @@
+import { installRelease } from '../../../../web-shared/plugin_update.mjs';
 import { libraryFilter, presentCard, sameConnection, summary } from '../../../../web-shared/plugin_library.mjs';
 // Plugins & Marketplace Setup View for Harmony Remote v3
 import { h } from '../../utils/dom.js';
@@ -139,6 +140,7 @@ export function createView() {
     } else if (activeTab === 'repositories') {
       renderRepositoriesView();
     }
+    return installedPlugins;
   }
 
   function renderInstalledView() {
@@ -215,6 +217,7 @@ export function createView() {
   }
 
   function renderMarketplaceView() {
+    const connected = sameConnection(api);
     const grid = h('div', { className: 'pl-grid' });
 
     if (marketplacePlugins.length === 0) {
@@ -222,6 +225,8 @@ export function createView() {
     } else {
       marketplacePlugins.forEach(p => {
         const installed = installedPlugins.find(ip => ip.id === p.id);
+        const pending = installed?.update_pending === true;
+        const reason = pending ? installed.incompatible_reason || t('plg_lib_unconfirmed') : p.incompatible_reason;
         // only a newer catalog release is an update, never an older one
         // or the same version built for this Hub's platform: an installed plugin the Hub does not
         // start (compatible false: built for the other platform) takes this Hub's build without
@@ -239,25 +244,25 @@ export function createView() {
             }),
           ]),
           // min_harmony_version above this Hub's: no install or update (the Hub refuses it too)
-          p.compatible === false ? h('div', { className: 'pl-primary' }, [
+          pending || p.compatible === false ? h('div', { className: 'pl-primary' }, [
             installed && h('span', { className: 'badge badge-success', style: { padding: '6px 12px' }, text: t('plg_installed_badge', 'Installed') }),
             h('span', {
               className: 'badge badge-warning',
               style: { padding: '6px 12px' },
-              title: p.incompatible_reason || '',
-              text: p.incompatible_reason || t('plg_needs_version', 'Needs Harmony-NG {version}', { version: String(p.min_harmony_version || '').replace(/^v/, '') }),
+              title: reason || '',
+              text: reason || t('plg_needs_version', 'Needs Harmony-NG {version}', { version: String(p.min_harmony_version || '').replace(/^v/, '') }),
             }),
           ]) : h('div', { className: 'pl-primary' }, [
             installed && !hasUpdate && h('span', { className: 'badge badge-success', style: { padding: '6px 12px' }, text: t('plg_installed_badge', 'Installed') }),
             hasUpdate && h('button', {
               className: 'btn btn-accent btn-sm',
               text: t('plg_update_btn', 'Update (v{version})', { version: p.version }),
-              onclick: () => installFromRepo(p)
+              onclick: event => connected() && !event.currentTarget?.disabled && installFromRepo(p, event.currentTarget)
             }),
             !installed && h('button', {
               className: 'btn btn-primary btn-sm',
               text: t('plg_install', 'Install'),
-              onclick: () => installFromRepo(p)
+              onclick: event => connected() && !event.currentTarget?.disabled && installFromRepo(p, event.currentTarget)
             })
           ])
         ]);
@@ -317,53 +322,25 @@ export function createView() {
     contentContainer.appendChild(card);
   }
 
-  async function installFromRepo(plugin) {
+  async function installFromRepo(plugin, button) {
     if (!plugin.download_url) {
       toast.error(t('plg_no_download_url', 'Plugin manifest has no download_url'));
       return;
     }
+    const current = sameConnection(api);
+    if (button) button.disabled = true;
     toast.info(t('plg_installing', 'Installing {name}...', { name: plugin.name }));
     try {
-      // 1. Primary: Hub direct download
-      const res = await api.installPlugin(plugin.download_url);
-      if (res && res.ok) {
-        toast.success(t('plg_install_ok', 'Successfully installed {name}!', { name: plugin.name }));
-        renderContent();
-        return;
-      }
-      throw new Error(res?.error || 'Direct download failed');
-    } catch (directErr) {
-      // 2. Browser download, only when the Hub could not download (502) and with the published
-      // checksum, which the Hub checks: a refusal (checksum, authentication, flash space) or a
-      // timeout (the Hub may still be installing) is never retried from here
-      if (directErr.status !== 502 || !plugin.sha256) {
-        toast.error(t('plg_install_failed_generic', 'Failed to install plugin: {error}', { error: directErr.message }));
-        return;
-      }
-      try {
-        toast.info(t('plg_proxy_try', 'Direct download failed, attempting browser proxy download...'));
-        const resp = await fetch(plugin.download_url);
-        if (!resp.ok) throw new Error(`HTTP error ${resp.status}`);
-        const blob = await resp.blob();
-        const reader = new FileReader();
-        reader.onloadend = async () => {
-          try {
-            const base64 = reader.result.split(',')[1];
-            const uploadRes = await api.installPlugin(base64, false, plugin.sha256);
-            if (uploadRes && uploadRes.ok) {
-              toast.success(t('plg_install_ok_proxy', 'Successfully installed {name} via browser proxy!', { name: plugin.name }));
-              renderContent();
-            } else {
-              toast.error(t('plg_install_failed', 'Install failed: {error}', { error: uploadRes?.error || t('plg_unknown_error', 'Unknown error') }));
-            }
-          } catch (upErr) {
-            toast.error(t('plg_proxy_upload_failed', 'Proxy upload failed: {error}', { error: upErr.message }));
-          }
-        };
-        reader.readAsDataURL(blob);
-      } catch (proxyErr) {
-        toast.error(t('plg_install_failed_generic', 'Failed to install plugin: {error}', { error: proxyErr.message }));
-      }
+      const relayed = await installRelease(api, plugin, {
+        current, t,
+        fallback: () => toast.info(t('plg_proxy_try')),
+        refresh: () => renderContent(),
+      });
+      toast.success(t(relayed ? 'plg_install_ok_proxy' : 'plg_install_ok', '', { name: plugin.name }));
+    } catch (err) {
+      if (current()) toast.error(t('plg_install_failed_generic', 'Failed to install plugin: {error}', { error: err.message }));
+    } finally {
+      if (button) button.disabled = false;
     }
   }
 

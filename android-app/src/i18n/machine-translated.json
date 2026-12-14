@@ -1,6 +1,7 @@
 {
   "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.js reports what is left.",
   "de": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -1105,6 +1106,7 @@
     "np_try_again"
   ],
   "fr": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -2206,6 +2208,7 @@
     "np_try_again"
   ],
   "nl": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -3310,6 +3313,7 @@
     "np_try_again"
   ],
   "es": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -4414,6 +4418,7 @@
     "np_try_again"
   ],
   "it": [
+    "plg_lib_unconfirmed",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -5518,6 +5523,7 @@
     "np_try_again"
   ],
   "nb": [
+    "plg_lib_unconfirmed",
     "plg_upload_too_large",
     "plugins_desc",
     "plugins_lead",
@@ -7871,6 +7877,7 @@
     "np_try_again"
   ],
   "nn": [
+    "plg_lib_unconfirmed",
     "plg_upload_too_large",
     "plugins_desc",
     "plugins_lead",

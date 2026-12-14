@@ -27,6 +27,7 @@ export default {
     "plg_lib_rss": "RSS del proceso (incluye memoria compartida)",
     "plg_lib_back": "Volver a la lista",
     "plg_lib_about": "Sobre el complemento",
+    "plg_lib_unconfirmed": "No se pudo confirmar la versión instalada. Actualiza la lista de complementos antes de volver a intentarlo.",
     "plg_lib_manage": "Gestionar complemento",
     "plg_lib_advanced": "Avanzado",
     "plg_lib_remove": "Al quitar este complemento se borran los ajustes y las vinculaciones guardadas.",

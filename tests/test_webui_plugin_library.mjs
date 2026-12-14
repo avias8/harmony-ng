@@ -1,5 +1,6 @@
 // node tests/test_webui_plugin_library.mjs — both clients, no Hub or network.
 import assert from 'node:assert/strict';
+import { installRelease } from '../web-shared/plugin_update.mjs';
 import { installFakeDom, makeChecker, allowJsonImports, tick } from './webui_fake_dom.mjs';
 import {
   capacity, checkMemory, libraryFilter, matchesPlugin, memoryOf, pluginFacts, pluginInfo,
@@ -248,6 +249,161 @@ await t.check('opening a profile preserves the plugin controls without firing an
     assert(card.querySelector('.pl-facts').hidden);
   }
   assert.equal(actions, 0);
+});
+
+const release = { id: 'studio', version: '2', download_url: 'https://example.invalid/plugin.tar.gz', sha256: '4'.repeat(64) };
+const installOptions = {
+  current: () => true, t: tr, refresh: async () => [release],
+  fallback: () => assert.fail('the update was retried'),
+};
+const failed = status => Object.assign(new Error('refused'), { status });
+
+await t.check('both API clients pass the published digest for URL and relayed downloads', async () => {
+  const { HarmonyClientSystemRemotes } = await import('../android-app/src/api/api_system_remotes.js');
+  const { createSystemApi } = await import('../frontend/src/api/system.js');
+  const stub = { postJson: (path, data) => {
+    assert.equal(path, '/api/plugins/install');
+    return data;
+  } };
+  for (const client of [Object.assign(Object.create(HarmonyClientSystemRemotes.prototype), stub), createSystemApi(stub)]) {
+    assert.deepEqual(await client.installPlugin(release.download_url, false, release.sha256),
+      { url: release.download_url, dev: false, sha256: release.sha256 });
+    assert.deepEqual(await client.installPlugin('YQ==', false, release.sha256),
+      { archive_base64: 'YQ==', sha256: release.sha256 });
+  }
+});
+
+await t.check('the Hub must confirm the exact installed version before success', async () => {
+  const client = { installPlugin: async () => ({ ok: true }) };
+  assert.equal(await installRelease(client, release, installOptions), false);
+  for (const rows of [undefined, [], [release, release], [{ ...release, version: '1' }],
+    [{ ...release, update_pending: true }], [{ ...release, compatible: false }]]) {
+    await assert.rejects(installRelease(client, release, { ...installOptions, refresh: async () => rows }), /unconfirmed/);
+  }
+  await assert.rejects(installRelease({ installPlugin: async () => ({ ok: true, success: false }) },
+    release, installOptions), /unconfirmed/);
+  await assert.rejects(installRelease({ installPlugin: () => assert.fail('unversioned post') },
+    { ...release, version: '' }, installOptions), /unconfirmed/);
+  for (const ok of [null, 1, 'true', false]) {
+    await assert.rejects(installRelease({ installPlugin: async () => ({ ok }) }, release, installOptions), /unconfirmed/);
+  }
+});
+
+await t.check('no automatic retries on a refusal, timeout or failed readback', async () => {
+  for (const status of [400, 403, 409, 408, 507, undefined]) {
+    let posts = 0;
+    const client = { installPlugin: async () => { posts++; throw failed(status); } };
+    await assert.rejects(installRelease(client, release, installOptions), /refused/);
+    assert.equal(posts, 1);
+  }
+  let posts = 0;
+  const client = { installPlugin: async () => { posts++; return { ok: true }; } };
+  await assert.rejects(installRelease(client, release,
+    { ...installOptions, refresh: async () => { throw failed(502); } }), /unconfirmed/);
+  assert.equal(posts, 1);
+  await assert.rejects(installRelease({ installPlugin: async () => { throw failed(502); } },
+    { ...release, sha256: '' }, installOptions), /refused/);
+});
+
+await t.check('a 502 allows one checksum-bound relay only on the same connection', async () => {
+  const { fetch, FileReader } = globalThis;
+  try {
+    for (const change of ['none', 'hub', 'sessionVersion', 'baseUrl', 'large']) {
+      const calls = [];
+      const client = { hub: {}, baseUrl: 'test', sessionVersion: 1,
+        installPlugin: async (...args) => {
+          calls.push(args);
+          if (calls.length === 1) throw failed(502);
+          return { ok: true };
+        } };
+      globalThis.fetch = async (url, options) => {
+        assert.equal(url, release.download_url);
+        assert.equal(options.credentials, 'omit');
+        assert.equal(options.referrerPolicy, 'no-referrer');
+        return { ok: true, blob: async () => ({ size: change === 'large' ? 1048577 : 1 }) };
+      };
+      globalThis.FileReader = class {
+        readAsDataURL() {
+          if (change !== 'none') client[change] = 'different';
+          this.result = 'data:application/gzip;base64,YQ==';
+          this.onload();
+        }
+      };
+      let retries = 0;
+      const run = installRelease(client, release, {
+        ...installOptions, current: sameConnection(client), fallback: () => retries++,
+      });
+      if (change === 'none') {
+        assert.equal(await run, true);
+        assert.deepEqual(calls[1], ['YQ==', false, release.sha256]);
+      } else {
+        await assert.rejects(run, /unconfirmed|too_large/);
+        assert.equal(calls.length, 1);
+      }
+      assert.equal(retries, 1);
+      assert.deepEqual(calls[0], [release.download_url, false, release.sha256]);
+    }
+  } finally {
+    Object.assign(globalThis, { fetch, FileReader });
+  }
+});
+
+await t.check('recovery retains the details and hides all plugin actions', async () => {
+  const card = make('pl-card');
+  const extra = make('pl-extra'), primary = make('pl-primary');
+  extra.appendChild(make('btn-danger', 'button'));
+  primary.appendChild(make('btn-plugin-start', 'button'));
+  card.append(primary, extra);
+  presentCard(card, { ...device, update_pending: true, incompatible_reason: 'Use recovery' }, true, tr);
+  await card.querySelector('.pl-more').click();
+  assert.equal(card.querySelector('.btn-plugin-start'), null);
+  assert.equal(card.querySelector('.btn-danger'), null);
+  assert.equal(card.querySelector('.pl-warning').textContent, 'Use recovery');
+});
+
+await t.check('both real views use the selected checksum and the refreshed inventory', async () => {
+  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
+  const { api } = await import('../frontend/src/api/index.js');
+  const { createView } = await import('../frontend/src/views/setup/plugins.js');
+  let posts = 0, reads = 0;
+  const old = { ...release, name: 'Studio', version: '1' };
+  const client = {
+    getPlugins: async () => {
+      reads++;
+      return { plugins: [posts ? release : old] };
+    },
+    getPluginMarketplace: async () => ({ marketplace: [release] }),
+    installPlugin: async (...args) => {
+      assert.deepEqual(args, [release.download_url, false, release.sha256]);
+      posts++;
+      return { ok: true };
+    },
+  };
+  const legacy = Object.assign(Object.create(HarmonyAppPlugins.prototype), {
+    client, updateDeviceStudioPluginTypes() {},
+  });
+  assert.equal(await legacy.installPluginWithFallback(release.download_url, release.id, release.sha256, release.version), '');
+  assert.equal(legacy.installedPlugins[0].version, release.version);
+  assert.equal(posts, 1);
+  assert.equal(reads, 1);
+  posts = 0;
+  Object.assign(api, client);
+  const view = createView();
+  await tick();
+  await [...view.walk()].find(n => n.tagName === 'button' && /Marketplace/.test(n.textContent)).click();
+  await tick();
+  const before = reads;
+  const update = [...view.walk()].find(n => n.tagName === 'button' && /^Update/.test(n.textContent));
+  const selected = api.hub;
+  api.hub = {};
+  await update.click();
+  assert.equal(posts, 0);
+  api.hub = selected;
+  await update.click();
+  await tick();
+  assert.equal(posts, 1);
+  assert.equal(reads, before + 1);
+  assert(![...view.walk()].some(n => n.tagName === 'button' && /^Update/.test(n.textContent)));
 });
 
 t.finish();

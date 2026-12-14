@@ -27,6 +27,7 @@ export default {
     "plg_lib_rss": "RSS del processo (inclusa la memoria condivisa)",
     "plg_lib_back": "Torna alla lista",
     "plg_lib_about": "Informazioni sul plugin",
+    "plg_lib_unconfirmed": "Impossibile confermare la versione installata. Aggiorna l’elenco dei plugin prima di riprovare.",
     "plg_lib_manage": "Gestisci plugin",
     "plg_lib_advanced": "Avanzate",
     "plg_lib_remove": "Rimuovendo il plugin si eliminano le impostazioni e gli abbinamenti salvati.",

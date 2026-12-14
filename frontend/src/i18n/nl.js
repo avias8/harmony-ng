@@ -137,6 +137,7 @@ export default {
     "plg_tab_repositories_short": "Repository’s",
     "plg_lib_back": "Terug naar lijst",
     "plg_lib_about": "Over deze plug-in",
+    "plg_lib_unconfirmed": "De geïnstalleerde versie kon niet worden bevestigd. Vernieuw de lijst met plug-ins voordat je het opnieuw probeert.",
     "plg_lib_manage": "Plug-in beheren",
     "plg_lib_advanced": "Geavanceerd",
     "plg_lib_remove": "Als je deze plug-in verwijdert, worden opgeslagen instellingen en koppelingen gewist.",
