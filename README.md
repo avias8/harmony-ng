@@ -50,6 +50,21 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 ### Upstream Takeover Checklist
 
+#### Open Upstream PRs (as of 2026-12-14)
+
+| PR | State | Slice | Wave |
+| --- | --- | --- | --- |
+| [#498](https://github.com/iranl/harmony-ng/pull/498) | Ready for review | Responsive activity tiles on the idle web remote | 4 |
+| [#535](https://github.com/iranl/harmony-ng/pull/535) | Ready for review | Read-only plugin resource planning in `hng-core` | 3 |
+| [#559](https://github.com/iranl/harmony-ng/pull/559) | Ready for review | i18n checker test runs on Windows (file URLs) | 1 |
+| [#560](https://github.com/iranl/harmony-ng/pull/560) | Ready for review (carries #559) | Packed locales: keys shipped once, about 20% less gzipped JS | 1 |
+| [#561](https://github.com/iranl/harmony-ng/pull/561) | Ready for review | Low-space plugin updates share unchanged files (`plugin_stage.h`) | 3 |
+| [#562](https://github.com/iranl/harmony-ng/pull/562) → [#563](https://github.com/iranl/harmony-ng/pull/563) → [#564](https://github.com/iranl/harmony-ng/pull/564) | Draft, stacked on #561 | Release pinning, versioned settings corrections (`plugin_config.h`), launch acknowledgement | 3 |
+| [#565](https://github.com/iranl/harmony-ng/pull/565) → [#566](https://github.com/iranl/harmony-ng/pull/566) | Draft, stacked on #535 | Plugin manifest contract and resource measurements in `hng-core` | 3 |
+| [#567](https://github.com/iranl/harmony-ng/pull/567) → [#568](https://github.com/iranl/harmony-ng/pull/568) → [#569](https://github.com/iranl/harmony-ng/pull/569) | Draft, stacked on #566 | Isolated GPUI previews: plugin inventory, visual catalog, Pebble guide | 4 |
+
+Each stacked draft is rebased and marked ready when the PR below it merges. Nothing from Wave 1's username rules, `net_discover.c` or host tooling has an upstream slice yet.
+
 #### Wave 0 — Already Converged
 - [x] Sync kernel 6.18 `CONFIG_IPV6=m` and `/data/harmony/ipv6` gating in `build/kernel6/` — merged upstream as [#438](https://github.com/iranl/harmony-ng/pull/438) (`c04dd1ed`, 2026-12-14), including the atomic `ipv6` marker refresh in `plugin_mgr.c`, the `ipv6_available()` check, and `-p 0.0.0.0:22` on every Dropbear start — **Achieves**: zero kernel divergence from `iranl/harmony-ng:main`.
 - [x] Upstream the Hub-side PS3 host profile fix (generic `l2cap_set_security_exempt_handler()` in `btstack.patch`, `ps3_security_exempt()`, LIAC+GIAC, `0000` PIN, and input-agnostic `PS3:<hex>` routing) — merged upstream as [#437](https://github.com/iranl/harmony-ng/pull/437) (`89f911f4`, 2026-12-14) — **Achieves**: a paired PS3 host stays reachable from any input on upstream Hubs.
