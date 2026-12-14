@@ -99,9 +99,9 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
         raise RuntimeError("Setup did not reject a missing stock backup utility as expected")
 
 
-def upgrade_guide():
+def upgrade_guide(label="Unsigned preview"):
     return (
-        f"Harmony-NG Setup {VERSION} for Windows x64 | Unsigned preview\n"
+        f"Harmony-NG Setup {VERSION} for Windows x64 | {label}\n"
         f"Includes the avias8 Hub and touchscreen updates for {HUB_VERSION}.\n\n"
         "Only for existing Harmony-NG devices. This cannot convert Logitech firmware.\n"
         "Use a spare v4 Hub on Harmony-NG 4.x no newer than the included update.\n"
@@ -213,7 +213,8 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
             shutil.copy2(DESKTOP / "target" / helper_dir / helper, root / helper)
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            owner_guide() if owner_setup else upgrade_guide() if upgrade_input else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
+            owner_guide() if owner_setup else upgrade_guide() if upgrade_input
+            else (warning + upgrade_guide("Local test build")) if signing else f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"
@@ -244,7 +245,8 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
             for file in sorted(root.rglob("*")):
                 if file.is_file():
                     package_zip.write(file, file.relative_to(work))
-        smoke_test(archive, work, name, mac, signing, bool(upgrade_input), owner_setup)
+        # The signed local test is an upgrade-only build. Prove it before it leaves scratch.
+        smoke_test(archive, work, name, mac, signing, bool(upgrade_input or signing), owner_setup)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         checksum = work / (archive.name + ".sha256")
         checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")

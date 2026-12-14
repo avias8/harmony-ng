@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+import unittest.mock
 from unittest.mock import patch
 import zipfile
 
@@ -78,6 +79,7 @@ class WindowsTestSigningTests(unittest.TestCase):
                 commands.append("cargo")
                 env = kwargs["env"]
                 self.assertEqual(env["HNG_EXISTING_REMOTES_ONLY"], "1")
+                self.assertEqual(args[args.index("--features") + 1], "upgrade-only")
                 self.assertEqual(env["HNG_REMOTE_SHA256"], hashlib.sha256(b"reviewed signed").hexdigest())
                 release = Path(env["CARGO_TARGET_DIR"]) / "release"
                 release.mkdir(parents=True)
@@ -95,6 +97,30 @@ class WindowsTestSigningTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "changed"):
                     self.signer.verify_bundle(self.root)
                 path.write_bytes(original)
+
+    def test_signed_package_is_checked_as_upgrade_only_and_labelled(self):
+        signer = unittest.mock.Mock()
+        signer.build.side_effect = lambda root: (root / setup.WIN_EXE).write_bytes(b"app")
+        seen = {}
+
+        def smoke(archive, work, name, mac, signing, upgrade_only, owner_setup):
+            seen.update(name=name, signing=signing, upgrade_only=upgrade_only, owner=owner_setup,
+                        guide=(work / name / "Start Here.txt").read_text("utf8"))
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(setup.platform, "system", return_value="Windows"), \
+                patch.object(setup.platform, "machine", return_value="AMD64"), \
+                patch.object(setup, "unpack_hub", lambda data, folder: folder.mkdir(parents=True)), \
+                patch.object(setup, "smoke_test", smoke), patch("builtins.print"):
+            setup.package(Path(tmp), b"hub", signing=signer)
+            self.assertTrue(any(p.name.endswith("-local-test.zip") for p in Path(tmp).iterdir()))
+        self.assertIs(seen["signing"], signer)
+        self.assertTrue(seen["upgrade_only"])
+        self.assertFalse(seen["owner"])
+        self.assertTrue(seen["guide"].startswith("LOCAL TEST ONLY."))
+        self.assertIn("| Local test build", seen["guide"])
+        self.assertIn("Only for existing Harmony-NG devices", seen["guide"])
+        self.assertNotIn("Unsigned preview", seen["guide"])
 
 
 if __name__ == "__main__":
