@@ -139,6 +139,21 @@ class PluginUpdate(unittest.TestCase):
         self.install(package("1.1.0", 1))
         self.assertEqual(self.get("devices")["devices"][0]["config"]["input"], "A")
 
+    def test_failed_launch_with_compact_saved_settings(self):
+        self.install(package("1.0.0"))
+        self.add_device({"inpt": "A", "preset": 1})
+        path = Path(self.hub.data_dir, "config", "devices.json")
+        snapshot = json.loads(path.read_bytes())
+        # Imported configuration need not have the Hub's serializer layout.
+        path.write_text(json.dumps(snapshot, separators=(",", ":")))
+        self.install(package("1.1.0", 1, broken=True), 400)
+        self.assertEqual(json.loads(path.read_bytes()), snapshot)
+        self.assertEqual(self.get("devices")["devices"], snapshot["devices"])
+        installed = next(p for p in self.get("plugins")["plugins"] if p["id"] == PLUGIN)
+        self.assertEqual(installed["version"], "1.0.0")
+        self.assertTrue(installed["running"])
+        self.assertFalse(any(self.path.parent.glob("." + PLUGIN + ".*")))
+
     def test_conflict_cancels_the_whole_update(self):
         self.install(package("1.0.0"))
         self.add_device({"inpt": "A", "preset": 2})

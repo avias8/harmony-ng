@@ -14,7 +14,7 @@
 #define UPDATE_RESERVE (256 * 1024)
 
 static long test_flash = -1;
-static int fail_links, fail_switch, fail_restore;
+static int fail_links, fail_switch, fail_restore, die_at;
 static int jffs_cost_divisor, window_checks;
 static off_t max_staged;
 
@@ -48,6 +48,8 @@ int __wrap_link(const char *a, const char *b) {
     return __real_link(a, b);
 }
 int __wrap_rename(const char *a, const char *b) {
+    if ((die_at == 3 && !strcmp(a, UPDATE_DIR) && !strcmp(b, UPDATE_OLD)) ||
+        (die_at == 4 && !strcmp(a, UPDATE_NEW) && !strcmp(b, UPDATE_DIR))) _exit(70 + die_at);
     if ((fail_switch && !strcmp(a, UPDATE_NEW)) || (fail_restore && !strcmp(a, UPDATE_OLD))) {
         errno = EIO;
         return -1;
@@ -167,7 +169,7 @@ static void test_space_updates(void) {
  * the manager exactly on either side of the same atomic write. */
 struct cfg_snap { int held; cJSON *tree; };
 static struct cfg_snap saved, concurrent;
-static int refuse_lock, config_locked, change_generation, refuse_save, alter_save, die_at;
+static int refuse_lock, config_locked, change_generation, refuse_save, alter_save;
 static int saves;
 
 int config_store_lock_for_write(void) {
@@ -204,9 +206,11 @@ int config_store_save_devices_checked(cJSON *tree, config_store_check_t check, v
     if (alter_save) assert(rc != 0);
     if (refuse_save) rc = -1;
     if (!rc) {
+        if (saves == 1 && die_at == 5) _exit(75);
         if (die_at == 1) _exit(71);
         rc = atomic_file_write_str(SETTINGS, data);
         if (die_at == 2) _exit(72);
+        if (saves == 1 && die_at == 6) _exit(76);
     }
     free(data);
     if (!rc) { saves++; cJSON_Delete(tree); }
@@ -233,17 +237,30 @@ static void interrupt_update(const char *sha, int when) {
     assert(p >= 0);
     if (!p) {
         char err[256];
+        if (when >= 5) assert(!plugin_mgr_set_enabled(UPDATE_ID, 1));
         die_at = when;
         plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err));
         _exit(1);
     }
     int status;
     assert(waitpid(p, &status, 0) == p && WIFEXITED(status) && WEXITSTATUS(status) == 70 + when);
-    assert(!access(RECEIPT, F_OK) && !access(UPDATE_OLD, F_OK));
+    assert(!access(RECEIPT, F_OK));
+    assert((access(UPDATE_OLD, F_OK) == 0) == (when != 3));
+    assert((access(UPDATE_DIR, F_OK) == 0) == (when != 4));
+}
+
+static void pack_release(char sha[65]) {
+    char cat[512];
+    pack(UPDATE_TGZ);
+    file_sha(UPDATE_TGZ, sha);
+    snprintf(cat, sizeof(cat), "[{\"id\":\"" UPDATE_ID "\",\"version\":\"2\","
+             "\"repository\":\"https://example.invalid/catalog.json\",\"download_url\":\"https://example.invalid/v2.tar.gz\","
+             "\"sha256\":\"%s\"}]", sha);
+    write_file(CATALOG, cat, 0);
 }
 
 static void test_config_updates(void) {
-    char err[256], sha[65], cat[512];
+    char err[256], sha[65];
     const char *release =
         "{\"id\":\"" UPDATE_ID "\",\"version\":\"2\",\"entrypoint\":\"bin/drv\","
         "\"needs\":[\"config-migrations-v1\"],\"config_schema\":1,"
@@ -256,12 +273,7 @@ static void test_config_updates(void) {
     write_file(UPDATE_DATA "/fixture-state", "synthetic", 0);
     write_file(SETTINGS, OLD_DEVICE, 0);
     write_file(SRC "/manifest.json", release, 0);
-    pack(UPDATE_TGZ);
-    file_sha(UPDATE_TGZ, sha);
-    snprintf(cat, sizeof(cat), "[{\"id\":\"" UPDATE_ID "\",\"version\":\"2\","
-             "\"repository\":\"https://example.invalid/catalog.json\",\"download_url\":\"https://example.invalid/v2.tar.gz\","
-             "\"sha256\":\"%s\"}]", sha);
-    write_file(CATALOG, cat, 0);
+    pack_release(sha);
     /* An untracked install and an unsigned upload cannot silently rewrite a device. */
     assert(plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)) < 0 && strstr(err, "repository"));
     write_file(UPDATE_DIR "/.source.json",
@@ -285,6 +297,16 @@ static void test_config_updates(void) {
     check_devices(OLD_DEVICE);
     check_installed_version("1");
 
+    for (int when = 3; when <= 4; ++when) {
+        interrupt_update(sha, when);
+        assert(!plugin_mgr_init());
+        assert(access(RECEIPT, F_OK) && access(UPDATE_OLD, F_OK) && access(UPDATE_NEW, F_OK));
+        check_devices(OLD_DEVICE);
+        check_installed_version("1");
+        assert(!plugin_mgr_init()); /* repeat recovery is a no-op */
+        check_installed_version("1");
+    }
+
     interrupt_update(sha, 1);
     write_file(SETTINGS, "{\"devices\":[]}", 0);
     assert(!plugin_mgr_init());
@@ -296,6 +318,35 @@ static void test_config_updates(void) {
     assert(access(RECEIPT, F_OK) && access(UPDATE_OLD, F_OK));
     check_devices(OLD_DEVICE);
     check_installed_version("1");
+
+    /* A power loss during a failed launch must not promote the failed
+     * executable just because the first devices.json write was complete. */
+    write_file(SRC "/bin/drv", "bad fixture executable", 1);
+    pack_release(sha);
+    for (int when = 5; when <= 6; ++when) {
+        interrupt_update(sha, when);
+        if (when == 5) {
+            assert(!plugin_mgr_init());
+            assert(!access(RECEIPT, F_OK) && !access(UPDATE_OLD, F_OK));
+            assert(installed_field(UPDATE_ID, "update_pending") == 1);
+            assert(!plugin_mgr_is_running(UPDATE_ID));
+            check_devices(NEW_DEVICE);
+            /* Simulate restoring the exact expected prior device snapshot. */
+            cJSON *prior = cJSON_Parse(OLD_DEVICE);
+            char *text = cJSON_Print(prior);
+            assert(text && !atomic_file_write_str(SETTINGS, text));
+            free(text);
+            cJSON_Delete(prior);
+        }
+        assert(!plugin_mgr_init());
+        assert(access(RECEIPT, F_OK) && access(UPDATE_OLD, F_OK));
+        check_devices(OLD_DEVICE);
+        check_installed_version("1");
+        assert(plugin_mgr_is_running(UPDATE_ID));
+        assert(!plugin_mgr_set_enabled(UPDATE_ID, 0));
+    }
+    write_file(SRC "/bin/drv", "#!/bin/sh\nexec sleep 300\n", 1);
+    pack_release(sha);
 
     interrupt_update(sha, 2);
     assert(!plugin_mgr_init());

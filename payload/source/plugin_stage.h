@@ -157,8 +157,14 @@ static int stage_tree(struct plugin_stage *s, enum stage_pass pass, int reuse, u
         s->src[a] = s->dst[b] = s->old[c] = '\0';
         if (rc) break;
     }
-    if (!rc && pass == STAGE_COPY) (void)fsync(dirfd(d));
     closedir(d);
+    if (!rc && pass == STAGE_COPY) {
+        /* Sync the flash directory, not the input tree on tmpfs. */
+        int fd = open(s->dst, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) return -1;
+        if (fsync(fd) && errno != EINVAL) rc = -1;
+        if (close(fd)) rc = -1;
+    }
     return rc;
 }
 

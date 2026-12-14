@@ -99,10 +99,11 @@ static int pm_begin(struct plugin_edit *e, char *err, size_t cap) {
     int same = latest == e->snapshot;
     config_store_release(&latest);
     if (!same) return pm_fail(err, cap, "Devices changed during this update. Refresh before retrying.");
-    if (!e->tree) return 0;
+    if (!e->digests[0][0]) return 0;
     char hex[65];
     if (file_sha256_hex(PM_DEVICES, hex) || strcmp(hex, e->digests[0]))
         return pm_fail(err, cap, "Saved devices changed during this update. Refresh before retrying.");
+    if (!e->tree) return 0;
     if (atomic_file_write(e->receipt, e->digests, sizeof(e->digests)))
         return pm_fail(err, cap, "Could not prepare plugin recovery on flash");
     e->pending = 1;
@@ -119,10 +120,19 @@ static int pm_validate(const char *out, size_t len, void *ctx) {
            strcmp(hex, e->digests[e->reverting]) || plugin_space(len, NULL, 0);
 }
 
-/* Only before a new program has successfully started. Revert through the
- * normal store, with the same byte checks in reverse. If even the original
- * bytes cannot be restored, retain the receipt and both packages. */
+/* The previous file may have been imported in a different layout. Restore
+ * the pinned tree through the same store. Before that write, record the exact
+ * bytes the store should produce and retire the failed version as a recovery
+ * choice. A cut during rollback must not discard the old package on reboot. */
 static int pm_revert(struct plugin_edit *e) {
+    char rollback[2][65] = {{0}};
+    char *printed = cJSON_Print(e->previous);
+    if (printed) {
+        sha256_hex((const uint8_t *)printed, strlen(printed), rollback[0]);
+        free(printed);
+    }
+    if (atomic_file_write(e->receipt, rollback, sizeof(rollback)) || !rollback[0][0]) return -1;
+    memcpy(e->digests[0], rollback[0], sizeof(rollback[0]));
     cJSON *old = cJSON_Duplicate(e->previous, 1);
     if (!old) return -1;
     e->reverting = 1;
