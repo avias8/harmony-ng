@@ -222,3 +222,21 @@ agreed and exercised on an isolated spare. Local processes/plugins retain
 trusted authority today ([PLUGINS](PLUGINS.md)); MQTT and the optional legacy
 control ingress also have distinct trust boundaries. This contract does not
 claim that HTTP sign-in isolates them or revoke their credentials.
+
+## Ground-up auth and recovery alignment
+
+- **Usernames**: All clients, `hub_user.sh`, and `hub_daemon` accept 1–63 ASCII bytes
+  from `[A-Za-z0-9_.@+-]` (allowing email-style usernames such as `user+home@example.com`).
+  Forms pre-fill `admin` by default so owners recognize local Hub credentials while
+  still supporting password-manager or email entries. Legacy 31-byte Hub firmware
+  responses (`HTTP 400` mentioning `"32 bytes"`) are surfaced explicitly with firmware
+  upgrade / shorter-name guidance, and `GET /api/auth/me` `pat:<label>` checks accept
+  both 63-byte and 31-byte Hub truncation.
+- **Desktop Setup & Apple Passwords**: Setup unifies Windows, macOS, and Linux around
+  `hng-hub-account` (preserving macOS AutoFill and keeping passwords until server
+  confirmation). Apple Watch / Vision Pro / TV / iOS / Setup device grant labels are
+  recognized uniformly.
+- **Owner SSH Lockout Recovery**: Owners with SSH key access can disable web UI auth
+  or reset an admin password via `hng hub reset-auth` (with `--disable` or stdin/tty
+  password entry so secrets stay off command lines) or Desktop Setup **Recover your Hub
+  › Reset Hub web UI sign-in over SSH**.

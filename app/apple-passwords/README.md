@@ -1,8 +1,8 @@
 # Harmony-NG Password AutoFill
 
-Save one login per Hub in the password manager on your Apple device. Give it a recognizable name such as “Harmony-NG – Living Room”. Use the Hub username (often `admin`) and its current password.
+Save one login per Hub in the password manager on your Apple device. Give it a recognizable name such as “Harmony-NG – Living Room”. Use the Hub username (default `admin`; 1 to 63 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `@`, `+`, `-`, so email addresses also work) and its current password.
 
-- Add `https://harmony-ng.downwithmusk.ca/` to the login. If you saved the old support page as a URI, replace that URI. Keep your Hub’s local address as a second URI if you use its web console.
+- Add `https://harmony-ng.downwithmusk.ca/` to the login (a replaceable AutoFill association domain placeholder until a dedicated project domain is set up). If you saved the old support page as a URI, replace that URI. Keep your Hub’s local address as a second URI if you use its web console.
 - In Bitwarden, use **Host** matching for the local address. iOS keyboard suggestions still use the base domain. If several logins appear, open Bitwarden from the password picker and choose the named Hub. See [Bitwarden URI matching](https://bitwarden.com/help/uri-match-detection/).
 - On Apple TV, choose **AutoFill with iPhone** or select **Password** to use the iPhone keyboard. Review the Hub address and username before signing in. Anyone using the TV can use a remembered account.
 

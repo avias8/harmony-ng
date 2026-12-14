@@ -953,8 +953,8 @@ paths:
       description: |
         Adds a new user account or updates password and role of an existing account.
         auth_enabled in the same request turns authentication on or off. Rules (400 otherwise):
-        the name is shorter than 32 bytes and has no ":" or line break; the password is at most
-        128 bytes and is required for a new account; at most 16 accounts; the change must leave
+        the name is 1 to 63 characters from [A-Za-z0-9_.@+-]; the password is at most
+        128 bytes without line breaks and is required for a new account; at most 16 accounts; the change must leave
         at least one admin account ("Create an admin account first", "Cannot demote the last
         admin account"). 500 when the accounts cannot be saved.
       requestBody:
@@ -966,6 +966,9 @@ paths:
               properties:
                 username:
                   type: string
+                  minLength: 1
+                  maxLength: 63
+                  pattern: "^[A-Za-z0-9_.@+-]{1,63}$"
                 password:
                   type: string
                   description: Required for a new account; for an existing one, left out keeps the password
@@ -1188,16 +1191,16 @@ paths:
       responses:
         '200':
           description: >-
-            Action accepted. The auth action that turns authentication on also answers auth_enabled
-            and "to_check": every account but the admin it sets and every access token, to check
-            (as POST /api/users).
+            Action accepted. The auth action answers with ok, auth_enabled, the effective admin
+            "username" (when set), and—when turning authentication on—also "to_check": every account
+            but the admin it sets and every access token, to check (as POST /api/users).
           content:
             application/json:
               example:
                 ok: true
                 message: Rebooting hub now
         '400':
-          description: "factory_reset without confirm RESET; auth: a name of 32 bytes or more or with ':' or a line break, a password over 128 bytes, renaming the admin without the password, or turning authentication on with no admin account and no password"
+          description: "factory_reset without confirm RESET; auth: a name outside 1 to 63 characters of [A-Za-z0-9_.@+-], a password over 128 bytes or containing line breaks, renaming the admin without the password, or turning authentication on with no admin account and no password"
         '409':
           description: "reboot while a software update runs (Software update in progress. Manual reboot blocked.); auth: the admin name is taken by another account"
         '500':
