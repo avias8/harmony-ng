@@ -1,7 +1,7 @@
 //! Native Devices and Remotes setup, shared by both desktop applications.
-mod archive;
-#[cfg(target_os="macos")]
+#[cfg(target_os = "macos")]
 mod apple;
+mod archive;
 mod input;
 mod io;
 mod network;
@@ -13,7 +13,7 @@ use hng_core::hub::{
     plugins::{self as p, Entry, OnHub},
     remotes::{self as r, Remote},
 };
-pub use io::Link;
+pub use io::{supplement_memory, Link};
 use io::{Catalog, Hands, Result};
 use serde_json::Value;
 
@@ -205,10 +205,10 @@ impl Panel {
             "Reading this Hub…",
             cx,
             |link| {
-                link.pin_panel()?;
-                Ok((io::inventory(&link).ok(), link.remotes().ok()))
+                let status = link.pin_panel()?;
+                Ok((io::inventory(&link).ok(), link.remotes().ok(), status))
             },
-            move |this, (rows, hands), cx| {
+            move |this, (rows, hands, status), cx| {
                 this.devices = rows;
                 this.hands = hands;
                 // Marketplace can take seconds when offline. Don't stall local management.
@@ -216,7 +216,7 @@ impl Panel {
                 cx.spawn(async move |panel, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { link.catalog().ok() })
+                        .spawn(async move { link.catalog_for(Some(&status)).ok() })
                         .await;
                     let _ = panel.update(cx, |s, cx| {
                         if generation == s.generation {

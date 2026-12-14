@@ -156,9 +156,15 @@ impl Panel {
                         }),
                     ),
             );
-            #[cfg(target_os="macos")]
+            #[cfg(target_os = "macos")]
             if !self.link.demo {
-                intro = intro.child(self.button("apple-library", "Device Library · READYWARE JSON", Style::Plain, cx, |s,cx| s.apple_sheet(-1, cx)));
+                intro = intro.child(self.button(
+                    "apple-library",
+                    "Device Library · READYWARE JSON",
+                    Style::Plain,
+                    cx,
+                    |s, cx| s.apple_sheet(-1, cx),
+                ));
             }
             hero = hero.child(intro).when(self.wide, |v| {
                 v.child(
@@ -352,7 +358,10 @@ impl Panel {
                         text = text.child(row().child(tag("PS3 input plugin", true)))
                     }
                     let mut actions = row();
-                    if rmt.kind == r::Kind::Ps3 || ((!self.setup || (cfg!(target_os = "macos") && !self.link.demo)) && can_map(rmt)) {
+                    if rmt.kind == r::Kind::Ps3
+                        || ((!self.setup || (cfg!(target_os = "macos") && !self.link.demo))
+                            && can_map(rmt))
+                    {
                         let rmt = rmt.clone();
                         actions = actions.child(self.button(
                             format!("map{i}"),
@@ -362,8 +371,11 @@ impl Panel {
                             move |s, cx| {
                                 #[cfg(target_os = "macos")]
                                 if !s.link.demo {
-                                    let slot = match rmt.kind { r::Kind::Rf{slot} => i32::from(slot), _ => 0 };
-                                    return s.apple_sheet(slot,cx);
+                                    let slot = match rmt.kind {
+                                        r::Kind::Rf { slot } => i32::from(slot),
+                                        _ => 0,
+                                    };
+                                    return s.apple_sheet(slot, cx);
                                 }
                                 if rmt.kind == r::Kind::Ps3 {
                                     s.map_input(rmt.clone(), cx)
@@ -424,16 +436,29 @@ impl Panel {
                 "Plugin list unavailable. Check administrator access and refresh."
             }));
         };
-        if cfg!(target_os = "macos") {
-            list = list.child(row().child(self.button("hub-usage",
-                if self.show_usage { "Hide details" } else { "Hub and plugin details" },
-                Style::Plain, cx, |s, cx| { s.show_usage = !s.show_usage; cx.notify(); }
-            )));
+        list = list.child(row().child(self.button(
+            "hub-usage",
             if self.show_usage {
-                list = list.child(card()
+                "Hide details"
+            } else {
+                "Hub and plugin details"
+            },
+            Style::Plain,
+            cx,
+            |s, cx| {
+                s.show_usage = !s.show_usage;
+                cx.notify();
+            },
+        )));
+        if self.show_usage {
+            list = list.child(
+                card()
                     .child(note(format!("Storage · {}", cat.installed.storage_usage())))
-                    .child(note(format!("RAM · {}", cat.installed.resources.memory_usage()))));
-            }
+                    .child(note(format!(
+                        "RAM · {}",
+                        cat.installed.resources.memory_usage()
+                    ))),
+            );
         }
         if cat.offline {
             list = list.child(note(
@@ -491,7 +516,7 @@ impl Panel {
             let mut actions = row();
             let installed = e.installed.as_ref();
             let ready = cat.installed.active(e.id());
-            let advice = if cfg!(target_os = "macos") { cat.installed.advice(e) } else { Default::default() };
+            let advice = cat.installed.advice(e);
             let version = installed
                 .map(|p| p.version.as_str())
                 .or_else(|| e.offer.as_ref().map(|o| o.version.as_str()))
@@ -513,12 +538,10 @@ impl Panel {
                 } else {
                     icon(if !device {
                         "remote"
-                    } else if cfg!(target_os = "macos") {
-                        device_icon(e.name())
-                    } else if e.id().contains("ps") {
+                    } else if e.id().starts_with("ps") {
                         "games"
                     } else {
-                        "box"
+                        device_icon(e.name())
                     })
                 })
                 .child(
@@ -536,7 +559,9 @@ impl Panel {
                         ),
                 );
             if !e.protected_apple_tv() {
-                if let Some(label) = p::text::install_button(e).filter(|_| e.can_install() && !advice.blocked) {
+                if let Some(label) =
+                    p::text::install_button(e).filter(|_| e.can_install() && !advice.blocked)
+                {
                     let entry = e.clone();
                     actions = actions.child(self.button(
                         format!("install{i}"),
@@ -591,15 +616,21 @@ impl Panel {
                     } else {
                         col().child(head).child(actions)
                     })
-                    .when(!advice.label.is_empty(), |v| v.child(note(advice.label)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(match advice.label {
-                            "Likely to fit" => theme::live(),
-                            "Not enough space" => theme::error(),
-                            "Memory may be too low" => theme::warning(),
-                            _ => theme::text_variant(),
-                        })))
-                    .when(self.show_usage && !advice.detail.is_empty(), |v| v.child(note(advice.detail)))
+                    .when(!advice.label.is_empty(), |v| {
+                        v.child(
+                            note(advice.label)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(match advice.label {
+                                    "Likely to fit" => theme::live(),
+                                    "Not enough space" => theme::error(),
+                                    "Memory may be too low" => theme::warning(),
+                                    _ => theme::text_variant(),
+                                }),
+                        )
+                    })
+                    .when(self.show_usage && !advice.detail.is_empty(), |v| {
+                        v.child(note(advice.detail))
+                    })
                     .when(!detail.is_empty(), |v| v.child(note(detail.to_owned()))),
             );
         }

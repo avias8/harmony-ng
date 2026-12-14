@@ -18,6 +18,31 @@ const MISSING: &str =
     "This Hub couldn’t provide its full inventory. Refresh and check your access.";
 type Transport = dyn Fn(Call) -> Result<Value> + Send + Sync;
 
+/// Supplement an authenticated inventory with the same Hub's available RAM.
+/// Details are optional. Never infer availability from capacity or free pages.
+pub fn supplement_memory<E>(
+    hub: &mut OnHub,
+    status: &Value,
+    fetch: impl FnOnce() -> std::result::Result<Value, E>,
+) -> std::result::Result<(), E> {
+    use crate::mapper::Source;
+    let Some(id) = Source::unit_id(status) else {
+        return Ok(());
+    };
+    if status["auth_enabled"] != true || status["role"] != "admin" {
+        return Ok(());
+    }
+    hub.resources.system(status);
+    if hub.resources.needs_memory() {
+        let system = fetch()?;
+        // Older responses have no ID. The caller has already pinned the peer.
+        if system.get("hub_id").is_none() || Source::unit_id(&system) == Some(id) {
+            hub.resources.system(&system);
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct Link {
     pub demo: bool,
@@ -61,13 +86,13 @@ impl Link {
     pub(super) fn matches_unit(&self, unit: &str) -> bool {
         self.unit.get().is_none_or(|expected| expected == unit)
     }
-    pub(super) fn pin_panel(&self) -> Result<()> {
+    pub(super) fn pin_panel(&self) -> Result<Value> {
         let status = self.get("/api/status")?;
         let unit = crate::mapper::Source::unit_id(&status).ok_or(STALE)?;
         if self.unit.get_or_init(|| unit.to_owned()) != unit {
             return Err(STALE.into());
         }
-        Ok(())
+        Ok(status)
     }
     pub fn call(&self, call: Call) -> Result<Value> {
         if matches!(call.method, Method::Post) && call.path != "/api/remote-mapping-save" {
@@ -128,17 +153,25 @@ impl Link {
         OnHub::inventory(&result).map_err(|_| MISSING.into())
     }
     pub fn catalog(&self) -> Result<Catalog> {
+        // Write preflights check fresh storage. Optional diagnostics never
+        // delay a confirmation or participate in equality checks.
+        self.catalog_for(None)
+    }
+
+    pub(super) fn catalog_for(&self, status: Option<&Value>) -> Result<Catalog> {
         let mut installed = self.installed()?;
         let raw = self.call(api::marketplace()).ok();
-        if cfg!(target_os = "macos") {
-            if let Some(market) = &raw { installed.resources.market(market); }
-            if !self.demo && installed.resources.needs_memory() {
-                if let Ok(system) = self.get("/api/system-info") {
-                    if system["hub_id"].as_str().is_none_or(|id| self.matches_unit(id)) {
-                        installed.resources.system(&system);
-                    }
-                }
+        if let Some(market) = &raw {
+            installed.resources.market(market);
+        }
+        if let Some(status) = status.filter(|_| !self.demo) {
+            let unit = crate::mapper::Source::unit_id(status).ok_or(STALE)?;
+            if self.unit.get().map(String::as_str) != Some(unit) {
+                return Err(STALE.into());
             }
+            supplement_memory(&mut installed, status, || -> Result<Value> {
+                Ok(self.get("/api/system-info").unwrap_or(Value::Null))
+            })?;
         }
         let offers = raw.and_then(|v| api::read_marketplace(200, v.to_string().as_bytes()).ok());
         let offline = offers.is_none();
