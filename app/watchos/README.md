@@ -18,13 +18,14 @@ The [Apple password manager guide](../apple-passwords/README.md) describes how t
 
 ## Control a room
 
-- If an activity is already running, the watch opens its remote. Go back to **Activities** to start another one.
-- Swipe between navigation, playback and additional controls. Turn the Digital Crown on a page marked **Crown volume**. Unavailable buttons are dimmed. Pages without applicable controls are skipped.
+- If an activity is already running, the watch opens its remote. Go back to **Activities** to see what’s active or start another one. Tap the signal icon for Hub details. When the Hub is offline, **Last active** shows the last known activity and **Retry Hub** checks the connection.
+- Swipe between navigation, playback and additional controls. The navigation pad keeps unavailable keys dimmed in place. Playback shows only mapped or available commands. Pages without applicable controls are skipped.
+- Turn the Digital Crown on a page marked **Crown volume**. The caption briefly shows the direction of the adjustment. The Hub does not report a volume level here. Turning the Crown on the page with **All commands** does not change the volume.
 - Open **All commands** to search by name. On a combined device, the route below the command helps distinguish entries. Use **Devices** from the activity list to control a visible device independently, even with no activity running.
 - **Sleep timer** lets the Hub turn off the current activity after 15 minutes to 4 hours. The timer keeps running when the watch sleeps. Changing activities clears it. Older firmware may lack this feature. **Power off** asks for confirmation before stopping the current activity.
 - Tap the gear beside the Hub name to refresh the device list and mappings, switch Hubs, or sign out. Swipe left on a Hub in the picker to forget it.
 
-Open **Remotes** for reported Bluetooth and RF connections, battery levels and configured Matter assignments. The current activity takes precedence over defaults. Use iPhone, iPad or Mac to edit assignments. Open the Hub settings for firmware, RAM and connection status.
+Open **Remotes** for RF battery levels and last contact, Bluetooth connections and configured Matter assignments. Batteries at 20% or less appear in orange. **Battery unknown** means the Hub hasn’t supplied a valid percentage. The current activity takes precedence over defaults. Use iPhone, iPad or Mac to edit assignments. Open the Hub settings for firmware, RAM and connection status.
 
 Administrators use the first paired remote with a screen, falling back to the first paired remote. Other accounts and Hubs without a mapping use the activity’s device commands. Explicit blank bindings remain disabled. The watch uses foreground HTTP requests and refreshes state on wake. Queued button presses are discarded on sleep, a lost connection or an activity change. See [Apple’s watchOS networking guidance](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos).
 
@@ -72,6 +73,9 @@ For a manual preview, start `python3 -B Tests/fixture.py` separately and add the
 | Launch arguments | Preview |
 | --- | --- |
 | `-fixture -resetFixture` | Open the Apple TV activity remote. |
+| `-fixture -resetFixture -home` | Show the activity list with the Hub connection shortcut. |
+| `-fixture -resetFixture -handsets` | Preview RF battery levels and Bluetooth connection states. |
+| `-fixture -resetFixture -settings` | Show the Hub address, connection, firmware and RAM. |
 | `-fixture -resetFixture -emptyFixture` | Enter `127.0.0.1:18289` on the initial setup screen. |
 | `-loginFixture -resetFixture` | Choose Living Room and use the synthetic account `admin` or `alex` with password `demo`. |
 | `-loginFixture` | Relaunch with remembered test access. |

@@ -8,6 +8,7 @@ enum Destination: Hashable {
 struct ActivitiesView: View {
     let name: String
     @Environment(WatchSession.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [Destination] = []
 
     var body: some View {
@@ -15,11 +16,12 @@ struct ActivitiesView: View {
             List {
                 if model.offline {
                     RetryConnection()
-                } else if model.current?.transitioning == true || model.busy || model.checking {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text(model.current?.state == 3 ? "Stopping…" : "Updating…")
-                    }
+                } else if !model.ready {
+                    ActivityProgress()
+                } else if model.current?.state == 0 && !model.activities.isEmpty {
+                    Label("No activity running", systemImage: "power")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
                 }
                 if let running = model.running {
                     row(running, playing: true)
@@ -40,13 +42,30 @@ struct ActivitiesView: View {
                         Label("Remotes", systemImage: "av.remote")
                     }
                     NavigationLink(value: Destination.settings) {
-                        Label(name, systemImage: "gearshape.fill")
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(name)
+                                ConnectionLabel()
+                            }
+                        } icon: { Image(systemName: "gearshape.fill") }
                     }
                     .accessibilityLabel("Hub settings, \(name)")
                     .accessibilityIdentifier("hub-settings")
                 }
             }
-            .navigationTitle("Activities")
+            .watchTitle("Activities")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink(value: Destination.settings) {
+                        Image(systemName: model.offline ? "wifi.exclamationmark" : "dot.radiowaves.left.and.right")
+                            .foregroundStyle(model.offline ? .orange : model.checking ? .sky : Color.connected)
+                    }
+                    .tint(nil)
+                    .accessibilityLabel("\(name) Hub, \(model.connectionText)")
+                    .accessibilityIdentifier("hub-connection")
+                    .accessibilityHint("Open Hub settings")
+                }
+            }
             .navigationDestination(for: Destination.self) { destination in
                 switch destination {
                 case .devices: DeviceList()
@@ -85,28 +104,35 @@ struct ActivitiesView: View {
         Button {
             Task { await model.choose(activity) }
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 8) {
                 Image(systemName: activity.symbol)
-                    .font(.body.weight(.medium))
+                    .font(.body.weight(.semibold))
+                    .imageScale(playing ? .large : .medium)
                     .foregroundStyle(playing ? Color.black : .sky)
-                    .frame(width: 32, height: 32)
-                    .background(playing ? Color.sky : .sky.opacity(0.14), in: Circle())
+                    .frame(width: playing ? 36 : 30, height: playing ? 36 : 30)
+                    .background(playing ? Color.sky : .sky.opacity(0.13), in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
                     if playing {
-                        Text("Active").font(.caption2.weight(.medium)).foregroundStyle(Color.sky)
+                        Text(model.ready ? "Active" : "Last active")
+                            .font(.caption2.weight(.semibold)).foregroundStyle(Color.sky)
                     }
-                    Text(activity.name).font(.body.weight(.medium)).lineLimit(2)
+                    Text(activity.name).font(playing ? .headline : .body.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                if playing {
+                if playing && typeSize < .xxLarge {
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.sky)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.white)
                 }
             }
-            .padding(.vertical, 3)
+            .padding(.vertical, playing ? 6 : 2)
         }
-        .listRowBackground(RoundedRectangle(cornerRadius: 21, style: .continuous)
-            .fill(playing ? Color.ocean.opacity(0.55) : Color.white.opacity(0.11)))
+        .listRowBackground(
+            LinearGradient(colors: playing ? [.ocean.opacity(0.9), .ocean.opacity(0.45)] : [.white.opacity(0.115)],
+                           startPoint: .leading, endPoint: .trailing)
+                .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+        )
         .accessibilityLabel(playing ? "Open \(activity.name) remote" : "Start \(activity.name)")
+        .accessibilityValue(playing ? (model.ready ? "Active" : "Last active") : "")
         .disabled(!model.ready)
     }
 }
@@ -138,9 +164,8 @@ private struct DeviceList: View {
                     }
                 }
             }
-
         }
-        .navigationTitle("Devices")
+        .watchTitle("Devices")
     }
 }
 
@@ -166,10 +191,44 @@ struct RetryConnection: View {
     @Environment(WatchSession.self) private var model
 
     var body: some View {
-        Button("Retry Hub", systemImage: "wifi.exclamationmark") { Task { await model.refresh() } }
-            .accessibilityHint("Hub unavailable. Try connecting again.")
-            .tint(.orange)
+        VStack(spacing: 6) {
+            Label("Hub offline", systemImage: "wifi.exclamationmark")
+                .font(.headline).foregroundStyle(.orange)
+            Button(model.busy ? "Retrying…" : "Retry Hub", systemImage: "arrow.clockwise") {
+                Task { await model.refresh() }
+            }
+            .buttonStyle(.bordered)
+            .accessibilityHint("Try connecting again.")
             .disabled(model.busy)
+        }
+        .frame(maxWidth: .infinity)
+        .listRowBackground(Color.clear)
+    }
+}
+
+struct ActivityProgress: View {
+    @Environment(WatchSession.self) private var model
+
+    private var message: String {
+        if model.checking { return "Checking Hub…" }
+        if model.current?.state == 3 { return "Stopping…" }
+        if model.current?.state == 1 {
+            let activity = model.activities.first { $0.id == model.current?.id }
+            return "Starting \(activity?.name ?? "activity")…"
+        }
+        return "Updating…"
+    }
+
+    var body: some View {
+        if model.current == nil && !model.busy && !model.checking {
+            Text("Activity unavailable").font(.footnote).foregroundStyle(.orange)
+        } else {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(message).font(.footnote.weight(.medium))
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -179,36 +238,24 @@ private struct HandsetList: View {
     var body: some View {
         List {
             if model.offline { RetryConnection() }
+            if !model.handsets.isEmpty {
+                Section("Radio · RF") {
+                    ForEach(model.handsets) { handset in
+                        HandsetRow(handset: handset)
+                    }
+                }
+            }
             if let bt = model.bluetooth {
                 Section("Bluetooth") {
-                    if bt.paired {
-                        VStack(alignment: .leading) {
-                            Label("PS3 Blu-ray", systemImage: "av.remote")
-                            Text(bt.connected ? "Connected" : "Disconnected").foregroundStyle(.secondary)
-                        }
-                    }
-                    if bt.hasHandset {
-                        Text(bt.handsetConnected ? "Handset connected" : "Handset disconnected")
-                    }
+                    if bt.paired { bluetoothRow("PS3 Blu-ray", connected: bt.connected) }
+                    if bt.hasHandset { bluetoothRow("Handset", connected: bt.handsetConnected) }
                     if !bt.paired && !bt.hasHandset { Text("No paired handsets") }
                 }
-                if bt.paired { Text(bt.mappingAdvice).font(.footnote) }
                 let labels = model.bluetoothLayout.matterLabels(activityID: model.running?.id,
                     devices: model.devices, ps3Only: bt.scopedMapping && !bt.hasHandset)
                 if !labels.isEmpty {
                     Section("Bluetooth · Matter") {
                         ForEach(labels, id: \.self) { Text($0) }
-                    }
-                }
-            }
-            if !model.handsets.isEmpty {
-                Section("Radio · RF") {
-                    ForEach(model.handsets) { handset in
-                        VStack(alignment: .leading) {
-                            Text(handset.name)
-                            Text(handset.linkSummary).font(.caption)
-                            if let battery = handset.battery { Text("Battery \(battery)%").font(.caption) }
-                        }
                     }
                 }
             }
@@ -221,13 +268,70 @@ private struct HandsetList: View {
             if model.handsets.isEmpty && model.bluetooth == nil {
                 Text(model.hub?.isAdmin == true ? "No handset details available" : "Administrator required")
             }
-            Text("Edit button assignments and activity overrides on iPhone, iPad or Mac.").font(.footnote)
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
-                .disabled(model.busy)
+            Button(model.busy ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
+                Task { await model.refresh() }
+            }
+            .disabled(model.busy)
+            VStack(alignment: .leading, spacing: 6) {
+                if let bt = model.bluetooth, bt.paired { Text(bt.mappingAdvice) }
+                Text("Edit button assignments and activity overrides on iPhone, iPad or Mac.")
+            }
+            .font(.footnote).foregroundStyle(.secondary)
+            .listRowBackground(Color.clear)
         }
-        .navigationTitle("Remotes")
+        .watchTitle("Remotes")
         .task {
             if !model.offline && model.hub?.isAdmin == true { await model.refresh() }
+        }
+    }
+
+    private func bluetoothRow(_ name: String, connected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.headline)
+            Label(connected ? "Connected" : "Disconnected",
+                  systemImage: connected ? "checkmark.circle.fill" : "minus.circle")
+                .font(.caption).foregroundStyle(connected ? Color.connected : .orange)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct HandsetRow: View {
+    let handset: AppleHubKit.Remote
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    Text(handset.name).font(.headline).fixedSize()
+                    Spacer(minLength: 0)
+                    battery
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(handset.name).font(.headline)
+                    battery
+                }
+            }
+            Text(handset.linkSummary).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("handset-\(handset.id)")
+    }
+
+    @ViewBuilder private var battery: some View {
+        if let level = handset.battery, (0...100).contains(level) {
+            let symbol = level == 0 ? 0 : ((level + 24) / 25) * 25
+            HStack(spacing: 3) {
+                Image(systemName: "battery.\(symbol)percent")
+                Text("\(level)%").monospacedDigit()
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(level <= 20 ? Color.orange : .connected)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(level <= 20 ? "Low battery, \(level) percent" : "Battery, \(level) percent")
+        } else {
+            Text("Battery unknown").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

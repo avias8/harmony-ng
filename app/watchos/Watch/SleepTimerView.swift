@@ -39,7 +39,7 @@ struct SleepTimerView: View {
         }
         .disabled(changing || (!model.ready && !model.offline))
         .overlay { if changing { ProgressView() } }
-        .navigationTitle("Sleep timer")
+        .watchTitle("Sleep timer")
         .task(id: [model.ready, changing]) {
             // Refresh the time left when the watch wakes or a second remote changes it.
             while model.ready && !changing && !Task.isCancelled {

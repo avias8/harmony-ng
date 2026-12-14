@@ -1,6 +1,5 @@
 import AppleHubKit
 import SwiftUI
-import WatchKit
 
 struct HubPicker: View {
     @Environment(WatchSession.self) private var model
@@ -18,12 +17,22 @@ struct HubPicker: View {
                         Button {
                             Task { await model.connect(origin) }
                         } label: {
-                            VStack(alignment: .leading) {
-                                Text(model.access.name(for: origin) ?? "Harmony Hub").font(.headline)
-                                Text(origin).font(.caption2).foregroundStyle(.secondary)
-                                if let check = checks[origin] { Text(check).font(.caption).foregroundStyle(Color.sky) }
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(model.access.name(for: origin) ?? "Harmony Hub").font(.headline)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.sky)
+                                }
+                                Text(verbatim: origin).font(.caption2).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let check = checks[origin] {
+                                    Text(check.replacingOccurrences(of: " · ", with: "\n"))
+                                        .font(.caption).foregroundStyle(Color.sky)
+                                }
                             }
+                            .padding(.vertical, 3)
                         }
+                        .accessibilityHint("Connect to this Hub")
                         .swipeActions {
                             Button("Forget", systemImage: "trash", role: .destructive) { removing = origin }
                         }
@@ -32,6 +41,7 @@ struct HubPicker: View {
                         checking = true
                         checks = [:]
                     }
+                    .font(.footnote.weight(.medium))
                     .disabled(checking)
                     .task(id: checking) {
                         guard checking else { return }
@@ -50,7 +60,7 @@ struct HubPicker: View {
                             .foregroundStyle(Color.sky)
                     }
                 }
-                .navigationTitle("Hubs")
+                .watchTitle("Hubs")
                 .confirmationDialog("Forget this Hub?", isPresented: Binding(
                     get: { removing != nil }, set: { if !$0 { removing = nil } }
                 ), presenting: removing) { address in
@@ -63,36 +73,66 @@ struct HubPicker: View {
     }
 }
 
+private extension View {
+    // watchOS dims the system placeholder even when a foreground style is set.
+    // Keep the native entry sheet and give the empty field a readable prompt.
+    func fieldPrompt(_ prompt: String, whenEmpty empty: Bool) -> some View {
+        accessibilityLabel(prompt)
+            .overlay(alignment: .leading) {
+                if empty {
+                    Text(prompt)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 10)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
 private struct AddHub: View {
     @Environment(WatchSession.self) private var model
     @State private var address = ""
     @State private var byID = false
     @State private var checking = false
     @State private var result: String?
-    private var endpoint: String? { byID ? HubLookup.host(address) : address }
+    private var endpoint: String? {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return byID ? HubLookup.host(trimmed) : trimmed
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 6) {
-                Image("harmony-hub")
-                    .resizable().scaledToFit().frame(height: WKInterfaceDevice.current().screenBounds.width < 180 ? 38 : 51)
-                    .shadow(color: .sky.opacity(0.7), radius: 16, y: -5)
-                    .accessibilityHidden(true)
-                TextField(byID ? "Hub ID" : "Hub IP or name", text: $address)
+                Toggle("Use Hub ID", isOn: $byID)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 6)
+                TextField("", text: $address)
                     .textContentType(.URL)
                     .autocorrectionDisabled()
-                    .accessibilityLabel("Hub address")
-                if byID, let endpoint { Text(endpoint).font(.caption2) }
+                    .fieldPrompt(byID ? "Hub ID" : "Hub IP or name", whenEmpty: address.isEmpty)
+                if byID, !address.isEmpty {
+                    if let endpoint {
+                        Text(verbatim: endpoint).font(.caption2).foregroundStyle(Color.sky)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Check the Hub ID. Use letters, numbers and hyphens.")
+                            .font(.caption2).foregroundStyle(.orange)
+                    }
+                }
                 Button("Connect") {
                     if let endpoint { Task { await model.connect(endpoint) } }
                 }
-                    .disabled(checking || endpoint == nil || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.sky)
-                    .foregroundStyle(.black)
-                Toggle("Use Hub ID", isOn: $byID)
-                Button(checking ? "Checking…" : "Check address") { checking = true }
-                    .disabled(checking || endpoint == nil || address.isEmpty)
+                .disabled(checking || endpoint == nil)
+                .buttonStyle(.borderedProminent)
+                .tint(Color.sky)
+                .foregroundStyle(.black)
+                Button(checking ? "Checking…" : "Check address", systemImage: "wifi") { checking = true }
+                    .font(.footnote.weight(.medium))
+                    .disabled(checking || endpoint == nil)
+                    .accessibilityHint("Check this Hub without signing in.")
                     .task(id: checking) {
                         guard checking, let endpoint else { return }
                         let reply = await HubLookup.check(endpoint)
@@ -101,11 +141,16 @@ private struct AddHub: View {
                         checking = false
                     }
                 if let result { Text(result).font(.footnote).foregroundStyle(Color.sky) }
-                Text("Use your Hub’s address on trusted Wi-Fi. HTTP uses port 8089 and is unencrypted.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(byID ? "Enter your Hub ID." : "Enter a hostname or IP address.")
+                        .font(.footnote)
+                    Text("Use trusted Wi-Fi. HTTP on port 8089 is unencrypted.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 5)
             }
         }
-        .navigationTitle("Harmony-NG")
+        .watchTitle("Add Hub")
         .onChange(of: address) { _, _ in checking = false; result = nil }
         .onChange(of: byID) { _, _ in checking = false; result = nil }
     }
@@ -121,44 +166,55 @@ struct SignInView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                if let name = model.access.name(for: origin) { Text(name).bold() }
-                Text(origin).font(.footnote).foregroundStyle(Color.sky)
+            VStack(spacing: 6) {
+                HubIdentity(name: model.access.name(for: origin) ?? "Harmony Hub", origin: origin)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 5)
                 if URL(string: origin)?.scheme?.lowercased() == "http" {
-                    Text("Unencrypted HTTP. Use trusted Wi-Fi only.")
-                        .font(.caption2).foregroundStyle(.orange)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "lock.open.fill").imageScale(.small).accessibilityHidden(true)
+                        Text("Unencrypted HTTP.\nTrusted Wi‑Fi only.")
+                    }
+                    .font(.caption2.weight(.medium)).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 5)
                 }
                 HubPasswordButton(origin: origin, login: $login, onFill: { reveal = false }) { _ in
                     help = true
                 }
-                TextField("Username", text: $login.username)
+                TextField("", text: $login.username)
                     .textContentType(.username)
                     .autocorrectionDisabled()
-                    .accessibilityLabel("Username")
+                    .fieldPrompt("Username", whenEmpty: login.username.isEmpty)
                 if reveal {
-                    TextField("Password", text: $login.password)
+                    TextField("", text: $login.password)
                         .textContentType(.password)
                         .autocorrectionDisabled()
+                        .fieldPrompt("Password", whenEmpty: login.password.isEmpty)
                         .privacySensitive()
                 } else {
-                    SecureField("Password", text: $login.password)
+                    SecureField("", text: $login.password)
                         .textContentType(.password)
+                        .fieldPrompt("Password", whenEmpty: login.password.isEmpty)
                 }
-                Toggle("Show password", isOn: $reveal).font(.footnote)
+                Toggle("Show password", isOn: $reveal).font(.footnote).padding(.horizontal, 4)
                 Button("Sign in & remember") { submit(remember: true) }
+                    .font(.footnote.weight(.semibold))
                     .buttonStyle(.borderedProminent)
                     .tint(Color.sky)
                     .foregroundStyle(.black)
                     .disabled(!login.isComplete)
                 Button("Sign in once") { submit(remember: false) }
                     .disabled(!login.isComplete)
-                Text("Remember saves access on this watch. Use a stable Hub address.")
+                Text("Remember saves access on this watch for this Hub address.")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
                 Button("Password help") { help = true }
                 Button("Change Hub") { model.leave() }
             }
         }
-        .navigationTitle("Sign in")
+        .watchTitle("Sign in")
         .sheet(isPresented: $help) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -185,25 +241,62 @@ struct SignInView: View {
     }
 }
 
+private struct HubIdentity: View {
+    let name: String
+    let origin: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image("harmony-hub").resizable().scaledToFit().frame(width: 28)
+                    .accessibilityHidden(true)
+                Text(name).font(.headline)
+            }
+            Text(verbatim: origin).font(.caption2).foregroundStyle(Color.sky)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+extension WatchSession {
+    var connectionText: String {
+        if offline { return "Offline" }
+        return checking ? "Checking…" : "Connected"
+    }
+}
+
+struct ConnectionLabel: View {
+    @Environment(WatchSession.self) private var model
+
+    var body: some View {
+        Label(model.connectionText, systemImage: model.offline ? "wifi.exclamationmark" :
+                model.checking ? "arrow.clockwise" : "checkmark.circle.fill")
+            .foregroundStyle(model.offline ? .orange : model.checking ? .sky : Color.connected)
+            .font(.caption.weight(.semibold))
+    }
+}
+
 struct HubSettings: View {
     @Environment(WatchSession.self) private var model
     @State private var confirm = false
     var body: some View {
         List {
-            VStack(alignment: .leading, spacing: 4) {
-                if let policy = model.hub?.policy { Text(policy.detail).font(.footnote) }
-                Text(model.hub?.name ?? "Hub").font(.headline)
-                Text(model.offline ? "Offline" : model.checking ? "Checking…" : "Connected")
-                    .foregroundStyle(model.offline ? Color.orange : Color.sky)
+            VStack(alignment: .leading, spacing: 5) {
+                HubIdentity(name: model.hub?.name ?? "Hub", origin: model.origin)
+                ConnectionLabel()
+                Divider()
                 Text("Firmware " + (model.hub?.firmware ?? "Unknown")).font(.caption)
-                Text(model.hub?.ramLabel ?? "RAM unknown").font(.caption).foregroundStyle(.secondary)
-                Text(model.origin).font(.footnote).foregroundStyle(.secondary)
+                Text(model.hub?.ramLabel ?? "RAM unknown").font(.caption)
+                if let policy = model.hub?.policy { Text(policy.detail).font(.footnote) }
                 if model.signedIn {
                     Label(model.remembered ? "Remembered" : "Signed in once", systemImage: "key.fill")
                         .font(.caption2).foregroundStyle(Color.sky)
                 }
             }
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+            .padding(.vertical, 3)
+            Button(model.busy ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
+                Task { await model.refresh() }
+            }
             Button("Switch Hub", systemImage: "arrow.left.arrow.right") { model.leave() }
             if model.signedIn {
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
@@ -213,7 +306,7 @@ struct HubSettings: View {
             }
         }
         .disabled(model.busy)
-        .navigationTitle("Hub")
+        .watchTitle("Hub")
         .confirmationDialog("Sign out of this Hub?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
                 Task { await model.remove(model.origin, forget: false) }
