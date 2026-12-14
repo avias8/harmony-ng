@@ -46,6 +46,7 @@ int main(void) {
                      BOTH CFG "},\"id\":7,\"learned\":[17,19]},"
                      OTH ",\"projector\":{\"mode\":2}}},"
                      OTH "}},"
+                     MATCH "{\"mode\":\"\"}},"
                      MATCH "{\"mode\":99}},"
                      MATCH "{\"adress\":\"x\",\"address\":\"x\"}}]}");
     assert(pc_apply(d, "projector", rules, m) == 4);
@@ -55,7 +56,8 @@ int main(void) {
                             NEW "},\"id\":7,\"learned\":[17,19]},"
                             OTH ",\"projector\":{\"mode\":1}}},"
                             OTH "}},"
-                            MATCH "{\"mode\":99}},"
+                            MATCH "{\"mode\":\"\"}},"
+                     MATCH "{\"mode\":99}},"
                             MATCH "{\"address\":\"x\"}}]}");
     assert(cJSON_Compare(d, expected, 1));
     cJSON_Delete(d);
@@ -78,6 +80,31 @@ int main(void) {
         assert(pc_apply(d, "projector", rules, m) < 0);
         cJSON_Delete(d);
     }
+    /* A value correction must not redirect a command that used the setting
+     * to choose between IR and the network. */
+    d = parse("{\"devices\":[" MATCH CFG ",\"commands\":[{\"irWhen\":\"power\","
+              "\"irKeyCode\":\"stored-code\",\"keyCode\":\"PLUGIN:projector:Play\"}]}]}");
+    assert(pc_apply(d, "projector", rules, m) < 0);
+    cJSON_Delete(d);
+
+    cJSON *renamed = parse("{\"needs\":[\"config-migrations-v1\"],\"config_schema\":1,"
+                           "\"device_definition\":{\"config_fields\":[{\"key\":\"via_ir\",\"type\":\"boolean\"}]},"
+                           "\"config_migrations\":[{\"from\":0,\"changes\":[{\"key\":\"power\","
+                           "\"rename_to\":\"via_ir\"}]}]}");
+    assert(pc_valid_manifest(renamed) && !pc_select(old, renamed, &rules));
+#define COMBINED "{\"devices\":[{\"type\":\"Combined\",\"transports\":[\"ir\",\"plugin\"]," \
+                 "\"plugins\":{\"other\":{\"power\":true},\"projector\":"
+#define COMMANDS "},\"commands\":[{\"plugin\":\"other\",\"irWhen\":\"power\"}," \
+                 "{\"transport\":\"ir\",\"irWhen\":\"power\"}," \
+                 "{\"transport\":\"plugin\",\"keyCode\":\"PLUGIN:projector:On\",\"irKeyCode\":\"saved-raw\",\"irWhen\":"
+    d = parse(COMBINED "{\"power\":true}" COMMANDS "\"power\"}]}]}");
+    expected = parse(COMBINED "{\"via_ir\":true}" COMMANDS "\"via_ir\"}]}]}");
+    assert(pc_apply(d, "projector", rules, renamed) == 1);
+    assert(cJSON_Compare(d, expected, 1));
+    cJSON_Delete(d);
+    cJSON_Delete(expected);
+    cJSON_Delete(renamed);
+
     assert(!pc_select(m, m, &rules) && !rules);
     assert(pc_select(m, old, &rules) < 0);
     cJSON *no_path = parse(HEAD "]}");

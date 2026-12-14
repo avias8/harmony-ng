@@ -5,6 +5,8 @@
  * Each supported source schema maps directly to the new schema. A field is
  * visited once, so even a two-way value swap cannot cascade. */
 #include "plugin_mgr.h"
+#include "cmd_ir_alt.h"
+#include "net_device.h"
 #include <string.h>
 
 #define PLUGIN_CONFIG_NEED "config-migrations-v1"
@@ -141,6 +143,46 @@ static int pc_select(const cJSON *old, const cJSON *m, const cJSON **rules) {
     return -1;
 }
 
+static const cJSON *pc_mapped(const cJSON *v, const cJSON *rule) {
+    const cJSON *pair;
+    cJSON_ArrayForEach(pair, PC_GET(rule, "remap"))
+        if (cJSON_Compare(v, PC_GET(pair, "from"), 1)) return PC_GET(pair, "to");
+    return v;
+}
+
+/* irWhen references a setting by name. Carry that reference, never a code
+ * or button, across a rename. Refuse a correction that changes the user's
+ * existing IR/network route. Resolve per command on a combined device. */
+static int pc_routes(cJSON *dev, const char *id, const cJSON *cfg, const cJSON *rules) {
+    cJSON *cmd;
+    int changed = 0;
+    cJSON_ArrayForEach(cmd, PC_GET(dev, "commands")) {
+        cJSON *when = PC_GET(cmd, "irWhen");
+        if (!cmd_ir_when_ok(when) || device_command_is_macro(cmd)) continue;
+        const char *transport = PC_STR(cmd, "transport");
+        if (transport ? device_transport_bit(transport) != DEV_TR_PLUGIN :
+            device_is_combined(dev) && device_command_transport(dev, cmd) != DEV_TR_PLUGIN) continue;
+        char target[64];
+        if (!device_command_plugin_id(dev, cmd, target, sizeof(target)) || strcmp(id, target)) continue;
+        const cJSON *rule;
+        cJSON_ArrayForEach(rule, rules) {
+            const char *key = PC_STR(rule, "key"), *rename = PC_STR(rule, "rename_to");
+            int moved = !strcmp(key, when->valuestring);
+            if (!moved && (!rename || strcmp(rename, when->valuestring))) continue;
+            const cJSON *v = PC_GET(cfg, key);
+            const cJSON *after = v ? pc_mapped(v, rule) : (rename ? PC_GET(cfg, rename) : NULL);
+            if (!pc_once(cmd, "irWhen") || !pc_once(cmd, "plugin") ||
+                cmd_ir_switch_on(PC_GET(cfg, when->valuestring)) != cmd_ir_switch_on(after)) return -1;
+            if (moved && rename) {
+                if (!cJSON_SetValuestring(when, rename)) return -1;
+                changed = 1;
+            }
+            break;
+        }
+    }
+    return changed;
+}
+
 static int pc_apply_one(cJSON *cfg, const cJSON *rules, const cJSON *m) {
     if (!cfg) return 0;
     if (!cJSON_IsObject(cfg)) return -1;
@@ -149,16 +191,14 @@ static int pc_apply_one(cJSON *cfg, const cJSON *rules, const cJSON *m) {
     cJSON_ArrayForEach(rule, rules) {
         const char *key = PC_STR(rule, "key"), *rename = PC_STR(rule, "rename_to");
         if (!pc_once(cfg, key) || (rename && !pc_once(cfg, rename))) return -1;
-        const cJSON *v = PC_GET(cfg, key), *pair, *next = v;
+        const cJSON *v = PC_GET(cfg, key);
         if (!v) continue;
         const char *type = pc_type(m, rename ? rename : key);
-        if (!type || !pc_scalar(v, type)) return -1;
-        cJSON_ArrayForEach(pair, PC_GET(rule, "remap")) {
-            if (cJSON_Compare(v, PC_GET(pair, "from"), 1)) {
-                next = PC_GET(pair, "to");
-                break;
-            }
-        }
+        /* New-device creation stores an unset optional number as an empty
+         * string. Preserve that sentinel through a rename, never cast it to 0. */
+        int unset = type && !strcmp(type, "number") && cJSON_IsString(v) && !v->valuestring[0];
+        if (!type || (!unset && !pc_scalar(v, type))) return -1;
+        const cJSON *next = pc_mapped(v, rule);
         if (!rename && next == v) continue;
         const cJSON *other = rename ? PC_GET(cfg, rename) : NULL;
         if (other) {
@@ -193,9 +233,11 @@ static int pc_apply(cJSON *root, const char *id, const cJSON *rules, const cJSON
             !pc_once(plugins, id) || (mine && !pc_once(d, "config")) ||
             (plugins && !cJSON_IsObject(plugins)) ||
             (cfg && nested && !cJSON_Compare(cfg, nested, 1))) return -1;
+        int refs = pc_routes(d, id, nested ? nested : cfg, rules);
+        if (refs < 0) return -1;
         int a = pc_apply_one(cfg, rules, m), b = pc_apply_one(nested, rules, m);
         if (a < 0 || b < 0) return -1;
-        count += a || b;
+        count += a || b || refs;
     }
     return count;
 }

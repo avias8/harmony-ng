@@ -20,7 +20,8 @@ REPO = "https://fixtures.invalid/catalog.json"
 
 def package(version, schema=0, broken=False):
     fields = [{"key": "input" if schema else "inpt", "type": "string"},
-              {"key": "preset", "type": "number"}]
+              {"key": "preset", "type": "number"},
+              {"key": "via_ir" if schema else "via_irr", "type": "boolean"}]
     definition = {"device_type": "matrix", "display_name": "Demo switch", "config_fields": fields}
     manifest = {"id": PLUGIN, "name": "Demo switch", "entrypoint": "run",
                 "version": version, "device_definition": definition}
@@ -28,6 +29,7 @@ def package(version, schema=0, broken=False):
         manifest.update(needs=["config-migrations-v1"], config_schema=schema,
                         config_migrations=[{"from": 0, "changes": [
                             {"key": "inpt", "rename_to": "input"},
+                            {"key": "via_irr", "rename_to": "via_ir"},
                             {"key": "preset", "remap": [{"from": 1, "to": 2}, {"from": 2, "to": 1}]},
                         ]}])
     runner = b"invalid fixture executable" if broken else b"#!/bin/sh\nexec sleep 120\n"
@@ -79,11 +81,11 @@ class PluginUpdate(unittest.TestCase):
         self.assertEqual(st, 200)
         return result
 
-    def add_device(self, config):
+    def add_device(self, config, **references):
         st, result = self.hub.http_post("/ir/new-device", {
             "name": "Fixture switch", "type": "plugin:" + PLUGIN, "plugin": PLUGIN,
             "manufacturer": "Example", "model": "A1", "config": json.dumps(config),
-            "commands": json.dumps([{"name": "Select", "keyCode": f"PLUGIN:{PLUGIN}:Select"}]),
+            "commands": json.dumps([{"name": "Select", "keyCode": f"PLUGIN:{PLUGIN}:Select", **references}]),
         }, headers=self.owner)
         self.assertEqual(st, 200)
         self.assertIs(result["ok"], True)
@@ -111,6 +113,7 @@ class PluginUpdate(unittest.TestCase):
         for device in expected:
             cfg = device["config"]
             cfg["input"] = cfg.pop("inpt")
+            cfg["via_ir"] = cfg.pop("via_irr")
             if cfg["preset"] == 1:
                 cfg["preset"] = 2
         self.assertEqual(self.get("devices")["devices"], expected)
@@ -124,6 +127,18 @@ class PluginUpdate(unittest.TestCase):
         installed = next(p for p in self.get("plugins")["plugins"] if p["id"] == PLUGIN)
         self.assertEqual(installed["manifest"]["version"], "1.2.0")
         self.assertTrue(installed["running"])
+
+    def test_rename_preserves_infrared_fallback(self):
+        self.install(package("1.0.0"))
+        self.add_device({"inpt": "A", "via_irr": True}, irKeyCode="stored-code", irWhen="via_irr")
+        device = self.get("devices")["devices"][0]
+        self.assertEqual(device["commands"][0]["irWhen"], "via_irr")
+        self.assertEqual(device["config"]["preset"], "")
+        self.install(package("1.1.0", 1))
+        device["config"]["via_ir"] = device["config"].pop("via_irr")
+        device["config"]["input"] = device["config"].pop("inpt")
+        device["commands"][0]["irWhen"] = "via_ir"
+        self.assertEqual(self.get("devices")["devices"], [device])
 
     def test_failed_exec_restores_package_and_config(self):
         self.install(package("1.0.0"))
