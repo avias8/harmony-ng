@@ -99,6 +99,13 @@ pub fn stop_for(error: &PluginError, doing: &str) -> Stop {
                 seconds.unwrap_or(2)
             ),
         ),
+        PluginError::Hub(HubError::Status(400, message)) if message.contains("32 bytes") => {
+            Stop::new(
+                "Hub firmware requires a shorter user name",
+                "This Hub firmware accepts user names of at most 31 characters. Upgrade the Hub \
+                 firmware or use a shorter name such as admin.",
+            )
+        }
         PluginError::Hub(HubError::Status(status, message)) => Stop::new(
             format!("The Hub did not {doing}"),
             if message.is_empty() {
@@ -238,7 +245,7 @@ pub fn turn_on_sign_in(hub: &Hub, username: &str, password: &str) -> HubResult<(
         json!({
             "action": "auth",
             "authEnabled": true,
-            "authUsername": username,
+            "authUsername": username.trim(),
             "authPassword": password,
         }),
     )?;
@@ -471,6 +478,19 @@ mod tests {
         assert_eq!(
             check_turn_on("admin", "a long password", "a long password"),
             None
+        );
+        assert_eq!(
+            check_turn_on("user+home@example.com", "a long password", "a long password"),
+            None
+        );
+        assert!(check_turn_on("bad space", "a long password", "a long password").is_some());
+        let legacy = PluginError::Hub(HubError::Status(
+            400,
+            "Username must be shorter than 32 bytes".into(),
+        ));
+        assert_eq!(
+            stop_for(&legacy, "turn its sign-in on").title,
+            "Hub firmware requires a shorter user name"
         );
     }
 

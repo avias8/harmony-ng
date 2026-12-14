@@ -55,10 +55,13 @@ pub struct Plugins {
 impl Plugins {
     pub fn new(cx: &mut Context<HngApp>) -> Self {
         Plugins {
-            username: cx.new(|cx| TextInput::new("User name", TextContentType::Username, cx)),
-            password: cx.new(|cx| TextInput::new("Password", TextContentType::NewPassword, cx)),
-            confirm: cx
-                .new(|cx| TextInput::new("Password again", TextContentType::NewPassword, cx)),
+            username: cx.new(|cx| {
+                let mut input = TextInput::new("User name", TextContentType::Username, cx);
+                input.set_text("admin", cx);
+                input
+            }),
+            password: cx.new(|cx| TextInput::new("Password", TextContentType::Password, cx)),
+            confirm: cx.new(|cx| TextInput::new("Password again", TextContentType::Password, cx)),
             sign_in_off: false,
             on_hub: None,
             show_usage: false,

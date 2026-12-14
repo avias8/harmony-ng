@@ -31,3 +31,20 @@ import Testing
     #expect(form.username == "admin")
     #expect(form.password.isEmpty)
 }
+
+@Test func validatesEmailUsernamesAndLengthLimits() {
+    #expect(HubLogin.validUsername("admin"))
+    #expect(HubLogin.validUsername(" user+home@example.com "))
+    #expect(HubLogin.validUsername(String(repeating: "a", count: 63)))
+    #expect(!HubLogin.validUsername(""))
+    #expect(!HubLogin.validUsername("bad:name"))
+    #expect(!HubLogin.validUsername("has space"))
+    #expect(!HubLogin.validUsername(String(repeating: "a", count: 64)))
+
+    var form = HubLogin()
+    #expect(form.fill(username: " user+home@example.com ", password: "pw"))
+    #expect(form.username == "user+home@example.com")
+
+    let keychain = HubKeychain(service: "test.service")
+    #expect(keychain.key(forUnitID: "hub-01") == "unit:hub-01")
+}

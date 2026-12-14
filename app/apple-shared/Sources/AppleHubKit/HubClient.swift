@@ -104,7 +104,8 @@ public actor HubClient {
     }
 
     public func login(username: String, password: String) async throws {
-        let result = try await request("auth/token", ["username": username, "password": password])
+        let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result = try await request("auth/token", ["username": cleanUsername, "password": password])
         guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
         resumeSession(token: value)
         if let lifetime = result["expires_in"] as? Int, lifetime > 0 {

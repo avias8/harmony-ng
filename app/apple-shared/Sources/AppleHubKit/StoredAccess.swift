@@ -49,4 +49,20 @@ public struct HubKeychain: Sendable {
         let status = SecItemDelete(query(origin) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.unavailable }
     }
+
+    public func key(forUnitID unitID: String) -> String {
+        "unit:" + unitID
+    }
+
+    public func read(unitID: String) throws -> HubAccess? {
+        try read(key(forUnitID: unitID))
+    }
+
+    public func add(_ access: HubAccess, forUnitID unitID: String) throws {
+        try add(access, for: key(forUnitID: unitID))
+    }
+
+    public func remove(unitID: String) throws {
+        try remove(key(forUnitID: unitID))
+    }
 }
