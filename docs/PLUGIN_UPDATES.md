@@ -2,6 +2,8 @@
 
 Use **Update** in the plugin library. Leave the installed plugin in place. **Uninstall** removes its private data, which may include pairing keys. The updater preserves a deliberate stop or disable choice. A manual stop lasts until the Hub restarts. Disable the plugin to keep it off across restarts.
 
+If two catalogs offer the same archive under different repositories, the Hub cannot identify the source from that archive alone. Refresh the catalog and use the installed plugin's own repository. Keep the existing plugin and its data in place until the source is clear.
+
 ## What the Hub does
 
 1. Check the release against the selected source and digest, validate the archive and read its manifest. Keep the installed version running while staging. The archive still needs temporary RAM. The Hub checks the unpacked size plus a 2 MiB margin against available temporary space.

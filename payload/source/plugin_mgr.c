@@ -2034,14 +2034,15 @@ static int proxy_source(const char *id, const char *version, const char *sha,
         const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "download_url"));
         const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "repository"));
         if (!h || strcasecmp(sha, h)) continue;
-        mismatch = 1;
-        if (i && v && u && r && !strcmp(id, i) && !strcmp(version, v) &&
-            strlen(u) < 512 && strlen(r) < 512) {
-            strcpy(url, u);
-            strcpy(repo, r);
-            mismatch = 0;
+        /* The browser sends no repository ID. Never choose one by catalog order. */
+        if (!i || !v || !is_safe_url(u) || !r || !*r || strlen(r) >= 512 ||
+            strcmp(id, i) || strcmp(version, v) ||
+            (url[0] && (strcmp(url, u) || strcmp(repo, r)))) {
+            mismatch = 1;
             break;
         }
+        strcpy(url, u);
+        strcpy(repo, r);
     }
     cJSON_Delete(cat);
     return mismatch ? -1 : 0;
@@ -2181,6 +2182,7 @@ int plugin_mgr_install_archive(const char *archive_path, const char *sha256_hex,
 
 /* A pull is by repository and id, not by the first URL that happens to
  * occur in the catalog. An explicit checksum also pins direct URL requests. */
+enum { CATALOG_AMBIGUOUS = -2 };
 static int catalog_lookup(const char *url, const char *id, const char *repo, const char *sha,
                           struct plugin_release *out) {
     int rc = -1;
@@ -2197,13 +2199,20 @@ static int catalog_lookup(const char *url, const char *id, const char *repo, con
             !v || !*v || strlen(v) >= sizeof(out->version) || strlen(r) >= sizeof(out->repo) ||
             (url && strcmp(u, url)) || (id && strcmp(i, id)) ||
             (repo && strcmp(r, repo)) || (sha && *sha && strcasecmp(h, sha))) continue;
+        if (!rc) {
+            if (strcmp(out->id, i) || strcmp(out->version, v) || strcmp(out->url, u) ||
+                strcmp(out->repo, r) || strcasecmp(out->sha, h)) {
+                rc = CATALOG_AMBIGUOUS;
+                break;
+            }
+            continue;
+        }
         strcpy(out->id, i);
         strcpy(out->version, v);
         strcpy(out->url, u);
         strcpy(out->sha, h);
         strcpy(out->repo, r);
         rc = 0;
-        break;
     }
     cJSON_Delete(cat);
     return rc;
@@ -2232,10 +2241,12 @@ int plugin_mgr_install_from_url(const char *url, const char *sha256_hex, char *e
         return PLUGIN_ERR_BUSY;
     }
     struct plugin_release selected = {0};
-    int rc;
+    int rc, match;
     if (!is_safe_url(url)) rc = pm_fail(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
-    else if (!catalog_lookup(url, NULL, NULL, sha256_hex, &selected))
+    else if (!(match = catalog_lookup(url, NULL, NULL, sha256_hex, &selected)))
         rc = download_release(&selected, err_msg, err_msg_sz);
+    else if (match == CATALOG_AMBIGUOUS)
+        rc = pm_fail(err_msg, err_msg_sz, "Multiple catalog entries match this release; choose one repository");
     else if (sha256_hex && strlen(sha256_hex) == 64) {
         /* Direct checksum-pinned download. It has no catalog authority. */
         strcpy(selected.url, url);

@@ -10,7 +10,7 @@
 #define UPDATE_NEW ROOT "/plugins/." UPDATE_ID ".new"
 #define UPDATE_OLD ROOT "/plugins/." UPDATE_ID ".old"
 #define UPDATE_DATA ROOT "/plugin-data/" UPDATE_ID
-#define UPDATE_TGZ "/tmp/test_projector_update.tar.gz"
+#define UPDATE_TGZ ROOT "/test_projector_update.tar.gz"
 #define UPDATE_RESERVE (256 * 1024)
 
 static long test_flash = -1;
@@ -76,9 +76,25 @@ static void pack_projector(const char *version, int changed) {
     sh("tar -czf " UPDATE_TGZ " -C " SRC " manifest.json bin disabled .source.json");
 }
 
+static void check_storage_case(int jffs) {
+    jffs_cost_divisor = jffs;
+    cJSON *obj = plugin_mgr_get_storage_json();
+    assert(obj && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(obj, "reuse_unchanged")));
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(obj, "reserve_bytes")) == UPDATE_RESERVE);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(obj, "free_bytes")) == test_flash);
+    cJSON *window = cJSON_GetObjectItemCaseSensitive(obj, "update_window_bytes");
+    if (jffs) assert(cJSON_GetNumberValue(window) == 64 * 1024);
+    else assert(!window);
+    cJSON_Delete(obj);
+    jffs_cost_divisor = 0;
+}
+
 static void test_space_updates(void) {
     char err[256];
     struct stat before, after;
+    test_flash = UPDATE_RESERVE;
+    check_storage_case(0);
+    check_storage_case(1);
     pack_projector("1", 0);
     test_flash = UPDATE_RESERVE + 4096;
     assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
@@ -98,6 +114,17 @@ static void test_space_updates(void) {
     assert(strstr(err, "flash") && installed_field(UPDATE_ID, "pid") == pid);
     check_installed_version("1");
     pack_projector("2", 0);
+    /* A pre-existing link makes reuse unsafe even with identical contents. */
+    assert(!link(UPDATE_DIR "/bin/asset", ROOT "/alias"));
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
+    assert(strstr(err, "flash") && installed_field(UPDATE_ID, "pid") == pid);
+    assert(!unlink(ROOT "/alias"));
+    test_flash = 0;
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
+    assert(strstr(err, "flash") && installed_field(UPDATE_ID, "pid") == pid);
+    assert(access(UPDATE_NEW, F_OK) && access(UPDATE_OLD, F_OK));
+    check_installed_version("1");
+    test_flash = UPDATE_RESERVE + 4096;
     fail_links = 1;
     assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
     assert(strstr(err, "flash") && installed_field(UPDATE_ID, "pid") == pid);
