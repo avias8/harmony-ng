@@ -1,4 +1,8 @@
 export default {
+    "mapper_matter_button": "Matter-knop",
+    "mapper_matter_key": "Knop",
+    "mapper_matter_help": "Kies een knop en stel de automatisering in je smart home-app in.",
+    "mapper_matter_unavailable": "Controleer of de Matter-bridge actief is en knoppen biedt. Open daarna de afstandsbediening opnieuw.",
     "plg_upload_too_large": "Het pluginarchief is groter dan 1 MB, het maximum dat de Hub accepteert",
     "plugins_desc": "Communitystuurprogramma's installeren en configureren",
     "plugins_lead": "Communitystuurprogramma's en apparaatintegraties.",

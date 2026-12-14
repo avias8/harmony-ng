@@ -1,4 +1,8 @@
 export default {
+    "mapper_matter_button": "Pulsante Matter",
+    "mapper_matter_key": "Pulsante",
+    "mapper_matter_help": "Scegli un pulsante e configura la sua automazione nella tua app di domotica.",
+    "mapper_matter_unavailable": "Controlla che il bridge Matter sia attivo e abbia pulsanti, poi riapri il telecomando.",
     "plg_upload_too_large": "L'archivio del plugin supera 1 MB, il massimo accettato dall'Hub",
     "plugins_desc": "Installa e configura driver della community",
     "plugins_lead": "Driver della community e integrazioni dei dispositivi.",

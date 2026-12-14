@@ -3724,6 +3724,7 @@
               <select id="remoteActionType" class="form-control">
                 <option value="none" data-i18n="none_unmapped_opt">-- None (Unmapped) --</option>
                 <option value="command" selected data-i18n="send_device_command_title">Send Device Command</option>
+                <option value="matter">Matter</option>
                 <option value="activity_start" data-i18n="start_change_activity">Start / Change Activity</option>
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
@@ -3745,6 +3746,12 @@
                   <select id="remoteTargetCommand" class="form-control"></select>
                 </div>
               </div>
+            </div>
+
+            <div id="remoteMatterFields" style="display: none;">
+              <label for="remoteMatterButton" data-i18n="mapper_matter_button">Matter button</label>
+              <select id="remoteMatterButton" class="form-control"></select>
+              <p id="remoteMatterHelp" class="muted" role="status"></p>
             </div>
 
             <!-- Activity Fields -->

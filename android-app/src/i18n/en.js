@@ -1,4 +1,8 @@
 export default {
+    "mapper_matter_button": "Matter button",
+    "mapper_matter_key": "Button",
+    "mapper_matter_help": "Choose a button, then set its automation in your home app.",
+    "mapper_matter_unavailable": "Check that the Matter bridge is running and has remote buttons, then reopen the remote.",
     "plg_upload_too_large": "The plugin archive is larger than 1 MB, the most the Hub accepts",
     "plugins_desc": "Install and configure community drivers",
     "plugins_lead": "Community drivers and device integrations.",

@@ -50,6 +50,70 @@ function current(client, entry) {
     && entry.url === client.baseUrl && entry.session === client.sessionVersion;
 }
 
+// Keep RF target selection tied to the exact inventory used to open the map.
+// Mirror app/matter_targets.rs. A device name alone never identifies a bridge.
+const bridge = 'harmony-matter';
+export const isMatter = d => d?.plugin === bridge || (d?.plugin == null && d?.type === 'plugin:' + bridge);
+
+function matterInventory(devices, plugins) {
+  const providers = plugins.filter(p => p.id === bridge);
+  const active = providers.length === 1 && providers[0].enabled === true
+    && providers[0].running === true && providers[0].compatible !== false;
+  const ids = devices.filter(isMatter).map(d => String(d.id));
+  const valid = (s, limit) => typeof s === 'string' && s.trim() && !/[\x00-\x1f\x7f]/.test(s)
+    && new TextEncoder().encode(s).length < limit;
+  const buttons = [];
+  for (const deviceId of ids) {
+    const matches = devices.filter(d => String(d.id) === deviceId);
+    if (!active || matches.length !== 1 || !valid(deviceId, 64)) continue;
+    const d = matches[0];
+    if (!(typeof d.id === 'string' || Number.isSafeInteger(d.id)) || !Array.isArray(d.commands)) continue;
+    const commands = d.commands.map(c => typeof c === 'string' ? { name: c } : c);
+    for (const c of commands) {
+      if (typeof c?.name !== 'string' || !/^Button[1-7]$/.test(c.name)
+          || (c.plugin && c.plugin !== bridge)
+          || (c.keyCode && c.keyCode !== 'PLUGIN:' + bridge + ':' + c.name)
+          || commands.filter(v => typeof v?.name === 'string' && v.name.toLowerCase() === c.name.toLowerCase()).length !== 1) continue;
+      const action = { type: 'command', action: 'device_cmd', deviceId, command: c.name };
+      if (c.id != null && c.id !== '') {
+        if (!(typeof c.id === 'string' || Number.isSafeInteger(c.id)) || !valid(String(c.id), 32)) continue;
+        action.commandId = String(c.id);
+      }
+      if (c.transport) action.transport = c.transport;
+      if (c.plugin) action.plugin = bridge;
+      if (c.transport && !valid(c.transport, 16)) continue;
+      const label = valid(c.label, 65) ? c.label.trim() : '';
+      buttons.push({ action, label, number: c.name.slice(-1), device: d.name !== 'Matter buttons' && valid(d.name, 129) ? d.name : '' });
+    }
+  }
+  return { ids, buttons };
+}
+
+export function rfMatter(client, slot) {
+  const entry = sessions.get(client)?.rf;
+  return entry?.ready && entry.slot === Number(slot) && current(client, entry)
+    ? entry.matter.buttons.map(b => ({ ...b, action: { ...b.action } })) : [];
+}
+
+function checkMatter(before, body) {
+  const { ids, buttons } = before.matter;
+  if (!ids.length) return;
+  for (const [id, keys] of Object.entries(body.devices || {})) {
+    if (ids.includes(id)) check(canonical(keys) === canonical(before.map.devices?.[id]));
+  }
+  for (const scope of ['activities', 'devices']) {
+    for (const [id, keys] of Object.entries(body[scope] || {})) {
+      for (const [key, binding] of Object.entries(keys || {})) {
+        if (!object(binding) || !ids.includes(String(binding.deviceId))
+            || canonical(binding) === canonical(before.map[scope]?.[id]?.[key])) continue;
+        const { confirm, ...action } = binding;
+        check(scope === 'activities' && (confirm === undefined || typeof confirm === 'boolean')
+          && buttons.some(b => canonical(b.action) === canonical(action)));
+      }
+    }
+  }
+}
+
 async function snapshot(client, slot) {
   const remote = await read(client, slot ? 'rf/status' : 'bt-status');
   check(remote && remote.running !== false);
@@ -80,7 +144,7 @@ async function snapshot(client, slot) {
   const state = plugins.map(p => [p.id, p.version, p.enabled, p.running, p.compatible, p.manifest]);
   const map = await getMap(client, slot);
   check(object(map) && map.ok !== false);
-  return { map, context: canonical([handset, state, activities, devices]) };
+  return { map, matter: slot ? matterInventory(devices, plugins) : null, context: canonical([handset, state, activities, devices]) };
 }
 
 export async function openMap(client, slot) {
@@ -92,10 +156,10 @@ export async function openMap(client, slot) {
   const status = await read(client, 'status');
   const id = status.hub_id;
   check(validId(id) && (!selected.has(client) || selected.get(client).id === id));
-  const { map, context } = await snapshot(client, slot);
+  const { map, context, matter } = await snapshot(client, slot);
   const after = await read(client, 'status');
   check(current(client, entry) && after.hub_id === id);
-  Object.assign(entry, { id, context, original: canonical(map), ready: status.role === 'admin' && after.role === 'admin' });
+  Object.assign(entry, { id, context, matter, original: canonical(map), ready: status.role === 'admin' && after.role === 'admin' });
   return map;
 }
 
@@ -137,6 +201,7 @@ export async function saveMap(client, slot, data, copy = false) {
     check(object(body) && (!slot || body.slot === undefined || body.slot === slot));
     const before = await snapshot(client, slot);
     check(before.context === entry.context && canonical(before.map) === entry.original);
+    if (slot && !copy) checkMatter(before, body);
     // The browser edits B25 keys only. A clear or preset must preserve scoped Sony bindings.
     if (!slot && !copy) {
       for (const [activity, keys] of Object.entries(before.map.activities || {})) {

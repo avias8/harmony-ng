@@ -1,4 +1,8 @@
 export default {
+    "mapper_matter_button": "Matter-Taste",
+    "mapper_matter_key": "Taste",
+    "mapper_matter_help": "Taste auswählen und die Automation in der Smart-Home-App einrichten.",
+    "mapper_matter_unavailable": "Prüfe, ob die Matter-Bridge läuft und Tasten anbietet. Öffne dann die Fernbedienung erneut.",
     "plg_upload_too_large": "Das Plugin-Archiv ist größer als 1 MB, das Maximum, das der Hub annimmt",
     "plugins_desc": "Community-Treiber installieren und konfigurieren",
     "plugins_lead": "Community-Treiber und Geräteintegrationen.",

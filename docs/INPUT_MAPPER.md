@@ -39,6 +39,19 @@ prevents new Matter assignments. Existing ones remain visible and you can
 still edit other keys. The bridge is excluded from **When browsing a device**
 because its buttons trigger home automations.
 
+## Android and browser RF mapping
+
+With an administrator account, open a Harmony remote and choose a key in
+the default or activity context. On Android and the Hub web interface,
+select **Matter** under **Action Type**, then pick a bridge button. The
+modular browser editor lists available Matter buttons directly in the
+action menu. Review and save the assignments. Choosing a button never
+executes the automation.
+
+These choices use the bridge and inventory captured when opening the map.
+Reopen after changing bridge settings or if the Hub cannot confirm a save.
+These editors do not include the native PS3 photographic mapper.
+
 ## Touchscreen devices
 
 On an Elite or Ultimate family handset, choose a device under **When browsing

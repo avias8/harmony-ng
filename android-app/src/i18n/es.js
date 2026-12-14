@@ -1,4 +1,8 @@
 export default {
+    "mapper_matter_button": "Botón Matter",
+    "mapper_matter_key": "Botón",
+    "mapper_matter_help": "Elige un botón y configura su automatización en tu aplicación domótica.",
+    "mapper_matter_unavailable": "Comprueba que el puente Matter esté activo y tenga botones. Luego vuelve a abrir el mando.",
     "plg_upload_too_large": "El archivo del plugin supera 1 MB, el máximo que acepta el Hub",
     "plugins_desc": "Instalar y configurar controladores de la comunidad",
     "plugins_lead": "Controladores de la comunidad e integraciones de dispositivos.",

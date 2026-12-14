@@ -1,4 +1,8 @@
 export default {
+    "mapper_matter_button": "Bouton Matter",
+    "mapper_matter_key": "Bouton",
+    "mapper_matter_help": "Choisissez un bouton, puis configurez son automatisation dans votre application domotique.",
+    "mapper_matter_unavailable": "Vérifiez que le pont Matter fonctionne et propose des boutons, puis rouvrez la télécommande.",
     "plg_upload_too_large": "L'archive du plugin dépasse 1 Mo, le maximum accepté par le Hub",
     "plugins_desc": "Installer et configurer des pilotes communautaires",
     "plugins_lead": "Pilotes communautaires et intégrations d'appareils.",
