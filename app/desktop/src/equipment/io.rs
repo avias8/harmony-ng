@@ -229,7 +229,7 @@ impl Link {
                 .ok_or(STALE)?;
             current.installed.check_space(offer)
                 .map_err(|_| "There isn’t enough free space on this Hub.")?;
-            self.call(api::install(offer))?;
+            api::check_install_ack(&self.call(api::install(offer))?).map_err(|_| CHECK)?;
             if !self.installed()?.verified_after(offer, &current.installed) {
                 return Err(CHECK.into());
             }
