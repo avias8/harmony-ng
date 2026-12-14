@@ -15,11 +15,12 @@
 
 struct plugin_edit {
     cfg_snap_t *snapshot;
+    const cJSON *previous; /* pinned by snapshot through commit or rollback */
     cJSON *tree;
     char receipt[256];
     char digests[2][65]; /* previous and intended bytes, including string terminators */
     size_t bytes;
-    int locked, pending;
+    int locked, pending, reverting;
 };
 
 static void pm_path(char out[256], const char *id) {
@@ -43,6 +44,7 @@ static int pm_fail(char *err, size_t cap, const char *why) {
 static int pm_plan(struct plugin_edit *e, const char *id, const cJSON *m, const cJSON *rules,
                    int fresh, char *err, size_t cap) {
     const cJSON *current = config_store_devices_acquire(&e->snapshot);
+    e->previous = current;
     const cJSON *devices = cJSON_GetObjectItemCaseSensitive(current, "devices"), *dev;
     if (!current || !e->snapshot || !cJSON_IsArray(devices))
         return pm_fail(err, cap, "Could not read devices for the plugin update");
@@ -113,8 +115,20 @@ static int pm_validate(const char *out, size_t len, void *ctx) {
     struct plugin_edit *e = ctx;
     char hex[65];
     sha256_hex((const uint8_t *)out, len, hex);
-    return strcmp(hex, e->digests[1]) || file_sha256_hex(PM_DEVICES, hex) ||
-           strcmp(hex, e->digests[0]) || plugin_space(len, NULL, 0);
+    return strcmp(hex, e->digests[!e->reverting]) || file_sha256_hex(PM_DEVICES, hex) ||
+           strcmp(hex, e->digests[e->reverting]) || plugin_space(len, NULL, 0);
+}
+
+/* Only before a new program has successfully started. Revert through the
+ * normal store, with the same byte checks in reverse. If even the original
+ * bytes cannot be restored, retain the receipt and both packages. */
+static int pm_revert(struct plugin_edit *e) {
+    cJSON *old = cJSON_Duplicate(e->previous, 1);
+    if (!old) return -1;
+    e->reverting = 1;
+    if (!config_store_save_devices_checked(old, pm_validate, e)) return 0;
+    cJSON_Delete(old);
+    return -1;
 }
 
 static int pm_clear(struct plugin_edit *e) {

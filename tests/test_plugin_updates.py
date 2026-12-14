@@ -18,7 +18,7 @@ USERS = {"auth_enabled": True, "users": [
 REPO = "https://fixtures.invalid/catalog.json"
 
 
-def package(version, schema=0):
+def package(version, schema=0, broken=False):
     fields = [{"key": "input" if schema else "inpt", "type": "string"},
               {"key": "preset", "type": "number"}]
     definition = {"device_type": "matrix", "display_name": "Demo switch", "config_fields": fields}
@@ -30,10 +30,11 @@ def package(version, schema=0):
                             {"key": "inpt", "rename_to": "input"},
                             {"key": "preset", "remap": [{"from": 1, "to": 2}, {"from": 2, "to": 1}]},
                         ]}])
+    runner = b"invalid fixture executable" if broken else b"#!/bin/sh\nexec sleep 120\n"
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for name, data in (("manifest.json", json.dumps(manifest).encode()),
-                           ("tables/fixture", b"abc" * 16384), ("run", b"#!/bin/sh\nexec sleep 120\n")):
+                           ("tables/fixture", b"abc" * 16384), ("run", runner)):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             info.mode = 0o755
@@ -119,6 +120,20 @@ class PluginUpdate(unittest.TestCase):
         installed = next(p for p in self.get("plugins")["plugins"] if p["id"] == PLUGIN)
         self.assertEqual(installed["manifest"]["version"], "1.2.0")
         self.assertTrue(installed["running"])
+
+    def test_failed_exec_restores_package_and_config(self):
+        self.install(package("1.0.0"))
+        self.add_device({"inpt": "A", "preset": 1})
+        snapshot = self.get("devices")["devices"]
+        for schema in (0, 1):
+            self.install(package("1.1.0", schema, broken=True), 400)
+            self.assertEqual(self.get("devices")["devices"], snapshot)
+            installed = next(p for p in self.get("plugins")["plugins"] if p["id"] == PLUGIN)
+            self.assertEqual(installed["manifest"]["version"], "1.0.0")
+            self.assertTrue(installed["running"])
+            self.assertFalse(any(self.path.parent.glob("." + PLUGIN + ".*")))
+        self.install(package("1.1.0", 1))
+        self.assertEqual(self.get("devices")["devices"][0]["config"]["input"], "A")
 
     def test_conflict_cancels_the_whole_update(self):
         self.install(package("1.0.0"))
