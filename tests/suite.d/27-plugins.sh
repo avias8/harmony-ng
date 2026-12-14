@@ -1,6 +1,7 @@
 # Plugins: BLE advertising payload, plugin manager (install checks, manifest validation, lifecycle) and
 # device save over the API, IR alternative of a plugin command
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ble_adv_payload" "$SCRIPT_DIR/test_ble_adv_payload.c" && "$BUILD_DIR/test_ble_adv_payload"
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_plugin_config" "$SCRIPT_DIR/test_plugin_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_plugin_config"
 # The firmware copy and the downloadable manifest must stay in sync.
 python3 "$REPO_ROOT/plugins/ps3-bd-remote/pack.py" --output "$BUILD_DIR"
 # plugin sockets in a short folder of this checkout (a socket path has 108 bytes); a 3 s
@@ -11,6 +12,7 @@ build_test -DHARMONY_MODPROBE="\"$BUILD_DIR/plugin_root/modprobe\"" -DHARMONY_MO
 # device's config switch is on
 python3 "$SCRIPT_DIR/test_plugin_ir_commands.py"
 python3 "$SCRIPT_DIR/test_plugin_device_save.py"
+python3 "$SCRIPT_DIR/test_plugin_updates.py"
 python3 "$SCRIPT_DIR/test_plugin_pair_listen.py"
 python3 "$SCRIPT_DIR/test_plugin_hub_name.py"
 # the network pairing session (discover, pair, apply to activities and keys) and its discovery parsers

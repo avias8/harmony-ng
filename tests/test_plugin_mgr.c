@@ -293,6 +293,7 @@ int main(void) {
 
 #ifdef PLUGIN_UPDATE_TESTS
     test_space_updates();
+    test_config_updates();
     if (getenv("HNG_ONLY_PLUGIN_UPDATES")) return 0;
 #endif
 

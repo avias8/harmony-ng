@@ -181,6 +181,11 @@ cJSON *config_store_activities_copy(void);
  * caller still owns it) when the file would grow to CONFIG_FILE_MAX_BYTES or more: nothing is
  * written. A file already that large may still shrink. */
 int config_store_save_devices(cJSON *devices_json);
+/* Same sanitizing, size limit and publication as a normal save. An optional
+ * precommit check sees the exact bytes under the write lock. Nonzero vetoes
+ * the write. The check must not publish or change the configuration itself. */
+typedef int (*config_store_check_t)(const char *data, size_t len, void *ctx);
+int config_store_save_devices_checked(cJSON *tree, config_store_check_t check, void *ctx);
 /* A save that changed only Home Assistant devices (a catalog, a removal, a forget): the same as
  * config_store_save_devices(), with the config_changed event, but no remote sync is started
  * (docs/API.md 12.3 "Remotes") */

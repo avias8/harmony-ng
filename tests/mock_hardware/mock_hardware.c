@@ -34,6 +34,9 @@ static FILE *(*real_fopen)(const char *path, const char *mode) = NULL;
 static FILE *(*real_fopen64)(const char *path, const char *mode) = NULL;
 static int (*real_unlink)(const char *pathname) = NULL;
 static int (*real_stat)(const char *pathname, struct stat *st) = NULL;
+static int (*real_execve)(const char *, char *const[], char *const[]) = NULL;
+static int (*real_chdir)(const char *) = NULL;
+static const char *mock_plugin_root;
 static int (*real_rename)(const char *oldpath, const char *newpath) = NULL;
 static int (*real_xstat)(int ver, const char *pathname, struct stat *st) = NULL;
 static int (*real_access)(const char *pathname, int mode) = NULL;
@@ -66,6 +69,9 @@ static void lookup_real_functions(void) {
     real_fopen64 = dlsym(RTLD_NEXT, "fopen64");
     real_unlink = dlsym(RTLD_NEXT, "unlink");
     real_stat = dlsym(RTLD_NEXT, "stat");
+    real_execve = dlsym(RTLD_NEXT, "execve");
+    real_chdir = dlsym(RTLD_NEXT, "chdir");
+    mock_plugin_root = getenv("HARMONY_MOCK_DIR");
     real_rename = dlsym(RTLD_NEXT, "rename");
     real_xstat = dlsym(RTLD_NEXT, "__xstat");
     real_access = dlsym(RTLD_NEXT, "access");
@@ -269,6 +275,42 @@ static int mock_stat_impl(const char *pathname, struct stat *st, int ver) {
     if (real_xstat) return real_xstat(ver, target, st);
     errno = ENOSYS;
     return -1;
+}
+
+/* The manager forks before chdir/execve. Use the mock prefix resolved in the
+ * parent, with no heap allocation or directory creation on the child path. */
+static const char *plugin_path(const char *path, char buf[1024]) {
+    const char prefix[] = "/data/harmony/plugins/";
+    if (!mock_plugin_root || strncmp(path, prefix, sizeof(prefix) - 1)) return path;
+    size_t a = strlen(mock_plugin_root), b = strlen(path);
+    if (a + b >= 1024) { errno = ENAMETOOLONG; return NULL; }
+    memcpy(buf, mock_plugin_root, a);
+    memcpy(buf + a, path, b + 1);
+    return buf;
+}
+
+int chdir(const char *path) {
+    init_real_functions();
+    char buf[1024];
+    const char *target = plugin_path(path, buf);
+    return target && real_chdir ? real_chdir(target) : -1;
+}
+
+int execve(const char *path, char *const argv[], char *const envp[]) {
+    init_real_functions();
+    char buf[1024];
+    const char *target = plugin_path(path, buf);
+    return target && real_execve ? real_execve(target, argv, envp) : -1;
+}
+
+/* Keep same-filesystem plugin reuse inside the mock Hub as well. */
+int link(const char *from, const char *to) {
+    init_real_functions();
+    char a[512], b[512];
+    int special = 0;
+    if (!strncmp(from, "/data/", 6)) from = resolve_mock_path(from, a, sizeof(a), &special);
+    if (!strncmp(to, "/data/", 6)) to = resolve_mock_path(to, b, sizeof(b), &special);
+    return linkat(AT_FDCWD, from, AT_FDCWD, to, 0);
 }
 
 /* rename() of virtualized /data or /cache paths (atomic config writes: write .tmp, rename over) */

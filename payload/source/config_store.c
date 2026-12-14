@@ -270,7 +270,7 @@ int config_store_snapshots_held(void) {
 
 /* Sanitize, print, write and publish in one locked step: a published tree is never changed */
 static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*sanitize)(cJSON *),
-                             const char *path, unsigned changed) {
+                             const char *path, unsigned changed, config_store_check_t check, void *ctx) {
     if (!tree) return -1;
     config_store_lock();
     sanitize(tree);
@@ -296,6 +296,11 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
         config_store_unlock();
         return -2;
     }
+    if (check && check(out, len, ctx) != 0) {
+        free(out);
+        config_store_unlock();
+        return -1;
+    }
     int rc = write_file_atomic(path, out);
     free(out);
     if (rc != 0) {
@@ -315,14 +320,18 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
     return 0;
 }
 
+int config_store_save_devices_checked(cJSON *tree, config_store_check_t check, void *ctx) {
+    return config_store_save(&g_devices_snap, tree, sanitize_devices_json,
+                             HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES, check, ctx);
+}
+
 int config_store_save_devices(cJSON *devices_json) {
-    return config_store_save(&g_devices_snap, devices_json, sanitize_devices_json,
-                             HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES);
+    return config_store_save_devices_checked(devices_json, NULL, NULL);
 }
 
 int config_store_save_devices_ha(cJSON *devices_json) {
     return config_store_save(&g_devices_snap, devices_json, sanitize_devices_json,
-                             HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES_HA);
+                             HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES_HA, NULL, NULL);
 }
 
 int config_store_save_devices_ha_gated(cJSON *tree) {
@@ -368,7 +377,7 @@ int config_store_save_devices_ha_gated(cJSON *tree) {
 
 int config_store_save_activities(cJSON *activities_json) {
     return config_store_save(&g_activities_snap, activities_json, sanitize_activities_json,
-                             HARMONY_ACTIVITIES_FILE, CFG_CHANGED_ACTIVITIES);
+                             HARMONY_ACTIVITIES_FILE, CFG_CHANGED_ACTIVITIES, NULL, NULL);
 }
 
 size_t config_store_devices_bytes(void) {

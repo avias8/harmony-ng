@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Exercise plugin updates through an authenticated, isolated host daemon."""
+import base64
+import hashlib
+import io
+import json
+from pathlib import Path
+import tarfile
+import unittest
+
+from hub_harness import HubHarness, PLUGIN_RUN_DIR
+
+PLUGIN = "fixture-matrix"
+USERS = {"auth_enabled": True, "users": [
+    {"username": "owner", "password": "fixture-owner", "role": "admin"},
+    {"username": "operator", "password": "fixture-operator", "role": "user"},
+]}
+REPO = "https://fixtures.invalid/catalog.json"
+
+
+def package(version, schema=0):
+    fields = [{"key": "input" if schema else "inpt", "type": "string"},
+              {"key": "preset", "type": "number"}]
+    definition = {"device_type": "matrix", "display_name": "Demo switch", "config_fields": fields}
+    manifest = {"id": PLUGIN, "name": "Demo switch", "entrypoint": "run",
+                "version": version, "device_definition": definition}
+    if schema:
+        manifest.update(needs=["config-migrations-v1"], config_schema=schema,
+                        config_migrations=[{"from": 0, "changes": [
+                            {"key": "inpt", "rename_to": "input"},
+                            {"key": "preset", "remap": [{"from": 1, "to": 2}, {"from": 2, "to": 1}]},
+                        ]}])
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data in (("manifest.json", json.dumps(manifest).encode()),
+                           ("tables/fixture", b"abc" * 16384), ("run", b"#!/bin/sh\nexec sleep 120\n")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o755
+            tar.addfile(info, io.BytesIO(data))
+    blob = buf.getvalue()
+    digest = hashlib.sha256(blob).hexdigest()
+    listing = {"id": PLUGIN, "version": version, "repository": REPO,
+               "sha256": digest, "download_url": f"https://fixtures.invalid/{version}/fixture.tar.gz"}
+    return listing, {"sha256": digest, "archive_base64": base64.b64encode(blob).decode()}
+
+
+class PluginUpdate(unittest.TestCase):
+    def setUp(self):
+        self.hub = HubHarness(port=8937, host="127.0.0.2", extra_config_files={
+            "users.json": USERS, "repositories.json": [], "devices.json": {"devices": []},
+        })
+        self.hub.start()
+        self.addCleanup(self.hub.stop)
+        self.cache = Path(PLUGIN_RUN_DIR, "marketplace_cache.json")
+        self.addCleanup(self.cache.unlink, missing_ok=True)
+        self.owner = self.login("owner")
+        self.operator = self.login("operator")
+        self.path = Path(self.hub.data_dir) / "plugins" / PLUGIN
+
+    def login(self, user):
+        st, reply = self.hub.http_post("/api/auth/token",
+                                       {"username": user, "password": "fixture-" + user})
+        self.assertEqual(st, 200)
+        return {"Authorization": "Bearer " + reply["access_token"]}
+
+    def install(self, release, status=200, repo=REPO, headers=None):
+        entry, body = release
+        self.cache.write_text(json.dumps([dict(entry, repository=repo)]))
+        st, result = self.hub.http_post("/api/plugins/install", body,
+                                        headers=headers or self.owner, timeout=10)
+        self.assertEqual(st, status, result.get("error") if isinstance(result, dict) else st)
+        if status == 200:
+            self.assertIs(result["ok"], True)
+
+    def get(self, what):
+        st, result = self.hub.http_get("/api/" + what, headers=self.owner)
+        self.assertEqual(st, 200)
+        return result
+
+    def add_device(self, config):
+        st, result = self.hub.http_post("/ir/new-device", {
+            "name": "Fixture switch", "type": "plugin:" + PLUGIN, "plugin": PLUGIN,
+            "manufacturer": "Example", "model": "A1", "config": json.dumps(config),
+            "commands": json.dumps([{"name": "Select", "keyCode": f"PLUGIN:{PLUGIN}:Select"}]),
+        }, headers=self.owner)
+        self.assertEqual(st, 200)
+        self.assertIs(result["ok"], True)
+
+    def test_update_as_owner(self):
+        initial, release = package("1.0.0"), package("1.2.0", 2)
+        self.install(initial)
+        self.add_device({"inpt": "A", "preset": 1})
+        self.add_device({"inpt": "B", "preset": 5})
+        snapshot = self.get("devices")["devices"]
+        self.assertEqual(len(snapshot), 2)
+        data = Path(self.hub.data_dir, "plugin-data", PLUGIN, "fixture")
+        data.write_bytes(b"fixture")
+        asset = self.path / "tables" / "fixture"
+        original = asset.stat().st_ino
+        self.install(release, 403, headers=self.operator)
+        self.install(release, 400, repo="https://another.invalid/catalog.json")
+        self.assertEqual(self.get("devices")["devices"], snapshot)
+        self.install(release)
+        expected = json.loads(json.dumps(snapshot))
+        for device in expected:
+            cfg = device["config"]
+            cfg["input"] = cfg.pop("inpt")
+            if cfg["preset"] == 1:
+                cfg["preset"] = 2
+        self.assertEqual(self.get("devices")["devices"], expected)
+        self.assertEqual(asset.stat().st_ino, original)
+        self.assertEqual(asset.stat().st_nlink, 1)
+        self.assertEqual(data.read_bytes(), b"fixture")
+        self.install(release)
+        self.assertEqual(self.get("devices")["devices"], expected)
+        self.install(initial, 400)
+        self.assertEqual(self.get("devices")["devices"], expected)
+        installed = next(p for p in self.get("plugins")["plugins"] if p["id"] == PLUGIN)
+        self.assertEqual(installed["manifest"]["version"], "1.2.0")
+        self.assertTrue(installed["running"])
+
+    def test_conflict_cancels_the_whole_update(self):
+        self.install(package("1.0.0"))
+        self.add_device({"inpt": "A", "preset": 2})
+        self.add_device({"inpt": "B", "input": "C", "preset": 1})
+        snapshot = self.get("devices")["devices"]
+        self.install(package("1.1.0", 1), 400)
+        self.assertEqual(self.get("devices")["devices"], snapshot)
+        self.assertEqual(json.loads((self.path / "manifest.json").read_text())["version"], "1.0.0")
+
+
+if __name__ == "__main__":
+    unittest.main()

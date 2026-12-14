@@ -118,3 +118,167 @@ static void test_space_updates(void) {
     unlink(UPDATE_TGZ);
     printf("[+] 600 KiB reused with 4 KiB above reserve; full copy fallback, state, stop and rollback checked.\n");
 }
+
+#include "../payload/source/config_store.h"
+#include "../payload/source/atomic_file.h"
+
+#define SETTINGS ROOT "/config/devices.json"
+#define RECEIPT ROOT "/plugins/." UPDATE_ID ".txn"
+#define CATALOG RUN "/marketplace_cache.json"
+
+/* The integration harness exercises the real store. This double lets us stop
+ * the manager exactly on either side of the same atomic write. */
+struct cfg_snap { int held; cJSON *tree; };
+static struct cfg_snap saved, concurrent;
+static int refuse_lock, config_locked, change_generation, refuse_save, alter_save, die_at;
+static int saves;
+
+int config_store_lock_for_write(void) {
+    assert(!config_locked);
+    if (refuse_lock) return -1;
+    config_locked = 1;
+    return 0;
+}
+
+void config_store_unlock(void) { assert(config_locked); config_locked = 0; }
+
+const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
+    struct cfg_snap *s = config_locked && change_generation ? &concurrent : &saved;
+    if (!s->held) s->tree = config_store_devices_copy();
+    if (!s->tree) return NULL;
+    *snap = s;
+    s->held++;
+    return s->tree;
+}
+
+void config_store_release(cfg_snap_t **snap) {
+    if (!*snap) return;
+    assert((*snap)->held > 0);
+    if (!--(*snap)->held) { cJSON_Delete((*snap)->tree); (*snap)->tree = NULL; }
+    *snap = NULL;
+}
+
+int config_store_save_devices_checked(cJSON *tree, config_store_check_t check, void *ctx) {
+    assert(config_locked && check);
+    if (alter_save) cJSON_AddBoolToObject(tree, "unrelated", 1);
+    char *data = cJSON_Print(tree);
+    assert(data);
+    int rc = check(data, strlen(data), ctx);
+    if (alter_save) assert(rc != 0);
+    if (refuse_save) rc = -1;
+    if (!rc) {
+        if (die_at == 1) _exit(71);
+        rc = atomic_file_write_str(SETTINGS, data);
+        if (die_at == 2) _exit(72);
+    }
+    free(data);
+    if (!rc) { saves++; cJSON_Delete(tree); }
+    return rc;
+}
+
+#define OLD_DEVICE "{\"devices\":[{\"id\":7,\"plugin\":\"" UPDATE_ID "\",\"config\":{\"host\":\"demo\"}," \
+                   "\"plugins\":{\"" UPDATE_ID "\":{\"host\":\"demo\"},\"other\":{\"host\":\"other\"}}," \
+                   "\"learned\":[42]}]}"
+#define NEW_DEVICE "{\"devices\":[{\"id\":7,\"plugin\":\"" UPDATE_ID "\",\"config\":{\"address\":\"demo\"}," \
+                   "\"plugins\":{\"" UPDATE_ID "\":{\"address\":\"demo\"},\"other\":{\"host\":\"other\"}}," \
+                   "\"learned\":[42]}]}"
+
+static void check_devices(const char *expected) {
+    cJSON *tree = config_store_devices_copy(), *want = cJSON_Parse(expected);
+    assert(want && cJSON_Compare(tree, want, 1));
+    cJSON_Delete(tree);
+    cJSON_Delete(want);
+    assert(!saved.held && !concurrent.held && !config_locked);
+}
+
+static void interrupt_update(const char *sha, int when) {
+    pid_t p = fork();
+    assert(p >= 0);
+    if (!p) {
+        char err[256];
+        die_at = when;
+        plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err));
+        _exit(1);
+    }
+    int status;
+    assert(waitpid(p, &status, 0) == p && WIFEXITED(status) && WEXITSTATUS(status) == 70 + when);
+    assert(!access(RECEIPT, F_OK) && !access(UPDATE_OLD, F_OK));
+}
+
+static void test_config_updates(void) {
+    char err[256], sha[65], cat[512];
+    const char *release =
+        "{\"id\":\"" UPDATE_ID "\",\"version\":\"2\",\"entrypoint\":\"bin/drv\","
+        "\"needs\":[\"config-migrations-v1\"],\"config_schema\":1,"
+        "\"device_definition\":{\"config_fields\":[{\"key\":\"address\",\"type\":\"string\"}]},"
+        "\"config_migrations\":[{\"from\":0,\"changes\":[{\"key\":\"host\",\"rename_to\":\"address\"}]}]}";
+    make_src(UPDATE_ID, "1", "exec sleep 300");
+    pack(UPDATE_TGZ);
+    assert(!plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)));
+    assert(!plugin_mgr_set_enabled(UPDATE_ID, 0));
+    write_file(UPDATE_DATA "/fixture-state", "synthetic", 0);
+    write_file(SETTINGS, OLD_DEVICE, 0);
+    write_file(SRC "/manifest.json", release, 0);
+    pack(UPDATE_TGZ);
+    file_sha(UPDATE_TGZ, sha);
+    snprintf(cat, sizeof(cat), "[{\"id\":\"" UPDATE_ID "\",\"version\":\"2\","
+             "\"repository\":\"https://example.invalid/catalog.json\",\"download_url\":\"https://example.invalid/v2.tar.gz\","
+             "\"sha256\":\"%s\"}]", sha);
+    write_file(CATALOG, cat, 0);
+    /* An untracked install and an unsigned upload cannot silently rewrite a device. */
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)) < 0 && strstr(err, "repository"));
+    write_file(UPDATE_DIR "/.source.json",
+               "{\"dev\":false,\"repository\":\"https://example.invalid/catalog.json\",\"url\":\"https://example.invalid/v1.tar.gz\"}", 0);
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
+    check_installed_version("1");
+    check_devices(OLD_DEVICE);
+
+    int *faults[] = { &refuse_lock, &change_generation, &alter_save, &refuse_save, &fail_switch };
+    for (unsigned i = 0; i < sizeof(faults) / sizeof(*faults); i++) {
+        *faults[i] = 1;
+        assert(plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)) < 0);
+        *faults[i] = 0;
+        check_devices(OLD_DEVICE);
+        check_installed_version("1");
+        assert(!saves && access(RECEIPT, F_OK) && access(UPDATE_NEW, F_OK) && access(UPDATE_OLD, F_OK));
+    }
+    test_flash = UPDATE_RESERVE + strlen(release) + 10;
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)) < 0 && strstr(err, "flash"));
+    test_flash = -1;
+    check_devices(OLD_DEVICE);
+    check_installed_version("1");
+
+    interrupt_update(sha, 1);
+    write_file(SETTINGS, "{\"devices\":[]}", 0);
+    assert(!plugin_mgr_init());
+    assert(!access(RECEIPT, F_OK) && !access(UPDATE_OLD, F_OK));
+    assert(plugin_mgr_start(UPDATE_ID) == PLUGIN_ERR_BUSY);
+    assert(plugin_mgr_uninstall(UPDATE_ID) == PLUGIN_ERR_BUSY);
+    write_file(SETTINGS, OLD_DEVICE, 0);
+    assert(!plugin_mgr_init());
+    assert(access(RECEIPT, F_OK) && access(UPDATE_OLD, F_OK));
+    check_devices(OLD_DEVICE);
+    check_installed_version("1");
+
+    interrupt_update(sha, 2);
+    assert(!plugin_mgr_init());
+    assert(access(RECEIPT, F_OK) && access(UPDATE_OLD, F_OK));
+    check_devices(NEW_DEVICE);
+    check_installed_version("2");
+    assert(!plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)));
+    assert(!saves && !plugin_mgr_is_running(UPDATE_ID) && !access(UPDATE_DIR "/disabled", F_OK));
+    check_devices(NEW_DEVICE);
+    assert(!plugin_mgr_uninstall(UPDATE_ID));
+
+    /* A fresh, unrelated installation must not treat surviving records as v0. */
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)) < 0 && strstr(err, "schema"));
+    check_devices(NEW_DEVICE);
+    write_file(SETTINGS, "{\"devices\":[]}", 0);
+    assert(!plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)));
+    check_devices("{\"devices\":[]}");
+    assert(!saves && !plugin_mgr_uninstall(UPDATE_ID));
+    unlink(SETTINGS);
+    unlink(CATALOG);
+    unlink(UPDATE_TGZ);
+    puts("[+] Source, config budget, stale inventory, save failure and crash recovery before/after atomic save.");
+}

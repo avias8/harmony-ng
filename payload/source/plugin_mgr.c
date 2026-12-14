@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "plugin_mgr.h"
 #include "plugin_stage.h"
+#include "plugin_config.h"
 #include "remote_input.h"
 #include "atomic_file.h"
 #include "../../plugins/ps3-bd-remote/bundled.h"
@@ -241,6 +242,9 @@ static pthread_mutex_t s_kids_lock = PTHREAD_MUTEX_INITIALIZER;
 static char s_busy[MAX_CHILDREN][64];
 static pthread_mutex_t s_busy_lock = PTHREAD_MUTEX_INITIALIZER;
 
+static int pm_pending(const char *id);
+static void busy_drop(const char *id);
+
 static int busy_take(const char *id) {
     int slot = -1;
     pthread_mutex_lock(&s_busy_lock);
@@ -253,6 +257,10 @@ static int busy_take(const char *id) {
     }
     if (slot >= 0) snprintf(s_busy[slot], sizeof(s_busy[slot]), "%s", id);
     pthread_mutex_unlock(&s_busy_lock);
+    if (slot >= 0 && pm_pending(id)) {
+        busy_drop(id);
+        return 0; /* unresolved settings transaction: do not start, remove or replace */
+    }
     return slot >= 0;
 }
 
@@ -641,7 +649,7 @@ static int read_entrypoint(const char *plug_dir, char *out, size_t out_sz) {
 
 /* What a manifest's "needs" may name: parts of the system that stay off until a plugin needs
  * them. Anything else is refused at install (validate_manifest): the plugin would not work. */
-static const char *const s_known_needs[] = { "ipv6", NULL };
+static const char *const s_known_needs[] = { "ipv6", PLUGIN_CONFIG_NEED, NULL };
 
 static int is_known_need(const char *what) {
     for (int i = 0; s_known_needs[i]; i++)
@@ -1162,10 +1170,56 @@ static int plugin_space(uint64_t need, char *err, size_t cap) {
     return -1;
 }
 
+#include "plugin_migration.h"
+
+static cJSON *installed_source(const char *plugin_id);
+static void proxy_source(const char *id, const char *version, const char *sha,
+                         char url[512], char repo[512]);
+
+/* A local or raw development package can never request a settings rewrite.
+ * Bind the request to the exact release, not merely an id or an author name. */
+static int same_update_source(const char *id, const cJSON *manifest, const char *sha,
+                              const char *url, const char *repo) {
+    const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(manifest, "version"));
+    if (!url || !*url || !repo || !*repo || !sha || !*sha || !v) return 0;
+    cJSON *src = installed_source(id);
+    const char *prior = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
+    int trusted = prior && !strcmp(prior, repo) && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(src, "dev"));
+    cJSON_Delete(src);
+    if (!trusted) return 0;
+    char listed_url[512] = {0}, listed_repo[512] = {0};
+    proxy_source(id, v, sha, listed_url, listed_repo);
+    return !strcmp(url, listed_url) && !strcmp(repo, listed_repo);
+}
+
+static int plan_settings(struct plugin_edit *edit, const char *id, int had_old, const cJSON *m,
+                         const char *sha, const char *url, const char *repo, char *err, size_t cap) {
+    if (!had_old) return pc_schema(m) ? pm_plan(edit, id, m, NULL, 1, err, cap) : 0;
+    char path[300];
+    snprintf(path, sizeof(path), "%s/%s/manifest.json", HARMONY_PLUGINS_DIR, id);
+    char *txt = read_file_text_alloc(path, 32768, NULL);
+    cJSON *old = txt ? cJSON_Parse(txt) : NULL;
+    free(txt);
+    const char *previous_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(old, "id"));
+    const cJSON *rules;
+    int rc = 0;
+    if (!previous_id || strcmp(previous_id, id) || pc_select(old, m, &rules)) {
+        rc = pm_fail(err, cap, "No compatible settings migration from this plugin version. Keep the installed version.");
+    } else if (pc_schema(old) != pc_schema(m)) {
+        if (!same_update_source(id, m, sha, url, repo))
+            rc = pm_fail(err, cap, "Settings changes require a matching release from the installed plugin's repository.");
+        else
+            rc = pm_plan(edit, id, m, rules, 0, err, cap);
+    }
+    cJSON_Delete(old);
+    return rc;
+}
+
 /* The install lock serializes package changes; the per-plugin lock also keeps
  * start/stop/disable and the watchdog out of this one replacement. */
 static int replace_plugin_dir(const char *plug_id, const char *src_dir, const char *source_url,
-                              const char *source_repo, int dev, char *err_msg, size_t err_msg_sz) {
+                              const char *source_repo, int dev, const cJSON *manifest, const char *sha,
+                              char *err_msg, size_t err_msg_sz) {
     char dest_dir[256], new_dir[256], old_dir[256];
     snprintf(dest_dir, sizeof(dest_dir), "%s/%s", HARMONY_PLUGINS_DIR, plug_id);
     snprintf(new_dir, sizeof(new_dir), "%s/.%s.new", HARMONY_PLUGINS_DIR, plug_id);
@@ -1187,7 +1241,10 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     int was_disabled = had_old && !is_plugin_enabled(plug_id);
     int start = !was_disabled && !(had_old && is_stopped_by_request(plug_id));
     struct plugin_stage stage;
-    if (plugin_space(0, err_msg, err_msg_sz)) goto done;
+    struct plugin_edit edit = {0};
+    if (plugin_space(0, err_msg, err_msg_sz) ||
+        plan_settings(&edit, plug_id, had_old, manifest, sha, source_url, source_repo,
+                      err_msg, err_msg_sz)) goto done;
     if (stage_plan(&stage, src_dir, new_dir, had_old ? dest_dir : NULL) ||
         write_source(new_dir, source_url, source_repo, dev)) goto write_failed;
     if (was_disabled) {
@@ -1195,9 +1252,10 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         snprintf(path, sizeof(path), "%s/disabled", new_dir);
         if (atomic_file_write(path, "", 0)) goto write_failed;
     }
-    if (plugin_space(stage.copy_bytes, err_msg, err_msg_sz)) goto done;
+    if (stage.copy_bytes > UINT64_MAX - edit.bytes ||
+        plugin_space(stage.copy_bytes + edit.bytes, err_msg, err_msg_sz)) goto done;
     if (stage_tree(&stage, STAGE_COPY, 0, 0)) goto write_failed;
-    if (plugin_space(0, err_msg, err_msg_sz)) goto done;
+    if (plugin_space(edit.bytes, err_msg, err_msg_sz)) goto done;
     atomic_file_sync_dir(new_dir);
 
     if (had_old && do_stop(plug_id) != 0) {
@@ -1208,6 +1266,7 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin files changed during update; try again");
         goto restart_old;
     }
+    if (pm_begin(&edit, err_msg, err_msg_sz)) goto restart_old;
     if (had_old && rename(dest_dir, old_dir)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to replace the installed version");
         goto restart_old;
@@ -1217,7 +1276,23 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         goto restore_old;
     }
     atomic_file_sync_dir(dest_dir);
+    int migrated = edit.tree != NULL;
+    if (migrated) {
+        if (config_store_save_devices_checked(edit.tree, pm_validate, &edit)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Could not verify or save plugin settings. Update cancelled.");
+            if (rename(dest_dir, new_dir)) goto recovery;
+            goto restore_old;
+        }
+        edit.tree = NULL; /* the store took ownership */
+        if (pm_clear(&edit)) goto recovery;
+    }
     if (start && do_start(plug_id) != 0) {
+        if (migrated) {
+            /* A committed schema cannot safely run the old binary. */
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin and settings updated, but startup failed. Restart the plugin.");
+            delete_dir_recursive(old_dir);
+            goto done;
+        }
         if (err_msg) snprintf(err_msg, err_msg_sz, "Could not activate the new plugin");
         if (rename(dest_dir, new_dir)) goto recovery;
         goto restore_old;
@@ -1229,6 +1304,10 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
 restore_old:
     if (had_old && rename(old_dir, dest_dir)) goto recovery;
 restart_old:
+    if (edit.pending) {
+        atomic_file_sync_dir(dest_dir);
+        if (pm_clear(&edit)) goto recovery;
+    }
     if (had_old && start && do_start(plug_id) != 0 && err_msg)
         snprintf(err_msg, err_msg_sz, "Update failed and the previous plugin could not start");
     goto done;
@@ -1238,7 +1317,8 @@ recovery:
 write_failed:
     if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to stage the plugin files; the installed version is unchanged");
 done:
-    if (rc != 0) delete_dir_recursive(new_dir);
+    pm_finish(&edit);
+    if (rc != 0 && !edit.pending) delete_dir_recursive(new_dir);
     busy_drop(plug_id);
     ipv6_marker_refresh();
     return rc;
@@ -1258,7 +1338,8 @@ static void recover_replaced_dirs(void) {
     while ((de = readdir(d)) != NULL && n < 32) {
         size_t l = strlen(de->d_name);
         if (de->d_name[0] != '.' || l < 6 || l >= sizeof(names[0])) continue;
-        if (strcmp(de->d_name + l - 4, ".new") != 0 && strcmp(de->d_name + l - 4, ".old") != 0) continue;
+        if (strcmp(de->d_name + l - 4, ".new") && strcmp(de->d_name + l - 4, ".old") &&
+            strcmp(de->d_name + l - 4, ".txn")) continue;
         snprintf(names[n++], sizeof(names[0]), "%s", de->d_name);
     }
     closedir(d);
@@ -1271,6 +1352,7 @@ static void recover_replaced_dirs(void) {
         snprintf(nw, sizeof(nw), "%s/.%s.new", HARMONY_PLUGINS_DIR, id);
         snprintf(old, sizeof(old), "%s/.%s.old", HARMONY_PLUGINS_DIR, id);
         struct stat st;
+        if (pm_recover(id, dest, nw, old)) continue;
         if (lstat(dest, &st) != 0) {
             if (errno != ENOENT) continue;
             if (!lstat(old, &st)) {
@@ -1311,7 +1393,7 @@ int plugin_mgr_install_bundled(const char *id, char *err, size_t cap) {
             snprintf(err, cap, "Cannot stage bundled plugin");
         } else {
             if (atomic_file_write(path, bundled_ps3_remote, sizeof(bundled_ps3_remote) - 1) == 0)
-                rc = replace_plugin_dir(id, dir, NULL, NULL, 0, err, cap);
+                rc = replace_plugin_dir(id, dir, NULL, NULL, 0, NULL, NULL, err, cap);
             else snprintf(err, cap, "Cannot write bundled plugin");
             delete_dir_recursive(dir);
         }
@@ -1474,7 +1556,6 @@ void plugin_mgr_watchdog_tick(void) {
 }
 
 static const char *fork_format(const char *id);
-static cJSON *installed_source(const char *plugin_id);
 static int installed_fork(const char *id, const char *version, const cJSON *src);
 
 cJSON *plugin_mgr_get_installed_json(void) {
@@ -1637,6 +1718,8 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing version");
         return -1;
     }
+    if (!pc_valid_manifest(m))
+        return pm_fail(err_msg, err_msg_sz, "Invalid plugin settings schema or migration declaration");
     if (plugin_mgr_version_ok(m, err_msg, err_msg_sz) != 0) return -1;
     /* The plugin's binaries must match the Hub's platform (see manifest_platform) */
     if (plugin_mgr_platform_ok(m, err_msg, err_msg_sz) != 0) return -1;
@@ -1999,7 +2082,8 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
             rc = release_ok(plug_id, version, source_url, source_repo, err_msg, err_msg_sz);
             if (rc == 0 && fork_format(plug_id)) source_repo = HARMONY_FORK_REPO_URL;
         }
-        if (rc == 0) rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev, err_msg, err_msg_sz);
+        if (rc == 0) rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev,
+                                            manifest, sha256_hex, err_msg, err_msg_sz);
     }
     cJSON_Delete(manifest);
     delete_dir_recursive(tmp_unpack);
@@ -2221,14 +2305,9 @@ static int install_dev_raw_unlocked(const char *url, char *err_msg, size_t err_m
     cJSON_Delete(only_entry);
     /* the entrypoint must be among the downloaded files */
     rc = validate_manifest(manifest, tmp_dev, err_msg, err_msg_sz);
+    if (rc == 0) rc = replace_plugin_dir(plug_id, tmp_dev, url, NULL, 1,
+                                         manifest, NULL, err_msg, err_msg_sz);
     cJSON_Delete(manifest);
-    if (rc != 0) {
-        delete_dir_recursive(tmp_dev);
-        return -1;
-    }
-
-    /* 3. Install into /data/harmony/plugins/<plug_id> */
-    rc = replace_plugin_dir(plug_id, tmp_dev, url, NULL, 1, err_msg, err_msg_sz);
     delete_dir_recursive(tmp_dev);
     return rc;
 }
