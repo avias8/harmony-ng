@@ -403,16 +403,30 @@ extension HubClient {
             path = "device-save"
         default: throw HubError.invalidAddress
         }
+        try await checkEquipmentAdmin(unit: unit, stamp: stamp)
+        return try JSONSerialization.data(withJSONObject: await request(path, fields))
+    }
+
+    private func checkEquipmentAdmin(unit: String, stamp: Int) async throws {
+        guard token?.isEmpty == false else { throw HubError.unauthorized }
+        guard MemoryAdvertisement.identity(unit) == unit, expectedUnit == nil || expectedUnit == unit else {
+            throw HubError.invalidAddress
+        }
+        try Task.checkCancellation()
         struct Identity: Decodable { let auth_enabled: Bool; let role, hub_id: String }
         let status = try await request("status")
         guard let identity = try? JSONDecoder().decode(Identity.self, from: JSONSerialization.data(withJSONObject: status))
         else { throw HubError.invalidResponse }
         guard stamp == generation, token != nil, identity.auth_enabled, identity.hub_id == unit else {
-            throw HubError.rejected("Hub changed. Select the Hub again before pairing.")
+            throw HubError.rejected("Hub changed. Select the Hub again before continuing.")
         }
         guard identity.role == "admin" else { throw HubError.http(403) }
         try Task.checkCancellation()
-        return try JSONSerialization.data(withJSONObject: await request(path, fields))
+    }
+
+    public func writeEquipmentPlugin(_ path: String, unit: String, payload: Data) async throws -> Data {
+        try await checkEquipmentAdmin(unit: unit, stamp: generation)
+        return try await equipmentPlugins(path, payload: payload)
     }
 
     public func mapperRequest(_ route:String, slot:Int, payload:Data?) async throws -> Data {

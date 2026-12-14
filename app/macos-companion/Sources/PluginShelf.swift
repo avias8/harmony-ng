@@ -10,19 +10,19 @@
   }
 
   private struct PluginRow: Decodable, Identifiable, Equatable {
-    struct Plan: Decodable, Equatable {
+    struct Plan: Codable, Equatable {
       let title, route, body: String
     }
     let id, name, detail, state, source: String
     let input, installed: Bool
     let fit, usage: String?
-    let blocked: Bool?
+    let blocked, setupReady: Bool?
 
     // Resource snapshots fluctuate. Only compare the actionable plugin identity.
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.id == rhs.id && lhs.name == rhs.name && lhs.detail == rhs.detail &&
         lhs.state == rhs.state && lhs.source == rhs.source && lhs.input == rhs.input &&
-        lhs.installed == rhs.installed && lhs.actions == rhs.actions
+        lhs.installed == rhs.installed && lhs.setupReady == rhs.setupReady && lhs.actions == rhs.actions
     }
     let actions: [Plan]
   }
@@ -34,6 +34,7 @@
     let shelf: Shelf
     private struct Catalog: Decodable {
       let rows: [PluginRow]
+      let bridge: PluginRow?
       let storage, memory: String
     }
     private struct Confirm: Identifiable {
@@ -47,13 +48,15 @@
     @State private var pairingHome = false
     @State private var pairingTV = false
     @State private var catalog: Catalog?
+    // Keep the original inventory in this sheet only, never in preferences or diagnostics.
+    @State private var inventorySnapshot: Data?
     @State private var rows: [PluginRow] = []
     @State private var pending: Confirm?
     @State private var busy = false
     @State private var message: String?
     @State private var hubID: String?
     @State private var offline = false
-    @MainActor private func fetch() async throws -> [PluginRow] {
+    @MainActor private func fetch(_ planned: Confirm? = nil, receipt: Data? = nil) async throws -> [PluginRow] {
       guard api === session.api, session.admin else { throw HubError.unauthorized }
       let status =
         try JSONSerialization.jsonObject(with: await api.equipmentPlugins("status"))
@@ -86,14 +89,25 @@
         catch { /* Optional diagnostics. */ }
       }
       guard session.api === api else { throw CancellationError() }
-      let input = try JSONSerialization.data(withJSONObject: [
-        "catalog": [
-          "hub": inventory, "system": system,
-          "market": try JSONSerialization.jsonObject(with: market),
+      var request: [String: Any] = [
+        "hub": inventory, "system": system,
+        "market": try JSONSerialization.jsonObject(with: market)
+      ]
+      let baseline = try JSONSerialization.data(withJSONObject: request)
+      if let planned {
+        guard let inventorySnapshot else { throw HubError.invalidResponse }
+        var check: [String: Any] = [
+          "id": planned.row.id, "phase": receipt == nil ? "preflight" : "readback",
+          "before": try JSONSerialization.jsonObject(with: inventorySnapshot),
+          "plan": try JSONSerialization.jsonObject(with: JSONEncoder().encode(planned.plan))
         ]
-      ])
+        if let receipt { check["receipt"] = try JSONSerialization.jsonObject(with: receipt) }
+        request["check"] = check
+      }
+      let input = try JSONSerialization.data(withJSONObject: ["catalog": request])
       let snapshot = try JSONDecoder().decode(Catalog.self, from: renderInput(input))
       hubName = status?["hub_name"] as? String ?? "Harmony Hub"
+      inventorySnapshot = baseline
       catalog = snapshot
       return snapshot.rows.filter { $0.input == (shelf == .inputs) }
     }
@@ -104,25 +118,30 @@
       defer { busy = false }
       var sent = false
       do {
-        rows = try await fetch()
+        rows = try await fetch(confirmed)
         guard let confirmed else { return }
-        guard session.api === api, rows.contains(confirmed.row),
+        let bridgeSelected = shelf == .devices && catalog?.bridge == confirmed.row
+        guard session.api === api, session.admin, let hubID,
+          (rows.contains(confirmed.row) || bridgeSelected),
           confirmed.row.actions.contains(confirmed.plan)
         else {
           throw HubError.rejected("The plugin changed. Review the refreshed list.")
         }
         try Task.checkCancellation()
         sent = true
-        _ = try await api.equipmentPlugins(
-          confirmed.plan.route, payload: Data(confirmed.plan.body.utf8))
-        rows = try await fetch()
-        message = "Request processed. Check the updated plugin status below."
+        let receipt = try await api.writeEquipmentPlugin(
+          confirmed.plan.route, unit: hubID, payload: Data(confirmed.plan.body.utf8))
+        rows = try await fetch(confirmed, receipt: receipt)
+        message = "Verified the change to \(confirmed.row.name) on \(hubName)."
       } catch {
         rows = []
         catalog = nil
+        inventorySnapshot = nil
         message =
           sent
-          ? "Plugin change unconfirmed. Refresh before trying again." : HubError.message(for: error)
+          ? "Plugin change unconfirmed. Refresh before trying again."
+          : (confirmed != nil && error as? HubError == nil
+            ? "Couldn’t verify the plugin. Refresh before trying again." : HubError.message(for: error))
         if session.api === api, error as? HubError == .unauthorized { session.failure(error) }
       }
     }
@@ -130,7 +149,8 @@
       let open = expanded == row.id
       let good = row.fit == "Likely to fit"
       let tint: Color = row.input ? .purple : .cyan
-      let symbol = row.input ? "av.remote" : row.id == "apple-tv" ? "appletv" : "hifispeaker.2"
+      let symbol = row.input ? "av.remote" : row.id == "apple-tv" ? "appletv"
+        : row.id == "harmony-matter" ? "house.fill" : "hifispeaker.2"
       return VStack(alignment: .leading, spacing: 10) {
         HStack(spacing: 12) {
           Button {
@@ -153,17 +173,21 @@
               Image(systemName: open ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
             }.contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityHint("Show or hide plugin details")
-          if row.id == "apple-tv" && row.installed && !row.input {
+          if row.id == "apple-tv" && row.setupReady == true && !row.input {
             Button("Set up") { pairingTV = true }
               .accessibilityLabel("Set up Apple TV")
           }
-          if row.id == "harmony-matter" && row.installed && !row.input {
+          if row.id == "harmony-matter" && row.setupReady == true && !row.input {
             Button("Pair a home") { pairingHome = true }
           }
           ForEach(row.actions.filter { $0.title != "Remove" }, id: \.title) { plan in
             Button(plan.title) { pending = Confirm(row: row, plan: plan) }
               .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
           }
+        }
+        if open && row.installed && row.setupReady != true && ["harmony-matter", "apple-tv"].contains(row.id) {
+          Text("Check the plugin version, source and status in Hub setup before pairing.")
+            .font(.callout).foregroundStyle(.secondary)
         }
         if open && !row.detail.isEmpty { Text(row.detail).fixedSize(horizontal: false, vertical: true) }
         if (showUsage || open), let usage = row.usage, !usage.isEmpty {
@@ -222,7 +246,13 @@
                 }.monospacedDigit().padding(14).background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
               }
             }
-            if rows.isEmpty && !busy && message == nil { Text("No plugins available for this Hub.") }
+            if shelf == .devices, let bridge = catalog?.bridge {
+              Text("Smart home").font(.title3.bold()).padding(.top, 4)
+              item(bridge).background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
+            }
+            if rows.isEmpty && !busy && message == nil && (shelf == .inputs || catalog?.bridge == nil) {
+              Text("No plugins available for this Hub.")
+            }
             group(true)
             group(false)
             Text(shelf == .inputs ? "Open Handsets to pair and map your remote." : "Choose Set up on Apple TV to pair it or combine it with an infrared device.")
@@ -257,7 +287,12 @@
                 try JSONSerialization.jsonObject(with: body) as? [String: String] ==
                   ["id": "harmony-matter", "action": "restart"] else { throw HubError.invalidAddress }
             } else if !["plugins", "status"].contains(route) { throw HubError.invalidAddress }
-            let data = try await api.equipmentPlugins(route, payload: body)
+            let data: Data
+            if let body {
+              data = try await api.writeEquipmentPlugin(route, unit: id, payload: body)
+            } else {
+              data = try await api.equipmentPlugins(route)
+            }
             guard session.api === api, session.admin else { throw CancellationError() }
             if route == "status" {
               guard (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["hub_id"] as? String == id

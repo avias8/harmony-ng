@@ -393,14 +393,17 @@ private func memoryTXT(_ fields: String...) -> Data {
 @Test func macTelevisionWriterRechecksIdentityAndRole() async throws {
     let data = Data(#"{"id":"apple-tv","host":"tv.invalid","action":"start"}"#.utf8)
     for (host, expected) in [
-        ("tv-moved.invalid", HubError.rejected("Hub changed. Select the Hub again before pairing.")),
-        ("tv-open.invalid", .rejected("Hub changed. Select the Hub again before pairing.")),
+        ("tv-moved.invalid", HubError.rejected("Hub changed. Select the Hub again before continuing.")),
+        ("tv-open.invalid", .rejected("Hub changed. Select the Hub again before continuing.")),
         ("tv-user.invalid", .http(403)), ("legacy.invalid", .invalidResponse)
     ] {
         let client = try fixture(host)
         await client.resumeSession(token: "token", unitID: "fixture-TV")
         await #expect(throws: expected) {
             try await client.appleTVEquipment("pair", unit: "fixture-TV", body: data)
+        }
+        await #expect(throws: expected) {
+            try await client.writeEquipmentPlugin("plugins/action", unit: "fixture-TV", payload: Data(#"{"action":"restart","id":"harmony-matter"}"#.utf8))
         }
         #expect(await client.sessionToken() == "token")
     }

@@ -67,7 +67,8 @@ import Testing
     await setup.load()
     setup.use(try #require(setup.saved.first))
     #expect(setup.choice?.kind == "use")
-    setup.choice = try #require(setup.options.first { $0.kind == "combine" })
+    let combine = try #require(setup.options.first { $0.kind == "combine" })
+    setup.choice = combine
     #expect(writes.isEmpty)
     return setup
   }
