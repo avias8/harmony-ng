@@ -220,7 +220,10 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
             export::export(&mut remote,unit,&dir,&mut notify)
         }
         Backend::Simulated=>{
+            #[cfg(not(test))]
             let dir=std::env::temp_dir().join("Harmony-NG Preview").join("Simulated Hub");
+            #[cfg(test)]
+            let dir=tests::fixture_dir();
             let case=match selected.rehearsal {
                 Some(Rehearsal::Files(case))=>case,
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,

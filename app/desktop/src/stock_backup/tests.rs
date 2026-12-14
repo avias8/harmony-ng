@@ -1,6 +1,15 @@
 use super::*;
 use gpui::TestAppContext;
 
+// Each single-threaded GPUI test gets a private output directory. A parallel
+// test must never race a preview that damages or deletes its own checksum.
+pub(super) fn fixture_dir() -> PathBuf {
+    thread_local! {
+        static DIR: tempfile::TempDir = tempfile::tempdir().expect("temporary fixture directory");
+    }
+    DIR.with(|dir| dir.path().to_owned())
+}
+
 fn settle(app: &mut TestAppContext) {
     app.run_until_parked();
     app.executor().advance_clock(Duration::from_secs(1));
@@ -21,11 +30,7 @@ fn sample(view: &Setup) -> Receipt {
 
 // Each sample was created by this specific preview with create_new.
 fn discard_sample(r: &Receipt) {
-    assert!(r.path().starts_with(
-        std::env::temp_dir()
-            .join("Harmony-NG Preview")
-            .join("Simulated Hub")
-    ));
+    assert!(r.path().starts_with(fixture_dir()));
     std::fs::remove_file(r.path().with_extension("tar.sha256")).unwrap();
     std::fs::remove_file(r.path()).unwrap();
 }
@@ -109,10 +114,10 @@ fn failures_cannot_continue_even_after_retry() {
             win.update(&mut app, |this, w, cx| {
                 this.on_submit(&Submit, w, cx);
                 this.continue_from_backup(cx);
-                assert!(
-                    matches!(&this.stock_backup,Some(Page::Failed(f)) if f.stop.title==title),
-                    "{case}"
-                );
+                let Some(Page::Failed(failure)) = &this.stock_backup else {
+                    panic!("{case} did not stop on the backup failure screen")
+                };
+                assert_eq!(failure.stop.title, title, "{case}, first attempt = {retry}");
                 idle(this);
                 if retry {
                     this.retry_backup(cx);
