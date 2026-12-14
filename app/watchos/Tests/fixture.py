@@ -23,6 +23,14 @@ DEVICES = [
     {"id": "sound", "name": "Soundbar", "type": "Audio",
      "commands": ["VolumeUp", "VolumeDown", "Mute", "Play", "Pause", "Stop"]},
 ]
+# The screen-equipped primary remote is deliberately not the first entry.
+HANDSETS = [
+    {"slot": 3, "active": True, "model": "Companion",
+     "link": {"last_seen_s": 480}, "battery": {"percent": 12}},
+    {"slot": 1, "active": True, "model": "Elite", "has_screen": True,
+     "link": {"last_seen_s": 12}, "battery": {"percent": 86}},
+    {"slot": 2, "active": True, "model": "Smart Control"},
+]
 TOKEN = "pat_" + "a" * 32
 SESSION = "fixture"
 TOKEN_ID = "tok_1234abcd"
@@ -45,7 +53,7 @@ class Hub(BaseHTTPRequestHandler):
         return self.headers.get("Test-Mode")
 
     def allowed(self):
-        if self.mode == "offline":
+        if self.mode == "offline" or self.server.offline:
             self.reply({}, 503)
             return False
         if self.mode == "revoked":
@@ -96,14 +104,18 @@ class Hub(BaseHTTPRequestHandler):
             return self.reply({}, 400)
         data = {
             "/api/auth/me": {"auth_enabled":True,"authenticated":True},
-            "/api/bt-status": {"running": True, "bd_remote": {"addr":"02:00:00:00:00:01","connected":True,"scoped_mapping":True}},
+            "/api/bt-status": {
+                "running": True,
+                "bd_remote": {"addr": "02:00:00:00:00:01", "connected": True, "scoped_mapping": True},
+                "remote": {"addr": "02:00:00:00:00:02", "connected": False},
+            },
             "/api/remote-mapping": {"activities":{"-1":{"ps3:red":{"deviceId":"lights","command":"Button1"}}}},
             "/api/status": {"version":"4.0.3","mem_total_kb":61000,"hub_name": "Living Room", "role": "user" if self.mode == "operator" else "admin",
                             "auth_enabled": self.server.protected and self.mode != "open"},
             "/api/activities": {"activities": ACTIVITIES},
             "/api/inventory": {"devices": DEVICES + [{"id":"lights","plugin":"harmony-matter","name":"Lights","commands":[{"name":"Button1","label":"Reading lights"}]}]},
             "/api/activity": {"activity": active, "state": state},
-            "/api/rf/status": {"slots": [{"slot": 3, "active": True}, {"slot": 1, "active": True, "has_screen": True}]},
+            "/api/rf/status": {"slots": HANDSETS},
             "/api/rf-mapping?slot=1": {"activities": {"2": {"PlayPause": {
                 "deviceId": "player", "command": "PlayPause", "commandId": "pp",
                 "transport": "plugin", "plugin": "apple_tv"
@@ -125,7 +137,12 @@ class Hub(BaseHTTPRequestHandler):
             self.post_response(body)
 
     def post_response(self, body):
+        if self.path in ("/test/offline", "/test/online") and not self.server.protected:
+            # Keep command history across an outage so UI tests can detect replay.
+            self.server.offline = self.path == "/test/offline"
+            return self.reply({"ok": True})
         if self.path == "/test/reset" and not self.server.protected:
+            self.server.offline = False
             self.server.current = "2"
             self.server.until = 0
             self.server.timer = 0
@@ -203,6 +220,7 @@ def server(port, protected):
     hub = ThreadingHTTPServer(("127.0.0.1", port), Hub)
     hub.state_lock = Lock()
     hub.protected = protected
+    hub.offline = False
     hub.session = hub.saved = False
     hub.polls = 0
     hub.current = "2"

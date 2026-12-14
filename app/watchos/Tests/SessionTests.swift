@@ -222,7 +222,12 @@ import XCTest
         let model = await login(remember: false)
         XCTAssertEqual(model.hub?.firmware, "4.0.3")
         XCTAssertEqual(model.bluetooth?.paired, true)
+        XCTAssertEqual(model.bluetooth?.connected, true)
+        XCTAssertEqual(model.bluetooth?.hasHandset, true)
+        XCTAssertEqual(model.bluetooth?.handsetConnected, false)
         XCTAssertEqual(model.bluetooth?.scopedMapping, true)
+        XCTAssertEqual(model.handsets.map(\.battery), [12, 86, nil])
+        XCTAssertEqual(model.handsets.map(\.linkSummary), ["Last seen 8 min ago", "Seen recently", "Link unknown"])
         model.leave()
         XCTAssertNil(model.bluetooth)
         XCTAssertTrue(model.handsets.isEmpty)
@@ -246,6 +251,21 @@ import XCTest
         XCTAssertFalse(starting.ready)
         await starting.choose(nil)
         starting.tap("Select", on: target)
+    }
+
+    func testPlaybackUsesOnlyResolvedCommands() {
+        func rows(_ commands: String...) -> [[Playback]] {
+            Playback.rows(available: commands.contains)
+        }
+        XCTAssertEqual(rows("Menu", "Home"), [])
+        XCTAssertEqual(rows("VolumeUp"), [[.louder]])
+        XCTAssertEqual(rows("Play", "Pause", "Stop", "VolumeDown", "VolumeMute", "VolumeUp"),
+                       [[.play, .pause, .stop], [.quieter, .mute, .louder]])
+        XCTAssertEqual(rows("PlayPause", "Play", "Pause", "Stop", "Rewind", "FastForward"),
+                       [[.rewind, .playPause, .forward], [.stop]])
+        XCTAssertEqual(rows("PlayPause", "Pause"), [[.playPause, .pause]])
+        XCTAssertEqual(rows("Play", "Pause", "Stop", "Rewind", "ChannelDown", "ChannelUp"),
+                       [[.rewind, .play], [.previousChannel, .pause, .stop, .nextChannel]])
     }
 
     func testMappedCommandKeepsTransportAndHandlesRevocation() async throws {

@@ -10,15 +10,16 @@ import XCTest
         add(image)
     }
 
-    private func resetHub() async throws {
+    private func setFixture(_ action: String = "reset") async throws {
         continueAfterFailure = false
-        var request = URLRequest(url: demo.appendingPathComponent("reset"))
+        var request = URLRequest(url: demo.appendingPathComponent(action))
         request.httpMethod = "POST"
-        _ = try await URLSession.shared.data(for: request)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
 
     private func launch() async throws -> XCUIApplication {
-        try await resetHub()
+        try await setFixture()
         let app = XCUIApplication()
         app.launchArguments = ["-fixture", "-resetFixture"]
         app.launch()
@@ -26,9 +27,23 @@ import XCTest
         return app
     }
 
-    private func events() async throws -> [[String]] {
-        let (data, _) = try await URLSession.shared.data(from: demo.appendingPathComponent("events"))
-        return try JSONDecoder().decode([[String]].self, from: data)
+    private func events(waitFor count: Int = 0) async throws -> [[String]] {
+        // Only poll the fixture journal. Never repeat a tap to wait for delivery.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+        while true {
+            let (data, _) = try await URLSession.shared.data(from: demo.appendingPathComponent("events"))
+            let sent = try JSONDecoder().decode([[String]].self, from: data)
+            if sent.count >= count || ContinuousClock.now >= deadline { return sent }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    // A full swipe can coast past several rows on watchOS. Hold at the end
+    // of a short drag to keep the next group of controls on screen.
+    private func scrollHalfScreen(_ app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.84))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
     }
 
     private func showActivities(_ app: XCUIApplication) -> Bool {
@@ -45,7 +60,7 @@ import XCTest
     }
 
     func testAddFirstHub() async throws {
-        try await resetHub()
+        try await setFixture()
         let app = XCUIApplication()
         app.launchArguments = ["-fixture", "-resetFixture", "-emptyFixture"]
         app.launch()
@@ -59,8 +74,68 @@ import XCTest
         let connect = app.buttons["Connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 6))
         XCTAssertTrue(connect.isEnabled)
+        capture("Address")
+        app.buttons["Check address"].tap()
+        let summary = app.staticTexts.containing(NSPredicate(format: "label CONTAINS '64 MB RAM'")).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["key-Select"].exists)
+        capture("AddressCheck")
+        XCTAssertLessThanOrEqual(summary.frame.maxY, app.frame.maxY)
+        XCTAssertTrue(connect.isHittable)
         connect.tap()
         XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 10))
+    }
+
+    func testHubIDPreview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "-resetFixture", "-emptyFixture"]
+        app.launch()
+        let byID = app.switches["Use Hub ID"]
+        XCTAssertTrue(byID.waitForExistence(timeout: 10))
+        byID.tap()
+        app.textFields["Hub ID"].tap()
+        app.typeText("studio")
+        if app.buttons["Done"].exists { app.buttons["Done"].tap() }
+        XCTAssertTrue(app.staticTexts["harmony-ng-studio.local"].waitForExistence(timeout: 4))
+        let connect = app.buttons["Connect"]
+        XCTAssertTrue(connect.isEnabled)
+        capture("HubID")
+        XCTAssertLessThanOrEqual(connect.frame.maxY, app.frame.maxY)
+    }
+
+    func testLargerTextRemote() async throws {
+        try await setFixture()
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "-resetFixture",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 10))
+        var frames: [CGRect] = []
+        for key in ["Select", "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight",
+                    "Back", "Home", "Menu", "VolumeMute"] {
+            let button = app.buttons["key-" + key]
+            XCTAssertTrue(button.isHittable)
+            let frame = button.frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 32, key)
+            // Allow fractional point rounding when XCTest reports adjacent frames.
+            XCTAssertFalse(frames.contains { $0.intersects(frame.insetBy(dx: 1, dy: 1)) }, key)
+            frames.append(frame)
+        }
+        capture("LargeNavigation")
+        guard showActivities(app) else { return XCTFail("Could not open Activities with larger text") }
+        capture("LargeActivities")
+    }
+
+    func testRingAndCornerShortcuts() async throws {
+        let app = try await launch()
+        for key in ["Back", "DirectionUp", "Home", "DirectionLeft", "Select", "DirectionRight",
+                    "Menu", "DirectionDown", "VolumeMute"] {
+            app.buttons["key-" + key].tap()
+        }
+        let expected = ["Back", "Up", "Home", "Left", "Select", "Right", "Menu", "Down"].map { ["player", $0] }
+        let sent = try await events(waitFor: expected.count + 1)
+        XCTAssertEqual(sent, expected + [["sound", "Mute"]])
     }
 
     func testNavigationVolumePlaybackAndCommands() async throws {
@@ -74,6 +149,7 @@ import XCTest
         XCTAssertTrue(first.contains(["sound", "VolumeUp"]), "\(first)")
         app.swipeLeft()
         XCTAssertTrue(app.buttons["key-PlayPause"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["key-ChannelUp"].exists)
         capture("Playback")
         app.buttons["key-PlayPause"].tap()
         app.buttons["key-VolumeDown"].tap()
@@ -81,6 +157,10 @@ import XCTest
         let commands = app.buttons["All commands"]
         XCTAssertTrue(commands.waitForExistence(timeout: 4))
         capture("More")
+        let before = try await events()
+        XCUIDevice.shared.rotateDigitalCrown(delta: -0.3)
+        let after = try await events()
+        XCTAssertEqual(before, after, "The Crown must not send commands on More.")
         commands.tap()
         XCTAssertTrue(app.buttons["Up"].waitForExistence(timeout: 4))
         capture("Commands")
@@ -90,6 +170,48 @@ import XCTest
         XCTAssertEqual(Array(sent.suffix(3)), [["player", "PlayPause"], ["sound", "VolumeDown"], ["player", "Up"]])
     }
 
+    func testOfflineRetryDoesNotReplayInput() async throws {
+        let app = try await launch()
+        app.buttons["key-Select"].tap()
+        let initial = try await events(waitFor: 1)
+        XCTAssertEqual(initial, [["player", "Select"]])
+        try await setFixture("offline")
+        let retry = app.buttons["Retry Hub"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 9))
+        XCTAssertFalse(app.buttons["key-Select"].exists)
+        capture("Offline")
+        XCUIDevice.shared.rotateDigitalCrown(delta: 0.3)
+        try await setFixture("online")
+        retry.tap()
+        XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 6))
+        let sent = try await events()
+        XCTAssertEqual(sent, initial)
+    }
+
+    func testHandsetDetails() async throws {
+        try await setFixture()
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "-resetFixture", "-home"]
+        app.launch()
+        let status = app.navigationBars.buttons.matching(identifier: "hub-connection").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.label.contains("Connected"))
+        let remotes = app.buttons["Remotes"]
+        for _ in 0..<3 where !remotes.isHittable { app.swipeUp() }
+        remotes.tap()
+        let rows = app.descendants(matching: .any)
+        let low = rows["handset-3"]
+        XCTAssertTrue(low.waitForExistence(timeout: 5))
+        XCTAssertTrue(low.label.contains("Low battery, 12 percent"), low.label)
+        XCTAssertTrue(low.label.contains("Last seen 8 min ago"), low.label)
+        XCTAssertTrue(rows["handset-1"].label.contains("86 percent"))
+        capture("Remotes")
+        scrollHalfScreen(app)
+        XCTAssertTrue(rows["handset-2"].label.contains("Battery unknown"))
+        scrollHalfScreen(app)
+        capture("Bluetooth")
+    }
+
     func testProtectedHubForm() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -97,15 +219,22 @@ import XCTest
         app.launch()
         let recent = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Living Room'")).firstMatch
         XCTAssertTrue(recent.waitForExistence(timeout: 10))
+        capture("Hubs")
+        app.buttons["Check saved Hubs"].tap()
+        let result = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Sign-in required'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 6))
+        capture("Checked")
         recent.tap()
         XCTAssertTrue(app.buttons["AutoFill"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["http://127.0.0.1:18290"].exists)
         capture("SignIn")
-        app.swipeUp()
+        scrollHalfScreen(app)
         XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
+        capture("Account")
         XCTAssertFalse(app.buttons["Sign in once"].isEnabled)
-        app.swipeUp()
-        app.buttons["Change Hub"].tap()
+        let changeHub = app.buttons["Change Hub"]
+        for _ in 0..<3 where !changeHub.isHittable { app.swipeUp() }
+        changeHub.tap()
         XCTAssertTrue(recent.waitForExistence(timeout: 4))
     }
 
@@ -138,6 +267,8 @@ import XCTest
         for _ in 0..<3 where !settings.isHittable { app.swipeUp() }
         XCTAssertTrue(settings.isHittable)
         settings.tap()
+        XCTAssertTrue(app.staticTexts["64 MB RAM"].waitForExistence(timeout: 5))
+        capture("Hub")
         let signOut = app.buttons["Sign out"]
         if !signOut.isHittable { app.swipeUp() }
         XCTAssertTrue(signOut.waitForExistence(timeout: 4))
@@ -172,6 +303,8 @@ import XCTest
         XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 8))
         app.buttons["key-Select"].tap()
         app.swipeLeft()
+        XCTAssertTrue(app.buttons["key-ChannelUp"].waitForExistence(timeout: 4))
+        capture("Channels")
         app.swipeLeft()
         let off = app.buttons["Power off"]
         XCTAssertTrue(off.waitForExistence(timeout: 5))
@@ -189,6 +322,8 @@ import XCTest
         XCTAssertTrue(sound.waitForExistence(timeout: 4))
         sound.tap()
         XCTAssertTrue(app.buttons["key-VolumeUp"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["key-Stop"].isHittable)
+        XCTAssertFalse(app.buttons["key-Rewind"].exists)
         capture("Soundbar")
         app.buttons["key-VolumeUp"].tap()
         try await Task.sleep(for: .milliseconds(300))
