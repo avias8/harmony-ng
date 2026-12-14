@@ -4659,7 +4659,7 @@ harmony_send_command:
     </section>
 
     <!-- Plugins & Marketplace View -->
-    <section id="view-plugins" class="view-panel">
+    <section id="view-plugins" class="view-panel pl-library">
       <button type="button" class="btn btn-sm btn-ghost btn-back-settings"
         style="display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -4667,58 +4667,32 @@ harmony_send_command:
         </svg>
         <span data-i18n="back_to_settings">Back to Settings</span>
       </button>
-      <div class="section-head" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
-        <div>
-          <h2 data-i18n="plg_nav_title">Plugins & Marketplace</h2>
-          <div class="section-lead" data-i18n="plugins_lead">Community drivers and device integrations.</div>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <input type="file" id="pluginArchiveFileInput" accept=".tar.gz,.tgz" style="display: none;">
-          <button type="button" class="btn btn-sm btn-outline" id="btnDevDownloadPlugin" data-i18n="plg_dev_download_short">📥 Dev Download</button>
-          <button type="button" class="btn btn-sm btn-outline" id="btnUploadPluginArchive" data-i18n="plg_upload_archive">Upload Archive (.tar.gz)</button>
-          <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshPlugins" data-i18n="plg_refresh">↻ Refresh</button>
-        </div>
+      <div class="pl-heading">
+        <h2 data-i18n="plg_lib_title">Plugin library</h2>
+        <button type="button" class="pl-button" id="btnRefreshPlugins" data-i18n="plg_refresh">Refresh</button>
+        <details class="pl-tools">
+          <summary class="pl-button" data-i18n="plg_lib_tools">More options</summary>
+          <div>
+            <input type="file" id="pluginArchiveFileInput" accept=".tar.gz,.tgz" hidden>
+            <button type="button" class="pl-button" id="btnUploadPluginArchive" data-i18n="plg_upload_archive">Upload archive</button>
+            <button type="button" class="pl-button" id="btnDevDownloadPlugin" data-i18n="plg_dev_download_short">Dev download</button>
+          </div>
+        </details>
       </div>
-
-      <!-- Segmented Navigation for Plugins View -->
-      <div class="segmented-nav" style="margin-bottom: 16px;">
-        <button type="button" class="segmented-btn active" data-plugin-tab="installed">
-          <span data-i18n="plg_tab_installed_short">Installed</span>
-        </button>
-        <button type="button" class="segmented-btn" data-plugin-tab="marketplace">
-          <span data-i18n="plg_tab_marketplace_short">Marketplace</span>
-        </button>
-        <button type="button" class="segmented-btn" data-plugin-tab="repos">
-          <span data-i18n="plg_tab_repositories_short">Repositories</span>
-        </button>
+      <div class="pl-capacity" id="pluginStorageBanner" hidden></div>
+      <div class="pl-tabs">
+        <button type="button" aria-pressed="true" data-plugin-tab="installed" data-i18n="plg_tab_installed_short">Installed</button>
+        <button type="button" aria-pressed="false" data-plugin-tab="marketplace" data-i18n="plg_tab_marketplace_short">Marketplace</button>
+        <button type="button" aria-pressed="false" data-plugin-tab="repos" data-i18n="plg_tab_repositories_short">Repositories</button>
       </div>
-
-      <!-- Tab 1: Installed Plugins -->
+      <div id="pluginLibraryFilter" hidden></div>
       <div id="pluginPanelInstalled">
-        <div id="pluginStorageBanner" class="card" style="display: none; margin-bottom: 12px; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px;">
-            <span>💾 <strong data-i18n="plg_hub_storage_lbl">Hub Storage (/data):</strong> <span id="pluginStorageFreeText">--</span> <span data-i18n="plg_of">of</span> <span id="pluginStorageTotalText">--</span></span>
-            <span id="pluginStoragePctText" class="muted mini">--%</span>
-          </div>
-          <div style="width: 100%; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden;">
-            <div id="pluginStorageProgressBar" style="width: 0%; height: 100%; background: var(--primary);"></div>
-          </div>
-        </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-          <h3 style="font-size: 14px; margin: 0; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);" data-i18n="plg_installed_daemons">Installed Daemons</h3>
-          <span id="pluginsStatusBadge" class="badge" data-i18n="loading">Loading...</span>
-        </div>
-        <div id="installedPluginsList"></div>
+        <div id="pluginsStatusBadge" class="pl-count" role="status"></div>
+        <div id="installedPluginsList" class="pl-grid"></div>
       </div>
-
-      <!-- Tab 2: Marketplace Catalog -->
       <div id="pluginPanelMarketplace" style="display: none;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-          <h3 style="font-size: 14px; margin: 0; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);" data-i18n="plg_available_plugins">Available Community Plugins</h3>
-        </div>
-        <div id="marketplaceCatalogList"></div>
+        <div id="marketplaceCatalogList" class="pl-grid"></div>
       </div>
-
       <!-- Tab 3: Repositories -->
       <div id="pluginPanelRepos" style="display: none;">
         <div class="card" style="margin-bottom: 14px; padding: 14px;">

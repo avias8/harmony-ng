@@ -1,3 +1,4 @@
+import { libraryFilter, presentCard, sameConnection, summary } from '../../../web-shared/plugin_library.mjs';
 import { HarmonyAppHubsNetwork } from './app_hubs_network.js';
 import { escapeHtml, showToast, showConfirm } from './app_icons_ui.js';
 import { t, tf, tfHtml } from '../i18n.js';
@@ -14,12 +15,36 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
 
   async loadPluginsView() {
     this.bindPluginEvents();
-    await this.refreshPluginsList();
+    this._filterLibrary?.(null, [], true);
+    await this.reloadPluginTab();
+  }
+
+  // Old offers must never become actionable when the new inventory failed.
+  async reloadPluginTab(force = false) {
+    const tab = this.activePluginTab;
+    const market = document.getElementById('marketplaceCatalogList');
+    const repos = document.getElementById('pluginReposList');
+    this._marketRequest = this._repoRequest = null;
+    this.marketplaceCatalog = [];
+    this.pluginRepositories = [];
+    if (market) market.textContent = t('loading');
+    if (repos) repos.textContent = t('loading');
+    this._filterLibrary?.(null);
+    const loaded = await this.refreshPluginsList();
+    if (tab !== this.activePluginTab || !loaded) return;
+    if (tab === 'marketplace') await this.refreshMarketplace(force || !!this._marketplaceStale);
+    if (tab === 'repos') await this.refreshRepositories();
   }
 
   bindPluginEvents() {
     if (this._pluginEventsBound) return;
     this._pluginEventsBound = true;
+
+    const filter = document.getElementById('pluginLibraryFilter');
+    if (filter) this._filterLibrary = libraryFilter(filter, t);
+    window.addEventListener('harmony-lang-changed', () => {
+      if (this.currentTab === 'plugins') this._localizeLibrary?.();
+    });
 
     // Segmented tab switching: installed, marketplace, repos
     document.querySelectorAll('[data-plugin-tab]').forEach(btn => {
@@ -31,13 +56,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
 
     // Refresh button
     document.getElementById('btnRefreshPlugins')?.addEventListener('click', () => {
-      if (this.activePluginTab === 'marketplace') {
-        this.refreshMarketplace(true);
-      } else if (this.activePluginTab === 'repos') {
-        this.refreshRepositories();
-      } else {
-        this.refreshPluginsList();
-      }
+      this.reloadPluginTab(true);
     });
 
     // Upload archive (.tar.gz) button & file input
@@ -55,7 +74,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         const res = await this.client.installPlugin(url.trim(), true);
         if (res && res.error) throw new Error(res.error);
         showToast(t('plg_dev_installed'), 'success');
-        await this.refreshPluginsList();
+        await this.reloadPluginTab();
       } catch (err) {
         showToast(tf('plg_dev_install_failed', { error: err.message }), 'error');
       }
@@ -96,7 +115,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
   switchPluginTab(tab) {
     this.activePluginTab = tab;
     document.querySelectorAll('[data-plugin-tab]').forEach(b => {
-      b.classList.toggle('active', b.getAttribute('data-plugin-tab') === tab);
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-plugin-tab') === tab));
     });
 
     const pInstalled = document.getElementById('pluginPanelInstalled');
@@ -107,9 +126,8 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     if (pMarketplace) pMarketplace.style.display = (tab === 'marketplace') ? 'block' : 'none';
     if (pRepos) pRepos.style.display = (tab === 'repos') ? 'block' : 'none';
 
-    if (tab === 'installed') this.refreshPluginsList();
-    else if (tab === 'marketplace') this.refreshMarketplace(!!this._marketplaceStale);
-    else if (tab === 'repos') this.refreshRepositories();
+    this._filterLibrary?.(null, [], true);
+    return this.reloadPluginTab();
   }
 
   async refreshPluginsList() {
@@ -117,41 +135,56 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     const statusEl = document.getElementById('pluginsStatusBadge');
     if (!container) return;
 
+    const client = this.client, connected = sameConnection(client);
+    const banner = document.getElementById('pluginStorageBanner');
+    const request = this._inventoryRequest = {};
+    this._localizeLibrary = null;
+    const current = () => this.client === client && connected() && request === this._inventoryRequest;
+    if (banner) banner.hidden = true;
+    if (this.activePluginTab === 'installed') this._filterLibrary?.(null);
+    container.textContent = '';
     try {
       if (statusEl) statusEl.textContent = t('loading');
-      const res = await this.client.getPlugins();
-      this.installedPlugins = Array.isArray(res) ? res : (res?.plugins || []);
+      const res = await client.getPlugins();
+      if (!current()) return false;
+      const list = Array.isArray(res) ? res : res?.plugins;
+      if (res?.ok === false || !Array.isArray(list)) throw new Error(t('plg_error'));
+      this.installedPlugins = list.filter(p => p && typeof p.id === 'string' && p.id);
       this.storage = res?.storage || null;
-
-      if (this.storage) {
-        const banner = document.getElementById('pluginStorageBanner');
-        const freeText = document.getElementById('pluginStorageFreeText');
-        const totalText = document.getElementById('pluginStorageTotalText');
-        const pctText = document.getElementById('pluginStoragePctText');
-        const bar = document.getElementById('pluginStorageProgressBar');
-        if (banner && freeText && totalText && pctText && bar) {
-          freeText.textContent = tf('plg_storage_free', { size: this.storage.free_formatted || '0 B' });
-          totalText.textContent = tf('plg_storage_total', { size: this.storage.total_formatted || '0 B' });
-          const pct = this.storage.total_bytes > 0
-            ? Math.round((this.storage.used_bytes / this.storage.total_bytes) * 100)
-            : 0;
-          pctText.textContent = tf('plg_storage_used', { pct });
-          bar.style.width = `${pct}%`;
-          bar.style.background = pct > 90 ? 'var(--danger)' : 'var(--primary)';
-          banner.style.display = 'block';
-        }
-      }
-
-      if (statusEl) {
-        const runningCount = this.installedPlugins.filter(p => p.running).length;
-        statusEl.textContent = tf('plg_count_status', { installed: this.installedPlugins.length, active: runningCount });
-      }
-
+      const translateCapacity = summary(banner, res, this.activeHub?.name, t, client, current);
+      const showCount = () => {
+        const active = this.installedPlugins.filter(p => p.running === true && p.enabled !== false).length;
+        if (statusEl) statusEl.textContent = tf('plg_count_status', { installed: this.installedPlugins.length, active });
+      };
+      showCount();
+      // A language change is local. Keep the filter and don't re-fetch offers,
+      // restart an installation, or disturb an open repository form.
+      this._localizeLibrary = () => {
+        if (!current()) return;
+        translateCapacity?.();
+        showCount();
+        const market = this.activePluginTab === 'marketplace';
+        const list = market ? document.getElementById('marketplaceCatalogList') : container;
+        if (!list || this.activePluginTab === 'repos' || list.querySelector('.btn-install-plugin:disabled, .plugin-enable-toggle:disabled')) return;
+        const open = [...list.querySelectorAll('.pl-card')].findIndex(card => card.classList.contains('pl-open'));
+        if (market && list.querySelector('.pl-card')) this.renderMarketplaceCatalog();
+        else if (!market) this.renderInstalledPlugins();
+        if (open >= 0) list.querySelectorAll('.pl-card')[open]?.querySelector('.pl-more')?.click();
+      };
       this.renderInstalledPlugins();
       this.updateDeviceStudioPluginTypes();
+      return true;
     } catch (err) {
+      if (!current()) return false;
+      this.installedPlugins = [];
+      this.storage = null;
+      if (banner) banner.hidden = true;
       if (statusEl) statusEl.textContent = t('plg_error');
-      container.innerHTML = `<div class="card error" style="padding: 12px; color: var(--danger);">${tfHtml('plg_load_failed', { error: err.message })}</div>`;
+      const message = tfHtml('plg_load_failed', { error: err.message });
+      for (const list of [container, document.getElementById('marketplaceCatalogList'), document.getElementById('pluginReposList')]) {
+        if (list) list.innerHTML = `<div class="card error" role="alert" style="padding:12px;color:var(--danger)">${message}</div>`;
+      }
+      return false;
     }
   }
 
@@ -172,57 +205,35 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     }
 
     container.innerHTML = this.installedPlugins.map(p => {
-      const isRunning = !!p.running;
+      const isRunning = p.running === true;
       const isEnabled = p.enabled !== false;
-      const badgeColor = isRunning ? 'var(--success)' : (isEnabled ? 'var(--warning)' : 'var(--text-muted)');
-      const badgeStyle = `font-size: 11px; border: 1px solid ${badgeColor}; color: ${badgeColor}; background: transparent;`;  // i18n-ok: CSS
-      const badgeText = isRunning ? tf('plg_status_running', { pid: p.pid || '?' }) : (isEnabled ? t('plg_status_stopped') : t('plg_status_disabled'));
-
+      const id = escapeHtml(p.id);
+      const device = p.device_definition;
+      const pairing = p.manifest?.pairing?.supported || p.pairing?.supported;
+      const fields = Array.isArray(device?.config_fields) ? device.config_fields.map(f => f?.label || f?.key).filter(Boolean).join(', ') : '';
       return `
-        <div class="card" style="margin-bottom: 12px; padding: 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px;">
-            <div>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <strong style="font-size: 15px; color: var(--text-main);">${escapeHtml(p.name || p.id)}</strong>
-                <span class="badge" style="${badgeStyle}">${escapeHtml(badgeText)}</span>
-                <span class="muted mini">v${escapeHtml(p.version || '1.0.0')}</span>
-                <span class="badge" style="font-size: 11px; border: 1px solid var(--border); color: var(--text-muted); background: transparent;">💾 ${escapeHtml(p.size_formatted || '0 B')}</span>
-              </div>
-              <div class="muted mini" style="margin-top: 4px;">${escapeHtml(p.description || t('plg_default_desc'))}</div>
-            </div>
-            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px;">
-              <input type="checkbox" class="plugin-enable-toggle" data-plugin-id="${escapeHtml(p.id)}" ${isEnabled ? 'checked' : ''}>
-              <span>${t('plg_enabled')}</span>
-            </label>
+        <article class="pl-card">
+          <div class="pl-primary">
+            ${device ? `<button type="button" class="btn btn-primary btn-plugin-add-dev" data-plugin-id="${id}" ${!isEnabled ? 'disabled' : ''}>${t('plg_add_device')}</button>` : ''}
+            ${pairing ? `<button type="button" class="btn btn-outline btn-plugin-pair-card" data-plugin-id="${id}" ${!isEnabled ? 'disabled' : ''}>${escapeHtml(p.manifest?.pairing?.button_label || p.pairing?.button_label || t('plg_pair_with_tv'))}</button>` : ''}
           </div>
-
-          ${p.device_definition ? `
-            <div style="font-size: 12px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin: 8px 0;">
-              <span class="muted">${t('plg_device_support')}</span> <strong>${escapeHtml(p.device_definition.display_name || p.device_definition.device_type)}</strong>
-              ${Array.isArray(p.device_definition.config_fields) ? `<span class="muted mini" style="margin-left: 6px;">(${escapeHtml(p.device_definition.config_fields.map(f => f?.label || f?.key || '').join(', '))})</span>` : ''}
-            </div>
-          ` : ''}
-
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px;">
-            <div style="display: flex; gap: 6px;">
-              <button type="button" class="btn btn-xs btn-outline btn-plugin-restart" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_restart')}</button>
+          <div class="pl-extra">
+            ${device ? `<div>${t('plg_device_support')} <strong>${escapeHtml(device.display_name || device.device_type)}</strong> ${escapeHtml(fields)}</div>` : ''}
+            <label><input type="checkbox" class="plugin-enable-toggle" data-plugin-id="${id}" ${isEnabled ? 'checked' : ''}> ${t('plg_enabled')}</label>
+            <div class="pl-controls">
+              <button type="button" class="btn btn-outline btn-plugin-restart" data-plugin-id="${id}" ${!isEnabled ? 'disabled' : ''}>${t('plg_restart')}</button>
               ${isRunning
-                ? `<button type="button" class="btn btn-xs btn-outline btn-plugin-stop" data-plugin-id="${escapeHtml(p.id)}">${t('plg_stop')}</button>`
-                : `<button type="button" class="btn btn-xs btn-outline btn-plugin-start" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_start')}</button>`
-              }
-              <button type="button" class="btn btn-xs btn-outline btn-plugin-pull-dev" data-plugin-id="${escapeHtml(p.id)}" title="${t('plg_pull_title')}">${t('plg_pull_btn')}</button>
-              ${p.device_definition ? `
-                <button type="button" class="btn btn-xs btn-primary btn-plugin-add-dev" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_add_device')}</button>
-              ` : ''}
-              ${(p.manifest?.pairing?.supported || p.pairing?.supported) ? `
-                <button type="button" class="btn btn-xs btn-outline btn-plugin-pair-card" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>🔗 ${escapeHtml(p.manifest?.pairing?.button_label || p.pairing?.button_label || t('plg_pair_with_tv'))}</button>
-              ` : ''}
+                ? `<button type="button" class="btn btn-outline btn-plugin-stop" data-plugin-id="${id}">${t('plg_stop')}</button>`
+                : `<button type="button" class="btn btn-outline btn-plugin-start" data-plugin-id="${id}" ${!isEnabled ? 'disabled' : ''}>${t('plg_start')}</button>`}
+              <button type="button" class="btn btn-outline btn-plugin-pull-dev" data-plugin-id="${id}" title="${escapeHtml(t('plg_pull_title'))}">${t('plg_pull_btn')}</button>
+              <button type="button" class="btn btn-plugin-uninstall" data-plugin-id="${id}">${t('plg_uninstall')}</button>
             </div>
-            <button type="button" class="btn btn-xs btn-ghost btn-plugin-uninstall" data-plugin-id="${escapeHtml(p.id)}" style="color: var(--danger);">${t('plg_uninstall')}</button>
           </div>
-        </div>
+        </article>
       `;
     }).join('');
+    container.querySelectorAll('.pl-card').forEach((card, i) => presentCard(card, this.installedPlugins[i], true, t));
+    if (this.activePluginTab === 'installed') this._filterLibrary?.(container, this.installedPlugins);
 
     // Bind action buttons
     container.querySelectorAll('.btn-plugin-pull-dev').forEach(btn => {
@@ -345,15 +356,22 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     const container = document.getElementById('marketplaceCatalogList');
     if (!container) return;
 
+    const client = this.client, connected = sameConnection(client);
+    const request = this._marketRequest = {};
+    const current = () => this.client === client && connected() && request === this._marketRequest;
+    if (this.activePluginTab === 'marketplace') this._filterLibrary?.(null);
     try {
-      container.innerHTML = '<div class="muted mini" style="padding: 16px; text-align: center;">' + t('plg_market_fetching') + '</div>';
-      const res = await this.client.getPluginMarketplace(forceReload);
+      container.textContent = t('plg_market_fetching');
+      const res = await client.getPluginMarketplace(forceReload);
+      if (!current()) return;
       if (forceReload) this._marketplaceStale = false;
+      if (res?.ok === false) throw new Error(t('plg_error'));
       const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
-      // a null or malformed entry of a repository must not break the whole list
-      this.marketplaceCatalog = (Array.isArray(list) ? list : []).filter(item => item && typeof item === 'object' && item.id);
+      this.marketplaceCatalog = (Array.isArray(list) ? list : []).filter(item => item && typeof item.id === 'string' && item.id);
       this.renderMarketplaceCatalog();
     } catch (err) {
+      if (!current()) return;
+      this.marketplaceCatalog = [];
       container.innerHTML = `<div class="card error" style="padding: 12px; color: var(--danger);">${tfHtml('plg_market_load_failed', { error: err.message })}</div>`;
     }
   }
@@ -385,50 +403,34 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         || (installed.compatible === false && item.compatible !== false)));
       const isUpToDate = installed && !isUpdateAvailable;
 
+      const reason = escapeHtml(item.incompatible_reason || '') ||
+        tfHtml('plg_needs_version', { version: String(item.min_harmony_version || '').replace(/^v/, '') });
+      const label = isUpdateAvailable ? tfHtml('plg_update_to', { version: item.version }) : t('plg_install');
       return `
-        <div class="card" style="margin-bottom: 12px; padding: 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
-            <div>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <strong style="font-size: 15px; color: var(--text-main);">${escapeHtml(item.name || item.id)}</strong>
-                <span class="muted mini">v${escapeHtml(item.version || '1.0.0')}</span>
-                ${item.author ? `<span class="muted mini">${tfHtml('plg_by_author', { author: item.author })}</span>` : ''}
-              </div>
-              <div class="muted mini" style="margin-top: 4px;">${escapeHtml(item.description || t('plg_default_desc_short'))}</div>
-            </div>
-
-            <div>
-              ${isUpToDate
-                ? `<span class="badge" style="color: var(--success); border: 1px solid var(--success); background: transparent;">${t('plg_installed_check')}</span>`
-                : item.compatible === false
-                  ? `<span class="badge" style="color: var(--warning); border: 1px solid var(--warning); background: transparent;" title="${escapeHtml(item.incompatible_reason || '')}">${escapeHtml(item.incompatible_reason || '') || tfHtml('plg_needs_version', { version: String(item.min_harmony_version || '').replace(/^v/, '') })}</span>`
-                : (isUpdateAvailable
-                  ? `<button type="button" class="btn btn-xs btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}">${tfHtml('plg_update_to', { version: item.version })}</button>`
-                  : `<button type="button" class="btn btn-xs btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}">${t('plg_install')}</button>`
-                )
-              }
-            </div>
+        <article class="pl-card">
+          <div class="pl-primary">
+            ${item.compatible === false
+              ? `<span class="pl-warning">${reason}</span>`
+              : isUpToDate ? `<span class="pl-done">${t('plg_lib_installed')}</span>`
+              : `<button type="button" class="btn btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}">${label}</button>`}
           </div>
-
-          ${item.device_definition ? `
-            <div style="margin-top: 8px; font-size: 12px; color: var(--text-muted);">
-              ${t('plg_supports')} <strong>${escapeHtml(item.device_definition.display_name || item.device_definition.device_type)}</strong>
-            </div>
-          ` : ''}
-        </div>
+          ${item.device_definition ? `<div class="pl-extra">${t('plg_supports')} <strong>${escapeHtml(item.device_definition.display_name || item.device_definition.device_type)}</strong></div>` : ''}
+        </article>
       `;
     }).join('');
+    container.querySelectorAll('.pl-card').forEach((card, i) => presentCard(card, this.marketplaceCatalog[i], false, t));
+    if (this.activePluginTab === 'marketplace') this._filterLibrary?.(container, this.marketplaceCatalog);
 
     container.querySelectorAll('.btn-install-plugin').forEach(btn => {
       btn.addEventListener('click', async () => {
         const url = btn.getAttribute('data-url');
         const id = btn.getAttribute('data-id');
         const sha = btn.getAttribute('data-sha') || '';
+        const label = btn.textContent;
         btn.disabled = true;
         btn.textContent = t('plg_installing_btn');
-        await this.installPluginWithFallback(url, id, sha);
-        btn.disabled = false;
-        btn.textContent = t('plg_install');
+        try { await this.installPluginWithFallback(url, id, sha); }
+        finally { btn.disabled = false; btn.textContent = label; }
       });
     });
   }
@@ -441,8 +443,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       const res = await this.client.installPlugin(downloadUrl);
       if (res && res.error) throw new Error(res.error);
       showToast(tf('plg_installed_ok', { id: pluginId }), 'success');
-      await this.refreshPluginsList();
-      this.switchPluginTab('installed');
+      await this.switchPluginTab('installed');
     } catch (err) {
       // Only when the Hub could not download (502), and only with the published checksum: a
       // refusal (checksum, authentication, flash space) or a timeout (the Hub may still be
@@ -462,8 +463,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         const res = await this.client.installPlugin(base64, false, sha256);
         if (res && res.error) throw new Error(res.error);
         showToast(tf('plg_installed_ok_fallback', { id: pluginId }), 'success');
-        await this.refreshPluginsList();
-        this.switchPluginTab('installed');
+        await this.switchPluginTab('installed');
       } catch (fallbackErr) {
         showToast(tf('plg_installation_failed', { error: fallbackErr.message }), 'error');
         return fallbackErr.message || 'failed';
@@ -489,8 +489,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       const res = await this.client.installPlugin(base64, true);
       if (res && res.error) throw new Error(res.error);
       showToast(t('plg_archive_installed'), 'success');
-      await this.refreshPluginsList();
-      this.switchPluginTab('installed');
+      await this.switchPluginTab('installed');
     } catch (err) {
       showToast(tf('plg_archive_failed', { error: err.message }), 'error');
     }
@@ -526,11 +525,17 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     const container = document.getElementById('pluginReposList');
     if (!container) return;
 
+    const client = this.client, connected = sameConnection(client);
+    const request = this._repoRequest = {};
+    const current = () => this.client === client && connected() && request === this._repoRequest;
     try {
-      const res = await this.client.getPluginRepositories();
-      this.pluginRepositories = Array.isArray(res) ? res : (res?.repositories || []);
+      const res = await client.getPluginRepositories();
+      if (!current()) return;
+      const entries = Array.isArray(res) ? res : res?.repositories;
+      this.pluginRepositories = Array.isArray(entries) ? entries.filter(url => typeof url === 'string') : [];
       this.renderRepositories();
     } catch (err) {
+      if (!current()) return;
       container.innerHTML = `<div class="card error" style="padding: 12px; color: var(--danger);">${tfHtml('plg_repos_load_failed', { error: err.message })}</div>`;
     }
   }
@@ -656,6 +661,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     let entry = null;
     try {
       const res = await this.client.getPluginMarketplace();
+      if (res?.ok === false) throw new Error(t('plg_error'));
       const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
       entry = list.find(p => p && p.id === pluginId && p.compatible !== false) || null;
     } catch (_) { /* reported below */ }
