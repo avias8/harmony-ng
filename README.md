@@ -32,8 +32,8 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 ## Upstream Convergence Tracker (`iranl/harmony-ng:main`)
 
 > [!NOTE]
-> - **Upstream baseline**: `iranl/harmony-ng:main` @ `8c8f1d8a` (*roadmap v0.50*)
-> - **Fork branch**: Consolidated `avias8/harmony-ng:main` (**0 commits behind** `8c8f1d8a`, unifying Windows, macOS, Linux, Apple, and firmware fork work)
+> - **Upstream baseline**: `iranl/harmony-ng:main` @ `de80e9f0` (*roadmap v0.51*, through [#546](https://github.com/iranl/harmony-ng/pull/546): IR lab, Send all, capture monitor and USB storage)
+> - **Fork branch**: Consolidated `avias8/harmony-ng:main` (**0 commits behind** `de80e9f0`, unifying Windows, macOS, Linux, Apple, and firmware fork work)
 > - **Objective**: Land fork capabilities upstream in ordered waves until `iranl/harmony-ng:main` can completely take over Hub firmware, OTA feeds, plugin registries, and native clients—retiring the hard fork without stranding deployed Hubs.
 
 ### Major Deviation Status
@@ -51,7 +51,8 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 ### Upstream Takeover Checklist
 
 #### Wave 0 — Already Converged
-- [x] Sync kernel 6.18 `CONFIG_IPV6=m` and `/data/harmony/ipv6` gating in `build/kernel6/` — **Achieves**: zero kernel divergence from `iranl/harmony-ng:main`.
+- [x] Sync kernel 6.18 `CONFIG_IPV6=m` and `/data/harmony/ipv6` gating in `build/kernel6/` — merged upstream as [#438](https://github.com/iranl/harmony-ng/pull/438) (`c04dd1ed`, 2026-12-14), including the atomic `ipv6` marker refresh in `plugin_mgr.c`, the `ipv6_available()` check, and `-p 0.0.0.0:22` on every Dropbear start — **Achieves**: zero kernel divergence from `iranl/harmony-ng:main`.
+- [x] Upstream the Hub-side PS3 host profile fix (generic `l2cap_set_security_exempt_handler()` in `btstack.patch`, `ps3_security_exempt()`, LIAC+GIAC, `0000` PIN, and input-agnostic `PS3:<hex>` routing) — merged upstream as [#437](https://github.com/iranl/harmony-ng/pull/437) (`89f911f4`, 2026-12-14) — **Achieves**: a paired PS3 host stays reachable from any input on upstream Hubs.
 - [x] Make clients treat `/api/auth/me` `lifecycle`, mDNS `ram_mb`, `/api/pair-session`, and legacy 31-byte `pat:`/username replies as optional/backward-compatible — **Achieves**: fork Companion and Apple clients already work safely against stock upstream `4.0.x` Hubs.
 
 #### Wave 1 — Standalone Tooling, Auth Hardening & Networking PRs
@@ -60,8 +61,13 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 - [ ] Upstream host tooling (`backup_stock*.py`, `--start-fresh` / `--import-stock-setup`, offline icon extraction, `daemon_transaction.sh`) and `hng` CLI including `hng hub reset-auth` — **Achieves**: delivers owner backups, clean factory re-deploys, and self-service SSH password recovery directly in upstream.
 
 #### Wave 2 — Remote Firmware, RF & Bluetooth Parity PRs
-- [ ] Upstream `hub_btstack` PS3 host-pairing fixes, `bt_bdr.c` (`POST /api/bt-bd-remote`), and `bt_remote.c` held-key / forget fixes — **Achieves**: full PS3 and BD Remote pairing reliability on upstream Hubs.
+- [ ] Upstream `bt_bdr.c` (`POST /api/bt-bd-remote`) and `bt_remote.c` held-key / forget fixes as a separate PR or plugin (the PS3 host-pairing half already landed in [#437](https://github.com/iranl/harmony-ng/pull/437); the maintainer asked for BD Remote input to stay out of that PR) — **Achieves**: full BD Remote pairing reliability on upstream Hubs.
 - [ ] Upstream capability-gated RF opcodes `0x37`–`0x3B`, `device_layouts`, and touchscreen remote BT/network pairing & localization UIs — **Achieves**: full on-remote pairing and structured device command layouts while keeping older upstream/fork remotes interoperable.
+
+> [!IMPORTANT]
+> **Plugin-first constraint (maintainer feedback on [#437](https://github.com/iranl/harmony-ng/pull/437))**: upstream does not want on-remote pairing UI or RF-remote pairing opcodes in core firmware. Pairing is a one-time operation that does not belong on the Harmony remotes, device specifics belong in plugins so only their users carry the flash cost, and a remote plugin system is under consideration. The on-remote pairing parts of Wave 2 therefore stay fork-only until they can be reshaped as plugins or that remote plugin system exists.
+>
+> **PR etiquette upstream asked for**: draft PRs are not reviewed, so mark them ready when done; answer review feedback in a separate comment that says how each point was addressed and when the PR is ready for review again.
 
 #### Wave 3 — Plugin Runtime, Network Pairing & Shared Library PRs
 - [ ] Upstream transactional low-space plugin staging (`plugin_stage.h`), versioned migrations (`plugin_migration.h`), activity-scoped plugin connections (`plugin_connect.c`), and `/api/pair-session` + `expectedPairHost` guards — **Achieves**: safe plugin upgrades on 32 MB Hubs and race-free Apple TV / Matter pairing.
