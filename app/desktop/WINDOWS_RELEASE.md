@@ -21,7 +21,7 @@ The archive includes an update-only remote helper, the checked payload, document
 
 | Event in avias8/harmony-ng | Result |
 | --- | --- |
-| Relevant push to `integration/fork-setup-v4` | Windows checks and a candidate ZIP with SHA-256 in Actions for 14 days |
+| Relevant push to `integration/fork-setup-v4` *(consolidated development now lives on `main`)* | Windows checks and a candidate ZIP with SHA-256 in Actions for 14 days |
 | Manual run, once the workflow is on the default branch | Same candidate, never publishes |
 | New `setup-vX.Y.Z-rc.N` tag on integration history | Rebuild, test, then publish a GitHub **prerelease** with that tag |
 | Tag update, branch push, pull request, or failed check | No publication |
@@ -53,7 +53,7 @@ $env:HNG_REMOTE_PHOTOS = (Resolve-Path app/desktop/target/remote-photos).Path
 python -B app/desktop/scripts/upgrade_runtime.py helper --source $dest
 $env:HNG_REMOTE_SHA256 = (Get-Content app/desktop/target/upgrade-helper/sha256 -Raw).Trim()
 $flags = @('--locked', '--release', '--features', 'owner-setup', '--manifest-path', 'app/desktop/Cargo.toml')
-cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
+cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes -p hng-hub-account --features hng-core/remote-update-only --lib
 cargo test @flags -- --skip live_scan
 cargo clippy @flags --all-targets -- -D warnings
 cargo build @flags
@@ -65,6 +65,6 @@ python -B app/desktop/scripts/windows_release.py check --folder $download
 
 1. Confirm the input, version, support scope, license notices and test results. Check a spare compatible Hub and remote before describing a build as hardware-tested. Never include personal pairing data in a release.
 2. Push the approved integration commit and review the Windows Actions run. Check the workflow came from the intended commit.
-3. After the owner approves **publication**, create a new tag such as `setup-v0.48.0-rc.1` at that commit and push only that tag. Do not reuse a tag after a failed upload. Inspect any partial draft before retrying.
+3. After the owner approves **publication**, create a new tag such as `setup-v0.60.0-rc.1` at that commit and push only that tag. Do not reuse a tag after a failed upload. Inspect any partial draft before retrying.
 4. Verify both GitHub assets while signed out. Compare the public ZIP SHA-256 with its sidecar and release notes. The Pages guide shows the highest complete Setup preview available in the latest 100 public releases. The build input is never shown as a user download. The guide changes must be deployed from the default branch once.
 5. An unsigned ZIP can trigger a Windows warning. The checksum detects a changed download and cannot establish a trusted publisher. Do not ask users to install a test certificate or weaken Windows protection.

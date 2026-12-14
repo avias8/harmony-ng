@@ -315,9 +315,6 @@ This is a design proposal. No HTTP recovery endpoint ships in this change.
 
 ## Changing it together
 
-1. A change to the catalog, a call, a check or a sentence goes into `app/plugins` (and this page),
-   on the branch `app/plugins-shared`, first.
-2. Both apps merge that branch in the same round: the setup app's `app/desktop-gpui` and the phone
-   app's branch. The branch starts from their common history, so merging it brings nothing else.
-3. Whoever changes it tells the other app's session what changed and the commit.
-4. A screen change in one app that the other should have is written here before it lands.
+1. Shared catalog, API call, suitability, pairing, and copy rules live in `app/plugins` (and this page) on consolidated `main`.
+2. Both `app/desktop` (Setup & Companion) and `app/gpui-ios` (iPhone/iPad, including its Hub-page **Add Matter support** offer, opt-in **More plugins** library, Apple/Google Home pairing steps, and **Start pairing again**) consume the same `hng-plugins` crate from the workspace root.
+3. Update this spec alongside any shared catalog, check, or wording change so desktop and mobile stay aligned.

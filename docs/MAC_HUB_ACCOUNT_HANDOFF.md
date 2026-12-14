@@ -1,5 +1,8 @@
 # Native Hub access on Apple platforms and Linux
 
+> [!NOTE]
+> **Consolidated on `main` (`0.60`):** `opal/windows-hub-auth`, `opal/windows-shell-auth`, `app/linux-desktop`, and `staging/mac-setup-0.60` are now unified on `avias8/harmony-ng:main`. `app/desktop` (`hub_login.rs`), `app/apple-shared` (`HubKeychain`), `app/macos-companion`, `app/tvos`, `app/visionos`, `app/watchos`, and `app/gpui-ios` all use unified `1–63` `[A-Za-z0-9_.@+-]` usernames and `unitID`-bound Keychain/vault storage. Remaining macOS signing/notarization/hardware checks are tracked in [`to-do.md`](../to-do.md).
+
 This is an implementation reference for the owner and the Apple and Linux agents. No Hub contract, Apple entitlement, association file, DNS record or hosting change is part of the Windows work.
 
 ## What to compare

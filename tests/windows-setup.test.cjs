@@ -20,4 +20,17 @@ const result = pickSetup([candidate, newer]);
 assert.equal(result.zip, "https://github.com/avias8/harmony-ng/releases/download/setup-v0.2.0-rc.10/" + file);
 assert.equal(result.sha, result.zip + ".sha256");
 assert.equal(result.notes, "https://github.com/avias8/harmony-ng/releases/tag/setup-v0.2.0-rc.10");
+
+const desktopTag = "desktop-setup-0.50.0-rc.1";
+const desktopFile = "Harmony-NG-Setup-0.50.0-windows-x64.zip";
+const desktopCandidate = {
+  tag_name: desktopTag, published_at: "2026-12-14", prerelease: true,
+  assets: [desktopFile, desktopFile + ".sha256"].map(name => ({
+    name, state: "uploaded", size: 2048, browser_download_url: "https://invalid.example"
+  }))
+};
+const selected = pickSetup([newer, desktopCandidate]);
+assert.equal(selected.title, "0.50.0 · Preview 1");
+assert.equal(selected.zip, "https://github.com/avias8/harmony-ng/releases/download/desktop-setup-0.50.0-rc.1/" + desktopFile);
+assert.equal(selected.sha, selected.zip + ".sha256");
 console.log("Windows Setup release selection passed");

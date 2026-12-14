@@ -76,8 +76,9 @@
           <a id="setup-sha">SHA-256 checksum</a>
           <a id="setup-notes">Release notes</a>
         </div>
-        <a href="https://github.com/avias8/harmony-ng/releases/tag/setup-v0.3.0-rc.1">Open Windows Setup 0.3.0-rc.1 on GitHub ↗</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/tag/desktop-setup-0.50.0-rc.1">Open Windows Setup 0.50.0-rc.1 on GitHub ↗</a>
       </div>
+      <p class="note"><strong>Other platforms:</strong> <a href="https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1">Mac 0.60 Universal Preview (Setup 0.60.0 + GPUI Companion 0.3.0, unnotarized) ↗</a> · <a href="companion/">Linux Companion (Intel/AMD &amp; ARM64)</a> · <a href="https://github.com/avias8/harmony-ng/releases/tag/linux-preview-1">Linux Setup + Companion ↗</a> · <a href="https://github.com/avias8/harmony-ng/blob/main/APPLE-INSTALL.md">Apple TestFlight &amp; Mobile 0.60 source ↗</a>.</p>
       <ol>
         <li>Windows may warn about the publisher. Check the SHA-256 checksum against the release notes. Extract the whole ZIP to a private folder outside cloud sync and open <strong>Harmony-NG Setup.exe</strong>.</li>
         <li><a href="#start">Choose your path below</a>. Setup checks the Hub and backs it up before replacing firmware. Keep the Hub powered and the PC awake. Save your backups privately.</li>
@@ -112,7 +113,7 @@
         <li>In a new tab, type <code>http://&lt;hub-ip&gt;:8089</code> using the actual address in place of <code>&lt;hub-ip&gt;</code>. For example, a Hub at <code>192.168.1.50</code> opens at <code>http://192.168.1.50:8089</code>.</li>
         <li>Sign in as an administrator. Open <strong>Backup &amp; Restore</strong> and choose <strong>Download Full Backup (JSON)</strong>. Keep the file private. It covers your activities, devices and remote mappings. Preserve plugin pairing data separately.</li>
       </ol>
-      <p>The console runs on your Hub. This documentation site does not connect to it or need your credentials.</p>
+      <p>The console runs on your Hub. This documentation site does not connect to it or need your credentials. Account usernames accept <code>1–63</code> ASCII characters from <code>[A-Za-z0-9_.@+-]</code>, including email addresses.</p>
     </section>
     <section id="pair">
       <h2>Pair a network device</h2>
@@ -155,6 +156,7 @@
       <details><summary>I can’t find Add network device</summary><p>Older firmware may lack the pairing session. In <strong>Devices Studio</strong>, choose <strong>Add Device</strong>, select the installed plugin under <strong>Community Plugins</strong>, and use the device’s <strong>Pair</strong> button if available.</p></details>
       <details><summary>Search finds nothing</summary><p>Check that the device is awake, the plugin is installed and the device and Hub are on the same local network. Some plugins require manual setup. Check the plugin guide before changing network settings.</p></details>
       <details><summary>The TV shows a code but the Hub keeps waiting</summary><p>Cancel the session. Check whether your firmware includes the <a href="https://github.com/avias8/harmony-ng/pull/9">PIN prompt fix</a>. If it does not, try the device’s own Pair button. Use a fresh code when you restart pairing.</p></details>
+      <details><summary>I’m locked out of the Hub web UI</summary><p>If an admin password is lost or rejected on an older build, use owner SSH recovery: run <code>hng hub reset-auth</code> or open <strong>Recover your Hub › Reset Hub web UI sign-in over SSH</strong> in Setup with your owner SSH key. Email usernames work across <code>0.60</code> clients and current firmware.</p></details>
       <details><summary>A button still controls the old device</summary><p>Check the commands listed after saving. An infrared command with no network equivalent may still point to the old device. Test the command on the new device and update that key’s mapping before removing the old one.</p></details>
     </section>
     <section id="developers">
@@ -164,7 +166,10 @@
         <a href="api.html">Browse the API <span>→</span></a>
         <a href="openapi.yaml">OpenAPI specification <span>↓</span></a>
         <a href="https://github.com/avias8/harmony-ng/blob/main/docs/CORE_AND_PLUGINS.md">Core and plugin responsibilities <span>↗</span></a>
-        <a href="https://github.com/avias8/harmony-ng/blob/main/docs/PLUGINS.md#network-pairing-fields">Plugin manifest fields <span>↗</span></a>
+        <a href="https://github.com/avias8/harmony-ng/blob/main/docs/PLUGINS.md#remote-artwork--image-requirements">Plugin manifest &amp; remote artwork rules <span>↗</span></a>
+        <a href="https://github.com/avias8/harmony-ng/blob/main/docs/PLUGIN_LIBRARY.md">Shared plugin library spec <span>↗</span></a>
+        <a href="https://github.com/avias8/harmony-ng/blob/main/docs/PLUGIN_UPDATES.md">Safe plugin updates &amp; schemas <span>↗</span></a>
+        <a href="https://github.com/avias8/harmony-ng/blob/main/docs/INPUT_MAPPER.md">Input mapper &amp; hotspots <span>↗</span></a>
       </div>
     </section>
     <footer><a href="#top">Back to top ↑</a><a href="https://github.com/iranl/harmony-ng">Upstream Harmony-NG ↗</a></footer>

@@ -3,6 +3,9 @@
 Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
+> [!NOTE]
+> **Unified `0.60.0` Setup & Companion:** Windows, macOS, and Linux builds now share `hub_login` (`1–63` `[A-Za-z0-9_.@+-]` usernames including email addresses, Password Manager AutoFill URLs, and **Recover your Hub → Reset Hub web UI sign-in over SSH**). See [`apple-0.60.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1) for the universal macOS (`arm64` + `x86_64`) Setup `0.60.0` and GPUI Companion `0.3.0` preview.
+
 ## Save a Logitech settings copy in Setup 0.50
 
 Use a spare Logitech Hub that already accepts your owner key over an existing
@@ -538,7 +541,7 @@ the runtime, so the user needs OpenSSH but no Python installation.
 ## Build and run
 
 The desktop app has its own workspace and lockfile. GPUI requires a newer compiler
-than the Rust 1.87 minimum for `hng` and `hng-core`.
+than the Rust 1.89 minimum for `hng` and `hng-core`.
 
 ```sh
 cd app/desktop

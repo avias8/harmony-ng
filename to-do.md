@@ -1,6 +1,6 @@
 # Mac & Apple Auth / Setup Release To-Do
 
-Follow-up work to execute on a macOS workstation against branch `staging/mac-setup-0.60` (synced with `main`) so Mac Setup, Mac Companion, iOS, tvOS, visionOS, and watchOS ship with the unified `1–63` `[A-Za-z0-9_.@+-]` auth, PAT Keychain binding, Apple Passwords AutoFill, and SSH recovery updates.
+`staging/mac-setup-0.60` has been consolidated into `main`, and [`apple-0.60.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1) published the unnotarized universal (`arm64` + `x86_64`) Mac Setup `0.60.0`, GPUI Companion `0.3.0`, and Apple Mobile `0.60.0` source kit. Remaining items below track final notarization, AASA watchOS bundle ID association, hardware smoke tests, and notarized Companion/TestFlight releases.
 
 ## Local validation on 2026-12-14
 
