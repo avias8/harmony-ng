@@ -214,6 +214,40 @@ fn do_not_mix_measurements_between_hubs_or_fabricate_missing_ram() {
 }
 
 #[test]
+fn plugin_update_asks_capable_hub_to_measure_then_reads_back() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let updated = AtomicBool::new(false);
+    let link = Link::live(move |call| match call.path {
+        "/api/status" => Ok(json!({"hub_id":"a","role":"admin","auth_enabled":true})),
+        "/api/plugins" => {
+            let version = if updated.load(Ordering::SeqCst) { "2.0.0" } else { "1.0.0" };
+            Ok(json!({"plugins":[{"id":"audio","name":"Audio","version":version,
+                   "size_bytes":65536,"enabled":true,"running":true}],"platform":"v4",
+                "storage":{"total_bytes":8_000_000,"free_bytes":266240,
+                           "reserve_bytes":262144,"reuse_unchanged":true}}))
+        }
+        "/api/plugins/marketplace" => Ok(json!({"marketplace":[{
+            "id":"audio","name":"Audio","version":"2.0.0","compatible":true,
+            "unpacked_bytes":65536,"sha256":"0".repeat(64),
+            "download_url":"https://example.invalid/audio.tar.gz"
+        }]})),
+        "/api/plugins/install" => {
+            assert!(call.body.is_some() && !updated.swap(true, Ordering::SeqCst));
+            Ok(json!({"ok":true}))
+        }
+        _ => panic!("Unexpected plugin call"),
+    });
+    link.pin_panel().unwrap();
+    let list = link.catalog().unwrap();
+    let entry = list.entries.iter().find(|e| e.id() == "audio").unwrap();
+    assert_eq!(list.installed.advice(entry).label, "Hub will check space");
+    link.plugins(entry, false).unwrap();
+    let refreshed = link.catalog().unwrap();
+    let audio = refreshed.entries.iter().find(|e| e.id() == "audio").unwrap();
+    assert!(!audio.can_install());
+}
+
+#[test]
 fn plugin_install_checks_space_again_before_any_post() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let first = AtomicBool::new(true);

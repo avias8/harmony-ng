@@ -644,7 +644,7 @@ pub struct NoRoom {
 }
 
 /// Whether `offer` fits in `storage`. An offer of unknown size passes: the Hub checks again.
-/// An update needs the same room: the Hub unpacks it beside the old copy, then swaps them.
+/// A conservative full-copy check. Use [`OnHub::check_space`] with a fresh inventory for updates.
 pub fn fits(offer: &Offer, storage: Option<Storage>) -> Result<(), NoRoom> {
     let (Some(size), Some(storage)) = (offer.unpacked_bytes, storage) else {
         return Ok(());

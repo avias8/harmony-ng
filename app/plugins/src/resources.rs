@@ -1,14 +1,24 @@
 //! Read-only planning. Storage is the plugin filesystem. Memory is a separate,
 //! fluctuating estimate. Neither one is a guarantee of successful installation.
-use crate::{shown_size, Entry, OnHub, RESERVE};
+use crate::{shown_size, Entry, NoRoom, Offer, OnHub, RESERVE};
 use serde_json::Value;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resources {
+    reserve: u64,
+    reuse: bool,
+    window: Option<u64>,
     memory: Option<(u64, u64)>, // total and available bytes
     installed: HashMap<String, (Option<u64>, Option<u64>)>,
     estimates: HashMap<(String, String, String), Option<u64>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpacePlan {
+    Full,
+    CheckOnHub,
+    Unknown,
 }
 
 #[derive(Default, Debug)]
@@ -46,6 +56,11 @@ impl OnHub {
         {
             hub.storage = None;
         }
+        let s = &raw["storage"];
+        hub.resources.reserve = s["reserve_bytes"].as_u64().unwrap_or_default();
+        hub.resources.reuse =
+            s["reuse_unchanged"].as_bool() == Some(true) && hub.resources.reserve >= RESERVE;
+        hub.resources.window = s["update_window_bytes"].as_u64().filter(|n| *n > 0);
         for row in raw["plugins"].as_array().into_iter().flatten() {
             let Some(id) = row["id"].as_str() else {
                 continue;
@@ -68,6 +83,70 @@ impl OnHub {
             .filter(|s| s.total_bytes > 0 && s.free_bytes <= s.total_bytes)
             .map(|s| usage(s.total_bytes, s.free_bytes))
             .unwrap_or_else(|| "Unknown".into())
+    }
+
+    fn reserve(&self) -> u64 {
+        self.resources.reserve.max(RESERVE)
+    }
+
+    /// A positive answer permits a request. Only the Hub can compare the
+    /// actual package bytes and observe flash consumption during staging.
+    pub fn check_space(&self, offer: &Offer) -> Result<(), NoRoom> {
+        self.space_plan(offer).map(|_| ())
+    }
+
+    fn space_plan(&self, offer: &Offer) -> Result<SpacePlan, NoRoom> {
+        let Some(storage) = self.storage else {
+            return Ok(SpacePlan::Unknown);
+        };
+        let reserve = self.reserve();
+        let free = storage.free_bytes;
+        let Some(size) = offer.unpacked_bytes.filter(|n| *n > 0) else {
+            return if free <= reserve {
+                Err(NoRoom {
+                    need: reserve.saturating_add(1),
+                    free,
+                })
+            } else {
+                Ok(SpacePlan::Unknown)
+            };
+        };
+        let Some(need) = size.checked_add(reserve) else {
+            return Err(NoRoom {
+                need: u64::MAX,
+                free,
+            });
+        };
+        if free >= need {
+            return Ok(SpacePlan::Full);
+        }
+        let blocked = Err(NoRoom { need, free });
+        if !self.resources.reuse || free <= reserve || !offer.compatible {
+            return blocked;
+        }
+        let mut rows = self.plugins.iter().filter(|i| i.id == offer.id);
+        let Some(old) = rows.next() else {
+            return blocked;
+        };
+        if rows.next().is_some()
+            || !crate::same_source(old, offer)
+            || !crate::compare_versions(&old.version, &offer.version).is_lt()
+        {
+            return blocked;
+        }
+        // Installed size is only an upper bound on reusable bytes. Never
+        // subtract it from the displayed cost or promise the update fits.
+        let possible = self
+            .resources
+            .installed
+            .get(&offer.id)
+            .and_then(|(disk, _)| *disk)
+            .is_some_and(|disk| disk <= storage.total_bytes && disk >= need - free);
+        let window = self.resources.window.is_some_and(|n| n <= free - reserve);
+        if !possible && !window {
+            return blocked;
+        }
+        Ok(SpacePlan::CheckOnHub)
     }
 
     pub fn advice(&self, entry: &Entry) -> Advice {
@@ -99,25 +178,28 @@ impl OnHub {
                 ))
                 .copied()
                 .flatten();
-            let disk_ok = storage
-                .zip(self.storage)
-                .map(|(n, s)| n.checked_add(RESERVE).is_some_and(|v| v <= s.free_bytes));
+            let space = self.space_plan(o);
+            let reserve = self.reserve();
             let ram_ok = ram
                 .zip(self.resources.memory)
                 .map(|(n, (_, free))| n <= free);
-            advice.blocked = disk_ok == Some(false);
-            advice.label = match (disk_ok, ram_ok) {
-                (Some(false), _) => "Not enough space",
+            advice.blocked = space.is_err();
+            advice.label = match (space, ram_ok) {
+                (Err(_), _) => "Not enough space",
                 (_, Some(false)) => "Memory may be too low",
-                (Some(true), Some(true)) => "Likely to fit",
+                (Ok(SpacePlan::CheckOnHub), _) => "Hub will check space",
+                (Ok(SpacePlan::Full), Some(true)) => "Likely to fit",
                 _ => "Can’t confirm yet",
             };
-            if disk_ok == Some(true) && ram_ok.is_none() {
+            if space == Ok(SpacePlan::Full) && ram_ok.is_none() {
                 lines.push(
                     "There’s enough storage. RAM requirements or availability are unknown.".into(),
                 );
             }
-            let action = if entry.installed.is_some() {
+            let action = if space == Ok(SpacePlan::CheckOnHub) {
+                lines.push("The Hub checks for unchanged files and keeps the old version until the new one fits.".into());
+                "A full copy"
+            } else if entry.installed.is_some() {
                 "Update"
             } else {
                 "Install"
@@ -125,15 +207,14 @@ impl OnHub {
             lines.push(format!(
                 "{action} needs {} storage + {} reserve · Estimated RAM {}",
                 size(storage),
-                shown_size(RESERVE),
+                shown_size(reserve),
                 size(ram)
             ));
-            if let (Some(n), Some(s)) = (storage.and_then(|n| n.checked_add(RESERVE)), self.storage)
-            {
-                if n > s.free_bytes {
+            if let Err(NoRoom { need, free }) = space {
+                if need > free {
                     lines.push(format!(
                         "Free at least {} KB more and refresh.",
-                        (n - s.free_bytes).div_ceil(1024)
+                        (need - free).div_ceil(1024)
                     ));
                 }
             }
@@ -226,6 +307,73 @@ mod tests {
         entry.offer.as_mut().unwrap().unpacked_bytes = Some(u64::MAX);
         assert!(hub.advice(&entry).blocked);
         assert!(crate::fits(entry.offer.as_ref().unwrap(), hub.storage).is_err());
+    }
+
+    #[test]
+    fn only_matching_updates_can_request_a_measured_check() {
+        let (_, mut entry, _) = sample();
+        let mut raw = json!({
+            "plugins":[{"id":"audio","name":"Audio","version":"1.0.0","size_bytes":1024}],
+            "storage":{"total_bytes":1048576, "free_bytes":RESERVE+32,
+                       "reuse_unchanged":true, "reserve_bytes":RESERVE}
+        });
+        let hub = OnHub::inventory(&raw).unwrap();
+        entry.installed = Some(hub.plugins[0].clone());
+        let offer = entry.offer.as_ref().unwrap();
+        let advice = hub.advice(&entry);
+        assert!(!advice.blocked && advice.detail.contains("unchanged files"));
+        assert_eq!(advice.label, "Hub will check space");
+        assert!(hub.check_space(offer).is_ok());
+        assert!(crate::fits(offer, hub.storage).is_err());
+        for (key, value) in [
+            ("free_bytes", json!(RESERVE)),
+            ("reuse_unchanged", json!("true")),
+            ("reuse_unchanged", json!(false)),
+            ("reserve_bytes", json!(RESERVE + 64)),
+            ("reserve_bytes", json!(0)),
+        ] {
+            let mut old = raw.clone();
+            old["storage"][key] = value;
+            assert!(OnHub::inventory(&old).unwrap().check_space(offer).is_err());
+        }
+        let mut another = offer.clone();
+        another.id = "different".into();
+        assert!(hub.check_space(&another).is_err());
+        another = offer.clone();
+        another.version = "1.0.0".into();
+        assert!(hub.check_space(&another).is_err());
+        another = offer.clone();
+        another.unpacked_bytes = Some(u64::MAX);
+        assert!(hub.check_space(&another).is_err());
+        raw["plugins"][0]["manifest"] = json!({"author":"Another source"});
+        another = offer.clone();
+        another.author = Some("Original".into());
+        assert!(OnHub::inventory(&raw)
+            .unwrap()
+            .check_space(&another)
+            .is_err());
+        raw["plugins"] = json!([]);
+        assert!(OnHub::inventory(&raw).unwrap().check_space(offer).is_err());
+    }
+
+    #[test]
+    fn window_is_only_permission_to_check_and_never_a_compression_estimate() {
+        let (_, mut entry, _) = sample();
+        let offer = entry.offer.as_mut().unwrap();
+        offer.unpacked_bytes = Some(614400);
+        let mut raw = json!({
+            "plugins":[{"id":"audio","name":"Audio","version":"1.0.0","size_bytes":100}],
+            "storage":{"total_bytes":1048576, "free_bytes":RESERVE+65536,
+                       "reuse_unchanged":true,"reserve_bytes":RESERVE}
+        });
+        assert!(OnHub::inventory(&raw).unwrap().check_space(offer).is_err());
+        raw["storage"]["update_window_bytes"] = json!(65536);
+        let hub = OnHub::inventory(&raw).unwrap();
+        assert!(hub.check_space(offer).is_ok());
+        entry.installed = Some(hub.plugins[0].clone());
+        assert_eq!(hub.advice(&entry).label, "Hub will check space");
+        raw["storage"]["free_bytes"] = json!(RESERVE + 65535);
+        assert!(OnHub::inventory(&raw).unwrap().advice(&entry).blocked);
     }
 
     #[test]

@@ -226,7 +226,7 @@ impl Link {
                 .as_ref()
                 .filter(|_| entry.can_install())
                 .ok_or(STALE)?;
-            p::fits(offer, current.installed.storage)
+            current.installed.check_space(offer)
                 .map_err(|_| "There isn’t enough free space on this Hub.")?;
             self.call(api::install(offer))?;
             if !p::verified_install(offer, &self.installed()?) {

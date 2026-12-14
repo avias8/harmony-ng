@@ -273,11 +273,7 @@ pub(crate) fn stop_for(error: &PluginError, doing: Doing) -> Stop {
 /// repositories still has the plugins built into this app.
 pub(super) fn lists(session: &Session) -> Result<(OnHub, Vec<Entry>), Stop> {
     use plugins::api;
-    let mut on_hub = plugins::request(session, api::on_hub(), |status, body| {
-        OnHub::inventory(&api::read::<serde_json::Value>(status, body)?)
-            .map_err(|e| Problem::BadAnswer(e.to_string()))
-    })
-    .map_err(|e| stop_for(&e, Doing::ListPlugins))?;
+    let mut on_hub = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
     let optional = |call| match plugins::request(session, call, api::read::<serde_json::Value>) {
         Ok(data) => Ok(data),
         Err(e @ PluginError::Hub(Problem::SignInNeeded)) => Err(stop_for(&e, Doing::ListPlugins)),
@@ -393,7 +389,7 @@ fn check_install(
     if !install_allowed(before, offer, expected) {
         return Err(plugin_changed());
     }
-    plugins::fits(offer, before.storage)
+    before.check_space(offer)
         .map_err(|missing| stop(text::no_room(&offer.name, missing)))
 }
 
@@ -817,7 +813,7 @@ impl Setup {
             return;
         }
         p.notice = None;
-        if let Err(no_room) = plugins::fits(&offer, p.on_hub.as_ref().and_then(|h| h.storage)) {
+        if let Some(no_room) = p.on_hub.as_ref().and_then(|h| h.check_space(&offer).err()) {
             p.problem = Some(stop(text::no_room(&offer.name, no_room)));
             cx.notify();
             return;
@@ -3129,6 +3125,26 @@ mod tests {
         let mut changed = offer;
         changed.sha256 = "0".repeat(64);
         assert!(check_install(&hub, &changed, None).is_err());
+    }
+
+    #[test]
+    fn setup_rechecks_update_capacity_without_loosening_apple_tv_identity() {
+        let offer = plugins::built_in().into_iter().find(|o| o.id == "apple-tv").unwrap();
+        let mut raw = serde_json::json!({
+            "platform":"v4", "plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.0.1",
+                "size_bytes":64000,"enabled":true,"running":true,
+                "manifest":{"fork_source":true,"homepage":offer.homepage}}],
+            "storage":{"total_bytes":8_000_000,"free_bytes":plugins::RESERVE+4096,
+                       "reserve_bytes":plugins::RESERVE,"reuse_unchanged":true}
+        });
+        let mut hub = OnHub::inventory(&raw).unwrap();
+        assert!(check_install(&hub, &offer, hub.plugins.first()).is_ok());
+        assert!(check_install(&hub, &offer, None).is_err());
+        hub.storage.as_mut().unwrap().free_bytes = plugins::RESERVE;
+        assert!(check_install(&hub, &offer, hub.plugins.first()).is_err());
+        raw["plugins"][0]["manifest"]["fork_source"] = false.into();
+        let private = OnHub::inventory(&raw).unwrap();
+        assert!(check_install(&private, &offer, private.plugins.first()).is_err());
     }
 
     #[test]

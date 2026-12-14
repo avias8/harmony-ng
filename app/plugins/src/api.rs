@@ -194,7 +194,7 @@ pub fn read_repositories(status: u16, body: &[u8]) -> Result<Vec<String>, Proble
 }
 
 /// Installs or updates: the Hub downloads the archive itself and checks its SHA-256. Run
-/// [`fits`](crate::fits) first. Read with [`read_install`].
+/// [`OnHub::check_space`](crate::OnHub::check_space) first. Read with [`read_install`].
 pub fn install(offer: &Offer) -> Call {
     Call {
         timeout: INSTALL_TIMEOUT,
