@@ -480,15 +480,17 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .when(cfg!(windows), |view| {
-                    view.child(action_row(
-                        "hub-access",
-                        "Hub access",
-                        "Set up sign-in, connect other apps or forget a Hub.",
-                        cx,
-                        |this, window, cx| this.open_account(window, cx),
-                    ))
-                })
+                .child(action_row(
+                    "hub-access",
+                    "Hub access",
+                    if hng_desktop::account_form::supports_saved(account::App::Setup) {
+                        "Set up sign-in, connect other apps or forget a Hub."
+                    } else {
+                        "Set up sign-in or connect other apps."
+                    },
+                    cx,
+                    |this, window, cx| this.open_account(window, cx),
+                ))
                 .child(action_row(
                     "start-matter",
                     "Matter",
@@ -684,8 +686,7 @@ impl Setup {
         content = content
             .child(field_label("Or type its address"))
             .child(m.address.clone());
-        if cfg!(windows)
-            && matches!(flow, Flow::Plugins | Flow::Remotes)
+        if matches!(flow, Flow::Plugins | Flow::Remotes)
             && (looking || self.accounts.first)
         {
             // Do not leave the address editable while restoring a grant or

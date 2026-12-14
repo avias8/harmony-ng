@@ -6,19 +6,19 @@ Hub firmware, device updates and store accounts have separate release processes.
 
 | Event in `avias8/harmony-ng` | Result |
 | --- | --- |
-| Relevant pull request to `app/linux-desktop` | Read-only builds and package tests on both native runners |
-| Relevant push to `app/linux-desktop` | Tested builds plus `linux-companion-downloads` in Actions, with checksums and GitHub attestations |
+| Relevant pull request to `main` | Read-only builds and package tests on both native runners |
+| Relevant push to `main` | Tested builds plus `linux-companion-downloads` in Actions, with checksums and GitHub attestations |
 | New `linux-companion-preview-N` tag on that branch's history | Rebuild, run the same tests, attest, publish a GitHub prerelease and refresh the download page |
 | A manual build, a tag move or deletion, an unrelated tag or a failing check | No publication |
 
 ## Publish the next preview
 
-1. Push the reviewed changes to `app/linux-desktop`. Check [the branch build](https://github.com/avias8/harmony-ng/actions/workflows/linux-companion.yml) and the Companion version in [companion-version.txt](../assets/companion-version.txt). When changing that version, also update the version in the [AppStream source](companion/io.github.avias8.harmonyng.companion.metainfo.xml).
+1. Push the reviewed changes to `main`. Check [the branch build](https://github.com/avias8/harmony-ng/actions/workflows/linux-companion.yml) and the Companion version in [companion-version.txt](../assets/companion-version.txt). When changing that version, also update the version in the [AppStream source](companion/io.github.avias8.harmonyng.companion.metainfo.xml).
 2. Fetch the branch and tags, and review the commit and existing preview numbers.
 
    ```sh
-   git fetch origin app/linux-desktop --tags
-   git log -1 --oneline origin/app/linux-desktop
+   git fetch origin main --tags
+   git log -1 --oneline origin/main
    git tag --list 'linux-companion-preview-*' --sort=-v:refname | head
    ```
 
@@ -26,7 +26,7 @@ Hub firmware, device updates and store accounts have separate release processes.
 
    ```sh
    tag="linux-companion-preview-${N:?Set N to the next preview number}"
-   git tag "$tag" origin/app/linux-desktop
+   git tag "$tag" origin/main
    git push origin "refs/tags/$tag"
    ```
 

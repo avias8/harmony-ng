@@ -40,7 +40,9 @@ impl Selection {
     /// and destination together before showing *any* account fields.
     pub fn local(app: App, host: &str, found: Option<&FoundHub>) -> Result<Self, Error> {
         let target = Target::select(host, found)?;
-        let mut note = None;
+        let mut note = (!target.identified()).then_some(
+            "A stable Hub identity is unavailable. Check the address and sign in once.",
+        );
         let mut can_remember = target.identified() && supports_saved(app);
         let profiles = if can_remember {
             accounts(app).for_hub(&target).unwrap_or_else(|_| {
@@ -49,8 +51,6 @@ impl Selection {
                 Vec::new()
             })
         } else {
-            note =
-                Some("A stable Hub identity is unavailable. Check the address and sign in once.");
             Vec::new()
         };
         Ok(Self {
@@ -483,7 +483,7 @@ pub fn info(text: impl Into<String>) -> Div {
         .child(text.into())
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
     use gpui::{actions, KeyBinding, TestAppContext};

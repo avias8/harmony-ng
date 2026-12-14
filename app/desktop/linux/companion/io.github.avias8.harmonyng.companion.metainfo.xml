@@ -22,7 +22,7 @@
   </provides>
   <url type="homepage">https://www.avivarma.ca/harmony-ng/companion/</url>
   <url type="bugtracker">https://github.com/avias8/harmony-ng/issues</url>
-  <url type="vcs-browser">https://github.com/avias8/harmony-ng/tree/app/linux-desktop/app/desktop</url>
+  <url type="vcs-browser">https://github.com/avias8/harmony-ng/tree/main/app/desktop</url>
   <screenshots>
     <screenshot type="default">
       <caption>Control the Movie night activity and review its connected devices</caption>

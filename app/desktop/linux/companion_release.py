@@ -11,7 +11,7 @@ from string import Template
 
 HERE = Path(__file__).resolve().parent
 REPO = "avias8/harmony-ng"
-BRANCH = "app/linux-desktop"
+BRANCH = "main"
 TAG = re.compile(r"linux-companion-preview-([1-9][0-9]*)")
 INSTALLERS = (
     "Harmony-NG-Companion-aarch64.flatpak",

@@ -34,7 +34,7 @@ class PlanningTests(unittest.TestCase):
 
     def test_only_new_numbered_tags(self):
         self.assertEqual(release.preview_number(REF, "push", PUSH), "12")
-        for ref in ("refs/heads/app/linux-desktop", "refs/pull/1/merge"):
+        for ref in ("refs/heads/main", "refs/pull/1/merge"):
             self.assertEqual(release.preview_number(ref, "push", PUSH), "")
         for tag in (
             "v4.0.0",
@@ -137,7 +137,7 @@ class PublicationTests(unittest.TestCase):
         if method == "GET":
             if path == f"commits/refs/tags/{TAG}":
                 return json.dumps({"sha": self.commit})
-            if path == f"compare/{SHA}...app/linux-desktop":
+            if path == f"compare/{SHA}...main":
                 return json.dumps({"status": self.status})
             self.assertEqual(path, "releases/123")
         elif (path, method) == ("releases", "POST"):

@@ -92,7 +92,7 @@ class Hub(BaseHTTPRequestHandler):
         route = self.path.removeprefix("/api/")
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if route == "auth/token":
-            if body != {"username": "alex", "password": password}:
+            if body != {"username": "alex+home@example.com", "password": password}:
                 return self.reply({}, 401)
             authorized = True
             return self.reply({"access_token": TOKEN})
@@ -163,7 +163,7 @@ def run(binary, output, port):
             shot("sign-in")
             click(710, 415)
             key("ctrl+a")
-            type_text("alex")
+            type_text("alex+home@example.com")
             key("Tab")
             type_text(password)
             assert not authorized, "filling a password must not submit it"

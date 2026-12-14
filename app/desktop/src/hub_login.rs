@@ -351,15 +351,10 @@ impl Setup {
     }
     pub fn leave_form(&mut self, cx: &mut Context<Self>) {
         self.login.reset(cx);
-        for field in [
-            &self.plugins.password,
-            &self.plugins.confirm,
-            &self.remotes.password,
-        ] {
+        for field in [&self.plugins.password, &self.plugins.confirm] {
             field.update(cx, |f, cx| f.set_text("", cx));
         }
         self.plugins.username.update(cx, |f, cx| f.set_text("", cx));
-        self.remotes.username.update(cx, |f, cx| f.set_text("", cx));
         self.accounts.revoke = None;
         self.accounts.forget = None;
     }
@@ -385,7 +380,7 @@ impl Setup {
     pub fn open_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.begin(Flow::Plugins, window, cx);
         self.accounts.manage = true;
-        if self.backend != Backend::Simulated {
+        if self.backend != Backend::Simulated && ui::supports_saved(CLIENT) {
             match account::desktop(CLIENT).profiles() {
                 Ok(saved) => self.accounts.saved = saved,
                 Err(e) => self.accounts.status = Some(e.message()),
@@ -945,7 +940,7 @@ impl Setup {
                 body = body.child(crate::macos::autofill_button(cx));
             }
             if self.may_remember_new() {
-                body=body.child(ui::info("Only remember on a trusted PC. Windows saves a revocable token. Keep the password in your password manager for your other devices."))
+                body=body.child(ui::info("Only remember on a trusted PC. Setup saves a revocable token. Keep the password in your password manager for your other devices."))
                     .child(div().flex().child(ui::action("create-remember","Create account and remember",cx,|this,cx|this.create_first_account(Mode::Remember,cx))));
             } else {
                 body=body.child(ui::info("Save this password in your password manager to sign in on other devices. Setup will sign in once."));
@@ -1134,7 +1129,7 @@ impl Setup {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use gpui::TestAppContext;

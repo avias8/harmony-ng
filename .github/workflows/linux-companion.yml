@@ -2,7 +2,7 @@ name: Linux Companion
 
 on:
   push:
-    branches: [app/linux-desktop]
+    branches: [main]
     tags: ['linux-companion-preview-*']
     paths:
       - '.github/workflows/linux-companion.yml'
@@ -29,7 +29,7 @@ on:
       - 'LICENSE'
   workflow_dispatch:
   pull_request:
-    branches: [app/linux-desktop]
+    branches: [main]
     paths:
       - '.github/workflows/linux-companion.yml'
       - 'app/Cargo.*'
@@ -133,6 +133,7 @@ jobs:
           rustfmt --edition 2021 --check src/companion/main.rs
           python3 -B ../../plugins/ps3-bd-remote/pack.py
           cargo test --locked --manifest-path ../input-editor/Cargo.toml --lib
+          cargo test --locked --manifest-path ../Cargo.toml -p hng-hub-account --lib
           cargo test --locked --features companion --lib --bin harmony-ng-companion
           cargo clippy --locked --features companion --lib --bin harmony-ng-companion -- -D warnings
           cargo build --release --locked --features companion --bin harmony-ng-companion
@@ -155,7 +156,7 @@ jobs:
     needs: [plan, companion]
     if: >-
       github.repository == 'avias8/harmony-ng' && github.event_name == 'push' &&
-      (github.ref == 'refs/heads/app/linux-desktop' || needs.plan.outputs.preview != '')
+      (github.ref == 'refs/heads/main' || needs.plan.outputs.preview != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:

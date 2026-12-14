@@ -623,22 +623,12 @@ impl Setup {
         ) {
             if self.step == flows::HUB {
                 self.look_at_hub(cx);
-            } else if cfg!(windows) && self.step == flows::WORK {
+            } else if self.step == flows::WORK {
                 if self.show_login() {
                     self.login.next_field(window, cx);
                 } else {
                     window.focus_next(cx)
                 }
-            } else if self.flow == Some(Flow::Plugins)
-                && self.step == flows::WORK
-                && !self.plugins.session.as_ref().is_some_and(|s| s.signed_in())
-            {
-                self.plugins_sign_in(cx);
-            } else if self.flow == Some(Flow::Remotes)
-                && self.step == flows::WORK
-                && self.remotes.session.is_none()
-            {
-                self.remotes_sign_in(cx);
             }
             return;
         }
@@ -819,9 +809,7 @@ impl Setup {
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
-        if cfg!(windows) {
-            self.check_expiry(cx);
-        }
+        self.check_expiry(cx);
         // The Hub picker focuses its address field. Once that field leaves
         // the tree its handle can still be alive, swallowing the first Tab.
         if self.flow == Some(Flow::Plugins)

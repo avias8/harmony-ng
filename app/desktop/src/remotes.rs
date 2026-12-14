@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Mutex as StdMutex;
 
 use hng_core::hub::live::Live;
-use hng_core::hub::plugins::{self, Auth, PluginError, Session};
+use hng_core::hub::plugins::{Auth, Session};
 use hng_core::hub::remotes::{
     self, api::Problem, parse_event, text, Event, KeyPress, KeySource, Kind, Lights, Remote,
     Remotes, RemotesError, TouchscreenFirmware,
@@ -148,8 +148,6 @@ impl ButtonFeedback {
 }
 
 pub struct RemotesStep {
-    pub username: Entity<TextField>,
-    pub password: Entity<TextField>,
     pub host: Option<Host>,
     pub auth: Option<Auth>,
     pub session: Option<Session>,
@@ -176,10 +174,8 @@ pub struct RemotesStep {
 }
 
 impl RemotesStep {
-    pub fn new(cx: &mut Context<Setup>) -> Self {
+    pub fn new(_cx: &mut Context<Setup>) -> Self {
         Self {
-            username: cx.new(|cx| TextField::new("User name", "For example admin", cx)),
-            password: cx.new(|cx| TextField::new("Password", "Its password", cx).password()),
             host: None,
             auth: None,
             session: None,
@@ -237,70 +233,6 @@ pub(super) fn stop_for(error: &RemotesError, doing: &str) -> Stop {
             Stop::new(m.title, m.detail)
         }
     }
-}
-
-fn sign_in_stop(error: &PluginError) -> Stop {
-    match error {
-        PluginError::Hub(plugins::Problem::WrongPassword) => Stop::new(
-            "Wrong user name or password",
-            "Use the account of the Hub's web UI, an admin. Letters are case-sensitive.",
-        ),
-        PluginError::Hub(plugins::Problem::Locked { seconds }) => Stop::new(
-            "Too many wrong passwords",
-            format!(
-                "The Hub waits {seconds} seconds before it takes another try from this computer."
-            ),
-        ),
-        PluginError::Hub(plugins::Problem::Refused { status: 404, .. }) => Stop::new(
-            "This Hub's Harmony-NG is too old for this",
-            "Update it first, from the start screen.",
-        ),
-        other => Stop::new("The Hub did not sign you in", sentence(&other.to_string())),
-    }
-}
-
-type Looked = (Host, Auth, Option<(Session, Remotes)>);
-
-fn look(backend: Backend, address: &str, known: Option<Session>) -> Result<Looked, Stop> {
-    let host = install::host_at(address)?;
-    if backend == Backend::Simulated {
-        std::thread::sleep(Duration::from_millis(500));
-        let auth = sim::auth();
-        let read = known
-            .filter(|s| s.host == host && s.signed_in())
-            .map(|s| (s, sim::remotes()));
-        return Ok((host, auth, read));
-    }
-    let auth = plugins::auth(&host).map_err(|e| sign_in_stop(&e))?;
-    let session = if !auth.auth_enabled {
-        Some(Session::open(host.clone()))
-    } else {
-        // signed in already, for the plugins of this Hub
-        known.filter(|s| s.host == host && s.signed_in())
-    };
-    let read = match session {
-        Some(session) => {
-            let list = remotes::list(&session).map_err(|e| stop_for(&e, "list its remotes"))?;
-            Some((session, list))
-        }
-        None => None,
-    };
-    Ok((host, auth, read))
-}
-
-fn sign_in(
-    backend: Backend,
-    host: Host,
-    username: &str,
-    password: &str,
-) -> Result<(Session, Remotes), Stop> {
-    if backend == Backend::Simulated {
-        std::thread::sleep(Duration::from_millis(700));
-        return Ok((Session::simulated(host), sim::remotes()));
-    }
-    let session = plugins::sign_in(&host, username, password).map_err(|e| sign_in_stop(&e))?;
-    let list = remotes::list(&session).map_err(|e| stop_for(&e, "list its remotes"))?;
-    Ok((session, list))
 }
 
 /// The WebSocket's thread: connects, sends what comes, connects again after a drop.
@@ -380,99 +312,7 @@ impl Setup {
         if address.is_empty() || self.remotes.busy.is_some() {
             return;
         }
-        if cfg!(windows) {
-            self.open_windows_hub(address, cx);
-            return;
-        }
-        let r = &mut self.remotes;
-        r.stop();
-        r.busy = Some(Busy::Looking);
-        r.problem = None;
-        r.notice = None;
-        r.session = None;
-        let backend = self.backend;
-        let known = self.plugins.session.clone();
-        let task = cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_executor()
-                .spawn(async move {
-                    if let Some(target) = guide_target.filter(|_| backend != Backend::Simulated) {
-                        crate::maintain::verify_fork(&target)?;
-                    }
-                    look(backend, &address, known)
-                })
-                .await;
-            this.update(cx, |this, cx| {
-                let r = &mut this.remotes;
-                r.busy = None;
-                match found {
-                    Ok((host, auth, read)) => {
-                        #[cfg(target_os = "macos")]
-                        if this.backend == Backend::Usb && r.host.as_ref() != Some(&host) {
-                            r.username.update(cx, |f, cx| {
-                                f.set_text(if auth.auth_enabled { "admin" } else { "" }, cx)
-                            });
-                            r.password.update(cx, |f, cx| f.set_text("", cx));
-                        }
-                        r.host = Some(host);
-                        r.auth = Some(auth);
-                        this.step = WORK;
-                        if let Some((session, list)) = read {
-                            this.remotes_open(session, list, cx);
-                        }
-                    }
-                    Err(stop) => r.problem = Some(stop),
-                }
-                cx.notify();
-            })
-            .ok();
-        });
-        self._work = vec![task];
-        cx.notify();
-    }
-
-    pub fn remotes_sign_in(&mut self, cx: &mut Context<Self>) {
-        let r = &mut self.remotes;
-        let Some(host) = r.host.clone() else {
-            return;
-        };
-        if r.busy.is_some() {
-            return;
-        }
-        let username = r.username.read(cx).text().trim().to_owned();
-        let password = r.password.read(cx).text().to_owned();
-        if username.is_empty() || password.is_empty() {
-            r.problem = Some(Stop::new(
-                "Type the account's name and password",
-                "The Hub shows its remotes only to an admin account: the one of its web UI.",
-            ));
-            cx.notify();
-            return;
-        }
-        r.problem = None;
-        r.busy = Some(Busy::SigningIn);
-        let backend = self.backend;
-        let task = cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { sign_in(backend, host, &username, &password) })
-                .await;
-            this.update(cx, |this, cx| {
-                this.remotes.busy = None;
-                match result {
-                    Ok((session, list)) => {
-                        let r = &mut this.remotes;
-                        r.password.update(cx, |f, cx| f.set_text("", cx));
-                        this.remotes_open(session, list, cx);
-                    }
-                    Err(stop) => this.remotes.problem = Some(stop),
-                }
-                cx.notify();
-            })
-            .ok();
-        });
-        self._work = vec![task];
-        cx.notify();
+        self.open_windows_hub(address, cx);
     }
 
     /// Signed in, with the list: the WebSocket starts, and its drain.
@@ -668,11 +508,9 @@ impl Setup {
 
     fn remotes_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.remotes.stop();
-        if cfg!(windows) {
-            self.leave_form(cx);
-            self.remotes.session = None;
-            self.take_journey();
-        }
+        self.leave_form(cx);
+        self.remotes.session = None;
+        self.take_journey();
         self.remotes.problem = None;
         self.step = HUB;
         let field = self.maintain.address.read(cx).focus_handle(cx);
@@ -695,20 +533,19 @@ impl Setup {
         })
         .into_any_element();
         if r.needs_sign_in() {
-            if cfg!(windows) {
-                return self.hub_login_view(Some(back), cx);
-            }
-            return self.remotes_sign_in_view(back, cx);
+            return self.hub_login_view(Some(back), cx);
         }
         if let Some(screen) = &r.radio {
             return self.radio_view(screen, cx);
         }
         let now = r.now();
         let list = r.remotes.list();
-        let mut top = div().flex().flex_col().gap_3().max_w(px(640.0));
-        if cfg!(windows) {
-            top = top.child(self.account_status(cx));
-        }
+        let mut top = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .max_w(px(640.0))
+            .child(self.account_status(cx));
         if r.busy.is_none() && !r.link_lost {
             top = top.child(secondary_button(
                 "remote-gear",
@@ -730,7 +567,7 @@ impl Setup {
             top = top.child(notice_card(theme::warning(), warning.title, warning.detail));
         }
         // what the cards above take from the drawings' height
-        let above = if cfg!(windows) && r.session.as_ref().is_some_and(|s|s.access().is_some()){52.}else{0.}
+        let above = if r.session.as_ref().is_some_and(|s| s.access().is_some()) { 52. } else { 0. }
             + if r.link_lost { 130.0 } else { 0.0 }
             + if r.problem.is_some() { 130.0 } else { 0.0 }
             + if r.notice.is_some() || matches!(r.busy, Some(Busy::Unpairing(_))) {
@@ -857,53 +694,6 @@ impl Setup {
             .into_any_element()
     }
 
-    fn remotes_sign_in_view(&self, back: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        let r = &self.remotes;
-        let busy = r.busy.is_some();
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(field_label("User name"))
-            .child(r.username.clone())
-            .child(field_label("Password"))
-            .child(r.password.clone());
-        #[cfg(target_os = "macos")]
-        if !busy && self.backend == Backend::Usb {
-            content = content.child(crate::macos::autofill_button(cx));
-        }
-        if busy {
-            content = content.child(status_chip(theme::primary(), "Signing in…", true));
-        } else if let Some(stop) = &r.problem {
-            content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
-        }
-        let address = r
-            .host
-            .as_ref()
-            .map(|h| h.as_str().to_owned())
-            .unwrap_or_default();
-        step_layout(
-            self.narrow,
-            hub_illustration(if busy {
-                HubLook::Joining
-            } else if r.problem.is_some() {
-                HubLook::Stopped
-            } else {
-                HubLook::Idle
-            }),
-            "Sign in to your Hub",
-            format!("The Hub at {address} shows its remotes to an admin account: the one of its web UI."),
-            content,
-            footer(
-                Some(back),
-                primary_button("remotes-sign-in", "Sign in", !busy, cx, |this, _, cx| {
-                    this.remotes_sign_in(cx)
-                }),
-            ),
-        )
-        .into_any_element()
-    }
-
     /// `HNG_DEMO` states of the remotes screen, with the simulated Hub.
     pub fn open_remotes_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
         sim::reset(matches!(state, "remotes-empty" | "remotes-keyboard"));
@@ -918,9 +708,7 @@ impl Setup {
             .address
             .update(cx, |field, cx| field.set_text("192.168.1.50", cx));
         let host = Host::parse("192.168.1.50").expect("an address");
-        if cfg!(windows) {
-            self.account_demo(&host, cx);
-        }
+        self.account_demo(&host, cx);
         let r = &mut self.remotes;
         r.host = Some(host.clone());
         r.auth = Some(sim::auth());
