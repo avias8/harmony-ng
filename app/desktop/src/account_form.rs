@@ -207,6 +207,18 @@ impl Form {
         self.user
             .update(cx, |f, cx| f.set_text(account::DEFAULT_USER, cx));
     }
+    #[cfg(target_os = "macos")]
+    pub fn autofill<V: 'static>(&mut self, username: &str, password: &str, cx: &mut Context<V>) {
+        if self.selection.is_none() || password.is_empty() { return; }
+        if !username.trim().is_empty() {
+            self.user.update(cx, |f, cx| f.set_text(username.trim(), cx));
+        }
+        self.secret.update(cx, |f, cx| {
+            f.set_masked(true, cx);
+            f.set_text(password, cx);
+        });
+        self.revealed = false;
+    }
     pub fn title(&self) -> String {
         self.selection
             .as_ref()
@@ -254,7 +266,13 @@ impl Form {
             password,
             attempt: self.attempt.clone(),
         };
-        self.clear(cx);
+        // Mac keeps the masked value for corrections until success or a form reset.
+        if cfg!(target_os = "macos") && matches!(item.choice, Choice::Password(_)) {
+            self.secret.update(cx, |f, cx| f.set_masked(true, cx));
+            self.revealed = false;
+        } else {
+            self.clear(cx);
+        }
         self.user.update(cx, |f, cx| f.set_text(&username, cx));
         Ok(item)
     }
@@ -662,4 +680,22 @@ mod tests {
         })
         .unwrap();
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_autofill_preserves_password_until_form_reset() {
+    let mut app = gpui::TestAppContext::single();
+    let form = app.new(|cx| Form::new(cx));
+    form.update(&mut app, |form, cx| {
+        let selection = Selection::once("Demo".into(), "https://fixture.invalid".into(), true);
+        form.set(selection, cx);
+        form.autofill(" user+home@example.com ", " example ", cx);
+        let submit = form.take(Choice::Password(Mode::Once), cx).unwrap();
+        assert_eq!(submit.username, "user+home@example.com");
+        assert_eq!(submit.password.as_str(), " example ");
+        assert_eq!(form.secret.read(cx).text(), " example ");
+        form.reset(cx);
+        assert!(form.secret.read(cx).text().is_empty());
+    });
 }

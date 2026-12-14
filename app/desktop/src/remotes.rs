@@ -380,7 +380,7 @@ impl Setup {
         if address.is_empty() || self.remotes.busy.is_some() {
             return;
         }
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             self.open_windows_hub(address, cx);
             return;
         }
@@ -668,7 +668,7 @@ impl Setup {
 
     fn remotes_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.remotes.stop();
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             self.leave_form(cx);
             self.remotes.session = None;
             self.take_journey();
@@ -695,7 +695,7 @@ impl Setup {
         })
         .into_any_element();
         if r.needs_sign_in() {
-            if cfg!(windows) {
+            if cfg!(any(windows, target_os = "macos")) {
                 return self.hub_login_view(Some(back), cx);
             }
             return self.remotes_sign_in_view(back, cx);
@@ -706,7 +706,7 @@ impl Setup {
         let now = r.now();
         let list = r.remotes.list();
         let mut top = div().flex().flex_col().gap_3().max_w(px(640.0));
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             top = top.child(self.account_status(cx));
         }
         if r.busy.is_none() && !r.link_lost {
@@ -730,7 +730,7 @@ impl Setup {
             top = top.child(notice_card(theme::warning(), warning.title, warning.detail));
         }
         // what the cards above take from the drawings' height
-        let above = if cfg!(windows) && r.session.as_ref().is_some_and(|s|s.access().is_some()){52.}else{0.}
+        let above = if cfg!(any(windows, target_os = "macos")) && r.session.as_ref().is_some_and(|s|s.access().is_some()){52.}else{0.}
             + if r.link_lost { 130.0 } else { 0.0 }
             + if r.problem.is_some() { 130.0 } else { 0.0 }
             + if r.notice.is_some() || matches!(r.busy, Some(Busy::Unpairing(_))) {
@@ -918,7 +918,7 @@ impl Setup {
             .address
             .update(cx, |field, cx| field.set_text("192.168.1.50", cx));
         let host = Host::parse("192.168.1.50").expect("an address");
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             self.account_demo(&host, cx);
         }
         let r = &mut self.remotes;

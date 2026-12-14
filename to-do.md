@@ -2,10 +2,19 @@
 
 Follow-up work to execute on a macOS workstation against branch `staging/mac-setup-0.60` (synced with `main`) so Mac Setup, Mac Companion, iOS, tvOS, visionOS, and watchOS ship with the unified `1–63` `[A-Za-z0-9_.@+-]` auth, PAT Keychain binding, Apple Passwords AutoFill, and SSH recovery updates.
 
+## Local validation on 2026-12-14
+
+- Desktop tests passed on Apple silicon and x86_64 under Rosetta (138 passed and seven skipped on each), as did AppleHubKit (24), native Mac Companion (9), GPUI iOS host tests (86), visionOS host tests (6), tvOS simulator (19) and watchOS simulator (30). The unsigned iOS archive embeds the Watch app. The visionOS target built for a generic destination.
+- Local universal builds contain arm64 and x86_64 for Setup 0.60.0, GPUI Companion 0.3.0 and native Mac Companion. Setup and GPUI Companion passed version checks on both slices. Native Intel hardware and release packages remain unverified.
+- The Mac Setup tests cover the shared account form, AutoFill field transfer, password retention and switching between Plugins and Remotes. The native Apple Passwords sheet and recovery still require manual checks.
+- Saved access uses the factory ID from authenticated status. Address changes require the matching factory Bonjour hostname or unambiguous IPv4 resolution on a trusted network, with the same scheme and port. Unconfirmed routing can require another sign-in.
+- The checkout passes the AutoFill configuration check. Both the website and Apple CDN lack `ZAKNS6KQRV.com.avias8.harmonyng.watchkitapp`. Repeat the live check after the association file is updated.
+- Distribution tasks below remain open. Owner Setup packaging needs the matching runtime and packaging tools. Signing, notarization, hardware checks and distribution require a separate release pass.
+
 ---
 
 ## 1. Shared Apple Auth Layer (`app/apple-shared` / `AppleHubKit`)
-- [ ] Run `swift test --package-path app/apple-shared` on macOS to verify:
+- [x] Run `swift test --package-path app/apple-shared` on macOS to verify:
   - `HubLogin.validUsername(_:)` accepts `admin` and email usernames (`user+home@example.com`) up to 63 ASCII bytes from `[A-Za-z0-9_.@+-]`.
   - `HubLogin.fill(username:password:)` and `HubClient.login(username:password:)` trim surrounding whitespace cleanly.
   - `HubKeychain` `unitID` helpers (`key(forUnitID:)`, `read(unitID:)`, `add(_:forUnitID:)`, `remove(unitID:)`) work and pass `HubLoginTests`.
@@ -25,22 +34,22 @@ Follow-up work to execute on a macOS workstation against branch `staging/mac-set
 - [ ] Publish `Harmony-NG-Setup-0.60.0-macos-arm64.zip`, `Harmony-NG-Setup-0.60.0-macos-x86_64.zip`, and their `.sha256` files to a GitHub release.
 
 ## 3. Mac Companion (`app/macos-companion`)
-- [ ] Wire `HubLogin.validUsername(_:)` and inline username format guidance (`admin` or email address, `1–63` characters `[A-Za-z0-9_.@+-]`) into the Mac Companion sign-in sheet.
-- [ ] Migrate `app/macos-companion/Sources/Session.swift` from origin-keyed `enum Vault` session storage to `AppleHubKit`'s `HubKeychain` `unitID`-keyed PAT storage (`read(unitID:)` / `add(_:forUnitID:)` / `remove(unitID:)`) so DHCP IP changes do not lose saved access and token revocation tracks the verified token ID.
-- [ ] Add an optional `--arch x86_64` / universal build mode to `app/macos-companion/build.sh` if distributing Mac Companion to Intel Macs as well as Apple Silicon.
+- [x] Wire `HubLogin.validUsername(_:)` and inline username format guidance (`admin` or email address, `1–63` characters `[A-Za-z0-9_.@+-]`) into the Mac Companion sign-in sheet.
+- [x] Migrate `app/macos-companion/Sources/Session.swift` from origin-keyed `enum Vault` session storage to `AppleHubKit`'s `HubKeychain` `unitID`-keyed PAT storage (`read(unitID:)` / `add(_:forUnitID:)` / `remove(unitID:)`) so DHCP IP changes do not lose saved access and token revocation tracks the verified token ID.
+- [x] Add an optional `--arch x86_64` / universal build mode to `app/macos-companion/build.sh` if distributing Mac Companion to Intel Macs as well as Apple Silicon.
 - [ ] Run `swift test --package-path app/macos-companion`, sign with `IDENTITY` + `HNG_MAC_PROFILE` (`app/apple-passwords/sign.py` now uses `--timestamp`), notarize, and publish an updated Mac Companion DMG.
 
 ## 4. iOS & iPadOS Companion (`app/gpui-ios`)
-- [ ] Run `cargo test --manifest-path app/gpui-ios/Cargo.toml` on macOS (verifying `check_turn_on` email username acceptance and the HTTP `400` `"32 bytes"` friendly error in `app/gpui-ios/src/plugins.rs`).
+- [x] Run `cargo test --manifest-path app/gpui-ios/Cargo.toml` on macOS (verifying `check_turn_on` email username acceptance and the HTTP `400` `"32 bytes"` friendly error in `app/gpui-ios/src/plugins.rs`).
 - [ ] Test on a physical iPhone/iPad:
   - First-account setup (`plugin_screen.rs`) pre-fills `admin`, accepts email usernames (`user+home@example.com`), and uses `TextContentType::Password` so iOS does not trigger premature Apple Passwords save sheets before Hub confirmation.
   - Main sign-in (`sign_in_screen.rs`) fills cleanly from Apple Passwords AutoFill, trims whitespace, stores the issued PAT behind Face ID / Touch ID Keychain access control, and shows upgrade guidance if targeting older 31-byte Hub firmware.
-- [ ] Adopt `unitID`-bound Keychain lookup (matching `HubKeychain` `unitID` helpers) so DHCP IP changes keep saved logins without risking token replay to another unit at a reused IP.
+- [x] Adopt `unitID`-bound Keychain lookup (matching `HubKeychain` `unitID` helpers) so DHCP IP changes keep saved logins without risking token replay to another unit at a reused IP.
 - [ ] Build, sign (with Associated Domains profile), and publish an updated IPA / TestFlight build.
 
 ## 5. tvOS, visionOS & watchOS (`app/tvos`, `app/visionos`, `app/watchos`)
-- [ ] Run Swift test suites for `app/tvos`, `app/visionos`, and `app/watchos` against the updated `AppleHubKit` (`HubClient.login` trimming and `HubLogin.validUsername(_:)`).
-- [ ] Adopt `HubKeychain` `unitID` helpers in:
+- [x] Run Swift test suites for `app/tvos`, `app/visionos`, and `app/watchos` against the updated `AppleHubKit` (`HubClient.login` trimming and `HubLogin.validUsername(_:)`).
+- [x] Adopt `HubKeychain` `unitID` helpers in:
   - `app/tvos/TV/Session.swift`
   - `app/visionos/Vision/Core/Session.swift`
   - `app/watchos/Watch/HubAccessStore.swift`

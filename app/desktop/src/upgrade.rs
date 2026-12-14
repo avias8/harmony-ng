@@ -238,7 +238,7 @@ impl Setup {
     pub(super) fn guide_to(&mut self, stage: Stage, cx: &mut Context<Self>) {
         let Some(g) = &mut self.upgrade else { return };
         g.stage = stage;
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             self.leave_form(cx);
         }
         self.plugins.close_matter();

@@ -623,7 +623,7 @@ impl Setup {
         ) {
             if self.step == flows::HUB {
                 self.look_at_hub(cx);
-            } else if cfg!(windows) && self.step == flows::WORK {
+            } else if cfg!(any(windows, target_os = "macos")) && self.step == flows::WORK {
                 if self.show_login() {
                     self.login.next_field(window, cx);
                 } else {
@@ -819,7 +819,7 @@ impl Setup {
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             self.check_expiry(cx);
         }
         // The Hub picker focuses its address field. Once that field leaves
@@ -1604,7 +1604,7 @@ impl Setup {
             this.update(cx, |this, cx| {
                 this.install.running = false;
                 this.step = MATTER_STEP;
-                if cfg!(windows) {
+                if cfg!(any(windows, target_os = "macos")) {
                     this.account_after_install(cx);
                 }
                 cx.notify();

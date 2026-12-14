@@ -53,6 +53,7 @@ public actor HubClient {
     private var policy: AccessPolicy?
     public private(set) var issuedLifetimeSeconds: Int?
     private var generation = 0
+    private var expectedUnit: String?
 
     public init(address: String, session: URLSession = URLSession(configuration: .ephemeral)) throws {
         let raw = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,6 +106,9 @@ public actor HubClient {
 
     public func login(username: String, password: String) async throws {
         let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard HubLogin.validUsername(cleanUsername) else {
+            throw HubError.rejected("Use 1–63 letters, digits or _.@+- for the username.")
+        }
         let result = try await request("auth/token", ["username": cleanUsername, "password": password])
         guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
         resumeSession(token: value)
@@ -169,6 +173,13 @@ public actor HubClient {
         let admin = json["role"] as? String == "admin"
         var ram = HubStatus.ram(json["mem_total_kb"])
         let identity = MemoryAdvertisement.identity(json["hub_id"] as? String)
+        if let expectedUnit, identity != expectedUnit {
+            token = nil
+            rejected = true
+            generation += 1
+            throw HubError.rejected("The Hub identity changed. Select your Hub again.")
+        }
+        if token != nil { expectedUnit = HubBinding.factoryID(identity) }
         let verified = token != nil && checkedAccount
         let stamp = generation
         if verified && ram != "RAM unknown" {
@@ -313,7 +324,8 @@ public actor HubClient {
 extension HubClient {
     /// Persist only in secure storage scoped to this exact origin.
     public func sessionToken() -> String? { token }
-    public func resumeSession(token: String) {
+    public func resumeSession(token: String, unitID: String? = nil) {
+        expectedUnit = unitID
         generation += 1
         policy = nil
         legacyID = nil

@@ -14,7 +14,7 @@ names=["Watch TV","Apple TV","Movie night","Play games","Listen to music"]
 activities=[dict(id=str(i),name=n,order=i,deviceIds=["1","2",str(i+1)] if i in (2,3) else ["1","2"],
  startSequence=[dict(type="Command",deviceId="1",command="PowerOn",hold=350,custom=42),dict(type="Delay",delay=1500),dict(type="Command",deviceId="2",command="PowerOn"),dict(type="Command",deviceId="1",command="InputHDMI1")],
  stopSequence=[dict(type="Command",deviceId="1",command="PowerOff")],bindings={"extra":"keep"}) for i,n in enumerate(names,1)]
-status={"hub_name":"Living Room","role":"admin"}
+status={"hub_name":"Living Room","role":"admin","hub_id":"12345678901234-123456"}
 state={"activity":"2","state":2}
 bt={"enabled":True}
 log=[]
@@ -145,7 +145,7 @@ class Hub(BaseHTTPRequestHandler):
  def do_DELETE(self):
     if not lifecycle or self.path!="/api/auth/tokens?id=tok_1234abcd":
         return self.reply({},404)
-    if self.headers.get("Authorization")!="Bearer mock-personal":
+    if self.headers.get("Authorization")!="Bearer pat_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":
         return self.reply({},401)
     if mode["name"]=="offline":return self.reply({},503)
     if mode["name"]=="ambiguous":return self.reply({"ok":False})
@@ -168,7 +168,7 @@ class Hub(BaseHTTPRequestHandler):
         if route=="auth/tokens":
             issued+=1
             if mode["name"]=="issue":
-                return self.reply({"id":"tok_1234abcd","token":"mock-personal"})
+                return self.reply({"id":"tok_1234abcd","token":"pat_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
             return self.reply({},403)
         if route=="auth/logout":
             if mode["name"]=="delay-logout":

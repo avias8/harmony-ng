@@ -90,14 +90,16 @@ final class WatchSession {
         message = nil
         defer { busy = false }
         var restoring = false
+        var restoredUnit: String?
         do {
             let api = try access.client(for: address)
             origin = api.origin.absoluteString
             if let login {
                 try await api.login(username: login.username, password: login.password)
-            } else if let stored = try access.keychain.read(origin) {
+            } else if let stored = try await access.keychain.candidate(for: api.origin) {
                 restoring = true
-                await api.resumeSession(token: stored.token)
+                restoredUnit = stored.unitID
+                await api.resumeSession(token: stored.token, unitID: stored.unitID)
             }
             let status: HubStatus
             do {
@@ -108,9 +110,10 @@ final class WatchSession {
                 throw error
             }
 
+            if let restoredUnit { access.keychain.bind(restoredUnit, to: origin) }
             remembered = restoring
             if remember && login != nil {
-                let result = await access.remember(api, admin: status.isAdmin)
+                let result = await access.remember(api, admin: status.isAdmin, unit: status.identity)
                 if await api.sessionToken() == nil {
                     reset()
                     needsLogin = true
@@ -133,7 +136,7 @@ final class WatchSession {
             access.stopReopening(origin)
             if restoring {
                 message = HubError.unauthorized.localizedDescription
-                do { try access.keychain.remove(origin) }
+                do { try access.keychain.removeLocal(origin) }
                 catch { message = HubError.message(for: error) }
             } else if login != nil {
                 message = "Check your Hub username and password."
@@ -380,7 +383,7 @@ final class WatchSession {
             needsLogin = true
             message = HubError.unauthorized.localizedDescription
             if stored {
-                do { try access.keychain.remove(origin) }
+                do { try access.keychain.removeLocal(origin) }
                 catch { message = HubError.message(for: error) }
             }
         } else {

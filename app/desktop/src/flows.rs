@@ -480,7 +480,7 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .when(cfg!(windows), |view| {
+                .when(cfg!(any(windows, target_os = "macos")), |view| {
                     view.child(action_row(
                         "hub-access",
                         "Hub access",
@@ -684,7 +684,7 @@ impl Setup {
         content = content
             .child(field_label("Or type its address"))
             .child(m.address.clone());
-        if cfg!(windows)
+        if cfg!(any(windows, target_os = "macos"))
             && matches!(flow, Flow::Plugins | Flow::Remotes)
             && (looking || self.accounts.first)
         {
