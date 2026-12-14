@@ -4,7 +4,7 @@ Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
 > [!NOTE]
-> **Unified `0.60.0` Setup & Companion:** Windows, macOS, and Linux builds now share `hub_login` (`1–63` `[A-Za-z0-9_.@+-]` usernames including email addresses, Password Manager AutoFill URLs, and **Recover your Hub → Reset Hub web UI sign-in over SSH**). See [`apple-0.60.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1) for the universal macOS (`arm64` + `x86_64`) Setup `0.60.0` and GPUI Companion `0.3.0` preview.
+> **Unified `0.60.0` Setup & Companion:** Windows, macOS, and Linux builds now share `hub_login` (`1–63` `[A-Za-z0-9_.@+-]` usernames including email addresses, Password Manager AutoFill URLs, and **Recover your Hub → Reset Hub web UI sign-in over SSH**). See [`apple-pebble-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/apple-pebble-0.60.0-preview.2) for the universal macOS (`arm64` + `x86_64`) Setup `0.60.0` and GPUI Companion `0.60.0` preview.
 
 ## Save a Logitech settings copy in Setup 0.50
 

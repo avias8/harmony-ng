@@ -8,22 +8,23 @@ Use a Logitech Harmony Hub already running Harmony-NG on the same trusted networ
 
 | Device | Build | Getting started |
 | --- | --- | --- |
-| iPhone or iPad · iOS or iPadOS 15+ | 1.0.0 (18) | Choose your Hub and sign in if prompted. Pick an activity or open Devices for direct commands. |
-| Apple Watch · watchOS 10+ | Included with build 18 | Open Harmony-NG in TestFlight on the paired iPhone and install the Watch app. On the Watch, choose **Add Hub** and enter the Hub address. The Watch connects directly to the Hub. |
-| Apple TV · tvOS 17+ | 1.0.0 (5) | After joining, open TestFlight on Apple TV using the same account. Choose **Sign in once** on a shared TV. Use the Siri Remote to start an activity, select devices and control playback. |
+| iPhone or iPad · iOS or iPadOS 15+ | 1.0.0 (19) | Choose your Hub and sign in if prompted. Pick an activity or open Devices for direct commands. |
+| Apple Watch · watchOS 10+ | Included with build 19 | Open Harmony-NG in TestFlight on the paired iPhone and install the Watch app. On the Watch, choose **Add Hub** and enter the Hub address. The Watch connects directly to the Hub. |
+| Apple TV · tvOS 17+ | 1.0.0 (6), pending external review | After joining, open TestFlight on Apple TV using the same account. Choose **Sign in once** on a shared TV. Use the Siri Remote to start an activity, select devices and control playback. |
 
 If your Hub does not appear, allow local network access and enter its address manually. Administrator access is needed for configuration changes. When reporting issues, omit passwords, pairing codes and private network details.
 
-## Unified 0.60 Apple Preview (`apple-0.60.0-preview.1`)
+## Unified 0.60 Apple Preview (`apple-pebble-0.60.0-preview.2`)
 
-The [`apple-0.60.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1) pre-release packages universal (`arm64` + Intel `x86_64`) macOS binaries (macOS 12+, **Developer ID signed and unnotarized**, without website AutoFill provisioning profiles) plus the unified mobile Xcode source kit:
+The [`apple-pebble-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/apple-pebble-0.60.0-preview.2) pre-release packages universal (`arm64` + Intel `x86_64`) macOS binaries (macOS 12+ for Setup and GPUI, macOS 14+ for SwiftUI, **Developer ID signed and unnotarized**, without website AutoFill provisioning profiles) plus the unified mobile Xcode source kit:
 
 | Asset | Purpose | Notes |
 | --- | --- | --- |
-| [Harmony-NG-Setup-0.60.0-macOS-universal-unnotarized.zip](https://github.com/avias8/harmony-ng/releases/download/apple-0.60.0-preview.1/Harmony-NG-Setup-0.60.0-macOS-universal-unnotarized.zip) | Mac Setup `0.60.0` | Upgrade-only preview for existing compatible Harmony-NG Hubs (pinned Hub `4.0.2`; pair with [`setup-runtime-v4.0.2.zip`](https://github.com/avias8/harmony-ng/releases/download/setup-runtime-v4.0.2/setup-runtime-v4.0.2.zip)) |
-| [Harmony-NG-Companion-0.3.0-macOS-universal-unnotarized.zip](https://github.com/avias8/harmony-ng/releases/download/apple-0.60.0-preview.1/Harmony-NG-Companion-0.3.0-macOS-universal-unnotarized.zip) | GPUI Mac Companion `0.3.0` | Everyday Hub control on Apple silicon and Intel Macs |
-| [Harmony-NG-Apple-Mobile-0.60.0-source.zip](https://github.com/avias8/harmony-ng/releases/download/apple-0.60.0-preview.1/Harmony-NG-Apple-Mobile-0.60.0-source.zip) | Apple Mobile `0.60.0` source kit | Unsigned Xcode archive source for iOS/iPadOS, watchOS, and tvOS |
-| [SHA256SUMS.txt](https://github.com/avias8/harmony-ng/releases/download/apple-0.60.0-preview.1/SHA256SUMS.txt) | Checksums | Verify downloads before opening |
+| [Harmony-NG-Setup-0.60.0-macOS-universal-unnotarized.zip](https://github.com/avias8/harmony-ng/releases/download/apple-pebble-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-macOS-universal-unnotarized.zip) | Mac Setup `0.60.0` | Upgrade-only preview for existing compatible Harmony-NG Hubs (pinned Hub `4.0.2`; pair with [`setup-runtime-v4.0.2.zip`](https://github.com/avias8/harmony-ng/releases/download/setup-runtime-v4.0.2/setup-runtime-v4.0.2.zip)) |
+| [Harmony-NG-Companion-0.60.0-macOS-universal-unnotarized.zip](https://github.com/avias8/harmony-ng/releases/download/apple-pebble-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-macOS-universal-unnotarized.zip) | GPUI Mac Companion `0.60.0` | Everyday Hub control on Apple silicon and Intel Macs |
+| [Native Companion Universal ZIP](https://github.com/avias8/harmony-ng/releases/download/apple-pebble-0.60.0-preview.2/Harmony-NG-Companion-Native-0.60.0-macOS-universal-unnotarized.zip) | SwiftUI Mac Companion `0.60.0` | Menu bar control on macOS 14 or later |
+| [Harmony-NG-Apple-Mobile-0.60.0-source.zip](https://github.com/avias8/harmony-ng/releases/download/apple-pebble-0.60.0-preview.2/Harmony-NG-Apple-Mobile-0.60.0-source.zip) | Apple Mobile `0.60.0` source kit | Unsigned Xcode archive source for iOS/iPadOS, watchOS, and tvOS |
+| [SHA256SUMS.txt](https://github.com/avias8/harmony-ng/releases/download/apple-pebble-0.60.0-preview.2/SHA256SUMS.txt) | Checksums | Verify downloads before opening |
 
 ## Sign-in & Keychain
 
