@@ -307,13 +307,7 @@ public actor HubClient {
     }
 
     public func pluginSummaries() async throws -> [String] {
-        let plugins = try await request("plugins")["plugins"] as? [Object] ?? []
-        return plugins.compactMap { item in
-            guard let id = item["id"] as? String else { return nil }
-            let state = item["enabled"] as? Bool == false ? "Disabled" :
-                item["running"] as? Bool == true ? "Running" : "Not running"
-            return (item["name"] as? String ?? id) + " · " + state
-        }
+        try await pluginSnapshot().items.map { $0.name + " · " + $0.state.rawValue }
     }
 
     public func mapping(slot: Int) async throws -> RemoteMapping {

@@ -1,5 +1,7 @@
 # Harmony-NG for Apple Watch
 
+Open **Hub → Plugin status** with an administrator account to see available memory, free plugin storage, running device plugins and remote inputs. This page only reads the Hub on open and refresh. Older Hubs may omit measurements. Use the Plugin Library on iPhone, iPad or Mac for installation and configuration.
+
 A standalone SwiftUI remote for watchOS 10 or later. It connects directly to an existing Harmony-NG Hub. You can use it without installing an iPhone companion app.
 
 <p>
