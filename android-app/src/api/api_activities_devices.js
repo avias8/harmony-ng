@@ -206,7 +206,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return j;
       } catch (err) {
-        if (!err.unsupported) throw err;
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/activity-start', { id: String(activityId) });
@@ -221,7 +221,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return j;
       } catch (err) {
-        if (!err.unsupported) throw err;
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/activity-stop', {});
@@ -241,7 +241,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
       try {
         return await this.sendWsCommand('cancel_activity', {});
       } catch (err) {
-        if (!err.unsupported) throw err;
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/activity-cancel', {});
@@ -297,7 +297,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return { ok: true, ws: true };
       } catch (err) {
-        if (!err.unsupported) throw err;
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/ir-send', {

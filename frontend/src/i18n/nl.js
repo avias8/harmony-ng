@@ -1445,4 +1445,12 @@ export default {
     "np_kept": "Bij het oude apparaat gelaten (geen passend commando): {list}",
     "np_another": "Nog een toevoegen",
     "np_try_again": "Opnieuw proberen",
+    "rkey_media": "Media",
+    "music_activity_title": "Muziekactiviteit",
+    "rkey_prev_track": "Vorig nummer",
+    "rkey_play_pause": "Afspelen / Pauze",
+    "rkey_next_track": "Volgend nummer",
+    "rkey_page_up": "Pagina omhoog",
+    "rkey_page_down": "Pagina omlaag",
+    "smart_keyboard_keys": "Toetsen van Harmony Smart Keyboard",
 };

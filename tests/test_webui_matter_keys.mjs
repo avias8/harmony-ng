@@ -106,4 +106,4 @@ await buttonByText(editor.element,'Save to Hub').fire('click');
 assert.equal(writes.length,2);
 assert.ok(Object.values(map.activities['-1']).some(b => b.command === 'Button2' && b.deviceId === '42'));
 assert.equal(map.activities['5'].Ha2.commandId,'first');
-console.log('Android and modular RF Matter keys passed. Six languages, two verified saves, no control requests.');
+console.log('Android and modular RF Matter keys passed. All supported languages, two verified saves, no control requests.');

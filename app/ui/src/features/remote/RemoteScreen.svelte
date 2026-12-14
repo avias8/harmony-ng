@@ -1,206 +1,158 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import hubIcon from '@phosphor-icons/core/assets/regular/wifi-slash.svg?raw';
   import Button from '../../lib/components/Button.svelte';
+  import EmptyState from '../../lib/components/EmptyState.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
-  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { appHubHttp } from '../../lib/services/app-hub';
-  import { getHub } from '../../lib/services/hub.svelte';
-  import type { ActivitiesResponse, Activity, Device, Inventory } from '../../lib/services/types';
-  import { activityDevices, commandNames, sortedActivities } from './remote-model';
+  import { activityIconPaths } from '../../lib/icons/item-icons';
+  import { phosphorPaths } from '../../lib/icons/phosphor';
+  import {
+    getActivityControl,
+    type ActivityControl,
+  } from '../../lib/services/activity-control.svelte';
+  import { appHubs, appInventory, appSession } from '../../lib/services/app-hub';
+  import type { InventoryStore } from '../../lib/services/inventory.svelte';
+  import { servedByHub } from '../../lib/services/platform';
+  import type { Activity } from '../../lib/services/types';
+  import PlaceholderNote from '../shell/PlaceholderNote.svelte';
+  import FailureCard from './FailureCard.svelte';
+  import { transitionTitle } from './transition';
+  import TransitionCard from './TransitionCard.svelte';
 
-  /**
-   * First slice of the Remote tab (roadmap 5.4): the activities, start and turn off, and the
-   * commands of the running activity's devices as keys. The designed remote (key map, more keys,
-   * keyboard) replaces the command grid later.
-   */
-  const hub = getHub();
-  const http = appHubHttp;
-
-  let activities = $state<Activity[]>([]);
-  let devices = $state<Device[]>([]);
-  let loaded = $state(false);
-  let loadError = $state<string | null>(null);
-  let actionError = $state<string | null>(null);
-  let pending = $state<string | null>(null);
-
-  const currentId = $derived(hub.currentActivityId);
-  const stateCode = $derived(hub.activityState?.state ?? 0);
-  const running = $derived(activities.find((activity) => activity.id === currentId) ?? null);
-  const runningDevices = $derived(running ? activityDevices(running, devices) : []);
-  const others = $derived(activities.filter((activity) => activity.id !== currentId));
-
-  const statusLabel = $derived(
-    stateCode === 1
-      ? t('remote.starting')
-      : stateCode === 3
-        ? t('remote.stopping')
-        : running
-          ? t('remote.running')
-          : t('remote.idle'),
-  );
-
-  function message(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+  interface Props {
+    control?: ActivityControl;
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow'>;
+    /** Creating an activity is for admins (docs/API.md 11.5). */
+    admin?: boolean;
+    /** No Hub to talk to: a wrapped app before the user added one (docs/UI_DESIGN.md 7.7). */
+    noHub?: boolean;
   }
 
-  async function load(): Promise<void> {
-    try {
-      const [list, inventory] = await Promise.all([
-        http.get<ActivitiesResponse>('/api/activities'),
-        http.get<Inventory>('/api/inventory'),
-      ]);
-      activities = sortedActivities(list?.activities ?? []);
-      devices = inventory?.devices ?? [];
-      loadError = null;
-      loaded = true;
-      hub.markFresh?.(['activities', 'devices']);
-    } catch (error) {
-      loadError = t('remote.load_failed', { error: message(error) });
-    }
-  }
+  let {
+    control = getActivityControl(),
+    inventory = appInventory(),
+    admin = appSession().role === 'admin',
+    noHub = !servedByHub() && appHubs().activeId === null,
+  }: Props = $props();
 
-  // Load once the Hub answers, and again when its activities or devices change.
-  $effect(() => {
-    if (hub.isConnected) void load();
-  });
-  let handledChange: unknown = null;
-  $effect(() => {
-    const change = hub.configChanged;
-    const stale = (hub.staleFiles ?? []).some(
-      (file) => file === 'activities' || file === 'devices',
-    );
-    if (!untrack(() => loaded)) return;
-    const changed =
-      change !== handledChange &&
-      (change?.files ?? []).some((file) => file === 'activities' || file === 'devices');
-    if (changed || stale) {
-      handledChange = change;
-      void load();
-    }
-  });
+  const noHubPaths = phosphorPaths(hubIcon);
 
-  async function start(activity: Activity): Promise<void> {
-    actionError = null;
-    pending = activity.id;
-    try {
-      await http.post('/api/activity', { activity: activity.id });
-    } catch (error) {
-      actionError = t('remote.start_failed', { name: activity.name, error: message(error) });
-    } finally {
-      pending = null;
-    }
-  }
+  // The devices line of each card; read again when the devices change on the Hub. The screen
+  // follows the inventory it opened with: the shell never passes another one. With no Hub there
+  // is nothing to read, and the bundle's own origin would answer with an error.
+  // svelte-ignore state_referenced_locally
+  if (!noHub) inventory.follow();
 
-  async function turnOff(): Promise<void> {
-    actionError = null;
-    pending = '-1';
-    try {
-      await http.post('/api/poweroff', {});
-    } catch (error) {
-      actionError = t('remote.stop_failed', { error: message(error) });
-    } finally {
-      pending = null;
-    }
-  }
-
-  async function send(device: Device, command: string): Promise<void> {
-    actionError = null;
-    try {
-      // `live`: a person's press, sent at once like a remote key (docs/API.md 5.1).
-      await http.post('/api/ir-send', { deviceId: device.id, command, live: true });
-    } catch (error) {
-      actionError = t('remote.send_failed', { command, error: message(error) });
-    }
+  function devicesLine(activity: Activity): string | undefined {
+    const names = activity.deviceIds.flatMap((id) => inventory.device(id)?.name ?? []);
+    return names.length > 0 ? names.join(', ') : undefined;
   }
 </script>
 
-<ScreenTitle
-  title={running ? running.name : t('nav.remote')}
-  statusLabel={hub.isConnected ? statusLabel : undefined}
-  status={running ? 'live' : 'inactive'}
->
-  {#snippet action()}
-    {#if running || stateCode === 1}
-      <Button variant="power" loading={pending === '-1' || stateCode === 3} onclick={turnOff}>
-        {t('terms.turn_off')}
-      </Button>
-    {/if}
-  {/snippet}
-</ScreenTitle>
-
-{#if actionError}
-  <p class="error" role="alert">{actionError}</p>
-{/if}
-
-{#if loadError}
-  <p class="error" role="alert">{loadError}</p>
-  <Button variant="tonal" onclick={() => void load()}>{t('actions.retry')}</Button>
-{:else if !loaded}
-  <p class="status" role="status">{t('app.loading')}</p>
-{:else if activities.length === 0}
-  <p class="status">{t('remote.none')}</p>
-{:else}
-  {#if running}
-    {#each runningDevices as device (device.id)}
-      {@const names = commandNames(device)}
-      <section class="device">
-        <SectionLabel label={device.name} />
-        {#if names.length === 0}
-          <p class="status">{t('remote.no_commands')}</p>
-        {:else}
-          <div class="keys">
-            {#each names as name (name)}
-              <Button variant="tonal" size="small" onclick={() => void send(device, name)}>
-                {name}
-              </Button>
-            {/each}
-          </div>
-        {/if}
-      </section>
-    {/each}
+{#if noHub}
+  <ScreenTitle title={t('nav.remote')} />
+  <EmptyState message={t('remote.no_hub')} action={manageHubs}>
+    {#snippet icon()}<Icon paths={noHubPaths} />{/snippet}
+  </EmptyState>
+{:else if control.activities === null}
+  <ScreenTitle title={t('nav.remote')} />
+  {#if control.hub.connection === 'unreachable'}
+    <p class="note">{t('remote.unreachable')}</p>
+  {:else if control.loadError !== null}
+    <!-- The Hub answers but its list could not be read: the socket will not bring it. -->
+    <p class="note" role="alert">{t('remote.load_failed', { error: control.loadError })}</p>
+    <div>
+      <Button variant="tonal" onclick={() => void control.load()}>{t('actions.retry')}</Button>
+    </div>
+  {:else}
+    <p class="note" role="status">{t('app.loading')}</p>
   {/if}
-
-  <section class="device">
-    <SectionLabel
-      id="remote-activities"
-      label={running ? t('remote.switch') : t('remote.choose')}
+{:else if control.transitioning}
+  <div class="state">
+    <ScreenTitle title={transitionTitle(control)} />
+    <TransitionCard {control} detailed />
+  </div>
+{:else if control.phase === 'running'}
+  <!-- The running activity's remote is the next lot: until then its name and state. -->
+  <div class="state">
+    <ScreenTitle
+      title={control.running?.name ?? control.currentId ?? ''}
+      status="live"
+      statusLabel={t('remote.running')}
     />
-    <ListGroup labelledby="remote-activities">
-      {#each others as activity (activity.id)}
-        <ListRow
-          title={activity.name}
-          chevron
-          disabled={pending !== null}
-          onclick={() => void start(activity)}
-        />
-      {/each}
-    </ListGroup>
-  </section>
+    {@render failure()}
+    <PlaceholderNote text={t('screen.placeholder')} />
+  </div>
+{:else}
+  {@const unknown = control.phase === 'unknown'}
+  <div class="state">
+    <ScreenTitle
+      title={t(unknown ? 'remote.unknown_title' : 'remote.off_title')}
+      subtitle={t(unknown ? 'remote.unknown_subtitle' : 'remote.off_subtitle')}
+    />
+    {@render failure()}
+    <!-- An empty Hub offers one step at a time: a device, then an activity (UI_DESIGN.md 7.7). -->
+    {#if control.activities.length === 0 && inventory.devices === null && inventory.error === null}
+      <!-- Which step comes first is not known until the devices are read. -->
+      <p class="note" role="status">{t('app.loading')}</p>
+    {:else if control.activities.length === 0 && inventory.devices?.length === 0}
+      <EmptyState message={t('remote.no_devices')} action={admin ? addDevice : undefined} />
+    {:else if control.activities.length === 0}
+      <EmptyState message={t('remote.no_activities')} action={admin ? createActivity : undefined} />
+    {:else}
+      <ListGroup label={t('nav.activities')}>
+        {#each control.activities as activity (activity.id)}
+          <ListRow
+            title={activity.name}
+            subtitle={devicesLine(activity)}
+            disabled={unknown}
+            onclick={() => void control.startActivity(activity.id)}
+          >
+            {#snippet leading()}
+              <IconTile>
+                {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
+              </IconTile>
+            {/snippet}
+          </ListRow>
+        {/each}
+      </ListGroup>
+    {/if}
+  </div>
 {/if}
+
+<!-- A failed power off shows on the off screen, a failed start on the running one. -->
+{#snippet failure()}
+  {#if control.failure}
+    <FailureCard {control} failure={control.failure} canRepair={admin} />
+  {/if}
+{/snippet}
+
+{#snippet manageHubs()}
+  <Button href="#/settings/hubs">{t('remote.manage_hubs')}</Button>
+{/snippet}
+
+{#snippet addDevice()}
+  <Button href="#/devices">{t('remote.add_first_device')}</Button>
+{/snippet}
+
+{#snippet createActivity()}
+  <Button href="#/activities">{t('remote.create_activity')}</Button>
+{/snippet}
 
 <style>
-  .device {
-    margin-top: var(--space-5);
-  }
-
-  .keys {
+  .state {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
+    flex-direction: column;
+    gap: var(--space-5);
   }
 
-  .status {
-    margin: var(--space-4) 0;
+  .note {
+    margin: 0;
     color: var(--text-variant);
-    font-size: var(--size-body);
-  }
-
-  .error {
-    margin: var(--space-3) 0;
-    color: var(--error);
     font-size: var(--size-body);
   }
 </style>

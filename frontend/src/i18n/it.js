@@ -1445,4 +1445,12 @@ export default {
     "np_kept": "Lasciato sul vecchio dispositivo (nessun comando corrispondente): {list}",
     "np_another": "Aggiungine un altro",
     "np_try_again": "Riprova",
+    "rkey_media": "Media",
+    "music_activity_title": "Attività Musica",
+    "rkey_prev_track": "Traccia precedente",
+    "rkey_play_pause": "Riproduci / Pausa",
+    "rkey_next_track": "Traccia successiva",
+    "rkey_page_up": "Pagina su",
+    "rkey_page_down": "Pagina giù",
+    "smart_keyboard_keys": "Tasti Harmony Smart Keyboard",
 };

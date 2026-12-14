@@ -2,10 +2,9 @@ import { mount } from 'svelte';
 import './lib/design/tokens.css';
 import { initTheme } from './lib/design/theme.svelte';
 import { initLocale } from './lib/i18n/index.svelte';
-import { appHubHttp, configureAppHub } from './lib/services/app-hub';
-import { appTokenName, StorageCredentialStore } from './lib/services/auth';
+import { appHubHttp, appSession, configureAppHub } from './lib/services/app-hub';
+import { appTokenName } from './lib/services/auth';
 import { configureAuth } from './lib/services/auth.svelte';
-import { LocalStorageStore } from './lib/services/storage';
 import { isTauriShell, loadShellTransport, savedHubOrigin } from './lib/platform/shell';
 import App from './App.svelte';
 
@@ -41,17 +40,12 @@ if (shell && hubOrigin) {
     kind: 'token',
     tokenName: () => appTokenName(device),
   }).restore();
-} else if (!shell) {
-  await configureAuth({
-    http: appHubHttp,
-    store: new StorageCredentialStore(new LocalStorageStore()),
-    hubKey: 'self',
-    kind: 'session',
-  }).restore();
 }
 
 // Before the shell mounts: its getHub() must find the store built on the app's HTTP client.
 if (!shell || hubOrigin) configureAppHub(shell ?? {});
+// Native sessions read the selected Hub's role without loading browser credentials.
+if (!shell || hubOrigin) void appSession().start();
 
 try {
   await initLocale();

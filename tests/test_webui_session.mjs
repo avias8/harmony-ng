@@ -160,6 +160,18 @@ await test.check('older Hub explicitly rejecting an unknown action falls back on
   assert.equal(writes, 1);
 });
 
+await test.check('unsupported reply cannot replay into a replacement login', async () => {
+  const client = session();
+  let writes = 0;
+  globalThis.fetch = async () => { writes++; return json({ ok: true }); };
+  const pending = client.startActivity('1');
+  client.ws.fail('Unknown action');
+  client.updateHub({token: 'fixture-next'});
+  await assert.rejects(pending);
+  assert.equal(writes, 0);
+  client.disconnectWebSocket();
+});
+
 await test.check('closed socket checks the session before reconnecting', async () => {
   for (const status of ['accepted', 'offline', 'revoked']) {
     const client = session();

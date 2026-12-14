@@ -3,6 +3,7 @@
 #include "hub_log.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_class.h"
 #include "resource_cache.h"
 #include "ir_encoder.h"
 #include "ir_i2s.h"
@@ -12,6 +13,7 @@
 #include "hub_events.h"
 #include "ble_adv_payload.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "net_device.h"
 #include "net_action.h"
 #include "cJSON.h"
@@ -307,6 +309,12 @@ static hw_mqtt_button_handler_t g_mqtt_button_handler = NULL;
 
 void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler) {
     g_mqtt_button_handler = handler;
+}
+
+static hw_macro_handler_t s_macro_handler = NULL;
+
+void hw_set_macro_handler(hw_macro_handler_t handler) {
+    s_macro_handler = handler;
 }
 
 int g_dry_run = 0;
@@ -847,7 +855,7 @@ static cJSON *find_device_command(const cJSON *dev, const char *command_id, cons
     }
     if (!command || !command[0]) return NULL;
 
-    int tr_filter = (transport && transport[0]) ? device_transport_bit(transport) : 0;
+    int tr_filter = (transport && transport[0]) ? device_command_transport_bit(transport) : 0;
     if (transport && transport[0] && !tr_filter) return NULL;
     int has_plug_filter = (plugin_id_filter && plugin_id_filter[0]);
     int combined = device_is_combined(dev);
@@ -896,6 +904,46 @@ static cJSON *find_device_command(const cJSON *dev, const char *command_id, cons
     return alt_match;
 }
 
+/* exported false on the Home Assistant device or command a send lands on (12.3): the device
+ * itself, or for a Combined device's "ha" command the one its ha {device, key} names */
+static int ha_unexported(const cJSON *item) {
+    return cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "ha"), "exported"));
+}
+
+static int ha_target_unexported(const cJSON *devs, const cJSON *dev, const cJSON *cmd) {
+    if (!device_is_home_assistant(dev)) {
+        const cJSON *ref = cJSON_GetObjectItemCaseSensitive(cmd, "ha");
+        const cJSON *rd = cJSON_GetObjectItemCaseSensitive(ref, "device");
+        const char *rkey = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ref, "key"));
+        char rid[32] = "";
+        if (cJSON_IsString(rd) && rd->valuestring) snprintf(rid, sizeof(rid), "%s", rd->valuestring);
+        else if (cJSON_IsNumber(rd)) snprintf(rid, sizeof(rid), "%ld", (long)rd->valuedouble);
+        dev = NULL;
+        cmd = NULL;
+        const cJSON *d;
+        cJSON_ArrayForEach(d, devs) {
+            const cJSON *jid = cJSON_GetObjectItemCaseSensitive(d, "id");
+            char did[32] = "";
+            if (cJSON_IsString(jid) && jid->valuestring) snprintf(did, sizeof(did), "%s", jid->valuestring);
+            else if (cJSON_IsNumber(jid)) snprintf(did, sizeof(did), "%ld", (long)jid->valuedouble);
+            if (rid[0] && strcmp(did, rid) == 0 && device_is_home_assistant(d)) {
+                dev = d;
+                break;
+            }
+        }
+        if (!dev) return 0;
+        const cJSON *c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+            const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(c, "ha"), "key"));
+            if (rkey && k && strcmp(k, rkey) == 0) {
+                cmd = c;
+                break;
+            }
+        }
+    }
+    return ha_unexported(dev) || (cmd && ha_unexported(cmd));
+}
+
 static int send_match_in(const cJSON *root, const char *target, int match_mode,
                          const char *command_id, const char *command,
                          const char *transport, const char *plugin_id_filter,
@@ -911,6 +959,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     cJSON *target_dev = find_device(devs, target, match_mode, target_id_str, sizeof(target_id_str));
     if (!target_dev) {
         return -5;
+    }
+    if (device_is_home_assistant(target_dev) && strcmp(target_id_str, target) != 0) {
+        printf("[!] Device '%s' not found by id: Home Assistant devices are addressed by id\n", target);
+        return HW_ERR_HA_BY_NAME;
     }
 
     int is_bt = 0;
@@ -990,6 +1042,19 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
     }
+    int is_macro_cmd = target_cmd && device_command_is_macro(target_cmd);
+    /* Home Assistant devices, and a Combined device's "ha" commands, go to the bridge (12.4,
+     * not implemented yet): never out as infrared or over another transport */
+    if (!is_macro_cmd && (device_is_home_assistant(target_dev) || (combined && device_command_transport(target_dev, target_cmd) == DEV_TR_HA))) {
+        if (ha_target_unexported(devs, target_dev, target_cmd)) {
+            printf("[!] Command '%s' of device '%s' not sent: not exported by Home Assistant\n",
+                   command, dev_name[0] ? dev_name : target);
+            return HW_ERR_HA_NOT_EXPORTED;
+        }
+        printf("[!] Command '%s' of device '%s' not sent: Home Assistant commands are not sent yet\n",
+               command, dev_name[0] ? dev_name : target);
+        return HW_ERR_HA_NOT_SENT;
+    }
     if (combined && !plugin_id[0]) {
         device_command_plugin_id(target_dev, target_cmd, plugin_id, sizeof(plugin_id));
     }
@@ -1033,7 +1098,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* Combined device: the command's transport decides, not the guesses above or below; the
      * plugin's settings (infrared alternative, range) apply only to a plugin command */
-    if (combined) {
+    if (combined && !is_macro_cmd) {
         int tr = device_command_transport(target_dev, target_cmd);
         if (!tr) {
             printf("[!] Command '%s' of device '%s' not sent: its transport is not on the device's list\n",
@@ -1091,11 +1156,22 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
 
     /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
-    if (!combined && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
+    if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
+    }
+
+    /* Enforce command class (docs/INPUT_MODEL.md): fire_once commands execute once on press (as TAP)
+     * and ignore repeats and releases across all inputs and transports. */
+    if (target_cmd && !hw_command_is_repeatable(target_dev, target_cmd)) {
+        if (action == HW_BTN_ACTION_REPEAT) return 0;
+        if (action == HW_BTN_ACTION_RELEASE) {
+            if (!(is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0)) return 0;
+        } else if (action == HW_BTN_ACTION_PRESS) {
+            action = HW_BTN_ACTION_TAP;
+        }
     }
 
     int inter_device_delay = 500;
@@ -1177,6 +1253,21 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
 
     int is_ble_adv = (strncmp(keycode_str, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
+
+    if (is_macro_cmd) {
+        if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
+            pthread_mutex_unlock(&s_hw_cmd_lock);
+            return 0;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        s_last_cmd_time_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+        strncpy(s_last_device_id, target_id_str[0] ? target_id_str : target, sizeof(s_last_device_id) - 1);
+        s_last_device_id[sizeof(s_last_device_id) - 1] = '\0';
+        strncpy(s_last_cmd_name, command, sizeof(s_last_cmd_name) - 1);
+        s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
+        pthread_mutex_unlock(&s_hw_cmd_lock);
+        return s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+    }
 
     if (ir_alt_code) {
         /* repeats as a command of an IR device gets when it has none (config_sanitize.c) */
@@ -1465,10 +1556,18 @@ static int hw_device_command_send_match(const char *target, int match_mode,
     return ret;
 }
 
+static __thread char t_last_plugin_req_id[PLUGIN_IPC_REQ_ID_MAX];
+
+void hw_plugin_last_req_id(char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    snprintf(out, out_sz, "%s", t_last_plugin_req_id);
+}
+
 int hw_device_command_send_ref(const char *target, int match_mode,
                                const char *command_id, const char *command,
                                const char *transport, const char *plugin_id,
                                int action, int value) {
+    t_last_plugin_req_id[0] = '\0';
     return hw_device_command_send_match(target, match_mode, command_id, command, transport, plugin_id, 0, action, value);
 }
 
@@ -1476,6 +1575,7 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id,
                                    int action, int value) {
+    t_last_plugin_req_id[0] = '\0';
     return hw_device_command_send_match(target, match_mode, command_id, command, transport, plugin_id, 1, action, value);
 }
 
@@ -1806,8 +1906,16 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     sun.sun_family = AF_UNIX;
     strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
 
+    char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
+    if (!g_dry_run && plugin_ipc_alloc_req(plugin_id, dev_id, command, req_id, sizeof(req_id)) == 0) {
+        snprintf(t_last_plugin_req_id, sizeof(t_last_plugin_req_id), "%s", req_id);
+    } else {
+        t_last_plugin_req_id[0] = '\0';
+    }
+
     cJSON *msg = cJSON_CreateObject();
     if (msg) {
+        if (req_id[0]) cJSON_AddStringToObject(msg, "id", req_id);
         cJSON_AddStringToObject(msg, "plugin_id", plugin_id);
         cJSON_AddStringToObject(msg, "hub_name", hub_name);
         cJSON_AddStringToObject(msg, "device_id", dev_id ? dev_id : "");

@@ -1445,4 +1445,12 @@ export default {
     "np_kept": "Left on the old device (no matching command): {list}",
     "np_another": "Add another",
     "np_try_again": "Try again",
+    "rkey_media": "Media",
+    "music_activity_title": "Music Activity",
+    "rkey_prev_track": "Previous track",
+    "rkey_play_pause": "Play / Pause",
+    "rkey_next_track": "Next track",
+    "rkey_page_up": "Page up",
+    "rkey_page_down": "Page down",
+    "smart_keyboard_keys": "Harmony Smart Keyboard keys",
 };
