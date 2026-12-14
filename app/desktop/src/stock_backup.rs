@@ -223,7 +223,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
             #[cfg(not(test))]
             let dir=std::env::temp_dir().join("Harmony-NG Preview").join("Simulated Hub");
             #[cfg(test)]
-            let dir=tests::fixture_dir();
+            let dir=fixture_dir();
             let case=match selected.rehearsal {
                 Some(Rehearsal::Files(case))=>case,
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
@@ -595,6 +595,16 @@ fn wrapped_path(path: &Path) -> String {
         }
     }
     display
+}
+
+#[cfg(test)]
+// Each single-threaded GPUI test gets a private output directory. A parallel
+// test must never race a preview that damages or deletes its own checksum.
+fn fixture_dir() -> PathBuf {
+    thread_local! {
+        static DIR: tempfile::TempDir = tempfile::tempdir().expect("temporary fixture directory");
+    }
+    DIR.with(|dir| dir.path().to_owned())
 }
 
 #[cfg(all(test, not(feature = "upgrade-only")))]

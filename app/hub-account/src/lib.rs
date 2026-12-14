@@ -9,7 +9,7 @@ pub mod mdns;
 pub mod ram;
 mod vault;
 pub use vault::{Profile, SystemVault, Vault};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use vault::Entry as VaultEntry;
 
 pub const AUTOFILL_URL: &str = "https://harmony-ng.downwithmusk.ca/";
@@ -105,7 +105,7 @@ impl Error {
             Self::Storage => "Windows could not update saved access. Check Credential Manager on this PC.",
             Self::Revoked => "Your Hub session expired or was revoked. Sign in again.",
             Self::Conflict => "This account already has saved access. Use it or forget it before remembering again.",
-            Self::Unconfirmed => "Access was removed from this PC. The Hub could not confirm revocation. Remove the app’s token on the Hub.",
+            Self::Unconfirmed => "Access was removed from this computer. The Hub could not confirm revocation. Remove the app’s token on the Hub.",
             Self::CheckAccount => "Account setup was interrupted. Select the Hub again and check whether sign-in is on before retrying.",
             Self::Cancelled => "Sign-in cancelled. Choose the Hub and try again.",
         }
@@ -420,7 +420,10 @@ pub const ONCE_ONLY: &str =
 #[cfg(target_os = "linux")]
 pub const STORAGE_ONCE: &str =
     "Signed in once. Check your desktop keyring before trying to remember this Hub again.";
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub const STORAGE_ONCE: &str =
+    "Signed in once. Check Keychain access before trying to remember this Hub again.";
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub const STORAGE_ONCE: &str =
     "Signed in once. Windows could not save access. Check Credential Manager before trying again.";
 pub const CLEANUP_REQUIRED: &str =

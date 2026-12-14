@@ -3,7 +3,7 @@
 //!
 //! The Hub installs plugins only with its sign-in on (a plugin runs as root), so a Hub with it
 //! off is offered to turn it on, with an admin account made here. Setup keeps temporary
-//! sessions in memory. Windows users can opt in to a separate revocable app token.
+//! sessions in memory. Windows and Mac users can opt in to a separate revocable app token.
 //!
 //! The work runs off the UI thread. The simulated Hub (`HNG_SIMULATE=1`) keeps its plugins in
 //! memory, for trying the screens.

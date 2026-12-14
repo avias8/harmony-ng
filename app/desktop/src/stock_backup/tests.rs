@@ -1,15 +1,6 @@
 use super::*;
 use gpui::TestAppContext;
 
-// Each single-threaded GPUI test gets a private output directory. A parallel
-// test must never race a preview that damages or deletes its own checksum.
-pub(super) fn fixture_dir() -> PathBuf {
-    thread_local! {
-        static DIR: tempfile::TempDir = tempfile::tempdir().expect("temporary fixture directory");
-    }
-    DIR.with(|dir| dir.path().to_owned())
-}
-
 fn settle(app: &mut TestAppContext) {
     app.run_until_parked();
     app.executor().advance_clock(Duration::from_secs(1));

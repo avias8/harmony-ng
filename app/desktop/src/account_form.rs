@@ -11,10 +11,19 @@ use hng_core::hub::{
 use zeroize::Zeroizing;
 
 pub fn supports_saved(app: App) -> bool {
-    cfg!(windows) || (cfg!(target_os = "linux") && app == App::Companion)
+    cfg!(windows)
+        || (cfg!(target_os = "macos") && matches!(app, App::Setup | App::Companion))
+        || (cfg!(target_os = "linux") && app == App::Companion)
 }
 
 pub fn accounts(app: App) -> account::Accounts<'static> {
+    #[cfg(target_os = "macos")]
+    if supports_saved(app) {
+        return account::Accounts {
+            vault: &crate::mac_vault::MacVault,
+            ..account::desktop(app)
+        };
+    }
     #[cfg(target_os = "linux")]
     if app == App::Companion {
         return account::Accounts {
@@ -330,7 +339,9 @@ impl Form {
         let mut actions = div().flex().flex_wrap().gap_2();
         if selection.can_remember {
             content = content.child(info(
-                if cfg!(target_os = "linux") {
+                if cfg!(target_os = "macos") {
+                    "Remember this Hub on a trusted Mac. Keychain saves a revocable app token. Your password stays out of the app’s saved data."
+                } else if cfg!(target_os = "linux") {
                     "On a trusted computer, Companion can save a revocable token in your desktop keyring."
                 } else {
                     "On a trusted PC, Windows can save a revocable token for this account."

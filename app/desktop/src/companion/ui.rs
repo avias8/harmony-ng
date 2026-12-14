@@ -217,6 +217,40 @@ impl Companion {
                 .child(title("Sign in to your Hub"))
                 .child(small(self.form.title()))
                 .child(self.form.render(!enabled, cx));
+            #[cfg(target_os = "macos")]
+            if enabled && !self.preview_only && self.form.selection.as_ref()
+                .and_then(|s| s.target.as_ref()).is_some_and(|t| t.identified())
+            {
+                content = content.child(line().child(account_form::action(
+                    "companion-autofill",
+                    "AutoFill with Passwords",
+                    cx,
+                    |this, cx| {
+                        let origin = this.login.clone();
+                        let session = this.session;
+                        let attempt = this.form.attempt.clone();
+                        cx.spawn(async move |this, cx| {
+                            let result = hng_apple_passwords::pick().await;
+                            let _ = this.update(cx, |s, cx| {
+                                if s.session != session || s.login != origin || s.pending.is_some()
+                                    || s.hub.is_some() || !s.form.attempt.current(&attempt)
+                                {
+                                    return;
+                                }
+                                match result {
+                                    Ok(Some(login)) => {
+                                        s.form.autofill(&login.username, &login.password, cx);
+                                        s.problem = None;
+                                    }
+                                    Ok(None) => return,
+                                    Err(help) => s.problem = Some(help.into()),
+                                }
+                                cx.notify();
+                            });
+                        }).detach();
+                    },
+                )));
+            }
         } else {
             let mut found = stack().gap_2().child(
                 line()
@@ -288,14 +322,14 @@ impl Companion {
                     if self.saved.is_some() {
                         "Hide saved accounts"
                     } else {
-                        "Saved accounts on this PC"
+                        "Saved accounts on this computer"
                     },
                     cx,
                     |this, cx| this.saved_accounts(cx),
                 )));
                 if let Some(saved) = &self.saved {
                     content=content.child(small(if saved.is_empty(){"No accounts remembered by Companion."}
-                        else{"Forget removes access from this PC only. Connect and sign out to revoke it on the Hub."}));
+                        else{"Forget removes access from this computer only. Connect and sign out to request revocation on the Hub."}));
                     for (i, p) in saved.iter().cloned().enumerate() {
                         let confirm = self.forget.as_ref() == Some(&p);
                         let mut actions = line().gap_2().child(account_form::action(

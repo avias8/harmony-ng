@@ -61,6 +61,7 @@ windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi"] }
 hng-input-editor = { path = "../input-editor" }
 hng-apple-passwords = { path = "../apple-passwords" }
 core-foundation = "0.10"
+security-framework = "3.7"
 gpui_platform = { version = "0.3", features = ["font-kit"] }
 
 # Both Linux window systems are opt-in in GPUI 0.3. Without them it starts headless.

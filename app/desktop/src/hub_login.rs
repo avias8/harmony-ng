@@ -1,4 +1,4 @@
-//! The Windows account step is shared by install, Matter, plugins and remotes.
+//! The desktop account step is shared by install, Matter, plugins and remotes.
 //! The wizard can pass a validated session to its own next step. Independent
 //! management flows always select a Hub again. Simulations never read a vault.
 use super::*;
@@ -22,6 +22,7 @@ pub(super) struct AccountsPage {
     /// Session carried during this journey only. Never match merely by address.
     active: Option<Session>,
     saved: Vec<Profile>,
+    saved_task: Option<Task<()>>,
     forget: Option<Profile>,
     others: Vec<DeviceGrant>,
     revoke: Option<DeviceGrant>,
@@ -105,7 +106,7 @@ fn content(
     let view = (|| {
         if !simulated {
             if let Some(access) = session.access() {
-                if let Err(error) = account::desktop(CLIENT).setup_ram(access, nearby, history) {
+                if let Err(error) = ui::accounts(CLIENT).setup_ram(access, nearby, history) {
                     session.invalidate();
                     return Err(stopped(error));
                 }
@@ -114,7 +115,7 @@ fn content(
         Ok(match page {
             Page::Account => {
                 let (devices,issue)=match session.access(){
-                Some(a) if a.target().identified()=> match account::desktop(CLIENT).other_devices(a){
+                Some(a) if a.target().identified()=> match ui::accounts(CLIENT).other_devices(a){
                     Ok(d)=>(d,None),
                     Err(_)=>(vec![],Some("Couldn’t check other app sessions. Check the connection or update your Hub.")),
                 },
@@ -278,7 +279,7 @@ impl EntryPoint {
                 confirm,
                 mode,
                 ..
-            } => account::desktop(CLIENT)
+            } => ui::accounts(CLIENT)
                 .create_admin(target, username, password, confirm, *mode, attempt),
         }
         .map(Session::account)
@@ -350,6 +351,7 @@ impl Setup {
         self.accounts.active = grant
     }
     pub fn leave_form(&mut self, cx: &mut Context<Self>) {
+        self.accounts.saved_task = None;
         self.login.reset(cx);
         for field in [&self.plugins.password, &self.plugins.confirm] {
             field.update(cx, |f, cx| f.set_text("", cx));
@@ -381,10 +383,7 @@ impl Setup {
         self.begin(Flow::Plugins, window, cx);
         self.accounts.manage = true;
         if self.backend != Backend::Simulated && ui::supports_saved(CLIENT) {
-            match account::desktop(CLIENT).profiles() {
-                Ok(saved) => self.accounts.saved = saved,
-                Err(e) => self.accounts.status = Some(e.message()),
-            }
+            self.refresh_saved(None, cx);
         }
         cx.notify();
     }
@@ -699,7 +698,7 @@ impl Setup {
                     let Some(a) = active.access() else {
                         return Ok(());
                     };
-                    account::desktop(CLIENT).sign_out(a)
+                    ui::accounts(CLIENT).sign_out(a)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -719,6 +718,7 @@ impl Setup {
     fn forget_setup(&mut self, p: Profile, cx: &mut Context<Self>) {
         if self.backend == Backend::Simulated
             || !self.accounts.manage
+            || self.accounts.saved_task.is_some()
             || !self.accounts.saved.contains(&p)
             || self.is_account_busy()
         {
@@ -728,15 +728,46 @@ impl Setup {
             self.accounts.forget = Some(p);
         } else {
             self.accounts.forget = None;
-            self.accounts.status = Some(match account::desktop(CLIENT).forget(&p) {
-                Ok(()) => {
-                    self.accounts.saved.retain(|item| item != &p);
-                    "Removed from Setup on this PC. The Hub token was left unchanged."
-                }
-                Err(e) => e.message(),
-            });
+            self.refresh_saved(Some(p), cx);
         }
         cx.notify()
+    }
+    // A Keychain prompt must never stall discovery or the GPUI event loop.
+    // A new Hub selection resets the form and invalidates this request.
+    fn refresh_saved(&mut self, remove: Option<Profile>, cx: &mut Context<Self>) {
+        let attempt = self.login.attempt.clone();
+        let removing = remove.is_some();
+        self.accounts.status = Some("Checking saved access…");
+        self.accounts.saved_task = Some(cx.spawn(async move |this, cx| {
+            let fence = attempt.clone();
+            let result = cx.background_executor().spawn(async move {
+                let api = ui::accounts(CLIENT);
+                if !fence.active() {
+                    return Err(account::Error::Cancelled);
+                }
+                if let Some(profile) = remove {
+                    api.forget(&profile)?;
+                }
+                api.profiles()
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                if !this.accounts.manage || !this.login.attempt.current(&attempt) {
+                    return;
+                }
+                this.accounts.saved_task = None;
+                this.accounts.status = match result {
+                    Ok(saved) => {
+                        this.accounts.saved = saved;
+                        removing.then_some("Removed from Setup on this computer. The Hub token was left unchanged.")
+                    }
+                    Err(e) => {
+                        this.accounts.saved.clear();
+                        Some(e.message())
+                    }
+                };
+                cx.notify();
+            });
+        }));
     }
     fn remove_device_access(&mut self, device: DeviceGrant, cx: &mut Context<Self>) {
         if self.is_account_busy()
@@ -781,7 +812,7 @@ impl Setup {
                 let result = cx
                     .background_executor()
                     .spawn(async move {
-                        let api = account::desktop(CLIENT);
+                        let api = ui::accounts(CLIENT);
                         if let Some(device) = revoke {
                             api.revoke_device(&access, &device, &fence)?;
                         }
@@ -829,7 +860,7 @@ impl Setup {
         if self.accounts.saved.is_empty() {
             return section;
         }
-        section=section.child(ui::label("Remembered by Setup on this PC"))
+        section=section.child(ui::label("Remembered by Setup on this computer"))
             .child(ui::info("Forget works offline. To revoke the token on the Hub too, connect and choose Sign out."));
         for (i, p) in self.accounts.saved.iter().cloned().enumerate() {
             let confirm = self.accounts.forget.as_ref() == Some(&p);
@@ -871,7 +902,7 @@ impl Setup {
             return row;
         };
         let subtitle = if a.profile().is_some() {
-            "Remembered on this PC"
+            "Remembered on this computer"
         } else {
             "Signed in once"
         };
@@ -936,7 +967,7 @@ impl Setup {
                 .child(ui::label("Confirm new Hub password"))
                 .child(p.confirm.clone());
             if self.may_remember_new() {
-                body=body.child(ui::info("Only remember on a trusted PC. Setup saves a revocable token. Keep the password in your password manager for your other devices."))
+                body=body.child(ui::info("Only remember on a trusted computer. Setup saves a revocable token. Keep the password in your password manager for your other devices."))
                     .child(div().flex().child(ui::action("create-remember","Create account and remember",cx,|this,cx|this.create_first_account(Mode::Remember,cx))));
             } else {
                 body=body.child(ui::info("Save this password in your password manager to sign in on other devices. Setup will sign in once."));

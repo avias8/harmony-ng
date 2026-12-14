@@ -5,6 +5,8 @@ use std::sync::Arc;
 pub mod account_form;
 #[cfg(target_os = "linux")]
 mod linux_vault;
+#[cfg(target_os = "macos")]
+mod mac_vault;
 pub mod equipment;
 #[path = "companion/icons.rs"]
 pub mod icons;
