@@ -72,6 +72,8 @@ Exit codes are 0 for a successful read, 6 when no matching device is found, 7 fo
 - Choose whether to import the Logitech setup or start fresh. Review the selection and the touchscreen warning. The installer checks the factory identity, sets up owner access, verifies a stock backup, switches the Hub system and deploys and checks the bundled software. USB permission alone never starts an installation.
 - Keep USB, power and Wi-Fi connected. Disable computer sleep and leave Setup open. If interrupted, keep the device powered and follow the error shown. Avoid repeated resets. Check imported activities and devices before using them.
 
+After installation, choose **Secure your Hub** or **Skip for now**. To return later, open **Hub access**. Setup and Companion use separate revocable grants in your unlocked Secret Service collection. Forgetting a Hub in Setup works offline and leaves Companion connected. Sign out while online to revoke the Setup grant on the Hub. If the keyring is unavailable, choose **Sign in once**.
+
 For an existing compatible Harmony-NG v4 Hub, use **Upgrade a Hub** on the same network with the original owner key. Use **Manage a Hub** for configuration, pairing and recovery from matching backups. Setup cannot verify a backup made for another unit.
 
 ## Install on a touchscreen remote
