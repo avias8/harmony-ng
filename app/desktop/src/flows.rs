@@ -216,7 +216,9 @@ impl Setup {
         self.gear = None;
         self.gear_start = false;
         self.gear_demo = None;
-        if cfg!(feature = "upgrade-only") && flow == Flow::Install {
+        if (cfg!(feature = "upgrade-only") && flow == Flow::Install)
+            || (cfg!(feature = "existing-hub") && flow == Flow::Recover)
+        {
             return;
         }
         self.disconnect_accounts(cx);
@@ -406,6 +408,27 @@ impl Setup {
                 div(),
             ).into_any_element();
         }
+        if cfg!(feature = "existing-hub") {
+            return step_layout(
+                self.narrow,
+                hub_illustration(HubLook::Idle),
+                "Your Harmony-NG Hub",
+                "Use your local network to manage devices, remotes, sign-in and Matter.",
+                div().flex().flex_col().gap_4()
+                    .child(div().flex().child(primary_button(
+                        "manage", "Manage a Hub", true, cx, manage,
+                    )))
+                    .child(div().text_color(theme::text_variant()).child(format!(
+                        "Updating to {} requires the matching Hub files and your owner key. Setup backs up your settings first. Keep newer firmware in place.",
+                        install::preview_version()
+                    )))
+                    .child(div().flex().child(secondary_button(
+                        "upgrade", "Review update", cx,
+                        |this, window, cx| this.begin(Flow::Update, window, cx),
+                    ))),
+                div(),
+            ).into_any_element();
+        }
         if cfg!(feature = "upgrade-only") {
             return step_layout(
                 self.narrow,
@@ -527,7 +550,7 @@ impl Setup {
                     )
                     .into_any_element(),
                 ))
-                .child(row(
+                .when(!cfg!(feature = "existing-hub"), |panel| panel.child(row(
                     start_tile(
                         "start-update",
                         "↑".into_any_element(),
@@ -546,7 +569,7 @@ impl Setup {
                         |this, window, cx| this.begin(Flow::Recover, window, cx),
                     )
                     .into_any_element(),
-                )),
+                ))),
             div().flex().child(secondary_button(
                 "back-to-setup",
                 "Back",

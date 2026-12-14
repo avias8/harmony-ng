@@ -345,11 +345,15 @@ impl Setup {
                 let back=secondary_button("upgrade-home-back","Back",cx,|this,_,cx|this.guide_to(Stage::Matter,cx));
                 step_layout(self.narrow,remote_art::remote_image(Model::Ultimate,330.,|_|false,0.,false),
                     "Match your remote to your Hub",
-                    "Choose your remote type. If you have more than one touchscreen, update them one at a time.",
+                    if cfg!(feature = "existing-hub") {
+                        "Test a button on your paired remote. You can add another remote here."
+                    } else {
+                        "Choose your remote type. If you have more than one touchscreen, update them one at a time."
+                    },
                     body.when(updated,|b|b.child(status_chip(theme::live(),&g.remote_label(),false)))
-                        .child(flows::action_row("upgrade-usb","Touchscreen with Harmony-NG",
+                        .when(!cfg!(feature = "existing-hub"),|view| view.child(flows::action_row("upgrade-usb","Touchscreen with Harmony-NG",
                             format!("Back up and install avias8 {version} over USB. Use the computer with the remote’s owner key."),cx,
-                            |this,_,cx|this.open_handset(cx)))
+                            |this,_,cx|this.open_handset(cx))))
                         .child(flows::action_row("upgrade-test","Pair or test buttons",
                             "Companion and Smart Control need no software update. Test a button before pairing again.",cx,
                             |this,_,cx|this.guide_open_remotes(cx))),
@@ -361,7 +365,7 @@ impl Setup {
                 body.child(details_card(vec![
                     ("Hub settings","Backed up on this computer".into()),
                     ("Matter",g.home.label().into()),
-                    ("Remote software",g.remote_label()),
+                    ("Remote software",if cfg!(feature = "existing-hub") {"Unchanged".into()} else {g.remote_label()}),
                     ("Button test",if g.heard {"Button received"}else{"Not confirmed"}.into())]))
                     .child(div().flex().flex_wrap().gap_2()
                         .child(secondary_button("revisit-home","Matter",cx,|this,_,cx|this.guide_to(Stage::Matter,cx)))

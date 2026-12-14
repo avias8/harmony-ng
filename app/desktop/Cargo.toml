@@ -22,6 +22,8 @@ required-features = ["companion"]
 [features]
 companion = ["dep:tungstenite"]
 upgrade-only = ["hng-core/remote-update-only"]
+# Existing Hub management and owner-authorized updates only, without a USB handset updater.
+existing-hub = ["upgrade-only"]
 # Windows USB setup for stock firmware with existing owner access, plus upgrades.
 owner-setup = ["hng-core/remote-update-only"]
 

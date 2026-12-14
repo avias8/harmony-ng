@@ -403,6 +403,9 @@ pub fn run(
     target: &Target,
     progress: &mut dyn FnMut(String),
 ) -> Result<Ran, Stop> {
+    if cfg!(feature = "existing-hub") && (target.job != Job::Update || !UPDATE.contains(&phase)) {
+        return Err(Stop::new("Updates only", "Use Review update to back up and update an existing Harmony-NG Hub."));
+    }
     if backend == Backend::Simulated {
         return simulated(phase, target, progress);
     }
@@ -974,6 +977,22 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(feature = "existing-hub")]
+    fn management_build_rejects_unrelated_jobs_and_phases_before_any_io() {
+        let mut target = Target {
+            unit: None,
+            address: "example.invalid".to_owned(),
+            job: Job::Update,
+        };
+        for phase in [Phase::Restore, Phase::Rollback, Phase::StockRestore, Phase::ResetLogin] {
+            assert!(run(Backend::Simulated, phase, &target, &mut |_| panic!("unexpected work")).is_err());
+        }
+        target.job = Job::RestoreSetup { backup: PathBuf::new(), network: false };
+        assert!(run(Backend::Simulated, Phase::Reach, &target, &mut |_| panic!("unexpected work")).is_err());
+        assert!(crate::handset::run(Path::new(""), "check", "").is_err());
+    }
 
     #[test]
     fn both_platforms_must_match() {

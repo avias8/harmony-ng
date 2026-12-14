@@ -1240,7 +1240,11 @@ fn main() {
         match arg.as_str() {
             "--preview" => preview = true,
             "--version" => {
-                let version = include_str!("../../assets/companion-version.txt").trim();
+                let version = if cfg!(all(target_os = "macos", feature = "existing-hub")) {
+                    env!("CARGO_PKG_VERSION")
+                } else {
+                    include_str!("../../assets/companion-version.txt").trim()
+                };
                 match option_env!("HNG_COMPANION_PREVIEW") {
                     Some(n) if !n.is_empty() => {
                         println!("Harmony-NG Companion {version}-preview.{n}")
