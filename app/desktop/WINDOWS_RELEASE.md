@@ -6,10 +6,12 @@
 
 | Your equipment | What to choose |
 | --- | --- |
-| Supported Logitech Hub that accepts this PC’s owner key | **Set up Hub** over a USB data cable. Confirm the target and Wi-Fi, choose whether to import devices and activities, then review the installation. Setup verifies access and identity and takes backups before replacing firmware. |
+| Supported Logitech Hub that accepts this PC’s owner key | **Set up Hub** over a USB data cable. Confirm the target and Wi-Fi, choose whether to import devices and activities, then review the installation. Choose **Back up settings**, open the verified file location, then **Stop here** to keep the copy. Only **Continue installation** can proceed to firmware installation. |
 | Compatible v4 Hub already on Harmony-NG 4.x through 4.0.2 | **Upgrade Harmony-NG** over the same local network with the owner key. Choose **Manage a Hub** to skip firmware changes. |
 | Touchscreen already on Harmony-NG | **Update a remote** with the remote’s owner key, USB networking and OpenSSH Client. Hub installation never updates a remote. |
 | Companion or Smart Control | Pair and test buttons directly in **Remotes**. No touchscreen update is required. |
+
+See the [Setup backup checkpoint](README.md#save-a-logitech-settings-copy-in-setup-050) or use the [standalone script](../../tools/STOCK_BACKUP_NATIVE.md). The backup step requires an existing trusted-host record and never uploads an archive utility.
 
 Keep the ZIP contents together in a private writable folder outside cloud sync. Keep the old `Hub files/backups` directory when replacing a download. Start with a spare Hub on a trusted network. Never share keys, backups or pairing codes. Run `"Harmony-NG Setup.exe" --preview` in Command Prompt to explore with simulated hardware.
 

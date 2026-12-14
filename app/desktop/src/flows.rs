@@ -155,6 +155,12 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
+        if self.copying_stock() {
+            return;
+        }
+        self.stock_backup = None;
+        self.backup_approval = None;
+        self.backup_rehearsal = None;
         if cfg!(windows) {
             self.disconnect_accounts(cx);
         }
@@ -206,6 +212,9 @@ impl Setup {
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
             self.install_unit = None;
+            self.stock_backup = None;
+            self.backup_approval = None;
+            self.backup_rehearsal = None;
             self.missing_stock_key = cfg!(feature = "owner-setup")
                 && self.backend == Backend::Usb
                 && !install::has_owner_key();
@@ -253,7 +262,7 @@ impl Setup {
             Detection::Found(status) => match status.system {
                 System::Stock { .. } if cfg!(feature = "owner-setup") => (
                     "Set up your Logitech Hub",
-                    "Installation requires a Hub that already accepts this PC’s Harmony owner key. Setup can’t unlock an untouched Hub.",
+                    "Back up settings before you decide whether to install. Your Hub must already accept this computer’s Harmony owner key.",
                 ),
                 System::Stock { .. } => ("Your Hub is connected", "Check Wi-Fi and choose which settings to keep. You’ll review everything before installation."),
                 System::HarmonyNg => ("Your Hub runs Harmony-NG", "Upgrade your existing setup over Wi-Fi or manage this Hub."),
@@ -322,7 +331,7 @@ impl Setup {
                         })
                         .child(secondary_button(
                             "setup-remote",
-                            if install {
+                            if install && !cfg!(feature = "owner-setup") {
                                 "Install on a remote"
                             } else {
                                 "Update a remote"
@@ -358,7 +367,9 @@ impl Setup {
                 self.narrow,
                 hub_illustration(HubLook::Idle),
                 if install { "Set up a Hub or remote" } else { "Manage your Harmony-NG Hub" },
-                if install {
+                if install && cfg!(feature = "owner-setup") {
+                    "Back up or install on a Logitech Hub with existing owner access. Manage Harmony-NG on your network."
+                } else if install {
                     "Install Harmony-NG on a standard Logitech Hub or touchscreen remote. Manage existing Hubs on your local network."
                 } else {
                     "Connect to an existing Harmony-NG Hub on this network."

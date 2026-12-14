@@ -1,4 +1,4 @@
-"""Prepare and validate the single read-only firmware input for Windows Setup builds."""
+"""Prepare and validate the single read-only firmware input for desktop Setup builds."""
 import argparse
 from hashlib import sha256
 import io
@@ -64,7 +64,7 @@ if __name__ == "__main__":
     parser.add_argument("command", choices=["prepare", "helper", "package"])
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--owner-setup", action="store_true", help="Windows owner-key installation and upgrades")
+    parser.add_argument("--owner-setup", action="store_true", help="Windows or Mac owner-key installation and upgrades")
     args = parser.parse_args()
     if args.owner_setup and args.command != "package":
         parser.error("--owner-setup applies to packaging only")

@@ -22,6 +22,7 @@ pub mod root;
 pub mod setup_restore;
 pub mod ssh_key;
 pub mod status;
+pub mod stock_export;
 pub mod stock_setup;
 pub mod system;
 pub mod unit_id;

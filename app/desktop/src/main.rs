@@ -27,6 +27,7 @@ mod macos;
 mod maintain;
 mod plugins;
 mod remotes;
+mod stock_backup;
 use hng_desktop::{remote_art, text_field, theme};
 mod upgrade;
 mod wifi_scan;
@@ -98,6 +99,9 @@ struct Setup {
     wifi: WifiStep,
     install: InstallStep,
     install_unit: Option<hng_core::hub::unit_id::UnitId>,
+    stock_backup: Option<stock_backup::Page>,
+    backup_approval: Option<stock_backup::Approval>,
+    backup_rehearsal: Option<stock_backup::Rehearsal>,
     missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
@@ -170,6 +174,7 @@ impl Setup {
                 view.upgrade().is_none_or(|view| {
                     let setup = view.read(cx);
                     !setup.install.running
+                        && !setup.copying_stock()
                         && !setup.maintain.run.running
                         && !matches!(
                             setup.handset,
@@ -243,6 +248,9 @@ impl Setup {
             },
             install: InstallStep::default(),
             install_unit: None,
+            stock_backup: None,
+            backup_approval: None,
+            backup_rehearsal: None,
             missing_stock_key: false,
             narrow: false,
             old_setup: None,
@@ -352,6 +360,11 @@ impl Setup {
                 self.go_to(INSTALL, window, cx);
                 self.remote_review = handset::Review::Stock("Ultimate".to_owned());
             }
+            key if key.starts_with("install-backup") => {
+                self.backup_rehearsal = Some(stock_backup::demo_case(key));
+                self.old_setup = Some(OldSetup::Keep);
+                self.go_to(INSTALL, window, cx);
+            }
             "install-fresh" | "install-keep" => {
                 self.old_setup = Some(if state == "install-keep" {
                     OldSetup::Keep
@@ -363,7 +376,7 @@ impl Setup {
             "install-run" => {
                 self.old_setup = Some(OldSetup::Keep);
                 self.go_to(INSTALL, window, cx);
-                self.start_install(cx);
+                self.begin_settings_backup(cx);
             }
             "install-running" => {
                 self.go_to(INSTALL, window, cx);
@@ -494,6 +507,9 @@ impl Setup {
     /// The start screen and the install's first step watch USB; elsewhere a look would get in
     /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
     fn looks_on_usb(&self) -> bool {
+        if self.stock_backup.is_some() {
+            return false;
+        }
         !cfg!(feature = "upgrade-only")
             && self.handset.is_none()
             && ((!cfg!(target_os = "linux") && self.flow.is_none())
@@ -585,7 +601,7 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        if self.gear.is_some() {
+        if self.gear.is_some() || self.stock_backup.is_some() {
             return;
         }
         if self.handset.is_some() {
@@ -803,6 +819,7 @@ impl Render for Setup {
             self.show_gear(cx)
         }
         let body = match (self.flow, self.step) {
+            _ if self.stock_backup.is_some() => self.stock_backup_view(cx),
             _ if self.gear.is_some() => self.gear.clone().unwrap().into_any_element(),
             #[cfg(target_os = "linux")]
             _ if !matches!(self.usb_page, linux::UsbPage::Closed) => self.usb_screen(cx),
@@ -963,7 +980,7 @@ fn top_bar(
     } else {
         (
             flow.map_or(
-                concat!("Harmony-NG Setup  ·  ", env!("CARGO_PKG_VERSION")),
+                concat!("Harmony-NG Setup  ·  ", env!("HNG_SETUP_DISPLAY_VERSION")),
                 Flow::title,
             ),
             flow.map_or(&[], Flow::steps),
@@ -1069,16 +1086,16 @@ impl Setup {
                 HubLook::Searching
             }),
             if stock && self.missing_stock_key {
-                "Use the PC with your owner key"
+                "Use the computer with your owner key"
             } else if found {
                 "Is this the right Hub?"
             } else {
                 "Plug in your Harmony Hub"
             },
             if stock && self.missing_stock_key {
-                "Setup couldn’t find a Harmony owner key on this PC. This Hub must already accept the key. Setup cannot unlock a factory Hub."
+                "Setup couldn’t find a Harmony owner key on this computer. This Hub must already accept the key. Setup cannot unlock a factory Hub."
             } else if stock && cfg!(feature = "owner-setup") {
-                "Keep just this Hub connected. Setup will verify its identity and existing owner access before backing it up. Factory Hubs without owner access cannot be installed."
+                "Connect only this Hub. Setup checks USB identity and trusted owner access, then pauses after the backup. It cannot grant access to a factory Hub."
             } else if stock {
                 "Check the firmware and network address. Keep only this Hub connected by USB."
             } else if found {
@@ -1462,8 +1479,12 @@ impl Setup {
     }
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
-    fn start_install(&mut self, cx: &mut Context<Self>) {
-        if cfg!(feature = "upgrade-only") {
+    fn start_confirmed_install(
+        &mut self,
+        approval: stock_backup::Approval,
+        cx: &mut Context<Self>,
+    ) {
+        if cfg!(feature = "upgrade-only") || self.stock_backup.is_some() {
             return;
         }
         let Some(mut target) = self.install_target() else {
@@ -1472,6 +1493,10 @@ impl Setup {
         if self.install.running {
             return;
         }
+        if !approval.matches(&target, self.backend) {
+            return;
+        }
+        self.backup_approval = Some(approval.clone());
         // Try again: the phases run again, each knowing its work done
         target.resume = self
             .install
@@ -1514,12 +1539,13 @@ impl Setup {
                     return;
                 }
                 let on = target.clone();
+                let approval = approval.clone();
                 let shared = doing.clone();
                 *shared.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 let result = cx
                     .background_executor()
                     .spawn(async move {
-                        install::run(backend, phase, &on, &mut |words| {
+                        install::run(backend, Some(&approval), phase, &on, &mut |words| {
                             *shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(words)
                         })
                     })
@@ -1583,7 +1609,7 @@ impl Setup {
             )
             .into_any_element();
         }
-        let target = self.install_target();
+        let target = self.backup_target();
 
         if self.install.running {
             return step_layout(
@@ -1629,7 +1655,7 @@ impl Setup {
                         "Try again",
                         target.is_some(),
                         cx,
-                        |this, _, cx| this.start_install(cx),
+                        |this, _, cx| this.begin_settings_backup(cx),
                     ),
                 ),
             )
@@ -1690,19 +1716,11 @@ impl Setup {
         step_layout(
             single_column || compact,
             illustration,
+            format!("Save settings from {address}"),
             if minimal {
-                format!("Back up and install on {address}?")
+                "Backup first. Installation waits for your confirmation."
             } else {
-                format!("Install Harmony-NG on {address}?")
-            },
-            if minimal {
-                ""
-            } else if compact && cfg!(feature = "owner-setup") {
-                "Setup checks access and backs up this Hub before installing."
-            } else if cfg!(feature = "owner-setup") {
-                "Setup checks your key and Hub, then backs up the firmware and settings before installing. Allow about 10 minutes."
-            } else {
-                "About 10 minutes, including two restarts. Setup enables SSH, then backs up your Logitech settings and firmware before replacing the system."
+                "Setup reads /cache and /data with your existing owner access and saves them privately on this computer. Check the archive before you decide whether to install."
             },
             div()
                 .flex()
@@ -1743,7 +1761,7 @@ impl Setup {
                         self.remote_review.install_label(),
                         target.is_some(),
                         cx,
-                        |this, _, cx| this.start_install(cx),
+                        |this, _, cx| this.begin_settings_backup(cx),
                     ),
                 )),
         )
@@ -2676,6 +2694,11 @@ fn switch(
         .child(label)
 }
 
+// Keep keyboard focus visible against both the cyan and the dark buttons.
+fn button_focus(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.bg(theme::text()).text_color(theme::canvas())
+}
+
 fn primary_button(
     id: &'static str,
     label: &'static str,
@@ -2696,6 +2719,7 @@ fn primary_button(
         button
             .focusable()
             .tab_stop(true)
+            .focus(button_focus)
             .bg(theme::primary())
             .text_color(theme::on_primary())
             .cursor_pointer()
@@ -2720,6 +2744,7 @@ fn secondary_button(
         .aria_label(label)
         .focusable()
         .tab_stop(true)
+        .focus(button_focus)
         .flex_none()
         .px(px(24.0))
         .py(px(12.0))
@@ -2733,14 +2758,14 @@ fn secondary_button(
 }
 
 fn main() {
+    if std::env::args_os().any(|arg| arg == "--version") {
+        println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     #[cfg(target_os = "linux")]
     {
         if std::env::args_os().any(|arg| arg == "--help" || arg == "-h") {
             println!("harmony-ng-setup [--preview | --check-usb | --check-remote-usb | --check-bundle | --version]");
-            return;
-        }
-        if std::env::args_os().any(|arg| arg == "--version") {
-            println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
             return;
         }
         if std::env::args_os().any(|arg| arg == "--check-remote-usb") {
@@ -2770,7 +2795,7 @@ fn main() {
                 remote_photos
             ))
         {
-            eprintln!("Expected Windows owner-key Setup with bundled remote artwork.");
+            eprintln!("Expected owner-key Setup with bundled remote artwork.");
             std::process::exit(1);
         }
         if std::env::args_os().any(|arg| arg == "--require-stock-hub")

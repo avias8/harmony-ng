@@ -96,7 +96,7 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
     (root / "Hub files/tools/bin/busybox").unlink()
     rejected = subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True)
     if rejected.returncode != 1:
-        raise RuntimeError("Setup did not reject a missing stock backup utility as expected")
+        raise RuntimeError("Setup did not reject a missing recovery utility as expected")
 
 
 def upgrade_guide():
@@ -120,55 +120,75 @@ def upgrade_guide():
     )
 
 
-def owner_guide():
-    """Text in the public ZIP. Keep the stock-firmware prerequisite above the fold."""
-    return f"""Harmony-NG Setup {VERSION} for Windows x64 | Unsigned preview
+def owner_guide(mac=False):
+    """The checked public runtime never enrols a new owner or converts a handset."""
+    platform_label = "Apple silicon | Experimental preview" if mac else "Windows x64 | Unsigned preview"
+    show = "Show in Finder" if mac else "Show in File Explorer"
+    platform_help = (
+        "Mac USB detection is unconfirmed. If the Hub is missing, stop here.\n"
+        "  Keep Harmony-NG Setup.app, hng-remote and Hub files together.\n"
+        "  Open Setup from the complete extracted folder, with a USB data cable."
+        if mac else
+        "Windows may warn about the publisher. This build is unsigned.\n"
+        "  Keep Harmony-NG Setup.exe, hng-remote.exe and Hub files together.\n"
+        "  In Parallels, use a private local C: folder and connect USB to Windows."
+    )
+    demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
+    return f"""Harmony-NG Setup {VERSION} for {platform_label}
 Includes Hub and supported touchscreen software {HUB_VERSION} from avias8.
 
 Before you start
-  Installing on Logitech firmware requires a Hub that already accepts this PC's
-  Harmony owner key over SSH. An untouched factory Hub cannot be converted by
-  this preview. USB detection alone does not mean a Hub is ready to install.
-  If your only remote is a stock touchscreen, keep it and the Hub on Logitech.
+  A Logitech Hub must already accept this computer's owner key over SSH.
+  An untouched factory Hub cannot be converted by this preview. USB detection
+  alone does not grant access. Use a spare Hub on a trusted local network.
+  Keep a stock touchscreen and its Hub together on Logitech firmware.
 
-  Use a spare Hub on a trusted network. This build has been checked in simulation.
-  Windows may warn about the publisher. Compare the ZIP's SHA-256 with the
-  release notes before opening Setup. A checksum does not verify the publisher.
-  Extract the entire ZIP to a new, private, writable folder outside cloud sync.
-  Keep Harmony-NG Setup.exe, hng-remote.exe and Hub files together.
-  Keep existing Hub files/backups folders. Never share keys, backups or codes.
+  {platform_help}
+  Compare the ZIP's SHA-256 with the release listing before opening Setup.
+  Extract everything into a new writable folder outside cloud sync.
+  Keep earlier Hub files/backups folders. Never share keys, backups or codes.
 
-Choose a path in Harmony-NG Setup.exe
-  Logitech firmware with owner access
-    Connect one supported Hub to this PC with a USB data cable. Choose Set up Hub.
-    Check the Hub and Wi-Fi, then choose whether to keep devices and activities.
-    Setup verifies owner access and identity and backs up the Hub before replacing
-    firmware. Keep USB power connected and the computer awake until verification.
+Save the Logitech settings first
+  1. Connect one supported Hub by USB and keep it on its existing network.
+     Choose Set up Hub. Check the Hub and its address, keep its Wi-Fi and
+     choose whether to keep your devices and activities.
+  2. Select Back up settings (or Back up Hub settings). If prompted, choose
+     the existing trusted-hosts file for this Hub. Stop on a key mismatch.
+     If the Hub lacks TAR, Setup tries to build one locally using read-only
+     file access. Setup never uploads a tool to make this settings backup.
+  3. Wait for the verified archive screen. Select {show}.
+     Keep the dated TAR and its .sha256 file together in a private second
+     location. This copy covers /cache and /data. It is not a full firmware
+     image or a tested restore. An empty /cache needs live confirmation.
+  4. Choose Stop here to finish with the copy. If any check fails, leave
+     the Hub on Logitech firmware. Retry after resolving the problem.
+     Only choose Continue installation if you intend to replace firmware.
+     Keep the Hub powered and this computer awake through installation.
 
-  Already running Harmony-NG
-    Use the PC with the Hub owner key on the same network. Choose Upgrade
-    Harmony-NG for compatible v4 Hubs running 4.x through {HUB_VERSION}. If you
-    already have this build, choose Manage a Hub to skip the firmware update.
+Already running Harmony-NG
+  Choose Upgrade Harmony-NG on a compatible v4 Hub running 4.x through
+  {HUB_VERSION}. Leave a newer build in place. Use Manage a Hub for settings.
+  This preview uses simulated backup tests. Hardware coverage is incomplete.
 
-  Matter, plugins and remotes
-    Review activities in Matter before pairing. Keep setup codes private.
-    In Plugins, choose equipment for network control. To combine Apple TV with an
-    infrared device, check the name and address first. Refresh after an error.
-    Removing a plugin can delete its data and pairings.
-    In Remotes, pair or test a handset. PS3 Blu-ray needs compatible Hub firmware.
-    Companion and Smart Control can pair directly. Updating touchscreen remotes
-    requires an existing Harmony-NG installation, owner access, a USB network
-    connection and OpenSSH Client. A Hub install never updates a remote.
+Matter, plugins and remotes
+  Review activities before pairing Matter. Keep setup codes private.
+  Confirm the device name and address before combining an Apple TV with
+  an infrared device. Removing a plugin can delete its data and pairings.
+  PS3 Blu-ray needs compatible Hub firmware. Companion and Smart Control
+  pair directly. Updating a touchscreen requires Harmony-NG on that remote,
+  owner access, a USB network connection and OpenSSH Client. Hub updates
+  leave the handset unchanged.
 
-To explore without hardware, run "Harmony-NG Setup.exe" --preview from Command
-Prompt in the extracted folder. Look for Simulated Hub and use made-up details.
+Explore with sample data in a terminal in the extracted folder
+  {demo} --preview
+  Check for Simulated Hub. Use fictional details only.
 
 https://github.com/avias8/harmony-ng/releases
 
 Image credits
   Harmony handset images from Logitech Harmony support. Smart Control product
   photograph from Newegg. PS3 Bluetooth remote photo by Evan-Amos. These images
-  are credited separately from the project's software license. Sources:
+  are credited separately from the project's software license.
   https://github.com/avias8/harmony-ng/blob/69616092/app/gpui-ios/README.md#product-images
 """
 
@@ -180,8 +200,8 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
         raise ValueError("Build on Windows x64 or Apple Silicon")
     mac = target.startswith("macos")
     if owner_setup and not upgrade_input:
-        raise ValueError("Owner Setup requires the verified Windows runtime")
-    if upgrade_input and (mac or signing):
+        raise ValueError("Owner Setup requires the verified Windows runtime input shared with Mac Setup")
+    if upgrade_input and ((mac and not owner_setup) or signing):
         raise ValueError("Upgrade downloads require the unsigned Windows build")
     if signing and mac:
         raise ValueError("Windows signing requires a Windows x64 host")
@@ -203,7 +223,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
             signing.build(root)
             signing.verify_bundle(root)
         else:
-            if upgrade_input:
+            if upgrade_input and not mac:
                 target_dir = Path(os.environ.get("CARGO_TARGET_DIR", DESKTOP / "target"))
                 shutil.copyfile(target_dir / "release/harmony-ng-setup.exe", root / WIN_EXE)
             else:
@@ -213,7 +233,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
             shutil.copy2(DESKTOP / "target" / helper_dir / helper, root / helper)
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            owner_guide() if owner_setup else upgrade_guide() if upgrade_input else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
+            owner_guide(mac=mac) if owner_setup else upgrade_guide() if upgrade_input else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"

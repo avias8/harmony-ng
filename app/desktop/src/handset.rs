@@ -40,8 +40,8 @@ impl Review {
 
     pub fn install_label(&self) -> &'static str {
         match self {
-            Self::Stock(_) | Self::Pending(_) | Self::Unknown => "Install Hub only",
-            _ => "Start install",
+            Self::Stock(_) | Self::Pending(_) | Self::Unknown => "Back up Hub settings",
+            _ => "Back up settings",
         }
     }
 
@@ -479,20 +479,20 @@ mod tests {
     #[test]
     fn hub_review_distinguishes_a_check_from_a_verified_install() {
         let mut review = Review::default();
-        assert_eq!(review.install_label(), "Start install");
+        assert_eq!(review.install_label(), "Back up settings");
         review.record(&Page::Ready(simulated(State::Stock)));
         review.record(&Page::Connect);
         assert!(matches!(review, Review::Stock(_)));
-        assert_eq!(review.install_label(), "Install Hub only");
+        assert_eq!(review.install_label(), "Back up Hub settings");
         review.record(&Page::Ready(simulated(State::FirstInstall)));
-        assert_eq!(review.install_label(), "Install Hub only");
+        assert_eq!(review.install_label(), "Back up Hub settings");
         review.record(&Page::Problem("changed".into(), String::new()));
-        assert_eq!(review.install_label(), "Install Hub only");
+        assert_eq!(review.install_label(), "Back up Hub settings");
         review.record(&Page::Ready(simulated(State::Update)));
         assert!(matches!(review, Review::Existing(_)));
         review.record(&Page::Done(simulated(State::Installed)));
         assert!(matches!(review, Review::Verified(_)));
-        assert_eq!(review.install_label(), "Start install");
+        assert_eq!(review.install_label(), "Back up settings");
     }
 
     #[test]

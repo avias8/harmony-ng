@@ -1,6 +1,6 @@
 [package]
 name = "hng-desktop"
-version = "0.3.0"
+version = "0.50.0"
 edition = "2021"
 license = "MIT"
 description = "Harmony-NG Setup and Companion desktop apps (GPUI)"
@@ -29,7 +29,7 @@ owner-setup = ["hng-core/remote-update-only"]
 gpui = "0.3"
 gpui_platform = "0.3"
 unicode-segmentation = "1.14"
-hng-core = { path = "../core" }
+hng-core = { path = "../core", features = ["stock-export-preview"] }
 # the simulated Hub's status objects (already in the build through hng-core)
 serde_json = "1"
 zeroize = "1"

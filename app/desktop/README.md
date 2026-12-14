@@ -3,6 +3,50 @@
 Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
+## Save a Logitech settings copy in Setup 0.50
+
+Use a spare Logitech Hub that already accepts your owner key over an existing
+trusted SSH connection. Keep the Hub on the same local network. Open **Set up
+Hub** with one USB data cable attached, check the address, keep Wi-Fi and choose
+whether to bring your equipment over. On the **Install** step, choose **Back up
+settings** (or **Back up Hub settings**). This step saves settings only.
+
+Setup checks the USB identity against the authenticated session before and after
+the export. If asked, select the existing trusted-hosts file for that Hub. A
+changed key is a stop condition. Setup does not add, replace or remove trust
+records during this step. If the Hub lacks TAR, Setup tries to construct a TAR
+on this computer from two matching inventories and exact-length reads. The
+fallback requires file metadata and `cat`. It can use the existing shell to list
+folders if `find -print0` is missing. No backup helper is uploaded.
+
+Setup verifies the archive and a SHA-256 file before displaying the saved path.
+Both folders are required. A cache with no files is accepted only if the Hub
+confirms the mounted directory is empty twice. **Show in File Explorer** or
+**Show in Finder** locates the files. Keep both files together in a second
+private location. A settings export is separate from firmware recovery and
+does not test a restore.
+
+- **Stop here** returns home and keeps the files. Closing after verification
+  also preserves them.
+- **Continue installation** rechecks the backup and selected unit. Choose it
+  only when you intend to change firmware.
+- A failed check offers no skip. **Retry backup** uses a fresh name and leaves
+  prior copies untouched. If the Hub cannot supply the required information,
+  leave it on Logitech firmware.
+
+Windows stores the files in `%LOCALAPPDATA%\Harmony-NG\Backups\Logitech`.
+On macOS the base is `~/Library/Application Support/Harmony-NG/Backups/Logitech`.
+On either platform Setup uses a separate private folder per Hub. Keep this
+folder and all existing recovery directories outside cloud sync. For a
+computer without Setup, see [standalone settings backup](../../tools/STOCK_BACKUP_NATIVE.md).
+
+For an offline rehearsal use `--preview` with `HNG_DEMO` set to
+`install-backup-no-tar`, `install-backup-no-find`, `install-backup-trust`,
+`install-backup-empty`, `install-backup-no-tools`, `install-backup-no-metadata`,
+`install-backup-interrupted`, `install-backup-missing` or
+`install-backup-truncated`. The sample goes to a temporary folder. These cases
+end at a simulated confirmation boundary. They never run an installer.
+
 In the Windows account review build, choose **Manage a Hub → Hub access** to
 sign in, manage remembered devices or forget a local account. Read the
 [Hub account and Bitwarden guide](../../docs/WINDOWS_HUB_ACCOUNTS.md) and
@@ -175,14 +219,14 @@ Remotes, Update and Recovery over Wi-Fi.
 |---|---|
 | 0. Start | Detect the Hub and show connection help or the next action. |
 | 1. Connect | Confirm the Hub, then choose **Check Wi-Fi**. |
-| 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Only **Start install** starts firmware installation. |
-| 3. Install | The Windows preview checks the local release, backup destination, selected USB Hub and network. It verifies existing SSH access and saves the Logitech setup and partition backups before replacing the system, deploying Harmony-NG and checking its version. Each SSH connection must match the selected factory ID, including retries. A failed check stops the install. |
+| 2. Wi-Fi | Keep the network or join another over USB. Choose **Review install** to see the target and decide whether to keep the existing setup. Setup pauses for a verified backup before you can choose to install. |
+| 3. Install | Choose **Back up settings**, check the saved file and use **Stop here** for backup alone. Only **Continue installation** starts the remaining steps. The system recovery copy remains a separate safeguard. |
 | Hub access (Windows review build) | Check the same Hub after installation, create its local account or sign in, then connect other clients. Skip to continue without configuring sign-in. |
 | 4. Matter | Optional. Review the Hub’s activities, set up the bridge and pair a home app, or skip this step. |
 | 5. Plugins | Optional. Choose device plugins such as Apple TV or Roku. |
 | 6. Done | Check the version and address, check your remotes or finish in Setup. Advanced web settings are optional. |
 
-The installer stores stock archives and partition directories in `backups/hub-<fingerprint>/` under the unpacked release (inside `Hub files` in a Setup download). Keep this folder private and preserve it when upgrading. Recovery checks the factory ID in each partition backup, including older flat directories, independently of the network address. Unidentified legacy stock archives stay on disk and are excluded from automatic selection. The original CLI tools may need the explicit path to a scoped archive.
+The installer stores earlier stock archives and system recovery directories in `backups/hub-<fingerprint>/` under the unpacked release (inside `Hub files` in a Setup download). Keep this folder private and preserve it when upgrading. Recovery checks the factory ID in each partition backup, including older flat directories, independently of the network address. Unidentified legacy stock archives stay on disk and are excluded from automatic selection. The original CLI tools may need the explicit path to a scoped archive.
 
 For the original v4.0.0 prerelease, Setup recognizes the published v4 image and binary hashes when the platform marker is absent. Other builds need their platform marker. To check a real stock Hub without starting an installation, set `HARMONY_NG_FOLDER` to the unpacked release and `HNG_TEST_ADDRESS` to the selected Hub's address. Run `cargo test check_selected_stock_hub_without_installing -- --ignored --nocapture` from this directory. This reads USB and network status, checks local files and matching partition backups, and tests writing a temporary file on the computer.
 
@@ -278,7 +322,7 @@ extraction. Update `assets/hub-version.txt` and the digest together when changin
 Only the native app, bundled remote helper, license, instructions and verified Hub files go into a clean staging
 directory. Setup runs `--check-bundle` from a fresh extraction without starting the UI,
 USB or network discovery. It must accept the full bundle and reject a copy missing the
-stock backup utility. Verify the sidecar against the ZIP before sharing. Extract the full
+recovery utility. Verify the sidecar against the ZIP before sharing. Extract the full
 folder to a private writable location outside cloud sync. Preserve `Hub files/backups`
 when moving or upgrading.
 
@@ -491,7 +535,7 @@ Settings for trying it and for pictures of it:
 | Variable | Effect |
 |---|---|
 | `HNG_SIMULATE=1` | A made-up Hub in place of USB: stock firmware without Wi-Fi, joins any network but one with "5G" in its name |
-| `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi` (the list of nearby 2.4 GHz networks after a second and a half), `wifi-pick` (a network picked in it), `wifi-pick-location` (Windows keeps the list from apps without location access), `wifi-filled`, `wifi-connecting`, `connect-none` (no Hub ever shows up), `wifi-failed`, `wifi-not-joined`, `wifi-joined`, `wifi-keep`, `install` (the old-setup question not answered yet), `install-fresh` ("Start fresh" picked), `install-running`, `install-switching` (the kernel being written), `install-kernel-incomplete` (the stop after a kernel write that may be incomplete), `install-deploying` (the deploy copying a file), `done` (the setup brought in, with buttons left out) or `done-fresh`; `install-run` presses Start and runs every simulated phase. `connect` opens the install's first step (no state opens the start screen; `start` too, and `start-unplugged` shows it with no Hub on USB). The update and the recovery: `update-hub`, `update`, `update-running`, `update-restarting` (the Hub restarting into its new system), `update-stopped` (a stop that is not urgent), `update-done`, `recover-hub`, `recover` (a setup backup chosen), `recover-firmware`, `recover-running`, `recover-done`. The plugin library: `plugins-hub`, `plugins-sign-in-off` (the offer to turn sign-in on), `plugins-turn-on-short` (a password too short), `plugins-sign-in`, `plugins`, `plugins-installing`, `plugins-no-room`, `plugins-installed` (the Matter pairing help). The remotes screen: `remotes-hub`, `remotes-sign-in`, `remotes`, `remotes-lit` (keys lit, two remotes glowing), `remotes-unpair` (the question on a remote's card), `remotes-ps3` (the Hub looking for a PS3 remote), `remotes-link-lost`, `remotes-empty`, and `remotes-live`, where the simulated remotes' keys light by themselves |
+| `HNG_DEMO=<state>` | With `HNG_SIMULATE=1` only: opens on `wifi` (the list of nearby 2.4 GHz networks after a second and a half), `wifi-pick` (a network picked in it), `wifi-pick-location` (Windows keeps the list from apps without location access), `wifi-filled`, `wifi-connecting`, `connect-none` (no Hub ever shows up), `wifi-failed`, `wifi-not-joined`, `wifi-joined`, `wifi-keep`, `install` (the old-setup question not answered yet), `install-fresh` ("Start fresh" picked), `install-running`, `install-switching` (the kernel being written), `install-kernel-incomplete` (the stop after a kernel write that may be incomplete), `install-deploying` (the deploy copying a file), `done` (the setup brought in, with buttons left out) or `done-fresh`; `install-run` begins the sample backup and waits for confirmation. `connect` opens the install's first step (no state opens the start screen; `start` too, and `start-unplugged` shows it with no Hub on USB). The update and the recovery: `update-hub`, `update`, `update-running`, `update-restarting` (the Hub restarting into its new system), `update-stopped` (a stop that is not urgent), `update-done`, `recover-hub`, `recover` (a setup backup chosen), `recover-firmware`, `recover-running`, `recover-done`. The plugin library: `plugins-hub`, `plugins-sign-in-off` (the offer to turn sign-in on), `plugins-turn-on-short` (a password too short), `plugins-sign-in`, `plugins`, `plugins-installing`, `plugins-no-room`, `plugins-installed` (the Matter pairing help). The remotes screen: `remotes-hub`, `remotes-sign-in`, `remotes`, `remotes-lit` (keys lit, two remotes glowing), `remotes-unpair` (the question on a remote's card), `remotes-ps3` (the Hub looking for a PS3 remote), `remotes-link-lost`, `remotes-empty`, and `remotes-live`, where the simulated remotes' keys light by themselves |
 | `HNG_SCREENSHOT=1` | A real Hub's Wi-Fi name is drawn as "MyHomeWiFi" |
 
 Use the Rust toolchain specified by the workflow for your platform. Windows builds need MSVC

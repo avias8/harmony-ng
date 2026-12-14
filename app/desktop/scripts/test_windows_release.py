@@ -76,6 +76,61 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "verified Windows runtime"):
                 release.setup.package(None, b"", owner_setup=True)
 
+    def test_owner_checkpoints_have_matching_actions_and_platform_guidance(self):
+        for mac, show, absent in ((False, "Show in File Explorer", "Show in Finder"),
+                                  (True, "Show in Finder", "Show in File Explorer")):
+            guide = release.setup.owner_guide(mac=mac)
+            self.assertIn(show, guide)
+            self.assertNotIn(absent, guide)
+            self.assertNotIn("Back up only", guide)
+            self.assertNotIn("Start install", guide)
+            for text in ("Back up settings", "owner key", "/cache", "/data", ".sha256", "Stop here",
+                         "Continue installation", "never uploads", "trusted-hosts"):
+                self.assertIn(text, guide)
+            self.assertLess(guide.index("Stop here"), guide.index("Continue installation"))
+        self.assertIn("Mac USB detection is unconfirmed", release.setup.owner_guide(mac=True))
+        self.assertNotIn(".exe", release.setup.owner_guide(mac=True))
+
+    def test_shared_mac_owner_package_copies_only_filtered_input_and_update_helper(self):
+        setup = release.setup
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            desktop = tree / "app/desktop"
+            folder = tree / "out"
+            helpers = desktop / "target/upgrade-helper"
+            helpers.mkdir(parents=True)
+            (helpers / "hng-remote").write_bytes(b"only update")
+            (tree / "LICENSE").write_bytes(b"fixture")
+            def copy_app(root, mac):
+                self.assertTrue(mac)
+                binary = root / setup.MAC_EXE
+                binary.parent.mkdir(parents=True)
+                binary.write_bytes(b"app fixture")
+
+            def filtered(data, dest):
+                self.assertEqual(data, b"checked input")
+                dest.mkdir(parents=True)
+                (dest / "VERSION").write_text("sample")
+
+            with (patch.object(setup, "DESKTOP", desktop),
+                  patch.object(setup.platform, "system", return_value="Darwin"),
+                  patch.object(setup.platform, "machine", return_value="arm64"),
+                  patch.object(setup, "copy_app", side_effect=copy_app),
+                  patch.object(setup, "smoke_test") as smoke):
+                with self.assertRaises(ValueError):
+                    setup.package(folder, b"", upgrade_input=filtered)
+                with self.assertRaises(ValueError):
+                    setup.package(folder, b"", owner_setup=True)
+                setup.package(folder, b"checked input", upgrade_input=filtered, owner_setup=True)
+                smoke.assert_called_once()
+                self.assertTrue(smoke.call_args.args[-1])
+            name = f"Harmony-NG-Setup-{setup.VERSION}-macos-arm64"
+            with zipfile.ZipFile(folder / (name + ".zip")) as archive:
+                self.assertEqual(archive.read(f"{name}/hng-remote"), b"only update")
+                self.assertEqual(archive.read(f"{name}/Hub files/VERSION"), b"sample")
+                self.assertIn(b"Show in Finder", archive.read(f"{name}/Start Here.txt"))
+                self.assertFalse(any(n.endswith(".exe") for n in archive.namelist()))
+
     def test_no_test_certificate_backup_or_wrong_checksum_can_ship(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

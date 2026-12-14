@@ -2,12 +2,22 @@
 // Local builds without a product directory use the shared drawings.
 include!("../apple_library_build.rs");
 fn main() {
+    let version = env!("CARGO_PKG_VERSION");
+    println!(
+        "cargo:rustc-env=HNG_SETUP_DISPLAY_VERSION={}",
+        version.strip_suffix(".0").unwrap_or(version)
+    );
     let target = std::env::var("TARGET").unwrap_or_default();
     if target.ends_with("apple-darwin") {
         device_library(&target);
     }
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var_os("HNG_REMOTE_PHOTOS").is_none() {
-        std::env::set_var("HNG_REMOTE_PHOTOS", std::fs::canonicalize("../gpui-ios/assets/products").unwrap());
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+        && std::env::var_os("HNG_REMOTE_PHOTOS").is_none()
+    {
+        std::env::set_var(
+            "HNG_REMOTE_PHOTOS",
+            std::fs::canonicalize("../gpui-ios/assets/products").unwrap(),
+        );
     }
     input_image();
     #[cfg(windows)]

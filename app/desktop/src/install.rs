@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use std::path::{Path, PathBuf};
 
-use hng_core::hub::backup::{self, BackupError};
+use hng_core::hub::backup;
 use hng_core::hub::deploy::{self, DeployError, StockOutcome, StockSetup};
 use hng_core::hub::root;
 #[cfg(not(feature = "owner-setup"))]
@@ -58,7 +58,7 @@ impl Phase {
             Self::Root if cfg!(feature = "owner-setup") => "Verify access to the selected Hub",
             Self::Key => "Make this computer's key for the Hub",
             Self::Root => "Open the Hub for the install",
-            Self::Backup => "Back up the Logitech setup",
+            Self::Backup => "Confirm the saved Logitech settings",
             Self::System => "Switch the Hub to its new system",
             Self::Deploy => "Install Harmony-NG",
             Self::Check => "Check that Harmony-NG answers",
@@ -80,7 +80,7 @@ impl Phase {
             Self::Root if cfg!(feature = "owner-setup") => "checking the Hub’s identity",
             Self::Key => "making the key",
             Self::Root => "the Hub restarts",
-            Self::Backup => "copying to this computer",
+            Self::Backup => "checking the saved file",
             Self::System => "writing; the Hub restarts",
             Self::Deploy => "copying files",
             Self::Check => "asking Harmony-NG",
@@ -183,6 +183,7 @@ impl Stop {
 /// where a long phase is, in place of its `doing` line.
 pub fn run(
     backend: Backend,
+    approval: Option<&crate::stock_backup::Approval>,
     phase: Phase,
     target: &Target,
     progress: &mut dyn FnMut(String),
@@ -192,6 +193,9 @@ pub fn run(
             "Existing Hubs only",
             "Choose Upgrade Harmony-NG.",
         ));
+    }
+    if backend == Backend::Usb && !approval.is_some_and(|a| a.matches(target, backend)) {
+        return Err(identity_stop());
     }
     match backend {
         Backend::Simulated => simulated(phase, target, progress),
@@ -207,7 +211,7 @@ pub fn run(
             Phase::Root => verify_owner_access(target),
             #[cfg(not(feature = "owner-setup"))]
             Phase::Root => open_hub(target, progress),
-            Phase::Backup => back_up(target, progress),
+            Phase::Backup => verify_copy(target, approval.ok_or_else(identity_stop)?),
             Phase::System => switch_system(target, progress),
             Phase::Deploy => deploy_harmony(target, progress),
             Phase::Check => check_installed(target),
@@ -346,7 +350,7 @@ impl Target {
         self.unit.ok_or_else(identity_stop)
     }
 
-    fn verify_usb(&self, current: &status::HubStatus) -> Result<(), Stop> {
+    pub(crate) fn verify_usb(&self, current: &status::HubStatus) -> Result<(), Stop> {
         let wifi = current.wifi.as_ref().filter(|w| w.is_connected());
         if current.unit != Some(self.unit()?)
             || !matches!(current.system, System::Stock { .. })
@@ -526,50 +530,21 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
     }
 }
 
-/// The stock backup over SSH, into `backups` of the Harmony-NG folder, where
-/// `tools/restore_stock.py` looks: the step that makes the install undoable.
-fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
-    let host = host(target)?;
-    let setup = ssh_setup()?;
-    let folder = setup.folder.clone();
-    let request = backup::Request {
-        dir: target.backups(&folder)?,
-        busybox: backup::find_stock_busybox(Some(&folder)),
-        // a backup taken here follows the root just done: it replaces an older latest
-        keep_latest: false,
-    };
-
-    progress("connecting over SSH".to_owned());
-    let mut session =
-        ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
-    target.verify_session(&mut session)?;
-    let mut last = None;
-    let taken = backup::backup_stock(&mut session, &request, &mut |stage| {
-        let words = match stage {
-            backup::Stage::Checking => "checking the Hub".to_owned(),
-            backup::Stage::StagingBusybox { .. } => "sending the backup tool".to_owned(),
-            backup::Stage::Copying { bytes } => format!("{} MB copied", bytes / (1024 * 1024)),
-            backup::Stage::Verifying => "checking the copy".to_owned(),
-        };
-        if last.as_ref() != Some(&words) {
-            progress(words.clone());
-            last = Some(words);
+/// Read-only stock checkpoint. The caller supplies an in-memory receipt, never
+/// an arbitrary file chosen from disk. The original resumed-recovery guard is
+/// retained for Hubs which already switched systems.
+fn verify_copy(target: &Target, receipt: &crate::stock_backup::Approval) -> Result<Ran, Stop> {
+    receipt.verify_file(target)?;
+    if target.resume {
+        let setup = ssh_setup()?;
+        let dir = target.backups(&setup.folder)?;
+        if !has_backup(&dir, target.unit()?) {
+            target.verify_usb(&status::over_usb().map_err(|e| usb_stop(&e))?)?;
         }
-    });
-    let taken = match taken {
-        // Try again after the switch: the backup taken before it stands
-        Err(BackupError::NotStock { .. }) if has_backup(&request.dir, target.unit()?) => {
-            return Ok(Ran::done("taken before the switch"));
-        }
-        other => other.map_err(|e| backup_stop(&e))?,
-    };
-    Ok(Ran::done(format!(
-        "{:.1} MB saved",
-        taken.bytes as f64 / (1024.0 * 1024.0)
-    )))
+    }
+    Ok(Ran::done("Settings archive and checksum verified"))
 }
 
-/// Never accept another Hub's global "latest" or an IP match as recovery evidence.
 fn has_backup(dir: &Path, unit: UnitId) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.filter_map(Result::ok).any(|e| {
@@ -823,41 +798,12 @@ pub(crate) fn deploy_stop(error: &DeployError) -> Stop {
     }
 }
 
-fn backup_stop(error: &BackupError) -> Stop {
-    match error {
-        BackupError::Ssh(ssh) => ssh_stop(ssh),
-        BackupError::NotStock { .. } => Stop::new(
-            "This Hub is no longer on the stock firmware",
-            format!("{error}."),
-        ),
-        BackupError::NoBusybox
-        | BackupError::BusyboxFile { .. }
-        | BackupError::BusyboxDoesNotRun { .. } => {
-            Stop::new("The tool for the backup is missing", format!("{error}."))
-        }
-        BackupError::CheckIncomplete(_) | BackupError::Staging(_) | BackupError::Tar { .. } => {
-            Stop::new(
-                "The Hub did not finish the backup",
-                format!("{error}. Try again."),
-            )
-        }
-        BackupError::Empty { .. } | BackupError::NoEntries | BackupError::Damaged(_) => Stop::new(
-            "The backup did not check out",
-            format!("{error}. The incomplete backup was discarded. Try again."),
-        ),
-        BackupError::Local { .. } => Stop::new(
-            "The backup could not be saved on this computer",
-            format!("{error}. Check the free space on this computer and try again."),
-        ),
-    }
-}
-
 pub(crate) fn ssh_stop(error: &SshError) -> Stop {
     match error {
         SshError::Connect { .. } => Stop::new(
             "The Hub does not let this computer in",
             format!(
-                "{error}. Check that the Hub is plugged in and on the network, then try again."
+                "{error}. If the Hub just started, give it a minute. Check its network connection and existing owner access, then try again."
             ),
         ),
         SshError::HostKeyChanged { .. } => Stop::new(
@@ -867,8 +813,7 @@ pub(crate) fn ssh_stop(error: &SshError) -> Stop {
         SshError::NotAuthorized { .. } => Stop::new(
             "The Hub does not know this computer's key",
             format!(
-                "{error}. Start over from the first step: opening the Hub again lets this \
-                 computer in."
+                "{error}. Use the computer and owner key already authorized for this Hub."
             ),
         ),
         SshError::KnownHostsFile { .. } | SshError::Key { .. } | SshError::Local(_) => Stop::new(
@@ -884,7 +829,7 @@ pub(crate) fn ssh_stop(error: &SshError) -> Stop {
     }
 }
 
-fn usb_stop(error: &UsbError) -> Stop {
+pub(crate) fn usb_stop(error: &UsbError) -> Stop {
     match error {
         UsbError::NotFound | UsbError::Gone => Stop::new(
             "No Hub detected over USB",
