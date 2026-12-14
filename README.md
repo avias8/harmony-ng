@@ -2,7 +2,7 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Download an app](#companion-apps) · [Linux downloads](#linux-setup-and-companion) · [Desktop Setup](#desktop-setup) · [Fork deviations](#fork-deviations-from-iranlharmony-ngmain) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Download an app](#companion-apps) · [Linux downloads](#linux-setup-and-companion) · [Desktop Setup](#desktop-setup) · [Upstream convergence tracker](#upstream-convergence-tracker-iranlharmony-ngmain) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
 <p align="center">
   <img src=".github/images/iphone-activities.png" width="18%" alt="iPhone activity grid with Watch Apple TV active">
@@ -13,10 +13,53 @@
 
 This independent, open-source fork builds on [Harmony-NG by iranl and contributors](https://github.com/iranl/harmony-ng). It works with Harmony Companion, Smart Control and [touchscreen remotes](#supported-remote-hardware). The screenshots use sample data.
 
-## Fork deviations from `iranl/harmony-ng:main`
+## Upstream Convergence Tracker (`iranl/harmony-ng:main`)
 
-- **Baseline compared**: `iranl/harmony-ng:main` @ `8c8f1d8a` (*roadmap v0.50*) → `avias8/harmony-ng:main` @ `8a15fc5b` (`desktop-setup-0.60.0`)
-- **Delta**: **509 commits ahead, 0 commits behind** across `957` files (`app/` 610, `tests/` 102, `payload/` 83, `android-app/` 40, `docs/` 30, `frontend/` 23, `.github/` 20, `tools/` 16, `web-shared/` 13, `build/` 8, `plugins/` 4, `scripts/` 3, plus `VERSION`, `README.md`, `.gitattributes`).
+> [!NOTE]
+> - **Upstream baseline**: `iranl/harmony-ng:main` @ `8c8f1d8a` (*roadmap v0.50*)
+> - **Fork head**: `avias8/harmony-ng:main` @ `39bd54b3` (**516 commits ahead, 0 commits behind** across `966` files)
+> - **Objective**: Land fork capabilities upstream in ordered waves until `iranl/harmony-ng:main` can completely take over Hub firmware, OTA feeds, plugin registries, and native clients—retiring the hard fork without stranding deployed Hubs.
+
+### Major Deviation Status
+
+| Area | Status | Key Fork Deviations | Upstream Readiness |
+| --- | --- | --- | --- |
+| **1. Networking (IPv4, IPv6 & LAN Discovery)** | 🟢 Ready | Kernel `CONFIG_IPV6=m` matches upstream; fork adds `plugin_mgr_ipv6_available()`, Hub-side mDNS (`net_discover.c`), `mem_total_kb`/`ram_mb` reporting, and `AUTOFILL_HOST` guard in `Host::parse` | Clean PRs; additive fields degrade cleanly on `4.0.x` Hubs |
+| **2. Token Auth, AutoFill & SSH Recovery** | 🟡 PR-Ready | Unified `1–63` `[A-Za-z0-9_.@+-]` usernames across C firmware, `hub_user.sh`, Rust, Swift, Web & Android; `/api/auth/me` `lifecycle`; `app/hub-account` vaults; `hng hub reset-auth` & Setup SSH reset; placeholder AASA `harmony-ng.downwithmusk.ca` | Firmware/UI changes PR-ready; replace AASA domain when upstream hosts one |
+| **3. Host Backup, Install & Migration Tooling** | 🟢 Ready | `backup_stock*.py`, `--start-fresh` / `--import-stock-setup`, offline icon extraction, `daemon_transaction.sh`, and `hng` CLI | Standalone host tools ready as independent upstream PRs |
+| **4. Remote Firmware, RF Protocol & Bluetooth** | 🟡 Interoperable | Capability-gated RF opcodes `0x37`–`0x3B` (`rf_btpair`, `rf_netpair`, `rf_config_push`, `rf_keymap`), `device_layouts`, touchscreen BT/net pairing & i18n, `bt_bdr.c`, PS3 host/key fixes | Wire-compatible with older peers; needs firmware & remote PR batch for full parity |
+| **5. Plugin Library, Runtime & Network Pairing** | 🟠 Blocked | Transactional low-space staging (`plugin_stage.h`), versioned migrations (`plugin_migration.h`), activity-scoped connect, `/api/pair-session`, `ps3-bd-remote`, shared `web-shared/` UI, and `avias8` plugin repo pins | Blocked on upstreaming `/api/pair-session` + staging APIs and publishing plugins under `iranl/harmony-ng-plugins` |
+| **6. Native Clients (Desktop, Apple & MCP)** | 🟡 Split | Unified Setup `hub-account` login across Windows/macOS/Linux, Companion (`app/desktop`, `app/gpui-ios`, macOS, tvOS, watchOS, visionOS), `app/apple-shared`, and `hng-mcp` | Control apps work against upstream `4.0.x` Hubs; **Setup** waits on OTA & release cutover |
+| **7. OTA Feeds, Signing Keys & Fork Identity** | 🔴 Final Cutover | Single `avias8` Ed25519 key in `ota_keys.h`, disabled dev keys, `hub-v*` / `desktop-setup-*` tags, and active `iranl → avias8` OTA URL rewrite in `ota_source.h`, `update.sh`, and `update_source.js` | Must happen **last** via an `avias8`-signed transition release |
+
+### Upstream Takeover Checklist
+
+#### Wave 0 — Already Converged
+- [x] Sync kernel 6.18 `CONFIG_IPV6=m` and `/data/harmony/ipv6` gating in `build/kernel6/` — **Achieves**: zero kernel divergence from `iranl/harmony-ng:main`.
+- [x] Make clients treat `/api/auth/me` `lifecycle`, mDNS `ram_mb`, `/api/pair-session`, and legacy 31-byte `pat:`/username replies as optional/backward-compatible — **Achieves**: fork Companion and Apple clients already work safely against stock upstream `4.0.x` Hubs.
+
+#### Wave 1 — Standalone Tooling, Auth Hardening & Networking PRs
+- [ ] Upstream unified username rules (`1–63` `[A-Za-z0-9_.@+-]` across `http_auth.*`, `http_api_*.c`, `hub_user.sh`, Web, and Android) plus additive `GET /api/auth/me` `lifecycle` metadata — **Achieves**: eliminates email-username lockouts across every client and exposes session/PAT policy uniformly.
+- [ ] Upstream `net_discover.c` mDNS helper, additive `mem_total_kb`/`ram_mb` reporting, and `plugin_mgr_ipv6_available()` — **Achieves**: enables pre-install IPv6/RAM checks and Hub-side LAN discovery on upstream firmware.
+- [ ] Upstream host tooling (`backup_stock*.py`, `--start-fresh` / `--import-stock-setup`, offline icon extraction, `daemon_transaction.sh`) and `hng` CLI including `hng hub reset-auth` — **Achieves**: delivers owner backups, clean factory re-deploys, and self-service SSH password recovery directly in upstream.
+
+#### Wave 2 — Remote Firmware, RF & Bluetooth Parity PRs
+- [ ] Upstream `hub_btstack` PS3 host-pairing fixes, `bt_bdr.c` (`POST /api/bt-bd-remote`), and `bt_remote.c` held-key / forget fixes — **Achieves**: full PS3 and BD Remote pairing reliability on upstream Hubs.
+- [ ] Upstream capability-gated RF opcodes `0x37`–`0x3B`, `device_layouts`, and touchscreen remote BT/network pairing & localization UIs — **Achieves**: full on-remote pairing and structured device command layouts while keeping older upstream/fork remotes interoperable.
+
+#### Wave 3 — Plugin Runtime, Network Pairing & Shared Library PRs
+- [ ] Upstream transactional low-space plugin staging (`plugin_stage.h`), versioned migrations (`plugin_migration.h`), activity-scoped plugin connections (`plugin_connect.c`), and `/api/pair-session` + `expectedPairHost` guards — **Achieves**: safe plugin upgrades on 32 MB Hubs and race-free Apple TV / Matter pairing.
+- [ ] Upstream bundled `ps3-bd-remote` and `web-shared/` visual plugin library UI, and publish signed `apple-tv` (`1.1.0+`) & `harmony-matter` (`0.3.1+`) packages to `iranl/harmony-ng-plugins` — **Achieves**: removes every `avias8` plugin repository pin from `fork_format()` and `app/plugins/plugins.json`.
+
+#### Wave 4 — Native Clients & AutoFill Domain Handoff
+- [ ] Adopt an upstream-owned AutoFill AASA domain (replacing the `harmony-ng.downwithmusk.ca` placeholder) and upstream Linux Flatpak/App IDs across `app/hub-account`, `app/apple-passwords`, `app/apple-shared`, `app/gpui-ios`, and `app/desktop` — **Achieves**: unified Apple Passwords AutoFill association and native packaging with zero fork domains or bundle IDs.
+- [ ] Switch Desktop Setup release pins (`package_setup.py`, `build_remote_helper.py`, `app/desktop/assets/`) to upstream `iranl/harmony-ng` Hub & remote releases and upstream/align Companion, Apple apps, and `hng-mcp` — **Achieves**: fresh Hub/remote installations and all control apps ship directly from upstream.
+
+#### Wave 5 — Final Cutover (Retire the Fork OTA Feed)
+- [ ] Publish one **`avias8`-signed transition OTA release** whose `ota_keys.h` trusts upstream `iranl/harmony-ng` `OTA_RELEASE_PUBKEYS` and whose `ota_source.h`, `update.sh`, and `update_source.js` remove the `iranl → avias8` URL rewrite — **Achieves**: every deployed fork Hub seamlessly migrates onto `iranl/harmony-ng:main` via normal OTA without USB or SSH intervention, letting `avias8/harmony-ng` retire into a clean mirror.
+
+<details>
+<summary><strong>Full technical deviation spec (file-level reference)</strong></summary>
 
 ### 1. Hard Fork Lock-In (Identity, OTA Feeds, Keys & Versioning)
 
@@ -26,7 +69,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 | **OTA Update URLs** | `iranl/harmony-ng/{ota4,ota-beta,ota4-time64,ota-beta-time64,ota-dev}` | `avias8/harmony-ng/*` **plus active rewrite**: `ota_source_normalize()`, `update.sh`, and web `update_source.js` rewrite any `iranl/harmony-ng/ota*` URL back to `avias8` | [`ota_source.h`](payload/source/ota_source.h), [`update.sh`](payload/scripts/update.sh), [`http_api_ota.c`](payload/source/http_api_ota.c), [`update_source.js`](frontend/src/utils/update_source.js) |
 | **OTA Signing Keys** | 2 upstream release Ed25519 keys + 1 dev key | **Single `avias8` release Ed25519 key** (`0x0d, 0xc6, ...`); `OTA_DEV_PUBKEYS` disabled | [`ota_keys.h`](payload/source/ota_keys.h), [`fork-ota.pub`](app/core/src/fork-ota.pub) |
 | **Release Tag Scheme** | `v<ver>` | `hub-v<ver>` (Hub OTA notices), `desktop-setup-<ver>` / `setup-v<ver>-rc.N` (Setup) | [`http_api_ota.c`](payload/source/http_api_ota.c), [`package_setup.py`](app/desktop/scripts/package_setup.py), [`build_remote_helper.py`](app/desktop/scripts/build_remote_helper.py) |
-| **Custom Domains / App IDs** | None | `https://harmony-ng.downwithmusk.ca/` (Apple/password-manager AutoFill AASA), `www.avivarma.ca/harmony-ng/companion/`, Flatpak/Linux ID `io.github.avias8.harmonyng.companion` | [`app/hub-account/src/lib.rs`](app/hub-account/src/lib.rs), [`app/apple-passwords`](app/apple-passwords/README.md), [`app/desktop/linux`](app/desktop/linux/COMPANION_RELEASE.md) |
+| **Custom Domains / App IDs** | None | `https://harmony-ng.downwithmusk.ca/` (Apple/password-manager AutoFill AASA placeholder), `www.avivarma.ca/harmony-ng/companion/`, Flatpak/Linux ID `io.github.avias8.harmonyng.companion` | [`app/hub-account/src/lib.rs`](app/hub-account/src/lib.rs), [`app/apple-passwords`](app/apple-passwords/README.md), [`app/desktop/linux`](app/desktop/linux/COMPANION_RELEASE.md) |
 
 ### 2. Networking: IPv4, IPv6 & LAN Discovery
 
@@ -35,10 +78,11 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 - **Hub-side LAN discovery**: [`net_discover.c`](payload/source/net_discover.c) (+426 lines) adds Hub-side mDNS discovery used by `/api/pair-session` (e.g., Apple TV `_companion-link`).
 - **Additive RAM reporting**: [`hub_info.c`](payload/source/hub_info.c), [`http_api_system.c`](payload/source/http_api_system.c), and [`hub_mdns.c`](payload/source/hub_mdns.c) expose `mem_total_kb` in `GET /api/status` and append optional `ram_mb=32|64` as the last `_harmony-ng._tcp` mDNS TXT record. Clients degrade cleanly when absent.
 
-### 3. Token Authentication & Auth Lifecycle
+### 3. Token Authentication, AutoFill & SSH Recovery
 
-- **Hub firmware ([`http_api_auth.c`](payload/source/http_api_auth.c), +12 lines)**: Enforcement, roles (`admin`/`user`), `POST /api/auth/token`, and `POST /api/auth/tokens` match `origin/main`. Only an optional static `"lifecycle"` object (`{"version":1,"session_ttl_seconds":...,"session_sliding":false,"pat_expires":false}`) is added to `GET /api/auth/me`.
-- **Client auth & vault layer**: [`app/hub-account`](app/hub-account/src/lib.rs) and [`docs/AUTH_LIFECYCLE_CONTRACT.md`](docs/AUTH_LIFECYCLE_CONTRACT.md) implement mDNS `hub_id`-bound credential reuse, OS vault storage (Windows Credential Manager / macOS Keychain / Linux secret store), per-device PAT issuance/revocation, and `verify_setup_update()` release guards. [`app/apple-passwords`](app/apple-passwords/README.md) binds Apple AutoFill to `harmony-ng.downwithmusk.ca`, and [`app_auth_users.js`](android-app/src/app/app_auth_users.js) consumes optional `lifecycle` metadata.
+- **Hub firmware ([`http_auth.h`](payload/source/http_auth.h), [`http_api_auth.c`](payload/source/http_api_auth.c), [`http_api_system.c`](payload/source/http_api_system.c), [`hub_user.sh`](payload/scripts/hub_user.sh))**: Unifies username validation (`1–63` ASCII bytes `[A-Za-z0-9_.@+-]`, supporting email-style usernames), returns `"username"` on `POST /api/system-action` `action: "auth"`, and adds the optional static `"lifecycle"` object (`{"version":1,"session_ttl_seconds":86400,"session_sliding":false,"pat_expires":false}`) to `GET /api/auth/me`.
+- **Client auth, AutoFill & vault layer**: [`app/hub-account`](app/hub-account/src/lib.rs) and [`docs/AUTH_LIFECYCLE_CONTRACT.md`](docs/AUTH_LIFECYCLE_CONTRACT.md) implement mDNS `hub_id`-bound credential reuse, unified Windows/macOS/Linux Setup login (`hub_login.rs` pre-filling `admin`, preserving entered passwords on failure), OS vault storage (Windows Credential Manager / macOS Keychain / Linux secret store), per-device PAT issuance/revocation (supporting both 63-byte and legacy 31-byte Hub `pat:` truncation), and `verify_setup_update()` release guards. Web, Android, iOS (`app/gpui-ios`), and `app/apple-shared` enforce matching `1–63` `[A-Za-z0-9_.@+-]` validation; [`app/apple-passwords`](app/apple-passwords/README.md) documents `harmony-ng.downwithmusk.ca` as a replaceable AutoFill association placeholder.
+- **Self-service SSH auth reset**: [`app/core/src/hub/reset_auth.rs`](app/core/src/hub/reset_auth.rs), `hng hub reset-auth` ([`app/cli/src/main.rs`](app/cli/src/main.rs)), and Setup **Recover your Hub › Reset Hub web UI sign-in over SSH** ([`flows.rs`](app/desktop/src/flows.rs)) allow owners locked out of web auth to disable sign-in or reset an admin password over SSH with stdin secret streaming.
 
 ### 4. Plugin Library, Marketplace Pins & Plugin Runtime
 
@@ -62,22 +106,12 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 ### 6. Native Clients, Web UI & Host Tooling
 
-- **Rust device core & CLI**: [`app/core`](app/core/src/lib.rs) and [`app/cli`](app/cli/src/main.rs) implement USB HID, `russh` SSH, root, stock backup + native-only local TAR (`stock_export.rs`), kernel 6.18 switch/rollback, deploy, restore-stock, and signed release verification.
+- **Rust device core & CLI**: [`app/core`](app/core/src/lib.rs) and [`app/cli`](app/cli/src/main.rs) implement USB HID, `russh` SSH, root, stock backup + native-only local TAR (`stock_export.rs`), kernel 6.18 switch/rollback, deploy, restore-stock, `reset-auth`, and signed release verification.
 - **GPUI, Apple & MCP clients**: [`app/desktop`](app/desktop/README.md) (Setup `0.60.0` & Companion), `app/gpui-ios`, `app/apple-shared`, `app/macos-companion`, `app/tvos`, `app/watchos`, `app/visionos`, `app/input-editor`, `app/remotes`, `app/device-library`, `app/shell`, and [`app/mcp`](app/mcp/README.md).
 - **Web UI & Android**: Packed Norwegian locales ([`pack_locales.mjs`](build/pack_locales.mjs), [`check_browser_size.py`](build/check_browser_size.py)), responsive idle activity launcher, shared map-identity guard ([`map_guard.mjs`](web-shared/map_guard.mjs)), and network pairing / plugin library screens in `frontend/` and `android-app/`.
 - **Host tooling**: [`backup_stock.py`](tools/backup_stock.py), [`backup_stock_native.py`](tools/backup_stock_native.py), `--start-fresh` / `--import-stock-setup` in [`deploy_hub.py`](build/deploy_hub.py), offline remote-backup icon extraction in [`harmony_firmware.py`](tools/harmony_firmware.py), PS3 BD migration in [`migrate_hub_configs.py`](tools/migrate_hub_configs.py), and [`review_daemon_update.py`](tools/review_daemon_update.py) / [`daemon_transaction.sh`](tools/daemon_transaction.sh).
 
-### 7. Re-Convergence Matrix (Pointing Back at `iranl/harmony-ng:main`)
-
-| Subsystem | Ready to point upstream today? | What blocks pointing back (and how to unblock) |
-| --- | --- | --- |
-| **Kernel & IPv6** | **Yes** | `CONFIG_IPV6=m` & `modprobe.sh` are already in `origin/main`; only `plugin_mgr_ipv6_available()` remains in the fork. |
-| **Token Auth & Accounts** | **Mostly yes** | Clients treat `/api/auth/me` `lifecycle` as optional. Upstream the 12-line `http_api_auth.c` change; optionally move Apple AutoFill AASA off `downwithmusk.ca`. |
-| **Host Backup & Install Tools** | **Yes** | Standalone (`backup_stock*.py`, `--start-fresh`, offline icons, `ci/pages-when-enabled`); ready as independent upstream PRs. |
-| **Touchscreen Remote & RF** | **Interoperable today; full parity after PRs** | RF opcodes `0x37`–`0x3B` are capability-gated. Full parity requires upstreaming PS3 host fixes, BD Remote input, `device_layouts`, and BT/net pairing RF frames. |
-| **Plugin Runtime & Network Pairing** | **No (blocked on firmware APIs)** | Requires upstreaming `/api/pair-session` + `net_discover.c`, transactional staging/migration (`plugin_stage.h`, `plugin_migration.h`, `plugin_connect.c`), and publishing `apple-tv` 1.1.0+ & `harmony-matter` to `iranl/harmony-ng-plugins` so `fork_format()` and `plugins.json` pins can point upstream. |
-| **Desktop Setup / Companion / Apple / MCP** | **Control apps: soon; Setup: after firmware convergence** | Companion, Apple apps, and `hng-mcp` can target upstream 4.0.x Hubs with `/api/pair-session`, `ram_mb`, and `lifecycle` optional. **Setup** can point back once `ota_keys.h`, `ota_source.h`, `package_setup.py`, and `build_remote_helper.py` switch from `avias8` pins back to `iranl` releases. |
-| **OTA Channels & Signing Keys** | **Last step (requires transition release)** | Moving existing fork Hubs back to `iranl/harmony-ng` requires an `avias8`-signed **transition release** that trusts `iranl`'s `OTA_RELEASE_PUBKEYS` and removes the `iranl → avias8` URL rewrite. |
+</details>
 
 ## Companion apps
 
