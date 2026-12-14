@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use hng_core::hub::backup;
 use hng_core::hub::config_backup;
 use hng_core::hub::deploy::{self, StockSetup};
+use hng_core::hub::reset_auth::{self, ResetAction, ResetAuthError};
 use hng_core::hub::restore_stock;
 use hng_core::hub::rollback::{self, RollbackError};
 use hng_core::hub::setup_restore::{self, RestoreError};
@@ -48,6 +49,10 @@ pub enum Job {
     RestoreStock {
         backup: PathBuf,
     },
+    /// Reset or turn off web UI sign-in over SSH (`hub_user.sh`).
+    ResetLogin {
+        action: ResetAction,
+    },
 }
 
 pub const UPDATE: [Phase; 5] = [
@@ -60,6 +65,7 @@ pub const UPDATE: [Phase; 5] = [
 pub const RESTORE: [Phase; 3] = [Phase::Reach, Phase::Restore, Phase::Check];
 pub const ROLLBACK: [Phase; 2] = [Phase::Reach, Phase::Rollback];
 pub const STOCK: [Phase; 2] = [Phase::Reach, Phase::StockRestore];
+pub const RESET_LOGIN: [Phase; 2] = [Phase::Reach, Phase::ResetLogin];
 
 impl Job {
     pub fn phases(&self) -> &'static [Phase] {
@@ -68,6 +74,7 @@ impl Job {
             Self::RestoreSetup { .. } => &RESTORE,
             Self::Rollback { .. } => &ROLLBACK,
             Self::RestoreStock { .. } => &STOCK,
+            Self::ResetLogin { .. } => &RESET_LOGIN,
         }
     }
 }
@@ -419,6 +426,7 @@ pub fn run(
         Phase::Restore => restore_setup(target, progress),
         Phase::Rollback => roll_back(target, progress),
         Phase::StockRestore => restore_stock(target, progress),
+        Phase::ResetLogin => reset_login(target, progress),
         other => Err(Stop::new(
             "This step is not part of the update or the recovery",
             format!("\"{}\" belongs to the install.", other.title()),
@@ -517,10 +525,14 @@ fn reach(target: &Target) -> Result<Ran, Stop> {
             },
         ));
     }
-    if matches!(target.job, Job::RestoreSetup { .. }) && !info.runs_harmony_ng() {
+    if matches!(
+        target.job,
+        Job::RestoreSetup { .. } | Job::ResetLogin { .. }
+    ) && !info.runs_harmony_ng()
+    {
         return Err(Stop::new(
             "Harmony-NG is not installed on the Hub",
-            "A setup goes back on a Hub that runs Harmony-NG: update it first.",
+            "This recovery needs a Hub that runs Harmony-NG.",
         ));
     }
     Ok(Ran::done(match &info.version {
@@ -753,6 +765,31 @@ fn restore_stop(error: &RestoreError) -> Stop {
     }
 }
 
+fn reset_login(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+    let Job::ResetLogin { action } = &target.job else {
+        return Err(Stop::new(
+            "No reset option was chosen",
+            "Go back and choose how to reset sign-in.",
+        ));
+    };
+    reset_auth::validate(action)
+        .map_err(|e| Stop::new("Check the new account", e.to_string()))?;
+    progress("updating Hub sign-in over SSH".to_owned());
+    let (mut session, _) = connect(&target.address)?;
+    let report = reset_auth::reset_auth(&mut session, action).map_err(|e| match e {
+        ResetAuthError::Ssh(ssh) => install::ssh_stop(&ssh),
+        ResetAuthError::InvalidInput(msg) => Stop::new("Check the new account", msg.to_owned()),
+        ResetAuthError::RemoteFailed(msg) => {
+            Stop::new("The Hub sign-in could not be reset", msg)
+        }
+    })?;
+    let summary = match report.username {
+        Some(user) => format!("admin account '{user}' updated"),
+        None => "sign-in turned off".to_owned(),
+    };
+    Ok(Ran::done(summary))
+}
+
 /// The partitions the switch saved, written back by the Hub's rescue tool; then the wait for
 /// the Logitech firmware (about 15 minutes).
 fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
@@ -906,6 +943,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
             "writing, about 15 minutes: keep the power on",
             "written; the Hub restarts",
         ],
+        Phase::ResetLogin => &["updating Hub sign-in over SSH"],
         _ => &[],
     };
     for words in steps {
@@ -921,6 +959,12 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         Phase::Restore => "13 files put back".to_owned(),
         Phase::Rollback => "Logitech firmware, kernel 2.6.31".to_owned(),
         Phase::StockRestore => "2.1 MB put back; the Hub restarts".to_owned(),
+        Phase::ResetLogin => match &target.job {
+            Job::ResetLogin {
+                action: ResetAction::SetAdmin { username, .. },
+            } => format!("admin account '{}' updated", username.trim()),
+            _ => "sign-in turned off".to_owned(),
+        },
         _ => "done".to_owned(),
     };
     let mut ran = Ran::done(summary);
@@ -1016,6 +1060,10 @@ mod tests {
         };
         // no check that Harmony-NG answers: the Hub runs the Logitech firmware after it
         assert!(!back.phases().contains(&Phase::Check));
+        let reset = Job::ResetLogin {
+            action: ResetAction::DisableAuth,
+        };
+        assert_eq!(reset.phases(), &RESET_LOGIN);
     }
 }
 

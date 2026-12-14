@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::maintain::{self, BackupChoice, HubInfo, Job};
+use hng_core::hub::account;
 use hng_core::hub::discover::FoundHub;
+use hng_core::hub::reset_auth::ResetAction;
 use hng_core::hub::system::Mode;
 
 /// The steps of the update and the recovery.
@@ -57,6 +59,8 @@ pub enum Recovery {
     LogitechFirmware,
     /// The Logitech setup back, on a Hub on the Logitech firmware.
     LogitechSetup,
+    /// Reset or turn off web UI sign-in over SSH (`hub_user.sh`).
+    ResetLogin,
 }
 
 pub struct MaintainStep {
@@ -79,6 +83,11 @@ pub struct MaintainStep {
     pub picked: usize,
     /// The setup restore puts the network settings back too.
     pub network: bool,
+    pub reset_disable: bool,
+    pub reset_user: Entity<TextField>,
+    pub reset_password: Entity<TextField>,
+    pub reset_confirm: Entity<TextField>,
+    pub reset_problem: Option<&'static str>,
     pub run: InstallStep,
     /// The job that ran (or runs).
     pub job: Option<Job>,
@@ -100,6 +109,19 @@ impl MaintainStep {
             stock_backups: Vec::new(),
             picked: 0,
             network: false,
+            reset_disable: true,
+            reset_user: cx.new(|cx| {
+                let mut field = TextField::new("Admin username", text::USER_NAME_HINT, cx);
+                field.set_text(account::DEFAULT_USER, cx);
+                field
+            }),
+            reset_password: cx
+                .new(|cx| TextField::new("New Hub password", text::PASSWORD_HINT, cx).password()),
+            reset_confirm: cx.new(|cx| {
+                TextField::new("Confirm new Hub password", text::PASSWORD_AGAIN_HINT, cx)
+                    .password()
+            }),
+            reset_problem: None,
             run: InstallStep::default(),
             job: None,
         }
@@ -120,6 +142,9 @@ impl MaintainStep {
         if info.mode == Mode::Stock && !self.stock_backups.is_empty() {
             found.push(Recovery::LogitechSetup);
         }
+        if info.mode == Mode::Current && info.runs_harmony_ng() {
+            found.push(Recovery::ResetLogin);
+        }
         found
     }
 
@@ -128,6 +153,7 @@ impl MaintainStep {
             Recovery::SetupBackup => &self.setup_backups,
             Recovery::LogitechFirmware => &self.switch_backups,
             Recovery::LogitechSetup => &self.stock_backups,
+            Recovery::ResetLogin => &[],
         }
     }
 
@@ -137,6 +163,11 @@ impl MaintainStep {
             Flow::Update => (self.info.as_ref()?.mode == Mode::Current).then_some(Job::Update),
             Flow::Recover => {
                 let recovery = self.recovery?;
+                if recovery == Recovery::ResetLogin {
+                    return Some(Job::ResetLogin {
+                        action: ResetAction::DisableAuth,
+                    });
+                }
                 let backup = self.backups(recovery).get(self.picked)?.path.clone();
                 Some(match recovery {
                     Recovery::SetupBackup => Job::RestoreSetup {
@@ -145,6 +176,7 @@ impl MaintainStep {
                     },
                     Recovery::LogitechFirmware => Job::Rollback { backup },
                     Recovery::LogitechSetup => Job::RestoreStock { backup },
+                    Recovery::ResetLogin => unreachable!(),
                 })
             }
             Flow::Install | Flow::Plugins | Flow::Remotes => None,
@@ -161,9 +193,7 @@ impl Setup {
         self.stock_backup = None;
         self.backup_approval = None;
         self.backup_rehearsal = None;
-        if cfg!(windows) {
-            self.disconnect_accounts(cx);
-        }
+        self.disconnect_accounts(cx);
         if self.upgrade.take().is_some() {
             self.plugins.session = None;
             self.remotes.session = None;
@@ -189,9 +219,7 @@ impl Setup {
         if cfg!(feature = "upgrade-only") && flow == Flow::Install {
             return;
         }
-        if cfg!(windows) {
-            self.disconnect_accounts(cx);
-        }
+        self.disconnect_accounts(cx);
         self.flow = Some(flow);
         self.step = 0;
         if flow == Flow::Update {
@@ -820,6 +848,7 @@ impl Setup {
                 m.run = InstallStep::default();
                 m.job = None;
                 m.picked = 0;
+                m.reset_problem = None;
                 m.recovery = m.recoveries().first().copied();
                 self.step = WORK;
             }
@@ -834,11 +863,28 @@ impl Setup {
         let Some(flow) = self.flow else {
             return;
         };
-        let (Some(info), Some(job)) = (self.maintain.info.clone(), self.maintain.job(flow)) else {
+        let (Some(info), Some(mut job)) = (self.maintain.info.clone(), self.maintain.job(flow))
+        else {
             return;
         };
         if self.maintain.run.running || self.step != WORK || self.upgrade.is_some() {
             return;
+        }
+        if matches!(job, Job::ResetLogin { .. }) {
+            self.maintain.reset_problem = None;
+            if !self.maintain.reset_disable {
+                let username = self.maintain.reset_user.read(cx).text().trim().to_owned();
+                let password = self.maintain.reset_password.read(cx).text().to_owned();
+                let confirm = self.maintain.reset_confirm.read(cx).text().to_owned();
+                if let Err(err) = account::check_new_account(&username, &password, &confirm) {
+                    self.maintain.reset_problem = Some(err.message());
+                    cx.notify();
+                    return;
+                }
+                job = Job::ResetLogin {
+                    action: ResetAction::set_admin(username, password),
+                };
+            }
         }
         if job == Job::Update
             && info
@@ -927,6 +973,14 @@ impl Setup {
             }
             this.update(cx, |this, cx| {
                 this.maintain.run.running = false;
+                if matches!(this.maintain.job, Some(Job::ResetLogin { .. })) {
+                    this.maintain
+                        .reset_password
+                        .update(cx, |f, cx| f.set_text("", cx));
+                    this.maintain
+                        .reset_confirm
+                        .update(cx, |f, cx| f.set_text("", cx));
+                }
                 if flow == Flow::Update {
                     this.enter_upgrade(cx);
                 } else {
@@ -959,6 +1013,7 @@ impl Setup {
             Some(Job::RestoreSetup { .. }) => "Putting the setup back",
             Some(Job::Rollback { .. }) => "Going back to the Logitech firmware",
             Some(Job::RestoreStock { .. }) => "Putting the Logitech setup back",
+            Some(Job::ResetLogin { .. }) => "Resetting Hub web UI sign-in",
             None => "Working",
         };
 
@@ -1086,64 +1141,125 @@ impl Setup {
                     "The devices and activities saved from Logitech's app, on the Logitech \
                      firmware.",
                 ),
+                Recovery::ResetLogin => (
+                    "recover-reset-login",
+                    "Reset Hub web UI sign-in over SSH",
+                    "Locked out after setting a password? Turn sign-in off or set a new admin \
+                     account and password over SSH.",
+                ),
             };
             let chosen = m.recovery == Some(*recovery);
             let pick = *recovery;
             ways = ways.child(choice_row(id, title, detail, chosen, cx, move |this, _| {
                 this.maintain.recovery = Some(pick);
                 this.maintain.picked = 0;
+                this.maintain.reset_problem = None;
             }));
         }
         if !recoveries.is_empty() {
             content = content.child(ways);
         }
         if let Some(recovery) = m.recovery {
-            let backups = m.backups(recovery);
-            content = content.child(field_label(match recovery {
-                Recovery::SetupBackup => "Which backup?",
-                Recovery::LogitechFirmware => "The system saved at the install",
-                Recovery::LogitechSetup => "Which stock backup?",
-            }));
-            let mut list = choice_group();
-            for (i, backup) in backups.iter().enumerate() {
-                list = list.child(choice_row(
-                    ("backup", i),
-                    backup.label.clone(),
-                    if i == 0 { "The newest." } else { "" },
-                    m.picked == i,
-                    cx,
-                    move |this, _| this.maintain.picked = i,
-                ));
+            if recovery == Recovery::ResetLogin {
+                content = content
+                    .child(field_label("What should Setup do?"))
+                    .child(
+                        choice_group()
+                            .child(choice_row(
+                                "reset-disable-auth",
+                                "Turn sign-in off",
+                                "Disables web UI sign-in while keeping existing accounts, so you \
+                                 can create or update your admin account in Setup or the web UI.",
+                                m.reset_disable,
+                                cx,
+                                |this, _| {
+                                    this.maintain.reset_disable = true;
+                                    this.maintain.reset_problem = None;
+                                },
+                            ))
+                            .child(choice_row(
+                                "reset-set-admin",
+                                "Set a new admin password",
+                                "Creates or updates the chosen admin account over SSH and keeps \
+                                 sign-in on.",
+                                !m.reset_disable,
+                                cx,
+                                |this, _| {
+                                    this.maintain.reset_disable = false;
+                                    this.maintain.reset_problem = None;
+                                },
+                            )),
+                    );
+                if !m.reset_disable {
+                    if let Some(problem) = m.reset_problem {
+                        content = content.child(problem_card(
+                            "Check the new account".to_owned(),
+                            problem.to_owned(),
+                        ));
+                    }
+                    content = content
+                        .child(field_label("Admin username"))
+                        .child(m.reset_user.clone())
+                        .child(hng_desktop::account_form::info(
+                            "Use admin or an email address (letters, digits, . _ @ + -, up to 63 characters).",
+                        ))
+                        .child(field_label("New Hub password"))
+                        .child(m.reset_password.clone())
+                        .child(field_label("Confirm new Hub password"))
+                        .child(m.reset_confirm.clone());
+                }
+            } else {
+                let backups = m.backups(recovery);
+                content = content.child(field_label(match recovery {
+                    Recovery::SetupBackup => "Which backup?",
+                    Recovery::LogitechFirmware => "The system saved at the install",
+                    Recovery::LogitechSetup => "Which stock backup?",
+                    Recovery::ResetLogin => "",
+                }));
+                let mut list = choice_group();
+                for (i, backup) in backups.iter().enumerate() {
+                    list = list.child(choice_row(
+                        ("backup", i),
+                        backup.label.clone(),
+                        if i == 0 { "The newest." } else { "" },
+                        m.picked == i,
+                        cx,
+                        move |this, _| this.maintain.picked = i,
+                    ));
+                }
+                content = content.child(list);
+                content = match recovery {
+                    Recovery::SetupBackup => content.child(switch(
+                        "restore-network",
+                        "Also put back its network settings",
+                        m.network,
+                        cx,
+                        |this, cx| {
+                            this.maintain.network = !this.maintain.network;
+                            cx.notify();
+                        },
+                    )),
+                    Recovery::LogitechFirmware => content.child(notice_card(
+                        theme::warning(),
+                        "About 20 minutes; keep the power on",
+                        "The Hub writes its whole flash. Plug it into a laptop on battery or a power \
+                         bank: a lost power while it writes leaves a Hub that needs a serial cable.",
+                    )),
+                    Recovery::LogitechSetup => content.child(notice_card(
+                        theme::warning(),
+                        "The Hub's present setup goes",
+                        "What is on it now is replaced by the backup, and the Hub restarts. Its SSH \
+                         server stays, so Harmony-NG can be installed again from this app.",
+                    )),
+                    Recovery::ResetLogin => content,
+                };
             }
-            content = content.child(list);
-            content = match recovery {
-                Recovery::SetupBackup => content.child(switch(
-                    "restore-network",
-                    "Also put back its network settings",
-                    m.network,
-                    cx,
-                    |this, cx| {
-                        this.maintain.network = !this.maintain.network;
-                        cx.notify();
-                    },
-                )),
-                Recovery::LogitechFirmware => content.child(notice_card(
-                    theme::warning(),
-                    "About 20 minutes; keep the power on",
-                    "The Hub writes its whole flash. Plug it into a laptop on battery or a power \
-                     bank: a lost power while it writes leaves a Hub that needs a serial cable.",
-                )),
-                Recovery::LogitechSetup => content.child(notice_card(
-                    theme::warning(),
-                    "The Hub's present setup goes",
-                    "What is on it now is replaced by the backup, and the Hub restarts. Its SSH \
-                     server stays, so Harmony-NG can be installed again from this app.",
-                )),
-            };
         }
         let job = m.job(Flow::Recover);
         let start_label = match m.recovery {
             Some(Recovery::LogitechFirmware) => "Go back",
+            Some(Recovery::ResetLogin) if m.reset_disable => "Turn sign-in off",
+            Some(Recovery::ResetLogin) => "Reset sign-in",
             _ => "Put it back",
         };
         step_layout(
@@ -1234,6 +1350,23 @@ impl Setup {
                      Logitech's app.",
                 )
             }
+            Some(Job::ResetLogin {
+                action: ResetAction::SetAdmin { username, .. },
+            }) => {
+                rows.push(("Admin account", username.trim().to_owned()));
+                (
+                    "Your Hub sign-in is reset",
+                    "Sign in on the web UI or Setup using this admin account and your new \
+                     password.",
+                )
+            }
+            Some(Job::ResetLogin {
+                action: ResetAction::DisableAuth,
+            }) => (
+                "Hub sign-in is turned off",
+                "Existing account hashes remain saved. Turn sign-in back on in Setup or the \
+                 web UI when ready.",
+            ),
             None => ("Done", ""),
         };
         step_layout(

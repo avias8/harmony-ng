@@ -70,7 +70,7 @@ impl HubLook {
         }
         match phase {
             Phase::Network | Phase::Reach | Phase::Check => HubLook::Searching,
-            Phase::Key | Phase::Root => HubLook::Working,
+            Phase::Key | Phase::Root | Phase::ResetLogin => HubLook::Working,
             Phase::Backup | Phase::SetupBackup => HubLook::Saving,
             Phase::System | Phase::SystemUpdate | Phase::Rollback => HubLook::Writing,
             Phase::Deploy | Phase::Update | Phase::Restore | Phase::StockRestore => {

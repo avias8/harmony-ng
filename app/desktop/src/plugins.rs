@@ -215,7 +215,11 @@ impl PluginStep {
         self.connect = None;
         self.pebble = None;
         self.show_usage = false;
-        self.username = cx.new(|cx| TextField::new("New admin username", text::USER_NAME_HINT, cx));
+        self.username = cx.new(|cx| {
+            let mut field = TextField::new("New admin username", text::USER_NAME_HINT, cx);
+            field.set_text(hng_core::hub::account::DEFAULT_USER, cx);
+            field
+        });
         self.password =
             cx.new(|cx| TextField::new("New Hub password", text::PASSWORD_HINT, cx).password());
         self.confirm = cx.new(|cx| {
@@ -307,52 +311,6 @@ pub(super) fn lists(session: &Session) -> Result<(OnHub, Vec<Entry>), Stop> {
 
 /// The look at the Hub: its sign-in, and its lists when sign-in is off (anyone may read them).
 type Looked = (Host, Auth, Option<(Session, OnHub, Vec<Entry>)>);
-
-fn look(backend: Backend, address: &str) -> Result<Looked, Stop> {
-    let host = install::host_at(address)?;
-    if backend == Backend::Simulated {
-        std::thread::sleep(Duration::from_millis(600));
-        return sim::look(host);
-    }
-    let auth = plugins::auth(&host).map_err(|e| match e {
-        PluginError::Hub(Problem::Refused { status: 404, .. }) => stop(text::no_plugin_support()),
-        other => stop_for(&other, Doing::Answer),
-    })?;
-    let read = if auth.auth_enabled {
-        None
-    } else {
-        let session = Session::open(host.clone());
-        let (on_hub, entries) = lists(&session)?;
-        Some((session, on_hub, entries))
-    };
-    Ok((host, auth, read))
-}
-
-fn sign_in(
-    backend: Backend,
-    host: Host,
-    username: &str,
-    password: &str,
-    turn_on: bool,
-) -> Result<(Session, OnHub, Vec<Entry>), Stop> {
-    if backend == Backend::Simulated {
-        std::thread::sleep(Duration::from_millis(800));
-        return sim::sign_in(host, turn_on);
-    }
-    let doing = if turn_on {
-        Doing::TurnOnSignIn
-    } else {
-        Doing::SignIn
-    };
-    let session = if turn_on {
-        plugins::turn_on_sign_in(&host, username, password)
-    } else {
-        plugins::sign_in(&host, username, password)
-    }
-    .map_err(|e| stop_for(&e, doing))?;
-    let (on_hub, entries) = lists(&session)?;
-    Ok((session, on_hub, entries))
-}
 
 /// Recheck the exact snapshot the owner saw. In particular, an existing
 /// installation must not turn into a fresh install (or vice versa).
@@ -491,22 +449,9 @@ impl Setup {
             .address
             .update(cx, |field, cx| field.set_text(address, cx));
         let p = &mut self.plugins;
-        if std::mem::take(&mut p.resume_devices)
-            && !cfg!(windows)
-            && !matter
-            && p.session
-                .as_ref()
-                .is_some_and(|s| s.signed_in() && s.host.as_str() == address)
-        {
-            p.notice = None;
-            p.problem = None;
-            p.installed = None;
-            self.step = WORK;
-            cx.notify();
-        } else {
-            self.step = HUB;
-            self.look_for_plugins(cx);
-        }
+        p.resume_devices = false;
+        self.step = HUB;
+        self.look_for_plugins(cx);
     }
 
     fn upgrade_bridge(&self, mut content: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
@@ -640,16 +585,14 @@ impl Setup {
         }
         let after_install = self.plugins.after_install;
         let matter = self.plugins.matter_direct;
-        let carry = if after_install && cfg!(windows) {
+        let carry = if after_install {
             self.take_journey()
         } else {
             None
         };
         self.go_start(cx);
         if after_install {
-            if cfg!(windows) {
-                self.resume_journey(carry);
-            }
+            self.resume_journey(carry);
             self.flow = Some(Flow::Install);
             self.plugins.resume_devices = advance && matter && self.plugins.signed_in();
             self.step = optional_target(matter, advance);
@@ -671,135 +614,12 @@ impl Setup {
         self.plugins.show_usage = false;
         self.plugins.on_hub = None;
         self.plugins.entries.clear();
-        if cfg!(windows) {
-            self.open_windows_hub(address, cx);
-            return;
-        }
-        let p = &mut self.plugins;
-        p.busy = Some(Busy::Looking);
-        p.kind = Kind::Device;
-        p.activity_names = None;
-        p.confirm_remove = None;
-        p.problem = None;
-        p.notice = None;
-        p.session = None;
-        p.installed = None;
-        let backend = self.backend;
-        let task = cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_executor()
-                .spawn(async move {
-                    if let Some(target) = guide_target.filter(|_| backend != Backend::Simulated) {
-                        crate::maintain::verify_fork(&target)?;
-                    }
-                    look(backend, &address)
-                })
-                .await;
-            this.update(cx, |this, cx| {
-                let p = &mut this.plugins;
-                p.busy = None;
-                match found {
-                    Ok((host, auth, read)) => {
-                        #[cfg(target_os = "macos")]
-                        if this.backend == Backend::Usb && p.host.as_ref() != Some(&host) {
-                            p.username.update(cx, |f, cx| {
-                                f.set_text(if auth.auth_enabled { "admin" } else { "" }, cx)
-                            });
-                            p.password.update(cx, |f, cx| f.set_text("", cx));
-                        }
-                        p.host = Some(host);
-                        p.auth = Some(auth);
-                        match read {
-                            Some((session, on_hub, entries)) => {
-                                p.session = Some(session);
-                                p.on_hub = Some(on_hub);
-                                p.entries = entries;
-                            }
-                            None => {
-                                p.on_hub = None;
-                                p.entries = Vec::new();
-                            }
-                        }
-                        this.step = WORK;
-                    }
-                    Err(stop) => p.problem = Some(stop),
-                }
-                cx.notify();
-            })
-            .ok();
-        });
-        self._work = vec![task];
-        cx.notify();
+        self.open_windows_hub(address, cx);
     }
 
     /// Signs in, or turns the sign-in on first; checks the form before anything is sent.
     pub fn plugins_sign_in(&mut self, cx: &mut Context<Self>) {
-        if cfg!(windows) {
-            self.create_first_account(hng_core::hub::account::Mode::Once, cx);
-            return;
-        }
-        let p = &mut self.plugins;
-        let (Some(host), Some(auth)) = (p.host.clone(), p.auth.clone()) else {
-            return;
-        };
-        if p.busy.is_some() {
-            return;
-        }
-        let turn_on = !auth.auth_enabled;
-        let username = p.username.read(cx).text().trim().to_owned();
-        let password = p.password.read(cx).text().to_owned();
-        let confirm = p.confirm.read(cx).text().to_owned();
-        if let Err(message) = text::check_account(&username, &password, &confirm, turn_on) {
-            p.problem = Some(stop(message));
-            cx.notify();
-            return;
-        }
-        p.problem = None;
-        p.busy = Some(Busy::SigningIn);
-        let matter = p.matter_direct;
-        let backend = self.backend;
-        let task = cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    sign_in(backend, host, &username, &password, turn_on).map(
-                        |(session, hub, entries)| {
-                            let names = if matter {
-                                activities_for_review(backend, &session)
-                            } else {
-                                None
-                            };
-                            (session, hub, entries, names)
-                        },
-                    )
-                })
-                .await;
-            this.update(cx, |this, cx| {
-                let p = &mut this.plugins;
-                p.busy = None;
-                match result {
-                    Ok((session, on_hub, entries, names)) => {
-                        // the passwords have done their work: they leave the screen and memory
-                        p.password.update(cx, |f, cx| f.set_text("", cx));
-                        p.confirm.update(cx, |f, cx| f.set_text("", cx));
-                        if turn_on {
-                            if let Some(auth) = &mut p.auth {
-                                auth.auth_enabled = true;
-                            }
-                        }
-                        p.session = Some(session);
-                        p.on_hub = Some(on_hub);
-                        p.entries = entries;
-                        p.activity_names = names;
-                    }
-                    Err(stop) => p.problem = Some(stop),
-                }
-                cx.notify();
-            })
-            .ok();
-        });
-        self._work = vec![task];
-        cx.notify();
+        self.create_first_account(hng_core::hub::account::Mode::Once, cx);
     }
 
     fn plugin_install(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -1225,11 +1045,9 @@ impl Setup {
                         if this.plugins.busy.is_some() {
                             return;
                         }
-                        if cfg!(windows) {
-                            this.leave_form(cx);
-                            this.plugins.session = None;
-                            this.take_journey();
-                        }
+                        this.leave_form(cx);
+                        this.plugins.session = None;
+                        this.take_journey();
                         this.step = HUB;
                         this.plugins.problem = None;
                         let field = this.maintain.address.read(cx).focus_handle(cx);
@@ -1247,10 +1065,7 @@ impl Setup {
             return self.connected_apps(cx);
         }
         let busy = p.busy.is_some();
-        let mut content = div().flex().flex_col().gap_3();
-        if cfg!(windows) {
-            content = content.child(self.account_status(cx));
-        }
+        let mut content = div().flex().flex_col().gap_3().child(self.account_status(cx));
         if let Some(hub) = &p.on_hub {
             let mut label = div().flex().flex_col().gap_1().min_w_0().flex_1();
             if let Some(host) = &p.host {
@@ -1523,78 +1338,11 @@ impl Setup {
     fn plugins_sign_in_view(&self, back: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.plugins;
         let turn_on = p.auth.as_ref().is_some_and(|a| !a.auth_enabled);
-        if cfg!(windows) {
-            return if turn_on {
-                self.create_admin_view(back, cx)
-            } else {
-                self.hub_login_view(back, cx)
-            };
-        }
-        let busy = p.busy.is_some();
-        let mut content = div().flex().flex_col().gap_3();
-        if !self.accounts.open() && !p.matter_direct {
-            content = content.child(div().flex().child(self.pebble_offer(cx)));
-        }
         if turn_on {
-            let off = text::sign_in_off();
-            let effects = text::sign_in_effects();
-            content = content
-                .child(notice_card(theme::warning(), off.title, off.detail))
-                .child(notice_card(theme::primary(), effects.title, effects.detail));
+            self.create_admin_view(back, cx)
+        } else {
+            self.hub_login_view(back, cx)
         }
-        content = content
-            .child(field_label(text::USER_NAME))
-            .child(p.username.clone())
-            .child(field_label(text::PASSWORD))
-            .child(p.password.clone());
-        #[cfg(target_os = "macos")]
-        if !busy && !turn_on && self.backend == Backend::Usb {
-            content = content.child(crate::macos::autofill_button(cx));
-        }
-        if turn_on {
-            content = content
-                .child(field_label(text::PASSWORD_AGAIN))
-                .child(p.confirm.clone());
-        }
-        if busy {
-            content = content.child(status_chip(
-                theme::primary(),
-                text::signing_in(turn_on),
-                true,
-            ));
-        } else if let Some(stop) = &p.problem {
-            content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
-        }
-        let address = p
-            .host
-            .as_ref()
-            .map(|h| h.as_str().to_owned())
-            .unwrap_or_default();
-        let heading = text::sign_in_heading(&address, turn_on);
-        step_layout(
-            self.narrow,
-            hub_illustration(if busy {
-                HubLook::Joining
-            } else if p.problem.is_some() {
-                HubLook::Stopped
-            } else {
-                HubLook::Idle
-            }),
-            heading.title,
-            heading.detail,
-            content,
-            footer(
-                back,
-                primary_button(
-                    "plugins-sign-in",
-                    text::sign_in_button(turn_on),
-                    !busy,
-                    cx,
-                    |this, _, cx| this.plugins_sign_in(cx),
-                ),
-            ),
-        )
-        .into_any_element()
     }
 
     /// After an install: what it was; for a new Matter bridge, the Matter screen.
@@ -1885,9 +1633,7 @@ impl Setup {
         let Ok((host, auth, read)) = sim::look(host) else {
             return;
         };
-        if cfg!(windows) {
-            self.account_demo(&host, cx);
-        }
+        self.account_demo(&host, cx);
         let p = &mut self.plugins;
         p.host = Some(host.clone());
         p.auth = Some(auth);

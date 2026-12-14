@@ -36,6 +36,7 @@ enum ClientGuide {
     Phone,
     Watch,
     Television,
+    VisionPro,
 }
 
 impl ClientGuide {
@@ -44,6 +45,7 @@ impl ClientGuide {
             Self::Phone => "Choose this Hub in Harmony-NG on the same network. Check the address, select the matching password and confirm sign-in on your iPhone or iPad.",
             Self::Watch => "On the standalone Harmony-NG Watch app, enter this Hub’s address on trusted Wi-Fi. Tap AutoFill or type your account. Check the Hub, then sign in once or remember it.",
             Self::Television => "In Harmony-NG on Apple TV, select this Hub and choose AutoFill with iPhone or the Password field. Confirm on the TV. Anyone using that TV can use a remembered account.",
+            Self::VisionPro => "In Harmony-NG on Apple Vision Pro, select this Hub on your local network, use AutoFill or type your account, and sign in once or remember it.",
         }
     }
 }
@@ -289,11 +291,7 @@ impl SignIn for Setup {
         &mut self.login
     }
     fn authenticate(&mut self, choice: Choice, cx: &mut Context<Self>) {
-        if !cfg!(windows)
-            || self.is_account_busy()
-            || self.step != flows::WORK
-            || !self.show_login()
-        {
+        if self.is_account_busy() || self.step != flows::WORK || !self.show_login() {
             return;
         }
         match self.login.take(choice, cx) {
@@ -572,18 +570,11 @@ impl Setup {
         let username = p.username.read(cx).text().trim().to_owned();
         let password = Zeroizing::new(p.password.read(cx).text().to_owned());
         let confirm = Zeroizing::new(p.confirm.read(cx).text().to_owned());
-        if username.len() >= 32 || username.contains(':') || password.len() > 128 {
-            p.problem=Some(Stop::new("Check the new account","Use up to 31 bytes for the username without a colon, and up to 128 bytes for the password."));
-            cx.notify();
-            return;
-        }
         if let Err(m) = text::check_account(&username, &password, &confirm, true) {
             p.problem = Some(plugins::stop(m));
             cx.notify();
             return;
         }
-        p.password.update(cx, |f, cx| f.set_text("", cx));
-        p.confirm.update(cx, |f, cx| f.set_text("", cx));
         let target = self.login.selection.as_ref().and_then(|s| s.target.clone());
         self.submit_account(
             EntryPoint::First {
@@ -645,6 +636,8 @@ impl Setup {
         let Connected { session, view } = read;
         self.login.clear(cx);
         self.plugins.username.update(cx, |f, cx| f.set_text("", cx));
+        self.plugins.password.update(cx, |f, cx| f.set_text("", cx));
+        self.plugins.confirm.update(cx, |f, cx| f.set_text("", cx));
         if !session.expired() && session.signed_in() {
             if let Some(access) = session.access() {
                 self.ram.remember(access);
@@ -940,10 +933,17 @@ impl Setup {
             body = body
                 .child(ui::label("New admin username"))
                 .child(p.username.clone())
+                .child(ui::info(
+                    "Use admin or an email address (letters, digits, . _ @ + -, up to 63 characters).",
+                ))
                 .child(ui::label("New Hub password"))
                 .child(p.password.clone())
                 .child(ui::label("Confirm new Hub password"))
                 .child(p.confirm.clone());
+            #[cfg(target_os = "macos")]
+            if self.backend == Backend::Usb {
+                body = body.child(crate::macos::autofill_button(cx));
+            }
             if self.may_remember_new() {
                 body=body.child(ui::info("Only remember on a trusted PC. Windows saves a revocable token. Keep the password in your password manager for your other devices."))
                     .child(div().flex().child(ui::action("create-remember","Create account and remember",cx,|this,cx|this.create_first_account(Mode::Remember,cx))));
@@ -993,6 +993,10 @@ impl Setup {
             body = body.child(div().flex().child(self.pebble_offer(cx)));
         }
         body = body.child(self.login.render(busy, cx));
+        #[cfg(target_os = "macos")]
+        if !busy && self.backend == Backend::Usb {
+            body = body.child(crate::macos::autofill_button(cx));
+        }
         step_layout(
             self.narrow,
             hub_illustration(if busy {
@@ -1019,6 +1023,7 @@ impl Setup {
             ("phone-guide", ClientGuide::Phone, "iPhone or iPad"),
             ("watch-guide", ClientGuide::Watch, "Apple Watch"),
             ("tv-guide", ClientGuide::Television, "Apple TV"),
+            ("vision-guide", ClientGuide::VisionPro, "Vision Pro"),
         ] {
             let title = if self.accounts.guide == guide {
                 format!("✓ {title}")
@@ -1039,6 +1044,16 @@ impl Setup {
             .child(ui::label("Connect your other devices"))
             .child(choices)
             .child(ui::info(self.accounts.guide.instructions()))
+            .when_some(
+                self.accounts.active.as_ref().and_then(Session::access),
+                |d, a| {
+                    d.child(ui::info(format!(
+                        "Signed in as {} on {}",
+                        a.username(),
+                        a.target().ip()
+                    )))
+                },
+            )
             .child(div().flex().child(self.login.copy_current(cx)))
             .child(ui::label("Save one password-manager login per Hub"))
             .child(self.login.password_links(cx))
@@ -1135,9 +1150,53 @@ mod tests {
             ClientGuide::Watch,
             ClientGuide::Phone,
             ClientGuide::Television,
+            ClientGuide::VisionPro,
         ] {
             assert!(!guide.instructions().contains("token"));
         }
+    }
+
+    #[test]
+    fn create_first_account_accepts_email_and_keeps_password_on_error() {
+        let _serial = plugins::sim::TEST_FLOW
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut app = TestAppContext::single();
+        let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+        win.update(&mut app, |this, w, cx| {
+            this.open_plugins_demo("plugins-sign-in-off", w, cx);
+            this.plugins
+                .username
+                .update(cx, |f, cx| f.set_text("bad user", cx));
+            this.plugins
+                .password
+                .update(cx, |f, cx| f.set_text("passphrase123", cx));
+            this.plugins
+                .confirm
+                .update(cx, |f, cx| f.set_text("passphrase123", cx));
+            this.create_first_account(Mode::Once, cx);
+            assert!(this.plugins.problem.is_some());
+            assert_eq!(this.plugins.password.read(cx).text(), "passphrase123");
+            assert_eq!(this.plugins.confirm.read(cx).text(), "passphrase123");
+
+            this.plugins
+                .username
+                .update(cx, |f, cx| f.set_text("user+home@example.com", cx));
+            this.create_first_account(Mode::Once, cx);
+            assert!(this.plugins.problem.is_none());
+        })
+        .unwrap();
+        app.run_until_parked();
+        win.update(&mut app, |this, _, cx| {
+            assert!(this
+                .plugins
+                .session
+                .as_ref()
+                .is_some_and(Session::signed_in));
+            assert!(this.plugins.password.read(cx).text().is_empty());
+            assert!(this.plugins.confirm.read(cx).text().is_empty());
+        })
+        .unwrap();
     }
 
     // Uses only GPUI's in-memory test platform and simulated install data.
