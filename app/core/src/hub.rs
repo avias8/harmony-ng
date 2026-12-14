@@ -16,6 +16,7 @@ pub mod live;
 pub mod plugins;
 pub mod preflight;
 pub mod remotes;
+pub mod reset_auth;
 pub mod restore_stock;
 pub mod rollback;
 pub mod root;

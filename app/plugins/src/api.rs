@@ -80,7 +80,7 @@ pub fn auth_me() -> Call {
 pub fn sign_in(username: &str, password: &str) -> Call {
     post(
         "/api/auth/token",
-        json!({ "username": username, "password": password }),
+        json!({ "username": username.trim(), "password": password }),
     )
 }
 
@@ -93,7 +93,7 @@ pub fn turn_on(username: &str, password: &str) -> Call {
         json!({
             "action": "auth",
             "authEnabled": true,
-            "authUsername": username,
+            "authUsername": username.trim(),
             "authPassword": password,
         }),
     )

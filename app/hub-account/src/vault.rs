@@ -84,7 +84,9 @@ pub(super) fn token_label(app: App) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    let platform = if cfg!(target_os = "linux") {
+    let platform = if cfg!(target_os = "macos") {
+        "macOS"
+    } else if cfg!(target_os = "linux") {
         "Linux"
     } else {
         "Windows"

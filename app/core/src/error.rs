@@ -454,6 +454,18 @@ impl From<crate::hub::deploy::DeployError> for Error {
     }
 }
 
+impl From<crate::hub::reset_auth::ResetAuthError> for Error {
+    fn from(error: crate::hub::reset_auth::ResetAuthError) -> Self {
+        use crate::hub::reset_auth::ResetAuthError;
+        let message = error.to_string();
+        match error {
+            ResetAuthError::InvalidInput(_) => Self::InvalidArguments { message },
+            ResetAuthError::Ssh(ssh) => ssh.into(),
+            ResetAuthError::RemoteFailed(_) => Self::Device { message },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

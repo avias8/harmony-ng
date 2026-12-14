@@ -362,16 +362,29 @@ fn invalid_first_account_data_stops_before_contacting_the_hub() {
     for (name, secret) in [
         ("admin", "short"),
         ("bad:name", "test test"),
+        ("bad space", "testtest"),
         ("admin", "\0testtest"),
         ("admin", "testtest\n"),
         ("admin", &"界".repeat(43)),
-        (&"a".repeat(32), "testtest"),
+        (&"a".repeat(64), "testtest"),
     ] {
         assert!(hub
             .client(&v)
             .create_admin(&h, name, secret, secret, Mode::Once, &Attempt::default())
             .is_err());
     }
+    assert_eq!(
+        check_new_account("bad space", "testtest", "testtest"),
+        Err(Error::InvalidUsername)
+    );
+    assert_eq!(
+        check_new_account("user+home@example.com", "testtest", "testtest"),
+        Ok(())
+    );
+    assert_eq!(
+        check_new_account(&"a".repeat(63), "testtest", "testtest"),
+        Ok(())
+    );
     assert!(hub.calls.borrow().is_empty());
 }
 
@@ -1017,4 +1030,103 @@ fn release_guard_refuses_operator() {
         .verify_setup_update(&hub.target(), "4.0.2", None)
         .is_err());
     assert!(hub.calls.borrow().is_empty());
+}
+
+#[test]
+fn email_username_setup_and_macos_vision_pro_grants_and_legacy_limit() {
+    let hub = Fake::new();
+    hub.auth_off.set(true);
+    hub.peer.borrow_mut().auth = false;
+    hub.user.set("user+home@example.com");
+    let vault = Memory::default();
+    let setup = Accounts {
+        wire: &hub,
+        vault: &vault,
+        app: App::Setup,
+    };
+    let h = hub.target();
+    let access = setup
+        .create_admin(
+            &h,
+            "user+home@example.com",
+            "fixture-test",
+            "fixture-test",
+            Mode::Remember,
+            &Attempt::default(),
+        )
+        .unwrap();
+    assert_eq!(access.user, "user+home@example.com");
+    hub.labels.borrow_mut().push((
+        "tok_deadbee1".into(),
+        "Harmony-NG Setup (macOS abcdef)".into(),
+        "user+home@example.com".into(),
+        "admin".into(),
+    ));
+    hub.labels.borrow_mut().push((
+        "tok_deadbee2".into(),
+        "Harmony-NG · Vision Pro".into(),
+        "user+home@example.com".into(),
+        "admin".into(),
+    ));
+    let others = setup.other_devices(&access).unwrap();
+    let names: Vec<_> = others.iter().map(|g| g.name.as_str()).collect();
+    assert!(names.contains(&"Harmony-NG Setup (macOS abcdef)"));
+    assert!(names.contains(&"Harmony-NG · Vision Pro"));
+
+    struct LegacyHub;
+    impl Wire for LegacyHub {
+        fn identity(&self, addr: IpAddr) -> Option<mdns::FoundHub> {
+            Some(mdns::FoundHub {
+                id: "unit-legacy".into(),
+                name: "Old".into(),
+                address: match addr {
+                    IpAddr::V4(v4) => v4,
+                    IpAddr::V6(_) => return None,
+                },
+                version: None,
+                ram: None,
+                auth: false,
+            })
+        }
+        fn exchange(
+            &self,
+            _: IpAddr,
+            method: &'static str,
+            path: &str,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> Result<(u16, Vec<u8>), Error> {
+            match (method, path) {
+                ("GET", "/api/auth/me") => {
+                    Ok((200, br#"{"auth_enabled":false}"#.to_vec()))
+                }
+                ("POST", "/api/system-action") => Ok((
+                    400,
+                    br#"{"ok":false,"error":"Username must be shorter than 32 bytes"}"#.to_vec(),
+                )),
+                _ => unreachable!("{method} {path}"),
+            }
+        }
+    }
+    let old = LegacyHub;
+    let old_setup = Accounts {
+        wire: &old,
+        vault: &vault,
+        app: App::Setup,
+    };
+    let old_target =
+        Target::from_probe([192, 168, 11, 9].into(), None, old.identity([192, 168, 11, 9].into()))
+            .unwrap();
+    let err = match old_setup.create_admin(
+        &old_target,
+        "very.long.email.address@example.com",
+        "fixture-test",
+        "fixture-test",
+        Mode::Once,
+        &Attempt::default(),
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected LegacyUsernameLimit"),
+    };
+    assert_eq!(err, Error::LegacyUsernameLimit);
 }

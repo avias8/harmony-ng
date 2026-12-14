@@ -36,12 +36,41 @@ impl App {
     }
 }
 
+pub const MAX_USERNAME_BYTES: usize = 63;
+pub const MIN_PASSWORD_CHARS: usize = 8;
+pub const MAX_PASSWORD_BYTES: usize = 128;
+
+pub fn valid_username(user: &str) -> bool {
+    let user = user.trim();
+    !user.is_empty()
+        && user.len() <= MAX_USERNAME_BYTES
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'@' | b'+' | b'-'))
+}
+
+pub fn check_new_account(user: &str, password: &str, confirm: &str) -> Result<(), Error> {
+    if !valid_username(user) {
+        return Err(Error::InvalidUsername);
+    }
+    if password.chars().count() < MIN_PASSWORD_CHARS
+        || password.len() > MAX_PASSWORD_BYTES
+        || password.contains(['\0', '\r', '\n'])
+        || password != confirm
+    {
+        return Err(Error::Rejected);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Address,
     Changed,
     Unreachable,
     Rejected,
+    InvalidUsername,
+    LegacyUsernameLimit,
     Locked,
     Permission,
     AuthOff,
@@ -61,6 +90,8 @@ impl Error {
             Self::Changed => "The Hub identity changed or could not be confirmed. Select your Hub again.",
             Self::Unreachable => "Check the Hub and local network, then try again. Saved access was kept.",
             Self::Rejected => "Check the Hub username and password, then try again.",
+            Self::InvalidUsername => "Usernames use 1 to 63 letters, digits, '.', '_', '@', '+' or '-'.",
+            Self::LegacyUsernameLimit => "This Hub firmware requires a shorter username (at most 31 characters). Upgrade the Hub firmware or use a shorter name such as admin.",
             Self::Locked => "The Hub is limiting sign-in attempts. Wait and try again.",
             Self::Permission => "This action needs a Hub administrator. Sign in with an authorized account.",
             Self::AuthOff => "Sign-in is off on this Hub. Select it again to check its settings.",
@@ -68,7 +99,9 @@ impl Error {
             Self::Unsupported => "This Hub cannot confirm remembered access. Sign in once instead.",
             #[cfg(target_os = "linux")]
             Self::Storage => "Saved access is unavailable. Unlock your desktop keyring or sign in once.",
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_os = "macos")]
+            Self::Storage => "Saved access is unavailable. Check Keychain access or sign in once.",
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             Self::Storage => "Windows could not update saved access. Check Credential Manager on this PC.",
             Self::Revoked => "Your Hub session expired or was revoked. Sign in again.",
             Self::Conflict => "This account already has saved access. Use it or forget it before remembering again.",
@@ -503,18 +536,10 @@ impl Accounts<'_> {
         attempt: &Attempt,
     ) -> Result<Access, Error> {
         let user = user.trim();
-        if self.app != App::Setup
-            || user.is_empty()
-            || user.len() >= 32
-            || user.contains(':')
-            || user.chars().any(char::is_control)
-            || password.chars().count() < 8
-            || password.len() > 128
-            || password.contains(['\0', '\r', '\n'])
-            || password != confirm
-        {
+        if self.app != App::Setup {
             return Err(Error::Rejected);
         }
+        check_new_account(user, password, confirm)?;
         attempt.check()?;
         hub.check_peer(|ip| self.wire.identity(ip), false)?;
         let (code, data) = self
@@ -551,6 +576,14 @@ impl Accounts<'_> {
             .map_err(|_| Error::CheckAccount)?;
         drop(body);
         let reply: Value = serde_json::from_slice(&reply).map_err(|_| Error::CheckAccount)?;
+        if code == 400
+            && ["error", "message"]
+                .iter()
+                .filter_map(|k| reply[*k].as_str())
+                .any(|e| e.contains("32 bytes"))
+        {
+            return Err(Error::LegacyUsernameLimit);
+        }
         if !(200..300).contains(&code) || reply["ok"] != true || reply["auth_enabled"] == false {
             return Err(Error::CheckAccount);
         }
@@ -593,7 +626,11 @@ impl Accounts<'_> {
         attempt: &Attempt,
     ) -> Result<Access, Error> {
         let user = user.trim();
-        if user.is_empty() || user.chars().any(char::is_control) || password.is_empty() {
+        if user.is_empty()
+            || user.len() > MAX_USERNAME_BYTES
+            || user.chars().any(char::is_control)
+            || password.is_empty()
+        {
             return Err(Error::Rejected);
         }
         attempt.check()?;
@@ -806,14 +843,16 @@ impl Accounts<'_> {
         if me["auth_enabled"] == false {
             return Err(Error::AuthOff);
         }
-        // http_auth.c reports pat:<name> in a 32-byte C buffer. Stored
-        // Windows labels are ASCII. The independent inventory confirms the
-        // entire name plus ID, owner and role.
+        // http_auth.c reports pat:<name> in a MAX_USERNAME_LEN C buffer (64 bytes, or 32 bytes on
+        // older firmware). The independent inventory confirms the entire name plus ID, owner and role.
         let expected = format!("pat:{}", p.label);
+        let me_name = me["username"].as_str().unwrap_or("");
+        let expected_63 = expected.get(..MAX_USERNAME_BYTES).unwrap_or(&expected);
+        let expected_31 = expected.get(..31).unwrap_or(&expected);
         if me["authenticated"] != true
             || me["auth_enabled"] != true
             || me["role"] != p.role
-            || me["username"] != expected.get(..31).unwrap_or(&expected)
+            || (me_name != expected_63 && me_name != expected_31)
         {
             return Err(Error::Revoked);
         }
@@ -985,13 +1024,20 @@ impl Accounts<'_> {
             };
             // tvOS and watchOS use fixed labels, unlike the dated iPhone
             // labels. The name is a display hint. Never revoke by name.
-            let apple = matches!(label, "Harmony-NG · Apple TV" | "Harmony-NG · Apple Watch");
+            let apple = matches!(
+                label,
+                "Harmony-NG · Apple TV" | "Harmony-NG · Apple Watch" | "Harmony-NG · Vision Pro"
+            );
             let named = label.ends_with(')')
                 && [
                     "Harmony-NG app (",
                     "Harmony-NG Setup (Windows ",
+                    "Harmony-NG Setup (macOS ",
+                    "Harmony-NG Setup (Linux ",
                     "Harmony-NG Desktop (Windows ",
+                    "Harmony-NG Desktop (macOS ",
                     "Harmony-NG Companion (Windows ",
+                    "Harmony-NG Companion (macOS ",
                     "Harmony-NG Companion (Linux ",
                 ]
                 .iter()

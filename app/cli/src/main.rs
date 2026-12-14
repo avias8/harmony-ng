@@ -7,7 +7,7 @@
 //! stock Hub over SSH and `hub system` switches it to the Linux 6.18 system. The other device commands report
 //! themselves as not implemented yet.
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -391,6 +391,34 @@ enum HubCommand {
         #[arg(long, value_name = "SECONDS", default_value_t = 40)]
         wait: u64,
     },
+
+    /// Reset or turn off Hub web UI sign-in over SSH (owner lockout recovery).
+    ///
+    /// Connects over SSH as root using your owner key and runs `hub_user.sh`
+    /// on the Hub. Pass --disable to turn sign-in off, or set an admin account
+    /// (default username: admin) with --password-stdin or an interactive prompt.
+    ResetAuth {
+        /// The Hub's address, for example 192.168.1.10.
+        #[arg(long, value_name = "IP")]
+        host: String,
+
+        /// The private SSH key to log in with; by default this computer's
+        /// newest harmony_owner key in ~/.ssh.
+        #[arg(long, value_name = "KEY")]
+        key: Option<std::path::PathBuf>,
+
+        /// Turn sign-in off on the Hub while keeping stored accounts.
+        #[arg(long, conflicts_with_all = ["username", "password_stdin"])]
+        disable: bool,
+
+        /// Admin account name to create or update (default: admin).
+        #[arg(long, value_name = "USER")]
+        username: Option<String>,
+
+        /// Read the new admin password from standard input (first line).
+        #[arg(long)]
+        password_stdin: bool,
+    },
 }
 
 /// The `--encryption` values, named as the Python tool and the Hub name them.
@@ -692,6 +720,23 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 })
             }
         }
+        Command::Hub {
+            command:
+                HubCommand::ResetAuth {
+                    host,
+                    key,
+                    disable,
+                    username,
+                    password_stdin,
+                },
+        } => hub_reset_auth(
+            host,
+            key.as_deref(),
+            *disable,
+            username.as_deref(),
+            *password_stdin,
+            cli.json,
+        ),
     }
 }
 
@@ -1439,6 +1484,57 @@ fn note(json: bool, line: &str) {
     if !json {
         let _ = writeln!(io::stderr().lock(), "{line}...");
     }
+}
+
+fn hub_reset_auth(
+    ip: &str,
+    key: Option<&std::path::Path>,
+    disable: bool,
+    username: Option<&str>,
+    password_stdin: bool,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::reset_auth::{self, ResetAction};
+
+    let host = hng_core::net::Host::parse(ip)?;
+    let action = if disable {
+        ResetAction::DisableAuth
+    } else {
+        let user = username.unwrap_or("admin").trim().to_owned();
+        if !hng_core::hub::account::valid_username(&user) {
+            return Err(Error::InvalidArguments {
+                message: "Usernames use 1 to 63 letters, digits, '.', '_', '@', '+' or '-'."
+                    .to_owned(),
+            });
+        }
+        let password = if password_stdin {
+            let mut line = String::new();
+            io::stdin().read_line(&mut line).map_err(Error::Io)?;
+            line.trim_end_matches(['\r', '\n']).to_owned()
+        } else if io::stdin().is_terminal() {
+            rpassword::prompt_password(format!("New password for '{user}': ")).map_err(|error| {
+                Error::InvalidArguments {
+                    message: format!(
+                        "cannot ask the password ({error}): pass --password-stdin or --disable"
+                    ),
+                }
+            })?
+        } else {
+            return Err(Error::InvalidArguments {
+                message: "pass --password-stdin to read the password from standard input, or --disable to turn sign-in off".to_owned(),
+            });
+        };
+        let action = ResetAction::set_admin(user, password);
+        reset_auth::validate(&action)?;
+        action
+    };
+
+    let key = private_key(key)?;
+    let known_hosts = known_hosts()?;
+    note(json, &format!("Connecting to {}", host.as_str()));
+    let mut session = hng_core::ssh::Session::connect(&host, &key, &known_hosts)?;
+    let report = reset_auth::reset_auth(&mut session, &action)?;
+    print_result(&report, json)
 }
 
 /// The Wi-Fi password: from standard input with `--password-stdin`, else

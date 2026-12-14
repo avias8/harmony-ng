@@ -490,3 +490,68 @@ fn hub_root_is_documented_with_its_guard() {
         .stdout(predicate::str::contains("--yes"))
         .stdout(predicate::str::contains("--no-reboot"));
 }
+
+#[test]
+fn hub_reset_auth_help_and_flag_validation() {
+    hng()
+        .args(["hub", "reset-auth", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--disable"))
+        .stdout(predicate::str::contains("--username"))
+        .stdout(predicate::str::contains("--password-stdin"))
+        .stdout(predicate::str::contains("--host"));
+
+    // --disable conflicts with --username and --password-stdin
+    hng()
+        .args([
+            "hub",
+            "reset-auth",
+            "--host",
+            "192.168.1.10",
+            "--disable",
+            "--username",
+            "admin",
+        ])
+        .assert()
+        .code(2);
+    hng()
+        .args([
+            "hub",
+            "reset-auth",
+            "--host",
+            "192.168.1.10",
+            "--disable",
+            "--password-stdin",
+        ])
+        .assert()
+        .code(2);
+
+    // Invalid username fails before touching SSH
+    let assert = hng()
+        .args([
+            "--json",
+            "hub",
+            "reset-auth",
+            "--host",
+            "192.168.1.10",
+            "--username",
+            "bad:user",
+            "--password-stdin",
+        ])
+        .write_stdin("secret123\n")
+        .assert()
+        .code(2);
+    let value: Value =
+        serde_json::from_slice(&assert.get_output().stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+
+    // Without --disable or --password-stdin on non-tty fails before SSH
+    let assert = hng()
+        .args(["--json", "hub", "reset-auth", "--host", "192.168.1.10"])
+        .assert()
+        .code(2);
+    let value: Value =
+        serde_json::from_slice(&assert.get_output().stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+}

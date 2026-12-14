@@ -31,6 +31,7 @@ tar.workspace = true
 thiserror.workspace = true
 russh.workspace = true
 tokio.workspace = true
+zeroize = "1"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 hidapi.workspace = true

@@ -139,7 +139,7 @@ pub fn which_hub(device: Device) -> Message {
 // Sign-in.
 
 pub const USER_NAME: &str = "User name";
-pub const USER_NAME_HINT: &str = "For example admin";
+pub const USER_NAME_HINT: &str = "admin, or an email address (letters, digits, . _ @ + -)";
 pub const PASSWORD: &str = "Password";
 pub const PASSWORD_HINT: &str = "Its password";
 pub const PASSWORD_AGAIN: &str = "Password again";
@@ -268,16 +268,36 @@ pub fn signing_in(turn_on: bool) -> &'static str {
     }
 }
 
-/// The form, checked before anything is sent. A new account (`turn_on`) needs a password of 8
-/// characters or more, typed twice.
+pub fn valid_username(username: &str) -> bool {
+    let u = username.trim();
+    !u.is_empty()
+        && u.len() <= 63
+        && u.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'@' | b'+' | b'-'))
+}
+
+/// The form, checked before anything is sent. A new account (`turn_on`) needs a valid username
+/// (1–63 ASCII bytes from `[A-Za-z0-9_.@+-]`) and a password of 8 characters up to 128 bytes,
+/// typed twice.
 pub fn check_account(
     username: &str,
     password: &str,
     confirm: &str,
     turn_on: bool,
 ) -> Result<(), Message> {
-    let problem = if username.trim().is_empty() {
+    let trimmed = username.trim();
+    let problem = if trimmed.is_empty() {
         Some(("Type a user name", "The account's name, such as admin."))
+    } else if turn_on && !valid_username(trimmed) {
+        Some((
+            "Use a valid user name",
+            "Use 1 to 63 letters, digits, '.', '_', '@', '+' or '-' (for example admin or an email address).",
+        ))
+    } else if !turn_on && (trimmed.len() > 63 || trimmed.chars().any(char::is_control)) {
+        Some((
+            "Use a valid user name",
+            "User names have at most 63 characters.",
+        ))
     } else if password.is_empty() {
         Some((
             "Type the password",
@@ -287,6 +307,11 @@ pub fn check_account(
         Some((
             "Use a longer password",
             "At least 8 characters: the account can install software on the Hub.",
+        ))
+    } else if turn_on && (password.len() > 128 || password.contains(['\0', '\r', '\n'])) {
+        Some((
+            "Use a valid password",
+            "Passwords can be up to 128 bytes without line breaks.",
         ))
     } else if turn_on && password != confirm {
         Some((
@@ -1130,5 +1155,17 @@ mod tests {
     #[test]
     fn matter_is_offered_as_matter_support() {
         assert_eq!(missing_offer(&built_in()[0]).title, "Add Matter support");
+    }
+
+    #[test]
+    fn check_account_matches_hub_username_and_password_rules() {
+        assert!(check_account("admin", "secret123", "secret123", true).is_ok());
+        assert!(check_account("user+home@example.com", "secret123", "secret123", true).is_ok());
+        assert!(check_account(&"a".repeat(63), "secret123", "secret123", true).is_ok());
+        assert!(check_account(&"a".repeat(64), "secret123", "secret123", true).is_err());
+        assert!(check_account("bad space", "secret123", "secret123", true).is_err());
+        assert!(check_account("bad:name", "secret123", "secret123", true).is_err());
+        assert!(check_account("admin", "secret\n123", "secret\n123", true).is_err());
+        assert!(check_account("admin", &"p".repeat(129), &"p".repeat(129), true).is_err());
     }
 }
