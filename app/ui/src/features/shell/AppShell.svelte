@@ -29,6 +29,7 @@
   import SignInCard from '../session/SignInCard.svelte';
   import { getAuth, type AuthSession } from '../../lib/services/auth.svelte';
   import NativeSignIn from './SignInCard.svelte';
+  import NativeHubSwitch from '../settings/NativeHubSwitch.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
@@ -331,6 +332,9 @@
       <ScreenTitle title={t('nav.route_error')} />
       <Button onclick={() => void router.retry()}>{t('actions.retry')}</Button>
     </div>
+  {:else if auth && router.route?.name === 'settings-hubs'}
+    <!-- A bookmarked browser picker must also use the native account boundary. -->
+    <NativeHubSwitch windows={auth.windows} />
   {:else if router.component && !adminOnlyWaiting}
     {@const Screen = router.component}
     <Screen params={router.params} />

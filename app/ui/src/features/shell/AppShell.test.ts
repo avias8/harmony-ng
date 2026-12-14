@@ -306,6 +306,29 @@ describe('AppShell', () => {
     expect(hub.retry).toHaveBeenCalledOnce();
   });
 
+  it('keeps the native Hub selection when the browser has no saved Hub', async () => {
+    render(AppShell, {
+      hub: createHub('unauthorized'),
+      auth: { signIn: vi.fn() },
+      wrapped: true,
+      hubs: { active: null },
+    });
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connect to your Hub' })).toBeNull();
+  });
+
+  it('uses the native Hub switch even on a link to the browser Hub picker', async () => {
+    window.history.replaceState(null, '', '#/settings/hubs');
+    render(AppShell, {
+      hub: createHub('connected'),
+      auth: { signIn: vi.fn() },
+      wrapped: true,
+      hubs: { active: null },
+    });
+    expect(await screen.findByRole('button', { name: 'Choose another Hub' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add Hub' })).toBeNull();
+  });
+
   it('opens a wrapped app with no Hub chosen on the connect screen alone', async () => {
     vi.stubGlobal(
       'fetch',

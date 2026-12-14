@@ -1,15 +1,6 @@
 <script lang="ts">
   import { getAuth } from '../../lib/services/auth.svelte';
-  import { forgetHubOrigin, savedHubOrigin } from '../../lib/platform/shell-hub';
-  import Button from '../../lib/components/Button.svelte';
-
-  const native = getAuth();
-  const origin = native ? savedHubOrigin() : null;
-  async function switchHub() {
-    await native?.windows?.cancel();
-    forgetHubOrigin();
-    location.reload();
-  }
+  import NativeHubSwitch from './NativeHubSwitch.svelte';
   import { untrack } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
@@ -42,6 +33,8 @@
     untrack(() => status.load());
   });
 
+  const native = getAuth();
+
   // The user role sees only the pages it may open; a signed-in admin sees which ones it alone has
   // (docs/UI_DESIGN.md 8, Badge). With sign-in off everybody is admin, so nothing is marked.
   const allSections = settingsSections.map((section) => ({
@@ -49,7 +42,9 @@
     adminOnly: isAdminOnly(`/settings/${section.id}`),
   }));
   const sections = $derived(
-    allSections.filter((section) => !(section.adminOnly && session.role === 'user')),
+    allSections.filter(
+      (section) => !(native && section.id === 'hubs') && !(section.adminOnly && session.role === 'user'),
+    ),
   );
   const markAdminOnly = $derived(session.status === 'signed-in' && session.role === 'admin');
 
@@ -65,8 +60,8 @@
 
 <ScreenTitle title={t('nav.settings')} />
 {#if native?.notice}<p role="status">{native.notice}</p>{/if}
-{#if origin}
-  <Button variant="text" size="small" onclick={switchHub}>{t('auth.switch_hub')} · {origin}</Button>
+{#if native}
+  <NativeHubSwitch windows={native.windows} />
 {/if}
 <ListGroup label={t('nav.settings')}>
   {#each sections as section (section.id)}
