@@ -41,6 +41,37 @@ _Static_assert(WS_CRED_MAX >= HTTP_AUTH_CRED_MAX, "WS_CRED_MAX must hold a crede
 /* 64 slots: the new app alone has about 25 files, next to the legacy web UI, icons and plugin pages */
 #define STATIC_CACHE_MAX_ENTRIES 64
 #define STATIC_CACHE_MAX_SIZE (384 * 1024)
+#define STATIC_CACHE_SMALL_FILE (64 * 1024)
+#define STATIC_CACHE_SMALL_TOTAL (256 * 1024)
+#ifndef STATIC_CACHE_MEMINFO
+#define STATIC_CACHE_MEMINFO "/proc/meminfo"
+#endif
+
+/* One binary serves both Hub sizes. Decide once from usable RAM, never from
+ * fluctuating free memory. Stream large assets if the reading is unavailable. */
+static pthread_once_t cache_limits_once = PTHREAD_ONCE_INIT;
+static size_t cache_file_limit = STATIC_CACHE_SMALL_FILE;
+
+static void static_cache_limits(void) {
+    FILE *f = fopen(STATIC_CACHE_MEMINFO, "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "MemTotal:", 9) != 0) continue;
+        char *end;
+        errno = 0;
+        long kb = strtol(line + 9, &end, 10);
+        if (!errno && kb >= 48 * 1024 && strcmp(end, " kB\n") == 0)
+            cache_file_limit = STATIC_CACHE_MAX_SIZE;
+        break;
+    }
+    fclose(f);
+}
+
+static int static_cache_fits(size_t size) {
+    pthread_once(&cache_limits_once, static_cache_limits);
+    return size > 0 && size <= cache_file_limit;
+}
 
 /* The new app (app/ui, roadmap 5.2) is served under /app/, next to the legacy web UI at /, until
  * it becomes the default */
@@ -148,9 +179,10 @@ static int static_cache_key_ok(const char *rel_path) {
 
 static void static_cache_insert(const char *rel_path, int is_gzip, const char *mime, const char *data, size_t size,
                                 const char *src_path, const struct stat *src) {
-    if (!rel_path || !data || size == 0 || size > STATIC_CACHE_MAX_SIZE || !src_path || !src) return;
+    if (!rel_path || !data || !static_cache_fits(size) || !src_path || !src) return;
     if (!static_cache_key_ok(rel_path)) return;
     pthread_mutex_lock(&g_static_cache_mutex);
+    size_t used = 0;
     struct static_cache_entry *slot = NULL;
     for (int i = 0; i < g_static_cache_count; i++) {
         struct static_cache_entry *e = &g_static_cache[i];
@@ -158,7 +190,13 @@ static void static_cache_insert(const char *rel_path, int is_gzip, const char *m
             pthread_mutex_unlock(&g_static_cache_mutex);
             return;
         }
+        /* A stale entry is still allocated until its last sender releases it. */
+        used += e->size;
         if (!slot && !e->data && e->users == 0) slot = e;
+    }
+    if (cache_file_limit == STATIC_CACHE_SMALL_FILE && used + size > STATIC_CACHE_SMALL_TOTAL) {
+        pthread_mutex_unlock(&g_static_cache_mutex);
+        return;
     }
     if (!slot && g_static_cache_count < STATIC_CACHE_MAX_ENTRIES) slot = &g_static_cache[g_static_cache_count++];
     char *copy = slot ? (char *)malloc(size) : NULL;
@@ -462,7 +500,7 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
         return 1; /* the client is gone */
     }
 
-    if (fsize > 0 && fsize <= STATIC_CACHE_MAX_SIZE) {
+    if (fsize > 0 && static_cache_fits((size_t)fsize)) {
         char *file_buf = (char *)malloc((size_t)fsize);
         if (file_buf) {
             size_t nr = fread(file_buf, 1, (size_t)fsize, f);
