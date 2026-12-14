@@ -5,6 +5,9 @@ on:
     branches: [app/linux-desktop]
     paths:
       - 'app/**'
+      - 'plugins/ps3-bd-remote/**'
+      - 'tests/fixtures/hub_ram.json'
+      - 'tests/fixtures/activity-reconnect.json'
       - 'remote/**'
       - 'tools/**'
       - '.github/workflows/linux-desktop.yml'
@@ -72,6 +75,8 @@ jobs:
           python scripts/test_remote_install.py
           python scripts/test_remote_update.py
           cargo test --locked --manifest-path ../Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --lib
+          python3 -B ../../plugins/ps3-bd-remote/pack.py
+          cargo test --locked --manifest-path ../input-editor/Cargo.toml --lib
           cargo test --locked --features companion
           cargo test --locked --features companion --bin harmony-ng-setup walkthroughs:: -- --ignored
           cargo clippy --locked --features companion --all-targets -- -D warnings

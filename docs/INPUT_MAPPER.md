@@ -95,3 +95,31 @@ to 64 UTF-8 bytes and six setup steps of up to 180 bytes each.
 - Changing an activity's hardware bindings leaves custom activity screens,
   layers and sequences in place. Screen filtering applies to the handset's
   device list only. See [Apple mapper](APPLE_INPUT_MAPPER.md) for the Apple integration.
+
+## Building the shared editor
+
+For an isolated build, retain the repository layout. Alongside the desktop and
+workspace crates, include the following inputs.
+
+- app/input-editor with its own Cargo.lock, app/input_art_build.rs,
+  app/apple_library_build.rs and app/matter_targets.rs
+- app/hub-account, app/apple-passwords, app/remotes, app/plugins and the
+  desktop model, mapper, demo sources, fixtures and assets
+- app/gpui-ios/assets/products/*.png and plugins/ps3-bd-remote including
+  artwork.json, manifest.json, pack.py and bundled.h
+- tests/fixtures including activity-reconnect.json and hub_ram.json
+
+Run these offline checks from the repository root after caching dependencies.
+
+~~~sh
+python -B plugins/ps3-bd-remote/pack.py
+cargo test --offline --locked --manifest-path app/input-editor/Cargo.toml --lib
+cargo test --offline --locked --manifest-path app/desktop/Cargo.toml --features owner-setup,companion --lib --bins
+~~~
+
+The [Apple editor](APPLE_INPUT_MAPPER.md) and desktop mapper share the
+binding and photo definitions. Setup on Windows and Linux maps the PS3 input.
+Use Companion for Harmony RF button and touchscreen edits on those systems.
+The Hub browser's B25 controls do not expose the PS3 photo editor or its
+activity-specific Matter assignments. Check the Bluetooth capability on
+the actual Hub before reviewing legacy shared mappings.
