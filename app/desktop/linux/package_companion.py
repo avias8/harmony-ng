@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from xml.etree import ElementTree
@@ -20,7 +19,7 @@ ROOT = DESKTOP.parents[1]
 APP = "io.github.avias8.harmonyng.companion"
 NAME = "harmony-ng-companion"
 COMMAND = NAME + "-app"  # The Setup bundle already owns /usr/bin/harmony-ng-companion.
-VERSION = tomllib.loads((DESKTOP / "Cargo.toml").read_text())["package"]["version"]
+VERSION = (DESKTOP / "assets/companion-version.txt").read_text("ascii").strip()
 RUNTIME = "26.08"
 RUNTIME_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 BRANCH = "beta"

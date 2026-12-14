@@ -63,6 +63,6 @@ python -B app/desktop/scripts/windows_release.py check --folder $download
 
 1. Confirm the input, version, support scope, license notices and test results. Check a spare compatible Hub and remote before describing a build as hardware-tested. Never include personal pairing data in a release.
 2. Push the approved integration commit and review the Windows Actions run. Check the workflow came from the intended commit.
-3. After the owner approves **publication**, create a new tag such as `setup-v0.3.0-rc.1` at that commit and push only that tag. Do not reuse a tag after a failed upload. Inspect any partial draft before retrying.
+3. After the owner approves **publication**, create a new tag such as `setup-v0.48.0-rc.1` at that commit and push only that tag. Do not reuse a tag after a failed upload. Inspect any partial draft before retrying.
 4. Verify both GitHub assets while signed out. Compare the public ZIP SHA-256 with its sidecar and release notes. The Pages guide shows the highest complete Setup preview available in the latest 100 public releases. The build input is never shown as a user download. The guide changes must be deployed from the default branch once.
 5. An unsigned ZIP can trigger a Windows warning. The checksum detects a changed download and cannot establish a trusted publisher. Do not ask users to install a test certificate or weaken Windows protection.

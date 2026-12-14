@@ -1240,7 +1240,7 @@ fn main() {
         match arg.as_str() {
             "--preview" => preview = true,
             "--version" => {
-                let version = env!("CARGO_PKG_VERSION");
+                let version = include_str!("../../assets/companion-version.txt").trim();
                 match option_env!("HNG_COMPANION_PREVIEW") {
                     Some(n) if !n.is_empty() => {
                         println!("Harmony-NG Companion {version}-preview.{n}")

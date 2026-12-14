@@ -963,7 +963,7 @@ fn top_bar(
     } else {
         (
             flow.map_or(
-                concat!("Harmony-NG Setup  ·  ", env!("CARGO_PKG_VERSION")),
+                concat!("Harmony-NG Setup  ·  ", env!("HNG_SETUP_DISPLAY_VERSION")),
                 Flow::title,
             ),
             flow.map_or(&[], Flow::steps),
@@ -2733,14 +2733,14 @@ fn secondary_button(
 }
 
 fn main() {
+    if std::env::args_os().any(|arg| arg == "--version") {
+        println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     #[cfg(target_os = "linux")]
     {
         if std::env::args_os().any(|arg| arg == "--help" || arg == "-h") {
             println!("harmony-ng-setup [--preview | --check-usb | --check-remote-usb | --check-bundle | --version]");
-            return;
-        }
-        if std::env::args_os().any(|arg| arg == "--version") {
-            println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
             return;
         }
         if std::env::args_os().any(|arg| arg == "--check-remote-usb") {

@@ -2933,7 +2933,7 @@ dependencies = [
 
 [[package]]
 name = "hng-desktop"
-version = "0.3.0"
+version = "0.48.0"
 dependencies = [
  "chrono",
  "core-foundation",

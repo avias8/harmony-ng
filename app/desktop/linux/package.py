@@ -38,10 +38,12 @@ def validate(path):
         native(path / name)
     subprocess.run([path / NAMES[0], "--check-bundle", "--require-stock-hub", "--require-stock-remote"],
                    check=True, timeout=60)
-    for name in NAMES:
+    companion = (DESKTOP / "assets/companion-version.txt").read_text("ascii").strip()
+    for name, expected in zip(NAMES, (f"Harmony-NG Setup {runtime.setup.VERSION}",
+                                      f"Harmony-NG Companion {companion}"), strict=True):
         version = subprocess.check_output([path / name, "--version"], text=True, timeout=15)
-        if runtime.setup.VERSION not in version:
-            raise ValueError("Desktop versions do not match")
+        if version.strip() != expected:
+            raise ValueError(f"Expected {expected}, got {version.strip()!r}")
 
 
 def portable(folder, filename):
