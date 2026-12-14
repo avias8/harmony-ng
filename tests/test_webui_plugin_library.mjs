@@ -289,6 +289,25 @@ await t.check('the Hub must confirm the exact installed version before success',
   }
 });
 
+await t.check('an update must preserve explicit running, stop and disable choices', async () => {
+  let posts = 0;
+  const client = { installPlugin: async () => { posts++; return { ok: true }; } };
+  const active = { running: true, enabled: true };
+  for (const state of [active, { enabled: false, running: false }, { enabled: true, stopped: true, running: false }]) {
+    const old = { ...release, version: '1', ...state };
+    const options = { ...installOptions, previous: [old], refresh: async () => [{ ...release, ...state }] };
+    await installRelease(client, release, options);
+    await assert.rejects(installRelease(client, release, {
+      ...options, refresh: async () => [{ ...release, ...(state.running ? { running: false } : active) }],
+    }), /unconfirmed/);
+    for (const previous of [[old, old], [{ ...old, update_pending: true }]]) {
+      const n = posts;
+      await assert.rejects(installRelease(client, release, { ...options, previous }), /unconfirmed/);
+      assert.equal(posts, n);
+    }
+  }
+});
+
 await t.check('no automatic retries on a refusal, timeout or failed readback', async () => {
   for (const status of [400, 403, 409, 408, 507, undefined]) {
     let posts = 0;

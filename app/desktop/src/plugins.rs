@@ -390,7 +390,8 @@ fn check_install(
     if !install_allowed(before, offer, expected) {
         return Err(plugin_changed());
     }
-    before.check_space(offer)
+    before
+        .check_space(offer)
         .map_err(|missing| stop(text::no_room(&offer.name, missing)))
 }
 
@@ -1627,7 +1628,8 @@ impl Setup {
         ]));
         let mut heading = text::done(done.pairing, done.updated);
         if done.paused {
-            heading.detail = "The plugin stayed stopped. You can start it from Plugins on the Hub.".to_owned();
+            heading.detail =
+                "The plugin stayed stopped. You can start it from Plugins on the Hub.".to_owned();
         } else if p.kind == Kind::Remote && !p.matter_direct {
             if p.after_install {
                 heading.detail = text::REMOTE_AFTER_SETUP.to_owned();
@@ -3135,7 +3137,10 @@ mod tests {
 
     #[test]
     fn setup_rechecks_update_capacity_without_loosening_apple_tv_identity() {
-        let offer = plugins::built_in().into_iter().find(|o| o.id == "apple-tv").unwrap();
+        let offer = plugins::built_in()
+            .into_iter()
+            .find(|o| o.id == "apple-tv")
+            .unwrap();
         let mut raw = serde_json::json!({
             "platform":"v4", "plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.0.1",
                 "size_bytes":64000,"enabled":true,"running":true,

@@ -361,6 +361,27 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_or_unexpectedly_stopped_releases_are_unconfirmed() {
+        let offer = crate::tests::offer("audio", "2.0.0");
+        let inventory = |v: &str, running: bool| {
+            OnHub::inventory(&json!({"plugins":[{
+                "id":"audio","name":"Audio","version":v,"enabled":true,"running":running
+            }]}))
+            .unwrap()
+        };
+        let mut before = inventory("1.0.0", true);
+        let mut after = inventory("2.0.0", true);
+        assert!(after.verified_after(&offer, &before));
+        assert!(!inventory("2.0.0", false).verified_after(&offer, &before));
+        after.plugins.push(after.plugins[0].clone());
+        assert!(!after.verified_after(&offer, &before));
+        assert!(!crate::verified_install(&offer, &after));
+        after.plugins.pop();
+        before.plugins.push(before.plugins[0].clone());
+        assert!(!after.verified_after(&offer, &before));
+    }
+
+    #[test]
     fn reserve_boundary_and_overflow() {
         let (mut hub, mut entry, _) = sample();
         assert_eq!(hub.advice(&entry).label, "Likely to fit");

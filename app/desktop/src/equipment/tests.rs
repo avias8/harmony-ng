@@ -220,11 +220,17 @@ fn plugin_update_asks_capable_hub_to_measure_then_reads_back() {
     let link = Link::live(move |call| match call.path {
         "/api/status" => Ok(json!({"hub_id":"a","role":"admin","auth_enabled":true})),
         "/api/plugins" => {
-            let version = if updated.load(Ordering::SeqCst) { "2.0.0" } else { "1.0.0" };
-            Ok(json!({"plugins":[{"id":"audio","name":"Audio","version":version,
+            let version = if updated.load(Ordering::SeqCst) {
+                "2.0.0"
+            } else {
+                "1.0.0"
+            };
+            Ok(
+                json!({"plugins":[{"id":"audio","name":"Audio","version":version,
                    "size_bytes":65536,"enabled":true,"running":true}],"platform":"v4",
                 "storage":{"total_bytes":8_000_000,"free_bytes":266240,
-                           "reserve_bytes":262144,"reuse_unchanged":true}}))
+                           "reserve_bytes":262144,"reuse_unchanged":true}}),
+            )
         }
         "/api/plugins/marketplace" => Ok(json!({"marketplace":[{
             "id":"audio","name":"Audio","version":"2.0.0","compatible":true,
@@ -243,7 +249,11 @@ fn plugin_update_asks_capable_hub_to_measure_then_reads_back() {
     assert_eq!(list.installed.advice(entry).label, "Hub will check space");
     link.plugins(entry, false).unwrap();
     let refreshed = link.catalog().unwrap();
-    let audio = refreshed.entries.iter().find(|e| e.id() == "audio").unwrap();
+    let audio = refreshed
+        .entries
+        .iter()
+        .find(|e| e.id() == "audio")
+        .unwrap();
     assert!(!audio.can_install());
 }
 

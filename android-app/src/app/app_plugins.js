@@ -448,7 +448,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     try {
       showToast(tf('plg_downloading_installing', { id: pluginId }), 'info');
       const relayed = await installRelease(client, { id: pluginId, version, download_url: downloadUrl, sha256 }, {
-        current, t,
+        current, t, previous: this.installedPlugins,
         fallback: () => showToast(t('plg_browser_fallback'), 'info'),
         refresh: async () => {
           // Device Studio can run without the Plugins panel mounted.

@@ -1,10 +1,13 @@
 // A release has one checksum, even when the browser has to relay its bytes.
 // A refresh failure must never enter the download fallback and install twice.
-export async function installRelease(client, release, { current, refresh, fallback, t }) {
+export async function installRelease(client, release, { current, refresh, fallback, t, previous = [] }) {
   const { id, version, download_url: url, sha256: sha = '' } = release;
   const uncertain = () => new Error(t('plg_lib_unconfirmed'));
   const check = () => { if (!current()) throw uncertain(); };
   if (!id || typeof version !== 'string' || !version.trim() || !/^https?:\/\//.test(url) || (sha && !/^[a-f0-9]{64}$/i.test(sha))) throw uncertain();
+  const matches = rows => Array.isArray(rows) ? rows.filter(row => row?.id === id) : [];
+  const before = matches(previous);
+  if (before.length > 1 || before[0]?.update_pending === true) throw uncertain();
   check();
   let reply, relayed = false;
   try {
@@ -37,8 +40,13 @@ export async function installRelease(client, release, { current, refresh, fallba
   let rows;
   try { rows = await refresh(); } catch { throw uncertain(); }
   check();
-  const found = Array.isArray(rows) ? rows.filter(row => row?.id === id) : [];
+  const found = matches(rows);
   if (found.length !== 1 || found[0].version !== version
       || found[0].compatible === false || found[0].update_pending === true) throw uncertain();
+  const prior = before[0], installed = found[0];
+  if (prior?.running === true && installed.running !== true) throw uncertain();
+  if (prior?.enabled === false && (installed.enabled !== false || installed.running !== false)) throw uncertain();
+  if (prior?.enabled === true && prior.stopped === true && prior.running === false &&
+      (installed.enabled !== true || installed.stopped !== true || installed.running !== false)) throw uncertain();
   return relayed;
 }

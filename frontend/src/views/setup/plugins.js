@@ -332,7 +332,7 @@ export function createView() {
     toast.info(t('plg_installing', 'Installing {name}...', { name: plugin.name }));
     try {
       const relayed = await installRelease(api, plugin, {
-        current, t,
+        current, t, previous: installedPlugins,
         fallback: () => toast.info(t('plg_proxy_try')),
         refresh: () => renderContent(),
       });
