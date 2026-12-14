@@ -101,23 +101,30 @@ struct ActivitiesView: View {
     }
 
     private func row(_ activity: Activity, playing: Bool) -> some View {
-        Button {
+        let icon = activity.iconStyle
+        return Button {
             Task { await model.choose(activity) }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: activity.symbol)
+                Image(systemName: icon.symbol)
                     .font(.body.weight(.semibold))
                     .imageScale(playing ? .large : .medium)
-                    .foregroundStyle(playing ? Color.black : .sky)
-                    .frame(width: playing ? 36 : 30, height: playing ? 36 : 30)
-                    .background(playing ? Color.sky : .sky.opacity(0.13), in: Circle())
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                    .foregroundStyle(playing ? .white : icon.color)
+                    .frame(width: 30, height: 30)
+                    .background(playing ? .white.opacity(0.14) : icon.color.opacity(0.14), in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
-                    if playing {
-                        Text(model.ready ? "Active" : "Last active")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(Color.sky)
-                    }
                     Text(activity.name).font(playing ? .headline : .body.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
+                    if playing {
+                        HStack(spacing: 4) {
+                            Image(systemName: model.ready ? "play.fill" : "clock")
+                                .imageScale(.small)
+                            Text(model.ready ? "Active" : "Last active")
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(model.ready ? Color.connected : .secondary)
+                    }
                 }
                 if playing && typeSize < .xxLarge {
                     Spacer(minLength: 0)
@@ -127,7 +134,7 @@ struct ActivitiesView: View {
             .padding(.vertical, playing ? 6 : 2)
         }
         .listRowBackground(
-            LinearGradient(colors: playing ? [.ocean.opacity(0.9), .ocean.opacity(0.45)] : [.white.opacity(0.115)],
+            LinearGradient(colors: playing ? [.ocean.opacity(0.90), .ocean.opacity(0.38)] : [.white.opacity(0.115)],
                            startPoint: .leading, endPoint: .trailing)
                 .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
         )
@@ -138,13 +145,13 @@ struct ActivitiesView: View {
 }
 
 private extension Activity {
-    var symbol: String {
+    var iconStyle: (symbol: String, color: Color) {
         let value = (icon + " " + name).lowercased()
-        if value.contains("apple") { return "appletv.fill" }
-        if value.contains("movie") || value.contains("cinema") || value.contains("blu") { return "film.fill" }
-        if value.contains("game") || value.contains("xbox") || value.contains("playstation") { return "gamecontroller.fill" }
-        if value.contains("music") || value.contains("listen") || value.contains("radio") { return "music.note" }
-        return "tv.fill"
+        if value.contains("apple") { return ("appletv.fill", .white) }
+        if value.contains("movie") || value.contains("cinema") || value.contains("blu") { return ("film.fill", .purple) }
+        if value.contains("game") || value.contains("xbox") || value.contains("playstation") { return ("gamecontroller.fill", .mint) }
+        if value.contains("music") || value.contains("listen") || value.contains("radio") { return ("music.note", .pink) }
+        return ("tv.fill", .sky)
     }
 }
 
@@ -298,40 +305,55 @@ private struct HandsetList: View {
 
 private struct HandsetRow: View {
     let handset: AppleHubKit.Remote
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    Text(handset.name).font(.headline).fixedSize()
-                    Spacer(minLength: 0)
-                    battery
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(handset.name).font(.headline)
-                    battery
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            : AnyLayout(HStackLayout(spacing: 7))
+        layout {
+            battery
+            VStack(alignment: .leading, spacing: 2) {
+                Text(handset.name).font(.headline)
+                Text(contact).font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(handset.linkSummary)
+                if level == nil {
+                    Label("Battery unknown", systemImage: "questionmark.circle")
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            Text(handset.linkSummary).font(.caption).foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("handset-\(handset.id)")
     }
 
+    private var contact: String {
+        let summary = handset.linkSummary
+        let prefix = "Last seen "
+        guard summary.hasPrefix(prefix) else { return summary }
+        return String(summary.dropFirst(prefix.count))
+    }
+
+    private var level: Int? {
+        guard let value = handset.battery, (0...100).contains(value) else { return nil }
+        return value
+    }
+
     @ViewBuilder private var battery: some View {
-        if let level = handset.battery, (0...100).contains(level) {
-            let symbol = level == 0 ? 0 : ((level + 24) / 25) * 25
-            HStack(spacing: 3) {
-                Image(systemName: "battery.\(symbol)percent")
-                Text("\(level)%").monospacedDigit()
+        if let level {
+            let color = level <= 20 ? Color.orange : .connected
+            Gauge(value: Double(level), in: 0...100) {
+                Text("Battery")
+            } currentValueLabel: {
+                Text("\(level)%").font(.caption2.bold().monospacedDigit())
+                    .foregroundStyle(color)
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(level <= 20 ? Color.orange : .connected)
+            .gaugeStyle(.accessoryCircularCapacity)
+            .tint(color)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(level <= 20 ? "Low battery, \(level) percent" : "Battery, \(level) percent")
-        } else {
-            Text("Battery unknown").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

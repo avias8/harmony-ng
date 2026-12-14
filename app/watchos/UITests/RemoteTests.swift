@@ -27,9 +27,15 @@ import XCTest
         return app
     }
 
-    private func events() async throws -> [[String]] {
-        let (data, _) = try await URLSession.shared.data(from: demo.appendingPathComponent("events"))
-        return try JSONDecoder().decode([[String]].self, from: data)
+    private func events(waitFor count: Int = 0) async throws -> [[String]] {
+        // Only poll the fixture journal. Never repeat a tap to wait for delivery.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+        while true {
+            let (data, _) = try await URLSession.shared.data(from: demo.appendingPathComponent("events"))
+            let sent = try JSONDecoder().decode([[String]].self, from: data)
+            if sent.count >= count || ContinuousClock.now >= deadline { return sent }
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     // A full swipe can coast past several rows on watchOS. Hold at the end
@@ -69,6 +75,13 @@ import XCTest
         XCTAssertTrue(connect.waitForExistence(timeout: 6))
         XCTAssertTrue(connect.isEnabled)
         capture("Address")
+        app.buttons["Check address"].tap()
+        let summary = app.staticTexts.containing(NSPredicate(format: "label CONTAINS '64 MB RAM'")).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["key-Select"].exists)
+        capture("AddressCheck")
+        XCTAssertLessThanOrEqual(summary.frame.maxY, app.frame.maxY)
+        XCTAssertTrue(connect.isHittable)
         connect.tap()
         XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 10))
     }
@@ -85,8 +98,10 @@ import XCTest
         app.typeText("studio")
         if app.buttons["Done"].exists { app.buttons["Done"].tap() }
         XCTAssertTrue(app.staticTexts["harmony-ng-studio.local"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.buttons["Connect"].isEnabled)
+        let connect = app.buttons["Connect"]
+        XCTAssertTrue(connect.isEnabled)
         capture("HubID")
+        XCTAssertLessThanOrEqual(connect.frame.maxY, app.frame.maxY)
     }
 
     func testLargerTextRemote() async throws {
@@ -96,14 +111,31 @@ import XCTest
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
         XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 10))
-        for key in ["Select", "DirectionUp", "DirectionDown", "Back", "VolumeMute"] {
+        var frames: [CGRect] = []
+        for key in ["Select", "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight",
+                    "Back", "Home", "Menu", "VolumeMute"] {
             let button = app.buttons["key-" + key]
             XCTAssertTrue(button.isHittable)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 32)
+            let frame = button.frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 32, key)
+            // Allow fractional point rounding when XCTest reports adjacent frames.
+            XCTAssertFalse(frames.contains { $0.intersects(frame.insetBy(dx: 1, dy: 1)) }, key)
+            frames.append(frame)
         }
         capture("LargeNavigation")
         guard showActivities(app) else { return XCTFail("Could not open Activities with larger text") }
         capture("LargeActivities")
+    }
+
+    func testRingAndCornerShortcuts() async throws {
+        let app = try await launch()
+        for key in ["Back", "DirectionUp", "Home", "DirectionLeft", "Select", "DirectionRight",
+                    "Menu", "DirectionDown", "VolumeMute"] {
+            app.buttons["key-" + key].tap()
+        }
+        let expected = ["Back", "Up", "Home", "Left", "Select", "Right", "Menu", "Down"].map { ["player", $0] }
+        let sent = try await events(waitFor: expected.count + 1)
+        XCTAssertEqual(sent, expected + [["sound", "Mute"]])
     }
 
     func testNavigationVolumePlaybackAndCommands() async throws {
@@ -141,11 +173,7 @@ import XCTest
     func testOfflineRetryDoesNotReplayInput() async throws {
         let app = try await launch()
         app.buttons["key-Select"].tap()
-        var initial = try await events()
-        for _ in 0..<20 where initial.isEmpty {
-            try await Task.sleep(for: .milliseconds(50))
-            initial = try await events()
-        }
+        let initial = try await events(waitFor: 1)
         XCTAssertEqual(initial, [["player", "Select"]])
         try await setFixture("offline")
         let retry = app.buttons["Retry Hub"]
@@ -175,6 +203,7 @@ import XCTest
         let low = rows["handset-3"]
         XCTAssertTrue(low.waitForExistence(timeout: 5))
         XCTAssertTrue(low.label.contains("Low battery, 12 percent"), low.label)
+        XCTAssertTrue(low.label.contains("Last seen 8 min ago"), low.label)
         XCTAssertTrue(rows["handset-1"].label.contains("86 percent"))
         capture("Remotes")
         scrollHalfScreen(app)

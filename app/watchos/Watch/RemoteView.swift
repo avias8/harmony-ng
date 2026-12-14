@@ -85,11 +85,15 @@ struct RemoteView: View {
                         Label(up ? "Volume up" : "Volume down",
                               systemImage: up ? "speaker.plus.fill" : "speaker.minus.fill")
                     } else {
-                        Label("Crown volume", systemImage: "speaker.wave.2.fill")
+                        Label {
+                            Text("Crown volume")
+                        } icon: {
+                            Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.sky)
+                        }
                     }
                 }
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(adjustment == nil ? Color.sky : .white)
+                .foregroundStyle(adjustment == nil ? Color.white.opacity(0.78) : .sky)
                 .lineLimit(1).minimumScaleFactor(0.75)
                 .accessibilityHint("Turn the Digital Crown to change volume.")
                 .accessibilityIdentifier("crown-volume")
@@ -101,50 +105,72 @@ struct RemoteView: View {
     }
 
     private var pad: some View {
-        Group {
-            HStack(spacing: 4) {
-                key("Back", "arrow.uturn.backward", "Remote back")
-                key("DirectionUp", "chevron.up", "Up", .direction)
-                key("Home", "house.fill", "Home")
+        GeometryReader { proxy in
+            let size = proxy.size
+            let diameter = min(size.height, size.width * 0.64)
+            let rowHeight = size.height / 3
+            let inset = (size.height - diameter) / 4
+
+            // Rows keep the hit areas disjoint, even where the ring curves
+            // toward a corner shortcut. All nine keys remain real buttons.
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    key("Back", "arrow.uturn.backward", "Remote back", .shortcut)
+                        .frame(width: rowHeight)
+                    key("DirectionUp", "chevron.up", "Up", .direction, symbolOffset: inset)
+                    key("Home", "house.fill", "Home", .shortcut)
+                        .frame(width: rowHeight)
+                }
+                HStack(spacing: 0) {
+                    key("DirectionLeft", "chevron.left", "Left", .direction)
+                    key("Select", "", "OK", .select).frame(width: rowHeight)
+                    key("DirectionRight", "chevron.right", "Right", .direction)
+                }
+                .frame(width: max(diameter, rowHeight + 64))
+                HStack(spacing: 0) {
+                    key("Menu", "line.3.horizontal", "Menu", .shortcut)
+                        .frame(width: rowHeight)
+                    key("DirectionDown", "chevron.down", "Down", .direction, symbolOffset: -inset)
+                    key("VolumeMute", "speaker.slash.fill", "Mute", .shortcut)
+                        .frame(width: rowHeight)
+                }
             }
-            HStack(spacing: 4) {
-                key("DirectionLeft", "chevron.left", "Left", .direction)
-                key("Select", "", "OK", .primary)
-                key("DirectionRight", "chevron.right", "Right", .direction)
-            }
-            HStack(spacing: 4) {
-                key("Menu", "line.3.horizontal", "Menu")
-                key("DirectionDown", "chevron.down", "Down", .direction)
-                key("VolumeMute", "speaker.slash.fill", "Mute")
+            .frame(width: size.width, height: size.height)
+            .background {
+                Color.clear
+                    .frame(width: diameter, height: diameter)
+                    .remoteSurface(Circle(), tint: .ocean.opacity(0.64))
             }
         }
     }
 
     private func media(_ rows: [[Playback]]) -> some View {
         ForEach(rows, id: \.self) { row in
-            HStack(spacing: 4) {
+            let volume = row.first?.isVolume == true
+            HStack(spacing: volume ? 0 : 4) {
                 ForEach(row, id: \.self) { item in
                     let style: KeyStyle.Kind = switch item {
                     case .playPause, .play: .primary
-                    case .quieter, .mute, .louder: .direction
+                    case .quieter, .mute, .louder: .volume
                     default: .normal
                     }
-                    key(item.rawValue, item.symbol, item.label, style)
+                    key(item.rawValue, item.symbol, item.label, style, showsLabel: row.count == 1)
                 }
             }
-            .frame(maxHeight: 64)
+            .frame(maxHeight: 58)
+            .background {
+                if volume {
+                    Color.clear.remoteSurface(Capsule(), tint: .ocean.opacity(0.46))
+                }
+            }
         }
     }
 
     private var more: some View {
         VStack(spacing: 5) {
-            NavigationLink(value: Destination.commands(target)) {
-                Label("All commands", systemImage: "list.bullet")
-            }
+            option("All commands", "list.bullet", .sky, .commands(target))
             if case .activity(let id) = target {
-                NavigationLink(value: Destination.sleep(id)) {
-                    Label("Sleep timer", systemImage: "moon.fill")
-                }
+                option("Sleep timer", "moon.fill", .indigo, .sleep(id))
                 PowerOffButton()
             }
         }
@@ -154,15 +180,34 @@ struct RemoteView: View {
         .padding(.bottom, -10)
     }
 
+    private func option(_ label: String, _ symbol: String, _ color: Color, _ destination: Destination) -> some View {
+        NavigationLink(value: destination) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).foregroundStyle(color).frame(width: 18)
+                Text(label)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+        }
+        .accessibilityLabel(label)
+    }
+
     private func key(_ key: String, _ symbol: String, _ label: String,
-                     _ style: KeyStyle.Kind = .normal) -> some View {
+                     _ style: KeyStyle.Kind, showsLabel: Bool = false, symbolOffset: CGFloat = 0) -> some View {
         Button {
             model.tap(key, on: target)
             WKInterfaceDevice.current().play(.click)
         } label: {
             Group {
                 if symbol.isEmpty { Text(label).font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7) }
-                else { Image(systemName: symbol).font(.body.weight(.semibold)).imageScale(.large) }
+                else if showsLabel { Label(label, systemImage: symbol).font(.footnote.weight(.semibold)) }
+                else {
+                    Image(systemName: symbol)
+                        .font(.body.weight(style == .direction ? .bold : .semibold))
+                        .imageScale(style == .primary ? .large : .medium)
+                        .offset(y: symbolOffset)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
@@ -192,11 +237,15 @@ enum Playback: String, CaseIterable {
         if channel {
             rows = [[.rewind, transport[0], .forward],
                     [.previousChannel] + transport.dropFirst() + [.nextChannel]]
+        } else if keys.contains(.rewind) && keys.contains(.forward) {
+            rows = [[.rewind, transport[0], .forward], Array(transport.dropFirst())]
         } else {
             rows = [transport, [.rewind, .forward]]
         }
         return (rows + [[.quieter, .mute, .louder]]).map { $0.filter(keys.contains) }.filter { !$0.isEmpty }
     }
+
+    var isVolume: Bool { self == .quieter || self == .mute || self == .louder }
 
     var symbol: String {
         switch self {
@@ -230,36 +279,66 @@ enum Playback: String, CaseIterable {
 
 private struct RemoteOptionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        let color: Color = configuration.role == .destructive ? .red : .sky
+        let destructive = configuration.role == .destructive
         configuration.label
-            .foregroundStyle(color)
+            .foregroundStyle(destructive ? Color(red: 1, green: 0.54, blue: 0.52) : .white)
             .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 48)
-            .background(color.opacity(configuration.isPressed ? 0.36 : 0.19), in: Capsule())
+            .remoteSurface(Capsule(), tint: destructive ? .red.opacity(0.24) : nil)
+            .brightness(configuration.isPressed ? 0.18 : 0)
             .contentShape(Capsule())
     }
 }
 
 private struct KeyStyle: ButtonStyle {
-    enum Kind { case normal, direction, primary }
+    enum Kind { case normal, direction, primary, shortcut, select, volume }
     let kind: Kind
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = switch kind {
-        case .normal: .white.opacity(0.16)
-        case .direction: .ocean.opacity(0.62)
-        case .primary: .sky
+        let foreground: Color = switch kind {
+        case .primary, .select: .black
+        case .volume: .sky
+        default: .white
         }
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         configuration.label
-            .foregroundStyle(kind == .primary ? Color.black : kind == .direction ? .sky : .white)
-            .background(fill.gradient, in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(contrast == .increased ? 0.55 : 0.1)))
+            .foregroundStyle(foreground)
+            .background {
+                switch kind {
+                case .shortcut: Color.clear.remoteSurface(Circle()).padding(2.5)
+                case .normal: Color.clear.remoteSurface(Capsule())
+                case .primary: Capsule().fill(Color.sky.gradient)
+                case .select:
+                    Circle().fill(Color.sky.gradient)
+                        .overlay(Circle().stroke(.black.opacity(0.65), lineWidth: 2))
+                case .direction, .volume:
+                    if configuration.isPressed { Circle().fill(.white.opacity(0.20)) }
+                }
+            }
             .opacity(enabled ? 1 : 0.33)
             .brightness(configuration.isPressed ? 0.18 : 0)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.93 : 1)
+    }
+}
+
+private struct RemoteSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let tint: Color?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        if #available(watchOS 26, *), contrast == .standard {
+            content.glassEffect(.regular.tint(tint), in: shape)
+        } else {
+            content.background(tint ?? .white.opacity(0.15), in: shape)
+                .overlay(shape.strokeBorder(.white.opacity(contrast == .increased ? 0.55 : 0.15)))
+        }
+    }
+}
+
+private extension View {
+    func remoteSurface(_ shape: some InsettableShape, tint: Color? = nil) -> some View {
+        modifier(RemoteSurface(shape: shape, tint: tint))
     }
 }
 

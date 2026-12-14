@@ -3,14 +3,17 @@
 A standalone SwiftUI remote for watchOS 10 or later. It connects directly to an existing Harmony-NG Hub. You can use it without installing an iPhone companion app.
 
 <p>
-  <img src="Screenshots/Activities.png" alt="Active Apple TV and other available activities" width="190">
-  <img src="Screenshots/Navigation.png" alt="Directional pad with OK and Digital Crown volume" width="190">
-  <img src="Screenshots/Playback.png" alt="Playback and volume controls" width="190">
+  <img src="Screenshots/Activities.png" alt="Active Apple TV and other available activities" width="162">
+  <img src="Screenshots/Navigation.png" alt="Circular directional pad and four corner shortcuts" width="162">
+  <img src="Screenshots/Playback.png" alt="Playback controls and volume strip" width="162">
+  <img src="Screenshots/Remotes.png" alt="Handset battery gauges and last contact" width="162">
 </p>
+
+Shown on the 40 mm simulator with a fictional Hub.
 
 ## Connect
 
-1. Choose **Check saved Hubs** to check known addresses without sending a saved sign-in. For a new Hub, choose **Add Hub** and enter its address or enable **Use Hub ID** for the firmware hostname. **Check address** does a read-only status check. A protected Hub can require sign-in before showing details. Standalone watchOS restricts Bonjour browsing, so the watch cannot enumerate unknown Hubs. On trusted Wi-Fi, enter the Hub’s stable hostname or IP address, such as `living-room.local` or `192.168.1.20:8089`. Plain addresses use unencrypted HTTP on port 8089. For a trusted TLS proxy, enter its full `https://` origin.
+1. Choose **Check saved Hubs** to check known addresses without sending a saved sign-in. For a new Hub, choose **Add Hub** and enter its address or enable **Use Hub ID** for the firmware hostname. Tap **Check** to read its status without signing in or **Connect** to open it. A protected Hub can require sign-in before showing details. Standalone watchOS restricts Bonjour browsing, so the watch cannot enumerate unknown Hubs. On trusted Wi-Fi, enter the Hub’s stable hostname or IP address, such as `living-room.local` or `192.168.1.20:8089`. Plain addresses use unencrypted HTTP on port 8089. For a trusted TLS proxy, enter its full `https://` origin.
 2. For a protected Hub, check the address and the Hub name if known. Enter your account or tap **AutoFill**. The username starts as `admin` and is editable. Verify the selection, particularly when multiple Hubs use the same username.
 3. Choose **Sign in once** to keep access in memory, or **Sign in & remember** to reopen this Hub on launch. Selecting a password leaves that choice to you.
 
@@ -19,7 +22,8 @@ The [Apple password manager guide](../apple-passwords/README.md) describes how t
 ## Control a room
 
 - If an activity is already running, the watch opens its remote. Go back to **Activities** to see what’s active or start another one. Tap the signal icon for Hub details. When the Hub is offline, **Last active** shows the last known activity and **Retry Hub** checks the connection.
-- Swipe between navigation, playback and additional controls. The navigation pad keeps unavailable keys dimmed in place. Playback shows only mapped or available commands. Pages without applicable controls are skipped.
+- Tap the arrows around **OK** to navigate. The corner buttons are Back, Home, Menu and Mute. Unavailable keys stay dimmed in place.
+- Swipe between navigation, playback and additional controls. Playback shows only mapped or available commands. Pages without applicable controls are skipped.
 - Turn the Digital Crown on a page marked **Crown volume**. The caption briefly shows the direction of the adjustment. The Hub does not report a volume level here. Turning the Crown on the page with **All commands** does not change the volume.
 - Open **All commands** to search by name. On a combined device, the route below the command helps distinguish entries. Use **Devices** from the activity list to control a visible device independently, even with no activity running.
 - **Sleep timer** lets the Hub turn off the current activity after 15 minutes to 4 hours. The timer keeps running when the watch sleeps. Changing activities clears it. Older firmware may lack this feature. **Power off** asks for confirmation before stopping the current activity.

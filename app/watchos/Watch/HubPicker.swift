@@ -93,6 +93,7 @@ private extension View {
 
 private struct AddHub: View {
     @Environment(WatchSession.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var address = ""
     @State private var byID = false
     @State private var checking = false
@@ -104,8 +105,20 @@ private struct AddHub: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            addressForm
+                .onChange(of: result) { _, reply in
+                    if reply != nil { proxy.scrollTo("address-check", anchor: .bottom) }
+                }
+        }
+        .watchTitle("Add Hub")
+        .onChange(of: address) { _, _ in checking = false; result = nil }
+        .onChange(of: byID) { _, _ in checking = false; result = nil }
+    }
+
+    private var addressForm: some View {
         ScrollView {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Toggle("Use Hub ID", isOn: $byID)
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 6)
@@ -115,44 +128,66 @@ private struct AddHub: View {
                     .fieldPrompt(byID ? "Hub ID" : "Hub IP or name", whenEmpty: address.isEmpty)
                 if byID, !address.isEmpty {
                     if let endpoint {
-                        Text(verbatim: endpoint).font(.caption2).foregroundStyle(Color.sky)
-                            .fixedSize(horizontal: false, vertical: true)
+                        ViewThatFits(in: .horizontal) {
+                            Text(verbatim: endpoint).fixedSize()
+                            Text(verbatim: endpoint).fontWidth(.condensed)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.caption2).foregroundStyle(Color.sky)
+                        .multilineTextAlignment(.center)
                     } else {
                         Text("Check the Hub ID. Use letters, numbers and hyphens.")
                             .font(.caption2).foregroundStyle(.orange)
                     }
                 }
-                Button("Connect") {
-                    if let endpoint { Task { await model.connect(endpoint) } }
-                }
-                .disabled(checking || endpoint == nil)
-                .buttonStyle(.borderedProminent)
-                .tint(Color.sky)
-                .foregroundStyle(.black)
-                Button(checking ? "Checking…" : "Check address", systemImage: "wifi") { checking = true }
-                    .font(.footnote.weight(.medium))
-                    .disabled(checking || endpoint == nil)
-                    .accessibilityHint("Check this Hub without signing in.")
-                    .task(id: checking) {
-                        guard checking, let endpoint else { return }
-                        let reply = await HubLookup.check(endpoint)
-                        guard !Task.isCancelled, self.endpoint == endpoint else { return }
-                        result = reply
-                        checking = false
+                let actions = typeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(spacing: 5))
+                    : AnyLayout(HStackLayout(spacing: 5))
+                actions {
+                    Button {
+                        result = nil
+                        checking = true
+                    } label: {
+                        if checking { ProgressView().controlSize(.small) }
+                        else { Text("Check") }
                     }
-                if let result { Text(result).font(.footnote).foregroundStyle(Color.sky) }
+                    .accessibilityLabel(checking ? "Checking…" : "Check address")
+                    .accessibilityHint("Check this Hub without signing in.")
+                    Button("Connect") {
+                        if let endpoint { Task { await model.connect(endpoint) } }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.sky)
+                    .foregroundStyle(.black)
+                }
+                .font(.footnote.weight(.semibold))
+                .buttonBorderShape(.capsule)
+                .disabled(checking || endpoint == nil)
+                .task(id: checking) {
+                    guard checking, let endpoint else { return }
+                    let reply = await HubLookup.check(endpoint)
+                    guard !Task.isCancelled, self.endpoint == endpoint else { return }
+                    result = reply
+                    checking = false
+                }
+                if let result {
+                    Text(result.replacingOccurrences(of: " · ", with: "\n"))
+                        .font(.footnote).foregroundStyle(Color.sky)
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 8)
+                        .id("address-check")
+                }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(byID ? "Enter your Hub ID." : "Enter a hostname or IP address.")
-                        .font(.footnote)
-                    Text("Use trusted Wi-Fi. HTTP on port 8089 is unencrypted.")
+                    Text("Use trusted Wi-Fi.")
+                        .font(.footnote.weight(.medium))
+                    Text("HTTP on port 8089 is unencrypted.")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+                .padding(.horizontal, 8)
             }
         }
-        .watchTitle("Add Hub")
-        .onChange(of: address) { _, _ in checking = false; result = nil }
-        .onChange(of: byID) { _, _ in checking = false; result = nil }
     }
 }
 
@@ -248,11 +283,11 @@ private struct HubIdentity: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Image("harmony-hub").resizable().scaledToFit().frame(width: 28)
-                    .accessibilityHidden(true)
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .foregroundStyle(Color.sky).accessibilityHidden(true)
                 Text(name).font(.headline)
             }
-            Text(verbatim: origin).font(.caption2).foregroundStyle(Color.sky)
+            Text(verbatim: origin).font(.caption2).foregroundStyle(.white.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -281,12 +316,25 @@ struct HubSettings: View {
     @State private var confirm = false
     var body: some View {
         List {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HubIdentity(name: model.hub?.name ?? "Hub", origin: model.origin)
                 ConnectionLabel()
                 Divider()
-                Text("Firmware " + (model.hub?.firmware ?? "Unknown")).font(.caption)
-                Text(model.hub?.ramLabel ?? "RAM unknown").font(.caption)
+                let version = model.hub?.firmware ?? "Unknown"
+                let ram = model.hub?.ramLabel ?? "RAM unknown"
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        Text((version.first?.isNumber == true ? "v" : "Firmware ") + version)
+                            .accessibilityLabel("Firmware " + version)
+                        Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+                        Text(ram)
+                    }.fixedSize()
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Firmware " + version)
+                        Text(ram)
+                    }
+                }
+                .font(.footnote)
                 if let policy = model.hub?.policy { Text(policy.detail).font(.footnote) }
                 if model.signedIn {
                     Label(model.remembered ? "Remembered" : "Signed in once", systemImage: "key.fill")

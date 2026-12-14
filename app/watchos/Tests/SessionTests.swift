@@ -262,7 +262,7 @@ import XCTest
         XCTAssertEqual(rows("Play", "Pause", "Stop", "VolumeDown", "VolumeMute", "VolumeUp"),
                        [[.play, .pause, .stop], [.quieter, .mute, .louder]])
         XCTAssertEqual(rows("PlayPause", "Play", "Pause", "Stop", "Rewind", "FastForward"),
-                       [[.playPause, .stop], [.rewind, .forward]])
+                       [[.rewind, .playPause, .forward], [.stop]])
         XCTAssertEqual(rows("PlayPause", "Pause"), [[.playPause, .pause]])
         XCTAssertEqual(rows("Play", "Pause", "Stop", "Rewind", "ChannelDown", "ChannelUp"),
                        [[.rewind, .play], [.previousChannel, .pause, .stop, .nextChannel]])

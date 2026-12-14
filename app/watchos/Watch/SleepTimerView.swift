@@ -21,17 +21,29 @@ struct SleepTimerView: View {
                     Button("Refresh", systemImage: "arrow.clockwise") { update() }
                 case .off, .running:
                     if case .running(let end) = state {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Power off in").font(.footnote)
+                        VStack(spacing: 3) {
+                            Label("Power off in", systemImage: "moon.fill")
+                                .font(.footnote.weight(.medium)).foregroundStyle(Color.sky)
                             let now = Date.now
                             Text(timerInterval: now...max(now, end), countsDown: true)
-                                .font(.title3.monospacedDigit()).foregroundStyle(Color.sky)
+                                .font(.system(.title, design: .rounded, weight: .semibold).monospacedDigit())
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .multilineTextAlignment(.center)
                         }
-                        Button("Cancel timer", role: .destructive) { update(0) }.tint(.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .listRowBackground(Color.clear)
+                        .accessibilityElement(children: .combine)
+                        Button("Cancel timer", systemImage: "xmark.circle.fill", role: .destructive) {
+                            update(0)
+                        }
+                        .tint(.red)
+                        .font(.footnote.weight(.semibold))
                     }
                     Section("Turn off " + (model.running?.name ?? "activity") + " after") {
                         ForEach([15, 30, 45, 60, 90, 120, 180, 240], id: \.self) { minutes in
-                            Button("\(minutes) min") { update(minutes) }
+                            Button("\(minutes) min", systemImage: "timer") { update(minutes) }
+                                .monospacedDigit()
                         }
                     }
                 }
