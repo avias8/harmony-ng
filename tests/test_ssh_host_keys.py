@@ -37,6 +37,7 @@ import ssh_hostkeys  # noqa: E402
 
 # Every host tool that runs ssh or scp
 TOOLS = ["build/deploy_hub.py", "remote/deploy_remote.py", "remote/setup_remote.py", "tools/backup_hub.py",
+         "tools/backup_stock.py",
          "tools/capture_remote_fb.py", "tools/install_kernel6.py", "tools/factory_reset.py",
          "tools/restore_stock.py", "tools/root_hub_lan.py", "tools/root_hub_usb.py"]
 # tools/sync_remote_to_hub.py is removed by another change (#220, legacy leftovers): not covered here
@@ -299,8 +300,17 @@ class ToolSources(unittest.TestCase):
                 self.assertNotIn("StrictHostKeyChecking=no", text)
                 self.assertNotIn("UserKnownHostsFile=/dev/null", text)
                 self.assertNotRegex(text, r'UserKnownHostsFile=" \+')
-                self.assertIn("ssh_hostkeys.ssh_options(", text)
-                self.assertIn("ssh_hostkeys.add_reset_option(", text)
+                if rel == "tools/backup_stock.py":
+                    # Standalone recovery accepts only previously trusted keys.
+                    self.assertIn("StrictHostKeyChecking=yes", text)
+                    self.assertIn("UpdateHostKeys=no", text)
+                    self.assertIn("UserKnownHostsFile=", text)
+                    self.assertNotIn("accept-new", text)
+                    self.assertNotIn("reset_host(", text)
+                    self.assertNotIn("add_reset_option(", text)
+                else:
+                    self.assertIn("ssh_hostkeys.ssh_options(", text)
+                    self.assertIn("ssh_hostkeys.add_reset_option(", text)
 
     def test_every_ssh_tool_is_listed(self):
         found = set()

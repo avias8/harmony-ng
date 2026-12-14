@@ -248,8 +248,11 @@ class StockBackupTests(unittest.TestCase):
     def test_setup_and_cli_pin_same_tool_and_release_includes_entry(self):
         pins = json.loads((ROOT / "app/desktop/assets/hub-files.json").read_text())
         self.assertEqual(stock.BUSYBOX_SHA256, pins["tools/bin/busybox"])
-        self.assertIn("tools/backup_stock.py staging_hub/tools/",
-                      (ROOT / ".github/workflows/release.yml").read_text(encoding="utf8"))
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf8")
+        copy = next(line.split() for line in workflow.splitlines()
+                    if "cp -f" in line and line.rstrip().endswith("staging_hub/tools/"))
+        for filename in ("backup_hub.py", "backup_stock.py", "ssh_hostkeys.py"):
+            self.assertIn("tools/" + filename, copy)
 
 
 if __name__ == "__main__":
