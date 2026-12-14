@@ -93,7 +93,7 @@ def walkthrough(binary, output):
             click(90, 718)
             expect("plugins", "Add plugins")
             click(90, 718)
-            expect("done", "Your Hub runs Harmony-NG", "no devices or activities")
+            expect("done", "Your Hub runs Harmony-NG", "You can add devices in Plugins", "Check your remotes")
             assert not (Path(home) / ".ssh").exists()
             assert not (Path(home) / "harmony-ng/backups").exists()
             print("Simulated touchscreen and stock Hub UI checks passed")
