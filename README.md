@@ -15,6 +15,7 @@ Use **Setup** for backups and installation. Use **Companion** for everyday contr
 | Linux · Intel/AMD (`x86_64`) and ARM64 (`aarch64`) | [Setup + Companion (`x86_64`)](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/harmony-ng-desktop-amd64.deb) · [ARM64](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/harmony-ng-desktop-arm64.deb) · [All Linux files](#linux-setup-and-companion) | **x86-64**: [`.deb`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-amd64.deb) · [`.flatpak`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-x86_64.flatpak) \| **ARM64**: [`.deb`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-arm64.deb) · [`.flatpak`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-aarch64.flatpak) |
 | iPhone and iPad | — | [TestFlight · build 18](https://testflight.apple.com/join/mATMudD7) · [Build 8 · unsigned IPA](https://github.com/avias8/harmony-ng/releases/download/apple-preview-3/Harmony-NG-iOS-1.0.0-8.ipa) · [AltStore](#installing-apple-previews) |
 | Apple Watch · watchOS 10+ | — | [Included in TestFlight · build 18](https://testflight.apple.com/join/mATMudD7) · [Watch guide and screenshots](app/watchos/README.md) |
+| Apple TV · tvOS 17+ | — | [TestFlight · build 5](https://testflight.apple.com/join/mATMudD7) · [Beta availability and setup](APPLE-INSTALL.md#testflight) |
 
 Read the [Setup requirements and USB warnings](#desktop-setup) before installing. The published Mac previews are for Apple silicon. Intel builds are still in testing.
 
@@ -160,7 +161,7 @@ Each stacked draft is rebased and marked ready when the PR below it merges. Noth
 | **Apple Watch** · watchOS 10+ | Start activities, control playback and adjust volume with the Digital Crown. | [Join the same beta on your paired iPhone](https://testflight.apple.com/join/mATMudD7) · [Watch guide](app/watchos/README.md) |
 | **Mac Companion** · Apple silicon (`arm64`), macOS 14+ *(universal Intel `x86_64` + `arm64` build script on `main`)* | Start activities from the menu bar, pin a remote and edit command sequences. | [Apple silicon DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/SHA256SUMS.txt) · [Source](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-macOS-Source.zip) · [Notes](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1) |
 | **Linux Companion** · Intel/AMD (`x86_64`) & ARM64 (`aarch64`) | Control devices and activities, edit sequences and see live button presses on X11 or Wayland. | **Intel/AMD (`x86_64`)**: [`.deb`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-amd64.deb) · [`.flatpak`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-x86_64.flatpak)<br>**ARM64 (`aarch64`)**: [`.deb`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-arm64.deb) · [`.flatpak`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-aarch64.flatpak)<br>[SHA-256](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/SHA256SUMS.txt) · [Companion page](https://www.avivarma.ca/harmony-ng/companion/) |
-| **Apple TV** · tvOS 17+ | Configure activities, startup and shutdown steps, device delays and remotes with the Siri Remote. Playback stays on your usual remote. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-tvOS-Source.zip) · Internal TestFlight |
+| **Apple TV** · tvOS 17+ | Start activities, control playback, adjust volume and edit sequences with the Siri Remote. | [TestFlight · build 5](APPLE-INSTALL.md#testflight) · [Current Xcode project](app/tvos/) · [Earlier configuration-only source](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-tvOS-Source.zip) |
 | **Vision Pro** · visionOS 2+ | Switch activities and send device commands from a floating remote window. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-visionOS-Source.zip) |
 | **Android** · Android 6+ | Use the Hub interface from your phone or tablet. | [Upstream APK releases](https://github.com/iranl/harmony-ng/releases) |
 
@@ -174,7 +175,7 @@ Each stacked draft is rebased and marked ready when the PR below it merges. Noth
 
 **Device Library** — On iPhone or iPad, sign in as a Hub administrator and open **Devices → Add or manage devices** to search the Harmony IR Archive or import READYWARE JSON.
 
-The Apple TV and Vision Pro source downloads require Xcode on a Mac.
+**Apple TV · 1.0.0 (5)** — Submitted for external beta review. Check TestFlight for availability on Apple TV. See the [Apple installation guide](APPLE-INSTALL.md) for setup and source versions. Apple TV and Vision Pro source builds require Xcode on a Mac.
 
 ## Desktop Setup
 
@@ -243,7 +244,7 @@ Open the file in your software installer, then launch **Harmony-NG Companion Pre
 
 ## Devices and smart home
 
-- **Apple TV** — The [Apple TV 1.1.0 plugin](https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0) lets your Hub control an Apple TV over the network. The tvOS app above edits your Hub configuration. Leave an existing plugin from an unknown source in place to protect its pairing data.
+- **Apple TV** — The [Apple TV 1.1.0 plugin](https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0) lets your Hub control an Apple TV over the network. The tvOS app above lets you control the Hub from Apple TV. Leave an existing plugin from an unknown source in place to protect its pairing data.
 - **Matter** — [Matter bridge 0.3.1](https://github.com/avias8/harmony-matter/releases/tag/v0.3.1) exposes activities to Apple Home and Google Home on compatible Hubs with IPv6. Keep pairing codes private.
 - **PS3 Blu-ray remote** — On compatible Hubs, use **Remotes** to pair the handset or restore its bundled profile offline. Find other [community plugins](docs/PLUGINS.md) in the Hub marketplace.
 
