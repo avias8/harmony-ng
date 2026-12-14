@@ -238,7 +238,7 @@ impl Client {
             other=>other.message(),
         })
     }
-    fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
+    pub(super) fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
         self.request_timeout(path, body, Duration::from_secs(12))
     }
     fn request_timeout(&self, path: &str, body: Option<Value>, timeout: Duration) -> Result<Value> {
@@ -682,7 +682,7 @@ impl Client {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[test]
     fn accepts_only_an_origin_and_keeps_tls() {
@@ -789,6 +789,15 @@ mod tests {
             .unwrap()
             .challenge(&[])
             .is_err());
+    }
+
+    pub(crate) fn plugin_fixture(
+        bodies: Vec<&'static str>,
+    ) -> (Client, thread::JoinHandle<Vec<(String, bool)>>) {
+        let (mut client, worker) =
+            local_fixture(bodies.into_iter().map(|body| ("200 OK", body)).collect());
+        client.token = Some(Zeroizing::new("synthetic".into()));
+        (client, worker)
     }
 
     fn local_fixture(

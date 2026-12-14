@@ -634,6 +634,18 @@ impl Companion {
                 cx,
                 |this, w, cx| this.choose(Page::Remotes, w, cx),
             ));
+        if hub.admin {
+            for (full, label) in [(false, "Add Matter support"), (true, "Plugin library")] {
+                items = items.child(button(
+                    label,
+                    label,
+                    Style::Normal,
+                    self.may_operate(),
+                    cx,
+                    move |this, _, cx| this.open_plugins(full, cx),
+                ));
+            }
+        }
         stack()
             .flex_none()
             .h_full()

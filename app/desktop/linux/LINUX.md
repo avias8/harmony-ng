@@ -89,6 +89,10 @@ Setup recognizes Touch, Ultimate, Ultimate One, Ultimate Home, Elite, 950 and Pr
 
 ## Use Companion
 
+Open **Add Matter support** from the sidebar on an administrator connection. Check storage, RAM and IPv6 support, review the bridge source, then confirm. For first pairing, use the code from Setup or your bridge log. Choose Apple Home or Google Home for instructions. **Reopen pairing** restarts the bridge. Add another home through the already paired home app. Open **Plugin library** for other plugins.
+
+Under Devices, **Import READYWARE JSON** opens a local HarmonyNG JSON export up to 4 MB. Check the command list and name before choosing **Add to Hub**. Only learned infrared signals and command names are imported. **Find infrared device** searches the separate Harmony IR Archive.
+
 Select a nearby Hub or enter its address. Plain HTTP defaults to port 8089. Use it only on a trusted local network. HTTPS needs a valid certificate and defaults to port 443. Sign in with the Hub account if requested. **Sign in once** keeps access in memory. For a local Hub with a verified identity and support for revocable tokens, **Sign in and remember** stores only the Companion grant and its account metadata. Passwords are never saved. Custom addresses with a different port or HTTPS use one-time sign-in.
 
 Native Companion uses the unlocked default Secret Service collection. Flatpak uses the Secret portal for its encrypted keyring. If storage is unavailable, unlock your keyring and reconnect or sign in once. An automatic return requires a single saved account and a matching Hub identity and address. **Saved accounts → Forget this Hub** removes local access only. **Sign out** requests revocation on the connected Hub. If the Hub was offline, check its token list.

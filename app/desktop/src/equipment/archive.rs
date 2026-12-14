@@ -159,13 +159,41 @@ pub struct Profile {
 }
 impl Profile {
     fn read(brand: &Item, model: &Item, doc: Value) -> Result<Self> {
-        let rows = doc["commands"].as_array().ok_or(NONE)?;
+        Self::signals(
+            &brand.title,
+            &model.title,
+            doc["commands"].as_array().ok_or(NONE)?,
+            "pronto",
+        )
+    }
+    #[cfg(target_os = "linux")]
+    pub fn readyware(path: &std::path::Path) -> Result<Self> {
+        use std::io::Read;
+        let invalid = "Choose a READYWARE HarmonyNG JSON export (up to 4 MB).";
+        let mut bytes = Vec::new();
+        if !path.is_file() {
+            return Err(invalid.into());
+        }
+        std::fs::File::open(path)
+            .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut bytes))
+            .map_err(|_| invalid)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(invalid.into());
+        }
+        let doc: Value = serde_json::from_slice(&bytes).map_err(|_| invalid)?;
+        let rows = match doc.get("commands") {
+            Some(array) => array.as_array().ok_or(invalid)?.as_slice(),
+            None => std::slice::from_ref(&doc),
+        };
+        Self::signals("READYWARE", "Infrared", rows, "raw")
+    }
+    fn signals(brand: &str, model: &str, rows: &[Value], key: &str) -> Result<Self> {
         let mut seen = HashSet::new();
         let commands: Vec<_> = rows
             .iter()
             .filter_map(|row| {
                 let name = row["name"].as_str()?.trim();
-                let raw = pronto(row["pronto"].as_str()?)?;
+                let raw = pronto(row[key].as_str()?)?;
                 if !clean(name) || !seen.insert(name.to_lowercase()) {
                     return None;
                 }
@@ -176,8 +204,8 @@ impl Profile {
             return Err(NONE.into());
         }
         Ok(Self {
-            brand: brand.title.clone(),
-            model: model.title.clone(),
+            brand: brand.into(),
+            model: model.into(),
             skipped: rows.len() - commands.len(),
             commands,
         })

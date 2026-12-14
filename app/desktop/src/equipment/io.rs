@@ -100,7 +100,9 @@ impl Link {
             if !self.demo {
                 let expected = self.unit.get().ok_or(STALE)?;
                 let latest = self.get("/api/status")?;
-                if !crate::mapper::Source::admin_for(&latest, expected) {
+                if !crate::mapper::Source::admin_for(&latest, expected)
+                    || (call.path.starts_with("/api/plugins/") && latest["auth_enabled"] == false)
+                {
                     return Err(STALE.into());
                 }
             }
@@ -158,7 +160,7 @@ impl Link {
         self.catalog_for(None)
     }
 
-    pub(super) fn catalog_for(&self, status: Option<&Value>) -> Result<Catalog> {
+    pub fn catalog_for(&self, status: Option<&Value>) -> Result<Catalog> {
         let mut installed = self.installed()?;
         let raw = self.call(api::marketplace()).ok();
         if let Some(market) = &raw {
@@ -183,8 +185,23 @@ impl Link {
         })
     }
     pub fn plugins(&self, entry: &Entry, remove: bool) -> Result<()> {
+        if entry.kind().is_none() {
+            return Err(STALE.into());
+        }
+        self.change_package(entry, remove)
+    }
+
+    /// The bridge has a dedicated confirmation screen, never a device row.
+    pub fn matter_package(&self, entry: &Entry, remove: bool) -> Result<()> {
+        if entry.id() != p::matter::MATTER_ID {
+            return Err(STALE.into());
+        }
+        self.change_package(entry, remove)
+    }
+
+    fn change_package(&self, entry: &Entry, remove: bool) -> Result<()> {
         let id = entry.id();
-        if entry.protected_apple_tv() || entry.kind().is_none() {
+        if entry.protected_apple_tv() {
             return Err(STALE.into());
         }
         let current = self.catalog()?;
