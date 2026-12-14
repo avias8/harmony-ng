@@ -14,6 +14,7 @@ IDS = {
     "ZAKNS6KQRV." + bundle
     for bundle in (
         "com.avias8.harmonyng",
+        "com.avias8.harmonyng.watchkitapp",
         "com.avias8.harmonyng.watch.watchkitapp",
         "com.harmony.hubcontrol.gpui",
         "com.harmony.hubcontrol",
@@ -57,8 +58,10 @@ def check_live():
             if response.status != 200 or response.url != url:
                 raise SystemExit(f"Expected a direct HTTPS response from {url}")
             data = json.load(response)
-        if set(data["webcredentials"]["apps"]) != IDS:
-            raise SystemExit(f"Unexpected app identifiers at {url}")
+        actual = set(data["webcredentials"]["apps"])
+        if actual != IDS:
+            raise SystemExit(f"AutoFill IDs at {url} differ. Missing {sorted(IDS - actual)}, "
+                             f"unexpected {sorted(actual - IDS)}")
         print(f"Verified {len(IDS)} AutoFill IDs at {url}")
 
 
