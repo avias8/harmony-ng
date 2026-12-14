@@ -202,7 +202,10 @@ impl Panel {
         self.work(
             "Reading this Hub…",
             cx,
-            |link| Ok((io::inventory(&link).ok(), link.remotes().ok())),
+            |link| {
+                link.pin_panel()?;
+                Ok((io::inventory(&link).ok(), link.remotes().ok()))
+            },
             move |this, (rows, hands), cx| {
                 this.devices = rows;
                 this.hands = hands;

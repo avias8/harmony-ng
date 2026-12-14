@@ -25,11 +25,14 @@ fn device_library(target: &str) {
     let object = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("library.o");
     let sources = "../device-library/Sources";
     println!("cargo:rerun-if-changed={sources}");
+    println!("cargo:rerun-if-changed=../input-editor/include");
     println!("cargo:rerun-if-changed=../gpui-ios/LibraryBridge.swift");
     let mut compiler = Command::new(&swift);
     compiler
         .args([
             "-parse-as-library",
+            "-I",
+            "../input-editor/include",
             "-whole-module-optimization",
             "-emit-object",
             "-module-name",

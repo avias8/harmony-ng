@@ -22,11 +22,13 @@ type Transport = dyn Fn(Call) -> Result<Value> + Send + Sync;
 pub struct Link {
     pub demo: bool,
     send: Arc<Transport>,
+    unit: Arc<std::sync::OnceLock<String>>,
 }
 impl Link {
     pub fn live(send: impl Fn(Call) -> Result<Value> + Send + Sync + 'static) -> Self {
         Self {
             demo: false,
+            unit: Default::default(),
             send: Arc::new(send),
         }
     }
@@ -51,7 +53,33 @@ impl Link {
             }.into())
         })
     }
+    pub fn bound_to(self, id: Option<&str>) -> Self {
+        // A Companion selection with no usable ID must not bind itself later.
+        let _ = self.unit.set(id.unwrap_or_default().to_owned());
+        self
+    }
+    pub(super) fn matches_unit(&self, unit: &str) -> bool {
+        self.unit.get().is_none_or(|expected| expected == unit)
+    }
+    pub(super) fn pin_panel(&self) -> Result<()> {
+        let status = self.get("/api/status")?;
+        let unit = crate::mapper::Source::unit_id(&status).ok_or(STALE)?;
+        if self.unit.get_or_init(|| unit.to_owned()) != unit {
+            return Err(STALE.into());
+        }
+        Ok(())
+    }
     pub fn call(&self, call: Call) -> Result<Value> {
+        if matches!(call.method, Method::Post) && call.path != "/api/remote-mapping-save" {
+            // The map editor checks its original snapshot immediately before its POST.
+            if !self.demo {
+                let expected = self.unit.get().ok_or(STALE)?;
+                let latest = self.get("/api/status")?;
+                if !crate::mapper::Source::admin_for(&latest, expected) {
+                    return Err(STALE.into());
+                }
+            }
+        }
         let response = (self.send)(call)?;
         if !response.is_object() || response["ok"] == false || response["success"] == false {
             return Err(CHECK.into());
@@ -355,6 +383,7 @@ impl Link {
         let demo = Mutex::new((rows, slots, plugins, true, 100u64, json!({"activities":{}})));
         Self {
             demo: true,
+            unit: Default::default(),
             send: Arc::new(move |call| {
                 let mut demo = demo.lock().unwrap();
                 let (rows, slots, plugins, paired, next, mapping) = &mut *demo;

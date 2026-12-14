@@ -31,6 +31,28 @@ impl Source {
         })
     }
 
+    pub fn admin_for(status: &Value, unit: &str) -> bool {
+        status["role"] == "admin" && Self::unit_id(status) == Some(unit)
+    }
+
+    pub fn plugin_state(plugins: &Value) -> Result<Value> {
+        let rows = plugins["plugins"].as_array().ok_or(BAD)?;
+        Ok(Value::Array(
+            rows.iter()
+                .map(|p| {
+                    json!([
+                        p["id"],
+                        p["version"],
+                        p["enabled"],
+                        p["running"],
+                        p["compatible"],
+                        p["manifest"]
+                    ])
+                })
+                .collect(),
+        ))
+    }
+
     pub fn read(remote: &Remote, status: &Value) -> Result<Self> {
         let mut list = Remotes::default();
         match remote.kind {
@@ -158,6 +180,8 @@ pub struct Draft {
     pub selected: String,
     pub target: Option<String>,
     pub saved: bool,
+    pub plugins: Value,
+    pub initial_inventory: Value,
 }
 
 fn field(row: &Value, key: &str) -> Result<()> {
@@ -227,7 +251,16 @@ impl Draft {
             selected,
             target,
             saved: false,
+            plugins: Value::Null,
+            initial_inventory: Self::inventory(hub),
         })
+    }
+    pub fn inventory(hub: &Hub) -> Value {
+        json!([
+            hub.unit,
+            hub.activities.iter().map(|a| &a.raw).collect::<Vec<_>>(),
+            hub.devices.iter().map(|d| &d.raw).collect::<Vec<_>>()
+        ])
     }
     pub fn allows(&self, k: &str) -> bool {
         self.source.profile.as_ref().map_or_else(

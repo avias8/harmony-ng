@@ -357,7 +357,7 @@ impl Companion {
             return;
         };
         let source = if let Some(client) = self.client.clone() {
-            Link::live(move |call| client.equipment(call))
+            Link::live(move |call| client.equipment(call)).bound_to(hub.unit.as_deref())
         } else {
             self.demo_link
                 .get_or_insert_with(|| {

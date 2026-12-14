@@ -37,6 +37,9 @@ impl Editor {
         }
         let status = link.get("/api/status")?;
         let unit = Source::unit_id(&status).ok_or(BAD)?.to_owned();
+        if !Source::admin_for(&status, &unit) || !link.matches_unit(&unit) {
+            return Err(BAD.into());
+        }
         let mut hub = Hub::from_json(
             status,
             link.get("/api/activities")?["activities"].take(),
@@ -58,6 +61,7 @@ impl Editor {
         let active = link.demo || bridge_ready(rows);
         let map = link.get("/api/remote-mapping")?;
         let mut draft = Draft::open(remote.clone(), source, map, &hub).map_err(|e| e.message())?;
+        draft.plugins = Source::plugin_state(&plugins).map_err(|e| e.message())?;
         draft.target = hub
             .devices
             .iter()
@@ -81,14 +85,14 @@ impl Editor {
         if self.hub.name != fresh.hub.name
             || self.unit != fresh.unit
             || self.draft.source != fresh.draft.source
+            || self.draft.plugins != fresh.draft.plugins
             || self.matter_ready != fresh.matter_ready
             || self.draft.before != fresh.draft.before
-            || !self
+            || !self.hub.activities.iter().map(|a| &a.raw).eq(fresh
                 .hub
                 .activities
                 .iter()
-                .map(|a| (&a.id, &a.name))
-                .eq(fresh.hub.activities.iter().map(|a| (&a.id, &a.name)))
+                .map(|a| &a.raw))
             || !self
                 .hub
                 .devices
@@ -98,15 +102,19 @@ impl Editor {
         {
             return Err(STALE.into());
         }
+        let body = self.draft.map.to_string();
+        if !Source::admin_for(&link.get("/api/status")?, &self.unit) {
+            return Err(STALE.into());
+        }
         let reply = link
             .call(Call {
                 method: Method::Post,
                 path: "/api/remote-mapping-save",
-                body: Some(self.draft.map.to_string()),
+                body: Some(body),
                 timeout: TIMEOUT,
             })
             .map_err(|_| LOST)?;
-        if reply["ok"] != true
+        if reply["ok"].as_bool() != Some(true)
             || link.get("/api/remote-mapping").map_err(|_| LOST)? != self.draft.map
             || Source::unit_id(&link.get("/api/status").map_err(|_| LOST)?)
                 != Some(self.unit.as_str())
@@ -302,6 +310,78 @@ mod tests {
         e.save(&link).unwrap();
         assert_eq!(old.save(&link), Err(STALE.into()));
         assert_eq!(link.get("/api/remote-mapping").unwrap(), e.draft.map);
+    }
+    #[test]
+    fn mapping_save_fences_the_last_read_and_never_replays_a_post() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering::SeqCst},
+            Arc,
+        };
+        for scenario in [
+            "switch",
+            "lost-admin",
+            "plugin",
+            "interrupted",
+            "number",
+            "string",
+            "partial",
+        ] {
+            let (base, remote) = fixture();
+            let mut e = Editor::load(&base, &remote).unwrap();
+            e.edit(Edit::Stop).unwrap();
+            let writes = Arc::new(AtomicUsize::new(0));
+            let posts = writes.clone();
+            let reads = AtomicUsize::new(0);
+            let mut link = Link::live(move |call| {
+                if call.path == "/api/status" && reads.fetch_add(1, SeqCst) > 0 {
+                    match scenario {
+                        "switch" => return Ok(json!({"hub_id":"new","role":"admin"})),
+                        "lost-admin" => {
+                            return Ok(json!({"hub_id":"demo","role":"user","auth_enabled":false}))
+                        }
+                        _ => {}
+                    }
+                }
+                if scenario == "plugin" && call.path == "/api/plugins" {
+                    let mut data = base.call(call)?;
+                    data["plugins"][0]["version"] = json!("changed");
+                    return Ok(data);
+                }
+                if matches!(call.method, Method::Post) {
+                    assert_eq!(call.path, "/api/remote-mapping-save");
+                    posts.fetch_add(1, SeqCst);
+                    return match scenario {
+                        "number" => Ok(json!({"ok":1})),
+                        "string" => Ok(json!({"ok":"true"})),
+                        "partial" => Ok(json!({"ok":true})),
+                        _ => Err("Disconnected".into()),
+                    };
+                }
+                base.call(call)
+            });
+            link.demo = true;
+            let changed = matches!(scenario, "switch" | "lost-admin" | "plugin");
+            assert_eq!(
+                e.save(&link),
+                Err(if changed { STALE } else { LOST }.into()),
+                "{scenario}"
+            );
+            assert_eq!(writes.load(SeqCst), usize::from(!changed), "{scenario}");
+        }
+    }
+    #[test]
+    fn equipment_writes_require_the_selected_administrator() {
+        for status in [
+            json!({"hub_id":"other","role":"admin"}),
+            json!({"hub_id":"desk","role":"user"}),
+        ] {
+            let link = Link::live(move |call| {
+                assert_eq!(call.path, "/api/status");
+                Ok(status.clone())
+            })
+            .bound_to(Some("desk"));
+            assert!(link.write("device-save", json!({"name":"TV"})).is_err());
+        }
     }
     #[test]
     fn changed_identity_after_write_is_unconfirmed() {

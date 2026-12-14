@@ -454,38 +454,52 @@ impl Client {
         }
         .map(|_| ())
     }
-    fn map_source(&self, remote: &hng_core::hub::remotes::Remote) -> Result<crate::mapper::Source> {
+    fn check_admin(&self, unit: &str) -> Result<()> {
+        let status = self.request("status", None)?;
+        if !crate::mapper::Source::admin_for(&status, unit) {
+            return Err(Error::Rejected);
+        }
+        Ok(())
+    }
+    fn map_source(
+        &self,
+        remote: &hng_core::hub::remotes::Remote,
+    ) -> Result<(crate::mapper::Source, Value)> {
         let path = if remote.kind == hng_core::hub::remotes::Kind::Ps3 {
             "bt-status"
         } else {
             "rf/status"
         };
         let mut source = crate::mapper::Source::read(remote, &self.request(path, None)?)?;
-        if remote.kind == hng_core::hub::remotes::Kind::Ps3 {
-            source.installed(&self.optional("plugins")?)?;
-        }
-        Ok(source)
+        let plugins = match self.request("plugins", None) {
+            Err(Error::Http(404 | 501)) => json!({"plugins":[]}),
+            result => result?,
+        };
+        source.installed(&plugins)?;
+        Ok((source, crate::mapper::Source::plugin_state(&plugins)?))
     }
     pub fn open_map(
         &self,
         remote: hng_core::hub::remotes::Remote,
         hub: &Hub,
     ) -> Result<crate::mapper::Draft> {
-        let source = self.map_source(&remote)?;
+        let unit = hub.unit.as_deref().ok_or(Error::Rejected)?;
+        let (source, plugins) = self.map_source(&remote)?;
         let map = self.request(&source.path(false), None)?;
-        crate::mapper::Draft::open(remote, source, map, hub)
+        self.check_admin(unit)?;
+        let mut draft = crate::mapper::Draft::open(remote, source, map, hub)?;
+        draft.plugins = plugins;
+        Ok(draft)
     }
     pub fn save_map(&self, draft: &crate::mapper::Draft, hub: &Hub) -> Result<()> {
         if !hub.admin || !draft.dirty() {
             return Err(Error::Rejected);
         }
+        let unit = hub.unit.as_deref().ok_or(Error::Rejected)?;
         let status = self.request("status", None)?;
         if status["hub_name"] != hub.name
-            || (status["role"] != "admin" && status["auth_enabled"] != false)
-            || hub
-                .measured_unit
-                .as_ref()
-                .is_some_and(|id| status["hub_id"] != *id)
+            || !crate::mapper::Source::admin_for(&status, unit)
+            || crate::mapper::Draft::inventory(hub) != draft.initial_inventory
         {
             return Err(Error::Rejected);
         }
@@ -498,42 +512,42 @@ impl Client {
             json!({"state":0,"activity":"-1"}),
         )
         .ok_or(Error::Invalid)?;
-        if !fresh
-            .devices
-            .iter()
-            .map(|d| &d.raw)
-            .eq(hub.devices.iter().map(|d| &d.raw))
-            || !fresh
-                .activities
-                .iter()
-                .map(|a| &a.id)
-                .eq(hub.activities.iter().map(|a| &a.id))
-            || self.map_source(&draft.remote)? != draft.source
+        let (source, plugins) = self.map_source(&draft.remote)?;
+        if crate::mapper::Draft::inventory(&fresh) != draft.initial_inventory
+            || source != draft.source
+            || plugins != draft.plugins
             || self.request(&draft.source.path(false), None)? != draft.before
         {
             return Err(Error::Validation(
                 "The Hub changed. Reopen the mapper to review the latest settings.",
             ));
         }
-        match self.request(&draft.source.path(true), Some(draft.map.clone())) {
-            Ok(reply) if reply["ok"] == true => {}
-            Err(e @ (Error::Login | Error::Http(400..=499) | Error::Rejected)) => return Err(e),
-            _ => return Err(Error::SaveUnconfirmed),
-        }
-        if self.request(&draft.source.path(false), None).as_ref() != Ok(&draft.map) {
+        let body = draft.map.clone();
+        self.check_admin(unit)?;
+        let ack = self
+            .request(&draft.source.path(true), Some(body))
+            .map_err(|_| Error::SaveUnconfirmed)?;
+        if ack["ok"].as_bool() != Some(true)
+            || self.request(&draft.source.path(false), None).as_ref() != Ok(&draft.map)
+            || self.check_admin(unit).is_err()
+        {
             return Err(Error::SaveUnconfirmed);
         }
         Ok(())
     }
 
-    pub fn save(&self, draft: &crate::edit::Draft) -> Result<()> {
+    pub fn save(&self, draft: &crate::edit::Draft, unit: Option<&str>) -> Result<()> {
+        let unit = unit.ok_or(Error::Rejected)?;
         let (route, field, save) = draft.routes();
         let fresh = self.request(route, None)?;
         if let Some(body) = draft.validate(&fresh[field]).map_err(Error::Validation)? {
             // A new activity has no ID. Retrying after a lost reply could
             // create a second activity. Only the write can be uncertain.
+            self.check_admin(unit)?;
             match self.request(save, Some(body)) {
-                Ok(reply) if reply["ok"] == true => {}
+                Ok(reply) if reply["ok"].as_bool() == Some(true) => {
+                    self.check_admin(unit).map_err(|_| Error::SaveUnconfirmed)?
+                }
                 Ok(_) | Err(Error::Network | Error::Invalid | Error::Http(500..=599)) => {
                     return Err(Error::SaveUnconfirmed);
                 }
@@ -838,7 +852,7 @@ mod tests {
     #[test]
     fn mapper_roundtrip_only_updates_the_selected_map_and_checks_for_stale_or_lost_replies() {
         use crate::mapper::Action;
-        const STATUS: &str = r#"{"hub_name":"Desk","role":"admin"}"#;
+        const STATUS: &str = r#"{"hub_id":"desk","hub_name":"Desk","role":"admin"}"#;
         const ACTS: &str = r#"{"activities":[]}"#;
         const DEV: &str = r#"{"devices":[{"id":"1","name":"TV","commands":["VolumeUp"]}]}"#;
         const BT: &str =
@@ -854,21 +868,47 @@ mod tests {
         .unwrap();
         h.remotes
             .apply_bt_status(&serde_json::from_str(BT).unwrap());
-        for (fresh, readback, expected) in [
-            (MAP, SAVED, Ok(())),
-            (MAP, MAP, Err(Error::SaveUnconfirmed)),
+        const PLUGINS: &str = r#"{"plugins":[]}"#;
+        const SWITCH: &str = r#"{"hub_id":"other","hub_name":"Desk","role":"admin"}"#;
+        const USER: &str = r#"{"hub_id":"desk","role":"user","auth_enabled":false}"#;
+        const ACK: &str = r#"{"ok":true}"#;
+        for (fresh, tail, writes_expected, expected) in [
+            (MAP, vec![STATUS, ACK, SAVED, STATUS], 1, Ok(())),
+            (MAP, vec![STATUS, ACK, MAP], 1, Err(Error::SaveUnconfirmed)),
+            (
+                MAP,
+                vec![STATUS, ACK, SAVED, SWITCH],
+                1,
+                Err(Error::SaveUnconfirmed),
+            ),
+            (
+                MAP,
+                vec![STATUS, r#"{"ok":1}"#],
+                1,
+                Err(Error::SaveUnconfirmed),
+            ),
+            (
+                MAP,
+                vec![STATUS, r#"{"ok":"true"}"#],
+                1,
+                Err(Error::SaveUnconfirmed),
+            ),
+            (MAP, vec![STATUS, "{"], 1, Err(Error::SaveUnconfirmed)),
+            (MAP, vec![SWITCH], 0, Err(Error::Rejected)),
+            (MAP, vec![USER], 0, Err(Error::Rejected)),
             (
                 SAVED,
-                MAP,
+                vec![],
+                0,
                 Err(Error::Validation(
                     "The Hub changed. Reopen the mapper to review the latest settings.",
                 )),
             ),
         ] {
-            let mut replies = vec![BT, "{}", MAP, STATUS, ACTS, DEV, BT, "{}", fresh];
-            if fresh == MAP {
-                replies.extend([r#"{"ok":true}"#, readback])
-            }
+            let mut replies = vec![
+                BT, PLUGINS, MAP, STATUS, STATUS, ACTS, DEV, BT, PLUGINS, fresh,
+            ];
+            replies.extend(tail);
             let (client, worker) =
                 local_fixture(replies.into_iter().map(|body| ("200 OK", body)).collect());
             let mut draft = client.open_map(h.remotes.ps3.clone().unwrap(), &h).unwrap();
@@ -882,11 +922,56 @@ mod tests {
                 .iter()
                 .filter(|(req, _)| req.starts_with("POST "))
                 .collect();
-            assert_eq!(writes.len(), usize::from(fresh == MAP));
+            assert_eq!(writes.len(), writes_expected);
             assert!(writes
                 .iter()
                 .all(|(req, _)| req.starts_with("POST /api/remote-mapping-save ")));
         }
+    }
+
+    #[test]
+    fn late_replacement_cancels_rf_and_activity_edits_without_writing() {
+        const STATUS: &str = r#"{"hub_id":"a","role":"admin","hub_name":"Den"}"#;
+        const OTHER: &str = r#"{"hub_id":"b","role":"admin","hub_name":"Den"}"#;
+        const RF: &str = r#"{"running":true,"slots":[{"slot":1,"model":"companion","active":true,"rf_address":"11223344"}]}"#;
+        const PLUGINS: &str = r#"{"plugins":[]}"#;
+        const ACTS: &str = r#"{"activities":[]}"#;
+        let mut h = Hub::from_json(
+            serde_json::from_str(STATUS).unwrap(),
+            json!([]),
+            json!([]),
+            json!({"state":0,"activity":"-1"}),
+        )
+        .unwrap();
+        h.remotes
+            .apply_rf_status(&serde_json::from_str(RF).unwrap());
+        let replies = [
+            RF,
+            PLUGINS,
+            "{}",
+            STATUS,
+            STATUS,
+            ACTS,
+            r#"{"devices":[]}"#,
+            RF,
+            PLUGINS,
+            "{}",
+            OTHER,
+            ACTS,
+            OTHER,
+        ];
+        let (client, worker) = local_fixture(replies.into_iter().map(|s| ("200 OK", s)).collect());
+        let remote = h.remotes.list()[0].clone();
+        let mut draft = client.open_map(remote, &h).unwrap();
+        draft.edit(&h, crate::mapper::Action::Stop).unwrap();
+        assert_eq!(client.save_map(&draft, &h), Err(Error::Rejected));
+        let mut activity = crate::edit::Draft::new(1);
+        activity.value["name"] = json!("Listen");
+        activity.toggle("2").unwrap();
+        assert_eq!(client.save(&activity, Some("a")), Err(Error::Rejected));
+        let calls = worker.join().unwrap();
+        assert_eq!(calls.len(), replies.len());
+        assert!(calls.iter().all(|(request, _)| request.starts_with("GET ")));
     }
 
     #[test]

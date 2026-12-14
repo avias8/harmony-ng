@@ -173,6 +173,8 @@ impl Companion {
                     }
                     Err(e) => {
                         this.need_sync = true;
+                        // Reopen against the current inventory before another attempt.
+                        this.mapper = None;
                         this.failed(e, cx)
                     }
                 }

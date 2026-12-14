@@ -14,6 +14,7 @@ use serde_json::json;
 pub struct Editor {
     draft: Draft,
     unconfirmed: bool,
+    unit: Option<String>,
     name: Entity<TextField>,
     order: Entity<TextField>,
     delays: [Entity<TextField>; 4],
@@ -42,7 +43,7 @@ fn integer(field: &Entity<TextField>, cx: &App) -> Check<i64> {
 }
 
 impl Editor {
-    fn new(draft: Draft, cx: &mut Context<Companion>) -> Self {
+    fn new(draft: Draft, unit: Option<String>, cx: &mut Context<Companion>) -> Self {
         let value = &draft.value;
         let name = input("Name", text(value, "name"), cx);
         let order = input(
@@ -62,6 +63,7 @@ impl Editor {
         Self {
             draft,
             unconfirmed: false,
+            unit,
             name,
             order,
             delays,
@@ -137,7 +139,7 @@ impl Companion {
         };
         match draft {
             Ok(draft) => {
-                let editor = Editor::new(draft, cx);
+                let editor = Editor::new(draft, hub.unit.clone(), cx);
                 window.focus(&editor.name.read(cx).focus_handle(cx), cx);
                 self.editor = Some(editor);
                 self.sidebar = false;
@@ -204,12 +206,13 @@ impl Companion {
             cx.notify();
             return;
         };
+        let unit = self.editor.as_ref().and_then(|editor| editor.unit.clone());
         self.pending = Some("Saving…");
         let session = self.session;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { client.save(&draft) })
+                .spawn(async move { client.save(&draft, unit.as_deref()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if session != this.session {

@@ -211,6 +211,8 @@ pub struct Hub {
     pub name: String,
     pub version: String,
     pub ram_mb: Option<u8>,
+    // Configuration writes need the selected identity even without a RAM reading.
+    pub unit: Option<String>,
     pub measured_unit: Option<String>,
     pub admin: bool,
     pub activities: Vec<Activity>,
@@ -252,6 +254,7 @@ impl Hub {
             name: status["hub_name"].as_str()?.to_string(),
             version: text(&status, "version").to_owned(),
             ram_mb: hng_core::hub::account::ram::capacity_mb(status["mem_total_kb"].as_u64()),
+            unit: crate::mapper::Source::unit_id(&status).map(str::to_owned),
             measured_unit: None,
             admin: status["role"] == "admin" || status["auth_enabled"] == false,
             activities,

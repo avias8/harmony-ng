@@ -65,6 +65,7 @@ fn no_blind_retry_after_a_lost_reply() {
             Ok(v)
         }
     });
+    link.pin_panel().unwrap();
     let p = profile(true);
     assert!(p.install(&link, "TV").unwrap_err().contains("Refresh"));
     assert!(p.install(&link, "TV").is_err());
