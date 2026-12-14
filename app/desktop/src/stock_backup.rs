@@ -178,7 +178,7 @@ impl Setup {
                         }))).into_any_element()
             }
             Page::Review(choice) => {
-                let compact = self.remotes.viewport_h < 640.0;
+                let compact = self.remotes.viewport_h < 690.0;
                 let privacy = || notice_card(
                     theme::warning(),
                     "Keep the backup private",
@@ -188,13 +188,17 @@ impl Setup {
                     .child(notice_card(
                         theme::primary(),
                         format!("{} · {}", choice.model, choice.target.address),
-                        "Setup checks the USB identity and your existing owner key.",
+                        if compact {
+                            "Setup checks the Hub identity and owner key, then saves /cache and /data to a dated file. Older backups stay in place."
+                        } else {
+                            "Setup checks the USB identity and your existing owner key."
+                        },
                     ))
-                    .child(notice_card(
+                    .when(!compact, |v| v.child(notice_card(
                         theme::live(),
                         "What gets saved",
                         "A dated copy of /cache and /data. Existing backups are kept. Firmware images are separate.",
-                    ))
+                    )))
                     .when(!compact, |v| v.child(privacy()));
                 let actions = div().flex_none().flex().flex_col()
                     .when(compact, |v| v.pt_2().child(privacy()))
