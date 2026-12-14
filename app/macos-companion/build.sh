@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mode=${1:-release}
-swift build -c "$mode"
+cargo build --locked --release --manifest-path ../input-editor/Cargo.toml --target-dir .build/input
+swift build -c "$mode" -Xswiftc -DHNG_INPUT -Xswiftc -I -Xswiftc "$PWD/../input-editor/include" -Xlinker "$PWD/.build/input/release/libhng_input_editor.a"
 bin=$(swift build -c "$mode" --show-bin-path)
 app="$PWD/build/Harmony-NG Companion.app"
 res="$app/Contents/Resources"

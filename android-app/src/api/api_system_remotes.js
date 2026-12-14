@@ -1,3 +1,4 @@
+import { openMap, saveMap, copyMap, rfSlot } from '../../../web-shared/map_guard.mjs';
 import { t } from '../i18n.js';
 import { HarmonyClientActivitiesDevices } from './api_activities_devices.js';
 import { createAppToken, revokeAppToken, loginFields, finishReplace } from '../app_token.js';
@@ -34,11 +35,11 @@ export async function postBatchPieces(commands, post, limit = 60000) {
 export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   /* Homatics B25 / Physical BT Remote Mapping */
   async getRemoteMappings() {
-    return this.request('/api/remote-mapping');
+    return openMap(this, 0);
   }
 
   async saveRemoteMappings(data) {
-    return this.postJson('/api/remote-mapping-save', data);
+    return saveMap(this, 0, data);
   }
 
   async getUiRemoteLayout() {
@@ -51,22 +52,15 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
 
   /* Harmony Touchscreen / Companion RF Remote & Mapping */
   async getRFMapping(slot = 1) {
-    return this.request(`/api/rf-mapping?slot=${slot}`);
+    return openMap(this, rfSlot(slot));
   }
 
   async saveRFMapping(data, slot = 1) {
-    return this.postJson(`/api/rf-mapping-save?slot=${slot}`, data);
+    return saveMap(this, rfSlot(slot), data);
   }
 
   async copyRFMapping(fromSlot, toSlot, opts = null) {
-    if (opts && typeof opts === 'object') {
-      return this.postJson(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, {
-        from: fromSlot,
-        to: toSlot,
-        ...opts,
-      });
-    }
-    return this.request(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, { method: 'POST' });
+    return copyMap(this, fromSlot, toSlot, opts);
   }
 
   async getHealth() {
@@ -235,7 +229,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
         port: data.port || cfg.port || 1883,
         username: data.username || cfg.username || '',
         baseTopic: data.baseTopic || cfg.baseTopic || 'harmony/hub',
-        clientId: data.clientId || cfg.clientId || 'harmony_hub',
+        clientId: data.clientId || cfg.clientId || data.defaultClientId || '',
         discoveryPrefix: data.discoveryPrefix || cfg.discoveryPrefix || 'homeassistant',
         haDiscovery: data.haDiscovery !== undefined ? Boolean(data.haDiscovery) : (cfg.haDiscovery !== undefined ? Boolean(cfg.haDiscovery) : true),
         v2: Boolean(data.v2)
@@ -321,6 +315,15 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/api/usb-storage', { action, ...extra });
   }
 
+  /* Kernel module packages (docs/KERNEL_PACKAGES.md): drivers the Hub downloads on demand */
+  async getKernelPackages() {
+    return this.request('/api/kernel-packages');
+  }
+
+  async kernelPackageAction(action, name) {
+    return this.postJson('/api/kernel-packages', { action, name });
+  }
+
   async scanWifi() {
     return this.request('/api/wifi-scan');
   }
@@ -393,7 +396,17 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async getAuthMe() {
-    return this.request('/api/auth/me');
+    const version = this.sessionVersion;
+    const me = await this.request('/api/auth/me');
+    if (!this.isNativeApp && version === this.sessionVersion) {
+      if (me?.auth_enabled === true && (me.authenticated === false || !this.token)) {
+        this.requireLogin(version);
+      } else if (me?.auth_enabled === false && this.loginRequired) {
+        this.loginRequired = false;
+        this.connectWebSocket();
+      }
+    }
+    return me;
   }
 
   async getUsers() {
@@ -516,24 +529,30 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.sendDirectPronto(prontoHex, port, repeats);
   }
 
-  async login(username, password) {
+  async login(username, password, signal) {
     if (this.isNativeApp && this.hub && this.hub.host) return this.loginApp(username, password);
-    const res = await fetch(this.baseUrl ? `${this.baseUrl}/api/auth/token` : '/api/auth/token', {
+    const version = this.sessionVersion;
+    const res = await fetch(this.buildUrl('/api/auth/token'), {
+      signal, redirect: 'error',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password })
     });
+    if (!res.ok) throw new Error(res.status === 401 ? t('invalid_username_password') : t('login_failed'));
     const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || t('login_failed'));
+    if (signal?.aborted || version !== this.sessionVersion || !data?.ok ||
+        typeof data.access_token !== 'string' || !data.access_token.trim()) {
+      throw new Error(t('login_failed'));
     }
+    this.sessionVersion++;
+    this.loginRequired = false;
     this.token = data.access_token;
     this.authHeader = `Bearer ${this.token}`;
-    if (typeof localStorage !== 'undefined') {
+    try {
       localStorage.setItem('harmony_auth_token', this.token);
       localStorage.setItem('harmony_auth_user', data.username || username);
-      localStorage.setItem('harmony_auth_role', data.role || 'admin');
-    }
+      localStorage.setItem('harmony_auth_role', data.role || 'user');
+    } catch { /* Continue in memory when storage is unavailable. */ }
     this.connectWebSocket(true);
     return data;
   }
@@ -583,21 +602,16 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
 
   async logout() {
     if (this.isNativeApp && this.hub && this.hub.host) return this.logoutApp();
+    const version = this.sessionVersion;
+    let revoked = false;
     try {
       if (this.token) {
         await this.request('/api/auth/logout', { method: 'POST' });
+        revoked = true;
       }
-    } catch (e) {
-      /* ignore */
-    }
-    this.token = null;
-    this.authHeader = null;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('harmony_auth_token');
-      localStorage.removeItem('harmony_auth_user');
-      localStorage.removeItem('harmony_auth_role');
-    }
-    this.connectWebSocket(true);
+    } catch { /* The local session still ends if the Hub cannot be reached. */ }
+    this.requireLogin(version);
+    return { revoked };
   }
 
   async getTokens() {
@@ -639,10 +653,9 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   // isDev for a local build.
   async installPlugin(urlOrBase64, isDev = false, sha256 = '') {
     const opts = { timeout: 130000 };
-    if (typeof urlOrBase64 === 'string' && urlOrBase64.startsWith('http')) {
-      return this.postJson('/api/plugins/install', { url: urlOrBase64, dev: !!isDev }, opts);
-    }
-    const body = { archive_base64: urlOrBase64 };
+    const body = typeof urlOrBase64 === 'string' && urlOrBase64.startsWith('http')
+      ? { url: urlOrBase64, dev: !!isDev }
+      : { archive_base64: urlOrBase64 };
     if (sha256) body.sha256 = sha256;
     if (isDev) body.dev = true;
     return this.postJson('/api/plugins/install', body, opts);

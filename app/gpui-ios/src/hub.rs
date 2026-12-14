@@ -5,6 +5,10 @@
 //! password is used once to make a personal access token, the session is ended, and only the token
 //! is kept (docs/API.md 11).
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -27,12 +31,18 @@ pub enum HubError {
 impl std::fmt::Display for HubError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HubError::Unauthorized => write!(f, "Not signed in"),
+            HubError::Unauthorized => write!(f, "Sign in again. Your Hub session ended."),
+            HubError::Status(403, _) => write!(
+                f,
+                "Administrator required. Sign in as a Hub administrator to make this change."
+            ),
+            HubError::Status(502..=504, _) | HubError::Unreachable(_) => {
+                write!(f, "Hub unavailable. Check your connection and try again.")
+            }
             HubError::Locked(Some(s)) => write!(f, "Too many tries. Try again in {s} s."),
             HubError::Locked(None) => write!(f, "Too many tries. Try again later."),
             HubError::Status(code, msg) if msg.is_empty() => write!(f, "The Hub answered {code}"),
             HubError::Status(code, msg) => write!(f, "{msg} ({code})"),
-            HubError::Unreachable(_) => write!(f, "Can't reach the Hub"),
             HubError::Bad(msg) => write!(f, "{msg}"),
         }
     }
@@ -71,17 +81,28 @@ fn agent(timeout: Duration) -> ureq::Agent {
 /// One Hub, at `origin` (`http://10.0.0.245:8089`), with the token to send if any.
 #[derive(Clone)]
 pub struct Hub {
+    memory: ram::ConnectionRam,
     pub origin: String,
     token: Option<String>,
     agent: ureq::Agent,
+    rejected: Arc<AtomicBool>,
 }
 
+#[path = "../../companion_ram.rs"]
+mod ram;
+
 impl Hub {
+    pub fn same_connection(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.rejected, &other.rejected)
+    }
+
     pub fn new(origin: &str, token: Option<String>) -> Self {
         Hub {
+            memory: Default::default(),
             origin: origin.trim_end_matches('/').to_string(),
             token,
             agent: agent(Duration::from_secs(8)),
+            rejected: Default::default(),
         }
     }
 
@@ -91,8 +112,29 @@ impl Hub {
 
     pub fn with_token(&self, token: Option<String>) -> Self {
         Hub {
+            memory: if token == self.token {
+                self.memory.clone()
+            } else {
+                Default::default()
+            },
+            rejected: if token == self.token {
+                self.rejected.clone()
+            } else {
+                Default::default()
+            },
             token,
             ..self.clone()
+        }
+    }
+
+    // All workers for this grant stop together, including the native library bridge.
+    pub fn rejected(&self) -> bool {
+        self.rejected.load(Ordering::Acquire)
+    }
+
+    pub fn reject(&self) {
+        if self.token.is_some() {
+            self.rejected.store(true, Ordering::Release);
         }
     }
 
@@ -108,6 +150,9 @@ impl Hub {
         bearer: Option<&str>,
     ) -> HubResult<Value> {
         let url = self.url(path);
+        if self.rejected() {
+            return Err(HubError::Unauthorized);
+        }
         let token = bearer.or(self.token.as_deref());
         let auth = token.map(|t| format!("Bearer {t}"));
         let result = match method {
@@ -138,6 +183,10 @@ impl Hub {
         };
         let mut response = result.map_err(|e| HubError::Unreachable(e.to_string()))?;
         let status = response.status().as_u16();
+        if status == 401 && bearer.is_none() {
+            self.reject();
+            return Err(HubError::Unauthorized);
+        }
         let text = response
             .body_mut()
             .read_to_string()
@@ -203,6 +252,9 @@ impl Hub {
         get: bool,
         body: Option<&str>,
     ) -> Result<(u16, Vec<u8>), String> {
+        if self.rejected() {
+            return Ok((401, Vec::new()));
+        }
         let agent = agent(timeout);
         let url = self.url(path);
         let auth = self.token.as_deref().map(|t| format!("Bearer {t}"));
@@ -224,6 +276,10 @@ impl Hub {
         };
         let mut response = result.map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
+        if status == 401 {
+            self.reject();
+            return Ok((status, Vec::new()));
+        }
         let body = response
             .body_mut()
             .read_to_vec()
@@ -234,8 +290,42 @@ impl Hub {
     // ---- The Hub itself (docs/API.md 1.2, 2) ---------------------------------------------------
 
     /// `GET /api/status`: its name, version and whether an update runs. Any session.
-    pub fn status(&self) -> HubResult<HubStatus> {
-        parse(self.get("/api/status")?)
+    pub fn status(&self, sources: &crate::discovery::MemorySources) -> HubResult<HubStatus> {
+        self.status_from(self.get("/api/status")?, sources, || self.get("/api/system-info"))
+    }
+
+    pub(crate) fn status_from(
+        &self,
+        raw: Value,
+        sources: &crate::discovery::MemorySources,
+        legacy: impl FnOnce() -> HubResult<Value>,
+    ) -> HubResult<HubStatus> {
+        let mut status: HubStatus = parse(raw.clone())?;
+        let id = raw["hub_id"].as_str().filter(|s| crate::discovery::identity(s));
+        let authenticated = self.token.is_some() && raw["auth_enabled"] != false;
+        if authenticated {
+            status.authenticated_id = id.map(str::to_owned);
+        }
+        let direct = ram::label(&raw);
+        let prior = id.and_then(|v| sources.prior(v, std::time::Instant::now()));
+        if authenticated && direct != "RAM unknown" {
+            status.ram = direct;
+            status.confirmed_id = id.map(str::to_owned);
+        } else if let Some(label) = prior {
+            status.ram = label;
+        } else if authenticated {
+            status.ram = self.memory.read(&raw, || match legacy() {
+                Err(HubError::Unauthorized) => Err(HubError::Unauthorized),
+                Ok(value) if value.get("hub_id").is_some() && value["hub_id"] != raw["hub_id"] => Ok(Value::Null),
+                result => Ok(result.unwrap_or(Value::Null)),
+            })?;
+            if status.ram != "RAM unknown" {
+                status.confirmed_id = id.map(str::to_owned);
+            }
+        } else {
+            status.ram = direct;
+        }
+        Ok(status)
     }
 
     /// `GET /api/update-status`: what it runs and what it could update to. Admin.
@@ -359,6 +449,20 @@ impl Hub {
         password: &str,
         token_name: &str,
     ) -> HubResult<Option<StoredLogin>> {
+        self.authenticate(username, password, Some(token_name))
+    }
+
+    /// A temporary sign-in must never request a personal access token.
+    pub fn sign_in_once(&self, username: &str, password: &str) -> HubResult<Option<StoredLogin>> {
+        self.authenticate(username, password, None)
+    }
+
+    fn authenticate(
+        &self,
+        username: &str,
+        password: &str,
+        token_name: Option<&str>,
+    ) -> HubResult<Option<StoredLogin>> {
         let anon = self.with_token(None);
         match anon.me() {
             Ok(me) if !me.auth_enabled => return Ok(None),
@@ -374,8 +478,29 @@ impl Hub {
         let session = str_field(&login, "access_token")
             .ok_or_else(|| HubError::Bad("The Hub sent no token".into()))?;
         let username = str_field(&login, "username").unwrap_or_else(|| username.to_string());
-        let role = str_field(&login, "role").unwrap_or_else(|| "user".into());
+        // A token response is not proof the Hub checked credentials. Probe before
+        // persisting anything or asking for a long-lived token.
+        let account = anon.with_token(Some(session.clone())).me()?;
+        if !account.verified() {
+            return Err(HubError::Bad("The Hub didn’t verify this login.".into()));
+        }
+        let policy = account.lifecycle;
+        let issued_seconds = login["expires_in"].as_u64().filter(|v| *v > 0);
+        let role = account
+            .role
+            .or_else(|| str_field(&login, "role"))
+            .unwrap_or_else(|| "user".into());
 
+        let Some(token_name) = token_name else {
+            return Ok(Some(StoredLogin {
+                policy,
+                issued_seconds,
+                token: session,
+                token_id: None,
+                username,
+                role,
+            }));
+        };
         let made = anon.call(
             "POST",
             "/api/auth/tokens",
@@ -389,15 +514,19 @@ impl Hub {
                 token.map(|token| {
                     Some(StoredLogin {
                         token,
+                        policy,
+                        issued_seconds: None,
                         token_id: str_field(&made, "id"),
                         role: str_field(&made, "role").unwrap_or(role.clone()),
                         username: username.clone(),
                     })
                 })
             }
-            // Only admins may make tokens on this Hub: keep the session (it ends after a day).
+            // The Hub declined a personal token. Session lifetime is set by the Hub.
             Err(HubError::Status(403, _)) => {
                 return Ok(Some(StoredLogin {
+                    policy,
+                    issued_seconds,
                     token: session,
                     token_id: None,
                     username,
@@ -414,18 +543,26 @@ impl Hub {
         result
     }
 
-    /// Deletes the token (or ends the session) on the Hub. Best effort.
-    pub fn revoke(&self, login: &StoredLogin) {
+    /// A local deletion, an empty response or a rejected bearer cannot confirm revocation.
+    pub fn revoke(&self, login: &StoredLogin) -> HubResult<()> {
         let anon = self.with_token(None);
-        let _ = match &login.token_id {
+        let reply = match &login.token_id {
             Some(id) => anon.call(
                 "DELETE",
                 &format!("/api/auth/tokens?id={}", encode(id)),
                 None,
                 Some(&login.token),
             ),
+            None if login.token.starts_with("pat_") => {
+                return Err(HubError::Bad("Missing token ID.".into()));
+            }
             None => anon.call("POST", "/api/auth/logout", None, Some(&login.token)),
-        };
+        }?;
+        if reply.get("ok").and_then(Value::as_bool) == Some(true) {
+            Ok(())
+        } else {
+            Err(HubError::Bad("The Hub didn’t confirm sign-out.".into()))
+        }
     }
 }
 
@@ -485,6 +622,11 @@ fn parse<T: for<'de> Deserialize<'de>>(v: Value) -> HubResult<T> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredLogin {
+    // Per-connection metadata. Never reconstruct a deadline from a saved credential.
+    #[serde(skip)]
+    pub policy: Option<AccessPolicy>,
+    #[serde(skip)]
+    pub issued_seconds: Option<u64>,
     pub token: String,
     pub token_id: Option<String>,
     pub username: String,
@@ -494,6 +636,12 @@ pub struct StoredLogin {
 /// What `GET /api/status` says of the Hub, as far as the Hubs screen shows it.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct HubStatus {
+    #[serde(skip)]
+    pub ram: &'static str,
+    #[serde(skip)]
+    pub confirmed_id: Option<String>,
+    #[serde(skip)]
+    pub authenticated_id: Option<String>,
     #[serde(default)]
     pub hub_name: Option<String>,
     /// Harmony-NG's version.
@@ -561,10 +709,51 @@ impl UpdateStatus {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Me {
+    pub role: Option<String>,
+    #[serde(default, deserialize_with = "optional_policy")]
+    pub lifecycle: Option<AccessPolicy>,
     #[serde(default = "yes")]
     pub auth_enabled: bool,
     #[serde(default)]
     pub authenticated: bool,
+}
+
+impl Me {
+    pub fn verified(&self) -> bool {
+        self.auth_enabled && self.authenticated
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct AccessPolicy {
+    version: u32,
+    session_ttl_seconds: u64,
+    session_sliding: bool,
+    pub pat_expires: bool,
+}
+
+impl AccessPolicy {
+    pub fn session_limit(self) -> String {
+        let seconds = self.session_ttl_seconds;
+        let duration = if seconds % 3600 == 0 {
+            format!("{} h", seconds / 3600)
+        } else {
+            format!("{seconds} s")
+        };
+        let rule = if self.session_sliding {
+            "sliding"
+        } else {
+            "from sign-in"
+        };
+        format!("{duration} {rule}")
+    }
+}
+
+fn optional_policy<'de, D: Deserializer<'de>>(d: D) -> Result<Option<AccessPolicy>, D::Error> {
+    let value = Value::deserialize(d)?;
+    Ok(serde_json::from_value::<AccessPolicy>(value)
+        .ok()
+        .filter(|p| p.version == 1 && p.session_ttl_seconds > 0))
 }
 
 fn yes() -> bool {
@@ -812,6 +1001,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn memory_is_scoped_to_current_hub_and_session() {
+        let first = Hub::new("http://first.invalid", None);
+        assert!(first.same_connection(&first.clone()));
+        assert!(!first.same_connection(&Hub::new("http://second.invalid", None)));
+        assert!(!first.same_connection(&Hub::new(&first.origin, None)));
+        assert!(!first.same_connection(&first.with_token(Some("fixture".into()))));
+    }
+
+    #[test]
     fn origins() {
         assert_eq!(
             normalize_origin("10.0.0.5").as_deref(),
@@ -904,8 +1102,35 @@ mod tests {
     }
 
     #[test]
+    fn lifecycle_is_optional_and_never_proves_authentication() {
+        for raw in [
+            json!(null),
+            json!({"version":2}),
+            json!({"version":1,"pat_expires":"no"}),
+        ] {
+            let me: Me = serde_json::from_value(
+                json!({"auth_enabled":true,"authenticated":true,"lifecycle":raw}),
+            )
+            .unwrap();
+            assert!(me.verified() && me.lifecycle.is_none());
+        }
+        let me: Me = serde_json::from_value(json!({
+            "auth_enabled": false, "authenticated": true,
+            "lifecycle": {
+                "version": 1, "session_ttl_seconds": 86400,
+                "session_sliding": false, "pat_expires": false, "other": 1
+            }
+        }))
+        .unwrap();
+        assert!(!me.verified());
+        assert_eq!(me.lifecycle.unwrap().session_limit(), "24 h from sign-in");
+    }
+
+    #[test]
     fn stored_login_matches_svelte_shape() {
         let v = serde_json::to_value(StoredLogin {
+            policy: None,
+            issued_seconds: Some(86400),
             token: "pat_x".into(),
             token_id: Some("tok_1".into()),
             username: "avi".into(),

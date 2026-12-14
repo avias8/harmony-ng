@@ -20,13 +20,16 @@ mod handset;
 mod hub_art;
 mod hub_login;
 mod install;
+mod key_scroll;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod maintain;
+mod pebble;
 mod plugins;
 mod remotes;
+mod stock_backup;
 use hng_desktop::{remote_art, text_field, theme};
 mod upgrade;
 mod wifi_scan;
@@ -74,6 +77,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 const LOOK_HELP_AFTER: Duration = Duration::from_secs(25);
 
 struct Setup {
+    gear: Option<Entity<hng_desktop::equipment::Panel>>,
+    gear_demo: Option<hng_desktop::equipment::Link>,
+    gear_start: bool,
     backend: Backend,
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
@@ -95,6 +101,7 @@ struct Setup {
     wifi: WifiStep,
     install: InstallStep,
     install_unit: Option<hng_core::hub::unit_id::UnitId>,
+    stock_backup: Option<stock_backup::Page>,
     missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
@@ -106,6 +113,7 @@ struct Setup {
     plugins: plugins::PluginStep,
     login: hng_desktop::account_form::Form,
     accounts: hub_login::AccountsPage,
+    ram: hng_core::hub::account::ram::Confirmed,
     remotes: remotes::RemotesStep,
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
@@ -166,6 +174,7 @@ impl Setup {
                 view.upgrade().is_none_or(|view| {
                     let setup = view.read(cx);
                     !setup.install.running
+                        && !setup.copying_stock()
                         && !setup.maintain.run.running
                         && !matches!(
                             setup.handset,
@@ -175,6 +184,14 @@ impl Setup {
                 })
             });
         }
+        // Restore tab navigation when moving between the Plugins list and
+        // the app guide removes the previously focused button.
+        cx.on_focus_lost(window, |this, window, cx| {
+            if this.flow == Some(Flow::Plugins) && this.gear.is_none() {
+                window.focus(&this.focus, cx);
+            }
+        })
+        .detach();
         let watch = cx.spawn(async move |this, cx| loop {
             // the first screen only: a look opens the Hub, which would get in the way of the
             // Wi-Fi write, and the later steps know the Hub already
@@ -212,6 +229,9 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
+            gear: None,
+            gear_demo: None,
+            gear_start: false,
             #[cfg(target_os = "linux")]
             usb_page: linux::UsbPage::Closed,
             upgrade: None,
@@ -236,6 +256,7 @@ impl Setup {
             },
             install: InstallStep::default(),
             install_unit: None,
+            stock_backup: None,
             missing_stock_key: false,
             narrow: false,
             old_setup: None,
@@ -243,6 +264,7 @@ impl Setup {
             plugins: plugins::PluginStep::new(cx),
             login: hng_desktop::account_form::Form::new(cx),
             accounts: Default::default(),
+            ram: Default::default(),
             remotes: remotes::RemotesStep::new(cx),
             _watch: watch,
             _work: Vec::new(),
@@ -278,7 +300,7 @@ impl Setup {
             self.looking_since = Instant::now().checked_sub(Duration::from_secs(30));
             return;
         }
-        let on_wifi = state == "wifi-keep" || state.starts_with("install") || state == "done";
+        let on_wifi = state == "backup-only" || state == "wifi-keep" || state.starts_with("install") || state == "done";
         // (install-switching, install-kernel-incomplete: the switch running, and failed mid-write)
         let network = if on_wifi {
             Some("MyHomeWiFi".to_owned())
@@ -287,6 +309,10 @@ impl Setup {
         };
         self.detection = Detection::Found(detect::simulated_hub(network));
         self.found_count = 1;
+        if state == "backup-only" {
+            self.stock_backup = self.backup_choice().map(stock_backup::Page::Review);
+            return;
+        }
         let fill = |this: &mut Self, ssid: &str, password: &str, cx: &mut Context<Self>| {
             this.wifi
                 .ssid
@@ -486,6 +512,9 @@ impl Setup {
     /// The start screen and the install's first step watch USB; elsewhere a look would get in
     /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
     fn looks_on_usb(&self) -> bool {
+        if let Some(page) = &self.stock_backup {
+            return matches!(page, stock_backup::Page::Choose);
+        }
         !cfg!(feature = "upgrade-only")
             && self.handset.is_none()
             && ((!cfg!(target_os = "linux") && self.flow.is_none())
@@ -577,6 +606,9 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.gear.is_some() || self.stock_backup.is_some() || self.plugins.pebble.is_some() {
+            return;
+        }
         if self.handset.is_some() {
             return;
         }
@@ -715,14 +747,98 @@ impl Setup {
     }
 }
 
+impl Setup {
+    fn gear_session(&self) -> Option<&hng_core::hub::plugins::Session> {
+        if self.step != flows::WORK || self.accounts.open() {
+            return None;
+        }
+        match self.flow {
+            Some(Flow::Plugins)
+                if !self.plugins.matter_direct
+                    && self.plugins.busy.is_none()
+                    && self.plugins.device.is_none()
+                    && self.plugins.connect.is_none()
+                    && self.plugins.matter.is_none() =>
+            {
+                self.plugins.session.as_ref()
+            }
+            Some(Flow::Remotes) if self.remotes.busy.is_none() => self.remotes.session.as_ref(),
+            _ => None,
+        }
+        .filter(|s| s.signed_in())
+    }
+    fn show_gear(&mut self, cx: &mut Context<Self>) {
+        use hng_desktop::equipment::{Area, Event, Link, Panel};
+        let Some(session) = self.gear_session().cloned() else {
+            return;
+        };
+        let area = if self.flow == Some(Flow::Plugins) {
+            Area::Devices
+        } else {
+            Area::Remotes
+        };
+        let link = if self.backend == Backend::Simulated {
+            self.gear_demo.get_or_insert_with(||Link::preview(vec![
+                serde_json::json!({"id":"1","name":"Living room TV","manufacturer":"Sony","model":"BRAVIA","type":"TV","controlPort":7,"commands":[{"name":"Volume up"},{"name":"Power"}]}),
+                serde_json::json!({"id":"2","name":"Apple TV","config":{"host":"192.0.2.43","port":0},"type":"plugin:apple-tv","plugin":"apple-tv","commands":[{"name":"Play"},{"name":"Pause"},{"name":"Home"}]})
+            ],vec!["apple-tv".into(),hng_core::hub::plugins::PS3_BD_REMOTE_ID.into()])).clone()
+        } else {
+            Link::setup(session.clone())
+        };
+        let panel = cx.new(|cx| Panel::new(link, area, true, session.host.as_str().to_owned(), cx));
+        cx.subscribe(&panel, move |this, entity, _: &Event, cx| {
+            if this.gear.as_ref() != Some(&entity) {
+                return;
+            }
+            this.gear = None;
+            if this.gear_session().is_none_or(|s| s.host != session.host) {
+                cx.notify();
+                return;
+            }
+            if this.flow == Some(Flow::Plugins) {
+                if let Some((installed, entries)) = entity.read(cx).snapshot() {
+                    this.plugins.entries = entries;
+                    this.plugins.on_hub = Some(installed);
+                }
+            } else if let Some(hands) = entity.read(cx).demo_remotes() {
+                this.remotes.remotes = hands;
+            }
+            cx.notify()
+        })
+        .detach();
+        self.gear = Some(panel);
+        self.gear_start = false;
+        cx.notify()
+    }
+}
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
         if cfg!(windows) {
             self.check_expiry(cx);
         }
+        // The Hub picker focuses its address field. Once that field leaves
+        // the tree its handle can still be alive, swallowing the first Tab.
+        if self.flow == Some(Flow::Plugins)
+            && self.step != flows::HUB
+            && self
+                .maintain
+                .address
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        {
+            window.focus(&self.focus, cx);
+        }
         self.remotes.viewport_h = f32::from(window.viewport_size().height);
+        if self.gear_session().is_none() {
+            self.gear = None
+        } else if self.gear_start {
+            self.show_gear(cx)
+        }
         let body = match (self.flow, self.step) {
+            _ if self.stock_backup.is_some() => self.stock_backup_view(cx),
+            _ if self.gear.is_some() => self.gear.clone().unwrap().into_any_element(),
             #[cfg(target_os = "linux")]
             _ if !matches!(self.usb_page, linux::UsbPage::Closed) => self.usb_screen(cx),
             _ if self.handset.is_some() => self.handset_view(cx),
@@ -759,20 +875,23 @@ impl Render for Setup {
             .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(15.0))
-            .child(top_bar(
-                self.upgrade
-                    .as_ref()
-                    .map_or(self.flow.filter(|_| self.handset.is_none()), |_| {
-                        Some(Flow::Update)
-                    }),
-                self.upgrade
-                    .as_ref()
-                    .map_or(self.step, |g| g.stage as usize),
-                self.backend,
-                self.plugins.after_install,
-                self.accounts.open(),
-                self.plugins.matter_direct || self.plugins.matter.is_some(),
-            ))
+            .when(self.gear.is_none(), |v| {
+                v.child(top_bar(
+                    self.upgrade
+                        .as_ref()
+                        .map_or(self.flow.filter(|_| self.handset.is_none() && self.stock_backup.is_none()), |_| {
+                            Some(Flow::Update)
+                        }),
+                    self.upgrade
+                        .as_ref()
+                        .map_or(self.step, |g| g.stage as usize),
+                    self.backend,
+                    self.plugins.after_install,
+                    self.accounts.open(),
+                    self.plugins.matter_direct || self.plugins.matter.is_some(),
+                    self.plugins.pebble.as_ref().map(pebble::Guide::step),
+                ))
+            })
             .child(body)
     }
 }
@@ -807,9 +926,8 @@ fn step_layout(
                 .gap(px(36.0))
                 // Leave room for the content when the illustration is visible.
                 .when(!narrow, |row| row.child(illustration))
-                .child(
+                .child(key_scroll::StepBody(
                     div()
-                        .id("step-content")
                         .flex_1()
                         // a flex item is never narrower than its content unless told so:
                         // without this the text does not wrap and the card overflows
@@ -817,7 +935,6 @@ fn step_layout(
                         .max_w(px(520.0))
                         // a step taller than the window scrolls, the footer stays in view
                         .max_h_full()
-                        .overflow_y_scroll()
                         .py(px(8.0))
                         .flex()
                         .flex_col()
@@ -837,7 +954,7 @@ fn step_layout(
                             )
                         })
                         .child(content),
-                ),
+                )),
         )
         .child(footer)
 }
@@ -864,6 +981,7 @@ fn top_bar(
     after_install: bool,
     accounts: bool,
     matter: bool,
+    pebble: Option<usize>,
 ) -> impl IntoElement {
     let (flow, step) = if after_install && flow == Some(Flow::Plugins) {
         (
@@ -873,14 +991,17 @@ fn top_bar(
     } else {
         (flow, step)
     };
-    let (title, steps): (_, &[&str]) = if accounts {
+    let step = pebble.unwrap_or(step);
+    let (title, steps): (_, &[&str]) = if pebble.is_some() {
+        ("Pebble smartwatch", &["Watch app", "Phone settings"])
+    } else if accounts {
         ("Hub access", &["Hub", "Account"])
     } else if matter && flow == Some(Flow::Plugins) {
         ("Matter", &["Hub", "Bridge", "Home app"])
     } else {
         (
             flow.map_or(
-                concat!("Harmony-NG Setup  ·  ", env!("CARGO_PKG_VERSION")),
+                concat!("Harmony-NG Setup  ·  ", env!("HNG_SETUP_DISPLAY_VERSION")),
                 Flow::title,
             ),
             flow.map_or(&[], Flow::steps),
@@ -1009,13 +1130,17 @@ impl Setup {
                     secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
                         .into_any_element(),
                 ),
-                primary_button(
-                    "continue",
-                    "Check Wi-Fi",
-                    stock && !self.missing_stock_key,
-                    cx,
-                    |this, window, cx| this.go_to(WIFI, window, cx),
-                ),
+                div().flex().flex_wrap().gap_2()
+                    .when(stock && self.on_wifi() && !self.missing_stock_key, |v| {
+                        v.child(self.backup_button(cx))
+                    })
+                    .child(primary_button(
+                        "continue",
+                        "Check Wi-Fi",
+                        stock && !self.missing_stock_key,
+                        cx,
+                        |this, window, cx| this.go_to(WIFI, window, cx),
+                    )),
             ),
         )
     }
@@ -1380,7 +1505,7 @@ impl Setup {
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
     fn start_install(&mut self, cx: &mut Context<Self>) {
-        if cfg!(feature = "upgrade-only") {
+        if cfg!(feature = "upgrade-only") || self.stock_backup.is_some() {
             return;
         }
         let Some(mut target) = self.install_target() else {
@@ -1625,7 +1750,10 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(before),
+                .child(before)
+                .when(self.backup_choice().is_some(), |v| {
+                    v.child(div().flex().child(self.backup_button(cx)))
+                }),
             div().flex_none().flex().flex_col().pt_2()
                 .when(compact && self.on_wifi(), |v| {
                     v.child(div().flex().justify_center().pb_2()
@@ -2593,6 +2721,11 @@ fn switch(
         .child(label)
 }
 
+// Keep keyboard focus visible against both the cyan and the dark buttons.
+fn button_focus(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.bg(theme::text()).text_color(theme::canvas())
+}
+
 fn primary_button(
     id: &'static str,
     label: &'static str,
@@ -2613,6 +2746,7 @@ fn primary_button(
         button
             .focusable()
             .tab_stop(true)
+            .focus(button_focus)
             .bg(theme::primary())
             .text_color(theme::on_primary())
             .cursor_pointer()
@@ -2630,13 +2764,14 @@ fn secondary_button(
     label: &'static str,
     cx: &mut Context<Setup>,
     on_press: impl Fn(&mut Setup, &mut Window, &mut Context<Setup>) + 'static,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .role(Role::Button)
         .aria_label(label)
         .focusable()
         .tab_stop(true)
+        .focus(button_focus)
         .flex_none()
         .px(px(24.0))
         .py(px(12.0))
@@ -2650,14 +2785,14 @@ fn secondary_button(
 }
 
 fn main() {
+    if std::env::args_os().any(|arg| arg == "--version") {
+        println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     #[cfg(target_os = "linux")]
     {
         if std::env::args_os().any(|arg| arg == "--help" || arg == "-h") {
             println!("harmony-ng-setup [--preview | --check-usb | --check-remote-usb | --check-bundle | --version]");
-            return;
-        }
-        if std::env::args_os().any(|arg| arg == "--version") {
-            println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
             return;
         }
         if std::env::args_os().any(|arg| arg == "--check-remote-usb") {

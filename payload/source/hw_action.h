@@ -192,6 +192,16 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 #define HW_ERR_TRANSPORT_OFF (-1010)
 /* multiple commands on a combined device match the given name without commandId/transport */
 #define HW_ERR_AMBIGUOUS_CMD (-1011)
+/* a Home Assistant device named by its name, not its id (docs/API.md 12.2): refused from the
+ * first use, so a caller never works until a rename and then breaks */
+#define HW_ERR_HA_BY_NAME (-1012)
+/* a Home Assistant device or command with exported false (an import took it, or it left the
+ * export): not sent until a catalog lists it (12.3) */
+#define HW_ERR_HA_NOT_EXPORTED (-1013)
+/* a Home Assistant command: the bridge's commands (12.4) are not sent by this firmware yet */
+#define HW_ERR_HA_NOT_SENT (-1014)
+#define HW_ERR_HA_NOT_EXPORTED_TEXT "not exported by Home Assistant"
+#define HW_ERR_HA_NOT_SENT_TEXT "Home Assistant commands are not sent yet (the bridge's command channel, 12.4, is not in this firmware)"
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a
@@ -239,6 +249,9 @@ void hw_get_hub_name(char *out, size_t len);
 typedef int (*hw_mqtt_button_handler_t)(const char *device_id, const char *dev_name, const char *command);
 void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
 
+typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
+void hw_set_macro_handler(hw_macro_handler_t handler);
+
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).
  */
@@ -256,6 +269,9 @@ int hw_device_bt_disconnect(const char *device_id);
  */
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config);
+/* Copies the request id ("id") of the last plugin command sent by the calling thread into out
+ * (empty string if none was sent in the last hw_device_command_send* call). */
+void hw_plugin_last_req_id(char *out, size_t out_sz);
 
 #ifdef __cplusplus
 }

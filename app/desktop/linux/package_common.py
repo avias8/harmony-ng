@@ -10,7 +10,11 @@ def copy_file(source, path, executable=False):
     if source.is_symlink() or not source.is_file():
         raise ValueError(f"Missing or linked input: {source.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, path)
+    if path.suffix == ".desktop" and not executable:
+        # A checkout staged from Windows can contain CRLF launcher entries.
+        path.write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
+    else:
+        shutil.copyfile(source, path)
     path.chmod(0o755 if executable else 0o644)
 
 

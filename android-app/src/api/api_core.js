@@ -1,3 +1,4 @@
+import { observeStatus, checkConfiguration, editsConfiguration } from '../../../web-shared/map_guard.mjs';
 // Error texts are translated; code that needs the kind of error reads err.status, not the text.
 import { t, tf } from '../i18n.js';
 
@@ -5,12 +6,16 @@ export class HarmonyClientCore {
   constructor(hub) {
     this.wsPendingReqs = new Map();
     this.wsMsgSeq = 1;
+    this.sessionVersion = 0;
+    this.loginRequired = false;
     this.onWsMessage = null;
     this.onWsStatus = null;
     this.updateHub(hub);
   }
 
   updateHub(hub) {
+    const prevWsUrl = this.wsUrl;
+    const prevToken = this.token;
     this.hub = hub || {};
     const isBrowser = (typeof window !== 'undefined' && window.location && window.location.host);
     if (isBrowser && (!window.Capacitor || !window.Capacitor.isNativePlatform())) {
@@ -28,11 +33,20 @@ export class HarmonyClientCore {
       }
     }
 
+    if (prevWsUrl !== this.wsUrl) {
+      this.sessionVersion++;
+      this.loginRequired = false;
+    }
+    if (this.loginRequired) return;
+
     // The app keeps its token in the Hub profile (one per Hub); the browser keeps its session
     // token in localStorage.
     this.isNativeApp = Boolean(typeof window !== 'undefined' && window.Capacitor &&
       typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
-    const savedToken = (!this.isNativeApp && typeof localStorage !== 'undefined') ? localStorage.getItem('harmony_auth_token') : null;
+    let savedToken;
+    try {
+      if (!this.isNativeApp) savedToken = localStorage.getItem('harmony_auth_token');
+    } catch { /* Storage may be disabled. */ }
     this.token = this.hub.token || savedToken || null;
 
     if (this.token) {
@@ -44,15 +58,37 @@ export class HarmonyClientCore {
       this.authHeader = null;
     }
 
-    if (this.wsUrl && (!this.ws || this.ws.readyState >= 2)) {
+    const hubChanged = prevWsUrl !== this.wsUrl;
+    const wsTargetChanged = hubChanged || prevToken !== this.token;
+    if (!hubChanged && wsTargetChanged) this.sessionVersion++;
+    if (hubChanged || !this.wsUrl) this.disconnectWebSocket(hubChanged);
+    if (this.wsUrl && (wsTargetChanged || !this.ws || this.ws.readyState >= 2)) {
       this.connectWebSocket(true);
-    } else if (!this.wsUrl) {
+    }
+  }
+
+  // A rejection belongs to one browser session. A newer login in another tab survives.
+  requireLogin(version = this.sessionVersion) {
+    if (version !== this.sessionVersion || this.loginRequired) return;
+    if (!this.isNativeApp) {
+      this.loginRequired = true;
+      this.sessionVersion++;
+      const token = this.token;
+      this.token = this.authHeader = null;
       this.disconnectWebSocket();
+      try {
+        if (localStorage.getItem('harmony_auth_token') === token) {
+          for (const key of ['token', 'user', 'role']) localStorage.removeItem('harmony_auth_' + key);
+        }
+      } catch { /* The in-memory session has already ended. */ }
+    }
+    if (typeof window !== 'undefined' && window.dispatchEvent) {
+      window.dispatchEvent(new CustomEvent('harmony:unauthorized'));
     }
   }
 
   connectWebSocket(force = false) {
-    if (!this.wsUrl) return;
+    if (this.loginRequired || !this.wsUrl) return;
 
     if (!force && this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -74,9 +110,9 @@ export class HarmonyClientCore {
         try {
           const data = JSON.parse(event.data);
           if (data && data.msgId && this.wsPendingReqs.has(data.msgId)) {
-            const cb = this.wsPendingReqs.get(data.msgId);
+            const pending = this.wsPendingReqs.get(data.msgId);
             this.wsPendingReqs.delete(data.msgId);
-            cb(data);
+            pending.resolve(data);
           }
           if (data && this.onWsMessage) {
             this.onWsMessage(data);
@@ -89,6 +125,7 @@ export class HarmonyClientCore {
         if (this.onWsStatus) this.onWsStatus(false);
       };
       this.ws.onclose = () => {
+        this.cancelSocketCommands();
         if (this.onWsStatus) this.onWsStatus(false);
         this.scheduleWsReconnect();
       };
@@ -100,18 +137,29 @@ export class HarmonyClientCore {
 
   scheduleWsReconnect() {
     if (this.wsReconnectTimer) clearTimeout(this.wsReconnectTimer);
-    this.wsReconnectTimer = setTimeout(() => {
-      this.connectWebSocket();
+    if (this.loginRequired) return;
+    const version = this.sessionVersion;
+    this.wsReconnectTimer = setTimeout(async () => {
+      // Browsers hide handshake status. A closed socket alone cannot prove expiry.
+      if (!this.isNativeApp && this.getAuthMe) {
+        try { await this.getAuthMe(); } catch { /* Only a refusal ends a session. */ }
+      }
+      if (version === this.sessionVersion) this.connectWebSocket();
     }, 3000);
   }
 
-  disconnectWebSocket() {
+  /* hubChanged: the client now talks to another Hub. The requests still waiting are refused with
+     err.hubChanged, and their callers must not send them again over HTTP: that would reach the
+     new Hub. */
+  disconnectWebSocket(hubChanged = false) {
     if (this.wsReconnectTimer) {
       clearTimeout(this.wsReconnectTimer);
       this.wsReconnectTimer = null;
     }
     if (this.ws) {
       try {
+        this.ws.onopen = null;
+        this.ws.onmessage = null;
         this.ws.onclose = null;
         this.ws.onerror = null;
         this.ws.close();
@@ -120,6 +168,16 @@ export class HarmonyClientCore {
       }
       this.ws = null;
     }
+    this.cancelSocketCommands(hubChanged);
+  }
+
+  cancelSocketCommands(hubChanged = false) {
+    for (const pending of this.wsPendingReqs.values()) {
+      const err = new Error(hubChanged ? 'Hub changed before the answer' : 'WS disconnected');
+      err.hubChanged = hubChanged;
+      pending.reject(err);
+    }
+    this.wsPendingReqs.clear();
   }
 
   getHeaders(extra = {}) {
@@ -135,6 +193,18 @@ export class HarmonyClientCore {
   }
 
   async request(path, options = {}) {
+    const requestBase = this.baseUrl;
+    const requestSession = this.sessionVersion;
+    if (options.method === 'POST' && editsConfiguration(path)) {
+      await checkConfiguration(this);
+      if (requestBase !== this.baseUrl || requestSession !== this.sessionVersion) {
+        throw new Error('Hub changed. Reopen the editor.');
+      }
+    }
+    const version = this.sessionVersion;
+    if (this.loginRequired && options.method && options.method !== 'GET') {
+      throw Object.assign(new Error(t('auth_required_short')), { status: 401 });
+    }
     const url = this.buildUrl(path);
     const opts = {
       ...options,
@@ -149,14 +219,13 @@ export class HarmonyClientCore {
       const res = await fetch(url, opts);
       clearTimeout(timeout);
       if (res.status === 401) {
-        if (typeof window !== 'undefined' && window.dispatchEvent) {
-          window.dispatchEvent(new CustomEvent('harmony:unauthorized'));
-        }
+        this.requireLogin(version);
         const authErr = new Error(t('auth_failed_check_credentials'));
         authErr.status = 401;
         throw authErr;
       }
       const text = await res.text();
+      if (version !== this.sessionVersion) throw new Error(t('auth_required_short'));
       let j;
       try {
         j = JSON.parse(text);
@@ -182,6 +251,9 @@ export class HarmonyClientCore {
         throw httpErr;
       }
 
+      if (path === '/api/status' && requestBase === this.baseUrl && requestSession === this.sessionVersion) {
+        observeStatus(this, j);
+      }
       return j !== null ? j : text;
     } catch (err) {
       clearTimeout(timeout);
@@ -301,22 +373,37 @@ export class HarmonyClientCore {
     }
   }
 
+  nextWsMsgId() {
+    this.wsMsgSeq = this.wsMsgSeq >= 0x7FFFFFFF ? 1 : this.wsMsgSeq + 1;
+    return this.wsMsgSeq;
+  }
+
   sendWsCommand(action, payload = {}) {
+    const originVersion = this.sessionVersion;
     return new Promise((resolve, reject) => {
       if (!this.isWsConnected()) {
         return reject(new Error('WS offline'));
       }
-      const msgId = ++this.wsMsgSeq > 0x7FFFFFFF ? (this.wsMsgSeq = 1) : this.wsMsgSeq;
+      const msgId = this.nextWsMsgId();
       const timer = setTimeout(() => {
         this.wsPendingReqs.delete(msgId);
         reject(new Error('WS timeout'));
       }, 4000);
-      this.wsPendingReqs.set(msgId, (res) => {
-        clearTimeout(timer);
-        if (res && res.ok === false) {
-          reject(new Error(res.error || 'WS command failed'));
-        } else {
-          resolve(res);
+      this.wsPendingReqs.set(msgId, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          if (res?.ok === false || (res?.error && !res.ok)) {
+            const error = new Error(res.error || 'WS command failed');
+            error.originVersion = originVersion;
+            error.unsupported = /^unknown action\b/i.test(error.message);
+            reject(error);
+          } else {
+            resolve(res);
+          }
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
         }
       });
       try {
@@ -334,14 +421,20 @@ export class HarmonyClientCore {
       if (!this.isWsConnected()) {
         return reject(new Error('WS offline'));
       }
-      const msgId = this.wsMsgSeq++;
+      const msgId = this.nextWsMsgId();
       const timer = setTimeout(() => {
         this.wsPendingReqs.delete(msgId);
         reject(new Error('Ping timeout'));
       }, timeout);
-      this.wsPendingReqs.set(msgId, (res) => {
-        clearTimeout(timer);
-        resolve(res);
+      this.wsPendingReqs.set(msgId, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          resolve(res);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        }
       });
       try {
         this.ws.send(JSON.stringify({ action: 'ping', msgId }));

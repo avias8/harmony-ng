@@ -23,6 +23,7 @@ pub mod api;
 pub mod devices;
 pub mod matter;
 pub mod pair;
+pub mod resources;
 pub mod text;
 
 /// What the Hub keeps free on `/data` beyond a plugin's files (`PLUGIN_FLASH_RESERVE`).
@@ -117,17 +118,38 @@ pub struct Storage {
 /// What the Hub has.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OnHub {
+    /// Volatile planning data never participates in plugin identity or write plans.
+    #[serde(skip)]
+    pub resources: resources::Resources,
     /// Reported by fork firmware. Older Hubs do not advertise these capabilities.
     #[serde(default)]
     pub platform: Option<String>,
     #[serde(default)]
     pub ipv6_available: bool,
+    #[serde(deserialize_with = "installed_plugins")]
     pub plugins: Vec<Installed>,
     /// Plugin ids available offline from this firmware, including removed ones.
     #[serde(default)]
     pub bundled: Vec<String>,
     #[serde(default)]
     pub storage: Option<Storage>,
+}
+
+// Catalog merging coalesces offers by ID. Reject ambiguous *installed*
+// identities before a row, removal or update plan can be produced.
+fn installed_plugins<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Vec<Installed>, D::Error> {
+    let plugins = Vec::<Installed>::deserialize(input)?;
+    let mut ids = std::collections::HashSet::with_capacity(plugins.len());
+    for plugin in &plugins {
+        if plugin.id.trim().is_empty() || !ids.insert(plugin.id.as_str()) {
+            return Err(serde::de::Error::custom(
+                "Missing or duplicate installed plugin ID",
+            ));
+        }
+    }
+    Ok(plugins)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -396,23 +418,61 @@ pub fn release_library(mut market: Vec<Offer>, hub: &OnHub) -> Vec<Entry> {
     library(built_in(), market, hub)
 }
 
+/// Fresh installs must be enabled. Only an update with an explicit before
+/// and after state may confirm that it preserved an owner's stop or disable.
 pub fn verified_install(offer: &Offer, hub: &OnHub) -> bool {
-    hub.plugins.iter().any(|p| {
-        p.id == offer.id
-            && p.version == offer.version
-            && p.compatible
-            && p.enabled
-            && (offer.id != "apple-tv"
-                || (p.running
-                    && same_source(p, offer)
-                    && p.manifest.as_ref().is_some_and(|m| m.kind == Kind::Device)
-                    && p.pairing().is_some_and(|s| {
-                        s.kind == pair::PairKind::PinDisplay && s.pin_length == Some(4)
-                    })
-                    && p.device_definition.as_ref().is_some_and(|d| {
-                        d.host_field().is_some() && !d.default_commands.is_empty()
-                    })))
-    })
+    verified_package(offer, hub, false)
+}
+
+impl OnHub {
+    pub fn verified_after(&self, offer: &Offer, before: &OnHub) -> bool {
+        if before.update_pending(&offer.id) || self.update_pending(&offer.id) {
+            return false;
+        }
+        let mut installed = before.plugins.iter().filter(|p| p.id == offer.id);
+        let Some(old) = installed.next() else {
+            return verified_install(offer, self);
+        };
+        if installed.next().is_some() {
+            return false;
+        }
+        let Some(new) = self.plugins.iter().find(|p| p.id == offer.id) else {
+            return false;
+        };
+        let paused = before.intentionally_stopped(&offer.id);
+        same_source(old, offer)
+            && same_source(new, offer)
+            && compare_versions(&old.version, &offer.version).is_lt()
+            && paused == self.intentionally_stopped(&offer.id)
+            && (!old.running || new.running)
+            && (!paused || (old.enabled == new.enabled && !new.running))
+            && verified_package(offer, self, paused)
+    }
+}
+
+fn verified_package(offer: &Offer, hub: &OnHub, paused: bool) -> bool {
+    let mut matching = hub.plugins.iter().filter(|p| p.id == offer.id);
+    let Some(p) = matching.next() else {
+        return false;
+    };
+    if matching.next().is_some()
+        || p.version != offer.version
+        || !p.compatible
+        || hub.update_pending(&offer.id)
+        || paused != hub.intentionally_stopped(&offer.id)
+        || (!paused && !p.enabled)
+    {
+        return false;
+    }
+    offer.id != "apple-tv"
+        || ((paused || p.running)
+            && same_source(p, offer)
+            && p.manifest.as_ref().is_some_and(|m| m.kind == Kind::Device)
+            && p.pairing()
+                .is_some_and(|s| s.kind == pair::PairKind::PinDisplay && s.pin_length == Some(4))
+            && p.device_definition
+                .as_ref()
+                .is_some_and(|d| d.host_field().is_some() && !d.default_commands.is_empty()))
 }
 
 impl Entry {
@@ -622,13 +682,13 @@ pub struct NoRoom {
 }
 
 /// Whether `offer` fits in `storage`. An offer of unknown size passes: the Hub checks again.
-/// An update needs the same room: the Hub unpacks it beside the old copy, then swaps them.
+/// A conservative full-copy check. Use [`OnHub::check_space`] with a fresh inventory for updates.
 pub fn fits(offer: &Offer, storage: Option<Storage>) -> Result<(), NoRoom> {
     let (Some(size), Some(storage)) = (offer.unpacked_bytes, storage) else {
         return Ok(());
     };
-    let need = size + RESERVE;
-    if need > storage.free_bytes {
+    let need = size.saturating_add(RESERVE);
+    if size.checked_add(RESERVE).is_none() || need > storage.free_bytes {
         Err(NoRoom {
             need,
             free: storage.free_bytes,
@@ -702,6 +762,7 @@ pub(crate) mod tests {
     fn fork_catalog_advances_only_verified_pins() {
         use serde_json::json;
         let mut hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],
@@ -956,6 +1017,7 @@ pub(crate) mod tests {
     #[test]
     fn the_library_merges_by_id_built_in_first() {
         let on_hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],
@@ -1054,6 +1116,7 @@ pub(crate) mod tests {
     #[test]
     fn missing_is_the_built_in_offers_the_hub_lacks() {
         let on_hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],
@@ -1068,6 +1131,7 @@ pub(crate) mod tests {
         let ids: Vec<&str> = missing(&entries).into_iter().map(Entry::id).collect();
         assert_eq!(ids, ["harmony-matter", "apple-tv"]);
         let has_matter = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],

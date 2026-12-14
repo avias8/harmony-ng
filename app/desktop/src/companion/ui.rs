@@ -242,6 +242,13 @@ impl Companion {
             }
             for (n, hub) in self.nearby.iter().enumerate() {
                 let address = hub.address.to_string();
+                let ram = hng_core::hub::account::ram::label(
+                    self.confirmed.lookup(&hub.id, std::slice::from_ref(hub)),
+                );
+                let detail = match &hub.version {
+                    Some(v) => format!("Online · v{v} · {address}"),
+                    None => format!("Online · {address}"),
+                };
                 let row = line()
                     .p_3()
                     .flex_none()
@@ -254,13 +261,15 @@ impl Companion {
                         stack()
                             .flex_1()
                             .child(div().truncate().child(hub.name.clone()))
-                            .child(small(address.clone())),
+                            .min_w_0()
+                            .child(small(detail.clone()).truncate()),
                     )
+                    .child(small(ram).text_color(rgb(BLUE)).flex_none())
                     .child(glyph("DirectionRight", MUTED, 16.));
                 found = found.child(control(
                     row,
                     format!("found-{n}"),
-                    hub.name.clone(),
+                    format!("{} · {ram} · {detail}", hub.name),
                     enabled,
                     cx,
                     move |this, _, cx| {
@@ -273,7 +282,7 @@ impl Companion {
                 .when(enabled,|v|v.child(stack().gap_2().child(caption("HUB ADDRESS")).child(self.address.clone())))
                 .when(!enabled,|v|v.child(small("Checking the selected Hub…")))
                 .child(small("Enter a local Hub or a trusted HTTPS address. HTTP defaults to 8089 and HTTPS to 443. You can specify a port."));
-            if cfg!(windows) && enabled {
+            if account_form::supports_saved(CLIENT) && enabled {
                 content = content.child(line().child(account_form::action(
                     "saved-hubs",
                     if self.saved.is_some() {
@@ -440,18 +449,15 @@ impl Companion {
                 ))
             })
             .child(
-                line()
+                stack()
                     .flex_1()
-                    .gap_2()
                     .child(
                         div()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(hub.name.clone()),
                     )
-                    .when(self.width > 880. && !hub.version.is_empty(), |v| {
-                        v.child(small(format!("v{}", hub.version)))
-                    }),
+                    .child(small(hub.subtitle(self.width > 880.)).truncate()),
             )
             .child(
                 line().gap_2().child(dot(color)).child(
@@ -581,7 +587,24 @@ impl Companion {
         if hub.activities.is_empty() {
             items = items.child(small("No activities yet").p_2());
         }
-        items = items.child(caption("DEVICES").px_2().mt_5().mb_1());
+        items = items.child(
+            line()
+                .px_2()
+                .mt_4()
+                .h(px(36.))
+                .justify_between()
+                .child(caption("DEVICES"))
+                .when(hub.admin, |v| {
+                    v.child(icon_button(
+                        "add-device",
+                        "plus",
+                        "Add or manage devices",
+                        self.may_operate(),
+                        cx,
+                        |this, _, cx| this.open_equipment(Area::Devices, cx),
+                    ))
+                }),
+        );
         for (i, d) in hub.devices.iter().enumerate() {
             let page = Page::Device(d.id.clone());
             let row = label_row(
@@ -1268,6 +1291,17 @@ impl Companion {
                         .child(small(battery)),
                 )
                 .child(image);
+            if hub.admin && crate::mapper::supported(r) {
+                let remote = r.clone();
+                tile = tile.child(button(
+                    format!("map{i}"),
+                    "Map buttons",
+                    Style::Selected,
+                    self.may_operate(),
+                    cx,
+                    move |this, _, cx| this.open_map(remote.clone(), cx),
+                ));
+            }
             if self.demo() {
                 let remote = r.clone();
                 tile = tile.child(button(
@@ -1279,7 +1313,12 @@ impl Companion {
                     move |this, _, cx| {
                         let key = remotes::KeyPress {
                             slot: None,
-                            button: "VolumeUp".into(),
+                            button: if remote.kind == remotes::Kind::Ps3 {
+                                "play"
+                            } else {
+                                "VolumeUp"
+                            }
+                            .into(),
                             press: true,
                             source: remotes::KeySource::Rf,
                         };
@@ -1293,13 +1332,29 @@ impl Companion {
         stack()
             .p_6()
             .gap_4()
-            .child(title("Remotes"))
+            .child(
+                line()
+                    .flex_wrap()
+                    .gap_3()
+                    .justify_between()
+                    .child(title("Remotes"))
+                    .when(hub.admin, |v| {
+                        v.child(button(
+                            "add-remotes",
+                            "Add or manage remotes",
+                            Style::Accent,
+                            self.may_operate(),
+                            cx,
+                            |this, _, cx| this.open_equipment(Area::Remotes, cx),
+                        ))
+                    }),
+            )
             .child(small(if self.demo() {
                 "Simulate a key to see live feedback."
             } else if !self.live {
                 "Live key feedback needs the Hub’s event connection."
             } else {
-                "Press any button on a paired remote to test it. Pair new remotes in Setup."
+                "Press any button on a paired remote to test it."
             }))
             .when_some(self.remote_feedback.last.as_ref(), |v, (name, key)| {
                 v.child(

@@ -1,5 +1,32 @@
 import AppleHubKit
+import DeviceLibrary
 import SwiftUI
+
+#if HNG_INPUT
+  import HNGInput
+
+  func renderInput(_ input: Data) throws -> Data {
+    guard let buffer = String(decoding: input, as: UTF8.self).withCString(hng_render_map) else {
+      throw HubError.invalidResponse
+    }
+    defer { free(buffer) }
+    return Data(bytes: buffer, count: strlen(buffer))
+  }
+
+  private struct PairingIntent {
+    let title: String
+    let action: Action
+    let hub: HubClient
+    var adding: Bool {
+      if case .radio = action { return true }
+      return false
+    }
+  }
+  private struct MappingTarget: Identifiable {
+    let id: Int
+    let hub: HubClient
+  }
+#endif
 
 struct Photo: Decodable {
   let width, height: CGFloat
@@ -29,6 +56,10 @@ struct Photo: Decodable {
 }
 struct Handsets: View {
   @Environment(Session.self) var s
+  #if HNG_INPUT
+    @State private var target: MappingTarget?
+    @State private var intent: PairingIntent?
+  #endif
   @State var confirm = false
   var body: some View {
     ScrollView {
@@ -48,7 +79,8 @@ struct Handsets: View {
                 r.id, r.model,
                 r.name == r.model
                   ? r.model.replacingOccurrences(of: "_", with: " ").capitalized : r.name,
-                "Slot \(r.id)" + (r.battery.map { "   •   \($0)% battery" } ?? ""))
+                "Slot \(r.id) • \(r.linkSummary)"
+                  + (r.battery.map { "   •   \($0)% battery" } ?? ""))
             }
             if let bt = s.bluetooth {
               if bt.paired {
@@ -58,6 +90,13 @@ struct Handsets: View {
               }
             }
           }
+          #if HNG_INPUT
+            if let api = s.api {
+              Button("Add Harmony remote…") {
+                intent = PairingIntent(title: "Pair a Harmony remote?", action: .radio, hub: api)
+              }.disabled(!s.canControl || s.bluetooth?.pairing == true)
+            }
+          #endif
           if let bt = s.bluetooth, !bt.paired {
             HStack(spacing: 18) {
               product("ps3-bd").resizable().scaledToFit().frame(height: 92)
@@ -79,7 +118,37 @@ struct Handsets: View {
           Text("Sign in as an administrator to manage handsets.")
         }
       }.padding(28)
-    }.alert("Pair a PS3 remote with this Hub?", isPresented: $confirm) {
+    }
+    #if HNG_INPUT
+      .alert(
+        intent?.title ?? "",
+        isPresented: Binding(get: { intent != nil }, set: { if !$0 { intent = nil } }),
+        presenting: intent
+      ) { item in
+        Button("Cancel", role: .cancel) {}
+        Button(item.adding ? "Pair" : "Unpair", role: item.adding ? nil : .destructive) {
+          Task { if s.api === item.hub { await s.perform(item.action) } }
+        }
+      } message: { item in
+        Text(
+          item.adding
+            ? "Hold Menu and Mute together or open RF Pairing on the remote."
+            : "This removes the handset from this Hub. You’ll need to pair it again to use it.")
+      }
+      .sheet(item: $target) { item in
+        InputMapper(
+          slot: item.id,
+          request: { route, body in
+            guard s.api === item.hub else { throw CancellationError() }
+            if route == "input-preview", let body {
+              return try await Task.detached { try renderInput(body) }.value
+            }
+            return try await item.hub.mapperRequest(route, slot: item.id, payload: body)
+          }, close: { target = nil }
+        ).frame(width: 840, height: 665)
+      }
+    #endif
+    .alert("Pair a PS3 remote with this Hub?", isPresented: $confirm) {
       Button("Cancel", role: .cancel) {}
       Button("Pair") { Task { await s.perform(.pair) } }
     }
@@ -112,6 +181,23 @@ struct Handsets: View {
         names[last.lowercased()].map { $0 + " • " + last.uppercased() }
           ?? (last.isEmpty ? "Waiting for a press" : last)
       ).foregroundStyle(ice).fontWeight(.medium)
+      #if HNG_INPUT
+        if let api = s.api, slot > 0 || model == "ps3-bd" {
+          Button("Unpair…", role: .destructive) {
+            if let r = s.remotes.first(where: { $0.id == slot && $0.removable }) {
+              intent = PairingIntent(title: "Unpair \(title)?", action: .removeRadio(r), hub: api)
+            } else if slot == 0, let bt = s.bluetooth, bt.paired {
+              intent = PairingIntent(title: "Unpair \(title)?", action: .removePS3(bt), hub: api)
+            }
+          }.disabled(
+            !s.canControl
+              || (slot > 0 && !s.remotes.contains(where: { $0.id == slot && $0.removable })))
+        }
+        if Photo.all[asset] != nil, let api = s.api, slot > 0 || model == "ps3-bd" {
+          Button("Map buttons") { target = MappingTarget(id: slot, hub: api) }
+            .buttonStyle(.borderedProminent).disabled(!s.canControl)
+        }
+      #endif
     }.padding(18).frame(maxWidth: .infinity).background(
       ink.gradient, in: RoundedRectangle(cornerRadius: 20)
     ).environment(\.colorScheme, .dark)

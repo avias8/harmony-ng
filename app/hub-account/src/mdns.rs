@@ -2,7 +2,7 @@
 //! address as well as multicast. See payload/source/hub_mdns.c.
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, UdpSocket};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The service the Hub advertises.
 pub const SERVICE: &str = "_harmony-ng._tcp.local";
@@ -19,6 +19,39 @@ pub struct FoundHub {
     pub version: Option<String>,
     /// Sign-in is on.
     pub auth: bool,
+    /// Unauthenticated display hint. Never used in target or credential checks.
+    pub ram: Option<RamHint>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RamHint {
+    mb: u8,
+    expires: Instant,
+}
+
+impl RamHint {
+    pub fn new(mb: u8, ttl: u32) -> Option<Self> {
+        if !matches!(mb, 32 | 64) || ttl == 0 {
+            return None;
+        }
+        // Match the Apple discovery window and respect shorter TXT lifetimes.
+        Some(Self {
+            mb,
+            expires: Instant::now() + Duration::from_secs(ttl.min(60).into()),
+        })
+    }
+    pub fn current(self) -> Option<u8> {
+        (Instant::now() < self.expires).then_some(self.mb)
+    }
+}
+
+impl FoundHub {
+    pub fn ram_mb(&self) -> Option<u8> {
+        self.ram.and_then(RamHint::current)
+    }
+    pub fn ram_label(&self) -> &'static str {
+        super::ram::label(self.ram_mb())
+    }
 }
 
 /// The question: a PTR question for [`SERVICE`], asking for a unicast answer.
@@ -67,6 +100,9 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
     let mut txt: HashMap<String, String> = HashMap::new();
     let mut address = None;
     let mut service_port = None;
+    let mut ram = None;
+    let mut seen_ram = false;
+    let mut txt_records = 0;
     let mut names = RecordNames::default();
     for _ in 0..records {
         let owner = at;
@@ -89,6 +125,7 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
                 service_port = Some(u16::from_be_bytes([data[4], data[5]]));
             }
             16 => {
+                txt_records += 1;
                 let mut rest = data;
                 while let [len, tail @ ..] = rest {
                     let len = usize::from(*len);
@@ -96,9 +133,24 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
                         if directed {
                             return None;
                         }
+                        ram = None;
                         break;
                     };
-                    if let Ok(item) = std::str::from_utf8(item) {
+                    // Read the raw item before UTF-8 decoding. Duplicate keys, even
+                    // with different case or malformed bytes, invalidate only the hint.
+                    if item
+                        .split(|b| *b == b'=')
+                        .next()?
+                        .eq_ignore_ascii_case(b"ram_mb")
+                    {
+                        let ttl = u32::from_be_bytes(packet.get(at + 4..at + 8)?.try_into().ok()?);
+                        ram = match (seen_ram, item) {
+                            (false, b"ram_mb=32") => RamHint::new(32, ttl),
+                            (false, b"ram_mb=64") => RamHint::new(64, ttl),
+                            _ => None,
+                        };
+                        seen_ram = true;
+                    } else if let Ok(item) = std::str::from_utf8(item) {
                         if let Some((key, value)) = item.split_once('=') {
                             if directed && matches!(key, "id" | "auth") && txt.contains_key(key) {
                                 return None;
@@ -131,6 +183,11 @@ fn parse_answer(packet: &[u8], from: Ipv4Addr, directed: bool) -> Option<FoundHu
         names.verify(&id)?;
     }
     Some(FoundHub {
+        ram: if txt_records == 1 && super::valid_id(&id) {
+            ram
+        } else {
+            None
+        },
         id,
         name: txt
             .remove("name")
@@ -331,6 +388,54 @@ mod tests {
         record(&instance, 16, &body);
         record(&host, 1, &PEER.octets());
         msg
+    }
+
+    #[test]
+    fn capacity_is_optional_exact_fresh_and_never_changes_credential_selection() {
+        for (item, expected) in [
+            ("ram_mb=32", Some(32)),
+            ("ram_mb=64", Some(64)),
+            ("ram_mb=0", None),
+            ("ram_mb=032", None),
+            ("ram_mb=64 ", None),
+            ("RAM_MB=64", None),
+            ("ram_mb=32.0", None),
+            ("ram_mb=128", None),
+            ("ram_mb=", None),
+            ("ram_mb", None),
+            ("ram_mb=+32", None),
+            ("other=64", None),
+        ] {
+            let packet = answer(&["id=unit-a", "auth=1", item], 8089);
+            for hub in [
+                read_answer(&packet, PEER),
+                checked_answer(&packet, PEER, ID),
+            ] {
+                let hub = hub.unwrap();
+                assert!(hub.auth && hub.id == "unit-a");
+                assert_eq!(hub.ram_mb(), expected, "{item}");
+            }
+        }
+        for item in ["ram_mb=32", "ram_mb=64", "RAM_MB=x", "ram_mb"] {
+            let packet = answer(&["id=unit-a", "auth=1", "ram_mb=32", item], 8089);
+            assert_eq!(read_answer(&packet, PEER).unwrap().ram_mb(), None);
+        }
+        let mut packet = answer(&["id=unit-a", "auth=1", "ram_mb=32"], 8089);
+        let i = packet.windows(9).position(|w| w == b"ram_mb=32").unwrap();
+        packet[i + 8] = 255;
+        assert_eq!(read_answer(&packet, PEER).unwrap().ram_mb(), None);
+        packet[i + 8] = b'2';
+        let i = packet
+            .windows(8)
+            .position(|w| w == [0, 16, 0, 1, 0, 0, 0, 30])
+            .unwrap();
+        packet[i + 7] = 0;
+        assert_eq!(read_answer(&packet, PEER).unwrap().ram_mb(), None);
+        let stale = RamHint {
+            mb: 64,
+            expires: Instant::now(),
+        };
+        assert_eq!(stale.current(), None);
     }
 
     #[test]

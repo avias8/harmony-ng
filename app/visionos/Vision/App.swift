@@ -24,6 +24,7 @@ struct HarmonyVision: App {
 
 struct Dashboard: View {
     @EnvironmentObject var hub: Session
+    @State private var editor: RenameTarget?
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -32,10 +33,14 @@ struct Dashboard: View {
                 Button { hub.leave() } label: {
                     Label("Switch Hubs", systemImage: "chevron.left")
                 }
+                .disabled(hub.working)
                 Spacer()
                 VStack {
+                    if let policy = hub.status?.policy { Text(policy.detail).font(.caption) }
                     Text(hub.status?.name ?? "").font(.title2.bold())
-                    if hub.offline { Text("Reconnecting…").foregroundStyle(.orange) }
+                    if let feedback = hub.feedback { Label(feedback, systemImage: "av.remote").foregroundStyle(.mint) }
+                    Text(hub.status?.ramLabel ?? "RAM unknown").font(.caption).foregroundStyle(.secondary)
+                    if hub.offline { Text("Hub unavailable. Reconnecting…").foregroundStyle(.orange) }
                     else { Text(hub.origin).foregroundStyle(.secondary) }
                 }.lineLimit(1)
                 Spacer()
@@ -64,6 +69,10 @@ struct Dashboard: View {
             }
         }
         .padding(28)
+        .sheet(item: $editor) { target in
+            RenameSheet(target: target)
+        }
+        .task(id: phase) { if phase == .active { await hub.listen() } }
         .task(id: phase) { if phase == .active { await hub.monitor() } }
     }
 
@@ -94,6 +103,11 @@ struct Dashboard: View {
                 }
                 .buttonStyle(.plain).hoverEffect(.highlight)
                 .disabled(hub.working || hub.current?.transitioning == true)
+                .contextMenu {
+                    if hub.status?.isAdmin == true, hub.status?.identity != nil, activity.settings != nil {
+                        Button("Rename activity") { editor = RenameTarget(activity: activity, device: nil) }
+                    }
+                }
             }
         }.padding(8)
     }
@@ -121,7 +135,47 @@ struct Dashboard: View {
                         if hub.device?.id == item.id { Image(systemName: "checkmark").foregroundStyle(.mint) }
                     }.frame(minHeight: 58)
                 }
+                .contextMenu {
+                    if hub.status?.isAdmin == true, hub.status?.identity != nil {
+                        Button("Rename device") { editor = RenameTarget(activity: nil, device: item) }
+                    }
+                }
             }
         }.padding(8)
+    }
+}
+
+private struct RenameTarget: Identifiable {
+    let id = UUID()
+    let activity: Activity?
+    let device: Device?
+    var name: String { activity?.name ?? device?.name ?? "" }
+}
+
+private struct RenameSheet: View {
+    let target: RenameTarget
+    @EnvironmentObject var hub: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var failed = false
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text(target.name).font(.title)
+            TextField("New name", text: $name).textFieldStyle(.roundedBorder)
+            if failed { Text("Change unconfirmed. Refresh before trying again.").foregroundStyle(.orange) }
+            HStack {
+                Button("Cancel") { dismiss() }
+                Button("Save name") {
+                    Task {
+                        if await hub.rename(activity: target.activity, device: target.device, to: name) { dismiss() }
+                        else { failed = true }
+                    }
+                }.buttonStyle(.borderedProminent)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == target.name || failed)
+            }
+        }.disabled(hub.working).padding(44).frame(width: 540)
+            .interactiveDismissDisabled(hub.working || name != target.name)
+            .onAppear { name = target.name }
     }
 }

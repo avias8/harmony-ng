@@ -36,6 +36,8 @@ pub struct Plugins {
     /// The Hub's sign-in is off: the turn-on form comes first.
     sign_in_off: bool,
     on_hub: Option<OnHub>,
+    show_usage: bool,
+    expanded: Option<String>,
     entries: Vec<Entry>,
     busy: Option<Busy>,
     problem: Option<Stop>,
@@ -59,6 +61,8 @@ impl Plugins {
                 .new(|cx| TextInput::new("Password again", TextContentType::NewPassword, cx)),
             sign_in_off: false,
             on_hub: None,
+            show_usage: false,
+            expanded: None,
             entries: Vec::new(),
             busy: None,
             problem: None,
@@ -404,7 +408,7 @@ impl HngApp {
 
     // ---- Views ------------------------------------------------------------------------------
 
-    pub(super) fn plugins_view(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn plugins_view(&mut self, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = &self.plugins;
         if p.busy == Some(Busy::Looking) {
             return heading(p.title(), format!("Looking at {}…", self.hub_name)).into_any_element();
@@ -418,27 +422,122 @@ impl HngApp {
         if p.sign_in_off {
             return self.plugins_turn_on_view(cx).into_any_element();
         }
-        self.plugins_list(cx).into_any_element()
+        self.plugins_list(width, cx).into_any_element()
     }
 
-    fn plugins_list(&mut self, cx: &mut Context<Self>) -> Div {
+    fn plugins_list(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
         let p = &self.plugins;
         let busy = p.busy.clone();
-        let mut body = heading(
-            p.title(),
-            match p.kind {
-                None => "Bring activities and remote buttons into Apple Home or Google Home.",
-                Some(Kind::Remote) => {
-                    "Add input devices to your Hub. Pair Bluetooth remotes in Remotes."
-                }
-                Some(Kind::Device) => "Install a plugin, then connect your device to the Hub.",
-            },
-        );
-        if let Some(storage) = p.on_hub.as_ref().and_then(|h| h.storage) {
-            body = body.child(details(vec![
-                ("Hub", self.hub_name.to_string()),
-                ("Free for plugins", plugins::shown_size(storage.free_bytes)),
-            ]));
+        let mut body =
+            div().flex().flex_col().gap_3().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(ui::screen_title(p.title()))
+                    .when(busy.is_none(), |v| {
+                        v.child(
+                            ui::button("plugins-refresh", "Refresh", Tone::Tonal)
+                                .bg(theme::canvas())
+                                .text_color(theme::accent())
+                                .px_2()
+                                .h(px(44.))
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.look_for_plugins(cx)
+                                })),
+                        )
+                    }),
+            );
+        if let Some(on) = &p.on_hub {
+            let count = p
+                .entries
+                .iter()
+                .filter(|e| e.kind() == p.kind && e.installed.is_some())
+                .count();
+            body = body.child(
+                ui::hub_panel(0x155879)
+                    .flex_row_reverse()
+                    .py_4()
+                    .child(ui::hub_art(85.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_size(px(21.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(self.hub_name.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .text_color(theme::on_accent_container())
+                                    .child(match count {
+                                        0 => "No plugins installed".into(),
+                                        1 => "1 plugin installed".into(),
+                                        n => format!("{n} plugins installed"),
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::accent())
+                                    .child(if p.show_usage {
+                                        "Hide details"
+                                    } else {
+                                        "Hub details"
+                                    })
+                                    .child(ui::icon(
+                                        if p.show_usage {
+                                            "chevron-up"
+                                        } else {
+                                            "chevron-down"
+                                        },
+                                        16.,
+                                        theme::accent(),
+                                    )),
+                            ),
+                    )
+                    .id("hub-usage")
+                    .active(|v| v.opacity(0.8))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.plugins.show_usage = !this.plugins.show_usage;
+                        cx.notify()
+                    })),
+            );
+            if p.show_usage {
+                body = body.child(
+                    card()
+                        .gap_3()
+                        .child(meter(
+                            "Storage",
+                            on.storage_usage(),
+                            on.storage.map(|s| (s.total_bytes, s.free_bytes)),
+                            theme::accent(),
+                        ))
+                        .child(meter(
+                            "Memory",
+                            on.resources.memory_usage(),
+                            on.resources.memory_bytes(),
+                            theme::live(),
+                        )),
+                );
+            }
+        }
+        if p.kind != Some(Kind::Device) {
+            body = body.child(ui::subtitle(if p.kind.is_none() {
+                "Connect your activities and buttons to Apple Home or Google Home."
+            } else {
+                "Pair Bluetooth handsets in Remotes."
+            }));
         }
         if let Some(stop) = p.problem.clone() {
             body = body.child(self.stop_card(stop, cx));
@@ -497,39 +596,57 @@ impl HngApp {
                 body=body.child(ui::subtitle("No remote plugins available. Older Hubs may support PS3 pairing directly in Remotes."));
             }
         }
-        for (i, entry) in p
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.kind() == p.kind)
-        {
-            if entry.id() == PS3_BD_REMOTE_ID && action.is_some() && entry.installed.is_none() {
-                continue;
+        let split = width >= 740.;
+        let mut sections = div().flex().gap_4().when(!split, |d| d.flex_col());
+        for installed in [true, false] {
+            let mut group = div()
+                .flex()
+                .flex_col()
+                .rounded(px(20.))
+                .bg(theme::card())
+                .overflow_hidden();
+            let mut n = 0;
+            for (i, entry) in p
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.kind() == p.kind && e.installed.is_some() == installed)
+            {
+                if entry.id() == PS3_BD_REMOTE_ID && action.is_some() && !installed {
+                    continue;
+                }
+                if n > 0 {
+                    group = group.child(div().ml(px(70.)).h(px(1.)).bg(theme::border()));
+                }
+                group = group.child(plugin_row(
+                    i,
+                    entry,
+                    busy.as_ref(),
+                    p.removing == Some(i),
+                    p,
+                    cx,
+                ));
+                n += 1;
             }
-            body = body.child(plugin_row(
-                i,
-                entry,
-                busy.as_ref(),
-                p.removing == Some(i),
-                cx,
-            ));
+            if n > 0 {
+                let section = div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .when(split, |d| d.flex_1().min_w_0())
+                    .child(
+                        div()
+                            .pt_2()
+                            .px_1()
+                            .text_size(px(18.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(if installed { "Installed" } else { "Discover" }),
+                    )
+                    .child(group);
+                sections = sections.child(section);
+            }
         }
-        if busy.is_none() {
-            body = body.child(
-                ui::button("plugins-refresh", "Refresh", Tone::Tonal)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.look_for_plugins(cx))),
-            )
-        }
-        body.child(
-            ui::button("plugins-done", "Done", Tone::Filled)
-                .mt_2()
-                .when(busy.is_some(), |b| b.opacity(0.5))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    if this.plugins.busy.is_none() {
-                        this.close_plugins(cx)
-                    }
-                })),
-        )
+        body.child(sections)
     }
 
     fn plugins_turn_on_view(&mut self, cx: &mut Context<Self>) -> Div {
@@ -655,29 +772,69 @@ fn row_title(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// Label and value pairs, as the desktop app's details card.
-fn details(rows: Vec<(&'static str, String)>) -> Div {
-    let mut list = card().gap_1();
-    for (label, value) in rows {
-        list = list.child(
+fn meter(name: &'static str, usage: String, bytes: Option<(u64, u64)>, tint: gpui::Hsla) -> Div {
+    let mut v = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
             div()
-                .flex()
-                .justify_between()
-                .gap_3()
-                .text_size(px(size::BODY))
-                .child(div().text_color(theme::muted()).child(label))
-                .child(div().flex_1().min_w_0().text_right().child(value)),
+                .text_size(px(15.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(name),
+        )
+        .child(
+            div()
+                .text_color(theme::muted())
+                .text_size(px(13.))
+                .child(usage),
+        );
+    if let Some((total, free)) = bytes.filter(|(t, f)| *t > 0 && f <= t) {
+        v = v.child(
+            div()
+                .mt_1()
+                .h(px(6.))
+                .rounded_full()
+                .bg(theme::key_raised())
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .bg(tint)
+                        .w(gpui::relative((total - free) as f32 / total as f32)),
+                ),
         );
     }
-    list
+    v
 }
 
-/// One plugin: its name, version and state, what it does, and its buttons.
+fn tile(entry: &Entry) -> Div {
+    let name = entry.name().to_ascii_lowercase();
+    let (icon, color) = match entry.kind() {
+        None => ("home", theme::live()),
+        Some(Kind::Remote) => ("remote", gpui::rgb(0xc4a5ff).into()),
+        _ if name.contains("receiver") || name.contains("audio") => ("volume", theme::live()),
+        _ if name.contains("player") => ("movie", gpui::rgb(0xfdbb83).into()),
+        _ if name.contains("tv") => ("tv", theme::accent()),
+        _ => ("signal", gpui::rgb(0xb5baff).into()),
+    };
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(13.))
+        .size(px(44.))
+        .bg(color.opacity(0.13))
+        .child(ui::icon(icon, 24., color))
+}
+
 fn plugin_row(
     index: usize,
     entry: &Entry,
     busy: Option<&Busy>,
     confirming: bool,
+    p: &Plugins,
     cx: &mut Context<HngApp>,
 ) -> Div {
     let incompatible = hng_plugins::text::incompatible(entry);
@@ -686,17 +843,127 @@ fn plugin_row(
         _ => None,
     });
     let free_hand = busy.is_none();
-    let mut row = card().child(row_title(entry.name().to_owned())).child(
+    let advice = p
+        .on_hub
+        .as_ref()
+        .map(|h| h.advice(entry))
+        .unwrap_or_default();
+    let expanded = confirming || p.expanded.as_deref() == Some(entry.id());
+    let id = entry.id().to_owned();
+    let (label, tint) = if !advice.label.is_empty() {
+        let color = match advice.label {
+            "Likely to fit" => theme::live(),
+            "Not enough space" => theme::error(),
+            "Memory may be too low" => theme::warning(),
+            _ => theme::muted(),
+        };
+        (advice.label.to_owned(), color)
+    } else if let Some(item) = entry.installed.as_ref().filter(|i| {
+        i.running
+            && i.compatible
+            && i.enabled
+            && !matches!(entry.state(), State::OtherSource { .. })
+    }) {
+        (format!("Running · v{}", item.version), theme::live())
+    } else {
+        (hng_plugins::text::row_line(entry), theme::muted())
+    };
+    let mut head = div().flex().items_center().gap_2().child(
         div()
-            .text_size(px(size::CAPTION))
-            .text_color(theme::muted())
-            .child(hng_plugins::text::row_line(entry)),
+            .id(("plugin-info", index))
+            .flex()
+            .items_center()
+            .gap_3()
+            .flex_1()
+            .min_w_0()
+            .child(tile(entry))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(16.))
+                            .child(entry.name().to_owned()),
+                    )
+                    .child(div().text_size(px(13.)).text_color(tint).child(label)),
+            )
+            .child(ui::icon(
+                if expanded {
+                    "chevron-up"
+                } else {
+                    "chevron-down"
+                },
+                16.,
+                theme::muted(),
+            ))
+            .active(|v| v.opacity(0.7))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if this.plugins.busy.is_none() {
+                    this.plugins.removing = None;
+                    this.plugins.expanded = if expanded { None } else { Some(id.clone()) };
+                    cx.notify()
+                }
+            })),
     );
-    if !entry.description().is_empty() {
+    let protected = entry.protected_apple_tv();
+    if !protected && !confirming {
+        if let Some(label) = hng_plugins::text::install_button(entry) {
+            let enabled = free_hand && incompatible.is_none() && !advice.blocked;
+            if enabled {
+                head = head.child(
+                    ui::button(("plugin-install", index), label, Tone::Tonal)
+                        .px_3()
+                        .h(px(44.))
+                        .flex_none()
+                        .text_color(theme::accent())
+                        .bg(theme::accent_container().opacity(0.45))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.plugin_install(index, cx)
+                        })),
+                );
+            }
+        } else if free_hand
+            && entry
+                .device_setup()
+                .is_some_and(|(p, _)| p.compatible && p.running && p.enabled)
+        {
+            head =
+                head.child(
+                    ui::button(("device-setup", index), "Set up", Tone::Tonal)
+                        .h(px(44.))
+                        .px_3()
+                        .flex_none()
+                        .text_color(theme::accent())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.start_device(index, cx)
+                        })),
+                );
+        }
+    }
+    let mut row = div().flex().flex_col().p_4().gap_2().child(head);
+    if expanded {
+        if !advice.label.is_empty() {
+            row = row.child(ui::subtitle(hng_plugins::text::row_line(entry)));
+        }
+        if !entry.description().is_empty() {
+            row = row.child(
+                div()
+                    .text_size(px(size::BODY))
+                    .child(entry.description().to_owned()),
+            );
+        }
+    }
+    if (expanded || p.show_usage) && !advice.detail.is_empty() {
         row = row.child(
             div()
-                .text_size(px(size::BODY))
-                .child(entry.description().to_owned()),
+                .text_size(px(13.))
+                .text_color(theme::muted())
+                .child(advice.detail),
         );
     }
     if let Some(why) = incompatible.clone() {
@@ -719,13 +986,16 @@ fn plugin_row(
         ));
     }
     let mut buttons = div().flex().flex_col().gap_2().pt_1();
-    if free_hand
+    if expanded
+        && !confirming
+        && free_hand
+        && hng_plugins::text::install_button(entry).is_some()
         && entry
             .device_setup()
             .is_some_and(|(p, _)| p.compatible && p.running && p.enabled)
     {
         buttons = buttons.child(
-            ui::button(("device-setup", index), "Set up device", Tone::Filled).on_click(
+            ui::button(("device-setup", index), "Set up device", Tone::Tonal).on_click(
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.start_device(index, cx)),
             ),
         );
@@ -750,24 +1020,9 @@ fn plugin_row(
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_plugins(cx))),
         );
     }
-    if let Some(label) = hng_plugins::text::install_button(entry) {
-        let enabled = free_hand && incompatible.is_none();
-        buttons = buttons.child(
-            ui::button(("plugin-install", index), label, Tone::Filled)
-                .h(px(40.))
-                .when(!enabled, |b| b.opacity(0.4))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if enabled {
-                        this.plugin_install(index, cx)
-                    }
-                })),
-        );
-    }
-    if entry.installed.is_some() {
+    if expanded && entry.installed.is_some() {
         if confirming {
-            row = row.child(ui::subtitle(
-                hng_plugins::text::removal_warning(entry.id()),
-            ));
+            row = row.child(ui::subtitle(hng_plugins::text::removal_warning(entry.id())));
             buttons = buttons.child(ui::button("cancel-remove", "Cancel", Tone::Tonal).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.plugins.removing = None;
@@ -794,7 +1049,11 @@ fn plugin_row(
             })),
         );
     }
-    row.child(buttons)
+    if expanded || entry.kind().is_none() || entry.id() == PS3_BD_REMOTE_ID {
+        row.child(buttons)
+    } else {
+        row
+    }
 }
 
 // Deterministic simulator layouts. No Hub, discovery, Keychain access or credentials.
@@ -810,9 +1069,11 @@ impl HngApp {
             "matter" | "codes" => None,
             _ => return false,
         };
-        let hub:OnHub=serde_json::from_value(serde_json::json!({
+        let mut hub=OnHub::inventory(&serde_json::json!({
+            "storage":{"total_bytes":10485760,"free_bytes":2700000},
+            "mem_total_kb":61440,"mem_available_kb":8192,
             "platform":"v4","ipv6_available":true,"bundled":["ps3-bd-remote"],
-            "plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.1.0","enabled":true,"running":true,
+            "plugins":[{"size_bytes":216000,"rss_kb":640,"id":"apple-tv","name":"Apple TV","version":"1.1.0","enabled":true,"running":true,
             "manifest":{"homepage":"https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv","pairing":{"type":"pin_display","pin_length":4}},
             "device_definition":{"display_name":"Apple TV","config_fields":[{"key":"host","label":"IP address or hostname","placeholder":"tv.local"},{"key":"port","type":"number","label":"Port (optional)","placeholder":"Automatic"},{"key":"mac","label":"MAC address","placeholder":"Learned automatically"}],"default_commands":[{"name":"Play"}]}},
             {"id":"harmony-matter","name":"Matter","version":"0.3.1","enabled":true,"running":true}]
@@ -821,7 +1082,19 @@ impl HngApp {
         self.screen = Screen::Plugins;
         let p = &mut self.plugins;
         p.kind = kind;
-        p.entries = hng_plugins::release_library(vec![], &hub);
+        p.show_usage = std::env::var_os("HNG_PLUGIN_DETAILS").is_some();
+        if std::env::var_os("HNG_PLUGIN_EXPAND").is_some() {
+            p.expanded = Some("apple-tv".into());
+        }
+        let market = serde_json::json!({"marketplace":[
+            {"id":"demo-audio","name":"Network receiver","version":"1.0","download_url":"https://example.invalid/audio","sha256":"a".repeat(64),"unpacked_bytes":524288,"ram_required_kb":1024},
+            {"id":"demo-player","name":"Media player","version":"1.0","download_url":"https://example.invalid/player","sha256":"b".repeat(64),"unpacked_bytes":3145728}
+        ]});
+        hub.resources.market(&market);
+        p.entries = hng_plugins::release_library(
+            serde_json::from_value(market["marketplace"].clone()).unwrap(),
+            &hub,
+        );
         p.on_hub = Some(hub);
         if scene == "codes" {
             bridge::verify_example();

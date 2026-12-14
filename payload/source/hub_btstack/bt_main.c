@@ -1100,7 +1100,7 @@ int main(int argc, const char *argv[]) {
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
     l2cap_set_security_exempt_handler(ps3_security_exempt);
-    bt_bdr_init(dispatch_button_event);
+    bt_bdr_init(dispatch_bd_button_event);
     hid_device_register_raw_data_callback(bt_bdr_report);
     bt_hid_queue_init();
 

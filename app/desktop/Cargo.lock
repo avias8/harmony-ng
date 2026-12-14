@@ -2933,7 +2933,7 @@ dependencies = [
 
 [[package]]
 name = "hng-desktop"
-version = "0.3.0"
+version = "0.48.0"
 dependencies = [
  "chrono",
  "core-foundation",
@@ -2942,8 +2942,13 @@ dependencies = [
  "gpui_platform",
  "hng-apple-passwords",
  "hng-core",
+ "hng-input-editor",
+ "oo7",
  "rustls",
  "serde_json",
+ "sha2 0.10.9",
+ "smol",
+ "tempfile",
  "tungstenite",
  "unicode-segmentation",
  "ureq",
@@ -2960,6 +2965,18 @@ dependencies = [
  "sha2 0.10.9",
  "windows-sys 0.61.2",
  "zeroize",
+]
+
+[[package]]
+name = "hng-input-editor"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hng-plugins",
+ "hng-remotes",
+ "libc",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

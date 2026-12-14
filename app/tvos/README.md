@@ -1,6 +1,6 @@
 # Harmony-NG for Apple TV
 
-Native SwiftUI configuration app for tvOS 17 and later. Harmony-NG by iranl and contributors. The icon and handset photos come from the existing GPUI iOS app. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 5.
+Native SwiftUI control and configuration app for tvOS 17 and later. Harmony-NG by iranl and contributors. The icon and handset photos come from the existing GPUI iOS app. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 5.
 
 Open [HarmonyTV.xcodeproj](HarmonyTV.xcodeproj) with Xcode and choose the HarmonyTV scheme. Regenerate with `xcodegen generate` here after changing project.yml or adding source files.
 
@@ -23,7 +23,13 @@ xcodebuild -project HarmonyTV.xcodeproj -scheme HarmonyTV \
   -derivedDataPath /tmp/harmony-tv-sim CODE_SIGNING_ALLOWED=NO test
 ```
 
-For manual testing launch Debug with the argument `-fixture`. Optionally append `Devices`, `Remotes` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub. The mock expects the synthetic username `admin` and password `test123`. Open the focused password field with Select, enter the fixture password and dismiss the keyboard. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
+For manual testing launch Debug with the argument `-fixture`. Optionally append `Control`, `Control -direct`, `Devices`, `Remotes` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub. The mock expects the synthetic username `admin` and password `test123`. Open the focused password field with Select, enter the fixture password and dismiss the keyboard. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
+
+## Control a Hub
+
+Control opens first. Move focus to browse, then select an activity to start it. Selecting the running activity returns to its remote. The controls follow the primary RF layout and current activity when accessible. Disabled buttons have no available route. For a combined device, select its explicit command in Devices if an automatic route is ambiguous. Power off asks for confirmation.
+
+Choose a device in the Control list for direct commands. Plugin status appears below the devices when reported. Remotes shows handset status. The Activities and Devices tabs remain configuration tools.
 
 ## Configure a Hub
 
@@ -45,7 +51,7 @@ See [Apple Password AutoFill](../apple-passwords/README.md) for the dedicated Bi
 
 ### Edit your setup
 
-- Move focus down the left list to inspect activities or devices. Select a row to move to its settings. The app has no playback, activity launch, power or device command controls.
+- Move focus down the left list to inspect activities or devices. Select a row to move to its settings.
 - Administrators can create activities, change names and display order, select devices and arrange start and stop sequences. Add commands from included devices or insert delays. Remove dependent steps before excluding a device. Editing a sequence never runs it.
 - For existing devices, edit names, power management, warmup and command delays, and visibility on remotes and in the web Devices tab. Use desktop Setup to provision devices, learn commands and push remote configurations.
 - Done or Back closes a settings page and keeps the draft. Save to Hub writes it and reloads the lists. Discard or Back from the main editor asks before throwing changes away. Use Refresh to pick up changes made elsewhere.

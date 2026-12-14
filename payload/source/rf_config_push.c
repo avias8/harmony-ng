@@ -453,6 +453,16 @@ static void *config_push_once(void *arg) {
                             if (dev_count >= RF_MAX_DEVICES) break;
                             /* Hidden from the remote's device pages and activity cards only */
                             if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d_obj, "hideOnRemote"))) continue;
+                            /* Home Assistant devices only reach a remote that reports the
+                             * ha_bridge capability (docs/API.md 12.3); none does yet. Their
+                             * place in activities' device lists goes with them (3a matches
+                             * this list). */
+                            const cJSON *j_t = cJSON_GetObjectItemCaseSensitive(d_obj, "type");
+                            /* without ha.key a plain device (12.3): sent as any other */
+                            if (cJSON_IsString(j_t) && strcasecmp(j_t->valuestring, "HomeAssistant") == 0 &&
+                                cJSON_IsString(cJSON_GetObjectItemCaseSensitive(
+                                    cJSON_GetObjectItemCaseSensitive(d_obj, "ha"), "key")))
+                                continue;
 
                             cJSON *jid = cJSON_GetObjectItemCaseSensitive(d_obj, "id");
                             cJSON *jname = cJSON_GetObjectItem(d_obj, "name");
@@ -718,7 +728,9 @@ static void *config_push_once(void *arg) {
                 if (entries[i].ctype == RF_CTYPE_SCREEN_BTN || entries[i].ctype == RF_CTYPE_FAVORITE) {
                     uint8_t btn_flags = (uint8_t)((entries[i].width & RF_BTN_WIDTH_MASK) |
                                                   (entries[i].icon_only ? RF_BTN_FLAG_ICON_ONLY : 0) |
-                                                  (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0));
+                                                  (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0) |
+                                                  (entries[i].has_long ? RF_BTN_FLAG_HAS_LONG : 0) |
+                                                  (entries[i].has_double ? RF_BTN_FLAG_HAS_DOUBLE : 0));
                     queue_button_icon(&queue[t], target_slot, btn_count, entries[i].icon, btn_flags,
                                       btn_custom[t], &btn_custom_count[t]);
                 }
@@ -1282,6 +1294,11 @@ static void *config_push_once(void *arg) {
                 int numpad_enabled = 1;
                 cJSON *jnp = cJSON_GetObjectItem(sroot, "numpadEnabled");
                 if (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) numpad_enabled = 0;
+                int key_ack = 0;
+                cJSON *jka = cJSON_GetObjectItem(sroot, "keyAckEnabled");
+                if (!jka) jka = cJSON_GetObjectItem(sroot, "key_ack_enabled");
+                if (jka && (cJSON_IsTrue(jka) || (cJSON_IsNumber(jka) && jka->valueint != 0))) key_ack = 1;
+                if (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) g_slot_key_ack[target_slot - 1] = key_ack;
                 cJSON_Delete(sroot);
                 rf_build_settings_push_ex(&f, target_slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act, touch_sens, remote_mode, btn_backlight, night_start, night_end, usbeth, no_screen, cap_buttons, power_debug, language, theme, layout, physical_nav, font_size, numpad_enabled);
                 push_queue_add(&queue[t], &f);

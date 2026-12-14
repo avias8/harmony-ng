@@ -385,7 +385,11 @@ fn rocker(
 
 /// Four colour keys in a row from `x0` to `x0 + 4w + 3gap` at `y`.
 fn colours(keys: &mut Vec<Key>, names: [&'static [&'static str]; 4], y: f32, x0: f32, w: f32) {
-    let tones = [Tone::Red, Tone::Green, Tone::Yellow, Tone::Blue];
+    let tones = if names[2][0] == "blue" {
+        [Tone::Red, Tone::Green, Tone::Blue, Tone::Yellow]
+    } else {
+        [Tone::Red, Tone::Green, Tone::Yellow, Tone::Blue]
+    };
     let gap = (100.0 - 2.0 * x0 - 4.0 * w) / 3.0;
     for (i, (names, tone)) in names.into_iter().zip(tones).enumerate() {
         keys.push(key(
@@ -934,7 +938,7 @@ pub fn ps3() -> &'static Design {
         }
         colours(
             &mut keys,
-            [&["blue"], &["red"], &["green"], &["yellow"]],
+            [&["red"], &["green"], &["blue"], &["yellow"]],
             90.0,
             12.0,
             15.0,

@@ -128,6 +128,10 @@ impl Backend {
                     address: std::net::Ipv4Addr::new(192, 168, 1, last),
                     version: Some(crate::install::preview_version().to_owned()),
                     auth: true,
+                    ram: hng_core::hub::account::mdns::RamHint::new(
+                        if last == 50 { 32 } else { 64 },
+                        120,
+                    ),
                 };
                 vec![hub("a1", "Living Room", 50), hub("b2", "Theatre Hub", 51)]
             }

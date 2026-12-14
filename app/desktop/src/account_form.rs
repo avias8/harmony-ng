@@ -10,6 +10,21 @@ use hng_core::hub::{
 };
 use zeroize::Zeroizing;
 
+pub fn supports_saved(app: App) -> bool {
+    cfg!(windows) || (cfg!(target_os = "linux") && app == App::Companion)
+}
+
+pub fn accounts(app: App) -> account::Accounts<'static> {
+    #[cfg(target_os = "linux")]
+    if app == App::Companion {
+        return account::Accounts {
+            vault: &crate::linux_vault::LinuxVault,
+            ..account::desktop(app)
+        };
+    }
+    account::desktop(app)
+}
+
 pub struct Selection {
     pub name: String,
     pub origin: String,
@@ -26,11 +41,11 @@ impl Selection {
     pub fn local(app: App, host: &str, found: Option<&FoundHub>) -> Result<Self, Error> {
         let target = Target::select(host, found)?;
         let mut note = None;
-        let mut can_remember = target.identified() && cfg!(windows);
+        let mut can_remember = target.identified() && supports_saved(app);
         let profiles = if can_remember {
-            account::desktop(app).for_hub(&target).unwrap_or_else(|_| {
+            accounts(app).for_hub(&target).unwrap_or_else(|_| {
                 can_remember = false;
-                note = Some("Windows Credential Manager is unavailable. You can sign in once.");
+                note = Some(Error::Storage.message());
                 Vec::new()
             })
         } else {
@@ -50,7 +65,7 @@ impl Selection {
         })
     }
     /// A manually selected custom endpoint or simulated Hub. Neither looks up
-    /// nor persists any Windows credential.
+    /// nor persists any saved credential.
     pub fn once(name: String, origin: String, encrypted: bool) -> Self {
         Self {
             name,
@@ -87,7 +102,7 @@ impl Selection {
         if self.profiles.len() != 1 {
             return Ok(None);
         }
-        match account::desktop(app).restore(target, self.profiles.first(), attempt) {
+        match accounts(app).restore(target, self.profiles.first(), attempt) {
             Ok(v) => Ok(v),
             Err(e @ (Error::Changed | Error::Cancelled | Error::AuthOff)) => Err(e),
             Err(e) => {
@@ -116,7 +131,7 @@ pub struct Submission {
 impl Submission {
     pub fn authenticate(&self, app: App) -> Result<Access, Error> {
         let hub = self.target.as_ref().ok_or(Error::Address)?;
-        let client = account::desktop(app);
+        let client = accounts(app);
         match &self.choice {
             Choice::Password(mode) => {
                 client.sign_in(hub, &self.username, &self.password, *mode, &self.attempt)
@@ -297,7 +312,11 @@ impl Form {
         let mut actions = div().flex().flex_wrap().gap_2();
         if selection.can_remember {
             content = content.child(info(
-                "On a trusted PC, Windows can save a revocable token for this account.",
+                if cfg!(target_os = "linux") {
+                    "On a trusted computer, Companion can save a revocable token in your desktop keyring."
+                } else {
+                    "On a trusted PC, Windows can save a revocable token for this account."
+                },
             ));
             actions = actions.child(action(
                 "remember-account",

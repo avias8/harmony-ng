@@ -61,6 +61,7 @@ pub enum AfterOpen {
 /// What a known Hub answered on the Hubs screen.
 #[derive(Debug, Clone, PartialEq)]
 enum Look {
+    Unchecked,
     Looking,
     Up,
     Away,
@@ -90,7 +91,7 @@ pub struct HubsState {
     busy: Option<UpdateBusy>,
     /// The update's state could not be read: why.
     update_problem: Option<String>,
-    /// The Hub shows its updates to an admin only.
+    /// Administrator required.
     admin_needed: bool,
     /// The version that ran when this phone started an update, and the run's id.
     started: Option<(Option<String>, Option<String>)>,
@@ -165,9 +166,7 @@ fn space(status: &HubStatus) -> Option<String> {
 /// What an update that failed to start says.
 fn start_problem(e: &HubError) -> String {
     match e {
-        HubError::Unauthorized | HubError::Status(403, _) => {
-            "Only an admin may update the Hub. Sign in as an admin.".into()
-        }
+        HubError::Unauthorized | HubError::Status(403, _) => e.to_string(),
         HubError::Status(409, m) if !m.is_empty() => format!("{m}."),
         HubError::Status(409, _) => "An update is already running.".into(),
         other => format!("{other}."),
@@ -180,6 +179,8 @@ impl HngApp {
     /// Switching hubs ends the local session, including any pending reads.
     pub(super) fn show_hubs(&mut self, cx: &mut Context<Self>) {
         self.leave_remote();
+        self.access_generation += 1;
+        self.temporary_login = false;
         self.hub = None;
         self.login = None;
         self.signing_in = false;
@@ -222,6 +223,9 @@ impl HngApp {
 
     fn probe_hubs(&mut self, cx: &mut Context<Self>) {
         self.hubs.probes.clear();
+        if cfg!(feature = "manual-hub-selection") {
+            return;
+        }
         for saved in self.hubs.saved.clone() {
             let origin = saved.origin;
             self.hubs.looks.insert(origin.clone(), Look::Looking);
@@ -247,10 +251,60 @@ impl HngApp {
     /// Where a Hub that let the phone in goes.
     pub(super) fn hub_opened(&mut self, cx: &mut Context<Self>) {
         match std::mem::take(&mut self.hubs.after_open) {
-            AfterOpen::Remote => self.show_remote(cx),
+            AfterOpen::Remote => {
+                self.show_remote(cx);
+                self.read_selected_hardware(cx);
+            }
             AfterOpen::HubPage => self.open_hub_page(cx),
             AfterOpen::Remotes => self.open_remotes(cx),
         }
+    }
+
+    fn memory_sources(&self) -> crate::discovery::MemorySources {
+        crate::discovery::MemorySources {
+            confirmed: self.picker_memory.confirmed.clone(),
+            nearby: self.found.iter().map(|h| h.memory.clone()).collect(),
+        }
+    }
+
+    // Populate the picker after explicit selection without probing any other Hub.
+    fn read_selected_hardware(&mut self, cx: &mut Context<Self>) {
+        let Some(connection) = self.hub.clone() else { return };
+        let reader = connection.clone();
+        let memory = self.memory_sources();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { reader.status(&memory) }).await;
+            this.update(cx, |this, cx| {
+                if !this.hub.as_ref().is_some_and(|active| active.same_connection(&connection)) {
+                    return;
+                }
+                match result {
+                    Ok(status) => {
+                        this.apply_hardware(&connection.origin, status);
+                        cx.notify();
+                    }
+                    Err(HubError::Unauthorized) => this.session_rejected(cx),
+                    Err(_) => {}
+                }
+            }).ok();
+        }).detach();
+    }
+
+    fn apply_hardware(&mut self, origin: &str, status: HubStatus) {
+        self.picker_memory.observe(
+            origin,
+            status.authenticated_id.as_deref(),
+            status.confirmed_id.as_ref().map(|_| status.ram),
+        );
+        if let Some(name) = status.hub_name.as_deref().filter(|n| !n.trim().is_empty()) {
+            store::name_hub(origin, name);
+            self.hub_name = name.to_string().into();
+        }
+        self.hubs.status = Some(status);
+    }
+
+    pub(super) fn selected_ram(&self) -> Option<&'static str> {
+        self.hubs.status.as_ref().map(|status| status.ram)
     }
 
     pub(super) fn hubs_back(&mut self, cx: &mut Context<Self>) {
@@ -278,11 +332,14 @@ impl HngApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let (dot, state, tint) = match look {
+            Look::Unchecked => (theme::muted(), "Saved", 0x344256),
             Look::Up => (theme::live(), "Online", 0x175672),
             Look::Away => (theme::muted(), "Unavailable", 0x344256),
             Look::Looking => (theme::warning(), "Checking…", 0x2b4367),
         };
         let address = store::shown_address(&hub.origin);
+        let saved = self.hubs.saved.iter().any(|h| h.origin == hub.origin);
+        let ram = self.picker_memory.label(&hub.origin, saved, &self.found, Instant::now());
         ui::hub_panel(tint)
             .id(id)
             .active(|d| d.opacity(0.78))
@@ -302,7 +359,8 @@ impl HngApp {
                             .text_size(px(size::SUBTITLE))
                             .text_color(dot)
                             .child(ui::dot(dot))
-                            .child(state),
+                            .child(state)
+                            .child(ui::subtitle(ram)),
                     )
                     .child(
                         div()
@@ -368,7 +426,7 @@ impl HngApp {
         if !saved.is_empty() {
             let mut list = div().flex().flex_col().gap_3();
             for (i, h) in saved.iter().cloned().enumerate() {
-                let look = self.hubs.looks.get(&h.origin).unwrap_or(&Look::Looking);
+                let look = self.hubs.looks.get(&h.origin).unwrap_or(&Look::Unchecked);
                 list = list.child(self.hub_card(("saved-hub", i), h, look, cx));
             }
             body = body.child(ui::section_label("Saved")).child(list);
@@ -485,20 +543,23 @@ impl HngApp {
         h.admin_needed = false;
         cx.notify();
         let origin = hub.origin.clone();
+        let connection = hub.clone();
+        let memory = self.memory_sources();
         let task = cx.spawn(async move |this, cx| {
             let (status, update) = cx
-                .background_spawn(async move { (hub.status(), hub.update_status()) })
+                .background_spawn(async move { (hub.status(&memory), hub.update_status()) })
                 .await;
             this.update(cx, |this, cx| {
+                if !this.hub.as_ref().is_some_and(|active| active.same_connection(&connection)) {
+                    return;
+                }
                 let h = &mut this.hubs;
                 h.busy = None;
+                if matches!(status, Err(HubError::Unauthorized)) {
+                    return this.session_rejected(cx);
+                }
                 if let Ok(status) = status {
-                    if let Some(name) = status.hub_name.as_deref().filter(|n| !n.trim().is_empty())
-                    {
-                        store::name_hub(&origin, name);
-                        this.hub_name = name.to_string().into();
-                    }
-                    this.hubs.status = Some(status);
+                    this.apply_hardware(&origin, status);
                 }
                 let h = &mut this.hubs;
                 match update {
@@ -509,7 +570,11 @@ impl HngApp {
                             this.follow_update(cx);
                         }
                     }
-                    Err(HubError::Unauthorized | HubError::Status(403, _)) => h.admin_needed = true,
+                    Err(HubError::Unauthorized) => return this.session_rejected(cx),
+                    Err(e @ HubError::Status(403, _)) => {
+                        super::announce_status(&e);
+                        h.admin_needed = true;
+                    }
                     Err(e) => h.update_problem = Some(e.to_string()),
                 }
                 cx.notify();
@@ -543,7 +608,11 @@ impl HngApp {
                 h.busy = None;
                 match checked {
                     Ok(status) => h.update = Some(status),
-                    Err(HubError::Unauthorized | HubError::Status(403, _)) => h.admin_needed = true,
+                    Err(HubError::Unauthorized) => return this.session_rejected(cx),
+                    Err(e @ HubError::Status(403, _)) => {
+                        super::announce_status(&e);
+                        h.admin_needed = true;
+                    }
                     Err(e) => h.update_problem = Some(format!("The check failed: {e}.")),
                 }
                 cx.notify();
@@ -581,6 +650,7 @@ impl HngApp {
                         }
                         this.follow_update(cx);
                     }
+                    Err(HubError::Unauthorized) => return this.session_rejected(cx),
                     Err(e) => h.update_problem = Some(start_problem(&e)),
                 }
                 cx.notify();
@@ -629,6 +699,15 @@ impl HngApp {
                             }
                             false
                         }
+                        Err(HubError::Unauthorized) => {
+                            this.session_rejected(cx);
+                            return true;
+                        }
+                        Err(e @ HubError::Status(403, _)) => {
+                            super::announce_status(&e);
+                            h.admin_needed = true;
+                            true
+                        }
                         Err(_) => false,
                     };
                     cx.notify();
@@ -648,16 +727,14 @@ impl HngApp {
         }
         self.hubs.confirm = None;
         let Some(hub) = self.hub.take() else { return };
-        if let Some(login) = self.login.take() {
-            let h = hub.clone();
-            cx.background_spawn(async move { h.revoke(&login) })
-                .detach();
-        }
-        store::forget_hub(&hub.origin);
+        let login = self.login.take();
+        self.picker_memory.forget(&hub.origin);
+        let removed = store::forget_hub(&hub.origin);
         self.hubs.looks.remove(&hub.origin);
         self.hub_name = "".into();
         self.loaded = false;
         self.show_hubs(cx);
+        self.finish_sign_out(hub, login, removed, cx);
     }
 
     /// Signs in again, as an admin, and comes back to `then`.
@@ -703,6 +780,9 @@ impl HngApp {
         if let Some(channel) = h.update.as_ref().and_then(|u| u.channel.clone()) {
             facts.push(("Updates", channel_name(&channel)));
         }
+        if let Some(status) = &h.status {
+            facts.push(("Hardware", status.ram.to_owned()));
+        }
         if let Some(space) = h.status.as_ref().and_then(space) {
             facts.push(("Space", space));
         }
@@ -714,6 +794,16 @@ impl HngApp {
             },
         ));
 
+        if let Some(login) = &self.login {
+            if let Some(policy) = login.policy {
+                facts.push(("Session limit", policy.session_limit()));
+                if !policy.pat_expires {
+                    facts.push(("Device tokens", "No automatic expiry".into()));
+                }
+            } else if let Some(seconds) = login.issued_seconds {
+                facts.push(("Session limit", format!("{seconds} s from sign-in")));
+            }
+        }
         let mut actions = div()
             .flex()
             .flex_col()
@@ -752,7 +842,7 @@ impl HngApp {
                     3,
                     "account",
                     "Sign out",
-                    "This phone's token for it is withdrawn",
+                    "Sign out here and ask the Hub to end this access",
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_out(cx))),
             );
@@ -822,7 +912,7 @@ impl HngApp {
             return card
                 .child(title("download", theme::muted(), "Software update".into()))
                 .child(ui::subtitle(
-                    "The Hub shows its updates to an admin only. Sign in with its admin account \
+                    "Administrator required. Sign in with its admin account \
                      to see them and install them.",
                 ))
                 .child(

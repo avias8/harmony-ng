@@ -11,7 +11,7 @@ public struct Command: Sendable, Equatable {
 
 public struct RemoteMapping: Sendable {
     private enum Binding: Sendable {
-        case send(Command), unavailable
+        case send(Command), start(String), stop, unavailable
     }
     private var pages: [String: [String: Binding]] = [:]
     private var devicePages: [String: [String: Binding]] = [:]
@@ -25,7 +25,11 @@ public struct RemoteMapping: Sendable {
         for (page, entry) in entries {
             guard let keys = entry as? Object else { continue }
             pages[page] = keys.mapValues { value in
-                guard let item = value as? Object, (item["action"] as? String ?? "device_cmd") == "device_cmd",
+                guard let item = value as? Object else { return .unavailable }
+                let action = item["action"] as? String ?? item["type"] as? String ?? "device_cmd"
+                if action == "activity_stop" { return .stop }
+                if action == "activity_start", let id = identifier(item["activityId"]) { return .start(id) }
+                guard action == "device_cmd",
                       let id = identifier(item["deviceId"]), let command = item["command"] as? String,
                       !command.isEmpty else { return .unavailable }
                 var result = Command(deviceID: id, name: command)
@@ -36,6 +40,40 @@ public struct RemoteMapping: Sendable {
             }
         }
         return pages
+    }
+
+    public func assignment(_ key: String, activityID: String?, devices: [Device], activities: [Activity]) -> String? {
+        for page in [activityID, "-1", "default"].compactMap({ $0 }) {
+            guard let binding = pages[page]?[key] else { continue }
+            switch binding {
+            case .stop: return "Stop activity"
+            case .start(let id): return activities.first { $0.id == id }.map { "Start " + $0.name } ?? "Activity unavailable"
+            case .unavailable: return "Disabled or unsupported"
+            case .send(let command):
+                guard let device = devices.first(where: { $0.id == command.deviceID }) else { return "Device unavailable" }
+                let entry = device.catalog.first { $0.name == command.name && (command.commandID == nil || command.commandID == $0.id) }
+                return device.name + " · " + (entry?.label ?? command.name)
+            }
+        }
+        return nil
+    }
+
+    /// Display only. Never use inferred aliases to describe physical assignments.
+    public func matterLabels(activityID: String?, devices: [Device], ps3Only: Bool = false) -> [String] {
+        var keys = pages["default"] ?? [:]
+        keys.merge(pages["-1"] ?? [:]) { _, newer in newer }
+        if let activityID { keys.merge(pages[activityID] ?? [:]) { _, newer in newer } }
+        return keys.keys.sorted().compactMap { key in
+            guard !ps3Only || key.hasPrefix("ps3:"), case .send(let cmd) = keys[key],
+                  let device = devices.first(where: { $0.id == cmd.deviceID }),
+                  device.plugin == "harmony-matter",
+                  let entry = device.catalog.first(where: { $0.name == cmd.name }),
+                  cmd.name.hasPrefix("Button"), let n = Int(cmd.name.dropFirst(6)),
+                  n > 0, cmd.name == "Button\(n)" else { return nil }
+            let button = key.hasPrefix("ps3:") ? String(key.dropFirst(4)).capitalized : key
+            let label = entry.label ?? ""
+            return button + " → " + (label.isEmpty ? cmd.name : label)
+        }
     }
 
     public func deviceCommand(for key: String, device: Device) -> Command? {
@@ -53,7 +91,7 @@ public struct RemoteMapping: Sendable {
                 if let binding = pages[page]?[key] {
                     switch binding {
                     case .send(let value): return value
-                    case .unavailable: return nil
+                    case .unavailable, .start, .stop: return nil
                     }
                 }
             }
@@ -77,8 +115,16 @@ public struct RemoteMapping: Sendable {
         }
         for device in devices.sorted(by: { rank($0) < rank($1) }) {
             for name in names {
-                if let match = device.commands.first(where: { normalize($0) == normalize(name) }) {
-                    return Command(deviceID: device.id, name: match)
+                let matches = device.catalog.filter { normalize($0.name) == normalize(name) }
+                if let match = matches.first {
+                    // Combined IR/network devices can expose the same key twice.
+                    // Require a mapping or an explicit catalog choice in that case.
+                    guard matches.count == 1 else { return nil }
+                    var result = Command(deviceID: device.id, name: match.name)
+                    result.commandID = match.id
+                    result.transport = match.transport
+                    result.plugin = match.plugin
+                    return result
                 }
             }
         }

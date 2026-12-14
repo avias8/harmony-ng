@@ -36,7 +36,7 @@ app.remoteContextMode = 'activity';
 app.remoteSelectedActivityId = '5';
 app.activitiesData = { activities: [{ id: '5', name: 'My movie' }] };
 app.inventory = { devices: [] };
-const saved = { activities: { '-1': {}, '5': {} }, devices: {} };
+const saved = { activities: { '-1': {}, '5': {} }, devices: {}, layers: {} };
 const raw = ['Ha1', 'Ha2', 'Ha3', 'Ha4'];
 raw.forEach((id, i) => {
   saved.activities['-1'][id] = { type: 'command', action: 'device_cmd', command: 'Button' + (i + 1), label: 'My name ' + i };
@@ -57,6 +57,7 @@ await checks.check('both columns and the centred dimmer, even with a custom name
   assert.equal(slot.name, 'My Smart den');
 });
 const words = {
+  nb: ['Lys', 'Stikkontakt'], nn: ['Lys', 'Stikkontakt'],
   en: ['Light', 'Plug'], fr: ['Lumière', 'Prise'], es: ['Luz', 'Enchufe'],
   de: ['Licht', 'Steckdose'], it: ['Luce', 'Presa'], nl: ['Licht', 'Stopcontact'],
 };

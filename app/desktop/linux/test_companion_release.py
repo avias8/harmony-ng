@@ -21,6 +21,17 @@ PUSH = {"ref": REF, "created": True, "deleted": False, "forced": False}
 
 
 class PlanningTests(unittest.TestCase):
+    def test_staging_normalizes_launchers_only(self):
+        with tempfile.TemporaryDirectory() as work:
+            src = Path(work) / "sample"
+            src.write_bytes(b"[Desktop Entry]\r\nName=Demo\r\n")
+            launcher = Path(work) / "demo.desktop"
+            binary = Path(work) / "demo"
+            package.copy_file(src, launcher)
+            package.copy_file(src, binary, executable=True)
+            self.assertEqual(launcher.read_bytes(), b"[Desktop Entry]\nName=Demo\n")
+            self.assertEqual(binary.read_bytes(), src.read_bytes())
+
     def test_only_new_numbered_tags(self):
         self.assertEqual(release.preview_number(REF, "push", PUSH), "12")
         for ref in ("refs/heads/app/linux-desktop", "refs/pull/1/merge"):

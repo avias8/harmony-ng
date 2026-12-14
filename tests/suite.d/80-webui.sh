@@ -11,6 +11,7 @@ echo "[-] Running web UI tests..."
 webui_node_test test_frontend_auth.mjs
 webui_node_test test_frontend_connection.mjs
 webui_node_test test_webui_keymap_load.mjs
+webui_node_test test_webui_map_identity.mjs
 webui_node_test test_webui_numpad.mjs
 webui_node_test test_webui_gestures.mjs
 webui_node_test test_webui_command_port.mjs
@@ -25,6 +26,9 @@ webui_node_test test_webui_companion.mjs
 webui_node_test test_webui_legacy_fallback.mjs
 # Sleep timer next to Power Off: durations, time left, cancel, the sleep_timer event (issue #338)
 webui_node_test test_webui_sleep_timer.mjs
+webui_node_test test_webui_activity_reconnect.mjs
+webui_node_test test_webui_session.mjs
+webui_node_test test_web_hub_ram.mjs
 webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source
@@ -36,6 +40,7 @@ webui_node_test test_webui_i18n.mjs
 webui_node_test test_webui_launcher.mjs
 # The Wi-Fi setup over USB switch keeps the Ethernet settings in both UIs
 webui_node_test test_webui_usb_wifi_toggle.mjs
+webui_node_test test_webui_kernel_packages.mjs
 # Legacy UI follows a Hub update to its real end: failure, restart, version
 webui_node_test test_webui_hub_update_state.mjs
 # The update banner button starts the Hub update
@@ -50,3 +55,6 @@ webui_node_test test_webui_bt_pair_poll.mjs
 webui_node_test test_webui_remote_drag.mjs
 # Visual & functional RF remote improvements: font size, numpad/favorites settings, copy slot, widths, confirm
 webui_node_test test_webui_rf_visual_improvements.mjs
+# Legacy UI: an activity's remote uses the activity's devices, also where the old default was saved (#473)
+webui_node_test test_webui_activity_scope.mjs
+webui_node_test test_webui_phase2_editors.mjs

@@ -20,7 +20,28 @@ pub struct ConnectApp {
 }
 
 impl Setup {
+    /// Only for the existing admin client workflow. Legacy sessions without
+    /// role metadata still rely on the Hub's own authorization checks.
+    pub(super) fn can_connect_admin_app(&self) -> bool {
+        let p = &self.plugins;
+        p.pebble.is_none()
+            && p.session.as_ref().is_some_and(|session| {
+                let role = session
+                    .access()
+                    .map(|a| a.role())
+                    .or_else(|| p.auth.as_ref().and_then(|a| a.role.as_deref()));
+                session.signed_in()
+                    && !session.expired()
+                    && p.host.as_ref() == Some(&session.host)
+                    && role.is_none_or(|role| role == "admin")
+            })
+    }
+
     pub fn open_connect_app(&mut self, cx: &mut Context<Self>) {
+        if !self.can_connect_admin_app() {
+            return;
+        }
+        self.close_connect_app();
         let name = cx.new(|cx| TextField::new(text::APP_NAME, text::APP_NAME_HINT, cx));
         self.plugins.close_matter();
         self.close_device();
@@ -37,16 +58,20 @@ impl Setup {
 
     pub fn close_connect_app(&mut self) {
         self.plugins.connect = None;
+        self.plugins.pebble = None;
     }
 
     fn make_key(&mut self, cx: &mut Context<Self>) {
+        if !self.can_connect_admin_app() {
+            return;
+        }
         let Some(session) = self.plugins.session.clone() else {
             return;
         };
         let Some(c) = &mut self.plugins.connect else {
             return;
         };
-        if c.making {
+        if c.making || c.made.is_some() {
             return;
         }
         let name = c.name.read(cx).text().trim().to_owned();
@@ -57,6 +82,8 @@ impl Setup {
         }
         c.problem = None;
         c.making = true;
+        let form = c.name.entity_id();
+        let host = session.host.clone();
         let backend = self.backend;
         let task = cx.spawn(async move |this, cx| {
             let result = cx
@@ -71,7 +98,16 @@ impl Setup {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if let Some(c) = &mut this.plugins.connect {
+                // A completed request belongs only to the form that started it.
+                if !this.can_connect_admin_app() || this.plugins.host.as_ref() != Some(&host) {
+                    return;
+                }
+                if let Some(c) = this
+                    .plugins
+                    .connect
+                    .as_mut()
+                    .filter(|c| c.name.entity_id() == form && c.making)
+                {
                     c.making = false;
                     match result {
                         Ok(token) => c.made = Some(token),
@@ -91,7 +127,7 @@ impl Setup {
         let mut content = div().flex().flex_col().gap_3();
         if let Some(made) = &c.made {
             let said = text::key_made(&made.name);
-            let key = made.token.clone();
+            let form = c.name.entity_id();
             content = content
                 .child(notice_card(theme::warning(), said.title, said.detail))
                 .child(
@@ -125,10 +161,22 @@ impl Setup {
                                 .cursor_pointer()
                                 .hover(|style| style.bg(theme::primary_container()))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(key.clone()));
-                                    if let Some(c) = &mut this.plugins.connect {
-                                        c.copied = true;
+                                    if !this.can_connect_admin_app() {
+                                        return;
                                     }
+                                    let Some(c) = this
+                                        .plugins
+                                        .connect
+                                        .as_mut()
+                                        .filter(|c| c.name.entity_id() == form)
+                                    else {
+                                        return;
+                                    };
+                                    let Some(key) = &c.made else { return };
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        key.token.clone(),
+                                    ));
+                                    c.copied = true;
                                     cx.notify();
                                 }))
                                 .child(if c.copied { text::COPIED } else { text::COPY }),
@@ -140,7 +188,7 @@ impl Setup {
             content = content
                 .child(field_label(text::APP_NAME))
                 .child(c.name.clone());
-            if c.making {
+            if c.making || c.made.is_some() {
                 content = content.child(status_chip(theme::primary(), text::MAKING_KEY, true));
             }
         }
@@ -197,5 +245,53 @@ pub(crate) fn sim_key(name: &str) -> NewToken {
         name: name.to_owned(),
         role: "admin".to_owned(),
         token: "pat_simulated0000000000000000000".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+    use hng_core::net::Host;
+
+    #[test]
+    fn simulated_admin_reply_is_scoped_to_the_form_that_requested_it() {
+        for reopen in [false, true] {
+            let mut app = TestAppContext::single();
+            let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+            win.update(&mut app, |this, _, cx| {
+                this.flow = Some(Flow::Plugins);
+                this.step = WORK;
+                let host = Host::parse("192.168.1.50").unwrap();
+                this.plugins.host = Some(host.clone());
+                this.plugins.session = Some(plugins::Session::simulated(host));
+                this.open_connect_app(cx);
+                let form = this.plugins.connect.as_ref().unwrap();
+                assert!(!form.making && form.made.is_none());
+                form.name
+                    .update(cx, |f, cx| f.set_text("Fictional client", cx));
+                this.make_key(cx);
+                assert!(this.plugins.connect.as_ref().unwrap().making);
+                if reopen {
+                    this.close_connect_app();
+                    this.open_connect_app(cx);
+                    // Simulate another client waiting for its own answer.
+                    this.plugins.connect.as_mut().unwrap().making = true;
+                }
+            })
+            .unwrap();
+            app.run_until_parked();
+            win.update(&mut app, |this, _, _| {
+                let form = this.plugins.connect.as_ref().unwrap();
+                assert_eq!(form.making, reopen);
+                if reopen {
+                    assert!(form.made.is_none());
+                } else {
+                    assert_eq!(form.made.as_ref().unwrap().role, "admin");
+                }
+                assert!(!form.copied);
+            })
+            .unwrap();
+        }
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import AppleHubKit
 
 enum SectionTab: String, CaseIterable {
-    case activities = "Activities", devices = "Devices", remotes = "Remotes"
+    case control = "Control", activities = "Activities", devices = "Devices", remotes = "Remotes"
 }
 
 enum Selection: Hashable {
@@ -12,7 +12,7 @@ enum Selection: Hashable {
 struct Dashboard: View {
     let hub: HubStatus
     @Environment(Session.self) var model
-    @State private var tab = SectionTab.activities
+    @State private var tab = SectionTab.control
     @State private var selected: Selection?
     @State private var dirty = false
     @State private var initialized = false
@@ -24,7 +24,7 @@ struct Dashboard: View {
         switch tab {
         case .activities: model.activities.first.map { .activity($0.id) }
         case .devices: model.devices.first.map { .device($0.id) }
-        case .remotes: nil
+        case .control, .remotes: nil
         }
     }
 
@@ -38,7 +38,9 @@ struct Dashboard: View {
     var body: some View {
         VStack(spacing: 44) {
             header.disabled(dirty || model.busy)
-            if tab == .remotes {
+            if tab == .control {
+                LivingRoom().id(revision)
+            } else if tab == .remotes {
                 Handsets()
                     .frame(maxHeight: .infinity)
                     .task { if hub.isAdmin, let api = model.client { await model.loadRemotes(api) } }
@@ -90,6 +92,8 @@ struct Dashboard: View {
             Image("Mark").resizable().frame(width: 84, height: 84).clipShape(.circle)
             VStack(alignment: .leading, spacing: 4) {
                 Text(hub.name).font(.system(size: 34, weight: .semibold)).lineLimit(1)
+                Text(hub.ramLabel).font(.caption).foregroundStyle(.secondary)
+                if let policy = hub.policy { Text(policy.detail).font(.system(size: 20)).foregroundStyle(.secondary) }
                 Label(hub.isAdmin ? "Hub setup" : "View only", systemImage: hub.isAdmin ? "slider.horizontal.3" : "lock")
                     .font(.system(size: 24, weight: .medium)).foregroundStyle(sky)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -207,4 +211,131 @@ func deviceIcon(_ name: String) -> String {
     if text.contains("tv") || text.contains("television") { return "tv.fill" }
     if text.contains("bluetooth") { return "dot.radiowaves.left.and.right" }
     return "cpu"
+}
+
+private struct LivingRoom: View {
+    @Environment(Session.self) private var model
+    @Environment(\.scenePhase) private var phase
+    @State private var chosen: String?
+    @State private var stopping: ActivityState?
+    @State private var plugins = false
+
+    private var device: Device? { model.devices.first { $0.id == chosen } }
+    private func send(_ action: Session.Action) {
+        let state = model.current
+        Task { await model.perform(action, expected: state) }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 64) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Activities").font(.headline)
+                    ForEach(model.activities.filter { $0.id != "-1" }) { item in
+                        let active = model.running?.id == item.id
+                        Button {
+                            chosen = nil
+                            if !active { send(.start(item.id)) }
+                        } label: {
+                            HStack {
+                                Label(item.name, systemImage: activityIcon(item.name))
+                                Spacer()
+                                if active { Image(systemName: "waveform").accessibilityLabel("Active") }
+                            }.frame(width: 495)
+                        }.disabled(!model.ready)
+                    }
+                    Text("Devices").font(.headline).padding(.top)
+                    ForEach(model.devices.filter { !$0.settings.hiddenOnRemote }) { item in
+                        Button { chosen = item.id } label: {
+                            Label(item.name, systemImage: deviceIcon(item.type)).frame(width: 495, alignment: .leading)
+                        }
+                    }
+                    if !model.pluginStatus.isEmpty {
+                        Button("Plugin status") { plugins = true }
+                    }
+                }.padding(28)
+            }.frame(width: 650).focusSection()
+            VStack(spacing: 24) {
+                Text(device?.name ?? model.running?.name ?? "Living Room").font(.title.bold())
+                if model.disconnected {
+                    Label("Hub unavailable · Reconnecting…", systemImage: "wifi.slash").foregroundStyle(.orange)
+                } else if model.current == nil || model.current?.transitioning == true {
+                    ProgressView("Updating activity…")
+                } else if let device {
+                    Button("Activity remote") { chosen = nil }
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300))], spacing: 28) {
+                            ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
+                                Button(entry.label ?? entry.name) { send(.direct(device.id, entry)) }
+                                    .disabled(!model.ready)
+                            }
+                        }.padding(26)
+                    }
+                } else if model.running != nil {
+                    HStack(spacing: 45) {
+                        VStack(spacing: 18) {
+                            key("VolumeUp","speaker.plus")
+                            key("Mute","speaker.slash")
+                            key("VolumeDown","speaker.minus")
+                        }
+                        VStack(spacing: 18) {
+                            key("DirectionUp","chevron.up")
+                            HStack(spacing: 18) {
+                                key("DirectionLeft","chevron.left")
+                                key("Select","circle.inset.filled")
+                                key("DirectionRight","chevron.right")
+                            }
+                            key("DirectionDown","chevron.down")
+                        }
+                        VStack(spacing: 18) {
+                            key("Home","house")
+                            key("Menu","list.bullet")
+                            key("Back","arrow.uturn.left")
+                        }
+                    }
+                    HStack(spacing: 20) {
+                        key("Rewind","backward.fill")
+                        if model.route("PlayPause") != nil { key("PlayPause","playpause.fill") }
+                        else { key("Play","play.fill"); key("Pause","pause.fill") }
+                        key("Stop","stop.fill")
+                        key("FastForward","forward.fill")
+                    }
+                } else { Text("Choose an activity or device").foregroundStyle(.secondary) }
+                if model.current?.state == 2 {
+                    Button("Power off", systemImage: "power") { stopping = model.current }
+                        .disabled(!model.ready)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LinearGradient(colors: [.cyan.opacity(0.15), .white.opacity(0.03)],
+                startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 48))
+            .focusSection()
+            .onPlayPauseCommand {
+                if device == nil, model.route("PlayPause") != nil { send(.key("PlayPause")) }
+            }
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-fixture"), args.contains("-direct") { chosen = model.devices.first?.id }
+        }
+        #endif
+        .task(id: phase) { if phase == .active { await model.monitor() } else { model.resetControl() } }
+        .onDisappear { model.resetControl() }
+        .confirmationDialog("End this activity?", isPresented: Binding(
+            get: { stopping != nil }, set: { if !$0 { stopping = nil } })) {
+            if let expected = stopping {
+                Button("Power off", role: .destructive) { Task { await model.perform(.stop, expected: expected) } }
+            }
+        }
+        .sheet(isPresented: $plugins) {
+            VStack { Text("Plugins").font(.title); List(model.pluginStatus, id: \.self) { Text($0) } }.padding(80)
+        }
+    }
+
+    private func key(_ name: String, _ icon: String) -> some View {
+        Button { send(.key(name)) } label: { Image(systemName: icon).frame(width: 70, height: 45) }
+            .accessibilityLabel(name)
+            .disabled(!model.ready || model.route(name) == nil)
+    }
 }

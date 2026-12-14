@@ -1,0 +1,23 @@
+[
+  {"status": {"mem_total_kb": 24576}, "label": "32 MB RAM"},
+  {"status": {"mem_total_kb": 28672}, "label": "32 MB RAM"},
+  {"status": {"mem_total_kb": 30720}, "label": "32 MB RAM"},
+  {"status": {"mem_total_kb": 32768}, "label": "32 MB RAM"},
+  {"status": {"mem_total_kb": 57344}, "label": "64 MB RAM"},
+  {"status": {"mem_total_kb": 61440}, "label": "64 MB RAM"},
+  {"status": {"mem_total_kb": 65536}, "label": "64 MB RAM"},
+  {"status": {"mem_total_kb": 0}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": -1}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 24575}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 32769}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 49152}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 57343}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 65537}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 131072}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": null}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": "30720"}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": true}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 30720.5}, "label": "RAM unknown"},
+  {"status": {"mem_free_kb": 30720, "mem_available_kb": 61440, "swap_total_kb": 32768}, "label": "RAM unknown"},
+  {"status": {"mem_total_kb": 61440, "mem_free_kb": 28672, "mem_available_kb": 30720}, "label": "64 MB RAM"}
+]

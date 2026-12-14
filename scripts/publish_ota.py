@@ -63,9 +63,73 @@ HUB_LIBRARIES = [
 REMOTE_BINARIES = [
     "remote_ui",
     "remote_ui.ota.gz",
+    "remote_ui-shared.ota.gz",
 ]
 
+# The remote images hub_rf sends over RF (rf_ota.h) and the remote_ui each packs: the static one,
+# for every remote of the platform, and the one that links the C library of the remote's Linux
+# 6.18 root file system (build/compile_all.sh remote/bin/shared), for remotes that report it
+SHARED_REMOTE_PACKAGE = "remote_ui-shared.ota.gz"
+REMOTE_PACKAGES = {
+    "remote_ui.ota.gz": "remote_ui",
+    SHARED_REMOTE_PACKAGE: "shared/remote_ui",
+}
+REMOTE_PACKAGE_SCRIPTS = ["rcS.local", "init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh"]
+
+
+def verified_remote_bundle(name: str) -> Path | None:
+    """Validate the complete ARM build, including remote_sync and themes, before copying it."""
+    bundle = find_candidate_file(name, ARM_SEARCH_PATHS)
+    if name == SHARED_REMOTE_PACKAGE:
+        if not bundle:
+            shared_package_missing("--require-signature" in sys.argv, build_platform)
+            return None
+        check_shared_libc()
+    elif not bundle:
+        raise ValueError("Missing remote OTA bundle")
+    binary = find_candidate_file(REMOTE_PACKAGES[name], ARM_SEARCH_PATHS)
+    with tarfile.open(bundle, "r:gz") as archive:
+        files = {m.name.removeprefix("./"): m for m in archive if m.isfile()}
+        for part in ("remote_ui", "remote_sync", *REMOTE_PACKAGE_SCRIPTS, "themes/dark/theme.json"):
+            if part not in files:
+                raise ValueError(f"Incomplete remote OTA bundle: {part}")
+        if not binary or archive.extractfile(files["remote_ui"]).read() != binary.read_bytes():
+            raise ValueError("Mismatched remote runtime")
+    return bundle
+
+
 PLATFORMS = ("v4", "v4-time64")
+
+
+def shared_package_missing(signed: bool, platform) -> None:
+    """No shared-library remote_ui in the build. Only a v4-time64 build has one
+    (build/compile_all.sh); a release of that platform without it would send every remote the
+    larger static image, so a signed v4-time64 release stops. platform: build_platform, asked
+    only for a signed release."""
+    if signed and platform() == "v4-time64":
+        sys.exit(f"[-] No shared-library remote_ui ({REMOTE_PACKAGES[SHARED_REMOTE_PACKAGE]}) in this v4-time64 "
+                 f"build: a signed release needs {SHARED_REMOTE_PACKAGE} (build/compile_all.sh remote builds it), "
+                 "else every remote would get the larger static image. Stopping.")
+    print(f"[-] Warning: no shared-library remote_ui ({REMOTE_PACKAGES[SHARED_REMOTE_PACKAGE]}): "
+          f"{SHARED_REMOTE_PACKAGE} not published, remotes get the static image")
+
+
+def check_shared_libc() -> None:
+    """The shared-library remote_ui links the C library version the Hub binaries were built with
+    (build/compile_all.sh: libc of the Hub, shared/libc of the remote). The Hub sends that image
+    to remotes that report its own version (ota_source.h HARMONY_REMOTE_LIBC_ID), so an image
+    linked to another one would go to remotes that may not run it."""
+    found = []
+    for name, paths, what in (("libc", MIPS_SEARCH_PATHS, "Hub binaries"),
+                              ("shared/libc", ARM_SEARCH_PATHS, "shared-library remote_ui")):
+        f = find_candidate_file(name, paths)
+        value = f.read_text(encoding="utf-8").strip() if f else ""
+        if not value:
+            sys.exit(f"[-] No C library version ({name}) for the {what}: build them with build/compile_all.sh")
+        found.append(value)
+    if found[0] != found[1]:
+        sys.exit(f"[-] The Hub binaries were built with uClibc-ng {found[0]}, the shared-library remote_ui links "
+                 f"{found[1]}: build both with the same toolchain version. Stopping.")
 
 
 def build_platform() -> str:
@@ -103,10 +167,31 @@ def get_file_hashes(path: Path):
             h_sha.update(chunk)
     return h_md5.hexdigest().lower(), h_sha.hexdigest().lower()
 
+def kernel6_packages(k6_src: Path) -> list[Path]:
+    """kbuild-id and the kernel module packages of the Linux 6.18 system in k6_src. Every package of
+    kpkg/index must be there and fit that kernel build: a release without one tells the Hubs that
+    its root file system has those drivers (update.sh kpkg_plan), and they would lose them."""
+    kbuild, index = k6_src / "kbuild-id", k6_src / "kpkg" / "index"
+    for f in (kbuild, index):
+        if not f.is_file():
+            raise SystemExit(f"[!] {f} is missing (build/build_kernel6.sh): the kernel module packages are not known")
+    build = kbuild.read_text().strip()
+    files = [kbuild]
+    for name in sorted({line.split()[0] for line in index.read_text().splitlines() if line.strip()}):
+        pkg = k6_src / "kpkg" / f"{name}.tar.gz"
+        if not pkg.is_file():
+            raise SystemExit(f"[!] {pkg} is missing (build/build_rootfs6.sh), and {index} lists it")
+        with tarfile.open(pkg, "r:gz") as tar:
+            info = tar.extractfile("PACKAGE").read().decode("ascii").splitlines()
+        if f"name={name}" not in info or f"build={build}" not in info:
+            raise SystemExit(f"[!] {pkg} is not the {name} package of kernel build {build}")
+        files.append(pkg)
+    return files
+
+
 def package_ota(output_dir: Path, version: str, ota_installable: bool = True, channel: str = "stable"):
     print(f"[*] Packaging OTA release v{version} to {output_dir}...")
     if output_dir.exists():
-        import shutil
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -140,7 +225,6 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         src = find_candidate_file(bname, MIPS_SEARCH_PATHS)
         if src and src.exists():
             dst = mips_target / bname
-            import shutil
             shutil.copy2(src, dst)
             md5, sha = get_file_hashes(dst)
             manifest_files[f"bin/mips/{bname}"] = {
@@ -157,7 +241,6 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     for lname in HUB_LIBRARIES:
         src = find_candidate_file(lname, MIPS_SEARCH_PATHS + [REPO_ROOT / "payload" / "lib"])
         if src and src.exists():
-            import shutil
             lib_target.mkdir(parents=True, exist_ok=True)
             dst = lib_target / lname
             shutil.copy2(src, dst)
@@ -173,25 +256,14 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     arm_target = output_dir / "bin" / "arm"
     arm_target.mkdir(parents=True, exist_ok=True)
     for bname in REMOTE_BINARIES:
-        # Publish the exact ARM build. Repacking just remote_ui loses remote_sync and themes.
-        if bname == "remote_ui.ota.gz":
-            bundle = find_candidate_file(bname, ARM_SEARCH_PATHS)
-            if not bundle:
-                raise ValueError("Missing remote OTA bundle")
-            with tarfile.open(bundle, "r:gz") as archive:
-                files = {m.name.removeprefix("./"): m for m in archive if m.isfile()}
-                for name in ("remote_ui", "remote_sync", "init.sh", "rcS.local", "remote_watchdog.sh",
-                             "safe_reboot.sh", "factory_reset.sh", "themes/dark/theme.json"):
-                    if name not in files:
-                        raise ValueError(f"Incomplete remote OTA bundle: {name}")
-                binary = find_candidate_file("remote_ui", ARM_SEARCH_PATHS)
-                if not binary or archive.extractfile(files["remote_ui"]).read() != binary.read_bytes():
-                    raise ValueError("Mismatched remote runtime")
-
-        src = find_candidate_file(bname, ARM_SEARCH_PATHS)
+        if bname in REMOTE_PACKAGES:
+            src = verified_remote_bundle(bname)
+            if src is None:
+                continue
+        else:
+            src = find_candidate_file(bname, ARM_SEARCH_PATHS)
         if src and src.exists():
             dst = arm_target / bname
-            import shutil
             shutil.copy2(src, dst)
             md5, sha = get_file_hashes(dst)
             manifest_files[f"bin/arm/{bname}"] = {
@@ -243,6 +315,19 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         shutil.copy2(src, dst)
         md5, sha = get_file_hashes(dst)
         manifest_files[f"kernel6/{k6name}"] = {"size": dst.stat().st_size, "md5": md5, "sha256": sha}
+    # The kernel module packages of that system (build/build_rootfs6.sh kpkg/<name>.tar.gz: the
+    # drivers its root file system leaves out, docs/KERNEL_PACKAGES.md). Only with its root file
+    # system: a package fits only the kernel build it came from (its PACKAGE names it). update.sh
+    # kpkg-install fetches one on demand, and an update the ones a Hub uses.
+    # kernel6/kbuild-id names that build: update.sh finds the release of the running system by it.
+    if "kernel6/harmony-hub-rootfs.sqfs" in manifest_files:
+        for src in kernel6_packages(k6_src):
+            name = "pkg/" + src.name if src.parent.name == "kpkg" else src.name
+            dst = k6_target / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            md5, sha = get_file_hashes(dst)
+            manifest_files[f"kernel6/{name}"] = {"size": dst.stat().st_size, "md5": md5, "sha256": sha}
 
     # 5. Unified Hub OTA bundle (hub_ota.tar.gz)
     hub_tar = output_dir / "hub_ota.tar.gz"
@@ -379,7 +464,6 @@ def promote_staging(tarball: Path, output_dir: Path) -> str:
     """A pre-release's OTA staging (release asset ota-staging-v<version>.tar.gz, signed) as the
     stable release: unpacked, release.json set to the stable channel. The signed manifest is
     unchanged. Returns the version."""
-    import shutil
     import tarfile
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -485,7 +569,6 @@ def carry_branch_files(work: Path, remote_url: str, branch: str, staging_dir: Pa
 def push_to_ota_branch(staging_dir: Path, version: str, remote_url: str = None, branch: str = "ota"):
     print(f"[*] Preparing git commit on single squashed branch '{branch}'...")
     import tempfile
-    import shutil
 
     with tempfile.TemporaryDirectory() as tmp_git:
         tmp_path = Path(tmp_git)

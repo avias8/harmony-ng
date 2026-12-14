@@ -45,6 +45,18 @@ import XCTest
         }
     }
 
+    func testRejectedWhileRememberingDoesNotOpenDashboard() async throws {
+        let model = session("expiredAtIssue")
+        await model.connect(origin)
+        var form = HubLogin()
+        form.fill(username: "admin", password: "demo")
+        await model.connect(origin, login: form, remember: true)
+        XCTAssertTrue(model.needsLogin)
+        XCTAssertNil(model.hub)
+        XCTAssertNil(try vault.read(origin))
+        XCTAssertEqual(model.message, HubError.unauthorized.localizedDescription)
+    }
+
     func testIncorrectLoginAndStaleSubmission() async throws {
         let model = session()
         await model.connect(origin)
@@ -138,10 +150,12 @@ import XCTest
         let offline = session("offline")
         await offline.resume()
         XCTAssertNotNil(offline.message)
+        XCTAssertEqual(offline.message, HubError.unavailable)
         XCTAssertFalse(offline.needsLogin)
         XCTAssertNotNil(try vault.read(origin))
         let revoked = session("revoked")
         await revoked.resume()
+        XCTAssertEqual(revoked.message, HubError.unauthorized.localizedDescription)
         XCTAssertTrue(revoked.needsLogin)
         XCTAssertNil(try vault.read(origin))
         XCTAssertNil(revoked.access.last)
@@ -192,6 +206,33 @@ import XCTest
         XCTAssertNotNil(full.message)
     }
 
+    func testKnownHubLookupNeverUsesSavedGrant() async {
+        XCTAssertEqual(HubLookup.host("demo-123"), "harmony-ng-demo-123.local")
+        XCTAssertNil(HubLookup.host("not.an.id"))
+        XCTAssertNil(HubLookup.host("unknown"))
+        let model = await login()
+        let locked = await HubLookup.check(origin)
+        XCTAssertEqual(locked, "Reachable · Sign-in required")
+        let open = await HubLookup.check("127.0.0.1:18289")
+        XCTAssertTrue(open.contains("64 MB RAM"))
+        await model.remove(origin, forget: true)
+    }
+
+    func testHandsetScope() async {
+        let model = await login(remember: false)
+        XCTAssertEqual(model.hub?.firmware, "4.0.3")
+        XCTAssertEqual(model.bluetooth?.paired, true)
+        XCTAssertEqual(model.bluetooth?.connected, true)
+        XCTAssertEqual(model.bluetooth?.hasHandset, true)
+        XCTAssertEqual(model.bluetooth?.handsetConnected, false)
+        XCTAssertEqual(model.bluetooth?.scopedMapping, true)
+        XCTAssertEqual(model.handsets.map(\.battery), [12, 86, nil])
+        XCTAssertEqual(model.handsets.map(\.linkSummary), ["Last seen 8 min ago", "Seen recently", "Link unknown"])
+        model.leave()
+        XCTAssertNil(model.bluetooth)
+        XCTAssertTrue(model.handsets.isEmpty)
+    }
+
     func testMappingAndWake() async {
         let model = await login(remember: false)
         let target = RemoteTarget.activity("2")
@@ -210,6 +251,21 @@ import XCTest
         XCTAssertFalse(starting.ready)
         await starting.choose(nil)
         starting.tap("Select", on: target)
+    }
+
+    func testPlaybackUsesOnlyResolvedCommands() {
+        func rows(_ commands: String...) -> [[Playback]] {
+            Playback.rows(available: commands.contains)
+        }
+        XCTAssertEqual(rows("Menu", "Home"), [])
+        XCTAssertEqual(rows("VolumeUp"), [[.louder]])
+        XCTAssertEqual(rows("Play", "Pause", "Stop", "VolumeDown", "VolumeMute", "VolumeUp"),
+                       [[.play, .pause, .stop], [.quieter, .mute, .louder]])
+        XCTAssertEqual(rows("PlayPause", "Play", "Pause", "Stop", "Rewind", "FastForward"),
+                       [[.rewind, .playPause, .forward], [.stop]])
+        XCTAssertEqual(rows("PlayPause", "Pause"), [[.playPause, .pause]])
+        XCTAssertEqual(rows("Play", "Pause", "Stop", "Rewind", "ChannelDown", "ChannelUp"),
+                       [[.rewind, .play], [.previousChannel, .pause, .stop, .nextChannel]])
     }
 
     func testMappedCommandKeepsTransportAndHandlesRevocation() async throws {

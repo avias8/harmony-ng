@@ -101,7 +101,7 @@ export function createSystemApi(client) {
           port: data.port || cfg.port || 1883,
           username: data.username || cfg.username || '',
           baseTopic: data.baseTopic || cfg.baseTopic || 'harmony/hub',
-          clientId: data.clientId || cfg.clientId || 'harmony_hub',
+          clientId: data.clientId || cfg.clientId || data.defaultClientId || '',
           discoveryPrefix: data.discoveryPrefix || cfg.discoveryPrefix || 'homeassistant',
           haDiscovery: data.haDiscovery !== undefined ? Boolean(data.haDiscovery) : (cfg.haDiscovery !== undefined ? Boolean(cfg.haDiscovery) : true),
           v2: Boolean(data.v2)
@@ -353,10 +353,9 @@ export function createSystemApi(client) {
     // or isDev for a local build.
     async installPlugin(urlOrBase64, isDev = false, sha256 = '') {
       const opts = { timeout: 130000 };
-      if (typeof urlOrBase64 === 'string' && urlOrBase64.startsWith('http')) {
-        return client.postJson('/api/plugins/install', { url: urlOrBase64, dev: !!isDev }, opts);
-      }
-      const body = { archive_base64: urlOrBase64 };
+      const body = typeof urlOrBase64 === 'string' && urlOrBase64.startsWith('http')
+        ? { url: urlOrBase64, dev: !!isDev }
+        : { archive_base64: urlOrBase64 };
       if (sha256) body.sha256 = sha256;
       if (isDev) body.dev = true;
       return client.postJson('/api/plugins/install', body, opts);

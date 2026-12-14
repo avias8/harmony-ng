@@ -11,6 +11,18 @@ struct HarmonyWatch: App {
 extension Color {
     static let sky = Color(red: 0.28, green: 0.79, blue: 1)
     static let ocean = Color(red: 0.02, green: 0.32, blue: 0.53)
+    static let connected = Color(red: 0.35, green: 0.95, blue: 0.69)
+}
+
+extension View {
+    func watchTitle(_ title: String) -> some View {
+        navigationTitle(title)
+            .toolbarForegroundStyle(.white, for: .navigationBar)
+            .containerBackground(for: .navigation) {
+                LinearGradient(colors: [.ocean.opacity(0.32), .black, .black],
+                               startPoint: .top, endPoint: .bottom)
+            }
+    }
 }
 
 private struct RootView: View {
@@ -33,7 +45,7 @@ private struct RootView: View {
             if model.hub == nil && model.busy {
                 ZStack {
                     Color.black.opacity(0.85).ignoresSafeArea()
-                    ProgressView("Connecting…")
+                    ProgressView(model.needsLogin ? "Signing in…" : "Connecting…")
                 }
             }
         }

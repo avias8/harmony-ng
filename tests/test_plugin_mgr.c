@@ -16,6 +16,7 @@
 #include "../payload/source/plugin_mgr.h"
 #include "../payload/source/remote_input.h"
 #include "../plugins/ps3-bd-remote/bundled.h"
+#include "../payload/source/tweetnacl.h"
 #include "../payload/source/cJSON.h"
 #include "../payload/source/http_util.h"
 
@@ -131,6 +132,42 @@ static int wait_port(int port) {
     return 0;
 }
 
+/* Writes the official catalog of the test server with one plugin of the given version, and with
+ * sign its signature by the test key (tests/ota_test_pubkey.txt) */
+static void put_official(const char *version, int sign) {
+    char repo[256];
+    snprintf(repo, sizeof(repo), "{\"plugins\": [{\"id\": \"offi\", \"version\": \"%s\"}]}", version);
+    write_file("/tmp/test_offi_srv/repository.json", repo, 0);
+    if (!sign) return;
+    unsigned char pk[32] = { OTA_EXTRA_PUBKEY }, sk[64], sm[512];
+    unsigned long long smlen = 0;
+    for (int i = 0; i < 32; i++) sk[i] = (unsigned char)(i + 1);
+    memcpy(sk + 32, pk, 32);
+    crypto_sign(sm, &smlen, (const unsigned char *)repo, strlen(repo), sk);
+    char hex[130];
+    for (int i = 0; i < 64; i++) snprintf(hex + 2 * i, 3, "%02x", sm[i]);
+    write_file("/tmp/test_offi_srv/repository.json.sig", hex, 0);
+}
+
+/* 1 when the reloaded marketplace lists plugin id once, in this version and verified state */
+static int market_has(const char *id, const char *version, int verified) {
+    int n = 0, ok = 0;
+    cJSON *cat = plugin_mgr_get_marketplace_catalog(1), *e;
+    cJSON_ArrayForEach(e, cat) {
+        if (strcmp(cJSON_GetObjectItemCaseSensitive(e, "id")->valuestring, id) != 0) continue;
+        n++;
+        ok = strcmp(cJSON_GetObjectItemCaseSensitive(e, "version")->valuestring, version) == 0 &&
+             cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "verified")) == verified;
+    }
+    if (n != 1 || !ok) {
+        char *txt = cJSON_PrintUnformatted(cat);
+        fprintf(stderr, "expected %s %s verified=%d once, got %s\n", id, version, verified, txt);
+        free(txt);
+    }
+    cJSON_Delete(cat);
+    return n == 1 && ok;
+}
+
 static char *file_sha(const char *path, char out[65]) {
     char cmd[256];
     snprintf(cmd, sizeof(cmd), "sha256sum %s | cut -c1-64 > /tmp/test_sum", path);
@@ -193,6 +230,21 @@ static void test_remote_input(void) {
     cJSON *buttons = cJSON_GetObjectItem(def, "buttons");
     remote_input_t profile;
     assert(remote_input_parse(m, &profile));
+    cJSON *mapper = cJSON_GetObjectItem(def, "mapper");
+    cJSON_DeleteItemFromObject(mapper, "image");
+    /* Existing data still decodes, new installations require artwork. */
+    assert(remote_input_parse(m, &profile));
+    for (int i = 0; i < 2; i++) {
+        if (i) cJSON_AddStringToObject(mapper, "image", "unregistered");
+        char *missing = cJSON_PrintUnformatted(m);
+        write_file(SRC "/manifest.json", missing, 0);
+        free(missing);
+        sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json");
+        assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) != 0);
+        assert(strstr(err, "remote image") && plugin_mgr_is_running(BD_INPUT_ID));
+    }
+    cJSON_DeleteItemFromObject(mapper, "image");
+    cJSON_AddStringToObject(mapper, "image", BD_IMAGE_SHA256);
     cJSON_AddStringToObject(m, "entrypoint", "anything");
     assert(!remote_input_parse(m, &profile));
     cJSON_DeleteItemFromObject(m, "entrypoint");
@@ -223,6 +275,10 @@ static void test_remote_input(void) {
     printf("[+] Remote profile install, stop, disabled update, validation, removal and restore passed.\n");
 }
 
+#ifdef PLUGIN_UPDATE_TESTS
+#include "plugin_update_cases.h"
+#endif
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0); /* progress survives an abort in CI logs */
     char err[256] = {0};
@@ -234,6 +290,12 @@ int main(void) {
     unlink(RUN "/marketplace_cache.json");
     /* /tmp has no size here (statfs of /proc, as ramfs on the Hub): free RAM is read from this */
     write_file(PLUGIN_MEMINFO_PATH, MEMINFO_PLENTY, 0);
+
+#ifdef PLUGIN_UPDATE_TESTS
+    test_space_updates();
+    test_config_updates();
+    if (getenv("HNG_ONLY_PLUGIN_UPDATES")) return 0;
+#endif
 
     /* The fork pin can work with an offline feed. Never overwrite an
      * unidentified installation, even when the version appears older. */
@@ -297,6 +359,8 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": \"ipv6\"}", "needs must be an array" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": [6]}", "bad entry" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": [\"zigbee\"]}", "does not provide" },
+        /* the reporter name of Home Assistant state reports (docs/API.md 13.4) */
+        { "{\"id\": \"ha\", \"version\": \"1\", \"entrypoint\": \"bin/drv\"}", "reserved" },
     };
     for (size_t i = 0; i < sizeof(bad_manifests) / sizeof(bad_manifests[0]); i++) {
         make_src("ok", "1", "exec sleep 300");
@@ -533,6 +597,7 @@ int main(void) {
         assert(plugin_mgr_device_plugin_id(d, id, sizeof(id)) == 0);
         cJSON_Delete(d);
         assert(plugin_mgr_is_safe_id("android-tv") && !plugin_mgr_is_safe_id("../x") && !plugin_mgr_is_safe_id(""));
+        assert(plugin_mgr_id_reserved("ha") == 1 && plugin_mgr_id_reserved("hub") == 1 && plugin_mgr_id_reserved("kodi") == 0);
     }
     printf("[+] Device binding by plugin field / plugin:<id> type only, safe ids only.\n");
 
@@ -1041,8 +1106,20 @@ int main(void) {
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/big/manifest.json", err, sizeof(err));
     if (rc != -1 || !strstr(err, "larger than 32 KB")) fprintf(stderr, "dev large manifest: rc=%d err=%s\n", rc, err);
     assert(rc == -1 && strstr(err, "larger than 32 KB"));
+    /* the id ha is reserved on the dev install path too */
+    sh("mkdir -p /tmp/test_dev_src/ha/bin && printf '#!/bin/sh\\nexec sleep 300\\n' > /tmp/test_dev_src/ha/bin/drv && "
+       "printf '{\"id\": \"ha\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"files\": [\"manifest.json\", \"bin/drv\"]}' "
+       "> /tmp/test_dev_src/ha/manifest.json");
+    rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/ha/manifest.json", err, sizeof(err));
+    if (rc != -1 || !strstr(err, "reserved")) fprintf(stderr, "dev ha: rc=%d err=%s\n", rc, err);
+    assert(rc == -1 && strstr(err, "reserved") && access(ROOT "/plugins/ha", F_OK) != 0);
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));
     int rc_pull = plugin_mgr_pull("test-dev-plug", err, sizeof(err));
+    /* A development source may have switched to a different project. */
+    write_file("/tmp/test_dev_src/manifest.json",
+               "{\"id\":\"other-dev\",\"version\":\"2.0.1\",\"entrypoint\":\"bin/drv\"}", 0);
+    assert(plugin_mgr_pull("test-dev-plug", err, sizeof(err)) < 0 && strstr(err, "ID"));
+    assert(access(ROOT "/plugins/other-dev", F_OK) && manifest_has("test-dev-plug", "2.0.0"));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid");
     if (rc != 0 || rc_pull != 0) fprintf(stderr, "dev: rc=%d pull=%d err=%s\n", rc, rc_pull, err);
     assert(rc == 0 && rc_pull == 0);
@@ -1090,6 +1167,24 @@ int main(void) {
     file_sha("/tmp/test_repo_srv/b.tar.gz", proxy_sha);
     assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
     int rc_twin_pull = plugin_mgr_pull("twin", err, sizeof(err));
+    /* A correct digest alone does not prove that the catalog describes the
+     * downloaded package. Check pulls, the Update button and browser proxy. */
+    for (int wrong_id = 0; wrong_id <= 1; ++wrong_id) {
+        char digest[65], catalog[512];
+        make_src(wrong_id ? "other-audio" : "twin", "2.0.0", "exec sleep 309");
+        pack("/tmp/test_repo_srv/change.tar.gz");
+        file_sha("/tmp/test_repo_srv/change.tar.gz", digest);
+        const char *url = "http://127.0.0.1:9990/change.tar.gz";
+        snprintf(catalog, sizeof(catalog), "[{\"id\":\"twin\",\"version\":\"%s\","
+                 "\"repository\":\"http://127.0.0.1:9990/b.json\",\"download_url\":\"%s\","
+                 "\"sha256\":\"%s\"}]", wrong_id ? "2.0.0" : "2.1.0", url, digest);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "selected release"));
+        assert(plugin_mgr_install_from_url(url, digest, err, sizeof(err)) < 0 && strstr(err, "selected release"));
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/change.tar.gz", digest, err, sizeof(err)) < 0);
+        assert(strstr(err, "selected release") && access(ROOT "/plugins/other-audio", F_OK));
+        assert(manifest_has("twin", "1.0.0") && plugin_mgr_is_running("twin"));
+    }
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_repo_srv");
     if (rc_twin != 0 || rc_twin_pull != 0) fprintf(stderr, "twin: %d %d %s\n", rc_twin, rc_twin_pull, err);
     assert(rc_twin == 0 && had_b && rc_twin_pull == 0);
@@ -1139,9 +1234,85 @@ int main(void) {
     test_remote_input();
     plugin_mgr_shutdown();
     assert(!plugin_mgr_is_running(BD_INPUT_ID));
+    /* The scoped input fixture intentionally reinstalls the offline profile. */
+    assert(plugin_mgr_uninstall(BD_INPUT_ID) == 0);
     assert(pid_gone((pid_t)last_pid));
     assert(plugin_mgr_uninstall("test-roku") == 0);
     printf("[+] URL install SHA-256 checked, download failure reported, shutdown stops plugins.\n");
+
+    /* 21. A plugin with the reserved id ha installed by an older firmware is never started: not
+     * by a start, a restart, the init nor the watchdog (docs/API.md 13.4) */
+    {
+        cJSON *l = plugin_mgr_get_installed_json();
+        assert(cJSON_GetArraySize(l) == 0); /* nothing else for the init and the watchdog to start */
+        cJSON_Delete(l);
+        make_src("ha", "1", "touch /tmp/test_ha_ran\nexec sleep 300");
+        sh("mkdir -p " ROOT "/plugins && cp -a " SRC " " ROOT "/plugins/ha");
+        unlink("/tmp/test_ha_ran");
+        assert(plugin_mgr_start("ha") == -1);
+        assert(plugin_mgr_restart("ha") != 0);
+        plugin_mgr_init();
+        plugin_mgr_watchdog_tick();
+        usleep(300000);
+        assert(!plugin_mgr_is_running("ha") && access("/tmp/test_ha_ran", F_OK) != 0);
+        assert(plugin_mgr_uninstall("ha") == 0 && access(ROOT "/plugins/ha", F_OK) != 0);
+    }
+    printf("[+] The reserved id ha: refused at install (archive, dev), never started when already there.\n");
+
+    /* 22. Official repository.json Ed25519 signature verification (roadmap 1.3) */
+    {
+        unsigned char pk[32] = { OTA_EXTRA_PUBKEY };
+        unsigned char sk[64];
+        for (int i = 0; i < 32; i++) sk[i] = (unsigned char)(i + 1);
+        memcpy(sk + 32, pk, 32);
+
+        const char *repo = "{\"repo_name\":\"Official\",\"plugins\":[]}";
+        size_t rlen = strlen(repo);
+        unsigned char sm[256];
+        unsigned long long smlen = 0;
+        crypto_sign(sm, &smlen, (const unsigned char *)repo, rlen, sk);
+
+        char sig_hex[130];
+        for (int i = 0; i < 64; i++) snprintf(sig_hex + 2 * i, 3, "%02x", sm[i]);
+        sig_hex[128] = '\n';
+        sig_hex[129] = '\0';
+
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, sig_hex, strlen(sig_hex)) == 1);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, (const char *)sm, 64) == 1);
+
+        const char *tampered = "{\"repo_name\":\"Evil\",\"plugins\":[]}";
+        assert(plugin_mgr_verify_repo_sig(tampered, strlen(tampered), sig_hex, strlen(sig_hex)) == 0);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, "deadbeef", 8) == 0);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, NULL, 0) == 0);
+    }
+    printf("[+] Official repository.json Ed25519 signature verification passed.\n");
+
+    /* 23. The marketplace with the official repository (HARMONY_DEFAULT_REPO_URL of this build) and
+     * a community one: verified entries are only replaced by verified ones */
+    sh("rm -rf /tmp/test_offi_srv && mkdir -p /tmp/test_offi_srv");
+    write_file("/tmp/test_offi_srv/community.json", "{\"plugins\": [{\"id\": \"comm\", \"version\": \"1\", \"verified\": true}]}", 0);
+    write_file(ROOT "/config/repositories.json",
+               "[\"" HARMONY_DEFAULT_REPO_URL "\", \"http://127.0.0.1:9988/community.json\"]\n", 0);
+    unlink(RUN "/marketplace_cache.json");
+    sh("python3 -m http.server 9988 --directory /tmp/test_offi_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
+    int market_ok = wait_port(9988);
+    put_official("1", 0); /* missing signature: official catalog refused */
+    market_ok = market_ok && !market_has("offi", "1", 0) && !market_has("offi", "1", 1) && market_has("comm", "1", 0);
+    put_official("2", 1);
+    market_ok = market_ok && market_has("offi", "2", 1);
+    put_official("3", 0); /* new catalog, signature of the old one */
+    market_ok = market_ok && market_has("offi", "2", 1) && market_has("comm", "1", 0);
+    unlink("/tmp/test_offi_srv/repository.json.sig"); /* the signature cannot be downloaded */
+    market_ok = market_ok && market_has("offi", "2", 1) && market_has("offi", "2", 1);
+    unlink("/tmp/test_offi_srv/repository.json"); /* nor the catalog, the community one can */
+    market_ok = market_ok && market_has("offi", "2", 1) && market_has("comm", "1", 0);
+    put_official("4", 1);
+    market_ok = market_ok && market_has("offi", "4", 1);
+    sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_offi_srv");
+    assert(market_ok);
+    write_file(ROOT "/config/repositories.json", "[]\n", 0);
+    unlink(RUN "/marketplace_cache.json");
+    printf("[+] Marketplace: verified official entries stay when the signature is wrong or missing.\n");
 
     sh("rm -rf " SRC " /tmp/test_mock_plug.tar.gz /tmp/test_dev_src /tmp/test_plug_env /tmp/test_plug_child");
 

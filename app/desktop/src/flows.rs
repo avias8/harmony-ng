@@ -155,6 +155,10 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
+        if self.copying_stock() {
+            return;
+        }
+        self.stock_backup = None;
         if cfg!(windows) {
             self.disconnect_accounts(cx);
         }
@@ -177,6 +181,9 @@ impl Setup {
     }
 
     pub fn begin(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<Self>) {
+        self.gear = None;
+        self.gear_start = false;
+        self.gear_demo = None;
         if cfg!(feature = "upgrade-only") && flow == Flow::Install {
             return;
         }
@@ -319,7 +326,7 @@ impl Setup {
                         })
                         .child(secondary_button(
                             "setup-remote",
-                            if install {
+                            if install && !cfg!(feature = "owner-setup") {
                                 "Install on a remote"
                             } else {
                                 "Update a remote"
@@ -333,6 +340,7 @@ impl Setup {
                         .flex()
                         .flex_wrap()
                         .gap_2()
+                        .when(install, |v| v.child(self.backup_button(cx)))
                         .child(secondary_button("manage", "Manage a Hub", cx, manage))
                         .child(secondary_button(
                             "upgrade",
@@ -355,7 +363,9 @@ impl Setup {
                 self.narrow,
                 hub_illustration(HubLook::Idle),
                 if install { "Set up a Hub or remote" } else { "Manage your Harmony-NG Hub" },
-                if install {
+                if install && cfg!(feature = "owner-setup") {
+                    "Back up or install on a Logitech Hub with existing owner access. Manage Harmony-NG on your network."
+                } else if install {
                     "Install Harmony-NG on a standard Logitech Hub or touchscreen remote. Manage existing Hubs on your local network."
                 } else {
                     "Connect to an existing Harmony-NG Hub on this network."
@@ -403,7 +413,9 @@ impl Setup {
                 .flex_col()
                 .gap_6()
                 .child(self.usb_card(cx))
-                .child(div().flex().child(upgrade_button))
+                .child(div().flex().flex_wrap().gap_2()
+                    .when(stock && !cfg!(feature = "upgrade-only"), |v| v.child(self.backup_button(cx)))
+                    .child(upgrade_button))
                 .child(
                     div()
                         .flex()
@@ -461,10 +473,13 @@ impl Setup {
                     start_tile(
                         "start-plugins",
                         "+".into_any_element(),
-                        "Plugins",
-                        "Manage device and remote plugins.",
+                        "Devices",
+                        "Add infrared devices and network plugins.",
                         cx,
-                        |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                        |this, window, cx| {
+                            this.begin(Flow::Plugins, window, cx);
+                            this.gear_start = true
+                        },
                     )
                     .into_any_element(),
                     start_tile(
@@ -473,7 +488,10 @@ impl Setup {
                         "Remotes",
                         "Pair remotes and test buttons.",
                         cx,
-                        |this, window, cx| this.begin(Flow::Remotes, window, cx),
+                        |this, window, cx| {
+                            this.begin(Flow::Remotes, window, cx);
+                            this.gear_start = true
+                        },
                     )
                     .into_any_element(),
                 ))
@@ -604,7 +622,7 @@ impl Setup {
                 )));
             }
             Some(found) => {
-                let choices = hub_choices(found, usb, flow);
+                let choices = hub_choices(found, usb, flow, &self.ram);
                 if choices.is_empty() {
                     content = content.child(
                         div()
@@ -1465,6 +1483,7 @@ pub(crate) fn hub_choices(
     found: &[FoundHub],
     usb: Option<&HubStatus>,
     flow: Flow,
+    history: &hng_core::hub::account::ram::Confirmed,
 ) -> Vec<HubChoice> {
     let usb_address = usb
         .and_then(|status| status.wifi.as_ref())
@@ -1473,9 +1492,12 @@ pub(crate) fn hub_choices(
         .iter()
         .map(|hub| {
             let address = hub.address.to_string();
+            let memory = hng_core::hub::account::ram::label(
+                history.lookup(&hub.id, std::slice::from_ref(hub)),
+            );
             let mut detail = match &hub.version {
-                Some(version) => format!("Harmony-NG {version} · {address}"),
-                None => format!("Harmony-NG · {address}"),
+                Some(version) => format!("Online · {memory} · Harmony-NG {version} · {address}"),
+                None => format!("Online · {memory} · Harmony-NG · {address}"),
             };
             if usb_address.as_deref() == Some(address.as_str()) {
                 detail.push_str(" · plugged in here");
@@ -1638,11 +1660,12 @@ mod hub_list_tests {
 
     fn found(name: &str, last: u8) -> FoundHub {
         FoundHub {
-            id: name.to_owned(),
+            id: format!("unit-{last}"),
             name: name.to_owned(),
             address: Ipv4Addr::new(10, 0, 0, last),
             version: Some("4.0.0".to_owned()),
             auth: true,
+            ram: hng_core::hub::account::mdns::RamHint::new(if last == 121 { 32 } else { 64 }, 120),
         }
     }
 
@@ -1665,8 +1688,11 @@ mod hub_list_tests {
             &[found("Living Room", 121), found("Theatre Hub", 245)],
             Some(&usb),
             Flow::Plugins,
+            &Default::default(),
         );
         assert_eq!(list.len(), 2);
+        assert!(list[0].detail.contains("32 MB RAM"));
+        assert!(list[1].detail.contains("64 MB RAM"));
         assert_eq!(list[0].name, "Living Room");
         assert!(list[0].detail.ends_with("plugged in here"));
         assert!(!list[1].detail.contains("plugged"));
@@ -1679,10 +1705,10 @@ mod hub_list_tests {
             skin: Some(97),
         };
         let usb = on_usb(stock, "10.0.0.121");
-        let plugins = hub_choices(&[], Some(&usb), Flow::Plugins);
+        let plugins = hub_choices(&[], Some(&usb), Flow::Plugins, &Default::default());
         assert!(!plugins[0].usable);
         assert!(plugins[0].detail.contains("install Harmony-NG on it first"));
-        assert!(hub_choices(&[], Some(&usb), Flow::Recover)[0].usable);
-        assert!(hub_choices(&[], None, Flow::Plugins).is_empty());
+        assert!(hub_choices(&[], Some(&usb), Flow::Recover, &Default::default())[0].usable);
+        assert!(hub_choices(&[], None, Flow::Plugins, &Default::default()).is_empty());
     }
 }

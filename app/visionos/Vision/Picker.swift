@@ -1,50 +1,12 @@
 import SwiftUI
 import AppleHubKit
 
-final class Discovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    private let browser = NetServiceBrowser()
-    private var services: [String: NetService] = [:]
-    @Published var nearby: [String: String] = [:]
-    @Published var unavailable = false
-
-    func start() {
-        unavailable = false
-        browser.delegate = self
-        browser.searchForServices(ofType: "_harmony-ng._tcp.", inDomain: "local.")
-    }
-
-    func stop() {
-        browser.stop()
-        services.values.forEach { $0.stop() }
-        services.removeAll()
-        nearby.removeAll()
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
-        unavailable = true
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        services[service.name] = service
-        service.delegate = self
-        service.resolve(withTimeout: 6)
-    }
-
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        guard let host = sender.hostName, sender.port > 0, services[sender.name] === sender else { return }
-        nearby[sender.name] = "\(host.trimmingCharacters(in: CharacterSet(charactersIn: "."))):\(sender.port)"
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
-        services.removeValue(forKey: service.name)?.stop()
-        nearby.removeValue(forKey: service.name)
-    }
-}
-
 struct HubPicker: View {
     @EnvironmentObject var hub: Session
-    @StateObject private var discovery = Discovery()
+    @StateObject private var discovery = HubDiscovery()
     @State private var address = ""
+    @State private var remember = false
+    @State private var removing: String?
     @State private var account = HubLogin()
     @FocusState private var focus: Field?
     enum Field { case address, username, password }
@@ -73,6 +35,7 @@ struct HubPicker: View {
                             .textContentType(.password)
                             .focused($focus, equals: .password)
                             .onSubmit(login)
+                        Toggle("Remember on this Vision Pro", isOn: $remember)
                         HStack {
                             Button("Back") { account = HubLogin(); hub.leave() }
                             HubPasswordButton(origin: hub.origin, login: $account, onFailure: { hub.problem = $0 })
@@ -95,16 +58,16 @@ struct HubPicker: View {
                             ForEach(hub.recent, id: \.self) { origin in
                                 HStack {
                                     choice(origin, origin)
-                                    Button("Forget", systemImage: "xmark") { hub.forget(origin) }
+                                    Button("Forget", systemImage: "xmark") { removing = origin }
                                         .labelStyle(.iconOnly)
                                 }
                             }
                         }
                         Text("Nearby").font(.headline)
-                        ForEach(discovery.nearby.keys.sorted(), id: \.self) { name in
-                            if let host = discovery.nearby[name] { choice(name, host) }
+                        ForEach(discovery.results.keys.sorted(), id: \.self) { name in
+                            if let host = discovery.results[name] { choice(name, host) }
                         }
-                        if discovery.nearby.isEmpty {
+                        if discovery.results.isEmpty {
                             Text(discovery.unavailable ? "Allow Local Network access in Settings or enter an address." : "Looking for Hubs on your network…")
                                 .foregroundStyle(.secondary)
                         }
@@ -116,6 +79,13 @@ struct HubPicker: View {
             }
             .onChange(of: hub.needsLogin) { _, login in focus = login ? .password : nil }
         }
+        .confirmationDialog("Forget Hub and revoke saved access?", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            if let address = removing {
+                Button("Forget Hub", role: .destructive) { hub.forget(address) }
+            }
+        }
+        .onChange(of: hub.origin) { _, _ in account = HubLogin(); remember = false }
         .padding(36)
         .onAppear { discovery.start() }
         .onDisappear { discovery.stop() }
@@ -123,7 +93,8 @@ struct HubPicker: View {
 
     private func login() {
         guard account.isComplete, !hub.working else { return }
-        hub.login(account.username, account.password)
+        hub.login(account.username, account.password, remember: remember)
+        remember = false
         account.password = ""
     }
 
@@ -133,6 +104,7 @@ struct HubPicker: View {
                 Image(systemName: "network")
                 VStack(alignment: .leading) {
                     Text(name)
+                    Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
                     if host != name { Text(host).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()

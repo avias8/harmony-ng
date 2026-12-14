@@ -45,6 +45,7 @@ pub struct Installed {
     pub name: String,
     pub version: String,
     pub updated: bool,
+    pub paused: bool,
     pub pairing: Option<Pairing>,
 }
 
@@ -141,6 +142,7 @@ pub struct PluginStep {
     pub auth: Option<Auth>,
     pub session: Option<Session>,
     pub on_hub: Option<OnHub>,
+    show_usage: bool,
     pub entries: Vec<Entry>,
     pub busy: Option<Busy>,
     pub problem: Option<Stop>,
@@ -160,6 +162,7 @@ pub struct PluginStep {
     pub device: Option<DeviceSetup>,
     /// Connect another app: a key for Home Assistant or a script.
     pub connect: Option<ConnectApp>,
+    pub(super) pebble: Option<crate::pebble::Guide>,
     /// "What do you have?": what was picked.
     pub picked: Vec<Thing>,
     /// Whether the Hub's repositories list the official one; asked when a thing is first picked.
@@ -184,6 +187,7 @@ impl PluginStep {
             auth: None,
             session: None,
             on_hub: None,
+            show_usage: false,
             entries: Vec::new(),
             busy: None,
             problem: None,
@@ -198,6 +202,7 @@ impl PluginStep {
             matter: None,
             device: None,
             connect: None,
+            pebble: None,
             picked: Vec::new(),
             official_listed: None,
             adding_repository: false,
@@ -207,6 +212,9 @@ impl PluginStep {
     }
 
     pub(super) fn prepare_login(&mut self, cx: &mut Context<Setup>) {
+        self.connect = None;
+        self.pebble = None;
+        self.show_usage = false;
         self.username = cx.new(|cx| TextField::new("New admin username", text::USER_NAME_HINT, cx));
         self.password =
             cx.new(|cx| TextField::new("New Hub password", text::PASSWORD_HINT, cx).password());
@@ -265,8 +273,34 @@ pub(crate) fn stop_for(error: &PluginError, doing: Doing) -> Stop {
 /// What the Hub has and can get. The marketplace is optional: a Hub that cannot reach its
 /// repositories still has the plugins built into this app.
 pub(super) fn lists(session: &Session) -> Result<(OnHub, Vec<Entry>), Stop> {
-    let on_hub = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
-    let market = plugins::marketplace(session).unwrap_or_default();
+    use plugins::api;
+    let mut on_hub = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
+    let optional = |call| match plugins::request(session, call, api::read::<serde_json::Value>) {
+        Ok(data) => Ok(data),
+        Err(e @ PluginError::Hub(Problem::SignInNeeded)) => Err(stop_for(&e, Doing::ListPlugins)),
+        Err(e) if session.expired() => Err(stop_for(&e, Doing::ListPlugins)),
+        Err(_) => Ok(serde_json::Value::Null),
+    };
+    let raw = optional(api::marketplace())?;
+    on_hub.resources.market(&raw);
+    if on_hub.resources.needs_memory()
+        && session.token().is_some()
+        && session.access().is_none_or(|a| a.role() == "admin")
+    {
+        let read = |path| {
+            optional(api::Call {
+                method: api::Method::Get,
+                path,
+                body: None,
+                timeout: api::TIMEOUT,
+            })
+        };
+        let status = read("/api/status")?;
+        hng_desktop::equipment::supplement_memory(&mut on_hub, &status, || {
+            read("/api/system-info")
+        })?;
+    }
+    let market = api::read_marketplace(200, raw.to_string().as_bytes()).unwrap_or_default();
     let entries = plugins::release_library(market, &on_hub);
     Ok((on_hub, entries))
 }
@@ -324,7 +358,7 @@ fn sign_in(
 /// installation must not turn into a fresh install (or vice versa).
 pub(super) fn unchanged(hub: &OnHub, id: &str, expected: Option<&plugins::Installed>) -> bool {
     let mut installed = hub.plugins.iter().filter(|p| p.id == id);
-    if installed.next() != expected || installed.next().is_some() {
+    if hub.update_pending(id) || installed.next() != expected || installed.next().is_some() {
         return false;
     }
     id != "apple-tv"
@@ -348,6 +382,19 @@ fn plugin_changed() -> Stop {
     )
 }
 
+fn check_install(
+    before: &OnHub,
+    offer: &Offer,
+    expected: Option<&plugins::Installed>,
+) -> Result<(), Stop> {
+    if !install_allowed(before, offer, expected) {
+        return Err(plugin_changed());
+    }
+    before
+        .check_space(offer)
+        .map_err(|missing| stop(text::no_room(&offer.name, missing)))
+}
+
 /// Installs, then reads the lists again.
 fn install_offer(
     backend: Backend,
@@ -361,18 +408,16 @@ fn install_offer(
     }
     // Check again at click time. The Hub may have changed since the library opened.
     let before = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
-    if !install_allowed(&before, offer, expected) {
-        return Err(plugin_changed());
-    }
+    check_install(&before, offer, expected)?;
     plugins::install(session, offer).map_err(|e| stop_for(&e, Doing::Install))?;
     let result = lists(session)?;
-    verify_install(offer, &result.0)?;
+    verify_install(offer, &result.0, &before)?;
     Ok(result)
 }
 
 /// An HTTP success only acknowledges the request. Verify the Hub's actual inventory.
-fn verify_install(offer: &Offer, hub: &OnHub) -> Result<(), Stop> {
-    if !plugins::verified_install(offer, hub) {
+fn verify_install(offer: &Offer, hub: &OnHub, before: &OnHub) -> Result<(), Stop> {
+    if !hub.verified_after(offer, before) {
         return Err(Stop::new(
             "Installation could not be confirmed",
             format!(
@@ -622,6 +667,10 @@ impl Setup {
         if address.is_empty() || self.plugins.busy.is_some() {
             return;
         }
+        self.close_connect_app();
+        self.plugins.show_usage = false;
+        self.plugins.on_hub = None;
+        self.plugins.entries.clear();
         if cfg!(windows) {
             self.open_windows_hub(address, cx);
             return;
@@ -766,7 +815,7 @@ impl Setup {
             return;
         }
         p.notice = None;
-        if let Err(no_room) = plugins::fits(&offer, p.on_hub.as_ref().and_then(|h| h.storage)) {
+        if let Some(no_room) = p.on_hub.as_ref().and_then(|h| h.check_space(&offer).err()) {
             p.problem = Some(stop(text::no_room(&offer.name, no_room)));
             cx.notify();
             return;
@@ -789,17 +838,19 @@ impl Setup {
                 p.busy = None;
                 match result {
                     Ok((on_hub, entries)) => {
+                        let paused = updated && on_hub.intentionally_stopped(&offer.id);
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
                         p.installed = Some(Installed {
                             name: offer.name.clone(),
                             version: offer.version.clone(),
                             updated,
+                            paused,
                             pairing: offer.pairing,
                         });
                         this.step = FINISHED;
                         // Check the running bridge on upgrades too, including legacy IPv6 migrations.
-                        if offer.id == matter::MATTER_ID {
+                        if offer.id == matter::MATTER_ID && !paused {
                             this.open_matter(Some(Instant::now()), cx);
                         } else if setup_device {
                             this.open_device(&offer.id, cx);
@@ -1200,17 +1251,57 @@ impl Setup {
         if cfg!(windows) {
             content = content.child(self.account_status(cx));
         }
-        if let Some(free) = p.free_bytes() {
-            content = content.child(details_card(vec![
-                (
-                    text::HUB,
-                    p.host
-                        .as_ref()
-                        .map(|h| h.as_str().to_owned())
-                        .unwrap_or_default(),
-                ),
-                (text::FREE_FOR_PLUGINS, shown_size(free)),
-            ]));
+        if let Some(hub) = &p.on_hub {
+            let mut label = div().flex().flex_col().gap_1().min_w_0().flex_1();
+            if let Some(host) = &p.host {
+                label = label.child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(host.as_str().to_owned()),
+                );
+            }
+            let free = p
+                .free_bytes()
+                .map(shown_size)
+                .unwrap_or_else(|| "Unknown".into());
+            label = label.child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(theme::text_variant())
+                    .child(format!("{} · {free}", text::FREE_FOR_PLUGINS)),
+            );
+            content = content.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_2()
+                    .p(px(14.))
+                    .rounded(px(theme::RADIUS_SMALL_CARD))
+                    .bg(theme::card())
+                    .child(label)
+                    .child(row_button(
+                        ("hub-usage", 0),
+                        if p.show_usage {
+                            "Hide details"
+                        } else {
+                            "Hub and plugin details"
+                        },
+                        false,
+                        !busy,
+                        cx,
+                        |this, cx| {
+                            this.plugins.show_usage = !this.plugins.show_usage;
+                            cx.notify();
+                        },
+                    )),
+            );
+            if p.show_usage {
+                content = content.child(details_card(vec![
+                    ("Storage", hub.storage_usage()),
+                    ("RAM", hub.resources.memory_usage()),
+                ]));
+            }
         }
         if let Some(stop) = &p.problem {
             content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
@@ -1273,6 +1364,56 @@ impl Setup {
                     |this, _, cx| this.leave_optional(true, cx))),
             ).into_any_element();
         }
+        if !busy && !p.adding_repository {
+            content = content.child(key_scroll::Action(
+                "manage-gear".into(),
+                secondary_button(
+                    "manage-gear",
+                    "Add or manage devices and remotes",
+                    cx,
+                    |this, _, cx| this.show_gear(cx),
+                ),
+            ));
+        }
+        let admin_app = self.can_connect_admin_app();
+        // Apps run on the owner's phone or computer. Keep them out of both
+        // installation catalogs and separate from the Hub's pairing slots.
+        content = content.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p(px(14.))
+                .rounded(px(theme::RADIUS_SMALL_CARD))
+                .bg(theme::card())
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Apps and smartwatches"),
+                )
+                .child(hng_desktop::account_form::info(if admin_app {
+                    "Set up a Pebble watch, or create an admin key for Home Assistant or a script."
+                } else {
+                    "Set up a Pebble watch using its paired phone."
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(self.pebble_offer(cx))
+                        .when(admin_app, |b| {
+                            b.child(row_button(
+                                ("connect-app", 0),
+                                text::CONNECT_APP,
+                                false,
+                                !busy && !p.adding_repository,
+                                cx,
+                                |this, cx| this.open_connect_app(cx),
+                            ))
+                        }),
+                ),
+        );
         let mut choices = div().flex().flex_wrap().gap_2();
         for (i, kind) in [Kind::Device, Kind::Remote].into_iter().enumerate() {
             choices = choices.child(row_button(
@@ -1339,32 +1480,6 @@ impl Setup {
         for (i, entry) in entries {
             content = content.child(full_plugin_row(i, entry, p, self.narrow, cx));
         }
-        let offer = text::connect_app_offer();
-        content = content.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .p(px(16.0))
-                .rounded(px(theme::RADIUS_SMALL_CARD))
-                .bg(theme::card())
-                .child(div().font_weight(FontWeight::MEDIUM).child(offer.title))
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .line_height(px(20.0))
-                        .text_color(theme::text_variant())
-                        .child(offer.detail),
-                )
-                .child(div().flex().child(row_button(
-                    ("connect-app", 0),
-                    text::CONNECT_APP,
-                    false,
-                    !busy,
-                    cx,
-                    |this, cx| this.open_connect_app(cx),
-                ))),
-        );
         let finish = if p.after_install {
             text::FINISH
         } else {
@@ -1417,6 +1532,9 @@ impl Setup {
         }
         let busy = p.busy.is_some();
         let mut content = div().flex().flex_col().gap_3();
+        if !self.accounts.open() && !p.matter_direct {
+            content = content.child(div().flex().child(self.pebble_offer(cx)));
+        }
         if turn_on {
             let off = text::sign_in_off();
             let effects = text::sign_in_effects();
@@ -1488,6 +1606,9 @@ impl Setup {
         if let Some(d) = &p.device {
             return self.device_view(d, cx);
         }
+        if let Some(guide) = &p.pebble {
+            return self.pebble_view(guide, cx);
+        }
         if let Some(c) = &p.connect {
             return self.connect_app_view(c, cx);
         }
@@ -1506,7 +1627,10 @@ impl Setup {
             ),
         ]));
         let mut heading = text::done(done.pairing, done.updated);
-        if p.kind == Kind::Remote && !p.matter_direct {
+        if done.paused {
+            heading.detail =
+                "The plugin stayed stopped. You can start it from Plugins on the Hub.".to_owned();
+        } else if p.kind == Kind::Remote && !p.matter_direct {
             if p.after_install {
                 heading.detail = text::REMOTE_AFTER_SETUP.to_owned();
             } else {
@@ -1745,8 +1869,12 @@ impl Setup {
 
     /// `HNG_DEMO` states of the plugin library, with the simulated Hub.
     pub fn open_plugins_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
-        sim::reset(state != "plugins-sign-in-off" && state != "plugins-turn-on-short");
+        sim::reset(!matches!(
+            state,
+            "plugins-sign-in-off" | "plugins-turn-on-short" | "plugins-pebble-open"
+        ));
         self.begin(Flow::Plugins, window, cx);
+        self.gear_start = state == "plugins-equipment";
         if state == "plugins-hub" {
             return;
         }
@@ -1765,6 +1893,7 @@ impl Setup {
         p.auth = Some(auth);
         self.step = WORK;
         match state {
+            "plugins-pebble" | "plugins-pebble-open" => self.open_pebble(cx),
             "plugins-sign-in-off" | "plugins-sign-in" => {}
             "plugins-connect-app" | "plugins-connect-app-made" => {
                 let Ok((session, on_hub, entries)) = sim::sign_in(host, false) else {
@@ -1904,6 +2033,7 @@ impl Setup {
                                 name: offer.name,
                                 version: offer.version,
                                 updated: false,
+                                paused: false,
                                 pairing: offer.pairing,
                             });
                             self.matter_demo(s, cx);
@@ -2034,14 +2164,8 @@ impl Setup {
                 match p.entries.iter().position(|e| e.id() == s.id) {
                     Some(i) if p.entries[i].kind() != Some(Kind::Device) => continue,
                     Some(i) => {
-                        section = section.child(plugin_row(
-                            i,
-                            &p.entries[i],
-                            Some(s),
-                            p.busy.as_ref(),
-                            self.narrow,
-                            cx,
-                        ))
+                        section =
+                            section.child(plugin_row(i, &p.entries[i], Some(s), p, self.narrow, cx))
                     }
                     None => {
                         missing = true;
@@ -2321,7 +2445,7 @@ fn full_plugin_row(
             )
             .into_any_element();
     }
-    plugin_row(index, entry, None, p.busy.as_ref(), narrow, cx).into_any_element()
+    plugin_row(index, entry, None, p, narrow, cx).into_any_element()
 }
 
 /// One plugin: its name, version and state, what it does, and its buttons.
@@ -2331,10 +2455,16 @@ fn plugin_row(
     index: usize,
     entry: &Entry,
     suggested: Option<&Suggestion>,
-    busy: Option<&Busy>,
+    p: &PluginStep,
     narrow: bool,
     cx: &mut Context<Setup>,
 ) -> impl IntoElement {
+    let busy = p.busy.as_ref();
+    let advice = p
+        .on_hub
+        .as_ref()
+        .map(|hub| hub.advice(entry))
+        .unwrap_or_default();
     let key = index + if suggested.is_some() { 1000 } else { 0 };
     let line = text::row_line(entry);
     let incompatible = text::incompatible(entry);
@@ -2353,7 +2483,7 @@ fn plugin_row(
             ("plugin-install", key),
             label,
             !quiet,
-            free_hand && incompatible.is_none(),
+            free_hand && incompatible.is_none() && !advice.blocked,
             cx,
             move |this, cx| this.plugin_install(index, cx),
         ));
@@ -2413,6 +2543,23 @@ fn plugin_row(
                     .text_color(theme::text_variant())
                     .child(line),
             );
+    if !advice.label.is_empty() {
+        let tint = match advice.label {
+            "Likely to fit" => theme::live(),
+            "Not enough space" => theme::error(),
+            "Memory may be too low" => theme::warning(),
+            _ => theme::text_variant(),
+        };
+        text = text.child(status_chip(tint, advice.label, false));
+    }
+    if p.show_usage && !advice.detail.is_empty() {
+        text = text.child(
+            div()
+                .text_size(px(13.))
+                .text_color(theme::text_variant())
+                .child(advice.detail),
+        );
+    }
     if let Some(line) = suggested.and_then(|s| text::suggested_line(entry, s)) {
         text = text.child(div().text_size(px(13.0)).line_height(px(20.0)).child(line));
     } else if entry.id() != matter::MATTER_ID && !entry.description().is_empty() {
@@ -2447,13 +2594,38 @@ fn plugin_row(
         ));
     }
     // beside the text while they leave it room; under it once they would squeeze it
-    let under = count >= 3 || (narrow && count >= 2);
+    let under = count >= 3 || (narrow && count >= 1) || (p.show_usage && count >= 2);
     let card = div()
         .flex()
         .gap_4()
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::card());
+    let text = {
+        use hng_desktop::icons::{device_icon, glyph, BLUE, GREEN};
+        let (icon, color) = match entry.kind() {
+            Some(Kind::Remote) => ("remote", 0xc4a5ff),
+            Some(Kind::Device) => (device_icon(entry.name()), BLUE),
+            None => ("box", GREEN),
+        };
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .gap_3()
+            .child(
+                div()
+                    .size(px(42.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(12.))
+                    .bg(theme::key())
+                    .child(glyph(icon, color, 23.)),
+            )
+            .child(text)
+    };
     if under {
         card.flex_col().gap_3().child(text).child(buttons)
     } else {
@@ -2484,14 +2656,14 @@ pub(crate) fn row_button(
     if !enabled {
         return button
             .bg(theme::key_raised())
-            .text_color(theme::text_variant());
+            .text_color(theme::text_variant())
+            .into_any_element();
     }
     let button = button
-        .focusable()
-        .tab_stop(true)
+        .focus(crate::button_focus)
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| on_press(this, cx)));
-    if primary {
+    let button = if primary {
         button
             .bg(theme::primary())
             .text_color(theme::on_primary())
@@ -2500,7 +2672,8 @@ pub(crate) fn row_button(
         button
             .bg(theme::key_raised())
             .hover(|style| style.bg(theme::primary_container()))
-    }
+    };
+    key_scroll::Action(id.into(), button).into_any_element()
 }
 
 /// Numbered steps in a card.
@@ -2790,6 +2963,7 @@ pub(crate) mod sim {
     pub fn lists() -> (OnHub, Vec<Entry>) {
         let h = hub();
         let on_hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".to_owned()),
             bundled: vec![],
             ipv6_available: std::env::var("HNG_DEMO").as_deref() != Ok("plugins-no-ipv6"),
@@ -2940,6 +3114,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn setup_rechecks_storage_and_keeps_ram_advisory() {
+        let offer = plugins::built_in()
+            .into_iter()
+            .find(|o| o.id == "apple-tv")
+            .unwrap();
+        let need = offer.unpacked_bytes.unwrap() + plugins::RESERVE;
+        let mut hub = OnHub::inventory(&serde_json::json!({
+            "platform":"v4","plugins":[],"mem_total_kb":30000,"mem_available_kb":0,
+            "storage":{"total_bytes":8_000_000,"free_bytes":need}
+        }))
+        .unwrap();
+        assert!(check_install(&hub, &offer, None).is_ok());
+        hub.storage.as_mut().unwrap().free_bytes -= 1;
+        assert!(check_install(&hub, &offer, None).is_err());
+        hub.storage = None;
+        assert!(check_install(&hub, &offer, None).is_ok());
+        let mut changed = offer;
+        changed.sha256 = "0".repeat(64);
+        assert!(check_install(&hub, &changed, None).is_err());
+    }
+
+    #[test]
+    fn setup_rechecks_update_capacity_without_loosening_apple_tv_identity() {
+        let offer = plugins::built_in()
+            .into_iter()
+            .find(|o| o.id == "apple-tv")
+            .unwrap();
+        let mut raw = serde_json::json!({
+            "platform":"v4", "plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.0.1",
+                "size_bytes":64000,"enabled":true,"running":true,
+                "manifest":{"fork_source":true,"homepage":offer.homepage}}],
+            "storage":{"total_bytes":8_000_000,"free_bytes":plugins::RESERVE+4096,
+                       "reserve_bytes":plugins::RESERVE,"reuse_unchanged":true}
+        });
+        let mut hub = OnHub::inventory(&raw).unwrap();
+        assert!(check_install(&hub, &offer, hub.plugins.first()).is_ok());
+        assert!(check_install(&hub, &offer, None).is_err());
+        hub.storage.as_mut().unwrap().free_bytes = plugins::RESERVE;
+        assert!(check_install(&hub, &offer, hub.plugins.first()).is_err());
+        raw["plugins"][0]["manifest"]["fork_source"] = false.into();
+        let private = OnHub::inventory(&raw).unwrap();
+        assert!(check_install(&private, &offer, private.plugins.first()).is_err());
+    }
+
+    #[test]
     fn release_rows_and_clicks_ignore_previews_and_keep_community_plugins() {
         let hub: OnHub = serde_json::from_value(serde_json::json!({
             "platform":"v4","ipv6_available":true,"plugins":[]
@@ -3042,18 +3261,19 @@ mod tests {
         let _guard = sim::TEST_FLOW.lock().unwrap_or_else(|e| e.into_inner());
         sim::reset(true);
         let offer = plugins::built_in().remove(0);
+        let (before, _) = sim::lists();
         let (_, entries) = sim::install(&offer).unwrap();
         assert_eq!(entries[0].state(), State::Current);
         assert!(installed_bridge(&entries));
         let (mut installed, _) = sim::lists();
-        assert!(verify_install(&offer, &installed).is_ok());
+        assert!(verify_install(&offer, &installed, &before).is_ok());
         installed
             .plugins
             .iter_mut()
             .find(|p| p.id == offer.id)
             .unwrap()
             .version = "0.1.0".into();
-        assert!(verify_install(&offer, &installed).is_err());
+        assert!(verify_install(&offer, &installed, &before).is_err());
         let (_, entries) = sim::remove(&offer.id).unwrap();
         assert_eq!(entries[0].state(), State::Available);
         assert!(!installed_bridge(&entries));
@@ -3117,15 +3337,16 @@ mod tests {
         .unwrap();
         hub.plugins[0].manifest = manifest;
         hub.plugins[0].device_definition = def;
-        assert!(verify_install(&offer, &hub).is_ok());
+        let before = OnHub::inventory(&serde_json::json!({"plugins":[]})).unwrap();
+        assert!(verify_install(&offer, &hub, &before).is_ok());
         hub.plugins[0].running = false;
-        assert!(verify_install(&offer, &hub).is_err());
+        assert!(verify_install(&offer, &hub, &before).is_err());
         hub.plugins[0].running = true;
         hub.plugins[0].manifest.as_mut().unwrap().kind = Kind::Remote;
-        assert!(verify_install(&offer, &hub).is_err());
+        assert!(verify_install(&offer, &hub, &before).is_err());
         hub.plugins[0].manifest.as_mut().unwrap().kind = Kind::Device;
         hub.plugins[0].manifest.as_mut().unwrap().pairing = None;
-        assert!(verify_install(&offer, &hub).is_err());
+        assert!(verify_install(&offer, &hub, &before).is_err());
     }
 
     #[test]

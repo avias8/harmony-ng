@@ -194,7 +194,7 @@ pub fn read_repositories(status: u16, body: &[u8]) -> Result<Vec<String>, Proble
 }
 
 /// Installs or updates: the Hub downloads the archive itself and checks its SHA-256. Run
-/// [`fits`](crate::fits) first. Read with [`read_install`].
+/// [`OnHub::check_space`](crate::OnHub::check_space) first. Read with [`read_install`].
 pub fn install(offer: &Offer) -> Call {
     Call {
         timeout: INSTALL_TIMEOUT,
@@ -367,7 +367,18 @@ pub fn read_install(status: u16, body: &[u8]) -> Result<(), Problem> {
     if status == 403 && hub_error(status, body).starts_with("Enable authentication") {
         return Err(Problem::SignInOff);
     }
-    read::<serde_json::Value>(status, body).map(|_| ())
+    check_install_ack(&read::<serde_json::Value>(status, body)?)
+}
+
+/// A successful transport alone does not confirm that a release was installed.
+pub fn check_install_ack(reply: &serde_json::Value) -> Result<(), Problem> {
+    if reply["ok"] == true && reply["error"].is_null() && reply["success"] != false {
+        Ok(())
+    } else {
+        Err(Problem::BadAnswer(
+            "Installation unconfirmed. Refresh the plugin list before trying again.".into(),
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -494,6 +505,23 @@ mod tests {
             Err(Problem::SignInOff)
         );
         assert_eq!(read_install(200, br#"{"ok":true}"#), Ok(()));
+    }
+
+    #[test]
+    fn install_requires_unambiguous_boolean_success() {
+        for response in [
+            r#"{}"#,
+            r#"{"ok":"true"}"#,
+            r#"{"ok":1}"#,
+            r#"{"ok":false}"#,
+            r#"{"ok":true,"error":"refused"}"#,
+            r#"{"ok":true,"success":false}"#,
+        ] {
+            assert!(matches!(
+                read_install(200, response.as_bytes()),
+                Err(Problem::BadAnswer(_))
+            ));
+        }
     }
 
     #[test]

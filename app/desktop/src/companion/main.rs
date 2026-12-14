@@ -6,8 +6,9 @@ mod api;
 mod demo;
 mod edit;
 mod editor;
-mod icons;
-mod model;
+use hng_desktop::icons;
+mod map_view;
+use hng_desktop::{mapper, model};
 mod ui;
 
 use api::{Client, Error, Event, Listener, Origin};
@@ -17,12 +18,14 @@ use gpui::{
     Focusable, FontWeight, KeyBinding, KeyDownEvent, Role, SharedString, TitlebarOptions, Window,
     WindowBounds, WindowOptions,
 };
+use hng_core::hub::account::ram::Confirmed;
 use hng_core::hub::{
     account,
     discover::{self, FoundHub},
     remotes::{self, Lights},
 };
 use hng_desktop::account_form::{self, Choice, Form, Selection, SignIn, Submission};
+use hng_desktop::equipment::{self, Area, Link, Panel};
 use hng_desktop::{
     remote_art,
     text_field::{self, TextField},
@@ -30,6 +33,7 @@ use hng_desktop::{
 };
 use model::{Command, Hub, Page, State};
 use serde_json::Value;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 actions!(companion, [Submit, FocusNext, FocusPrevious]);
@@ -141,7 +145,8 @@ struct Companion {
     saved: Option<Vec<account::Profile>>,
     forget: Option<account::Profile>,
     filter: Entity<TextField>,
-    nearby: Vec<FoundHub>,
+    nearby: Arc<[FoundHub]>,
+    confirmed: Arc<Confirmed>,
     searching: bool,
     login: Option<Origin>,
     preview_only: bool,
@@ -159,6 +164,10 @@ struct Companion {
     tab: Tab,
     sidebar: bool,
     editor: Option<Editor>,
+    library: Option<Entity<Panel>>,
+    demo_link: Option<Link>,
+    mapper: Option<mapper::Draft>,
+    demo_maps: std::collections::HashMap<String, Value>,
     pending: Option<&'static str>,
     problem: Option<String>,
     feedback: Option<(String, Instant)>,
@@ -209,7 +218,8 @@ const CLIENT: account::App = account::App::Companion;
 
 fn open_hub(
     origin: Origin,
-    nearby: Vec<FoundHub>,
+    nearby: Arc<[FoundHub]>,
+    confirmed: Arc<Confirmed>,
     submit: Option<Submission>,
     attempt: account::Attempt,
 ) -> api::Result<OpenResult> {
@@ -249,7 +259,7 @@ fn open_hub(
     if !attempt.active() {
         return Err(Error::Account(account::Error::Cancelled));
     }
-    match client.load() {
+    match client.load(&nearby, &confirmed) {
         Ok(hub) => Ok(OpenResult::Connected(Box::new((client, hub)))),
         Err(Error::Login) if challenge.is_some() && !client.signed_in() => {
             Ok(OpenResult::Challenge(client.origin, challenge.unwrap()))
@@ -281,7 +291,8 @@ impl Companion {
             saved: None,
             forget: None,
             filter,
-            nearby: vec![],
+            nearby: Arc::default(),
+            confirmed: Arc::default(),
             searching: false,
             login: None,
             preview_only,
@@ -299,6 +310,10 @@ impl Companion {
             tab: Tab::Pad,
             sidebar: false,
             editor: None,
+            library: None,
+            demo_link: None,
+            mapper: None,
+            demo_maps: Default::default(),
             pending: None,
             problem: None,
             feedback: None,
@@ -313,7 +328,7 @@ impl Companion {
             set(&app.address, &address, cx);
             app.connect(cx);
         } else {
-            app.discover_for_startup(cfg!(windows), cx);
+            app.discover_for_startup(account_form::supports_saved(CLIENT), cx);
             window.focus(&app.address.read(cx).focus_handle(cx), cx);
         }
         cx.spawn(async move |weak, cx| loop {
@@ -326,6 +341,73 @@ impl Companion {
         app
     }
 
+    fn open_equipment(&mut self, area: Area, cx: &mut Context<Self>) {
+        self.equipment_page(area, None, cx)
+    }
+    fn equipment_page(
+        &mut self,
+        area: Area,
+        remote: Option<remotes::Remote>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.may_operate() {
+            return;
+        }
+        let Some(hub) = self.hub.as_ref().filter(|h| h.admin) else {
+            return;
+        };
+        let source = if let Some(client) = self.client.clone() {
+            Link::live(move |call| client.equipment(call)).bound_to(hub.unit.as_deref())
+        } else {
+            self.demo_link
+                .get_or_insert_with(|| {
+                    Link::preview(
+                        hub.devices.iter().map(|d| d.raw.clone()).collect(),
+                        vec![
+                            "apple-tv".into(),
+                            hng_core::hub::plugins::PS3_BD_REMOTE_ID.into(),
+                        ],
+                    )
+                })
+                .clone()
+        };
+        let session = self.session;
+        let panel = cx.new(|cx| Panel::open(source, area, false, hub.name.clone(), remote, cx));
+        cx.subscribe(&panel, move |this, entity, ev: &equipment::Event, cx| {
+            if this.session != session || this.library.as_ref() != Some(&entity) {
+                return;
+            }
+            let panel = entity.read(cx);
+            let dirty = panel.changed();
+            if let Some(h) = &mut this.hub {
+                if let Some(rows) = panel.demo_devices() {
+                    h.devices = rows
+                        .into_iter()
+                        .filter_map(model::Device::from_row)
+                        .collect()
+                }
+                if let Some(hands) = panel.demo_remotes() {
+                    h.remotes = hands
+                }
+            }
+            this.library = None;
+            if let equipment::Event::Map(remote) = ev {
+                this.page = Page::Remotes;
+                if !this.need_sync && (this.demo() || !dirty) {
+                    this.open_map(remote.clone(), cx)
+                } else {
+                    this.refresh_then_map(Some(remote.clone()), cx)
+                }
+            } else if (dirty || this.need_sync) && !this.demo() {
+                this.refresh(cx)
+            }
+            cx.notify()
+        })
+        .detach();
+        self.sidebar = false;
+        self.library = Some(panel);
+        cx.notify()
+    }
     fn demo(&self) -> bool {
         self.hub.is_some() && self.client.is_none()
     }
@@ -333,6 +415,8 @@ impl Companion {
         self.online
             && self.pending.is_none()
             && self.editor.is_none()
+            && self.mapper.is_none()
+            && self.library.is_none()
             && !self.need_sync
             && self.hub.as_ref().is_some_and(|h| !h.state.busy)
     }
@@ -352,7 +436,7 @@ impl Companion {
             return;
         }
         self.searching = true;
-        self.nearby.clear();
+        self.nearby = Arc::default();
         let session = self.session;
         cx.spawn(async move |this, cx| {
             let (hubs, preferred) = cx
@@ -360,7 +444,7 @@ impl Companion {
                 .spawn(async move {
                     let found = discover::discover(discover::LISTEN);
                     let preferred = if startup {
-                        account::desktop(CLIENT).startup_hub(&found)
+                        account_form::accounts(CLIENT).startup_hub(&found)
                     } else {
                         None
                     };
@@ -370,7 +454,7 @@ impl Companion {
             let _ = this.update(cx, |this, cx| {
                 if this.session == session {
                     this.searching = false;
-                    this.nearby = hubs;
+                    this.nearby = hubs.into();
                     if let Some(address) = preferred.filter(|_| {
                         this.pending.is_none()
                             && this.login.is_none()
@@ -426,11 +510,12 @@ impl Companion {
         let session = self.session;
         let attempt = self.form.attempt.clone();
         let nearby = self.nearby.clone();
+        let confirmed = self.confirmed.clone();
         cx.spawn(async move |this, cx| {
             let fence = attempt.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { open_hub(origin, nearby, submission, fence) })
+                .spawn(async move { open_hub(origin, nearby, confirmed, submission, fence) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.session != session || !this.form.attempt.current(&attempt) {
@@ -483,18 +568,49 @@ impl Companion {
         }
         self.forget = None;
         if self.saved.take().is_none() {
-            match account::desktop(CLIENT).profiles() {
-                Ok(profiles) => self.saved = Some(profiles),
-                Err(e) => self.problem = Some(e.message().into()),
-            }
+            self.update_saved(None, cx);
         }
         cx.notify();
+    }
+    // Secret Service and the Flatpak portal can wait for the desktop.
+    // Keep that work off the event thread and discard stale replies.
+    fn update_saved(&mut self, remove: Option<account::Profile>, cx: &mut Context<Self>) {
+        let session = self.session;
+        self.pending = Some("Checking saved accounts…");
+        self.problem = None;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let accounts = account_form::accounts(CLIENT);
+                    if let Some(item) = remove {
+                        accounts.forget(&item)?;
+                    }
+                    accounts.profiles()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if session != this.session {
+                    return;
+                }
+                this.pending = None;
+                match result {
+                    Ok(profiles) => this.saved = Some(profiles),
+                    Err(e) => {
+                        this.saved = None;
+                        this.problem = Some(e.message().into());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
     fn forget_account(&mut self, item: account::Profile, cx: &mut Context<Self>) {
         if self.preview_only || self.pending.is_some() || self.login.is_some() {
             return;
         }
-        let Some(saved) = self.saved.as_mut() else {
+        let Some(saved) = self.saved.as_ref() else {
             return;
         };
         if !saved.contains(&item) {
@@ -504,15 +620,17 @@ impl Companion {
             self.forget = Some(item)
         } else {
             self.forget = None;
-            match account::desktop(CLIENT).forget(&item) {
-                Ok(()) => saved.retain(|p| p != &item),
-                Err(e) => self.problem = Some(e.message().into()),
-            }
+            self.update_saved(Some(item), cx);
         }
         cx.notify()
     }
     fn switch_hub(&mut self, cx: &mut Context<Self>) {
-        if self.pending.is_some() || self.editor.is_some() || self.preview_only {
+        if self.pending.is_some()
+            || self.editor.is_some()
+            || self.mapper.is_some()
+            || self.library.is_some()
+            || self.preview_only
+        {
             return;
         }
         self.reset(cx);
@@ -520,6 +638,10 @@ impl Companion {
     }
 
     fn replace(&mut self, hub: Hub, first: bool) {
+        // Only a completed load for the current session can update history.
+        if let (Some(id), Some(mb)) = (&hub.measured_unit, hub.ram_mb) {
+            Arc::make_mut(&mut self.confirmed).record(id, mb);
+        }
         if first
             || self.follow
             || match &self.page {
@@ -550,7 +672,9 @@ impl Companion {
         self.form.reset(cx);
         self.saved = None;
         self.forget = None;
-        self.replace(demo::home(), true);
+        let mut home = demo::home();
+        home.devices.push(demo::matter_buttons());
+        self.replace(home, true);
         window.focus(&self.pad, cx);
         cx.notify();
     }
@@ -558,6 +682,10 @@ impl Companion {
         self.session += 1;
         self.stream = None;
         self.client = None;
+        self.mapper = None;
+        self.library = None;
+        self.demo_link = None;
+        self.demo_maps.clear();
         self.hub = None;
         self.online = false;
         self.live = false;
@@ -580,7 +708,12 @@ impl Companion {
         cx.notify();
     }
     fn disconnect(&mut self, cx: &mut Context<Self>) {
-        if self.preview_only || self.pending.is_some() || self.editor.is_some() {
+        if self.preview_only
+            || self.pending.is_some()
+            || self.editor.is_some()
+            || self.mapper.is_some()
+            || self.library.is_some()
+        {
             return;
         }
         let old = self.client.take();
@@ -639,7 +772,7 @@ impl Companion {
     }
 
     fn choose(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.is_some() {
+        if self.editor.is_some() || self.mapper.is_some() || self.library.is_some() {
             return;
         }
         self.follow = self.hub.as_ref().is_some_and(|h| page == h.selected());
@@ -655,12 +788,21 @@ impl Companion {
         cx.notify();
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.pending.is_some() || self.editor.is_some() {
+        self.refresh_then_map(None, cx)
+    }
+    fn refresh_then_map(&mut self, remote: Option<remotes::Remote>, cx: &mut Context<Self>) {
+        if self.pending.is_some()
+            || self.editor.is_some()
+            || self.mapper.is_some()
+            || self.library.is_some()
+        {
             return;
         }
         let Some(client) = self.client.clone() else {
             return;
         };
+        let nearby = self.nearby.clone();
+        let confirmed = self.confirmed.clone();
         self.pending = Some("Refreshing…");
         self.need_sync = false;
         self.problem = None;
@@ -668,7 +810,7 @@ impl Companion {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { client.load() })
+                .spawn(async move { client.load(&nearby, &confirmed) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.session != session {
@@ -677,7 +819,25 @@ impl Companion {
                 this.pending = None;
                 this.last_check = Instant::now();
                 match result {
-                    Ok(hub) => this.replace(hub, false),
+                    Ok(hub) => {
+                        this.replace(hub, false);
+                        if let Some(r) = remote {
+                            if this
+                                .hub
+                                .as_ref()
+                                .and_then(|h| h.remotes.get(&r.id))
+                                .is_some_and(|fresh| fresh.kind == r.kind && fresh.model == r.model)
+                                && this.may_operate()
+                            {
+                                this.open_map(r, cx)
+                            } else {
+                                this.problem = Some(
+                                    "Check the current remote and Hub status before mapping."
+                                        .into(),
+                                )
+                            }
+                        }
+                    }
                     Err(e) => {
                         this.online = false;
                         this.failed(e, cx);
@@ -693,7 +853,12 @@ impl Companion {
     fn apply_state(&mut self, state: State) {
         let Some(hub) = &mut self.hub else { return };
         hub.state = state;
-        if self.follow && self.editor.is_none() && self.page != hub.selected() {
+        if self.follow
+            && self.editor.is_none()
+            && self.mapper.is_none()
+            && self.library.is_none()
+            && self.page != hub.selected()
+        {
             self.page = hub.selected();
             self.tab = Tab::Pad;
         }
@@ -748,17 +913,13 @@ impl Companion {
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             return;
         };
-        match value["type"].as_str() {
-            Some("snapshot" | "activity_state") => {
-                if let Some(state) = State::read(value.get("activity_state").unwrap_or(&value)) {
-                    self.apply_state(state);
-                    if self.online {
-                        self.last_check = Instant::now();
-                    }
-                }
+        if let Some(state) = State::from_event(&value) {
+            self.apply_state(state);
+            if self.online {
+                self.last_check = Instant::now();
             }
-            Some("config_changed") => self.need_sync = true,
-            _ => (),
+        } else if value["type"] == "config_changed" {
+            self.need_sync = true;
         }
         let now = self.now();
         let Some(hub) = &mut self.hub else { return };
@@ -802,7 +963,13 @@ impl Companion {
             self.feedback = None;
             redraw = true;
         }
-        if self.need_sync && self.online && self.pending.is_none() && self.editor.is_none() {
+        if self.need_sync
+            && self.online
+            && self.pending.is_none()
+            && self.editor.is_none()
+            && self.mapper.is_none()
+            && self.library.is_none()
+        {
             self.refresh(cx);
         } else if self.last_check.elapsed()
             > Duration::from_secs(if self.live && self.online { 12 } else { 3 })
@@ -1002,7 +1169,11 @@ impl Render for Companion {
         self.width = window.viewport_size().width.into();
         self.height = window.viewport_size().height.into();
         let content = if let Some(hub) = &self.hub {
-            if let Some(editor) = &self.editor {
+            if let Some(panel) = &self.library {
+                panel.clone().into_any_element()
+            } else if let Some(draft) = &self.mapper {
+                self.map_view(hub, draft, cx)
+            } else if let Some(editor) = &self.editor {
                 self.edit_view(hub, editor, cx)
             } else {
                 self.console(hub, cx)
@@ -1069,7 +1240,7 @@ fn main() {
         match arg.as_str() {
             "--preview" => preview = true,
             "--version" => {
-                let version = env!("CARGO_PKG_VERSION");
+                let version = include_str!("../../assets/companion-version.txt").trim();
                 match option_env!("HNG_COMPANION_PREVIEW") {
                     Some(n) if !n.is_empty() => {
                         println!("Harmony-NG Companion {version}-preview.{n}")

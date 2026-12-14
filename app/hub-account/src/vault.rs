@@ -18,6 +18,17 @@ impl Profile {
     pub fn matches(&self, hub: &Target) -> bool {
         hub.unit.as_ref() == Some(&self.unit) && hub.address == self.address
     }
+    // Only this opaque key goes in searchable keyring attributes.
+    #[cfg(target_os = "linux")]
+    pub fn storage_key(&self) -> Result<String, Error> {
+        use sha2::{Digest, Sha256};
+        if !self.valid() {
+            return Err(Error::Storage);
+        }
+        let bytes = serde_json::to_vec(&(&self.unit, self.address, &self.username, &self.id))
+            .map_err(|_| Error::Storage)?;
+        Ok(format!("{:x}", Sha256::digest(bytes)))
+    }
     fn valid(&self) -> bool {
         valid_id(&self.unit)
             && local(self.address)
@@ -36,6 +47,13 @@ pub struct Entry {
     pub(super) secret: Secret,
 }
 impl Entry {
+    #[cfg(target_os = "linux")]
+    pub fn storage_key(&self) -> Result<String, Error> {
+        if !self.valid() {
+            return Err(Error::Storage);
+        }
+        self.profile.storage_key()
+    }
     pub(super) fn valid(&self) -> bool {
         self.profile.valid() && hex(&self.secret.0, "pat_", 32)
     }
@@ -46,6 +64,7 @@ impl Entry {
             role: self.profile.role.clone(),
             secret: self.secret.clone(),
             saved: Some(self.profile.clone()),
+            ram: Default::default(),
             notice: None,
             review_existing: false,
         }
@@ -65,7 +84,12 @@ pub(super) fn token_label(app: App) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    format!("{} (Windows {:06x})", app.label(), stamp & 0xff_ffff)
+    let platform = if cfg!(target_os = "linux") {
+        "Linux"
+    } else {
+        "Windows"
+    };
+    format!("{} ({platform} {:06x})", app.label(), stamp & 0xff_ffff)
 }
 
 #[derive(Default)]

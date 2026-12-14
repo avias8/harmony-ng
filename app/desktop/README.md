@@ -3,6 +3,23 @@
 Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
+### Back up only in Setup 0.48
+
+For a Hub still running Logitech firmware with existing owner access, connect one
+Hub by USB and leave it on your local network. Select **Back up only** on the
+home or Hub confirmation screen, confirm the Hub address and select **Save
+backup**. On Linux, use **Back up only** and then select **Review backup**.
+Setup checks the owner key and matches USB and network identity. It can use a
+temporary archive utility in Hub memory. **Show file** locates the dated TAR.
+Keep a private second copy outside cloud storage. Finishing returns to the home
+screen with no firmware installation.
+
+The archive check requires a successful copy and readable files in both `/cache`
+and `/data`. It does not test restoration or replace the system image backup.
+If a check fails, leave the Hub on Logitech firmware. Without a desktop app,
+see [command-line backup and offline checks](../../tools/STOCK_BACKUP.md).
+
+
 In the Windows account review build, choose **Manage a Hub → Hub access** to
 sign in, manage remembered devices or forget a local account. Read the
 [Hub account and Bitwarden guide](../../docs/WINDOWS_HUB_ACCOUNTS.md) and
@@ -25,6 +42,79 @@ Touchscreen remote installation is a separate operation.
 
 For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
 for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
+
+## Devices and Remotes
+
+Both desktop apps share the same equipment screens. In Setup, choose **Manage**
+and open **Devices** or **Remotes**, then sign in to the selected Hub. In
+Companion, administrators can use **+** beside Devices or **Add or manage
+remotes** on the Remotes page. Switch between the tabs without signing in again.
+
+- **Find infrared device** opens the [Harmony IR Archive](https://github.com/pickysysadmin/logitech-harmony-ir-archive).
+  Browsing the public archive requires internet access. The app fetches the brand
+  and model lists separately from the authenticated Hub connection. Searches
+  filter those lists locally. Select the model, review supported Pronto commands,
+  choose a unique name and select **Add to Hub**. This creates a separate IR
+  device. No buttons are sent. If a write is interrupted, refresh and check
+  what was saved before retrying.
+- **Network plugins** lists device plugins. Review the source and version before
+  installing. Choose **Set up** to fill in settings declared by an active plugin.
+  For Apple TV, select an existing endpoint or pair by address and PIN. You can
+  combine with an eligible Apple IR device or keep a separate entry. Hidden
+  entries may still be used by old bindings.
+- **Pair Harmony** uses a free RF slot. Touchscreen firmware is separate.
+  **Remote plugins** includes the PS3 Blu-ray input profile on compatible Hubs.
+  Restoring its profile and pairing the handset are separate steps.
+  **Map buttons** opens the [photo mapper](../../docs/INPUT_MAPPER.md) in
+  both apps for the PS3 input. Choose activities, Matter buttons or device
+  commands. Companion also maps supported Harmony radio remotes.
+- Device removal, unpairing and plugin removal each require confirmation.
+  Deleting a device removes its learned commands. Uninstalling a plugin can
+  erase settings and pairing data. Resolve any activity or mapping references
+  first. Matter retains its own setup path.
+
+For an offline walkthrough, start Setup with `--preview` and
+`HNG_DEMO=plugins-equipment`, or use Companion's demo. The archive, devices,
+pairings and plugin operations in these previews are simulated in memory.
+The optional `equipment::tests::public_archive` test reads the public archive
+and writes only to the in-memory simulator.
+
+## Pebble smartwatch
+
+In Setup, choose **Manage Hub → Plugins**, select the Hub and choose **Pebble
+smartwatch**. You can open the guide before signing in. The watch uses its
+paired phone to reach one Harmony-NG 4.x Hub. It does not use a Hub plugin,
+an RF slot or Bluetooth pairing with the Hub.
+
+1. Bring your own `Harmony-NG-1.0.0.pbw`. **Check a PBW file** compares its
+   length and SHA-256 on this computer. Setup does not download, bundle,
+   install or upload the watchapp. If the file is missing or can't be read,
+   choose a local copy. If it fails verification, stop and get the original.
+2. Pair your watch in the Pebble mobile app. Open or share the verified file
+   on the phone. Choose Pebble if offered and confirm the installation there.
+   If the phone cannot open the file, use the supported local installation
+   method for your Pebble mobile app. Open Harmony-NG on the watch and select
+   **Try demo**. Press Back from Activities to leave the demo.
+3. Choose **Phone settings** in Setup. Check the Hub name and address. Keep
+   the phone on the same trusted Wi-Fi and open Harmony-NG settings in Pebble.
+   **Copy address** rechecks the Hub and copies only the private IPv4 address
+   or single-label `.local` name and port 8089 to this computer's clipboard.
+   If verification fails, select the Hub again from discovery.
+4. **If sign-in is on, keep it on and use the offline demo.** Setup cannot
+   securely provision a Pebble User token yet. Never use the **Connect
+   another app** admin key for a watch.
+5. If the Hub **already has sign-in off**, use **Forget hub and token** first
+   to clear any saved access. Leaving the field blank alone can reuse a saved
+   token. Enter the verified address, leave the token empty and tap **Connect
+   hub**. Allow local network access if prompted. HTTP is unencrypted.
+6. After changing the Hub's configuration, choose **Refresh** on the watch.
+   To disconnect, use **Forget hub and token** on the phone and revoke any
+   earlier dedicated token in the Hub's **Users & Auth** settings.
+
+Use `--preview` with `HNG_DEMO=plugins-pebble` or
+`HNG_DEMO=plugins-pebble-open` to review both sign-in states with a simulated
+Hub. See the [integration checks](../../docs/PLUGIN_LIBRARY.md#pebble-smartwatch)
+for the reviewed file and security limits.
 
 ## Linux
 
@@ -97,7 +187,8 @@ image, as on iOS. Unidentified remotes use the shared drawings.
 Windows preview builds use the pinned photo set. Source credits are in
 `Start Here.txt`. Third-party images are separate from the code license.
 Redistribution rights for the Logitech and Newegg images are unconfirmed.
-For a drawings-only build, leave `HNG_REMOTE_PHOTOS` unset. Cargo rebuilds when
+Linux debug builds use the in-tree photos. For a Linux release with drawn handset cards,
+leave `HNG_REMOTE_PHOTOS` unset. Cargo rebuilds when
 the variable changes.
 
 ### Simulated walkthroughs

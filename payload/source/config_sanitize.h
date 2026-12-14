@@ -26,7 +26,18 @@ extern "C" {
 #define PRESS_MIN_REPEATS_MAX 20
 int press_min_repeats_value(const cJSON *j, int *out);
 
+#include "cmd_class.h"
+
+/* Device command macros: max steps per macro command */
+#define MACRO_STEPS_MAX 32
+int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_steps,
+                         const char *self_id, char *err, size_t err_sz);
+
 void sanitize_devices_json(cJSON *root);
+/* Like sanitize_devices_json(), but leaves a Home Assistant device's missing or non-string name
+ * and its keyed commands' missing or non-string names intact so ha_import_merge() refuses them
+ * with 400 (docs/API.md 12.3) instead of repairing or dropping them before the take. */
+void sanitize_devices_json_for_import(cJSON *root);
 int sanitize_devices_json_changed(cJSON *root);
 int command_id_ok(const char *id);
 void command_id_generate(const cJSON *cmds, char *out, size_t out_sz);

@@ -67,13 +67,13 @@ Without these copies `deploy_remote.py` installs no `/data/dropbear` and says no
    # Or from extracted release zip (there the tool is tools/setup_remote.py, in every command of this guide):
    python tools/setup_remote.py --check-usb
    ```
-3. Root the remote (initial access changes some files before the backup described in section 3):
+3. Root the remote (step 1 installs no Harmony-NG program yet, so the backup of section 3 still sees the stock files):
    ```bash
    python remote/setup_remote.py --step 1
    ```
    Step 1 is not without changes: over USB HID it turns the remote's USB HID mode off for good (`/usr/bin/usbhid` is made non-executable), stops the stock UI, replaces `/etc/init.d/rcS.local` with a boot script that starts USB Ethernet and SSH, removes `/data/remote_ui`, and turns the stock watchdog off (`/etc/nowatchdog`). With the stock UI stopped, go on with section 4 to get a UI on the screen again.
 
-   Running `python remote/setup_remote.py` without `--step` also works: in USB HID mode it runs step 1; when the remote is in USB Ethernet mode with the stock HTTP port open it runs step 2, which installs SSH, takes the backup (section 3) and then installs `remote_ui` at once only if the backup passes verification. When SSH already answers, it takes a backup before reporting success.
+   Running `python remote/setup_remote.py` without `--step` also works: in USB HID mode it runs step 1; when the remote is in USB Ethernet mode with the stock HTTP port open it runs step 2, which installs SSH, takes the backup (section 3) and then installs `remote_ui` at once (if the backup fails, for example because the PC has no ARM BusyBox, the install still continues); when SSH already answers it only prints the state and ends.
 
    Other options: `--key <file>` (the SSH private key; default: the newest `~/.ssh/harmony_owner_*` key, created as `harmony_owner_ed25519` when there is none), `--ssh-config` (see item 6 below), `--no-screen` (no-screen mode, for a remote with a broken screen), `--step 2` (only step 2; needs the stock HTTP port 8088 on `192.168.2.1`) and `--factory-reset` (reverts the remote through that stock HTTP port while it still answers, after you typed `FACTORY-RESET`; section 7 has the usual ways).
 
@@ -91,8 +91,8 @@ The tool automatically:
    [!] Remote firmware is 4.15.260, but latest official firmware is 4.15.330.
    [?] Download and install latest official firmware (4.15.330) first? (y/N):
    ```
-   If confirmed, it downloads the bundle to `firmware/remote_<skin>_<version>.hfw2` (named after the skin the remote reports, for example `remote_111_4.15.330.hfw2`), flashes it cleanly via USB HID, waits for the reboot, and resumes rooting automatically. *(Pass `--skip-fw-check` to skip the prompt and the update; the tool still asks Logitech's update service for the latest version once at start, to show the remote's state.)*
-4. **Dynamic Execution**: If already in USB Ethernet mode with SSH active, it saves and verifies a backup before reporting success. With only the stock HTTP port open, it skips HID staging and runs step 2 (permanent SSH, backup, then `remote_ui`). Otherwise, it stages the self-extracting Dropbear payload to `/sys/dropbear`, arms `/tde/enable`, and reboots into multi-user mode.
+   If confirmed, it downloads the bundle to `firmware/remote_<skin>_<version>.hfw2` (named after the skin the remote reports, for example `remote_111_4.15.330.hfw2`), flashes it cleanly via USB HID, waits for the reboot, and resumes rooting automatically. A remote that already runs 4.15.330 (the newest firmware Logitech published) is not checked with Logitech at all. If Logitech's update service cannot be reached (no network, or its servers, which stopped answering in December 2026), the tool names the newest version and asks `Continue without the firmware check? (Y/n)`; `n` stops before any change to the remote. *(Pass `--skip-fw-check` to skip the check, the prompt and the update; the start banner still shows the remote's skin and firmware version.)*
+4. **Dynamic Execution**: If already in USB Ethernet mode with SSH active, it reports the remote as online and ends. With only the stock HTTP port open, it skips HID staging and runs step 2 (permanent SSH, backup, then `remote_ui`). Otherwise, it stages the self-extracting Dropbear payload to `/sys/dropbear`, arms `/tde/enable`, and reboots into multi-user mode.
 5. **Post-Step Status**: Prints verified connection state upon completion.
 6. **SSH config**: prints a `Host 192.168.2.1 harmony-remote` entry (user `root`, the tool's key) for your `~/.ssh/config` when that file does not name `192.168.2.1` yet. With `--ssh-config` it appends the entry itself, so `ssh harmony-remote` works. Without the entry, pass the key: `ssh -i ~/.ssh/harmony_owner_ed25519 root@192.168.2.1`.
 
@@ -113,26 +113,9 @@ The tool automatically:
 
 ---
 
-## 3. Automatic backup before installation
+## 3. Stock Remote Backup (Automatic)
 
-**This is a file backup made after initial access.** The stock USB interface cannot read
-the full filesystem. Initial access may already have changed startup files and stopped
-the Logitech interface. The archive cannot restore an untouched factory image.
-
-Before setup, keep the package outside OneDrive and leave at least 512 MiB free on the
-backup drive. The installer checks that it can write there and that the local backup
-tools are available before changing the remote. When filesystem access is available,
-it saves the contents of /data, /opt/luadraws and /etc in a private, uncompressed tar
-archive under backups/remote/. Keep the entire folder private and outside cloud sync.
-
-Each successful run creates a unique remote_backup_*.tar file. The first verified copy in
-that folder is also kept as golden_remote_backup.tar. Later runs leave it alone. Use a
-separate folder for each handset to keep their first copies distinct.
-
-Setup requires a successful transfer, readable files under all three directories and a
-complete archive ending. A failed backup stops setup before it installs the Harmony-NG
-interface. Keep the remote powered and correct the backup problem before retrying.
-An earlier backup remains available if a later run fails.
+As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite.
 
 The stock BusyBox on the Elite, 950, Touch and Ultimate has no `tar`. The tool copies the project's own ARM BusyBox to `/tmp/busybox` (RAM) for the backup and removes it afterwards; nothing is written to flash. It looks for that BusyBox in `bin/` of the release bundle or in `remote/bin/` after `./build/build_busybox.sh arm`.
 
@@ -142,7 +125,7 @@ To make another backup of a rooted remote at any time:
 python remote/setup_remote.py --backup
 ```
 
-The remote setup tool no longer accepts --no-backup.
+Pass `--no-backup` to skip the automatic backup during setup.
 
 > [!NOTE]
 > Backups and restores use uncompressed tar archives (`.tar`, not `.tar.gz`). Embedded BusyBox on the device does not use gzip to avoid memory and CPU bottlenecks on flash.
@@ -275,10 +258,18 @@ The release bundle (`harmony-remote-v*.zip`) has the built system in `kernel6/`:
 Build (WSL or Linux):
 
 ```bash
-bash build/build_busybox.sh arm                  # remote/bin/busybox (static)
+bash build/build_busybox.sh arm                  # remote/bin/busybox (static, the rescue boot's)
+LINK=shared bash build/build_busybox.sh arm      # the root file system's BusyBox (shared C library)
+bash build/build_minimal_dropbear.sh arm         # the root file system's dropbear (shared C library)
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_kernel6_remote.sh
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_rootfs6_remote.sh
 ```
+
+On a host without kmod, `HOST_DEPMOD=/path/to/depmod` names the `depmod` of the kernel build (default `/sbin/depmod`).
+
+The root file system's SSH server (dropbear) takes **Ed25519 keys only** (no RSA or ECDSA). Root's
+`authorized_keys` on the remote (`/home/root/.ssh/authorized_keys`) must hold an Ed25519 key before
+the install: `install_remote_kernel6.py` checks this and stops, with what to do, when there is none.
 
 Install or update, with the remote on USB (192.168.2.1):
 
@@ -304,6 +295,8 @@ python tools/rollback_remote_kernel6.py --kernel2
 ```
 
 Add `--remove-files` to delete `kernel6/` from the data volume once the stock system is back.
+
+If `remote_ui` needs to be held off on Linux 6.18 (for example, to keep USB and SSH up while debugging a UI or driver issue), create `/kernel6/no-ui` on the stock system before switching (or `/mnt/data/kernel6/no-ui` on 6.18) and remove it once done. Without `remote_ui`, holding the **Off** (power) button for 8 seconds restarts the 6.18 system (`harmony_msp430`).
 
 A remote on the `v4-time64` Harmony-NG programs (64-bit time, which the stock kernel cannot run)
 first gets the v4 programs back (`remote_ui`, `remote_sync`, `busybox`), so it keeps Harmony-NG and

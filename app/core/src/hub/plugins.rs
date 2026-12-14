@@ -221,7 +221,10 @@ fn turn_on_with(open: Session, username: &str, password: &str) -> Result<Session
 
 /// What the Hub has, and its free space.
 pub fn on_hub(session: &Session) -> Result<OnHub, PluginError> {
-    ask(session, api::on_hub(), api::read)
+    ask(session, api::on_hub(), |status, body| {
+        OnHub::inventory(&api::read::<serde_json::Value>(status, body)?)
+            .map_err(|e| Problem::BadAnswer(e.to_string()))
+    })
 }
 
 /// The Hub's marketplace: what its repositories list.
@@ -230,7 +233,7 @@ pub fn marketplace(session: &Session) -> Result<Vec<Offer>, PluginError> {
 }
 
 /// Installs or updates `offer`: the Hub downloads and checks the archive itself. Check
-/// [`fits`] first.
+/// [`OnHub::check_space`] first.
 pub fn install(session: &Session, offer: &Offer) -> Result<(), PluginError> {
     ask(session, api::install(offer), api::read_install)
 }
@@ -312,6 +315,22 @@ mod tests {
             sign_in_with(open, "a", "b"),
             Err(PluginError::Hub(Problem::WrongPassword))
         ));
+    }
+
+    #[test]
+    fn update_preflight_receives_fresh_storage_capabilities() {
+        let (open, server) = fake_hub(concat!(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
+            r#"{"storage":{"total_bytes":4194304,"free_bytes":266240,"reserve_bytes":262144,"reuse_unchanged":true},"plugins":[{"id":"audio","name":"Audio","version":"1.0.0","size_bytes":65536}]}"#
+        ).as_bytes());
+        let mut offer = built_in().remove(0);
+        offer.id = "audio".into();
+        offer.version = "2.0.0".into();
+        offer.unpacked_bytes = Some(65536);
+        let hub = on_hub(&open).unwrap();
+        assert!(server.join().unwrap().starts_with("GET /api/plugins "));
+        assert!(fits(&offer, hub.storage).is_err());
+        assert!(hub.check_space(&offer).is_ok());
     }
 
     #[test]

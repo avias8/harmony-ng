@@ -13,7 +13,7 @@ Hub firmware, device updates and store accounts have separate release processes.
 
 ## Publish the next preview
 
-1. Push the reviewed changes to `app/linux-desktop`. Check [the branch build](https://github.com/avias8/harmony-ng/actions/workflows/linux-companion.yml) and the desktop version in [Cargo.toml](../Cargo.toml). When changing that version, also update the version in the [AppStream source](companion/io.github.avias8.harmonyng.companion.metainfo.xml).
+1. Push the reviewed changes to `app/linux-desktop`. Check [the branch build](https://github.com/avias8/harmony-ng/actions/workflows/linux-companion.yml) and the Companion version in [companion-version.txt](../assets/companion-version.txt). When changing that version, also update the version in the [AppStream source](companion/io.github.avias8.harmonyng.companion.metainfo.xml).
 2. Fetch the branch and tags, and review the commit and existing preview numbers.
 
    ```sh

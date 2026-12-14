@@ -87,7 +87,11 @@ Setup recognizes Touch, Ultimate, Ultimate One, Ultimate Home, Elite, 950 and Pr
 
 ## Use Companion
 
-Select a nearby Hub or enter its address. Plain HTTP defaults to port 8089. Use it only on a trusted local network. HTTPS needs a valid certificate and defaults to port 443. Sign in with the Hub account if requested. The app keeps session credentials in memory. Sign out to revoke a session on a reachable Hub.
+Select a nearby Hub or enter its address. Plain HTTP defaults to port 8089. Use it only on a trusted local network. HTTPS needs a valid certificate and defaults to port 443. Sign in with the Hub account if requested. **Sign in once** keeps access in memory. For a local Hub with a verified identity and support for revocable tokens, **Sign in and remember** stores only the Companion grant and its account metadata. Passwords are never saved. Custom addresses with a different port or HTTPS use one-time sign-in.
+
+Native Companion uses the unlocked default Secret Service collection. Flatpak uses the Secret portal for its encrypted keyring. If storage is unavailable, unlock your keyring and reconnect or sign in once. An automatic return requires a single saved account and a matching Hub identity and address. **Saved accounts → Forget this Hub** removes local access only. **Sign out** requests revocation on the connected Hub. If the Hub was offline, check its token list.
+
+Linux debug builds display the checked-in handset photos. Release builds use drawings unless the builder explicitly stages approved images with HNG_REMOTE_PHOTOS.
 
 - Browse an activity to review its devices and start and stop sequences. **Start** operates equipment. **All off** ends the current activity.
 - Select a device for direct commands. Click a command to send it immediately. Unavailable buttons are dimmed. The pad respects the preferred paired touchscreen's map when available and uses device command matching for missing keys.

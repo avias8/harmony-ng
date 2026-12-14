@@ -7,11 +7,12 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use hng_remotes::playback::{PlaybackFrame, SleepTimer};
 use serde_json::{Value, json};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::HeaderValue;
@@ -27,7 +28,9 @@ pub enum Event {
     Disconnected,
     /// The token was refused.
     Unauthorized,
+    Forbidden,
     Activity(CurrentActivity),
+    SleepTimer(Option<SleepTimer>),
     Progress(Progress),
     /// Device state entries, each whole; the snapshot sends all of them with `full` true.
     Devices {
@@ -57,22 +60,32 @@ pub struct Live {
 #[derive(Clone)]
 pub struct Outbox {
     /// The connection is up: actions sent now go out at once.
-    up: Arc<AtomicBool>,
-    out: mpsc::Sender<Value>,
+    epoch: Arc<AtomicUsize>,
+    out: mpsc::Sender<(usize, Value)>,
 }
 
 impl Outbox {
+    #[cfg(test)]
     pub fn is_up(&self) -> bool {
-        self.up.load(Ordering::Relaxed)
+        self.epoch() % 2 == 1
+    }
+
+    // Odd epochs identify a connected socket, even epochs an HTTP-only interval.
+    pub fn epoch(&self) -> usize {
+        self.epoch.load(Ordering::Acquire)
     }
 
     /// As `Live::send`.
     pub fn send(&self, action: Value) -> Result<(), &'static str> {
-        if !self.is_up() {
+        self.send_at(self.epoch(), action)
+    }
+
+    pub fn send_at(&self, epoch: usize, action: Value) -> Result<(), &'static str> {
+        if epoch % 2 == 0 || self.epoch() != epoch {
             return Err("The Hub's live connection is down");
         }
         self.out
-            .send(action)
+            .send((epoch, action))
             .map_err(|_| "The Hub's live connection is closed")
     }
 }
@@ -100,12 +113,13 @@ pub fn follow(hub: &Hub) -> (Live, async_channel::Receiver<Event>) {
     let (tx, rx) = async_channel::unbounded();
     let (out, outbox) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
-    let up = Arc::new(AtomicBool::new(false));
+    let epoch = Arc::new(AtomicUsize::new(0));
     let url = ws_url(&hub.origin);
     let token = hub.token().map(str::to_string);
     let link = Link {
         stop: stop.clone(),
-        up: up.clone(),
+        epoch: epoch.clone(),
+        hub: hub.clone(),
         outbox,
     };
     thread::Builder::new()
@@ -115,7 +129,7 @@ pub fn follow(hub: &Hub) -> (Live, async_channel::Receiver<Event>) {
     (
         Live {
             stop,
-            outbox: Outbox { up, out },
+            outbox: Outbox { epoch, out },
         },
         rx,
     )
@@ -133,8 +147,9 @@ pub fn ws_url(origin: &str) -> String {
 /// The thread's side of `Live`.
 struct Link {
     stop: Arc<AtomicBool>,
-    up: Arc<AtomicBool>,
-    outbox: mpsc::Receiver<Value>,
+    epoch: Arc<AtomicUsize>,
+    hub: Hub,
+    outbox: mpsc::Receiver<(usize, Value)>,
 }
 
 fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<Event>) {
@@ -142,24 +157,33 @@ fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<E
     let mut wait = Duration::from_millis(500);
     let mut connected = false;
     while !stop.load(Ordering::Relaxed) {
+        if link.hub.rejected() {
+            let _ = tx.send_blocking(Event::Unauthorized);
+            return;
+        }
         match connect(url, token) {
             Ok(mut ws) => {
                 wait = Duration::from_millis(500);
                 connected = true;
                 // Anything left from a connection that dropped is stale.
                 while link.outbox.try_recv().is_ok() {}
-                link.up.store(true, Ordering::Relaxed);
+                link.epoch.fetch_add(1, Ordering::AcqRel);
                 if tx.send_blocking(Event::Connected).is_err() {
                     return;
                 }
                 read(&mut ws, link, tx);
-                link.up.store(false, Ordering::Relaxed);
+                link.epoch.fetch_add(1, Ordering::AcqRel);
                 let _ = ws.close(None);
                 if stop.load(Ordering::Relaxed) || tx.send_blocking(Event::Disconnected).is_err() {
                     return;
                 }
             }
+            Err(Failure::Forbidden) => {
+                let _ = tx.send_blocking(Event::Forbidden);
+                return;
+            }
             Err(Failure::Unauthorized) => {
+                link.hub.reject();
                 let _ = tx.send_blocking(Event::Unauthorized);
                 return;
             }
@@ -184,6 +208,7 @@ fn run(url: &str, token: Option<&str>, link: &Link, tx: &async_channel::Sender<E
 
 enum Failure {
     Unauthorized,
+    Forbidden,
     Other(String),
 }
 
@@ -205,15 +230,25 @@ fn connect(url: &str, token: Option<&str>) -> Result<WebSocket<TcpStream>, Failu
         TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| other(&e))?;
     stream.set_nodelay(true).ok();
     stream
-        // Short, so a key to send waits at most this long for the read to give way.
-        .set_read_timeout(Some(Duration::from_millis(10)))
+        .set_read_timeout(Some(Duration::from_secs(4)))
         .map_err(|e| other(&e))?;
     match tungstenite::client(request, stream) {
-        Ok((ws, _)) => Ok(ws),
+        Ok((ws, _)) => {
+            // Use a short timeout for key delivery only after the handshake completes.
+            ws.get_ref()
+                .set_read_timeout(Some(Duration::from_millis(10)))
+                .map_err(|e| other(&e))?;
+            Ok(ws)
+        }
         Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)))
             if r.status() == 401 =>
         {
             Err(Failure::Unauthorized)
+        }
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)))
+            if r.status() == 403 =>
+        {
+            Err(Failure::Forbidden)
         }
         Err(e) => Err(other(&e)),
     }
@@ -226,8 +261,15 @@ fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<E
     let mut msg_id: u64 = 0;
     // What each action sent was, until its ack, to name it in a refusal.
     let mut sent: HashMap<u64, String> = HashMap::new();
-    while !stop.load(Ordering::Relaxed) {
-        while let Ok(mut action) = link.outbox.try_recv() {
+    let epoch = link.epoch.load(Ordering::Acquire);
+    while !stop.load(Ordering::Relaxed) && !link.hub.rejected() {
+        while let Ok((issued, mut action)) = link.outbox.try_recv() {
+            if stop.load(Ordering::Relaxed) || link.hub.rejected() {
+                return;
+            }
+            if issued != epoch {
+                continue;
+            }
             msg_id += 1;
             action["msgId"] = json!(msg_id);
             if sent.len() > 256 {
@@ -296,7 +338,26 @@ fn read(ws: &mut WebSocket<TcpStream>, link: &Link, tx: &async_channel::Sender<E
 
 /// The events of one frame the remote cares about.
 pub fn parse(v: &Value) -> Vec<Event> {
-    let mut out = parse_remote_state(v);
+    let frame = PlaybackFrame::parse(v);
+    let mut out = Vec::new();
+    if let Some(activity) = frame.activity
+        && let Ok(state) = serde_json::from_value::<CurrentActivity>(activity.clone())
+        && !state.activity.is_empty()
+        && (0..=3).contains(&state.state)
+        && activity.get("state").is_some()
+    {
+        out.push(Event::Activity(state));
+    }
+    if let Some(timer) = frame.timer {
+        // Never associate a partial snapshot with a previously running activity.
+        let valid = v["type"] != "snapshot" || !out.is_empty();
+        out.push(Event::SleepTimer(if valid {
+            SleepTimer::parse(timer)
+        } else {
+            None
+        }));
+    }
+    out.extend(parse_remote_state(v));
     if let Some(Value::String(kind)) = v.get("type")
         && matches!(
             kind.as_str(),
@@ -313,7 +374,6 @@ pub fn parse(v: &Value) -> Vec<Event> {
 
 fn parse_remote_state(v: &Value) -> Vec<Event> {
     let kind = v.get("type").and_then(Value::as_str).unwrap_or_default();
-    let from = |v: &Value| serde_json::from_value::<CurrentActivity>(v.clone()).ok();
     let states = |v: Option<&Value>| -> Vec<DeviceState> {
         v.and_then(Value::as_array)
             .map(|items| {
@@ -325,7 +385,6 @@ fn parse_remote_state(v: &Value) -> Vec<Event> {
             .unwrap_or_default()
     };
     match kind {
-        "activity_state" | "pong" => from(v).map(Event::Activity).into_iter().collect(),
         "activity_progress" => serde_json::from_value(v.clone())
             .ok()
             .map(Event::Progress)
@@ -347,17 +406,10 @@ fn parse_remote_state(v: &Value) -> Vec<Event> {
                 Vec::new()
             }
         }
-        "snapshot" => {
-            let mut out = Vec::new();
-            if let Some(state) = v.get("activity_state").and_then(from) {
-                out.push(Event::Activity(state));
-            }
-            out.push(Event::Devices {
-                states: states(v.get("device_state")),
-                full: true,
-            });
-            out
-        }
+        "snapshot" => vec![Event::Devices {
+            states: states(v.get("device_state")),
+            full: true,
+        }],
         "ack" if v.get("ok") == Some(&Value::Bool(false)) => {
             let action = v.get("action").and_then(Value::as_str).unwrap_or("action");
             let code = v.get("code").and_then(Value::as_u64);
@@ -407,8 +459,9 @@ mod tests {
             "device_state": [{"device": "5", "available": true, "power": "on"}]});
         let events = parse(&snap);
         assert!(matches!(&events[0], Event::Activity(a) if a.activity == "12" && a.state == 2));
+        assert!(matches!(&events[1], Event::SleepTimer(None)));
         assert!(
-            matches!(&events[1], Event::Devices { states, full: true } if states[0].device == "5")
+            matches!(&events[2], Event::Devices { states, full: true } if states[0].device == "5")
         );
 
         let only_settings = json!({"type": "config_changed", "files": ["settings"]});
@@ -429,5 +482,195 @@ mod tests {
             [Event::Remotes(hng_remotes::Event::BtStatus(_))]
         ));
         assert!(parse(&json!({"type": "hub_status"})).is_empty());
+        let partial = json!({"type":"snapshot", "activity_state":null,
+                             "sleep_timer":{"active":true,"activity":"12","remainingS":60}});
+        assert!(matches!(parse(&partial)[0], Event::SleepTimer(None)));
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod reconnect {
+    use super::*;
+    use crate::hub::KeyAction;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    struct Fixture(Child);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn receive(events: &async_channel::Receiver<Event>) -> Option<Event> {
+        let start = Instant::now();
+        loop {
+            match events.try_recv() {
+                Ok(event) => return Some(event),
+                Err(async_channel::TryRecvError::Closed) => return None,
+                Err(async_channel::TryRecvError::Empty) => {
+                    assert!(start.elapsed() < Duration::from_secs(8), "event timeout");
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
+
+    fn fixture(scenario: &str) -> (Fixture, Hub, Hub) {
+        let mut server = Fixture(
+            Command::new("python3")
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .args(["-B", "../macos-companion/Tests/fixture.py", "0", scenario])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut port = String::new();
+        BufReader::new(server.0.stdout.take().unwrap())
+            .read_line(&mut port)
+            .unwrap();
+        let port = port.trim().parse::<u16>().unwrap();
+        let anon = Hub::new(&format!("http://127.0.0.1:{port}"), None);
+        let login = anon.sign_in("alex", "demo", "fixture").unwrap().unwrap();
+        let hub = anon.with_token(Some(login.token));
+        (server, anon, hub)
+    }
+
+    #[test]
+    fn temporary_and_remembered_sign_out_require_confirmation() {
+        let (_server, anon, _) = fixture("--lifecycle");
+        let control = |mode: &str| anon.get(&format!("/api/test/{mode}")).unwrap();
+        let before = control("issued");
+        let session = anon.sign_in_once("alex", "demo").unwrap().unwrap();
+        assert_eq!(control("issued"), before);
+        assert!(session.token_id.is_none());
+        assert_eq!(session.issued_seconds, Some(86400));
+        assert_eq!(session.policy.unwrap().session_limit(), "24 h from sign-in");
+        control("issue");
+        let personal = anon.sign_in("alex", "demo", "fixture").unwrap().unwrap();
+        assert!(personal.token_id.is_some());
+        assert!(personal.issued_seconds.is_none());
+        assert!(!personal.policy.unwrap().pat_expires);
+        for login in [&session, &personal] {
+            control("offline");
+            assert!(anon.revoke(login).is_err());
+            control("ambiguous");
+            assert!(anon.revoke(login).is_err());
+            control("online");
+            assert!(anon.revoke(login).is_ok());
+        }
+        control("expire");
+        assert!(anon.revoke(&session).is_err());
+    }
+
+    #[test]
+    fn authenticated_lifecycle() {
+        let (_server, anon, hub) = fixture("--lifecycle");
+        let reader = hub.clone();
+        let control = |mode: &str| anon.get(&format!("/api/test/{mode}")).unwrap();
+        control("offline");
+        let offline = hub.start("3").unwrap_err();
+        assert!(offline.to_string().starts_with("Hub unavailable"));
+        assert!(!hub.rejected());
+        control("online");
+        assert_eq!(reader.current().unwrap().activity, "2");
+        control("forbidden");
+        let denied = hub.start("3").unwrap_err();
+        assert!(denied.to_string().starts_with("Administrator required"));
+        let (_socket, events) = follow(&reader);
+        assert!(matches!(receive(&events), Some(Event::Forbidden)));
+        assert!(receive(&events).is_none());
+        assert!(!hub.rejected());
+        control("online");
+        hub.start("3").unwrap();
+        control("expire");
+        let expired = reader.current().unwrap_err();
+        assert!(expired.to_string().starts_with("Sign in again"));
+        assert!(hub.rejected());
+        assert_eq!(hub.power_off(), Err(crate::hub::HubError::Unauthorized));
+        assert!(matches!(
+            hub.raw(&hng_remotes::api::rf_status()),
+            Ok((401, _))
+        ));
+        let (_socket, events) = follow(&hub);
+        assert!(matches!(receive(&events), Some(Event::Unauthorized)));
+        assert!(receive(&events).is_none());
+        let login = hub.sign_in("alex", "demo", "fixture").unwrap().unwrap();
+        let fresh = hub.with_token(Some(login.token));
+        assert_eq!(fresh.current().unwrap().activity, "3");
+        assert!(reader.rejected());
+        assert_eq!(
+            control("stats"),
+            json!({"attempts":3,"accepted":1,"rejected":1})
+        );
+    }
+
+    #[test]
+    fn socket_rejection_stops_http_workers() {
+        let (_server, anon, hub) = fixture("--lifecycle");
+        anon.get("/api/test/expire").unwrap();
+        let (_socket, events) = follow(&hub);
+        assert!(matches!(receive(&events), Some(Event::Unauthorized)));
+        assert!(receive(&events).is_none());
+        assert!(hub.rejected());
+        assert_eq!(hub.start("3"), Err(crate::hub::HubError::Unauthorized));
+        assert_eq!(
+            anon.get("/api/test/stats").unwrap(),
+            json!({"attempts":0,"accepted":0,"rejected":1})
+        );
+    }
+
+    #[test]
+    fn signed_in_reconnect_restores_both_fields_without_replay() {
+        let (_server, _anon, hub) = fixture("--reconnect");
+        assert_eq!(hub.current().unwrap().activity, "-1");
+        let (live, events) = follow(&hub);
+        let next = || receive(&events).expect("event stream closed");
+        assert!(matches!(next(), Event::Connected));
+        assert!(matches!(next(), Event::Activity(a) if a.state == 0));
+        assert!(matches!(next(), Event::SleepTimer(None)));
+        assert!(matches!(next(), Event::Devices { full: true, .. }));
+        let original = live.outbox().epoch();
+        hub.send("1", "Up", KeyAction::Tap).unwrap();
+        hub.start("3").unwrap();
+        loop {
+            match next() {
+                Event::Disconnected => break,
+                Event::Remotes(_) => continue,
+                e => panic!("expected disconnect, got {e:?}"),
+            }
+        }
+        assert!(!live.outbox().is_up());
+        assert!(matches!(next(), Event::Connected));
+        assert!(
+            live.outbox()
+                .send_at(original, json!({"action":"send_command"}))
+                .is_err()
+        );
+        // The server repeats its state. Neither frame is an instruction to send anything.
+        for _ in 0..2 {
+            let activity = loop {
+                match next() {
+                    Event::Activity(a) => break a,
+                    Event::Remotes(_) => continue,
+                    event => panic!("unexpected {event:?}"),
+                }
+            };
+            assert_eq!(activity.running_id(), Some("3"));
+            assert_eq!(activity.state, 2);
+            assert!(
+                matches!(next(), Event::SleepTimer(Some(t)) if t.seconds_for(activity.running_id()) == Some(895))
+            );
+            assert!(
+                matches!(next(), Event::Devices { states, full: true } if states[0].device == "1")
+            );
+        }
+        let log = hub.get("/api/test/reconnect").unwrap();
+        assert_eq!(log["connections"], 2);
+        assert_eq!(log["writes"].as_array().unwrap().len(), 2);
+        assert_eq!(log["writes"][0][0], "ir-send");
+        assert_eq!(log["writes"][0][1]["command"], "Up");
+        assert_eq!(log["writes"][1], json!(["activity", {"activity":"3"}]));
     }
 }

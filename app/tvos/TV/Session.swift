@@ -1,39 +1,116 @@
 import SwiftUI
 import AppleHubKit
 
-final class Discovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    @Published var results = [String: String]()
-    private let browser = NetServiceBrowser()
-    private var services = [NetService]()
-
-    func start() {
-        browser.delegate = self
-        browser.searchForServices(ofType: "_harmony-ng._tcp.", inDomain: "local.")
-    }
-    func stop() {
-        browser.stop()
-        services.forEach { $0.stop() }
-        services.removeAll()
-        results.removeAll()
-    }
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        services.append(service)
-        service.delegate = self
-        service.resolve(withTimeout: 6)
-    }
-    func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
-        services.removeAll { $0 == service }
-        results[service.name] = nil
-    }
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        if let host = sender.hostName, services.contains(sender) {
-            results[sender.name] = "http://" + host.trimmingCharacters(in: CharacterSet(charactersIn: ".")) + ":\(sender.port)"
-        }
-    }
-}
-
 @MainActor @Observable
 final class Session {
+    enum Action {
+        case start(String), stop, key(String), direct(String, DeviceCommand)
+    }
+    private(set) var current: ActivityState?
+    private(set) var disconnected = false
+    private(set) var pluginStatus: [String] = []
+    private var routing = RemoteMapping()
+    private var generation = 0
+    var ready: Bool { !busy && !disconnected && (current?.state == 0 || current?.state == 2) }
+    var running: Activity? {
+        activities.first { current?.state == 2 && $0.id == current?.id }
+    }
+
+    func route(_ key: String) -> Command? {
+        guard let running else { return nil }
+        let group = running.deviceIDs.compactMap { id in devices.first { $0.id == id } }
+        return routing.command(for: key, activityID: running.id, devices: group)
+    }
+
+    func resetControl() {
+        generation += 1
+        current = nil
+        disconnected = false
+        routing = RemoteMapping()
+        pluginStatus = []
+    }
+
+    func monitor() async {
+        resetControl()
+        guard let api = client else { return }
+        while !Task.isCancelled && client === api {
+            if !busy { await pollControl() }
+            try? await Task.sleep(for: .milliseconds(current?.transitioning == true ? 550 : 3000))
+        }
+    }
+
+    func pollControl() async {
+        guard let api = client, !busy else { return }
+        let stamp = generation
+        do {
+            let needsReload = disconnected
+            if needsReload { try await reload(api) }
+            let state = try await api.currentActivity()
+            guard client === api, !Task.isCancelled, generation == stamp else { return }
+            if needsReload || state != current {
+                var layout = RemoteMapping()
+                var plugins: [String] = []
+                if hub?.isAdmin == true {
+                    let slots: [Remote]
+                    do { slots = try await api.remotes() }
+                    catch HubError.http(let code) where [403,404,501].contains(code) { slots = [] }
+                    if let slot = slots.first(where: \.hasScreen) ?? slots.first {
+                        do { layout = try await api.mapping(slot: slot.id) }
+                        catch HubError.http(let code) where [403,404,501].contains(code) {}
+                    }
+                    do { plugins = try await api.pluginSummaries() }
+                    catch HubError.unauthorized { throw HubError.unauthorized }
+                    catch { plugins = ["Plugin status unavailable"] }
+                }
+                guard client === api, !Task.isCancelled, generation == stamp else { return }
+                routing = layout
+                pluginStatus = plugins
+            }
+            current = state
+            disconnected = false
+        } catch {
+            guard client === api, !Task.isCancelled, generation == stamp else { return }
+            if error as? HubError == .unauthorized { handle(error, from: api) }
+            else { disconnected = true }
+        }
+    }
+
+    func perform(_ action: Action, expected: ActivityState?) async {
+        guard let api = client, ready, current == expected else { return }
+        generation += 1
+        let stamp = generation
+        busy = true
+        defer { if client === api, generation == stamp { busy = false } }
+        do {
+            switch action {
+            case .start(let id):
+                guard activities.contains(where: { $0.id == id && id != "-1" }), running?.id != id else { return }
+                try await api.start(activityID: id)
+                current = nil
+            case .stop:
+                guard expected?.state == 2 else { return }
+                try await api.powerOff()
+                current = nil
+            case .key(let key):
+                guard let command = route(key) else { return }
+                try await api.send(mapped: command)
+            case .direct(let id, let entry):
+                guard devices.contains(where: { $0.id == id && $0.catalog.contains(entry) }) else { return }
+                try await api.send(deviceID: id, entry: entry)
+            }
+            guard client === api else { return }
+            if stamp != generation { busy = false; return }
+            guard current == nil else { return }
+            busy = false
+            await pollControl()
+        } catch {
+            guard client === api else { return }
+            busy = false
+            if HubError.isUnavailable(error) || error is URLError { disconnected = true }
+            handle(error, from: api)
+        }
+    }
+
     var client: HubClient?
     var hub: HubStatus?
     var activities: [Activity] = []
@@ -72,9 +149,11 @@ final class Session {
         await connect(origin, automatic: true)
     }
 
+    private var accessGeneration = 0
     func connect(_ input: String, username: String? = nil, password: String = "",
                  remember: Bool = false, automatic: Bool = false, fixture: Bool = false) async {
         guard !busy, client == nil else { return }
+        accessGeneration += 1
         busy = true
         defer { busy = false }
         var restoring = false
@@ -94,7 +173,7 @@ final class Session {
 
             let info: HubStatus
             do {
-                info = try await api.status()
+                info = try await api.status(includeLegacyRAM: true)
                 let rows = try await api.activities()
                 let inventory = try await api.devices()
                 activities = rows
@@ -108,6 +187,14 @@ final class Session {
             remembered = restoring
             if username != nil && remember && !fixture {
                 remembered = await rememberAccess(api, isAdmin: info.isAdmin)
+                // A rejected temporary grant cannot be used even for this launch.
+                if await api.sessionToken() == nil {
+                    activities = []
+                    devices = []
+                    message = HubError.unauthorized.localizedDescription
+                    needsLogin = true
+                    return
+                }
             }
             hasLogin = restoring || username != nil
             client = api
@@ -122,10 +209,13 @@ final class Session {
             defaults.set(saved, forKey: "hubs")
             defaults.set(remembered ? origin : nil, forKey: "resumeHub")
         } catch HubError.unauthorized {
-            if restoring { clearRejectedAccess() }
+            if restoring {
+                message = HubError.unauthorized.localizedDescription
+                clearRejectedAccess()
+            }
             if username != nil { message = "Sign-in failed. Check your username and password." }
             needsLogin = true
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     private func rememberAccess(_ api: HubClient, isAdmin: Bool) async -> Bool {
@@ -170,7 +260,7 @@ final class Session {
     private func clearRejectedAccess() {
         if defaults.string(forKey: "resumeHub") == address { defaults.removeObject(forKey: "resumeHub") }
         do { try keychain.remove(address) }
-        catch { message = error.localizedDescription }
+        catch { message = HubError.message(for: error) }
     }
 
     func forget(_ origin: String) async {
@@ -184,7 +274,7 @@ final class Session {
             defaults.set(saved, forKey: "hubs")
             if defaults.string(forKey: "resumeHub") == origin { defaults.removeObject(forKey: "resumeHub") }
             if let access { await revoke(access, at: origin) }
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     private func revoke(_ access: HubAccess, at origin: String) async {
@@ -196,8 +286,6 @@ final class Session {
             } else {
                 try await api.logout()
             }
-        } catch HubError.unauthorized, HubError.http(404) {
-            // Already removed by the Hub.
         } catch {
             message = "Sign-in removed from this Apple TV. Couldn’t confirm removal on the Hub. Check its access tokens."
         }
@@ -215,12 +303,24 @@ final class Session {
                 defer { busy = false }
                 await revoke(stored, at: origin)
             }
-        } catch { message = error.localizedDescription }
+        } catch { message = HubError.message(for: error) }
     }
 
     func leave() {
+        resetControl()
         let old = client
-        if !remembered { Task { try? await old?.logout() } }
+        accessGeneration += 1
+        let stamp = accessGeneration
+        if !remembered {
+            Task {
+                do { try await old?.logout() }
+                catch {
+                    if stamp == accessGeneration && client == nil && !needsLogin {
+                        message = "Signed out here. The Hub didn’t confirm sign-out."
+                    }
+                }
+            }
+        }
         defaults.removeObject(forKey: "resumeHub")
         hasLogin = false
         remembered = false
@@ -242,7 +342,7 @@ final class Session {
             leave()
             needsLogin = true
         }
-        message = error.localizedDescription
+        message = HubError.message(for: error)
     }
 
     var savedMessage: String?
@@ -250,7 +350,7 @@ final class Session {
     private func reload(_ api: HubClient) async throws {
         let updatedActivities = try await api.activities()
         let updatedDevices = try await api.devices()
-        guard api === client else { return }
+        guard api === client, !Task.isCancelled else { return }
         activities = updatedActivities
         devices = updatedDevices
     }
@@ -294,13 +394,13 @@ final class Session {
             remotes = slots
             rfError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api); return }
-        catch { if client === api { rfError = error.localizedDescription } }
+        catch { if client === api { rfError = HubError.message(for: error) } }
         do {
             let state = try await api.bluetooth()
             guard client === api else { return }
             bluetooth = state
             btError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api) }
-        catch { if client === api { btError = error.localizedDescription } }
+        catch { if client === api { btError = HubError.message(for: error) } }
     }
 }

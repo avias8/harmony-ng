@@ -6,8 +6,11 @@ use std::net::{IpAddr, ToSocketAddrs};
 use zeroize::{Zeroize, Zeroizing};
 
 pub mod mdns;
+pub mod ram;
 mod vault;
 pub use vault::{Profile, SystemVault, Vault};
+#[cfg(target_os = "linux")]
+pub use vault::Entry as VaultEntry;
 
 pub const AUTOFILL_URL: &str = "https://harmony-ng.downwithmusk.ca/";
 pub const AUTOFILL_HOST: &str = "harmony-ng.downwithmusk.ca";
@@ -63,6 +66,9 @@ impl Error {
             Self::AuthOff => "Sign-in is off on this Hub. Select it again to check its settings.",
             Self::Invalid => "The Hub sent an unexpected reply. Check its address and firmware.",
             Self::Unsupported => "This Hub cannot confirm remembered access. Sign in once instead.",
+            #[cfg(target_os = "linux")]
+            Self::Storage => "Saved access is unavailable. Unlock your desktop keyring or sign in once.",
+            #[cfg(not(target_os = "linux"))]
             Self::Storage => "Windows could not update saved access. Check Credential Manager on this PC.",
             Self::Revoked => "Your Hub session expired or was revoked. Sign in again.",
             Self::Conflict => "This account already has saved access. Use it or forget it before remembering again.",
@@ -305,6 +311,7 @@ pub fn temporary_bearer(value: &str) -> bool {
 
 #[derive(Clone)]
 pub struct Access {
+    ram: std::sync::Arc<ram::Session>,
     target: Target,
     user: String,
     role: String,
@@ -377,6 +384,10 @@ pub enum Mode {
 
 pub const ONCE_ONLY: &str =
     "Signed in once. This Hub could not confirm saved access. You can continue with this session.";
+#[cfg(target_os = "linux")]
+pub const STORAGE_ONCE: &str =
+    "Signed in once. Check your desktop keyring before trying to remember this Hub again.";
+#[cfg(not(target_os = "linux"))]
 pub const STORAGE_ONCE: &str =
     "Signed in once. Windows could not save access. Check Credential Manager before trying again.";
 pub const CLEANUP_REQUIRED: &str =
@@ -631,6 +642,7 @@ impl Accounts<'_> {
             role: role.into(),
             secret: Secret(token),
             saved: None,
+            ram: Default::default(),
             notice: None,
             review_existing: false,
         };
@@ -677,7 +689,12 @@ impl Accounts<'_> {
             None,
         )?;
         match status["hub_id"].as_str() {
-            Some(id) if id == unit => Ok(()),
+            Some(id) if id == unit => {
+                if self.app == App::Setup {
+                    session.ram.observe(&status);
+                }
+                Ok(())
+            }
             None | Some("") => Err(Error::Unsupported),
             _ => Err(Error::Changed),
         }
@@ -745,7 +762,9 @@ impl Accounts<'_> {
         if !item.valid() {
             return Err(Error::Unconfirmed);
         }
-        let kept = item.access(hub);
+        let mut kept = item.access(hub);
+        // Same unit and sign-in. Keep the display measurement in process only.
+        kept.ram = session.ram.clone();
         let result = (|| {
             attempt.check()?;
             if reply["role"] != session.role || reply["name"] != item.profile.label {
@@ -915,6 +934,7 @@ impl Accounts<'_> {
                     "Harmony-NG Setup (Windows ",
                     "Harmony-NG Desktop (Windows ",
                     "Harmony-NG Companion (Windows ",
+                    "Harmony-NG Companion (Linux ",
                 ]
                 .iter()
                 .any(|prefix| label.starts_with(prefix));

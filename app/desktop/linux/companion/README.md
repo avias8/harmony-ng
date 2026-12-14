@@ -40,7 +40,7 @@ If the launcher has yet to appear, sign out and in again. You can also run `harm
 
 Start an activity, send a device command or view live button presses. Hub administrators can edit device settings and activity sequences. For shortcuts and controls, see [Using Companion](../LINUX.md#use-companion).
 
-The app uses the network to discover and control the Hub. Use plain HTTP only on a trusted network. Your session credentials stay in memory. Sign out in the app to revoke the session while the Hub is reachable.
+The app uses the network to discover and control the Hub. Use plain HTTP only on a trusted network. Choose **Sign in once** for an in-memory session. On a trusted computer, **Sign in and remember** stores a revocable token using the Linux desktop keyring for an identified local Hub. Sign out while connected to request revocation. Forgetting a saved account only removes local access.
 
 Companion does not install firmware, access USB devices or need your SSH owner key. If the Hub still runs Logitech software, review the separate [Setup guide](../LINUX.md) before changing anything.
 

@@ -3,6 +3,7 @@
 // the pad shows for a touchscreen remote and an activity, and the automatic mapping binds them to
 // the commands of a device named like them.
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
+import { mapFixture } from './map_fixture.mjs';
 import assert from 'node:assert/strict';
 import { installFakeDom, allowJsonImports, makeChecker, buttonByText } from './webui_fake_dom.mjs';
 
@@ -26,8 +27,9 @@ let mapReply = { body: { activities: { 10: { Number5: { type: 'command', action:
 globalThis.fetch = async (url, opts = {}) => {
   const path = String(url).replace(/^https?:\/\/[^/]+/, '');
   calls.push({ path, method: opts.method || 'GET', body: opts.body });
-  let r = { body: { ok: true } };
+  let r = { body: mapFixture(path, DEVICES) };
   if (path.startsWith('/api/rf-mapping?')) r = mapReply;
+  else if (path.startsWith('/api/rf-mapping-save?')) mapReply = { body: JSON.parse(opts.body) };
   else if (path.startsWith('/api/devices')) r = { body: { devices: DEVICES } };
   return new Response(JSON.stringify(r.body), { status: r.status || 200 });
 };
@@ -334,7 +336,7 @@ await t.check('both UIs: the dash key of the pad has one name in every language'
   const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
   const panel = html.slice(html.indexOf('id="remoteNumpadPanel"'), html.indexOf('id="remoteScreenViewBar"'));
   assert.match(panel, /data-btn="NumberPlus" title="Dash \(-\)" data-i18n-title="numpad_dash_title">-</);
-  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl']) {
+  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn']) {
     const legacy = (await import(`../android-app/src/i18n/${lang}.js`)).default;
     const fresh = (await import(`../frontend/src/i18n/${lang}.js`)).default;
     assert.ok(legacy.numpad_dash_title, `${lang}: no numpad_dash_title`);

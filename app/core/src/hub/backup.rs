@@ -12,16 +12,10 @@
 //!    the first file on the 2.6 kernel.
 //! 2. The Hub must still be stock (the 2.6 kernel, no `/data/harmony`): a backup of a Hub that
 //!    is not is no stock backup.
-//! 3. `tar -cf - /cache /data` streamed to `backups/stock_hub_backup_<date>.tar`, then checked: at
-//!    least 1000 bytes, and an archive with entries (a `tar` that could read nothing still writes
-//!    its 1024 end bytes).
-//! 4. `stock_hub_backup_latest.tar` updated (or kept, see [`Request::keep_latest`]), and
-//!    `golden_hub_backup.tar` made when there is none: the first stock backup, kept for good.
-//!
-//! Differences from the Python tool: the archive is written as `<name>.part` and renamed once
-//! checked, so a backup cut off (the app closed, the computer asleep) never looks like one; a
-//! `tar` that exits with 2 or more is a failed backup rather than a warning; the date in the name
-//! is UTC; and the stock check runs every time, not with `--backup-only` only.
+//! 3. Require a clean TAR exit, complete file bodies, non-empty files in both roots and both
+//!    end blocks. Verify the private partial copy before publishing a unique UTC-dated TAR.
+//! 4. Preserve the first golden copy and, in backup-only mode, any previous latest copy.
+//!    The Python stock backup entry point uses the same verification and naming rules.
 
 use std::fs;
 use std::io::BufWriter;
@@ -65,8 +59,8 @@ pub const LATEST: &str = "stock_hub_backup_latest.tar";
 /// The first stock backup, never replaced.
 pub const GOLDEN: &str = "golden_hub_backup.tar";
 
-/// Less than this is no backup (the Python tool's limit).
-const MIN_BYTES: u64 = 1000;
+/// Even an empty TAR must have two end blocks.
+const MIN_BYTES: u64 = 1024;
 /// The copy stops when the Hub sends nothing for this long.
 const COPY_IDLE: Duration = Duration::from_secs(60);
 const QUICK: Duration = Duration::from_secs(30);
@@ -296,6 +290,17 @@ pub fn backup_stock(
     request: &Request,
     progress: &mut dyn FnMut(Stage),
 ) -> Result<Backup, BackupError> {
+    backup_stock_checked(remote, request, None, progress)
+}
+
+/// Setup pins the backup tool against its embedded inventory. Verify the same
+/// buffer that will be sent, even if the file changes during the USB checks.
+pub fn backup_stock_checked(
+    remote: &mut dyn Remote,
+    request: &Request,
+    tool_sha256: Option<&str>,
+    progress: &mut dyn FnMut(Stage),
+) -> Result<Backup, BackupError> {
     progress(Stage::Checking);
     let local = |path: &Path| {
         let path = path.to_owned();
@@ -326,7 +331,7 @@ pub fn backup_stock(
     }
 
     let on_hub = lookup.stdout_text().trim().to_owned();
-    let (busybox, staged) = pick_busybox(remote, &on_hub, request, progress)?;
+    let (busybox, staged) = pick_busybox(remote, &on_hub, request, tool_sha256, progress)?;
     let taken = copy(remote, &busybox, request, progress);
     if staged {
         // best effort, as the Python tool: a /tmp file goes at the next restart anyway
@@ -347,11 +352,25 @@ pub fn not_stock_reason(answer: &str) -> Option<String> {
     if words.contains(&"harmony-ng") {
         return Some("Harmony-NG is installed (/data/harmony)".to_owned());
     }
-    match words.first() {
-        Some(kernel) if !kernel.starts_with("2.") => {
+    match words.as_slice() {
+        [kernel]
+            if kernel.strip_prefix("2.6.").is_some_and(|rest| {
+                rest.starts_with(|c: char| c.is_ascii_digit())
+                    && rest
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+            }) =>
+        {
+            None
+        }
+        [kernel]
+            if kernel.bytes().all(|b| {
+                b.is_ascii_digit() || b == b'.' || b == b'-' || b.is_ascii_alphabetic()
+            }) =>
+        {
             Some(format!("it runs Linux {kernel}, not the stock 2.6 kernel"))
         }
-        _ => None,
+        _ => Some("the Hub's stock kernel could not be confirmed".to_owned()),
     }
 }
 
@@ -362,6 +381,7 @@ fn pick_busybox(
     remote: &mut dyn Remote,
     on_hub: &str,
     request: &Request,
+    tool_sha256: Option<&str>,
     progress: &mut dyn FnMut(Stage),
 ) -> Result<(String, bool), BackupError> {
     if HUB_BUSYBOXES.contains(&on_hub) && runs(remote, on_hub)? {
@@ -372,6 +392,15 @@ fn pick_busybox(
         path: path.to_owned(),
         reason: error.to_string(),
     })?;
+    if let Some(pin) = tool_sha256 {
+        use sha2::{Digest, Sha256};
+        if format!("{:x}", Sha256::digest(&bytes)) != pin {
+            return Err(BackupError::BusyboxFile {
+                path: path.to_owned(),
+                reason: "the archive tool does not match this Setup release".into(),
+            });
+        }
+    }
     if let Some(reason) = not_a_hub_program(&bytes) {
         return Err(BackupError::BusyboxFile {
             path: path.to_owned(),
@@ -404,13 +433,16 @@ fn pick_busybox(
             return Err(e.into());
         }
     }
-    if !runs(remote, STAGED_BUSYBOX)? {
-        cleanup(remote);
-        return Err(BackupError::BusyboxDoesNotRun {
-            path: path.to_owned(),
-        });
+    match runs(remote, STAGED_BUSYBOX) {
+        Ok(true) => Ok((STAGED_BUSYBOX.to_owned(), true)),
+        outcome => {
+            cleanup(remote);
+            outcome?;
+            Err(BackupError::BusyboxDoesNotRun {
+                path: path.to_owned(),
+            })
+        }
     }
-    Ok((STAGED_BUSYBOX.to_owned(), true))
 }
 
 /// Whether the BusyBox at `path` on the Hub can read a file with its `tar`.
@@ -437,6 +469,97 @@ fn not_a_hub_program(bytes: &[u8]) -> Option<String> {
     None
 }
 
+fn local(path: &Path) -> impl FnOnce(std::io::Error) -> BackupError + '_ {
+    |error| BackupError::Local {
+        path: path.to_owned(),
+        error,
+    }
+}
+
+/// A private, exclusively created file in the destination filesystem. A failed
+/// transaction removes only its own partial copy, including on early return.
+struct Partial(PathBuf);
+
+impl Partial {
+    fn new(dir: &Path) -> Result<(Self, fs::File), BackupError> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        for i in 0..1000 {
+            let path = dir.join(format!(".stock-{}-{i}.part", std::process::id()));
+            match options.open(&path) {
+                Ok(file) => return Ok((Self(path), file)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(local(&path)(e)),
+            }
+        }
+        Err(BackupError::CheckIncomplete(
+            "no free temporary backup name".into(),
+        ))
+    }
+
+    /// Install the completed file without replacing a previous recovery copy.
+    fn publish_new(&self, path: &Path) -> Result<bool, BackupError> {
+        match fs::hard_link(&self.0, path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(local(path)(e)),
+        }
+    }
+
+    fn publish_dated(&self, dir: &Path, date: &str) -> Result<PathBuf, BackupError> {
+        for index in 0..1000 {
+            let suffix = if index == 0 {
+                String::new()
+            } else {
+                format!("_{index:02}")
+            };
+            let path = dir.join(format!("stock_hub_backup_{date}{suffix}.tar"));
+            if self.publish_new(&path)? {
+                return Ok(path);
+            }
+        }
+        Err(BackupError::CheckIncomplete(
+            "no free dated backup name".into(),
+        ))
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.0.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+}
+
+/// Always use an independent copy for a recovery alias. Opening the live alias
+/// for writing could truncate a previous backup before a disk-full error.
+fn copy_alias(source: &Path, dest: &Path, keep: bool) -> Result<bool, BackupError> {
+    if keep && dest.try_exists().map_err(local(dest))? {
+        return Ok(false);
+    }
+    let (mut part, mut output) = Partial::new(dest.parent().unwrap())?;
+    let mut input = fs::File::open(source).map_err(local(source))?;
+    let bytes = std::io::copy(&mut input, &mut output).map_err(local(dest))?;
+    if bytes != input.metadata().map_err(local(source))?.len() {
+        return Err(BackupError::Damaged("short local copy".into()));
+    }
+    output.sync_all().map_err(local(dest))?;
+    drop(output);
+    if keep {
+        part.publish_new(dest)
+    } else {
+        fs::rename(&part.0, dest).map_err(local(dest))?;
+        part.0.clear(); // the temporary name is now free for another copy
+        Ok(true)
+    }
+}
+
 /// Streams the archive, checks it, and puts it in place.
 fn copy(
     remote: &mut dyn Remote,
@@ -445,35 +568,31 @@ fn copy(
     progress: &mut dyn FnMut(Stage),
 ) -> Result<Backup, BackupError> {
     let started = Instant::now();
-    let name = format!("stock_hub_backup_{}.tar", timestamp(SystemTime::now()));
-    let path = request.dir.join(&name);
-    let part = request.dir.join(format!("{name}.part"));
-    let result = stream_and_check(remote, busybox, &part, progress);
-    let (bytes, entries) = match result {
-        Ok(found) => found,
-        Err(e) => {
-            let _ = fs::remove_file(&part);
-            return Err(e);
-        }
-    };
-    let local = |path: &Path| {
-        let path = path.to_owned();
-        move |error| BackupError::Local { path, error }
-    };
-    fs::rename(&part, &path).map_err(local(&path))?;
-
-    let latest = request.dir.join(LATEST);
-    let latest_kept = request.keep_latest && latest.is_file();
-    if !latest_kept {
-        fs::copy(&path, &latest).map_err(local(&latest))?;
+    let date = timestamp(SystemTime::now());
+    let (part, file) = Partial::new(&request.dir)?;
+    let mut out = BufWriter::with_capacity(256 * 1024, file);
+    let (status, _) = remote.exec_to(
+        &format!("{busybox} tar -cf - /cache /data 2>/dev/null"),
+        &mut out,
+        COPY_IDLE,
+        &mut |bytes| progress(Stage::Copying { bytes }),
+    )?;
+    let file = out
+        .into_inner()
+        .map_err(|e| local(&part.0)(e.into_error()))?;
+    // A warning may mean a file changed or was skipped. Never certify it.
+    if status != Some(0) {
+        return Err(BackupError::Tar { status });
     }
+    file.sync_all().map_err(local(&part.0))?;
+    drop(file);
+    progress(Stage::Verifying);
+    let (bytes, entries) = verify_stock_archive(&part.0)?;
+    let path = part.publish_dated(&request.dir, &date)?;
+    let latest = request.dir.join(LATEST);
     let golden = request.dir.join(GOLDEN);
-    let golden_created = if golden.exists() {
-        None
-    } else {
-        fs::copy(&path, &golden).map_err(local(&golden))?;
-        Some(golden)
-    };
+    let latest_kept = !copy_alias(&path, &latest, request.keep_latest)?;
+    let golden_created = copy_alias(&path, &golden, true)?.then_some(golden);
     Ok(Backup {
         host: remote.host().to_owned(),
         path,
@@ -487,59 +606,74 @@ fn copy(
     })
 }
 
-fn stream_and_check(
-    remote: &mut dyn Remote,
-    busybox: &str,
-    part: &Path,
-    progress: &mut dyn FnMut(Stage),
-) -> Result<(u64, usize), BackupError> {
-    let local = |error| BackupError::Local {
-        path: part.to_owned(),
-        error,
-    };
-    let file = fs::File::create(part).map_err(local)?;
-    let mut out = BufWriter::with_capacity(256 * 1024, file);
-    let (status, _) = remote.exec_to(
-        &format!("{busybox} tar -cf - /cache /data 2>/dev/null"),
-        &mut out,
-        COPY_IDLE,
-        &mut |bytes| progress(Stage::Copying { bytes }),
-    )?;
-    let file = out.into_inner().map_err(|e| local(e.into_error()))?;
-    file.sync_all().map_err(local)?;
-    drop(file);
-    // 1: some file changed or vanished while read (a log), as GNU tar; the archive is whole
-    if !matches!(status, Some(0) | Some(1)) {
-        return Err(BackupError::Tar { status });
-    }
-    let bytes = fs::metadata(part).map_err(local)?.len();
+/// Read a plain stock TAR without extracting it. This establishes readability
+/// and coverage only. A TAR has no payload checksums or proof of device identity.
+pub fn verify_stock_archive(path: &Path) -> Result<(u64, usize), BackupError> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(local(path))?;
+    let bytes = file.metadata().map_err(local(path))?.len();
     if bytes < MIN_BYTES {
         return Err(BackupError::Empty { bytes });
     }
-    progress(Stage::Verifying);
-    let entries = count_entries(part)?;
-    if entries == 0 {
-        return Err(BackupError::NoEntries);
-    }
-    Ok((bytes, entries))
-}
-
-/// The entries of the tar archive at `path`, read through to the end.
-fn count_entries(path: &Path) -> Result<usize, BackupError> {
-    let file = fs::File::open(path).map_err(|error| BackupError::Local {
-        path: path.to_owned(),
-        error,
-    })?;
     let mut archive = tar::Archive::new(std::io::BufReader::new(file));
     let damaged = |e: std::io::Error| BackupError::Damaged(e.to_string());
+    let mut roots = [false; 2];
     let mut count = 0;
     for entry in archive.entries().map_err(damaged)? {
         let mut entry = entry.map_err(damaged)?;
-        // read the data: an archive cut off inside a file fails here, not at the next header
-        std::io::copy(&mut entry, &mut std::io::sink()).map_err(damaged)?;
+        let name = entry.path_bytes();
+        let mut parts = name
+            .split(|&c| c == b'/')
+            .filter(|p| !p.is_empty() && *p != b".");
+        let root = match parts.next() {
+            Some(b"cache") => 0,
+            Some(b"data") => 1,
+            _ => return Err(BackupError::Damaged("unexpected backup path".into())),
+        };
+        let child = parts.clone().next().is_some();
+        if name.contains(&b'\\') || parts.any(|p| p == b"..") {
+            return Err(BackupError::Damaged("unexpected backup path".into()));
+        }
+        let kind = entry.header().entry_type();
+        if kind.is_gnu_sparse() || (kind.is_file() && !child) {
+            return Err(BackupError::Damaged("unexpected backup file".into()));
+        }
+        let read = std::io::copy(&mut entry, &mut std::io::sink()).map_err(damaged)?;
+        if read != entry.size() {
+            return Err(BackupError::Damaged("a file was cut off".into()));
+        }
+        if kind.is_file() && read > 0 {
+            roots[root] = true;
+        }
         count += 1;
     }
-    Ok(count)
+    if count == 0 {
+        return Err(BackupError::NoEntries);
+    }
+    // tar::Archive stops at the first zero block or EOF. Require the second
+    // block and allow only whole, all-zero padding blocks after it.
+    let mut tail = archive.into_inner();
+    let mut block = [0; 8192];
+    let mut zeros = 0;
+    loop {
+        let n = tail.read(&mut block).map_err(damaged)?;
+        if n == 0 {
+            break;
+        }
+        if block[..n].iter().any(|&b| b != 0) {
+            return Err(BackupError::Damaged("unexpected trailing data".into()));
+        }
+        zeros += n;
+    }
+    if bytes % 512 != 0 || zeros < 512 {
+        return Err(BackupError::Damaged("incomplete TAR end markers".into()));
+    }
+    if roots != [true, true] {
+        return Err(BackupError::Damaged(
+            "expected readable, non-empty files in both /cache and /data".into(),
+        ));
+    }
+    Ok((bytes, count))
 }
 
 /// `YYYYmmdd_HHMMSS` in UTC, the Python tool's name pattern.
@@ -879,6 +1013,23 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_helper_cannot_be_sent_by_setup() {
+        let dir = Dir::new("mismatch");
+        let mut hub = FakeHub::stock();
+        assert!(matches!(
+            backup_stock_checked(
+                &mut hub,
+                &dir.request(true),
+                Some(&"0".repeat(64)),
+                &mut |_| {}
+            ),
+            Err(BackupError::BusyboxFile { .. })
+        ));
+        assert!(!hub.ran("cat >"));
+        assert!(dir.backups().is_empty());
+    }
+
+    #[test]
     fn a_file_for_another_processor_is_not_sent() {
         let dir = Dir::new("x86");
         let mut hub = FakeHub::stock();
@@ -953,11 +1104,15 @@ mod tests {
     }
 
     #[test]
-    fn a_tar_that_skipped_a_changed_file_is_still_a_backup() {
+    fn a_tar_that_skipped_a_changed_file_is_not_a_verified_backup() {
         let dir = Dir::new("status-1");
         let mut hub = FakeHub::stock();
         hub.tar_status = 1;
-        assert!(backup_stock(&mut hub, &dir.request(false), &mut |_| {}).is_ok());
+        assert!(matches!(
+            backup_stock(&mut hub, &dir.request(false), &mut |_| {}),
+            Err(BackupError::Tar { status: Some(1) })
+        ));
+        assert!(dir.backups().is_empty());
     }
 
     #[test]
@@ -978,6 +1133,8 @@ mod tests {
         let mut hub = FakeHub::stock();
         let updated = backup_stock(&mut hub, &dir.request(false), &mut |_| {}).unwrap();
         assert!(!updated.latest_kept);
+        assert_ne!(updated.path, kept.path);
+        assert_eq!(fs::read(&kept.path).unwrap(), hub.archive);
         assert_eq!(fs::read(backups.join(LATEST)).unwrap(), hub.archive);
         // the golden backup is never replaced
         assert_eq!(fs::read(backups.join(GOLDEN)).unwrap(), b"first");
@@ -986,8 +1143,93 @@ mod tests {
     #[test]
     fn stock_answers() {
         assert_eq!(not_stock_reason("2.6.37\n"), None);
+        assert_eq!(not_stock_reason("2.6.31.8-local\n"), None);
+        for invalid in ["", "2.4.8", "2.6.", "2.6.invalid", "2.6.31 other"] {
+            assert!(not_stock_reason(invalid).is_some());
+        }
         assert!(not_stock_reason("2.6.37\nharmony-ng\n").is_some());
         assert!(not_stock_reason("6.18.65-harmony\n").is_some());
+    }
+
+    #[test]
+    fn missing_tree_or_short_end_never_replaces_recovery_data() {
+        let dir = Dir::new("both-trees");
+        let request = dir.request(false);
+        let mut hub = FakeHub::stock();
+        let saved = backup_stock(&mut hub, &request, &mut |_| {}).unwrap();
+        let before = dir.backups();
+        let good = hub.archive.clone();
+        let mut garbage = good.clone();
+        garbage.extend_from_slice(&[7; 512]);
+        let mut bad_header = good.clone();
+        bad_header[1024] ^= 1;
+        for bad in [
+            archive(&[("cache/a", b"abc")]),
+            archive(&[("data/a", b"abc")]),
+            archive(&[("cachetest/a", b"abc"), ("data/b", b"good")]),
+            archive(&[("cache/a", b""), ("data/b", b"good")]),
+            archive(&[("cache/a", b"good"), ("data/b", b"good"), ("extra/c", b"?")]),
+            good[..good.len() - 1024].to_vec(),
+            good[..good.len() - 512].to_vec(),
+            good[..good.len() - 1].to_vec(),
+            bad_header,
+            garbage,
+        ] {
+            hub.archive = bad;
+            assert!(matches!(
+                backup_stock(&mut hub, &request, &mut |_| {}),
+                Err(BackupError::Damaged(_))
+            ));
+            assert_eq!(dir.backups(), before);
+            for path in [
+                &saved.path,
+                &saved.latest,
+                saved.golden_created.as_ref().unwrap(),
+            ] {
+                assert_eq!(fs::read(path).unwrap(), good);
+            }
+        }
+    }
+
+    #[test]
+    fn a_directory_or_a_link_cannot_stand_in_for_a_tree() {
+        let dir = Dir::new("links");
+        let path = dir.0.join("test.tar");
+        for kind in [tar::EntryType::Directory, tar::EntryType::Symlink] {
+            let mut builder = tar::Builder::new(Vec::new());
+            let mut header = tar::Header::new_ustar();
+            header.set_size(1);
+            builder
+                .append_data(&mut header, "cache/file", &b"x"[..])
+                .unwrap();
+            header.set_size(0);
+            header.set_entry_type(kind);
+            builder
+                .append_data(&mut header, "data/empty", std::io::empty())
+                .unwrap();
+            fs::write(&path, builder.into_inner().unwrap()).unwrap();
+            assert!(matches!(
+                verify_stock_archive(&path),
+                Err(BackupError::Damaged(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn the_same_timestamp_cannot_clobber_an_existing_file_or_partial() {
+        let dir = Dir::new("collision");
+        let date = "20261214_033000";
+        let (one, first_file) = Partial::new(&dir.0).unwrap();
+        let (two, second_file) = Partial::new(&dir.0).unwrap();
+        drop((first_file, second_file));
+        assert_ne!(one.0, two.0);
+        fs::write(&one.0, b"first").unwrap();
+        fs::write(&two.0, b"second").unwrap();
+        let first = one.publish_dated(&dir.0, date).unwrap();
+        let second = two.publish_dated(&dir.0, date).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read(first).unwrap(), b"first");
+        assert_eq!(fs::read(second).unwrap(), b"second");
     }
 
     #[test]

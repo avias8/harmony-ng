@@ -45,7 +45,12 @@ impl Photo {
                 756,
                 SMART_CONTROL,
             ),
-            Ps3 => (product!("ps3-bd.png"), 170, 690, PS3),
+            Ps3 => (
+                product!("ps3-bd.png"),
+                crate::input_art::WIDTH,
+                crate::input_art::HEIGHT,
+                PS3,
+            ),
             Bluetooth | Unknown | SmartKeyboard => return None,
         };
         Some(Self {
@@ -204,22 +209,7 @@ const SMART_CONTROL: &[(&str, u16, u16)] = &[
     ("NumberPlus", 59, 595), ("Number0", 126, 595), ("NumberEnter", 193, 595),
 ];
 
-#[rustfmt::skip]
-const PS3: &[(&str, u16, u16)] = &[
-    ("eject", 24, 28), ("1", 57, 27), ("2", 90, 28), ("3", 123, 28),
-    ("audio", 24, 49), ("4", 57, 49), ("5", 90, 49), ("6", 123, 49),
-    ("angle", 24, 72), ("7", 58, 72), ("8", 90, 72), ("9", 124, 73),
-    ("subtitle", 26, 95), ("clear", 58, 95), ("0", 91, 95), ("time", 124, 96),
-    ("red", 26, 119), ("green", 59, 119), ("blue", 93, 119), ("yellow", 126, 120),
-    ("display", 25, 145), ("topmenu", 60, 146), ("popupmenu", 92, 147), ("return", 128, 147),
-    ("triangle", 27, 175), ("square", 26, 229), ("back", 127, 176), ("cross", 130, 233),
-    ("select", 75, 202), ("up", 75, 174), ("down", 75, 230), ("left", 46, 202),
-    ("right", 106, 204), ("home", 76, 267), ("l1", 26, 256), ("l2", 26, 281),
-    ("l3", 27, 305), ("r1", 128, 259), ("r2", 129, 284), ("r3", 129, 308),
-    ("selectbutton", 61, 300), ("start", 95, 302), ("rewind", 26, 335), ("play", 77, 338),
-    ("fastforward", 130, 341), ("previoustrack", 25, 373), ("stop", 78, 377), ("nexttrack", 131, 380),
-    ("stepback", 25, 413), ("pause", 77, 415), ("stepforward", 130, 420),
-];
+use crate::input_art::PS3;
 
 #[cfg(test)]
 mod tests {

@@ -21,7 +21,9 @@ use crate::hub::{Hub, HubError, HubResult};
 use serde_json::{Value, json};
 
 pub use hng_plugins::text::sentence;
-pub use hng_plugins::{Entry, Offer, OnHub, State, fits, shown_size};
+pub use hng_plugins::{Entry, Offer, OnHub, State, fits};
+#[cfg(test)]
+use hng_plugins::shown_size;
 #[cfg(test)]
 use hng_plugins::{Installed, RESERVE, Storage, compare_versions};
 use hng_plugins::{PS3_BD_REMOTE_ID, api, pair};
@@ -75,22 +77,21 @@ impl Stop {
 /// The words are the desktop app's (`stop_for`), with "this computer" read as "this phone".
 pub fn stop_for(error: &PluginError, doing: &str) -> Stop {
     match error {
-        PluginError::Hub(HubError::Unreachable(e)) => Stop::new(
-            "The Hub did not answer",
-            format!(
-                "{}. Check that it is on and on this network, then try again.",
-                sentence(e).trim_end_matches('.')
-            ),
+        PluginError::Hub(HubError::Unreachable(_) | HubError::Status(502..=504, _)) => {
+            Stop::new("Hub unavailable", "Check your connection and try again.")
+        }
+        PluginError::Hub(HubError::Status(403, _)) => Stop::new(
+            "Administrator required",
+            "Sign in as a Hub administrator to manage plugins.",
         ),
         PluginError::SignInOff => Stop::new(
             "The Hub's sign-in is off",
             "It installs plugins only with sign-in on, because a plugin runs with full rights \
              on the Hub. Go back and look at the Hub again to turn it on.",
         ),
-        PluginError::Hub(HubError::Unauthorized) => Stop::new(
-            "Signed out",
-            "The Hub ended the session (after 24 hours, or a change of accounts). Sign in again.",
-        ),
+        PluginError::Hub(HubError::Unauthorized) => {
+            Stop::new("Sign in again", "Your Hub session ended.")
+        }
         PluginError::Hub(HubError::Locked(seconds)) => Stop::new(
             "Too many wrong passwords",
             format!(
@@ -160,15 +161,26 @@ pub fn sign_in_on(hub: &Hub) -> Result<bool, PluginError> {
 /// What the Hub has and can get. The marketplace is optional: a Hub that cannot reach its
 /// repositories still has the plugins built into the app.
 pub fn lists(hub: &Hub) -> Result<(OnHub, Vec<Entry>), PluginError> {
-    let on_hub: OnHub = match hub.get("/api/plugins") {
-        Ok(v) => serde_json::from_value(v).map_err(|e| HubError::Bad(e.to_string()))?,
+    let mut on_hub = match hub.get("/api/plugins") {
+        Ok(v) => OnHub::inventory(&v).map_err(|e| HubError::Bad(e.to_string()))?,
         Err(HubError::Status(404, _)) => return Err(PluginError::NoPlugins),
         Err(e) => return Err(e.into()),
     };
-    let market = hub
-        .get("/api/plugins/marketplace")
-        .map(|v| market_offers(&v))
-        .unwrap_or_default();
+    let market = match hub.get("/api/plugins/marketplace") {
+        Ok(v) => {
+            on_hub.resources.market(&v);
+            market_offers(&v)
+        }
+        Err(HubError::Unauthorized) => return Err(HubError::Unauthorized.into()),
+        Err(_) => Vec::new(),
+    };
+    if hub.token().is_some() && on_hub.resources.needs_memory() {
+        match hub.get("/api/system-info") {
+            Ok(info) => on_hub.resources.system(&info),
+            Err(HubError::Unauthorized) => return Err(HubError::Unauthorized.into()),
+            Err(_) => {} // Optional on older or restricted Hubs.
+        }
+    }
     let entries = hng_plugins::release_library(market, &on_hub);
     Ok((on_hub, entries))
 }
@@ -176,6 +188,9 @@ pub fn lists(hub: &Hub) -> Result<(OnHub, Vec<Entry>), PluginError> {
 /// Installs or updates `offer`: the Hub downloads and checks the archive itself.
 pub fn install(hub: &Hub, offer: &Offer) -> Result<(), PluginError> {
     let current = on_hub(hub)?;
+    if hng_plugins::fits(offer,current.storage).is_err() {
+        return Err(HubError::Bad("Not enough space. Refresh the plugin list.".into()).into());
+    }
     if !hng_plugins::library(vec![offer.clone()], vec![], &current)
         .iter()
         .any(|e| e.id() == offer.id && e.can_install())
@@ -281,6 +296,7 @@ mod tests {
             vec![offered],
             vec![],
             &OnHub {
+                resources: Default::default(),
                 platform: Some("v4".into()),
                 ipv6_available: true,
                 bundled: vec![],
@@ -340,6 +356,7 @@ mod tests {
     #[test]
     fn the_library_merges_by_id_built_in_first() {
         let on_hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],
@@ -471,8 +488,18 @@ mod tests {
         );
         assert_eq!(
             stop_for(&PluginError::Hub(HubError::Unauthorized), "x").title,
-            "Signed out"
+            "Sign in again"
         );
+        for (status, title) in [(403, "Administrator required"), (503, "Hub unavailable")] {
+            assert_eq!(
+                stop_for(
+                    &PluginError::Hub(HubError::Status(status, String::new())),
+                    "x"
+                )
+                .title,
+                title
+            );
+        }
         assert_eq!(
             stop_for(&PluginError::SignInOff, "x").title,
             "The Hub's sign-in is off"

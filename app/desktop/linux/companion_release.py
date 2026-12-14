@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from string import Template
 
@@ -119,9 +118,9 @@ def verify_release(release, tag, sha, notes, digests, *, allow_missing=False):
 def publish(folder, number, sha, run_id, manifest_hash):
     tag = f"linux-companion-preview-{number}"
     digests = checksums(folder, manifest_hash)
-    version = tomllib.loads((HERE.parent / "Cargo.toml").read_text())["package"]["version"]
+    version = (HERE.parent / "assets/companion-version.txt").read_text("ascii").strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-        raise ValueError("Expected a numeric desktop version in Cargo.toml")
+        raise ValueError("Expected a numeric Companion version in assets/companion-version.txt")
     template = Template((HERE / "companion" / "release-notes.md").read_text())
     notes = template.substitute(version=version, tag=tag, sha=sha, run=run_id, repo=REPO)
     validate_source(tag, sha)

@@ -200,7 +200,7 @@ fn screen_view(rect: Rect, s: f32, heard: f32) -> impl IntoElement {
 
 /// `design` drawn `height` pixels tall. `lit` says which keys the Hub just heard; `heard` (0 to
 /// 1) is how strongly the remote glows; a remote being unpaired is drawn faded.
-fn remote_drawing(
+pub fn remote_drawing(
     design: &Design,
     height: f32,
     lit: impl Fn(&Key) -> bool,

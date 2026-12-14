@@ -86,8 +86,9 @@ for an admin.
 
 ## Connect another app (a key for Home Assistant or a script)
 
-A card at the end of the library (`connect_app_offer`, button `CONNECT_APP`) opens a step for a
-client that cannot sign in itself:
+In desktop Setup the **Apps and smartwatches** card appears above the device
+and remote plugin lists. Its **Connect another app** button opens the
+existing admin workflow for a client that cannot sign in itself.
 
 1. The app's name (`APP_NAME`, checked by `check_app_name`: 1–63 characters), then `MAKE_KEY`:
    `create_token(name)`, always role admin (Home Assistant's update, sync and IR capture need it).
@@ -97,6 +98,36 @@ client that cannot sign in itself:
    Leaving the step forgets it.
 3. `keys_in_web_ui`: where to delete a key (web UI: Settings › System & Services › Open System ›
    User Accounts & Access Control › Personal Access Tokens). `ANOTHER_KEY` starts over.
+
+## Pebble smartwatch
+
+The desktop [Pebble guide](../app/desktop/README.md#pebble-smartwatch)
+is part of Setup. The watch talks through its paired phone. There is no
+plugin manifest, repository subscription, Hub install or pairing slot.
+Setup can check a local, user-supplied `Harmony-NG-1.0.0.pbw` against
+101,827 bytes and SHA-256
+`470e52acf9640a5342e3b40bab776f3b274bfa4c797996fe7430e828f9c5655e`.
+The optional `supplied_pbw_matches_the_reviewed_build` test takes the local
+file path from `HNG_TEST_PEBBLE_PBW`. Never add the package to the repo.
+
+- The phone step compares directed discovery with the selected identity and
+  pinned private IP before and after an anonymous `GET /api/auth/me`. Copy
+  repeats the check. An unidentified, changed or unreachable Hub gets no
+  address to copy. Returning to the guide invalidates pending results.
+  Discovery is a local consistency check and cannot secure a connection.
+- Setup copies only the host and port. The direct Hub connection is HTTP.
+  The Pebble 1.0.0 settings form passes its fields through a URL callback.
+  Keep authenticated provisioning disabled until both the phone handoff and
+  the Hub connection can protect a reusable secret. No password, token,
+  admin key or owner key belongs in this guide.
+- Future provisioning requires explicit owner confirmation for a dedicated
+  **Pebble Remote** grant with role `user`. Recheck the selected Hub, require
+  the matching returned role, allow revocation and discard any late answer.
+  Never fall back to the existing admin request.
+- Current User permissions cover `GET /api/activities`, `GET /api/devices`,
+  `GET /api/activity`, `POST /api/activity`, `POST /api/poweroff` and
+  `POST /api/ir-send`. The watchapp uses a live tap for a named command.
+  `/api/button-press` reports an event. Setup sends none of these controls.
 
 ## The screens
 

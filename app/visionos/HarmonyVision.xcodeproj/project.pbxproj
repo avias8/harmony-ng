@@ -12,6 +12,7 @@
 		0F6FC087C1A59B419CA5DE2A /* harmony-elite.png in Resources */ = {isa = PBXBuildFile; fileRef = 32C695B77ABB8417B8F54A62 /* harmony-elite.png */; };
 		115EB08DBDE9F1F4F80188BE /* harmony-ultimate.png in Resources */ = {isa = PBXBuildFile; fileRef = CC26F3F06A28A68A1D7C8899 /* harmony-ultimate.png */; };
 		2C27624657ACA00009F862F0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0BB9DA24B0EEFEAD42D0D0C2 /* Assets.xcassets */; };
+		56D6E49BCAF6AB6F6E19A755 /* artwork.json in Resources */ = {isa = PBXBuildFile; fileRef = 0024A7C16E2A76B5E07B4371 /* artwork.json */; };
 		5C7D831B028659B2BB7E665C /* ps3-bd.png in Resources */ = {isa = PBXBuildFile; fileRef = 618F66B50879207E8BE69FD9 /* ps3-bd.png */; };
 		629744414C40CDF7BFCBFB93 /* harmony-hub.png in Resources */ = {isa = PBXBuildFile; fileRef = D3DFF0062F692F267AA1736F /* harmony-hub.png */; };
 		66DBBF2752E11B130DDD3A83 /* harmony-companion.png in Resources */ = {isa = PBXBuildFile; fileRef = DF1CCC5B32424389646F34A1 /* harmony-companion.png */; };
@@ -26,6 +27,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0024A7C16E2A76B5E07B4371 /* artwork.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = artwork.json; sourceTree = "<group>"; };
 		061D822356E623C1864B37DB /* Picker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Picker.swift; sourceTree = "<group>"; };
 		06EA22E842F63C38A185C605 /* harmony-touch.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-touch.png"; sourceTree = "<group>"; };
 		0BB9DA24B0EEFEAD42D0D0C2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -91,11 +93,21 @@
 			path = "../gpui-ios/assets/products";
 			sourceTree = "<group>";
 		};
+		68EA694F1AE7EF5E3F1BD8F7 /* ps3-bd-remote */ = {
+			isa = PBXGroup;
+			children = (
+				0024A7C16E2A76B5E07B4371 /* artwork.json */,
+			);
+			name = "ps3-bd-remote";
+			path = "../../plugins/ps3-bd-remote";
+			sourceTree = "<group>";
+		};
 		7E3181CF1B6CC7A3578F7AD3 = {
 			isa = PBXGroup;
 			children = (
 				82DE33B2C4AA60A5A263E809 /* Packages */,
 				661AADE484D5629F6A74CE7A /* products */,
+				68EA694F1AE7EF5E3F1BD8F7 /* ps3-bd-remote */,
 				802D91C5A9C5C9A9FC1F9165 /* Vision */,
 				02FCBC2E4DD52C1F2925A20F /* Products */,
 			);
@@ -183,6 +195,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2C27624657ACA00009F862F0 /* Assets.xcassets in Resources */,
+				56D6E49BCAF6AB6F6E19A755 /* artwork.json in Resources */,
 				7C6E40D495014A7F979D6AA9 /* harmony-950.png in Resources */,
 				66DBBF2752E11B130DDD3A83 /* harmony-companion.png in Resources */,
 				0F6FC087C1A59B419CA5DE2A /* harmony-elite.png in Resources */,
@@ -218,6 +231,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				COMPRESS_PNG_FILES = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = Vision/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -227,6 +241,7 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng;
 				SDKROOT = xros;
+				STRIP_PNG_TEXT = NO;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 7;
 			};
@@ -356,6 +371,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				COMPRESS_PNG_FILES = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = Vision/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -365,6 +381,7 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng;
 				SDKROOT = xros;
+				STRIP_PNG_TEXT = NO;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 7;
 			};

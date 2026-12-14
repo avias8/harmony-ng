@@ -9,11 +9,15 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
 - **Connect:** Hubs found over Bonjour (DNS-SD, the code from `app/shell/src/bonjour.rs`) or an
   address typed in. Launch always opens the picker. Saved Hubs are checked via public
   `/health` without reading any sign-in token.
-- **Sign in:** the password is used once to make a personal access token, then the session is ended,
-  as in `app/ui/src/lib/services/auth.ts`. Only the token goes into Keychain. On iOS the
-  selected Hub’s saved login requires Face ID, Touch ID or device passcode. Existing tokens
-  migrate on selection. Cancelling unlock offers Hub password sign-in. Hubs configured without
-  authentication stay open. Switching Hubs ends the local session.
+- **Sign in once** keeps a session in memory. **Sign in and remember** requests a personal
+  access token and ends the temporary session. When the Hub refuses token creation with 403,
+  Companion uses the session until the Hub expires it. Only the remembered credential goes
+  into Keychain. On iOS, unlocking it requires Face ID, Touch ID or the device passcode.
+  Cancelling unlock offers password sign-in. Switching Hubs ends the local session.
+  Sign-out warns if local removal fails or the Hub does not confirm the request.
+- **Manual selection test build** uses Cargo feature `manual-hub-selection`. Bonjour still runs.
+  Saved addresses get no automatic health checks. Password sign-in on the picker is temporary
+  only. Selecting a Hub can still unlock an existing saved login for that address.
 - **Remote:** the screens of `docs/UI_DESIGN.md` 7.1 to 7.3: "Everything's off" with activity
   cards; the switch with a progress bar and each step as it runs; and the running remote, with
   device state chips, transport row, VOL and CH rockers, a D-pad with OK, Back, Home, Exit and Mute,
@@ -148,6 +152,13 @@ The build compiles the catalog with Xcode's `actool`, merges the iPhone and iPad
 and includes the project [license](../../LICENSE) before signing.
 
 ## TestFlight builds
+
+The iOS archive embeds [HarmonyWatch](../watchos/README.md) under the original
+`com.avias8.harmonyng` app. The Watch app can launch and connect directly to a Hub
+without the iPhone app installed. Use Xcode with the watchOS SDK. The iOS target
+and its `com.avias8.harmonyng.watchkitapp` child each need Associated Domains
+for signed distribution. Verify both IDs with `python3 ../apple-passwords/check_domains.py --live`.
+The separate Watch-only scheme retains its own ID and container for standalone testing.
 
 Run these commands from `app/gpui-ios` with Xcode, Rust via rustup and XcodeGen
 (`brew install xcodegen`). The script generates `ios/Harmony-NG.xcodeproj` from

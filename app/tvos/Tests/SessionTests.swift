@@ -5,6 +5,8 @@ import XCTest
 // Every request is intercepted, including logout and revocation. The mock
 // session and device token are deliberately accepted by only one origin.
 private final class HubStub: URLProtocol, @unchecked Sendable {
+    static let lock = NSLock()
+    nonisolated(unsafe) static var writes = [String]()
     static let token = "pat_" + String(repeating: "1", count: 32)
     static let origin = "http://living.invalid:8089"
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -36,6 +38,7 @@ private final class HubStub: URLProtocol, @unchecked Sendable {
             switch url.path {
             case "/api/auth/tokens" where request.httpMethod == "POST":
                 XCTAssertEqual(auth, "Bearer temporary")
+                if mode == "expiredAtIssue" { status = 401; break }
                 if mode == "legacy" { status = 404; break }
                 if mode == "limit" { status = 409; break }
                 json = #"{"id":"tok_1234abcd","token":"\#(Self.token)","role":"\#(role)"}"#
@@ -46,9 +49,25 @@ private final class HubStub: URLProtocol, @unchecked Sendable {
                 if mode == "deleteFailed" { status = 503 }
             case "/api/auth/logout":
                 XCTAssertEqual(auth, "Bearer temporary")
+            case "/api/auth/me": json = #"{"auth_enabled":true,"authenticated":true}"#
             case "/api/status":
                 if mode == "resume" { XCTAssertEqual(auth, "Bearer " + Self.token) }
                 json = #"{"hub_name":"Living Room","role":"\#(role)"}"#
+            case "/api/system-info":
+                XCTAssertTrue(admin)
+                json = #"{"mem_total_kb":29000}"#
+            case "/api/activities" where mode == "control":
+                json = #"{"activities":[{"id":"2","name":"Movie","deviceIds":["1"]},{"id":"3","name":"TV","deviceIds":["1"]}]}"#
+            case "/api/inventory" where mode == "control":
+                json = #"{"devices":[{"id":"1","name":"TV","commands":["Select","Play"]}]}"#
+            case "/api/activity" where request.httpMethod == "GET":
+                json = #"{"activity":"2","state":2}"#
+            case "/api/rf/status": json = #"{"slots":[{"slot":1,"active":true,"has_screen":true}]}"#
+            case "/api/rf-mapping": json = #"{"activities":{"2":{"Select":{"deviceId":"1","command":"Play"},"Back":{}}}}"#
+            case "/api/plugins": json = #"{"plugins":[{"id":"demo","running":true}]}"#
+            case "/api/ir-send", "/api/activity", "/api/poweroff":
+                Self.lock.withLock { Self.writes.append(url.path) }
+                if url.path == "/api/ir-send" { status = 503 }
             case "/api/activities": json = #"{"activities":[]}"#
             case "/api/inventory": json = #"{"devices":[]}"#
             default: XCTFail("Unexpected route")
@@ -91,6 +110,27 @@ final class SessionTests: XCTestCase {
         }
     }
 
+    func testControlRecoveryAndStaleActions() async throws {
+        HubStub.lock.withLock { HubStub.writes = [] }
+        let app = await login("control", remember: false)
+        await app.pollControl()
+        XCTAssertEqual(app.running?.name, "Movie")
+        XCTAssertEqual(app.route("Select")?.name, "Play")
+        XCTAssertNil(app.route("Back"))
+        XCTAssertEqual(app.pluginStatus, ["demo · Running"])
+        await app.perform(.key("Select"), expected: app.current)
+        XCTAssertTrue(app.disconnected)
+        await app.perform(.key("Select"), expected: app.current)
+        await app.pollControl()
+        XCTAssertTrue(app.ready)
+        await app.perform(.start("3"), expected: app.current)
+        await app.perform(.stop, expected: nil)
+        XCTAssertEqual(HubStub.lock.withLock { HubStub.writes }, ["/api/ir-send","/api/activity"])
+        app.leave()
+        XCTAssertNil(app.current)
+        XCTAssertNil(app.route("Select"))
+    }
+
     func testRelaunchSwitchAndSignOut() async throws {
         let first = await login()
         XCTAssertNil(first.message)
@@ -112,6 +152,25 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(app.saved.contains(HubStub.origin))
         await app.connect(HubStub.origin)
         XCTAssertTrue(app.needsLogin)
+    }
+
+    func testRejectedWhileRememberingDoesNotOpenDashboard() async throws {
+        let app = session("expiredAtIssue")
+        await app.connect(HubStub.origin, username: "fixture", password: "dummy", remember: true)
+        XCTAssertTrue(app.needsLogin)
+        XCTAssertNil(app.hub)
+        XCTAssertNil(try vault.read(HubStub.origin))
+        XCTAssertEqual(app.message, HubError.unauthorized.localizedDescription)
+    }
+
+    func testAdministratorOnlyActionPreservesAccess() async throws {
+        let app = await login("operator")
+        let api = try XCTUnwrap(app.client)
+        app.handle(HubError.http(403), from: api)
+        XCTAssertEqual(app.message, HubError.http(403).localizedDescription)
+        XCTAssertFalse(app.needsLogin)
+        XCTAssertTrue(app.client === api)
+        XCTAssertNotNil(try vault.read(HubStub.origin))
     }
 
     func testOneTimeLogin() async throws {
@@ -156,10 +215,12 @@ final class SessionTests: XCTestCase {
         _ = await login()
         let offline = session("offline")
         await offline.resumeLastHub()
+        XCTAssertEqual(offline.message, HubError.unavailable)
         XCTAssertFalse(offline.needsLogin)
         XCTAssertNotNil(try vault.read(HubStub.origin))
         let revoked = session("revoked")
         await revoked.resumeLastHub()
+        XCTAssertEqual(revoked.message, HubError.unauthorized.localizedDescription)
         XCTAssertTrue(revoked.needsLogin)
         XCTAssertNil(try vault.read(HubStub.origin))
         XCTAssertNil(defaults.string(forKey: "resumeHub"))
