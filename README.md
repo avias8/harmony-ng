@@ -2,7 +2,22 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Download an app](#companion-apps) · [Linux downloads](#linux-setup-and-companion) · [Desktop Setup](#desktop-setup) · [Upstream convergence tracker](#upstream-convergence-tracker-iranlharmony-ngmain) · [Mac & Apple Auth To-Do](to-do.md) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Downloads](#downloads) · [Companion apps](#companion-apps) · [Setup guide](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+
+## Downloads
+
+Use **Setup** for backups and installation. Use **Companion** for everyday control of a Hub running Harmony-NG.
+
+| Platform | Setup | Companion |
+| --- | --- | --- |
+| Windows x64 | [0.50.0 RC 1 · ZIP](https://github.com/avias8/harmony-ng/releases/download/desktop-setup-0.50.0-rc.1/Harmony-NG-Setup-0.50.0-windows-x64.zip) · [Requirements and backup guide](#windows-setup) | [Use the Hub’s web console](#companion-apps) |
+| Mac · Apple silicon | [0.2.0 preview · ZIP](https://github.com/avias8/harmony-ng/releases/download/mac-setup-preview-1/Harmony-NG-Setup-0.2.0-macos-arm64.zip) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/mac-setup-preview-1) | [1.0 · DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1) |
+| Linux · x86-64 and ARM64 | [Setup + Companion · Preview 1](#linux-setup-and-companion) | [0.2.0 · Debian and Flatpak](https://github.com/avias8/harmony-ng/releases/tag/linux-companion-preview-1) |
+| iPhone and iPad | — | [Join TestFlight](https://testflight.apple.com/join/mATMudD7) · [Build 8 · unsigned IPA](https://github.com/avias8/harmony-ng/releases/download/apple-preview-3/Harmony-NG-iOS-1.0.0-8.ipa) · [AltStore](#installing-apple-previews) |
+
+Read the [Setup requirements and USB warnings](#desktop-setup) before installing. The published Mac previews are for Apple silicon. Intel builds are still in testing.
+
+[Upstream convergence tracker](#upstream-convergence-tracker-iranlharmony-ngmain) · [Mac and Apple release checklist](to-do.md)
 
 <p align="center">
   <img src=".github/images/iphone-activities.png" width="18%" alt="iPhone activity grid with Watch Apple TV active">
@@ -119,9 +134,9 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 | Platform | What you can do | Preview |
 | --- | --- | --- |
-| **iPhone & iPad** · iOS 15+ | Switch rooms, start activities, control devices and see live button presses. Unlock with Face ID or Touch ID. | [Unsigned IPA · build 5](https://github.com/avias8/harmony-ng/releases/download/apple-preview-2/Harmony-NG-iOS-1.0.0-5.ipa) · [Notes and checksum](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-2) |
+| **iPhone & iPad** · iOS 15+ | Switch rooms, start activities, control devices and see live button presses. Unlock with Face ID or Touch ID. | [Unsigned IPA · build 8](https://github.com/avias8/harmony-ng/releases/download/apple-preview-3/Harmony-NG-iOS-1.0.0-8.ipa) · [Notes and checksum](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-3) |
 | **Mac Companion** · Apple silicon, macOS 14+ | Start activities from the menu bar, pin a remote and edit command sequences. | [Signed and notarized DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Source](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-macOS-Source.zip) |
-| **Linux Companion** · x86-64 and ARM64 | Control devices and activities, edit sequences and see live button presses on X11 or Wayland. | [Download Companion · Debian or Flatpak](https://www.avivarma.ca/harmony-ng/companion/) · [GitHub previews](https://github.com/avias8/harmony-ng/releases?q=linux-companion-preview) |
+| **Linux Companion** · x86-64 and ARM64 | Control devices and activities, edit sequences and see live button presses on X11 or Wayland. | [Download Companion · Debian or Flatpak](https://www.avivarma.ca/harmony-ng/companion/) · [Release notes and checksums](https://github.com/avias8/harmony-ng/releases/tag/linux-companion-preview-1) |
 | **Apple TV** · tvOS 17+ | Configure activities, startup and shutdown steps, device delays and remotes with the Siri Remote. Playback stays on your usual remote. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-tvOS-Source.zip) · Internal TestFlight |
 | **Vision Pro** · visionOS 2+ | Switch activities and send device commands from a floating remote window. | [Xcode project](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-visionOS-Source.zip) |
 | **Android** · Android 6+ | Use the Hub interface from your phone or tablet. | [Upstream APK releases](https://github.com/iranl/harmony-ng/releases) |
@@ -130,11 +145,11 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 Sign the iPhone or iPad build with your own Apple Account using AltStore Classic and AltServer. The Apple TV and Vision Pro downloads require Xcode on a Mac.
 
-[AltStore source](https://www.avivarma.ca/harmony-ng-ios/altstore.json) · [iOS source](https://github.com/avias8/harmony-ng/tree/apple-preview-2/app/gpui-ios) · [Xcode instructions](https://github.com/avias8/harmony-ng/blob/apple-preview-1/APPLE-INSTALL.md) · [Mac, tvOS and visionOS checksums](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/SHA256SUMS.txt)
+[AltStore source](https://www.avivarma.ca/harmony-ng-ios/altstore.json) · [iOS source](https://github.com/avias8/harmony-ng/tree/apple-preview-3/app/gpui-ios) · [Xcode instructions](https://github.com/avias8/harmony-ng/blob/apple-preview-1/APPLE-INSTALL.md) · [Mac, tvOS and visionOS checksums](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/SHA256SUMS.txt)
 
-**Want to test iOS or Mac?** [Request an invitation by email](https://www.avivarma.ca/harmony-ng-ios/#contact) and mention which platform you use. Keep your email address out of public issues. Mac Companion is available now without an invitation. Check [TestFlight availability](https://www.avivarma.ca/harmony-ng-ios/#beta) for iOS.
+[Join the public iOS beta](https://testflight.apple.com/join/mATMudD7). TestFlight shows the build available to you. The AltStore download is **1.0.0 (8)** and includes the Device Library. As a Hub administrator, open **Devices → Add or manage devices** to search the Harmony IR Archive or import READYWARE JSON.
 
-**Apple Watch** is planned. There’s no watchOS build to download yet.
+**Apple Watch** is in development. There’s no public Watch download yet.
 
 ## Desktop Setup
 
@@ -148,14 +163,16 @@ Use **Setup** for firmware and backups. For everyday control, use [Companion](#c
 | Installer | Before you start |
 | --- | --- |
 | [Linux · Preview 1](#linux-setup-and-companion) | First installation on standard Logitech Hubs and supported touchscreens, plus upgrades for compatible Harmony-NG v4 Hubs. **Linux USB has been tested with virtual devices only.** |
-| [Windows x64 · 0.3.0-rc.1](https://github.com/avias8/harmony-ng/releases/tag/setup-v0.3.0-rc.1) | **Requires an existing Harmony owner key.** Install over USB on Logitech firmware only if the Hub already accepts this PC’s key over SSH, or upgrade a compatible Harmony-NG v4 Hub over Wi-Fi. Unsigned preview, tested in simulation. |
+| [Windows x64 · 0.50.0-rc.1](https://github.com/avias8/harmony-ng/releases/tag/desktop-setup-0.50.0-rc.1) | **Requires an existing Harmony owner key.** Install over USB on Logitech firmware only if the Hub already accepts this PC’s key over SSH, or upgrade a compatible Harmony-NG v4 Hub over Wi-Fi. Unsigned preview, tested in simulation. |
 | [Mac · 0.2.0 preview](https://github.com/avias8/harmony-ng/releases/tag/mac-setup-preview-1) | Experimental installer for Apple silicon on macOS 12+. Keep the app, helper and Hub files together when extracting the ZIP. |
 
 ### Windows Setup
 
-[Download Windows Setup (ZIP)](https://github.com/avias8/harmony-ng/releases/download/setup-v0.3.0-rc.1/Harmony-NG-Setup-0.3.0-windows-x64.zip) · [SHA-256 checksum](https://github.com/avias8/harmony-ng/releases/download/setup-v0.3.0-rc.1/Harmony-NG-Setup-0.3.0-windows-x64.zip.sha256) · [Windows guide](https://www.avivarma.ca/harmony-ng/#windows)
+[Download Windows Setup (ZIP)](https://github.com/avias8/harmony-ng/releases/download/desktop-setup-0.50.0-rc.1/Harmony-NG-Setup-0.50.0-windows-x64.zip) · [SHA-256 checksum](https://github.com/avias8/harmony-ng/releases/download/desktop-setup-0.50.0-rc.1/Harmony-NG-Setup-0.50.0-windows-x64.zip.sha256) · [Backup guide (PDF)](https://github.com/avias8/harmony-ng/releases/download/desktop-setup-0.50.0-rc.1/Harmony-NG-Setup-0.50.0-Windows-Backup-Guide.pdf) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/desktop-setup-0.50.0-rc.1)
 
-**Windows Setup can detect a factory Hub over USB. It needs existing owner access to install.** Check the ZIP against the release checksum, extract it to a private folder outside cloud sync and open **Harmony-NG Setup.exe**. Choose **Set up Hub** for an authorized Logitech Hub, **Upgrade Harmony-NG** for a compatible v4 installation or **Manage a Hub** to leave firmware unchanged. The separate runtime archive is for developers.
+Use **Back up settings** to save your settings and stop before installation. This requires existing owner access and a previously verified host record. USB detection alone is insufficient.
+
+Check the ZIP against the release checksum, extract it to a private folder outside cloud sync and open **Harmony-NG Setup.exe**. Choose **Set up Hub** for an authorized Logitech Hub, **Upgrade Harmony-NG** for a compatible v4 installation or **Manage a Hub** to leave firmware unchanged. The separate runtime archive is for developers.
 
 If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ Redistributable for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and reopen Setup.
 
@@ -199,7 +216,7 @@ To explore without hardware, run `"Harmony-NG Setup.exe" --preview` in Command P
 <details>
 <summary>Already have an infrared Apple TV? See how to keep one device on your remote.</summary>
 
-In iOS build 5, open **Devices → Device plugins → Apple TV**. Reuse a connection or pair with the four-digit PIN. Check the device name and ID before choosing **Combine devices** to preserve the original activities and button assignments. If you have two Apple TVs, you can keep them separate.
+In iOS build 8, open **Devices → Device plugins → Apple TV**. Reuse a connection or pair with the four-digit PIN. Check the device name and ID before choosing **Combine devices** to preserve the original activities and button assignments. If you have two Apple TVs, you can keep them separate.
 
 <img src=".github/images/iphone-apple-tv.png" width="280" alt="iPhone showing the existing infrared Apple TV and the option to keep a separate network device">
 
