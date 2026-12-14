@@ -23,6 +23,14 @@ pub struct Source {
 }
 
 impl Source {
+    pub fn unit_id(status: &Value) -> Option<&str> {
+        status["hub_id"].as_str().filter(|id| {
+            !id.is_empty()
+                && !id.eq_ignore_ascii_case("unknown")
+                && id.bytes().all(|b| b.is_ascii_graphic())
+        })
+    }
+
     pub fn read(remote: &Remote, status: &Value) -> Result<Self> {
         let mut list = Remotes::default();
         match remote.kind {
@@ -640,6 +648,23 @@ mod tests {
         assert_eq!(d.map["remote"]["name"], "BLE");
         assert!(d.edit(&h, Action::Toggle(command)).is_err());
         assert!(d.map.get("devices").is_none());
+    }
+    #[test]
+    fn only_an_explicit_bluetooth_capability_enables_scoped_mapping() {
+        let h = demo::home();
+        let remote = h.remotes.ps3.unwrap();
+        for version in ["4.0.2", "4.0.3", "5.0.0"] {
+            let mut bt = json!({"running":true,"version":version,
+                "bd_remote":{"addr":"02:00:00:00:00:01"}});
+            assert!(!Source::read(&remote, &bt).unwrap().scoped);
+            bt["remote"] = json!({"addr":"11:22:33:44:55:66"});
+            for flag in [json!(false), json!("true"), json!(1), Value::Null] {
+                bt["bd_remote"]["scoped_mapping"] = flag;
+                assert!(Source::read(&remote, &bt).is_err());
+            }
+            bt["bd_remote"]["scoped_mapping"] = json!(true);
+            assert!(Source::read(&remote, &bt).unwrap().scoped);
+        }
     }
     #[test]
     fn legacy_bt_refuses_two_paired_inputs_and_respects_flat_maps() {

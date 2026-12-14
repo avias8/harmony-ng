@@ -159,16 +159,24 @@ struct Opened {
     selection: Selection,
     read: Option<Connected>,
 }
+struct OpenTarget<'a> {
+    address: &'a str,
+    expected: Option<hng_core::hub::unit_id::UnitId>,
+    found: Option<&'a FoundHub>,
+}
 fn open(
     backend: Backend,
     page: Page,
-    address: &str,
-    expected: Option<hng_core::hub::unit_id::UnitId>,
-    found: Option<&FoundHub>,
+    target: OpenTarget<'_>,
     history: &account::ram::Confirmed,
     known: Option<Session>,
     attempt: &Fence,
 ) -> Result<Opened, Stop> {
+    let OpenTarget {
+        address,
+        expected,
+        found,
+    } = target;
     let parsed = install::host_at(address)?;
     let (host, mut selection, auth) = if backend == Backend::Simulated {
         let auth = if page == Page::Remotes {
@@ -494,9 +502,11 @@ impl Setup {
                     open(
                         backend,
                         page,
-                        &address,
-                        expected,
-                        found.as_ref(),
+                        OpenTarget {
+                            address: &address,
+                            expected,
+                            found: found.as_ref(),
+                        },
                         &history,
                         known,
                         &fence,

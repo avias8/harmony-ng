@@ -22,7 +22,7 @@ pub enum Tab {
 pub struct Editor {
     pub draft: Draft,
     pub hub: Hub,
-    unit: Option<String>,
+    unit: String,
     pub tab: Tab,
     pub matter_ready: bool,
     pub discard: bool,
@@ -36,7 +36,7 @@ impl Editor {
             return Err(BAD.into());
         }
         let status = link.get("/api/status")?;
-        let unit = status["hub_id"].as_str().map(str::to_owned);
+        let unit = Source::unit_id(&status).ok_or(BAD)?.to_owned();
         let mut hub = Hub::from_json(
             status,
             link.get("/api/activities")?["activities"].take(),
@@ -53,19 +53,9 @@ impl Editor {
         let mut source =
             Source::read(remote, &link.get("/api/bt-status")?).map_err(|e| e.message())?;
         let plugins = link.get("/api/plugins")?;
-        if !plugins["plugins"].is_array() {
-            return Err(BAD.into());
-        }
+        let rows = plugins["plugins"].as_array().ok_or(BAD)?;
         source.installed(&plugins).map_err(|e| e.message())?;
-        let active = link.demo
-            || plugins["plugins"].as_array().is_some_and(|rows| {
-                rows.iter().any(|p| {
-                    p["id"] == MATTER
-                        && p["enabled"] == true
-                        && p["running"] == true
-                        && p["compatible"] != false
-                })
-            });
+        let active = link.demo || bridge_ready(rows);
         let map = link.get("/api/remote-mapping")?;
         let mut draft = Draft::open(remote.clone(), source, map, &hub).map_err(|e| e.message())?;
         draft.target = hub
@@ -118,6 +108,8 @@ impl Editor {
             .map_err(|_| LOST)?;
         if reply["ok"] != true
             || link.get("/api/remote-mapping").map_err(|_| LOST)? != self.draft.map
+            || Source::unit_id(&link.get("/api/status").map_err(|_| LOST)?)
+                != Some(self.unit.as_str())
         {
             return Err(LOST.into());
         }
@@ -312,7 +304,30 @@ mod tests {
         assert_eq!(link.get("/api/remote-mapping").unwrap(), e.draft.map);
     }
     #[test]
+    fn changed_identity_after_write_is_unconfirmed() {
+        let (link, remote) = fixture();
+        let mut e = Editor::load(&link, &remote).unwrap();
+        e.edit(Edit::Stop).unwrap();
+        let posted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let sent = posted.clone();
+        let mut changing = Link::live(move |call| {
+            use std::sync::atomic::Ordering::SeqCst;
+            if call.path == "/api/remote-mapping-save" {
+                assert!(!sent.swap(true, SeqCst));
+            } else if call.path == "/api/status" && sent.load(SeqCst) {
+                return Ok(json!({"hub_id":"different"}));
+            }
+            link.call(call)
+        });
+        changing.demo = true;
+        assert_eq!(e.save(&changing), Err(LOST.into()));
+        assert!(posted.load(std::sync::atomic::Ordering::SeqCst));
+    }
+    #[test]
     fn dormant_bridge_and_unregistered_art_block_edits() {
+        let bridge = json!({"id":MATTER,"enabled":true,"running":true});
+        assert!(bridge_ready(std::slice::from_ref(&bridge)));
+        assert!(!bridge_ready(&[bridge.clone(), bridge]));
         let (link, remote) = fixture();
         let mut e = Editor::load(&link, &remote).unwrap();
         e.matter_ready = false;

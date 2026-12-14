@@ -100,14 +100,7 @@ fn render(v: &Value) -> Result<Value, String> {
     let s = &v["snapshot"];
     let slot = s["slot"].as_u64().filter(|n| *n <= 6).ok_or(BAD)? as u8;
     let status = &s["status"];
-    let unit = status["hub_id"]
-        .as_str()
-        .filter(|x| {
-            !x.is_empty()
-                && !x.eq_ignore_ascii_case("unknown")
-                && x.bytes().all(|b| b.is_ascii_graphic())
-        })
-        .ok_or(BAD)?;
+    let unit = Source::unit_id(status).ok_or(BAD)?;
     let h = Hub::from_json(
         status.clone(),
         s["activities"].clone(),
@@ -137,11 +130,7 @@ fn render(v: &Value) -> Result<Value, String> {
     if identity.is_empty() || identity == "00:00:00:00:00:00" {
         return Err(BAD.into());
     }
-    let mut bridge = plugins.iter().filter(|p| p["id"] == MATTER);
-    let active = bridge
-        .next()
-        .is_some_and(|p| p["enabled"] == true && p["running"] == true && p["compatible"] != false)
-        && bridge.next().is_none();
+    let active = bridge_ready(plugins);
     let plugin_state: Vec<_> = plugins
         .iter()
         .map(|p| {
@@ -327,7 +316,14 @@ pub unsafe extern "C" fn hng_render_map(input: *const libc::c_char) -> *mut libc
     let Ok(text) = std::ffi::CString::new(answer.to_string()) else {
         return std::ptr::null_mut();
     };
-    libc::strdup(text.as_ptr())
+    // Swift releases this buffer with free(). Use the C allocator directly
+    // so MSVC builds don't depend on the non-standard strdup symbol.
+    let bytes = text.as_bytes_with_nul();
+    let output = libc::malloc(bytes.len()).cast::<u8>();
+    if !output.is_null() {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len());
+    }
+    output.cast()
 }
 
 /// # Safety
@@ -359,6 +355,19 @@ mod apple {
             .unwrap()
             .push(json!({"id":"ps3-bd-remote","manifest":plugin,"running":true,"enabled":true}));
         v
+    }
+    #[test]
+    fn c_editor_returns_a_c_owned_map() {
+        let request = std::ffi::CString::new(fixture().to_string()).unwrap();
+        unsafe {
+            assert!(hng_render_map(std::ptr::null()).is_null());
+            let output = hng_render_map(request.as_ptr());
+            assert!(!output.is_null());
+            let value =
+                serde_json::from_slice::<Value>(std::ffi::CStr::from_ptr(output).to_bytes());
+            libc::free(output.cast());
+            assert_eq!(value.unwrap()["buttons"].as_array().unwrap().len(), 51);
+        }
     }
     #[test]
     fn companion_hotspots() {

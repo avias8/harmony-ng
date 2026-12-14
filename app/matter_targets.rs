@@ -1,3 +1,11 @@
+fn bridge_ready(plugins: &[Value]) -> bool {
+    let mut bridge = plugins.iter().filter(|p| p["id"] == MATTER);
+    bridge
+        .next()
+        .is_some_and(|p| p["enabled"] == true && p["running"] == true && p["compatible"] != false)
+        && bridge.next().is_none()
+}
+
 pub fn matter_device(raw: &Value) -> bool {
     raw["plugin"] == MATTER || (raw["plugin"].is_null() && raw["type"] == "plugin:harmony-matter")
 }
