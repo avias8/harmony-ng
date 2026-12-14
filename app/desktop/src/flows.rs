@@ -326,7 +326,7 @@ impl Setup {
                         })
                         .child(secondary_button(
                             "setup-remote",
-                            if install {
+                            if install && !cfg!(feature = "owner-setup") {
                                 "Install on a remote"
                             } else {
                                 "Update a remote"
@@ -363,7 +363,9 @@ impl Setup {
                 self.narrow,
                 hub_illustration(HubLook::Idle),
                 if install { "Set up a Hub or remote" } else { "Manage your Harmony-NG Hub" },
-                if install {
+                if install && cfg!(feature = "owner-setup") {
+                    "Back up or install on a Logitech Hub with existing owner access. Manage Harmony-NG on your network."
+                } else if install {
                     "Install Harmony-NG on a standard Logitech Hub or touchscreen remote. Manage existing Hubs on your local network."
                 } else {
                     "Connect to an existing Harmony-NG Hub on this network."

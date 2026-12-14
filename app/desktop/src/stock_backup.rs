@@ -177,19 +177,38 @@ impl Setup {
                             }
                         }))).into_any_element()
             }
-            Page::Review(choice) => step_layout(
-                self.narrow, hub_illustration(HubLook::Idle),
-                "Back up your Logitech settings?",
-                "Save a dated copy to this computer. Your Hub stays on Logitech firmware.",
-                div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::primary(), choice.model.clone(),
-                        format!("{}  ·  Setup will check the USB identity and your existing owner key.", choice.target.address)))
-                    .child(notice_card(theme::live(), "What gets saved",
-                        "All files in /cache and /data. Setup checks both folders and keeps existing backups. Firmware images are separate."))
-                    .child(notice_card(theme::warning(), "Keep the backup private",
-                        "It may contain Wi-Fi and account data. Setup may use a temporary copy tool in Hub memory.")),
-                footer(back(cx), primary_button("backup-confirm", "Save backup", true, cx,
-                    |this, _, cx| this.start_stock_copy(cx)))).into_any_element(),
+            Page::Review(choice) => {
+                let compact = self.remotes.viewport_h < 640.0;
+                let privacy = || notice_card(
+                    theme::warning(),
+                    "Keep the backup private",
+                    "It can contain Wi-Fi and account data. Setup may use a temporary copy tool in Hub memory.",
+                );
+                let details = div().flex().flex_col().gap_3()
+                    .child(notice_card(
+                        theme::primary(),
+                        format!("{} · {}", choice.model, choice.target.address),
+                        "Setup checks the USB identity and your existing owner key.",
+                    ))
+                    .child(notice_card(
+                        theme::live(),
+                        "What gets saved",
+                        "A dated copy of /cache and /data. Existing backups are kept. Firmware images are separate.",
+                    ))
+                    .when(!compact, |v| v.child(privacy()));
+                let actions = div().flex_none().flex().flex_col()
+                    .when(compact, |v| v.pt_2().child(privacy()))
+                    .child(footer(back(cx), primary_button(
+                        "backup-confirm", "Save backup", true, cx,
+                        |this, _, cx| this.start_stock_copy(cx),
+                    )));
+                step_layout(
+                    self.narrow || compact, hub_illustration(HubLook::Idle),
+                    "Back up your Logitech settings?",
+                    "Your Hub stays on Logitech firmware.",
+                    details, actions,
+                ).into_any_element()
+            }
             Page::Copying(progress) => {
                 let label = progress.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 step_layout(self.narrow, hub_illustration(HubLook::Saving),
