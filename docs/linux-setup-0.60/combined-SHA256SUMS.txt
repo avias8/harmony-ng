@@ -1,0 +1,4 @@
+1650876bf5ade0413478cbc15a9b304fab55a30d3fc8432f2d5cf22bd483f6ec  harmony-ng-desktop-amd64.deb
+f897b612da65f9685ffef48cb593975eb25a24ee371579eea9bf7150c00fb6f8  Harmony-NG-Linux-x86_64.tar.gz
+62dab108cee8b53ff330ce6e457f29e906635c5fb1fea9b090fba3ae607786cc  harmony-ng-desktop-arm64.deb
+003352ad87b660e1d287dc246f9cb6b096c1758409303c4f57282cd252cd722e  Harmony-NG-Linux-aarch64.tar.gz

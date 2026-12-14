@@ -1,0 +1,4 @@
+1f3001f647f3369378ae9d74faed241e9ff239db205d317510a6728791825df5  Harmony-NG-Companion-aarch64.flatpak
+7836dde0094bb289ffa50eb828bc4500c05cce497e12d021b2c86723fc3e7186  Harmony-NG-Companion-x86_64.flatpak
+2ad776503549f73b330594e9a711a574bf4ce878cdd10bfe74fa11c2b9a04911  harmony-ng-companion-amd64.deb
+dc18c672aed82ddb49218a90c40e858c9d4a5507073c73207705e90937c8c0b6  harmony-ng-companion-arm64.deb
