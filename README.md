@@ -2,7 +2,7 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Download an app](#companion-apps) · [Linux downloads](#linux-setup-and-companion) · [Desktop Setup](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Download an app](#companion-apps) · [Linux downloads](#linux-setup-and-companion) · [Desktop Setup](#desktop-setup) · [Fork deviations](#fork-deviations-from-iranlharmony-ngmain) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
 <p align="center">
   <img src=".github/images/iphone-activities.png" width="18%" alt="iPhone activity grid with Watch Apple TV active">
@@ -12,6 +12,72 @@
 <p align="center"><em>iPhone activities · Mac Companion · Live button feedback on iPhone</em></p>
 
 This independent, open-source fork builds on [Harmony-NG by iranl and contributors](https://github.com/iranl/harmony-ng). It works with Harmony Companion, Smart Control and [touchscreen remotes](#supported-remote-hardware). The screenshots use sample data.
+
+## Fork deviations from `iranl/harmony-ng:main`
+
+- **Baseline compared**: `iranl/harmony-ng:main` @ `8c8f1d8a` (*roadmap v0.50*) → `avias8/harmony-ng:main` @ `8a15fc5b` (`desktop-setup-0.60.0`)
+- **Delta**: **509 commits ahead, 0 commits behind** across `957` files (`app/` 610, `tests/` 102, `payload/` 83, `android-app/` 40, `docs/` 30, `frontend/` 23, `.github/` 20, `tools/` 16, `web-shared/` 13, `build/` 8, `plugins/` 4, `scripts/` 3, plus `VERSION`, `README.md`, `.gitattributes`).
+
+### 1. Hard Fork Lock-In (Identity, OTA Feeds, Keys & Versioning)
+
+| Area | Upstream (`iranl/harmony-ng:main`) | Fork (`avias8/harmony-ng:main`) | Files |
+| --- | --- | --- | --- |
+| **Firmware Version** | `4.0.0` | `4.0.3` (desktop Setup bundles pinned `4.0.2` runtime) | [`VERSION`](VERSION), [`harmony_version.h`](payload/source/harmony_version.h), [`hub-version.txt`](app/desktop/assets/hub-version.txt) |
+| **OTA Update URLs** | `iranl/harmony-ng/{ota4,ota-beta,ota4-time64,ota-beta-time64,ota-dev}` | `avias8/harmony-ng/*` **plus active rewrite**: `ota_source_normalize()`, `update.sh`, and web `update_source.js` rewrite any `iranl/harmony-ng/ota*` URL back to `avias8` | [`ota_source.h`](payload/source/ota_source.h), [`update.sh`](payload/scripts/update.sh), [`http_api_ota.c`](payload/source/http_api_ota.c), [`update_source.js`](frontend/src/utils/update_source.js) |
+| **OTA Signing Keys** | 2 upstream release Ed25519 keys + 1 dev key | **Single `avias8` release Ed25519 key** (`0x0d, 0xc6, ...`); `OTA_DEV_PUBKEYS` disabled | [`ota_keys.h`](payload/source/ota_keys.h), [`fork-ota.pub`](app/core/src/fork-ota.pub) |
+| **Release Tag Scheme** | `v<ver>` | `hub-v<ver>` (Hub OTA notices), `desktop-setup-<ver>` / `setup-v<ver>-rc.N` (Setup) | [`http_api_ota.c`](payload/source/http_api_ota.c), [`package_setup.py`](app/desktop/scripts/package_setup.py), [`build_remote_helper.py`](app/desktop/scripts/build_remote_helper.py) |
+| **Custom Domains / App IDs** | None | `https://harmony-ng.downwithmusk.ca/` (Apple/password-manager AutoFill AASA), `www.avivarma.ca/harmony-ng/companion/`, Flatpak/Linux ID `io.github.avias8.harmonyng.companion` | [`app/hub-account/src/lib.rs`](app/hub-account/src/lib.rs), [`app/apple-passwords`](app/apple-passwords/README.md), [`app/desktop/linux`](app/desktop/linux/COMPANION_RELEASE.md) |
+
+### 2. Networking: IPv4, IPv6 & LAN Discovery
+
+- **Kernel IPv6 (`CONFIG_IPV6=m`) — zero deviation**: `build/kernel6/` is identical to `origin/main` (upstream already merged `CONFIG_IPV6=m` in [`harmony_hub.config`](build/kernel6/harmony_hub.config) and `/data/harmony/ipv6` gating in [`modprobe.sh`](build/kernel6/modprobe.sh)). The only fork IPv6 delta is `plugin_mgr_ipv6_available()` in [`plugin_mgr.c`](payload/source/plugin_mgr.c), which verifies IPv6 kernel availability before installing plugins declaring `"needs": ["ipv6"]`.
+- **IPv4 & host validation in clients**: [`app/core/src/net.rs`](app/core/src/net.rs) (`Host::parse`) accepts IPv4, IPv6, and `.local` mDNS names while explicitly rejecting `AUTOFILL_HOST` (`harmony-ng.downwithmusk.ca`). [`app/desktop/src/pebble.rs`](app/desktop/src/pebble.rs) restricts Pebble watchapp targets to private IPv4 or single-label `.local` over HTTP port `8089` and blocks token creation over cleartext HTTP when login is enabled.
+- **Hub-side LAN discovery**: [`net_discover.c`](payload/source/net_discover.c) (+426 lines) adds Hub-side mDNS discovery used by `/api/pair-session` (e.g., Apple TV `_companion-link`).
+- **Additive RAM reporting**: [`hub_info.c`](payload/source/hub_info.c), [`http_api_system.c`](payload/source/http_api_system.c), and [`hub_mdns.c`](payload/source/hub_mdns.c) expose `mem_total_kb` in `GET /api/status` and append optional `ram_mb=32|64` as the last `_harmony-ng._tcp` mDNS TXT record. Clients degrade cleanly when absent.
+
+### 3. Token Authentication & Auth Lifecycle
+
+- **Hub firmware ([`http_api_auth.c`](payload/source/http_api_auth.c), +12 lines)**: Enforcement, roles (`admin`/`user`), `POST /api/auth/token`, and `POST /api/auth/tokens` match `origin/main`. Only an optional static `"lifecycle"` object (`{"version":1,"session_ttl_seconds":...,"session_sliding":false,"pat_expires":false}`) is added to `GET /api/auth/me`.
+- **Client auth & vault layer**: [`app/hub-account`](app/hub-account/src/lib.rs) and [`docs/AUTH_LIFECYCLE_CONTRACT.md`](docs/AUTH_LIFECYCLE_CONTRACT.md) implement mDNS `hub_id`-bound credential reuse, OS vault storage (Windows Credential Manager / macOS Keychain / Linux secret store), per-device PAT issuance/revocation, and `verify_setup_update()` release guards. [`app/apple-passwords`](app/apple-passwords/README.md) binds Apple AutoFill to `harmony-ng.downwithmusk.ca`, and [`app_auth_users.js`](android-app/src/app/app_auth_users.js) consumes optional `lifecycle` metadata.
+
+### 4. Plugin Library, Marketplace Pins & Plugin Runtime
+
+| Component | Deviation from `origin/main` | Files |
+| --- | --- | --- |
+| **Transactional Low-Space Upgrades** | Stages new plugin trees alongside the running version, enforces `PLUGIN_FLASH_RESERVE`, and waits for executable launch before retiring the prior package | [`plugin_mgr.c`](payload/source/plugin_mgr.c), [`plugin_stage.h`](payload/source/plugin_stage.h) |
+| **Versioned Settings & Migrations** | Schema validation and versioned device-settings migrations during updates; fails closed without a migration path | [`plugin_migration.h`](payload/source/plugin_migration.h), [`plugin_config.h`](payload/source/plugin_config.h), [`config_store.c`](payload/source/config_store.c) |
+| **Activity-Scoped Connections** | Connects/disconnects network plugins (`connect: "activity"`) synchronously with activity start/stop | [`plugin_connect.c`](payload/source/plugin_connect.c) |
+| **Network Pairing Session API** | Adds `GET /api/pair-session/devices` & `/api/pair-session` (mDNS discovery, PIN/confirm pairing, activity/remote-key wiring) plus `expectedPairHost` race checks in `POST /api/device-save` | [`pair_session.c`](payload/source/pair_session.c), [`http_api_plugins.c`](payload/source/http_api_plugins.c), [`http_api_devices.c`](payload/source/http_api_devices.c) |
+| **Fork Catalog & Release Pinning** | `fork_format()` hardcodes `avias8/harmony-ng-plugins` (`apple-tv-v%s`) and `avias8/harmony-matter` (`v%s`); [`plugins.json`](app/plugins/plugins.json) pins Matter `0.3.1` & Apple TV `1.1.0` by SHA-256 and unpacked byte budget | [`plugin_mgr.c`](payload/source/plugin_mgr.c), [`app/plugins/plugins.json`](app/plugins/plugins.json) |
+| **Bundled Input Plugin (`ps3-bd-remote`)** | Embedded PS3 Blu-ray remote manifest, artwork, and `plugin_mgr_install_bundled()` | [`plugins/ps3-bd-remote`](plugins/ps3-bd-remote/manifest.json), [`remote_input.h`](payload/source/remote_input.h) |
+| **Shared Visual Plugin Library UI** | Searchable catalog, SVG artwork, update guard, and resource planning shared across WebUI, Android, Desktop, and Apple clients | [`plugin_library.mjs`](web-shared/plugin_library.mjs), [`plugin_update.mjs`](web-shared/plugin_update.mjs), [`docs/PLUGIN_LIBRARY.md`](docs/PLUGIN_LIBRARY.md) |
+
+### 5. Remote Firmware, RF Protocol & Bluetooth
+
+`remote/deploy_remote.py` and the `remote/` deployment scripts match `origin/main` (`4.0.2` remote-helper compatibility without `4.0.3` text assets is isolated in [`remote_update.py`](app/desktop/scripts/remote_update.py) and [`remote_install.py`](app/desktop/scripts/remote_install.py)). Firmware modifications live in `payload/source/`:
+
+- **Touchscreen remote UI (`payload/source/remote/`, 22 files)**: On-remote Bluetooth pairing wizard ([`remote_ui_btpair.c`](payload/source/remote/remote_ui_btpair.c)), on-remote network pairing UI ([`remote_ui_netpair.c`](payload/source/remote/remote_ui_netpair.c)), structured device command layouts/groups ([`remote_ui_devices.c`](payload/source/remote/remote_ui_devices.c), [`device_layouts.c`](payload/source/device_layouts.c), [`device_layouts_data.c`](payload/source/device_layouts_data.c), [`gen_device_layouts.py`](tools/gen_device_layouts.py)), remote localization ([`remote_i18n.c`](payload/source/remote/remote_i18n.c)), and state/config sync updates.
+- **Capability-gated RF opcodes ([`rf_proto.h`](payload/source/rf_proto.h))**: Adds `0x37` `RF_MSG_BT_PAIR_REQUEST` / `0x38` `RF_MSG_BT_PAIR_STATUS` ([`rf_btpair.c`](payload/source/rf_btpair.c)), `0x39` `RF_MSG_DEVICE_CMD_META` + `RF_DEVICE_PAIRABLE` ([`rf_config_push.c`](payload/source/rf_config_push.c)), `0x3A` `RF_MSG_PAIR_STATUS` / `0x3B` `RF_MSG_PAIR_INPUT` ([`rf_netpair.c`](payload/source/rf_netpair.c)), [`rf_hid_keyboard.h`](payload/source/rf_hid_keyboard.h), and [`rf_keymap.c`](payload/source/rf_keymap.c). Older upstream/fork peers safely ignore unadvertised capabilities.
+- **Hub Bluetooth & PS3 BD Remote (`payload/source/hub_btstack/`, [`btstack.patch`](build/patches/btstack.patch), [`http_api_remotes.c`](payload/source/http_api_remotes.c))**: Adds [`bt_bdr.c`](payload/source/hub_btstack/bt_bdr.c), `POST /api/bt-bd-remote` (`pair`/`forget`), `bd_remote` status in `GET /api/bt-status`, PS3 host-pairing fixes, and held-key / forget-during-registration fixes in [`bt_remote.c`](payload/source/hub_btstack/bt_remote.c).
+
+### 6. Native Clients, Web UI & Host Tooling
+
+- **Rust device core & CLI**: [`app/core`](app/core/src/lib.rs) and [`app/cli`](app/cli/src/main.rs) implement USB HID, `russh` SSH, root, stock backup + native-only local TAR (`stock_export.rs`), kernel 6.18 switch/rollback, deploy, restore-stock, and signed release verification.
+- **GPUI, Apple & MCP clients**: [`app/desktop`](app/desktop/README.md) (Setup `0.60.0` & Companion), `app/gpui-ios`, `app/apple-shared`, `app/macos-companion`, `app/tvos`, `app/watchos`, `app/visionos`, `app/input-editor`, `app/remotes`, `app/device-library`, `app/shell`, and [`app/mcp`](app/mcp/README.md).
+- **Web UI & Android**: Packed Norwegian locales ([`pack_locales.mjs`](build/pack_locales.mjs), [`check_browser_size.py`](build/check_browser_size.py)), responsive idle activity launcher, shared map-identity guard ([`map_guard.mjs`](web-shared/map_guard.mjs)), and network pairing / plugin library screens in `frontend/` and `android-app/`.
+- **Host tooling**: [`backup_stock.py`](tools/backup_stock.py), [`backup_stock_native.py`](tools/backup_stock_native.py), `--start-fresh` / `--import-stock-setup` in [`deploy_hub.py`](build/deploy_hub.py), offline remote-backup icon extraction in [`harmony_firmware.py`](tools/harmony_firmware.py), PS3 BD migration in [`migrate_hub_configs.py`](tools/migrate_hub_configs.py), and [`review_daemon_update.py`](tools/review_daemon_update.py) / [`daemon_transaction.sh`](tools/daemon_transaction.sh).
+
+### 7. Re-Convergence Matrix (Pointing Back at `iranl/harmony-ng:main`)
+
+| Subsystem | Ready to point upstream today? | What blocks pointing back (and how to unblock) |
+| --- | --- | --- |
+| **Kernel & IPv6** | **Yes** | `CONFIG_IPV6=m` & `modprobe.sh` are already in `origin/main`; only `plugin_mgr_ipv6_available()` remains in the fork. |
+| **Token Auth & Accounts** | **Mostly yes** | Clients treat `/api/auth/me` `lifecycle` as optional. Upstream the 12-line `http_api_auth.c` change; optionally move Apple AutoFill AASA off `downwithmusk.ca`. |
+| **Host Backup & Install Tools** | **Yes** | Standalone (`backup_stock*.py`, `--start-fresh`, offline icons, `ci/pages-when-enabled`); ready as independent upstream PRs. |
+| **Touchscreen Remote & RF** | **Interoperable today; full parity after PRs** | RF opcodes `0x37`–`0x3B` are capability-gated. Full parity requires upstreaming PS3 host fixes, BD Remote input, `device_layouts`, and BT/net pairing RF frames. |
+| **Plugin Runtime & Network Pairing** | **No (blocked on firmware APIs)** | Requires upstreaming `/api/pair-session` + `net_discover.c`, transactional staging/migration (`plugin_stage.h`, `plugin_migration.h`, `plugin_connect.c`), and publishing `apple-tv` 1.1.0+ & `harmony-matter` to `iranl/harmony-ng-plugins` so `fork_format()` and `plugins.json` pins can point upstream. |
+| **Desktop Setup / Companion / Apple / MCP** | **Control apps: soon; Setup: after firmware convergence** | Companion, Apple apps, and `hng-mcp` can target upstream 4.0.x Hubs with `/api/pair-session`, `ram_mb`, and `lifecycle` optional. **Setup** can point back once `ota_keys.h`, `ota_source.h`, `package_setup.py`, and `build_remote_helper.py` switch from `avias8` pins back to `iranl` releases. |
+| **OTA Channels & Signing Keys** | **Last step (requires transition release)** | Moving existing fork Hubs back to `iranl/harmony-ng` requires an `avias8`-signed **transition release** that trusts `iranl`'s `OTA_RELEASE_PUBKEYS` and removes the `iranl → avias8` URL rewrite. |
 
 ## Companion apps
 
