@@ -45,6 +45,7 @@ pub struct Installed {
     pub name: String,
     pub version: String,
     pub updated: bool,
+    pub paused: bool,
     pub pairing: Option<Pairing>,
 }
 
@@ -357,7 +358,7 @@ fn sign_in(
 /// installation must not turn into a fresh install (or vice versa).
 pub(super) fn unchanged(hub: &OnHub, id: &str, expected: Option<&plugins::Installed>) -> bool {
     let mut installed = hub.plugins.iter().filter(|p| p.id == id);
-    if installed.next() != expected || installed.next().is_some() {
+    if hub.update_pending(id) || installed.next() != expected || installed.next().is_some() {
         return false;
     }
     id != "apple-tv"
@@ -409,13 +410,13 @@ fn install_offer(
     check_install(&before, offer, expected)?;
     plugins::install(session, offer).map_err(|e| stop_for(&e, Doing::Install))?;
     let result = lists(session)?;
-    verify_install(offer, &result.0)?;
+    verify_install(offer, &result.0, &before)?;
     Ok(result)
 }
 
 /// An HTTP success only acknowledges the request. Verify the Hub's actual inventory.
-fn verify_install(offer: &Offer, hub: &OnHub) -> Result<(), Stop> {
-    if !plugins::verified_install(offer, hub) {
+fn verify_install(offer: &Offer, hub: &OnHub, before: &OnHub) -> Result<(), Stop> {
+    if !hub.verified_after(offer, before) {
         return Err(Stop::new(
             "Installation could not be confirmed",
             format!(
@@ -836,17 +837,19 @@ impl Setup {
                 p.busy = None;
                 match result {
                     Ok((on_hub, entries)) => {
+                        let paused = updated && on_hub.intentionally_stopped(&offer.id);
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
                         p.installed = Some(Installed {
                             name: offer.name.clone(),
                             version: offer.version.clone(),
                             updated,
+                            paused,
                             pairing: offer.pairing,
                         });
                         this.step = FINISHED;
                         // Check the running bridge on upgrades too, including legacy IPv6 migrations.
-                        if offer.id == matter::MATTER_ID {
+                        if offer.id == matter::MATTER_ID && !paused {
                             this.open_matter(Some(Instant::now()), cx);
                         } else if setup_device {
                             this.open_device(&offer.id, cx);
@@ -1623,7 +1626,9 @@ impl Setup {
             ),
         ]));
         let mut heading = text::done(done.pairing, done.updated);
-        if p.kind == Kind::Remote && !p.matter_direct {
+        if done.paused {
+            heading.detail = "The plugin stayed stopped. You can start it from Plugins on the Hub.".to_owned();
+        } else if p.kind == Kind::Remote && !p.matter_direct {
             if p.after_install {
                 heading.detail = text::REMOTE_AFTER_SETUP.to_owned();
             } else {
@@ -2026,6 +2031,7 @@ impl Setup {
                                 name: offer.name,
                                 version: offer.version,
                                 updated: false,
+                                paused: false,
                                 pairing: offer.pairing,
                             });
                             self.matter_demo(s, cx);
@@ -3250,18 +3256,19 @@ mod tests {
         let _guard = sim::TEST_FLOW.lock().unwrap_or_else(|e| e.into_inner());
         sim::reset(true);
         let offer = plugins::built_in().remove(0);
+        let (before, _) = sim::lists();
         let (_, entries) = sim::install(&offer).unwrap();
         assert_eq!(entries[0].state(), State::Current);
         assert!(installed_bridge(&entries));
         let (mut installed, _) = sim::lists();
-        assert!(verify_install(&offer, &installed).is_ok());
+        assert!(verify_install(&offer, &installed, &before).is_ok());
         installed
             .plugins
             .iter_mut()
             .find(|p| p.id == offer.id)
             .unwrap()
             .version = "0.1.0".into();
-        assert!(verify_install(&offer, &installed).is_err());
+        assert!(verify_install(&offer, &installed, &before).is_err());
         let (_, entries) = sim::remove(&offer.id).unwrap();
         assert_eq!(entries[0].state(), State::Available);
         assert!(!installed_bridge(&entries));
@@ -3325,15 +3332,16 @@ mod tests {
         .unwrap();
         hub.plugins[0].manifest = manifest;
         hub.plugins[0].device_definition = def;
-        assert!(verify_install(&offer, &hub).is_ok());
+        let before = OnHub::inventory(&serde_json::json!({"plugins":[]})).unwrap();
+        assert!(verify_install(&offer, &hub, &before).is_ok());
         hub.plugins[0].running = false;
-        assert!(verify_install(&offer, &hub).is_err());
+        assert!(verify_install(&offer, &hub, &before).is_err());
         hub.plugins[0].running = true;
         hub.plugins[0].manifest.as_mut().unwrap().kind = Kind::Remote;
-        assert!(verify_install(&offer, &hub).is_err());
+        assert!(verify_install(&offer, &hub, &before).is_err());
         hub.plugins[0].manifest.as_mut().unwrap().kind = Kind::Device;
         hub.plugins[0].manifest.as_mut().unwrap().pairing = None;
-        assert!(verify_install(&offer, &hub).is_err());
+        assert!(verify_install(&offer, &hub, &before).is_err());
     }
 
     #[test]

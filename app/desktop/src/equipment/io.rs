@@ -188,7 +188,8 @@ impl Link {
             return Err(STALE.into());
         }
         let current = self.catalog()?;
-        if current.entries.iter().filter(|e| e.id() == id).count() != 1
+        if current.installed.update_pending(id)
+            || current.entries.iter().filter(|e| e.id() == id).count() != 1
             || !current.entries.contains(entry)
             || current
                 .installed
@@ -229,7 +230,7 @@ impl Link {
             current.installed.check_space(offer)
                 .map_err(|_| "There isn’t enough free space on this Hub.")?;
             self.call(api::install(offer))?;
-            if !p::verified_install(offer, &self.installed()?) {
+            if !self.installed()?.verified_after(offer, &current.installed) {
                 return Err(CHECK.into());
             }
         }

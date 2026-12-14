@@ -418,23 +418,51 @@ pub fn release_library(mut market: Vec<Offer>, hub: &OnHub) -> Vec<Entry> {
     library(built_in(), market, hub)
 }
 
+/// Fresh installs must be enabled. Only an update with an explicit before
+/// and after state may confirm that it preserved an owner's stop or disable.
 pub fn verified_install(offer: &Offer, hub: &OnHub) -> bool {
-    hub.plugins.iter().any(|p| {
-        p.id == offer.id
-            && p.version == offer.version
-            && p.compatible
-            && p.enabled
-            && (offer.id != "apple-tv"
-                || (p.running
-                    && same_source(p, offer)
-                    && p.manifest.as_ref().is_some_and(|m| m.kind == Kind::Device)
-                    && p.pairing().is_some_and(|s| {
-                        s.kind == pair::PairKind::PinDisplay && s.pin_length == Some(4)
-                    })
-                    && p.device_definition.as_ref().is_some_and(|d| {
-                        d.host_field().is_some() && !d.default_commands.is_empty()
-                    })))
-    })
+    verified_package(offer, hub, false)
+}
+
+impl OnHub {
+    pub fn verified_after(&self, offer: &Offer, before: &OnHub) -> bool {
+        if before.update_pending(&offer.id) || self.update_pending(&offer.id) {
+            return false;
+        }
+        let Some(old) = before.plugins.iter().find(|p| p.id == offer.id) else {
+            return verified_install(offer, self);
+        };
+        let Some(new) = self.plugins.iter().find(|p| p.id == offer.id) else {
+            return false;
+        };
+        let paused = before.intentionally_stopped(&offer.id);
+        same_source(old, offer) && same_source(new, offer)
+            && compare_versions(&old.version, &offer.version).is_lt()
+            && paused == self.intentionally_stopped(&offer.id)
+            && (!paused || (old.enabled == new.enabled && !new.running))
+            && verified_package(offer, self, paused)
+    }
+}
+
+fn verified_package(offer: &Offer, hub: &OnHub, paused: bool) -> bool {
+    let Some(p) = hub.plugins.iter().find(|p| p.id == offer.id) else {
+        return false;
+    };
+    if p.version != offer.version || !p.compatible || hub.update_pending(&offer.id)
+        || paused != hub.intentionally_stopped(&offer.id) || (!paused && !p.enabled)
+    {
+        return false;
+    }
+    offer.id != "apple-tv"
+        || ((paused || p.running)
+            && same_source(p, offer)
+            && p.manifest.as_ref().is_some_and(|m| m.kind == Kind::Device)
+            && p.pairing().is_some_and(|s| {
+                s.kind == pair::PairKind::PinDisplay && s.pin_length == Some(4)
+            })
+            && p.device_definition.as_ref().is_some_and(|d| {
+                d.host_field().is_some() && !d.default_commands.is_empty()
+            }))
 }
 
 impl Entry {

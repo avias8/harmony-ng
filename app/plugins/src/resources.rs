@@ -10,8 +10,16 @@ pub struct Resources {
     reuse: bool,
     window: Option<u64>,
     memory: Option<(u64, u64)>, // total and available bytes
-    installed: HashMap<String, (Option<u64>, Option<u64>)>,
+    installed: HashMap<String, Observed>,
     estimates: HashMap<(String, String, String), Option<u64>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Observed {
+    disk: Option<u64>,
+    rss: Option<u64>,
+    paused: bool,
+    pending: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,12 +78,35 @@ impl OnHub {
             } else {
                 None
             };
-            hub.resources
-                .installed
-                .insert(id.into(), (row["size_bytes"].as_u64(), rss));
+            hub.resources.installed.insert(
+                id.into(),
+                Observed {
+                    disk: row["size_bytes"].as_u64(),
+                    rss,
+                    // An absent or failed process is not proof of an owner's choice.
+                    paused: row["running"] == false
+                        && (row["enabled"] == false
+                            || (row["enabled"] == true && row["stopped"] == true)),
+                    pending: row["update_pending"] == true,
+                },
+            );
         }
         hub.resources.memory = memory(raw);
         Ok(hub)
+    }
+
+    pub fn intentionally_stopped(&self, id: &str) -> bool {
+        self.resources
+            .installed
+            .get(id)
+            .is_some_and(|row| row.paused)
+    }
+
+    pub fn update_pending(&self, id: &str) -> bool {
+        self.resources
+            .installed
+            .get(id)
+            .is_some_and(|row| row.pending)
     }
 
     pub fn storage_usage(&self) -> String {
@@ -140,7 +171,7 @@ impl OnHub {
             .resources
             .installed
             .get(&offer.id)
-            .and_then(|(disk, _)| *disk)
+            .and_then(|row| row.disk)
             .is_some_and(|disk| disk <= storage.total_bytes && disk >= need - free);
         let window = self.resources.window.is_some_and(|n| n <= free - reserve);
         if !possible && !window {
@@ -150,13 +181,20 @@ impl OnHub {
     }
 
     pub fn advice(&self, entry: &Entry) -> Advice {
+        if self.update_pending(entry.id()) {
+            return Advice {
+                label: "Recovery needed",
+                detail: "The Hub couldn’t match the saved settings to a plugin version. Keep both versions and the plugin data for recovery.".into(),
+                blocked: true,
+            };
+        }
         let mut lines = vec![];
         if let Some(item) = &entry.installed {
             let (disk, rss) = self
                 .resources
                 .installed
                 .get(entry.id())
-                .copied()
+                .map(|row| (row.disk, row.rss))
                 .unwrap_or_default();
             let ram = if !item.running {
                 "not running".into()
@@ -164,6 +202,10 @@ impl OnHub {
                 size(rss)
             };
             lines.push(format!("Installed {} · RAM {}", size(disk), ram));
+            if self.intentionally_stopped(entry.id()) && entry.can_install() && self.resources.reuse
+            {
+                lines.push("This plugin will stay stopped after the update.".into());
+            }
         }
         let mut advice = Advice::default();
         if let Some(o) = entry.offer.as_ref().filter(|_| entry.can_install()) {
@@ -295,6 +337,27 @@ mod tests {
             },
             market,
         )
+    }
+
+    #[test]
+    fn paused_update_preserves_mode_without_covering_up_a_failed_start() {
+        let offer = crate::tests::offer("audio", "2.0.0");
+        let inventory = |version: &str, enabled: bool, stopped: bool, pending: bool| {
+            OnHub::inventory(&json!({"plugins":[{
+                "id":"audio","name":"Audio","version":version,"running":false,
+                "enabled":enabled,"stopped":stopped,"update_pending":pending
+            }]}))
+            .unwrap()
+        };
+        for (enabled, stopped) in [(false, false), (true, true)] {
+            let before = inventory("1.0.0", enabled, stopped, false);
+            let after = inventory("2.0.0", enabled, stopped, false);
+            assert!(after.verified_after(&offer, &before));
+            assert!(!inventory("2.0.0", true, false, false).verified_after(&offer, &before));
+            assert!(!inventory("2.0.0", enabled, stopped, true).verified_after(&offer, &before));
+            assert!(!after.verified_after(&offer, &inventory("1.0.0", true, false, false)));
+            assert!(!after.verified_after(&offer, &after));
+        }
     }
 
     #[test]
