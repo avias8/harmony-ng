@@ -8,7 +8,7 @@ Use the shared Rust implementation in `app/plugins/src/resources.rs`. Build a ne
 
 | Source | Existing fields | Optional fields awaiting Hub or catalog support |
 | --- | --- | --- |
-| GET /api/plugins | storage.total_bytes, storage.free_bytes, plugins[].size_bytes, plugins[].running | mem_total_kb, mem_available_kb, plugins[].rss_kb |
+| GET /api/plugins | storage.total_bytes, storage.free_bytes, plugins[].size_bytes, plugins[].running and optional [update capabilities](PLUGIN_UPDATES.md#client-support) | mem_total_kb, mem_available_kb, plugins[].rss_kb |
 | GET /api/system-info | mem_total_kb, mem_available_kb for a permitted session | None |
 | GET /api/plugins/marketplace | marketplace entries with id, version, sha256 and unpacked_bytes where known | marketplace[].ram_required_kb |
 
@@ -16,7 +16,8 @@ The shared catalog accepts the proposed fields. Firmware and catalog support are
 
 - Report current resident memory only for a running, separately attributable plugin. Shared pages may be counted by multiple processes. Do not sum the rows to calculate system usage.
 - Publish a conservative additional RAM requirement for each measured package under representative load. For updates account for overlap with the running version. Match the exact version and SHA-256. Ambiguous estimates are ignored. These fields never grant trust or permission.
-- Keep the existing full unpacked storage requirement plus 256 KiB reserve, including updates. The Hub still checks temporary space, integrity and installation constraints. A known storage shortage blocks install. A low RAM estimate warns. Unknown measurements keep the normal confirmation flow.
+- Budget the full unpacked size plus the greater of 256 KiB and the Hub's reported reserve. A new install still needs that room. For a newer compatible release of exactly one matching installed plugin, a capable Hub can check a shortfall if it might be covered by file reuse or the advertised write window fits. Show **Hub will check space**. The installed size only bounds potential reuse. Never promise a saving or subtract it from the displayed cost.
+- Recheck the selected Hub's inventory before posting. After an explicit success response, verify the version and retained pause or disable state. Pending recovery blocks normal actions. A low RAM estimate warns. Unknown measurements keep the normal confirmation flow.
 - On legacy firmware the clients can show installed sizes and system memory where available. Without a forecast they cannot confirm fit even when storage is sufficient. Do not expose additional diagnostics to restricted accounts.
 
-For acceptance, test constrained and roomy Hubs with the same package, a missing forecast, an update with insufficient staging space, a disabled plugin, and an in-process input profile. Confirm that changing usage alone does not invalidate plugin identity and that a known space shortage at refresh prevents installation.
+For acceptance, test constrained and roomy Hubs with the same package, a missing forecast, an update with insufficient staging space, a disabled plugin, and an in-process input profile. Confirm that changing usage alone does not invalidate plugin identity and that a known shortage without a viable staging path prevents installation.

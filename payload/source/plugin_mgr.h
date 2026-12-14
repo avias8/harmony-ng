@@ -85,7 +85,8 @@ int plugin_mgr_set_enabled(const char *plugin_id, int enabled);
 int plugin_mgr_uninstall(const char *plugin_id);
 
 /* Install a plugin from a .tar.gz archive path. When sha256_hex is given the archive must
-   match it. The new version is copied next to the old one; on any error the old one stays. */
+   match it. The new tree can share unchanged files. Keep the old package until the
+   switch is confirmed. Unresolved recovery blocks further changes to that plugin. */
 int plugin_mgr_install_archive(const char *archive_path, const char *sha256_hex, char *err_msg, size_t err_msg_sz);
 
 /* Install a plugin by downloading from URL. sha256_hex (64 hex characters, or NULL to use the

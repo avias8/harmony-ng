@@ -189,6 +189,15 @@ Returns the flash space of `/data` (of root `/` when `/data` cannot be read) and
   }
   ```
 
+### 1.4a Plugin inventory and update space
+
+Administrators can use `GET /api/plugins` to see installed versions, storage
+and optional [update capabilities and recovery warnings](PLUGIN_UPDATES.md#client-support).
+An install request uses `POST /api/plugins/install` with the selected release URL
+and SHA-256. After a successful response, refresh the inventory to confirm the
+selected ID, version and state. The [plugin guide](PLUGINS.md#installing--managing-plugins)
+explains permissions, storage checks and download fallback.
+
 ### 1.5 Network Status
 #### `GET /api/network-status`
 Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), carrier, IP, netmask, MAC, and gateway.
