@@ -11,18 +11,25 @@
 # Nothing is uploaded and nothing is created on the Apple developer account.
 set -eu
 cd "$(dirname "$0")/.."
-into= open_it=
+into= open_it= owner_setup=
 while [ $# -gt 0 ]; do
   case "$1" in
+    --owner-setup) owner_setup=1; shift ;;
     --into) into=$2; shift 2 ;;
     --open) open_it=1; shift ;;
-    *) echo "usage: $0 [--into <harmony-ng folder>] [--open]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--owner-setup] [--into <harmony-ng folder>] [--open]" >&2; exit 2 ;;
   esac
 done
 export MACOSX_DEPLOYMENT_TARGET=12.0
 
 # GPUI 0.3 uses NoopTextSystem on macOS without this platform feature.
-cargo build --release --locked --features gpui_platform/font-kit
+features=gpui_platform/font-kit
+if [ -n "$owner_setup" ]; then
+  : "${HNG_REMOTE_SHA256:?Pin the final update-only helper before building owner Setup}"
+  export HNG_EXISTING_REMOTES_ONLY=1
+  features=$features,owner-setup
+fi
+cargo build --release --locked --features "$features"
 app="target/release/Harmony-NG Setup.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

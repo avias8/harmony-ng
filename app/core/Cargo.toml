@@ -14,6 +14,8 @@ path = "src/lib.rs"
 [features]
 # Public Setup builds may check or update existing Harmony-NG remotes only.
 remote-update-only = []
+# Offline, synthetic capture for Setup walkthroughs and deterministic tests.
+stock-export-preview = []
 
 [dependencies]
 base64.workspace = true

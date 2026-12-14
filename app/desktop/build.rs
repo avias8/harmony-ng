@@ -3,7 +3,10 @@
 include!("../apple_library_build.rs");
 fn main() {
     let version = env!("CARGO_PKG_VERSION");
-    println!("cargo:rustc-env=HNG_SETUP_DISPLAY_VERSION={}", version.strip_suffix(".0").unwrap_or(version));
+    println!(
+        "cargo:rustc-env=HNG_SETUP_DISPLAY_VERSION={}",
+        version.strip_suffix(".0").unwrap_or(version)
+    );
     let target = std::env::var("TARGET").unwrap_or_default();
     if target.ends_with("apple-darwin") {
         device_library(&target);

@@ -174,8 +174,37 @@ impl Session {
         private_key: &Path,
         known_hosts: &Path,
     ) -> Result<Self, SshError> {
+        Self::connect_with_trust(host, port, private_key, known_hosts, Trust::RecordFirst)
+    }
+
+    /// Only accept a host already present in an existing trust file. This path
+    /// never creates, probes for write access to, or edits the file.
+    pub fn connect_trusted(
+        host: &Host,
+        private_key: &Path,
+        known_hosts: &Path,
+    ) -> Result<Self, SshError> {
+        Self::connect_with_trust(host, PORT, private_key, known_hosts, Trust::Existing)
+    }
+
+    fn connect_with_trust(
+        host: &Host,
+        port: u16,
+        private_key: &Path,
+        known_hosts: &Path,
+        trust: Trust,
+    ) -> Result<Self, SshError> {
         let name = host.as_str().to_ascii_lowercase();
-        writable(known_hosts)?;
+        match trust {
+            Trust::RecordFirst => writable(known_hosts)?,
+            Trust::Existing if !known_hosts.is_file() => {
+                return Err(SshError::KnownHostsFile {
+                    path: known_hosts.to_owned(),
+                    reason: "an existing trusted-hosts file is required".into(),
+                })
+            }
+            Trust::Existing => {}
+        }
         let key = keys::load_secret_key(private_key, None).map_err(|e| SshError::Key {
             path: private_key.to_owned(),
             reason: e.to_string(),
@@ -187,6 +216,7 @@ impl Session {
 
         let refusal = Arc::new(Mutex::new(None));
         let check = HostKeyCheck {
+            trust,
             name: name.clone(),
             port,
             known_hosts: known_hosts.to_owned(),
@@ -474,7 +504,14 @@ pub fn record_host_key(host: &str, key_line: &str, path: &Path) -> std::io::Resu
 
 /// Checks the Hub's host key during the connection: known and the same, go on; not known yet,
 /// record it and go on; known with another key, stop and say why.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trust {
+    Existing,
+    RecordFirst,
+}
+
 struct HostKeyCheck {
+    trust: Trust,
     name: String,
     port: u16,
     known_hosts: PathBuf,
@@ -503,6 +540,10 @@ impl client::Handler for HostKeyCheck {
         };
         match keys::check_known_hosts_path(&self.name, self.port, key, &self.known_hosts) {
             Ok(true) => Ok(true),
+            Ok(false) if self.trust == Trust::Existing => self.refuse(SshError::KnownHostsFile {
+                path: self.known_hosts.clone(),
+                reason: "no matching trusted host key".into(),
+            }),
             Ok(false) => match record(&self.name, self.port, key, &self.known_hosts) {
                 Ok(()) => Ok(true),
                 Err(reason) => self.refuse(SshError::KnownHostsFile {
@@ -701,6 +742,38 @@ pub(crate) mod tests {
 
     fn localhost() -> Host {
         Host::parse("127.0.0.1").unwrap()
+    }
+
+    #[test]
+    fn stock_export_requires_an_existing_pin_and_never_records_keys() {
+        let files = Files::new("export-strict");
+        let client = key(1);
+        let host_key = key(2);
+        let (port, _) = start(host_key.clone(), &client);
+        let id = files.client_key(&client);
+        let hosts = files.known_hosts();
+        let connect =
+            || Session::connect_with_trust(&localhost(), port, &id, &hosts, Trust::Existing);
+        assert!(matches!(connect(), Err(SshError::KnownHostsFile { .. })));
+        assert!(!hosts.exists());
+        std::fs::write(&hosts, b"# empty\n").unwrap();
+        assert!(matches!(connect(), Err(SshError::KnownHostsFile { .. })));
+        assert_eq!(std::fs::read(&hosts).unwrap(), b"# empty\n");
+        let pin = |k: &PrivateKey| {
+            format!(
+                "[127.0.0.1]:{port} {}\n",
+                k.public_key().to_openssh().unwrap()
+            )
+        };
+        let wrong = pin(&key(3));
+        std::fs::write(&hosts, &wrong).unwrap();
+        assert!(matches!(connect(), Err(SshError::HostKeyChanged { .. })));
+        assert_eq!(std::fs::read_to_string(&hosts).unwrap(), wrong);
+        let expected = pin(&host_key);
+        std::fs::write(&hosts, &expected).unwrap();
+        let session = connect().expect("trusted synthetic host");
+        drop(session);
+        assert_eq!(std::fs::read_to_string(&hosts).unwrap(), expected);
     }
 
     #[test]

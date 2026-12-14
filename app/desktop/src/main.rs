@@ -102,6 +102,8 @@ struct Setup {
     install: InstallStep,
     install_unit: Option<hng_core::hub::unit_id::UnitId>,
     stock_backup: Option<stock_backup::Page>,
+    backup_approval: Option<stock_backup::Approval>,
+    backup_rehearsal: Option<stock_backup::Rehearsal>,
     missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
@@ -257,6 +259,8 @@ impl Setup {
             install: InstallStep::default(),
             install_unit: None,
             stock_backup: None,
+            backup_approval: None,
+            backup_rehearsal: None,
             missing_stock_key: false,
             narrow: false,
             old_setup: None,
@@ -300,7 +304,7 @@ impl Setup {
             self.looking_since = Instant::now().checked_sub(Duration::from_secs(30));
             return;
         }
-        let on_wifi = state == "backup-only" || state == "wifi-keep" || state.starts_with("install") || state == "done";
+        let on_wifi = state == "wifi-keep" || state.starts_with("install") || state == "done";
         // (install-switching, install-kernel-incomplete: the switch running, and failed mid-write)
         let network = if on_wifi {
             Some("MyHomeWiFi".to_owned())
@@ -309,10 +313,6 @@ impl Setup {
         };
         self.detection = Detection::Found(detect::simulated_hub(network));
         self.found_count = 1;
-        if state == "backup-only" {
-            self.stock_backup = self.backup_choice().map(stock_backup::Page::Review);
-            return;
-        }
         let fill = |this: &mut Self, ssid: &str, password: &str, cx: &mut Context<Self>| {
             this.wifi
                 .ssid
@@ -370,6 +370,11 @@ impl Setup {
                 self.go_to(INSTALL, window, cx);
                 self.remote_review = handset::Review::Stock("Ultimate".to_owned());
             }
+            key if key.starts_with("install-backup") => {
+                self.backup_rehearsal = Some(stock_backup::demo_case(key));
+                self.old_setup = Some(OldSetup::Keep);
+                self.go_to(INSTALL, window, cx);
+            }
             "install-fresh" | "install-keep" => {
                 self.old_setup = Some(if state == "install-keep" {
                     OldSetup::Keep
@@ -381,7 +386,7 @@ impl Setup {
             "install-run" => {
                 self.old_setup = Some(OldSetup::Keep);
                 self.go_to(INSTALL, window, cx);
-                self.start_install(cx);
+                self.begin_settings_backup(cx);
             }
             "install-running" => {
                 self.go_to(INSTALL, window, cx);
@@ -512,8 +517,8 @@ impl Setup {
     /// The start screen and the install's first step watch USB; elsewhere a look would get in
     /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
     fn looks_on_usb(&self) -> bool {
-        if let Some(page) = &self.stock_backup {
-            return matches!(page, stock_backup::Page::Choose);
+        if self.stock_backup.is_some() {
+            return false;
         }
         !cfg!(feature = "upgrade-only")
             && self.handset.is_none()
@@ -879,7 +884,7 @@ impl Render for Setup {
                 v.child(top_bar(
                     self.upgrade
                         .as_ref()
-                        .map_or(self.flow.filter(|_| self.handset.is_none() && self.stock_backup.is_none()), |_| {
+                        .map_or(self.flow.filter(|_| self.handset.is_none()), |_| {
                             Some(Flow::Update)
                         }),
                     self.upgrade
@@ -1107,16 +1112,16 @@ impl Setup {
                 HubLook::Searching
             }),
             if stock && self.missing_stock_key {
-                "Use the PC with your owner key"
+                "Use the computer with your owner key"
             } else if found {
                 "Is this the right Hub?"
             } else {
                 "Plug in your Harmony Hub"
             },
             if stock && self.missing_stock_key {
-                "Setup couldn’t find a Harmony owner key on this PC. This Hub must already accept the key. Setup cannot unlock a factory Hub."
+                "Setup couldn’t find a Harmony owner key on this computer. This Hub must already accept the key. Setup cannot unlock a factory Hub."
             } else if stock && cfg!(feature = "owner-setup") {
-                "Keep just this Hub connected. Setup will verify its identity and existing owner access before backing it up. Factory Hubs without owner access cannot be installed."
+                "Connect only this Hub. Setup checks USB identity and trusted owner access, then pauses after the backup. It cannot grant access to a factory Hub."
             } else if stock {
                 "Check the firmware and network address. Keep only this Hub connected by USB."
             } else if found {
@@ -1130,17 +1135,13 @@ impl Setup {
                     secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
                         .into_any_element(),
                 ),
-                div().flex().flex_wrap().gap_2()
-                    .when(stock && self.on_wifi() && !self.missing_stock_key, |v| {
-                        v.child(self.backup_button(cx))
-                    })
-                    .child(primary_button(
-                        "continue",
-                        "Check Wi-Fi",
-                        stock && !self.missing_stock_key,
-                        cx,
-                        |this, window, cx| this.go_to(WIFI, window, cx),
-                    )),
+                primary_button(
+                    "continue",
+                    "Check Wi-Fi",
+                    stock && !self.missing_stock_key,
+                    cx,
+                    |this, window, cx| this.go_to(WIFI, window, cx),
+                ),
             ),
         )
     }
@@ -1504,7 +1505,11 @@ impl Setup {
     }
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
-    fn start_install(&mut self, cx: &mut Context<Self>) {
+    fn start_confirmed_install(
+        &mut self,
+        approval: stock_backup::Approval,
+        cx: &mut Context<Self>,
+    ) {
         if cfg!(feature = "upgrade-only") || self.stock_backup.is_some() {
             return;
         }
@@ -1514,6 +1519,10 @@ impl Setup {
         if self.install.running {
             return;
         }
+        if !approval.matches(&target, self.backend) {
+            return;
+        }
+        self.backup_approval = Some(approval.clone());
         // Try again: the phases run again, each knowing its work done
         target.resume = self
             .install
@@ -1556,12 +1565,13 @@ impl Setup {
                     return;
                 }
                 let on = target.clone();
+                let approval = approval.clone();
                 let shared = doing.clone();
                 *shared.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 let result = cx
                     .background_executor()
                     .spawn(async move {
-                        install::run(backend, phase, &on, &mut |words| {
+                        install::run(backend, Some(&approval), phase, &on, &mut |words| {
                             *shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(words)
                         })
                     })
@@ -1625,7 +1635,7 @@ impl Setup {
             )
             .into_any_element();
         }
-        let target = self.install_target();
+        let target = self.backup_target();
 
         if self.install.running {
             return step_layout(
@@ -1671,7 +1681,7 @@ impl Setup {
                         "Try again",
                         target.is_some(),
                         cx,
-                        |this, _, cx| this.start_install(cx),
+                        |this, _, cx| this.begin_settings_backup(cx),
                     ),
                 ),
             )
@@ -1732,28 +1742,17 @@ impl Setup {
         step_layout(
             single_column || compact,
             illustration,
+            format!("Save settings from {address}"),
             if minimal {
-                format!("Back up and install on {address}?")
+                "Backup first. Installation waits for your confirmation."
             } else {
-                format!("Install Harmony-NG on {address}?")
-            },
-            if minimal {
-                ""
-            } else if compact && cfg!(feature = "owner-setup") {
-                "Setup checks access and backs up this Hub before installing."
-            } else if cfg!(feature = "owner-setup") {
-                "Setup checks your key and Hub, then backs up the firmware and settings before installing. Allow about 10 minutes."
-            } else {
-                "About 10 minutes, including two restarts. Setup enables SSH, then backs up your Logitech settings and firmware before replacing the system."
+                "Setup reads /cache and /data with your existing owner access and saves them privately on this computer. Check the archive before you decide whether to install."
             },
             div()
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(before)
-                .when(self.backup_choice().is_some(), |v| {
-                    v.child(div().flex().child(self.backup_button(cx)))
-                }),
+                .child(before),
             div().flex_none().flex().flex_col().pt_2()
                 .when(compact && self.on_wifi(), |v| {
                     v.child(div().flex().justify_center().pb_2()
@@ -1788,7 +1787,7 @@ impl Setup {
                         self.remote_review.install_label(),
                         target.is_some(),
                         cx,
-                        |this, _, cx| this.start_install(cx),
+                        |this, _, cx| this.begin_settings_backup(cx),
                     ),
                 )),
         )
@@ -2822,7 +2821,7 @@ fn main() {
                 remote_photos
             ))
         {
-            eprintln!("Expected Windows owner-key Setup with bundled remote artwork.");
+            eprintln!("Expected owner-key Setup with bundled remote artwork.");
             std::process::exit(1);
         }
         if std::env::args_os().any(|arg| arg == "--require-stock-hub")

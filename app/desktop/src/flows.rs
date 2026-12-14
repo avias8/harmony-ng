@@ -159,6 +159,8 @@ impl Setup {
             return;
         }
         self.stock_backup = None;
+        self.backup_approval = None;
+        self.backup_rehearsal = None;
         if cfg!(windows) {
             self.disconnect_accounts(cx);
         }
@@ -210,6 +212,9 @@ impl Setup {
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
             self.install_unit = None;
+            self.stock_backup = None;
+            self.backup_approval = None;
+            self.backup_rehearsal = None;
             self.missing_stock_key = cfg!(feature = "owner-setup")
                 && self.backend == Backend::Usb
                 && !install::has_owner_key();
@@ -257,7 +262,7 @@ impl Setup {
             Detection::Found(status) => match status.system {
                 System::Stock { .. } if cfg!(feature = "owner-setup") => (
                     "Set up your Logitech Hub",
-                    "Installation requires a Hub that already accepts this PC’s Harmony owner key. Setup can’t unlock an untouched Hub.",
+                    "Back up settings before you decide whether to install. Your Hub must already accept this computer’s Harmony owner key.",
                 ),
                 System::Stock { .. } => ("Your Hub is connected", "Check Wi-Fi and choose which settings to keep. You’ll review everything before installation."),
                 System::HarmonyNg => ("Your Hub runs Harmony-NG", "Upgrade your existing setup over Wi-Fi or manage this Hub."),
@@ -340,7 +345,6 @@ impl Setup {
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .when(install, |v| v.child(self.backup_button(cx)))
                         .child(secondary_button("manage", "Manage a Hub", cx, manage))
                         .child(secondary_button(
                             "upgrade",
@@ -413,9 +417,7 @@ impl Setup {
                 .flex_col()
                 .gap_6()
                 .child(self.usb_card(cx))
-                .child(div().flex().flex_wrap().gap_2()
-                    .when(stock && !cfg!(feature = "upgrade-only"), |v| v.child(self.backup_button(cx)))
-                    .child(upgrade_button))
+                .child(div().flex().child(upgrade_button))
                 .child(
                     div()
                         .flex()

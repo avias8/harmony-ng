@@ -1033,7 +1033,7 @@ mod walkthroughs {
             resume: false,
         };
         for phase in install::PHASES {
-            let result = install::run(Backend::Simulated, phase, &target, &mut |_| {}).unwrap();
+            let result = install::run(Backend::Simulated, None, phase, &target, &mut |_| {}).unwrap();
             assert_eq!(result.installed.is_some(), phase == Phase::Check);
             assert!(result.setup.is_none());
         }
@@ -1053,7 +1053,7 @@ mod walkthroughs {
             if matches!(phase, Phase::System | Phase::Deploy) {
                 assert!(backed_up);
             }
-            let result = install::run(Backend::Simulated, phase, &target, &mut |_| {}).unwrap();
+            let result = install::run(Backend::Simulated, None, phase, &target, &mut |_| {}).unwrap();
             backed_up |= phase == Phase::Backup;
             assert_eq!(result.installed.is_some(), phase == Phase::Check);
             assert_eq!(result.setup.is_some(), phase == Phase::Deploy);
