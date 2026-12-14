@@ -21,6 +21,7 @@ use crate::ui;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Busy {
     Looking,
+    Radio,
     Unpairing(String),
     Pairing,
 }
@@ -43,6 +44,7 @@ pub struct RemotesScreen {
     problem: Option<Stop>,
     notice: Option<String>,
     /// The remote whose unpairing waits for an answer.
+    radio_prompt: bool,
     confirm: Option<String>,
     link: Option<bool>,
     bt_issue: Option<Stop>,
@@ -65,6 +67,7 @@ impl RemotesScreen {
             busy: None,
             problem: None,
             notice: None,
+            radio_prompt: false,
             confirm: None,
             link: None,
             bt_issue: None,
@@ -310,6 +313,93 @@ impl HngApp {
                 }
             }
         }));
+    }
+
+    fn pair_radio(&mut self, cx: &mut Context<Self>) {
+        let Some(hub) = self.hub.clone() else { return };
+        let r = &mut self.remotes;
+        if !r.radio_prompt || r.busy.is_some() || r.remotes.ps3_pairing || !r.loaded {
+            return;
+        }
+        r.radio_prompt = false;
+        r.busy = Some(Busy::Radio);
+        r.notice = Some("Hold Menu and Mute together or open RF Pairing on the remote.".into());
+        r.problem = None;
+        r.tasks.push(cx.spawn(async move |this, cx| {
+            let reader = hub.clone();
+            let start = cx
+                .background_spawn(async move {
+                    use hng_remotes::radio::{SlotError, available_slot};
+                    let snapshot = send(&reader, api::rf_status(), "check radio slots")?;
+                    let slot = available_slot(&snapshot).map_err(|e| Stop {
+                        title: "Cannot start pairing".into(),
+                        detail: match e {
+                            SlotError::Busy => "Another remote operation is in progress.",
+                            SlotError::Full => "All six radio slots are occupied.",
+                            SlotError::Status => "Could not verify the Hub’s radio slots.",
+                        }
+                        .into(),
+                        sign_in: false,
+                    })?;
+                    let reply = send(
+                        &reader,
+                        api::pair_rf(slot).expect("validated slot"),
+                        "pair remote",
+                    )?;
+                    if reply["status"] != "pairing_started" {
+                        return Err(unreachable(
+                            "Pairing was not confirmed. Refresh before retrying.",
+                        ));
+                    }
+                    Ok(slot)
+                })
+                .await;
+            let mut result = start.clone().map(|_| None);
+            if let Ok(slot) = start {
+                for _ in 0..34 {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let reader = hub.clone();
+                    match cx.background_spawn(async move { list(&reader) }).await {
+                        Ok((list, issue))
+                            if list
+                                .rf
+                                .iter()
+                                .any(|remote| remote.kind == Kind::Rf { slot }) =>
+                        {
+                            result = Ok(Some((list, issue)));
+                            break;
+                        }
+                        Err(e) => {
+                            result = Err(e);
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            this.update(cx, |this, cx| {
+                if !this.hub.as_ref().is_some_and(|h| h.same_connection(&hub)) {
+                    return;
+                }
+                let r = &mut this.remotes;
+                r.busy = None;
+                r.notice = None;
+                match result {
+                    Ok(Some((list, issue))) => {
+                        r.remotes = list;
+                        r.bt_issue = issue;
+                        r.notice = Some("Harmony remote paired".into());
+                    }
+                    Ok(None) => {
+                        r.notice = Some("No new remote confirmed. Refresh before retrying.".into())
+                    }
+                    Err(e) => r.problem = Some(e),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     fn remote_uncheck(&mut self, id: String, cx: &mut Context<Self>) {

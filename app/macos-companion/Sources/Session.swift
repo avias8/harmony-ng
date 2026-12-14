@@ -73,6 +73,9 @@ enum Action {
   case key(Command)
   case direct(String, DeviceCommand)
   case pair
+  #if HNG_INPUT
+  case radio, removeRadio(Remote), removePS3(BluetoothStatus)
+  #endif
 }
 
 @Observable @MainActor final class Session {
@@ -334,6 +337,22 @@ enum Action {
         try await api.send(deviceID: id, entry: entry)
         feedback = entry.name
         return
+      #if HNG_INPUT
+      case .radio, .removeRadio, .removePS3:
+        guard admin else { return }
+        switch action {
+        case .radio:
+          try await api.pairRadio { data in
+            Int(String(decoding:data, as:UTF8.self).withCString(radioSlot))
+          }
+        case .removeRadio(let handset): try await api.removeRadio(handset)
+        case .removePS3(let prior): try await api.removePS3(prior)
+        default: return
+        }
+        guard api === self.api else { return }
+        try await reload(api)
+        return
+      #endif
       case .pair:
         guard admin, let bt = bluetooth, bt.enabled, !bt.paired, !bt.pairing else { return }
         do { try await api.pairPS3() } catch HubError.http(404) {
@@ -401,6 +420,10 @@ enum Action {
           do {
             let bt = try await api.bluetooth()
             if api === self.api { bluetooth = bt }
+            if tick % 5 == 0, api === self.api {
+              let updated = try await api.remotes()
+              if api === self.api && !busy { remotes = updated }
+            }
           } catch HubError.unauthorized { throw HubError.unauthorized }
           catch { /* Optional status may be unavailable on older Hubs. */ }
         }

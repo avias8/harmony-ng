@@ -1,5 +1,7 @@
 //! Native Devices and Remotes setup, shared by both desktop applications.
 mod archive;
+#[cfg(target_os="macos")]
+mod apple;
 mod input;
 mod io;
 mod network;

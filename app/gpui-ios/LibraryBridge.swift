@@ -47,6 +47,7 @@ private final class LibrarySession: @unchecked Sendable {
 
 @_cdecl("hng_device_library")
 @MainActor func openLibrary(
+  _ slot: Int32,
   _ handle: UnsafeMutableRawPointer, _ exchange: @escaping Callback, _ release: @escaping Release
 ) {
   let session = LibrarySession(handle, exchange, release)
@@ -63,30 +64,27 @@ private final class LibrarySession: @unchecked Sendable {
         catalog = DeviceLibraryView.sampleCatalog
       }
     #endif
-    let sheet = UIHostingController(
-      rootView: DeviceLibraryView(
-        request: session.request, readyWare: catalog,
-        close: { [weak parent] in
-          parent?.dismiss(animated: true)
-        }))
-    sheet.modalPresentationStyle = .formSheet
+    let close = { [weak parent] in parent?.dismiss(animated:true); return }
+    let content = slot < 0
+      ? AnyView(DeviceLibraryView(request:session.request, readyWare:catalog,close:close))
+      : AnyView(InputMapper(slot:Int(slot),request:session.request,close:close))
+    let sheet = UIHostingController(rootView:content)
+    sheet.modalPresentationStyle = slot < 0 ? .formSheet : .pageSheet
     sheet.isModalInPresentation = true
     sheet.overrideUserInterfaceStyle = .dark
     parent.present(sheet, animated: true)
   #else
     guard let parent = NSApp.keyWindow, parent.attachedSheet == nil else { return }
     let sheet = NSPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 560, height: 590),
+      contentRect: NSRect(x: 0, y: 0, width: slot < 0 ? 560:850, height: slot < 0 ? 590:680),
       styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
     sheet.titleVisibility = .hidden
     sheet.titlebarAppearsTransparent = true
-    sheet.contentView = NSHostingView(
-      rootView: DeviceLibraryView(
-        request: session.request,
-        close: { [weak parent, weak sheet] in
-          if let sheet { parent?.endSheet(sheet) }
-        }
-      ).frame(width: 560, height: 590))
+    let close = { [weak parent,weak sheet] in if let sheet { parent?.endSheet(sheet) } }
+    let content = slot < 0
+      ? AnyView(DeviceLibraryView(request:session.request,close:close))
+      : AnyView(InputMapper(slot:Int(slot),request:session.request,close:close))
+    sheet.contentView = NSHostingView(rootView:content.frame(width:slot < 0 ? 560:850,height:slot < 0 ? 590:680))
     parent.beginSheet(sheet)
   #endif
 }

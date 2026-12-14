@@ -22,6 +22,7 @@ final class WatchSession {
     private(set) var offline = false
     private(set) var hub: HubStatus?
     private(set) var activities: [Activity] = []
+    private(set) var handsets: [AppleHubKit.Remote] = []
     private(set) var devices: [Device] = []
     private(set) var current: ActivityState?
     private(set) var mapping = RemoteMapping()
@@ -143,10 +144,11 @@ final class WatchSession {
     private func load(_ api: HubClient, admin: Bool) async throws {
         let list = try await api.activities()
         let inventory = try await api.devices()
+        var slots: [AppleHubKit.Remote] = []
         var layout = RemoteMapping()
         if admin {
             do {
-                let slots = try await api.remotes()
+                slots = try await api.remotes()
                 if let slot = slots.first(where: \.hasScreen) ?? slots.first {
                     layout = try await api.mapping(slot: slot.id)
                 }
@@ -157,6 +159,7 @@ final class WatchSession {
         }
         let state = try await api.currentActivity()
         activities = list.filter { !$0.id.isEmpty && $0.id != "-1" }
+        handsets = slots
         devices = inventory
         mapping = layout
         update(state)
@@ -338,6 +341,7 @@ final class WatchSession {
         hub = nil
         current = nil
         activities = []
+        handsets = []
         devices = []
         mapping = RemoteMapping()
         openActivity = nil

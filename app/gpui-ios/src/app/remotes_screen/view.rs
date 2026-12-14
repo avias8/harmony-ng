@@ -38,6 +38,28 @@ impl HngApp {
                 ),
             );
         }
+        if r.loaded && r.busy.is_none() && !r.remotes.ps3_pairing && r.confirm.is_none() {
+            body = body.child(
+                ui::button(
+                    "radio-add",
+                    if r.radio_prompt {
+                        "Cancel"
+                    } else {
+                        "Pair Harmony remote"
+                    },
+                    Tone::Tonal,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.remotes.radio_prompt = !this.remotes.radio_prompt;
+                    cx.notify();
+                })),
+            );
+            if r.radio_prompt {
+                body = body.child(ui::subtitle("Keep the remote nearby. After starting, hold Menu and Mute together or open RF Pairing on its touchscreen."))
+                    .child(ui::button("radio-search","Start pairing",Tone::Filled)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pair_radio(cx))));
+            }
+        }
         if let Some(stop) = r.problem.as_ref().or(r.bt_issue.as_ref()) {
             body = body.child(self.remotes_error(stop, cx));
         }
@@ -70,7 +92,7 @@ impl HngApp {
             body = body.child(note_card(
                 "remote",
                 "No paired remotes",
-                "To add a Harmony handset, open Remotes in the Hub’s web interface.",
+                "Choose Pair Harmony remote to get started.",
             ));
         } else if !remotes.is_empty() {
             body = body.child(
@@ -317,6 +339,22 @@ impl HngApp {
                     )))
                 })
                 .child(r.key_feedback(remote, heard > 0.))
+                .when(
+                    hng_input_editor::supported(remote) && r.busy.is_none(),
+                    |d| {
+                        let slot = match remote.kind {
+                            Kind::Rf { slot } => slot,
+                            _ => 0,
+                        };
+                        d.child(
+                            ui::button(("map-input", i), "Map buttons", Tone::Tonal).on_click(
+                                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.open_native_sheet(Some(slot), cx)
+                                }),
+                            ),
+                        )
+                    },
+                )
                 .child(
                     div().flex().child(
                         div()

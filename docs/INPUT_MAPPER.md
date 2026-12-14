@@ -94,4 +94,4 @@ to 64 UTF-8 bytes and six setup steps of up to 180 bytes each.
   custom labels, icons and selectors. Restored rows return at the end.
 - Changing an activity's hardware bindings leaves custom activity screens,
   layers and sequences in place. Screen filtering applies to the handset's
-  device list only. This does not change the browser or Apple clients.
+  device list only. See [Apple mapper](APPLE_INPUT_MAPPER.md) for the Apple integration.

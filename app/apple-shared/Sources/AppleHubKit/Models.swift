@@ -133,19 +133,38 @@ public struct Remote: Identifiable, Sendable {
     public let id: Int
     public let name, model: String
     public let hasScreen: Bool
+    public let linkSummary: String
+    let identity: String?
+    public var removable: Bool { identity != nil && (1...6).contains(id) }
     public let battery: Int?
     init?(_ json: Object) {
         guard let slot = json["slot"] as? Int, json["active"] as? Bool == true || !(json["remote_id"] as? String ?? "").isEmpty else { return nil }
         id = slot
+        let address = json["rf_address"] as? String ?? ""
+        let serial = identifier(json["remote_id"]) ?? ""
+        if address.count == 8, address.allSatisfy(\.isHexDigit), address != "00000000" {
+            identity = "rf-" + address
+        } else if !serial.isEmpty, !["none","unknown","0"].contains(serial.lowercased()) {
+            identity = "id-" + serial
+        } else { identity = nil }
         model = json["model"] as? String ?? "Harmony"
         name = json["name"] as? String ?? model
         hasScreen = json["has_screen"] as? Bool == true
+        if let seconds = (json["link"] as? Object)?["last_seen_s"] as? Int, seconds >= 0 {
+            linkSummary = seconds <= 60 ? "Seen recently" : "Last seen \(seconds / 60) min ago"
+        } else { linkSummary = "Link unknown" }
         battery = (json["battery"] as? Object)?["percent"] as? Int
     }
 }
 public struct BluetoothStatus: Sendable {
     public let paired, pairing, connected, enabled: Bool
-    public let hasHandset, handsetConnected: Bool
+    let bdAddress: String?
+    public let hasHandset, handsetConnected, scopedMapping: Bool
+    public var mappingAdvice: String {
+        if scopedMapping { return "Map PS3 buttons in Companion on iPhone, iPad or Mac." }
+        return hasHandset ? "Shared Bluetooth mapping. Editing is unavailable with both handsets paired." :
+            "Legacy shared Bluetooth mapping. Review assignments on iPhone, iPad or Mac."
+    }
     init(_ json: Object) {
         func realAddress(_ value: Any?) -> Bool {
             (value as? String ?? "").contains { $0.isHexDigit && $0 != "0" }
@@ -154,6 +173,10 @@ public struct BluetoothStatus: Sendable {
         hasHandset = realAddress(json["target"]) || realAddress(remote?["addr"])
         handsetConnected = remote?["connected"] as? Bool == true
         let bd = json["bd_remote"] as? Object
+        scopedMapping = (bd?["scoped_mapping"] as? NSNumber).map {
+            CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue
+        } ?? false
+        bdAddress = bd?["addr"] as? String
         paired = realAddress(bd?["addr"])
         pairing = bd?["pairing"] as? Bool == true
         connected = bd?["connected"] as? Bool == true

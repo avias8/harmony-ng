@@ -73,7 +73,7 @@ public actor HubClient {
         guard !rejected || signingIn else { throw HubError.unauthorized }
         let credential = signingIn ? nil : token
         guard let url = URL(string: "/api/" + route, relativeTo: origin) else { throw HubError.invalidAddress }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: route == "plugins/install" ? 180 : 15)
         req.httpMethod = method ?? (body == nil ? "GET" : "POST")
         req.httpShouldHandleCookies = false
         if let credential { req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization") }
@@ -241,6 +241,52 @@ public actor HubClient {
         return slots.compactMap(Remote.init)
     }
     public func bluetooth() async throws -> BluetoothStatus { BluetoothStatus(try await request("bt-status")) }
+    public func equipmentPlugins(_ path: String, payload: Data? = nil) async throws -> Data {
+        let reply: Object
+        if let payload {
+            guard ["plugins/install","plugins/action","plugins/uninstall"].contains(path),
+                  let body = try JSONSerialization.jsonObject(with: payload) as? Object
+            else { throw HubError.invalidAddress }
+            reply = try await request(path,body)
+        } else {
+            guard ["plugins","plugins/marketplace","status"].contains(path) else { throw HubError.invalidAddress }
+            reply = try await request(path)
+        }
+        return try JSONSerialization.data(withJSONObject:reply)
+    }
+
+    public func pairRadio(select: @Sendable (Data) -> Int) async throws {
+        let generationAtStart = generation
+        let slot = select(try JSONSerialization.data(withJSONObject: await request("rf/status")))
+        guard (1...6).contains(slot), generationAtStart == generation else {
+            throw HubError.rejected("No verified free slot. Check pairing, update status and capacity.")
+        }
+        try Task.checkCancellation()
+        _ = try await request("rf/pair?slot=\(slot)", [:])
+    }
+
+    public func removeRadio(_ handset: Remote) async throws {
+        let stamp = generation
+        let matches = try await remotes().filter { $0.id == handset.id }
+        guard stamp == generation, handset.removable, matches.count == 1,
+              matches.first?.identity == handset.identity, matches.first?.model == handset.model else {
+            throw HubError.rejected("Remote changed. Refresh and try again.")
+        }
+        try Task.checkCancellation()
+        _ = try await request("rf/unpair", ["slot":handset.id])
+    }
+
+    public func removePS3(_ prior: BluetoothStatus) async throws {
+        let stamp = generation
+        let current = try await bluetooth()
+        guard stamp == generation, prior.paired, current.paired, !current.pairing,
+              let address = prior.bdAddress, address == current.bdAddress else {
+            throw HubError.rejected("Bluetooth remote changed. Refresh and try again.")
+        }
+        try Task.checkCancellation()
+        _ = try await request("bt-bd-remote", ["action":"forget"])
+    }
+
     public func pairPS3() async throws { _ = try await request("bt-bd-remote", ["action": "pair"]) }
     public func mapping(slot: Int) async throws -> RemoteMapping {
         RemoteMapping(try await request("rf-mapping?slot=\(slot)"))
@@ -296,6 +342,23 @@ extension HubClient {
 
 #if os(macOS)
 extension HubClient {
+    public func mapperRequest(_ route:String, slot:Int, payload:Data?) async throws -> Data {
+        guard (0...6).contains(slot) else { throw HubError.invalidAddress }
+        let read = slot == 0 ? "remote-mapping" : "rf-mapping?slot=\(slot)"
+        let write = slot == 0 ? "remote-mapping-save" : "rf-mapping-save?slot=\(slot)"
+        if let payload {
+            guard route == write, let body = try JSONSerialization.jsonObject(with:payload) as? Object
+            else { throw HubError.invalidAddress }
+            return try JSONSerialization.data(withJSONObject:await request(write,body))
+        }
+        guard ["status","inventory","activities","bt-status","rf/status","plugins",read].contains(route)
+        else { throw HubError.invalidAddress }
+        do { return try JSONSerialization.data(withJSONObject:await request(route)) }
+        catch HubError.http(404) where route == "plugins" {
+            return Data(#"{"plugins":[],"unsupported":true}"#.utf8)
+        }
+    }
+
     /// Keep catalog requests on the already authenticated Hub session.
     public func libraryRequest(_ route: String, payload: Data?) async throws -> Data {
         let body: Object?

@@ -44,7 +44,10 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
                 #expect(json?["deviceId"] as? String == "5")
                 #expect(json?["command"] as? String == "Select")
                 #expect(json?["live"] as? Bool == true)
-            case "/api/bt-bd-remote": #expect(json?["action"] as? String == "pair")
+            case "/api/bt-bd-remote":
+                #expect(json?["action"] as? String == (url.host == "slots.invalid" ? "forget" : "pair"))
+            case "/api/rf/unpair": #expect(json?["slot"] as? Int == 2 && url.host == "slots.invalid")
+            case "/api/rf/pair": #expect(url.query == "slot=3" && url.host == "slots.invalid")
             case "/api/poweroff", "/api/auth/logout": #expect(json?.isEmpty == true)
             default: Issue.record("Unexpected POST")
             }
@@ -77,6 +80,11 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
             case "/api/activities": response = #"{"activities":[{"id":42,"name":"Watch","deviceIds":[5,"7"]}]}"#
             case "/api/activity": response = #"{"activity":42,"state":1}"#
             case "/api/sleep-timer": response = #"{"active":true,"activity":42,"remainingS":725}"#
+            case "/api/bt-status" where url.host == "slots.invalid":
+                response = #"{"bd_remote":{"addr":"02:00:00:00:00:01"}}"#
+            case "/api/rf/status" where url.host == "slots.invalid":
+                response = #"{"slots":[{"slot":2,"active":true,"rf_address":"0000abcd","model":"elite"}]}"#
+            case "/api/plugins" where url.host == "legacy.invalid": status = 404
             case "/api/bt-status": response = #"{"bd_remote":{"addr":"00:00:00:00:00:00","pairing":true}}"#
             case "/api/rf/status": status = 403
             case "/api/inventory": response = #"{"ok":false,"error":"busy"}"#
@@ -293,4 +301,39 @@ private func memoryTXT(_ fields: String...) -> Data {
     await moved.resumeSession(token: "token")
     let status = try await moved.status(includeLegacyRAM: true)
     #expect(status.ramLabel == "32 MB RAM")
+}
+
+@Test func handsetAvailability() {
+    #expect(BluetoothStatus(["bd_remote": ["scoped_mapping": true]]).scopedMapping)
+    #expect(!BluetoothStatus(["bd_remote": ["scoped_mapping": 1]]).scopedMapping)
+    #expect(!BluetoothStatus([:]).scopedMapping)
+    let slot: Object = ["active":true, "slot":1, "link":["last_seen_s":12], "battery":["percent":72]]
+    #expect(Remote(slot)?.linkSummary == "Seen recently")
+    #expect(Remote(slot)?.battery == 72)
+}
+
+@Test func verifiedHandsetChanges() async throws {
+    let api = try fixture("slots.invalid")
+    let remotes = try await api.remotes()
+    let remote = try #require(remotes.first)
+    try await api.removeRadio(remote)
+    try await api.removePS3(api.bluetooth())
+    try await api.pairRadio { _ in 3 }
+    let stale = try #require(Remote(["slot":2,"active":true,"rf_address":"ffff1234","model":"elite"]))
+    await #expect(throws: HubError.self) { try await api.removeRadio(stale) }
+    await #expect(throws: HubError.self) { try await api.pairRadio { _ in 0 } }
+    await #expect(throws: HubError.self) {
+        try await api.removePS3(BluetoothStatus(["bd_remote":["addr":"02:00:00:00:00:02"]]))
+    }
+}
+
+@Test func mappingTransport() async throws {
+    let api = try fixture("legacy.invalid")
+    let data = try await api.mapperRequest("plugins",slot:0,payload:nil)
+    #expect((try JSONSerialization.jsonObject(with:data) as? Object)?["unsupported"] as? Bool == true)
+    for route in ["activity","command","rf-mapping-save?slot=1","remote-mapping-save"] {
+        await #expect(throws: HubError.invalidAddress) {
+            _ = try await api.mapperRequest(route,slot:2,payload:Data("{}".utf8))
+        }
+    }
 }

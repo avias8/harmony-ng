@@ -12,6 +12,7 @@ struct Handsets: View {
                     Text("PS3 Blu-ray remote").font(.title3)
                     if let bt = hub.bluetooth {
                         if bt.paired {
+                            Text(bt.mappingAdvice).font(.caption)
                             Label(bt.connected ? "Connected" : "Paired", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.mint)
                         } else if hub.pairing || bt.pairing {
@@ -41,6 +42,7 @@ struct Handsets: View {
                         Text(remote.name.replacingOccurrences(of: "_", with: " ").capitalized)
                             .font(.headline)
                         Text("Slot \(remote.id)").foregroundStyle(.secondary)
+                        Text(remote.linkSummary).font(.caption)
                         if let battery = remote.battery { Text("Battery \(battery)%") }
                     }
                 }

@@ -156,6 +156,10 @@ impl Panel {
                         }),
                     ),
             );
+            #[cfg(target_os="macos")]
+            if !self.link.demo {
+                intro = intro.child(self.button("apple-library", "Device Library · READYWARE JSON", Style::Plain, cx, |s,cx| s.apple_sheet(-1, cx)));
+            }
             hero = hero.child(intro).when(self.wide, |v| {
                 v.child(
                     line()
@@ -348,7 +352,7 @@ impl Panel {
                         text = text.child(row().child(tag("PS3 input plugin", true)))
                     }
                     let mut actions = row();
-                    if rmt.kind == r::Kind::Ps3 || (!self.setup && can_map(rmt)) {
+                    if rmt.kind == r::Kind::Ps3 || ((!self.setup || (cfg!(target_os = "macos") && !self.link.demo)) && can_map(rmt)) {
                         let rmt = rmt.clone();
                         actions = actions.child(self.button(
                             format!("map{i}"),
@@ -356,6 +360,11 @@ impl Panel {
                             Style::Selected,
                             cx,
                             move |s, cx| {
+                                #[cfg(target_os = "macos")]
+                                if !s.link.demo {
+                                    let slot = match rmt.kind { r::Kind::Rf{slot} => i32::from(slot), _ => 0 };
+                                    return s.apple_sheet(slot,cx);
+                                }
                                 if rmt.kind == r::Kind::Ps3 {
                                     s.map_input(rmt.clone(), cx)
                                 } else {

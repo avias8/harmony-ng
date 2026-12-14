@@ -128,6 +128,17 @@ private struct DeviceList: View {
                     }
                 }
             }
+            if !model.handsets.isEmpty {
+                Section("Paired remotes") {
+                    ForEach(model.handsets) { handset in
+                        VStack(alignment: .leading) {
+                            Text(handset.name)
+                            Text(handset.linkSummary).font(.caption)
+                            if let battery = handset.battery { Text("Battery \(battery)%").font(.caption) }
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("Devices")
     }

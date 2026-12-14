@@ -20,6 +20,7 @@ struct Handsets: View {
                         ForEach(model.remotes) { remote in
                             VStack(alignment: .leading) {
                                 Text(remote.name)
+                                Text(remote.linkSummary).font(.caption)
                                 Text(remote.battery.map { "Battery · \($0)%" } ?? "Slot \(remote.id)").foregroundStyle(sky)
                             }.focusable()
                         }
@@ -31,6 +32,7 @@ struct Handsets: View {
                 VStack(alignment: .leading, spacing: 26) {
                     Text("PS3 Blu-ray remote").font(.title2)
                     if model.bluetooth?.paired == true {
+                        Text(model.bluetooth?.mappingAdvice ?? "").font(.caption)
                         Text(model.bluetooth?.connected == true ? "Connected" : "Paired").foregroundStyle(sky)
                     } else if model.bluetooth?.enabled == false {
                         Text("Enable Bluetooth on the Hub first.")

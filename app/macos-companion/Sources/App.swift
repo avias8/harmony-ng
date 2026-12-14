@@ -100,6 +100,9 @@ struct WindowLevel: NSViewRepresentable {
 let ink = Color(red: 0.067, green: 0.099, blue: 0.16)
 let ice = Color(red: 0.36, green: 0.82, blue: 1)
 struct Root: View {
+  #if HNG_INPUT
+  @State private var shelf: Shelf?
+  #endif
   @State private var library = false
   @Environment(Session.self) var s
   @Environment(\.openWindow) var open
@@ -111,6 +114,11 @@ struct Root: View {
           List(selection: $s.selection) {
             Label("Live Remote", systemImage: "dot.radiowaves.left.and.right").tag(Page.live)
             if s.admin { Label("Handsets", systemImage: "av.remote").tag(Page.handsets) }
+            #if HNG_INPUT
+            if s.admin {
+              Button("Input plugins", systemImage:"av.remote.fill") { shelf = .inputs }.disabled(!s.canControl)
+            }
+            #endif
             Section("Activities") {
               ForEach(s.activities.filter { matches($0.name) }) { a in
                 HStack {
@@ -122,6 +130,9 @@ struct Root: View {
             }
             Section("Devices") {
               if s.admin {
+                #if HNG_INPUT
+                Button("Device plugins",systemImage:"puzzlepiece.extension") { shelf = .devices }.disabled(!s.canControl)
+                #endif
                 Button("Add or manage devices", systemImage: "plus.circle") {
                   s.busy = true
                   library = true
@@ -193,7 +204,13 @@ struct Root: View {
       } else {
         Connect()
       }
-    }.sheet(
+    }
+    #if HNG_INPUT
+    .sheet(item:$shelf,onDismiss:{Task{await s.refresh()}}) { which in
+      if let api=s.api {PluginShelf(api:api,shelf:which).environment(s)}
+    }
+    #endif
+    .sheet(
       isPresented: $library,
       onDismiss: {
         s.busy = false
