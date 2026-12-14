@@ -33,8 +33,8 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 ## Upstream Convergence Tracker (`iranl/harmony-ng:main`)
 
 > [!NOTE]
-> - **Upstream baseline**: `iranl/harmony-ng:main` @ `de80e9f0` (*roadmap v0.51*, through [#546](https://github.com/iranl/harmony-ng/pull/546): IR lab, Send all, capture monitor and USB storage)
-> - **Fork branch**: Consolidated `avias8/harmony-ng:main` (**0 commits behind** `de80e9f0`, unifying Windows, macOS, Linux, Apple, and firmware fork work)
+> - **Upstream baseline**: `iranl/harmony-ng:main` @ `66258dd7` (*roadmap v0.54*, through [#559](https://github.com/iranl/harmony-ng/pull/559), [#550](https://github.com/iranl/harmony-ng/pull/550), [#540](https://github.com/iranl/harmony-ng/pull/540), [#543](https://github.com/iranl/harmony-ng/pull/543), [#552](https://github.com/iranl/harmony-ng/pull/552), and [#555](https://github.com/iranl/harmony-ng/pull/555))
+> - **Fork branch**: Consolidated `avias8/harmony-ng:main` (**0 commits behind** `66258dd7`, unifying Windows, macOS, Linux, Apple, and firmware fork work; internal fork PR queue cleared)
 > - **Objective**: Land fork capabilities upstream in ordered waves until `iranl/harmony-ng:main` can completely take over Hub firmware, OTA feeds, plugin registries, and native clients—retiring the hard fork without stranding deployed Hubs.
 
 ### Major Deviation Status
@@ -60,21 +60,30 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 | PR | State | Slice | Wave |
 | --- | --- | --- | --- |
 | [#498](https://github.com/iranl/harmony-ng/pull/498) | Ready for review | Responsive activity tiles on the idle web remote | 4 |
-| [#535](https://github.com/iranl/harmony-ng/pull/535) | Ready for review | Read-only plugin resource planning in `hng-core` | 3 |
-| [#559](https://github.com/iranl/harmony-ng/pull/559) | Ready for review | i18n checker test runs on Windows (file URLs) | 1 |
-| [#560](https://github.com/iranl/harmony-ng/pull/560) | Ready for review (carries #559) | Packed locales: keys shipped once, about 20% less gzipped JS | 1 |
+| [#535](https://github.com/iranl/harmony-ng/pull/535) | Draft (2nd review) | Read-only plugin resource planning in `hng-core` | 3 |
+| [#560](https://github.com/iranl/harmony-ng/pull/560) | Ready for review | Packed locales: keys shipped once, about 20% less gzipped JS | 1 |
 | [#561](https://github.com/iranl/harmony-ng/pull/561) | Ready for review | Low-space plugin updates share unchanged files (`plugin_stage.h`) | 3 |
 | [#562](https://github.com/iranl/harmony-ng/pull/562) → [#563](https://github.com/iranl/harmony-ng/pull/563) → [#564](https://github.com/iranl/harmony-ng/pull/564) | Draft, stacked on #561 | Release pinning, versioned settings corrections (`plugin_config.h`), launch acknowledgement | 3 |
 | [#565](https://github.com/iranl/harmony-ng/pull/565) → [#566](https://github.com/iranl/harmony-ng/pull/566) | Draft, stacked on #535 | Plugin manifest contract and resource measurements in `hng-core` | 3 |
 | [#567](https://github.com/iranl/harmony-ng/pull/567) → [#568](https://github.com/iranl/harmony-ng/pull/568) → [#569](https://github.com/iranl/harmony-ng/pull/569) | Draft, stacked on #566 | Isolated GPUI previews: plugin inventory, visual catalog, Pebble guide | 4 |
+| [#570](https://github.com/iranl/harmony-ng/pull/570) | Ready for review | Document optional `kind` and `unpacked_bytes` fields in plugins | 3 |
+| [#571](https://github.com/iranl/harmony-ng/pull/571) | **Goal Draft** | **Web UI**: `web-shared/` visual plugin library, network pairing & auth polish *(depends on #498, #560–#564, #570, Wave 1 auth/RAM, `/api/pair-session`)* | 4 |
+| [#572](https://github.com/iranl/harmony-ng/pull/572) | **Goal Draft** | **Svelte App (`app/ui`)**: Hub auth lifecycle, sign-in card & native platform connect *(depends on Discussion #314, #537–#545, Wave 1 auth)* | 4 |
+| [#573](https://github.com/iranl/harmony-ng/pull/573) | **Goal Draft** | **Android App**: visual plugin library, network pairing & launcher *(depends on #529, #571, Wave 1 auth/RAM, `/api/pair-session`)* | 4 |
+| [#574](https://github.com/iranl/harmony-ng/pull/574) | **Goal Draft** | **Rust + GPUI Suite**: Desktop Setup/Companion, iOS/iPadOS (`app/gpui-ios`) & shared client crates *(depends on Discussion #314, #535, #547, #550 SSH migration, #551, #561–#570, Wave 1, `/api/pair-session`, cutover IDs)* | 4 |
+| [#575](https://github.com/iranl/harmony-ng/pull/575) | **Goal Draft** | **Apple SwiftUI Suite**: `AppleHubKit`, macOS, tvOS, watchOS & visionOS *(depends on Discussion #314, Wave 1 auth/RAM, Apple Team/AASA IDs)* | 4 |
+| [#576](https://github.com/iranl/harmony-ng/pull/576) | **Goal Draft** | **Pebble Watch App (`app/pebble`)**: 7 Pebble platforms over HTTP API *(depends on Discussion #314, #569)* | 4 |
+| [#577](https://github.com/iranl/harmony-ng/pull/577) | **Goal Draft** | **MCP Server (`app/mcp`)**: local stdio `hng-mcp` server *(depends on Discussion #314 / #547, Wave 1 auth)* | 4 |
 
-Each stacked draft is rebased and marked ready when the PR below it merges. Nothing from Wave 1's username rules, `net_discover.c` or host tooling has an upstream slice yet.
+Each stacked draft or Goal Draft stays in Draft mode until its listed prerequisites land upstream. Nothing from Wave 1's username rules, `/api/auth/me` `lifecycle`, `hub_ram` mDNS reporting, or host tooling has an opened upstream PR yet.
 
 <a name="fork-bluetooth"></a>
 
 #### Wave 0 — Already Converged
 - [x] Sync kernel 6.18 `CONFIG_IPV6=m` and `/data/harmony/ipv6` gating in `build/kernel6/` — merged upstream as [#438](https://github.com/iranl/harmony-ng/pull/438) (`c04dd1ed`, 2026-12-14), including the atomic `ipv6` marker refresh in `plugin_mgr.c`, the `ipv6_available()` check, and `-p 0.0.0.0:22` on every Dropbear start — **Achieves**: zero kernel divergence from `iranl/harmony-ng:main`.
 - [x] Upstream the Hub-side PS3 host profile fix (generic `l2cap_set_security_exempt_handler()` in `btstack.patch`, `ps3_security_exempt()`, LIAC+GIAC, `0000` PIN, and input-agnostic `PS3:<hex>` routing) — merged upstream as [#437](https://github.com/iranl/harmony-ng/pull/437) (`89f911f4`, 2026-12-14) — **Achieves**: a paired PS3 host stays reachable from any input on upstream Hubs.
+- [x] Make i18n checker test run with `file://` URLs on Windows — merged upstream as [#559](https://github.com/iranl/harmony-ng/pull/559) (`e4b450f8`, 2026-12-14).
+- [x] Merge upstream `hng-ssh` ([#550](https://github.com/iranl/harmony-ng/pull/550), `fa9ab0e8`) alongside fork `hub_ssh` in `app/core`, plus upstream Svelte RF mapping ([#540](https://github.com/iranl/harmony-ng/pull/540)), save-bar/snackbar ([#555](https://github.com/iranl/harmony-ng/pull/555)), and remote swipe fixes ([#552](https://github.com/iranl/harmony-ng/pull/552)) — **Achieves**: upstream SSH client sits cleanly beside fork `hub_ssh` while `hub/*` callers migrate incrementally.
 - [x] Make clients treat `/api/auth/me` `lifecycle`, mDNS `ram_mb`, `/api/pair-session`, and legacy 31-byte `pat:`/username replies as optional/backward-compatible — **Achieves**: fork Companion and Apple clients already work safely against stock upstream `4.0.x` Hubs.
 
 <p align="center">
