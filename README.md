@@ -33,8 +33,8 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 ## Upstream Convergence Tracker (`iranl/harmony-ng:main`)
 
 > [!NOTE]
-> - **Upstream baseline**: `iranl/harmony-ng:main` @ `66258dd7` (*roadmap v0.54*, through [#559](https://github.com/iranl/harmony-ng/pull/559), [#550](https://github.com/iranl/harmony-ng/pull/550), [#540](https://github.com/iranl/harmony-ng/pull/540), [#543](https://github.com/iranl/harmony-ng/pull/543), [#552](https://github.com/iranl/harmony-ng/pull/552), and [#555](https://github.com/iranl/harmony-ng/pull/555))
-> - **Fork branch**: Consolidated `avias8/harmony-ng:main` (**0 commits behind** `66258dd7`, unifying Windows, macOS, Linux, Apple, and firmware fork work; internal fork PR queue cleared)
+> - **Upstream baseline**: `iranl/harmony-ng:main` @ `6e0fd346` (*roadmap v0.56*, through [#559](https://github.com/iranl/harmony-ng/pull/559), [#550](https://github.com/iranl/harmony-ng/pull/550), [#540](https://github.com/iranl/harmony-ng/pull/540), [#541](https://github.com/iranl/harmony-ng/pull/541), [#543](https://github.com/iranl/harmony-ng/pull/543), [#544](https://github.com/iranl/harmony-ng/pull/544), [#552](https://github.com/iranl/harmony-ng/pull/552), and [#555](https://github.com/iranl/harmony-ng/pull/555))
+> - **Fork branch**: Consolidated `avias8/harmony-ng:main` (**0 commits behind** `6e0fd346`, unifying Windows, macOS, Linux, Apple, and firmware fork work; internal fork PR queue cleared)
 > - **Objective**: Land fork capabilities upstream in ordered waves until `iranl/harmony-ng:main` can completely take over Hub firmware, OTA feeds, plugin registries, and native clients—retiring the hard fork without stranding deployed Hubs.
 
 ### Major Deviation Status
@@ -511,7 +511,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
   - `harmony_cc2544.c`: Dedicated SPI driver for the Texas Instruments CC2544 2.4 GHz RF transceiver, implementing Report `0x12` and Report `0x20` protocol framing with hardware interrupt handling.
   - `harmony_i2s.c`: DMA-driven I2S infrared transmitter and receiver replacing the proprietary vendor `ath_i2s`.
   - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler.
-- **Kernel Patches**: the kernel carries five own patches (`build/kernel6/patches/`).
+- **Kernel Patches**: the kernel carries six own patches (`build/kernel6/patches/`).
 - **Flash Repartitioning & SquashFS Overlay**: Merges the legacy split 5MB `/data` and 5MB `/cache` partitions into a unified **~10 MB JFFS2 writable partition**, mounted as an overlay on top of an XZ-compressed SquashFS root filesystem.
 - **Kernel Futex Support**: True kernel-level fast userspace mutexes (`futex`), enabling zero-CPU condition waits (`cond_timedwait`) and thread synchronization without busy-polling.
 
