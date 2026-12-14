@@ -38,6 +38,8 @@ Sign the iPhone or iPad build with your own Apple Account using AltStore Classic
 
 ## Desktop Setup
 
+**Need a stock backup without installing anything?** [Save or check both Logitech folders from the command line](tools/STOCK_BACKUP.md). This also covers an interrupted backup with the upstream 4.0.0 Beta 3 ZIP. A new copy requires existing owner access.
+
 Use **Setup** for firmware and backups. For everyday control, use [Companion](#companion-apps). The Setup previews below bundle **Hub firmware 4.0.2**.
 
 > [!WARNING]

@@ -41,6 +41,7 @@ python3 "$SCRIPT_DIR/test_root_boot_scripts.py"
 
 # tools/backup_hub.py keeps only complete tar archives (fake ssh)
 python3 "$SCRIPT_DIR/test_backup_hub_check.py"
+python3 "$SCRIPT_DIR/test_stock_backup_cli.py"
 # tools/install_kernel6.py (mode detection, free space without Harmony-NG's BusyBox) and
 # tools/uboot_mm_load.py (serial RAM load)
 python3 "$SCRIPT_DIR/test_install_kernel6.py"
