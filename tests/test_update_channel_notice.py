@@ -29,6 +29,10 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
 sys.path.insert(0, str(REPO_DIR / "scripts"))
 import publish_ota  # noqa: E402
+if __package__:
+    from .ota_bundle_fixture import remote_build
+else:
+    from ota_bundle_fixture import remote_build
 
 # the Linux 6.18 (v4) tree: the stable branch is ota4 (the v3 releases stay on ota)
 STABLE = "https://raw.githubusercontent.com/avias8/harmony-ng/ota4"
@@ -305,28 +309,12 @@ pick_official_branch
 
 
 class PublishOta(unittest.TestCase):
-    @staticmethod
-    def remote_build(root, *, omit=None):
-        """Stand in for the complete ARM build, independent of local build outputs."""
-        arm = root / "arm"
-        arm.mkdir()
-        with tarfile.open(arm / "remote_ui.ota.gz", "w:gz") as tar:
-            for name in ("remote_ui", "remote_sync", "init.sh", "rcS.local", "remote_watchdog.sh",
-                         "safe_reboot.sh", "factory_reset.sh", "themes/dark/theme.json"):
-                if name == omit:
-                    continue
-                member = arm / name
-                member.parent.mkdir(parents=True, exist_ok=True)
-                member.write_bytes(b"stand-in " + name.encode())
-                tar.add(member, arcname=name)
-        return arm
-
     def test_remote_package_requires_complete_matching_build(self):
         for case, reason in (("missing", "Missing remote OTA bundle"),
                              ("incomplete", "Incomplete remote OTA bundle: remote_sync"),
                              ("mismatch", "Mismatched remote runtime")):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
-                arm = self.remote_build(pathlib.Path(tmp), omit="remote_sync" if case == "incomplete" else None)
+                arm = remote_build(pathlib.Path(tmp), omit="remote_sync" if case == "incomplete" else None)
                 if case == "missing":
                     (arm / "remote_ui.ota.gz").unlink()
                 if case == "mismatch":
@@ -344,7 +332,7 @@ class PublishOta(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
                  unittest.mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [pathlib.Path(tmp) / "none"]), \
                  unittest.mock.patch.object(publish_ota, "build_platform", return_value=pf):
-                arm = self.remote_build(pathlib.Path(tmp))
+                arm = remote_build(pathlib.Path(tmp))
                 out = pathlib.Path(tmp) / "out"
                 with unittest.mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]):
                     publish_ota.package_ota(out, "4.0.1")
@@ -358,7 +346,7 @@ class PublishOta(unittest.TestCase):
         "elite_ui" member, and no bin/arm/elite_ui.ota.gz is published, even when one lies around"""
         from unittest import mock
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
-            arm = self.remote_build(pathlib.Path(tmp))
+            arm = remote_build(pathlib.Path(tmp))
             for name in ("elite_ui", "elite_ui.ota.gz"):
                 (arm / name).write_bytes(b"stand-in " + name.encode())
             out = pathlib.Path(tmp) / "out"
@@ -386,11 +374,8 @@ class PublishOta(unittest.TestCase):
         for with_shared in (True, False):
             with self.subTest(with_shared=with_shared), tempfile.TemporaryDirectory() as tmp, \
                  contextlib.redirect_stdout(io.StringIO()):
-                arm = pathlib.Path(tmp) / "arm"
-                (arm / "shared").mkdir(parents=True)
-                (arm / "remote_ui").write_bytes(b"static remote_ui")
+                arm = remote_build(pathlib.Path(tmp), shared=with_shared)
                 if with_shared:
-                    (arm / "shared" / "remote_ui").write_bytes(b"shared remote_ui")
                     (arm / "shared" / "libc").write_text("1.0.59\n")
                 hub = pathlib.Path(tmp) / "hub"
                 hub.mkdir()

@@ -19,6 +19,10 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
 import publish_ota  # noqa: E402
+if __package__:
+    from .ota_bundle_fixture import remote_build
+else:
+    from ota_bundle_fixture import remote_build
 
 
 class BuildPlatform(unittest.TestCase):
@@ -65,6 +69,7 @@ class KernelPackages(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.repo = pathlib.Path(self.tmp.name)
+        self.arm = remote_build(self.repo)
         self.k6 = self.repo / "build/output/kernel6"
         (self.k6 / "kpkg").mkdir(parents=True)
         (self.k6 / "harmony-hub-flash.uImage").write_bytes(b"K")
@@ -83,7 +88,8 @@ class KernelPackages(unittest.TestCase):
 
     def publish(self) -> dict:
         out = self.repo / "out"
-        with mock.patch.object(publish_ota, "REPO_ROOT", self.repo), contextlib.redirect_stdout(io.StringIO()), \
+        with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [self.arm]), \
+             mock.patch.object(publish_ota, "REPO_ROOT", self.repo), contextlib.redirect_stdout(io.StringIO()), \
              mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
             publish_ota.package_ota(out, "4.1.0")
         files = json.loads((out / "manifest.json").read_text())["files"]
@@ -91,6 +97,21 @@ class KernelPackages(unittest.TestCase):
             if name.startswith("kernel6/"):
                 self.assertEqual(hashlib.sha256((out / name).read_bytes()).hexdigest(), f["sha256"], name)
         return files
+
+    def test_hub_update_excludes_rootfs_tools(self):
+        """Keep the 3.1.2 space regression covered with the v4 root filesystem."""
+        hub = self.repo / "hub"
+        hub.mkdir()
+        for name in ("hub_daemon", "busybox", "dropbearmulti"):
+            (hub / name).write_bytes(b"fixture")
+        with mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]):
+            files = self.publish()
+        with tarfile.open(self.repo / "out/hub_ota.tar.gz") as archive:
+            names = archive.getnames()
+        self.assertIn("bin/hub_daemon", names)
+        for tool in ("busybox", "dropbearmulti"):
+            self.assertFalse(any(tool in path for path in names), names)
+            self.assertFalse(any(tool in path for path in files), files)
 
     def test_packages_and_build_id_are_published(self):
         files = self.publish()
