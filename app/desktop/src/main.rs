@@ -25,6 +25,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod maintain;
+mod pebble;
 mod plugins;
 mod remotes;
 mod stock_backup;
@@ -182,6 +183,14 @@ impl Setup {
                 })
             });
         }
+        // Restore tab navigation when moving between the Plugins list and
+        // the app guide removes the previously focused button.
+        cx.on_focus_lost(window, |this, window, cx| {
+            if this.flow == Some(Flow::Plugins) && this.gear.is_none() {
+                window.focus(&this.focus, cx);
+            }
+        })
+        .detach();
         let watch = cx.spawn(async move |this, cx| loop {
             // the first screen only: a look opens the Hub, which would get in the way of the
             // Wi-Fi write, and the later steps know the Hub already
@@ -596,7 +605,7 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        if self.gear.is_some() || self.stock_backup.is_some() {
+        if self.gear.is_some() || self.stock_backup.is_some() || self.plugins.pebble.is_some() {
             return;
         }
         if self.handset.is_some() {
@@ -807,6 +816,19 @@ impl Render for Setup {
         if cfg!(windows) {
             self.check_expiry(cx);
         }
+        // The Hub picker focuses its address field. Once that field leaves
+        // the tree its handle can still be alive, swallowing the first Tab.
+        if self.flow == Some(Flow::Plugins)
+            && self.step != flows::HUB
+            && self
+                .maintain
+                .address
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        {
+            window.focus(&self.focus, cx);
+        }
         self.remotes.viewport_h = f32::from(window.viewport_size().height);
         if self.gear_session().is_none() {
             self.gear = None
@@ -866,6 +888,7 @@ impl Render for Setup {
                     self.plugins.after_install,
                     self.accounts.open(),
                     self.plugins.matter_direct || self.plugins.matter.is_some(),
+                    self.plugins.pebble.as_ref().map(pebble::Guide::step),
                 ))
             })
             .child(body)
@@ -959,6 +982,7 @@ fn top_bar(
     after_install: bool,
     accounts: bool,
     matter: bool,
+    pebble: Option<usize>,
 ) -> impl IntoElement {
     let (flow, step) = if after_install && flow == Some(Flow::Plugins) {
         (
@@ -968,7 +992,10 @@ fn top_bar(
     } else {
         (flow, step)
     };
-    let (title, steps): (_, &[&str]) = if accounts {
+    let step = pebble.unwrap_or(step);
+    let (title, steps): (_, &[&str]) = if pebble.is_some() {
+        ("Pebble smartwatch", &["Watch app", "Phone settings"])
+    } else if accounts {
         ("Hub access", &["Hub", "Account"])
     } else if matter && flow == Some(Flow::Plugins) {
         ("Matter", &["Hub", "Bridge", "Home app"])
@@ -2695,6 +2722,11 @@ fn switch(
         .child(label)
 }
 
+// Keep keyboard focus visible against both the cyan and the dark buttons.
+fn button_focus(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.bg(theme::text()).text_color(theme::canvas())
+}
+
 fn primary_button(
     id: &'static str,
     label: &'static str,
@@ -2715,6 +2747,7 @@ fn primary_button(
         button
             .focusable()
             .tab_stop(true)
+            .focus(button_focus)
             .bg(theme::primary())
             .text_color(theme::on_primary())
             .cursor_pointer()
@@ -2739,6 +2772,7 @@ fn secondary_button(
         .aria_label(label)
         .focusable()
         .tab_stop(true)
+        .focus(button_focus)
         .flex_none()
         .px(px(24.0))
         .py(px(12.0))

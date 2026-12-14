@@ -26,6 +26,7 @@ upgrade-only = ["hng-core/remote-update-only"]
 owner-setup = ["hng-core/remote-update-only"]
 
 [dependencies]
+sha2 = "0.10"
 gpui = "0.3"
 gpui_platform = "0.3"
 unicode-segmentation = "1.14"
@@ -43,6 +44,7 @@ sha2 = "0.10"
 serde_json = "1"
 
 [dev-dependencies]
+tempfile = "3"
 # In-memory window and clipboard only. No desktop input, Hub or vault.
 gpui = { version = "0.3", features = ["test-support"] }
 
@@ -67,6 +69,3 @@ gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
 # Same Linux async runtime and keyring already used by GPUI.
 oo7 = { version = "0.7.3", default-features = false, features = ["async-std", "native_crypto"] }
 smol = "2"
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-tempfile = "3"

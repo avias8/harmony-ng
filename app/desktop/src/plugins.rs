@@ -160,6 +160,7 @@ pub struct PluginStep {
     pub device: Option<DeviceSetup>,
     /// Connect another app: a key for Home Assistant or a script.
     pub connect: Option<ConnectApp>,
+    pub(super) pebble: Option<crate::pebble::Guide>,
     /// "What do you have?": what was picked.
     pub picked: Vec<Thing>,
     /// Whether the Hub's repositories list the official one; asked when a thing is first picked.
@@ -198,6 +199,7 @@ impl PluginStep {
             matter: None,
             device: None,
             connect: None,
+            pebble: None,
             picked: Vec::new(),
             official_listed: None,
             adding_repository: false,
@@ -207,6 +209,8 @@ impl PluginStep {
     }
 
     pub(super) fn prepare_login(&mut self, cx: &mut Context<Setup>) {
+        self.connect = None;
+        self.pebble = None;
         self.username = cx.new(|cx| TextField::new("New admin username", text::USER_NAME_HINT, cx));
         self.password =
             cx.new(|cx| TextField::new("New Hub password", text::PASSWORD_HINT, cx).password());
@@ -622,6 +626,7 @@ impl Setup {
         if address.is_empty() || self.plugins.busy.is_some() {
             return;
         }
+        self.close_connect_app();
         if cfg!(windows) {
             self.open_windows_hub(address, cx);
             return;
@@ -1281,6 +1286,45 @@ impl Setup {
                 |this, _, cx| this.show_gear(cx),
             ));
         }
+        let admin_app = self.can_connect_admin_app();
+        // Apps run on the owner's phone or computer. Keep them out of both
+        // installation catalogs and separate from the Hub's pairing slots.
+        content = content.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p(px(14.))
+                .rounded(px(theme::RADIUS_SMALL_CARD))
+                .bg(theme::card())
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Apps and smartwatches"),
+                )
+                .child(hng_desktop::account_form::info(if admin_app {
+                    "Set up a Pebble watch, or create an admin key for Home Assistant or a script."
+                } else {
+                    "Set up a Pebble watch using its paired phone."
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(self.pebble_offer(cx))
+                        .when(admin_app, |b| {
+                            b.child(row_button(
+                                ("connect-app", 0),
+                                text::CONNECT_APP,
+                                false,
+                                !busy && !p.adding_repository,
+                                cx,
+                                |this, cx| this.open_connect_app(cx),
+                            ))
+                        }),
+                ),
+        );
         let mut choices = div().flex().flex_wrap().gap_2();
         for (i, kind) in [Kind::Device, Kind::Remote].into_iter().enumerate() {
             choices = choices.child(row_button(
@@ -1347,32 +1391,6 @@ impl Setup {
         for (i, entry) in entries {
             content = content.child(full_plugin_row(i, entry, p, self.narrow, cx));
         }
-        let offer = text::connect_app_offer();
-        content = content.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .p(px(16.0))
-                .rounded(px(theme::RADIUS_SMALL_CARD))
-                .bg(theme::card())
-                .child(div().font_weight(FontWeight::MEDIUM).child(offer.title))
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .line_height(px(20.0))
-                        .text_color(theme::text_variant())
-                        .child(offer.detail),
-                )
-                .child(div().flex().child(row_button(
-                    ("connect-app", 0),
-                    text::CONNECT_APP,
-                    false,
-                    !busy,
-                    cx,
-                    |this, cx| this.open_connect_app(cx),
-                ))),
-        );
         let finish = if p.after_install {
             text::FINISH
         } else {
@@ -1425,6 +1443,9 @@ impl Setup {
         }
         let busy = p.busy.is_some();
         let mut content = div().flex().flex_col().gap_3();
+        if !self.accounts.open() && !p.matter_direct {
+            content = content.child(div().flex().child(self.pebble_offer(cx)));
+        }
         if turn_on {
             let off = text::sign_in_off();
             let effects = text::sign_in_effects();
@@ -1495,6 +1516,9 @@ impl Setup {
         }
         if let Some(d) = &p.device {
             return self.device_view(d, cx);
+        }
+        if let Some(guide) = &p.pebble {
+            return self.pebble_view(guide, cx);
         }
         if let Some(c) = &p.connect {
             return self.connect_app_view(c, cx);
@@ -1753,7 +1777,10 @@ impl Setup {
 
     /// `HNG_DEMO` states of the plugin library, with the simulated Hub.
     pub fn open_plugins_demo(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
-        sim::reset(state != "plugins-sign-in-off" && state != "plugins-turn-on-short");
+        sim::reset(!matches!(
+            state,
+            "plugins-sign-in-off" | "plugins-turn-on-short" | "plugins-pebble-open"
+        ));
         self.begin(Flow::Plugins, window, cx);
         self.gear_start = state == "plugins-equipment";
         if state == "plugins-hub" {
@@ -1774,6 +1801,7 @@ impl Setup {
         p.auth = Some(auth);
         self.step = WORK;
         match state {
+            "plugins-pebble" | "plugins-pebble-open" => self.open_pebble(cx),
             "plugins-sign-in-off" | "plugins-sign-in" => {}
             "plugins-connect-app" | "plugins-connect-app-made" => {
                 let Ok((session, on_hub, entries)) = sim::sign_in(host, false) else {
@@ -2498,6 +2526,7 @@ pub(crate) fn row_button(
     let button = button
         .focusable()
         .tab_stop(true)
+        .focus(crate::button_focus)
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| on_press(this, cx)));
     if primary {

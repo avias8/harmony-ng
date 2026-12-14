@@ -926,6 +926,9 @@ impl Setup {
             .child(ui::info("Sign-in is off. Anyone on this network can change the Hub. Create its admin account to enable plugins and Matter."))
             .child(ui::info("Apps will need to sign in again. For Home Assistant or scripts, use Connect another app to make a separate key."))
             .child(ui::info(account::HTTP_WARNING).text_color(theme::warning()));
+        if self.page() == (Page::Plugins { matter: false }) {
+            body = body.child(div().flex().child(self.pebble_offer(cx)));
+        }
         if busy {
             body = body.child(ui::info(
                 "Checking your new account… This can take a few seconds.",
@@ -985,6 +988,9 @@ impl Setup {
         }
         if self.accounts.active.is_some() {
             body = body.child(self.account_status(cx));
+        }
+        if self.page() == (Page::Plugins { matter: false }) {
+            body = body.child(div().flex().child(self.pebble_offer(cx)));
         }
         body = body.child(self.login.render(busy, cx));
         step_layout(

@@ -79,6 +79,43 @@ pairings and plugin operations in these previews are simulated in memory.
 The optional `equipment::tests::public_archive` test reads the public archive
 and writes only to the in-memory simulator.
 
+## Pebble smartwatch
+
+In Setup, choose **Manage Hub → Plugins**, select the Hub and choose **Pebble
+smartwatch**. You can open the guide before signing in. The watch uses its
+paired phone to reach one Harmony-NG 4.x Hub. It does not use a Hub plugin,
+an RF slot or Bluetooth pairing with the Hub.
+
+1. Bring your own `Harmony-NG-1.0.0.pbw`. **Check a PBW file** compares its
+   length and SHA-256 on this computer. Setup does not download, bundle,
+   install or upload the watchapp. If the file is missing or can't be read,
+   choose a local copy. If it fails verification, stop and get the original.
+2. Pair your watch in the Pebble mobile app. Open or share the verified file
+   on the phone. Choose Pebble if offered and confirm the installation there.
+   If the phone cannot open the file, use the supported local installation
+   method for your Pebble mobile app. Open Harmony-NG on the watch and select
+   **Try demo**. Press Back from Activities to leave the demo.
+3. Choose **Phone settings** in Setup. Check the Hub name and address. Keep
+   the phone on the same trusted Wi-Fi and open Harmony-NG settings in Pebble.
+   **Copy address** rechecks the Hub and copies only the private IPv4 address
+   or single-label `.local` name and port 8089 to this computer's clipboard.
+   If verification fails, select the Hub again from discovery.
+4. **If sign-in is on, keep it on and use the offline demo.** Setup cannot
+   securely provision a Pebble User token yet. Never use the **Connect
+   another app** admin key for a watch.
+5. If the Hub **already has sign-in off**, use **Forget hub and token** first
+   to clear any saved access. Leaving the field blank alone can reuse a saved
+   token. Enter the verified address, leave the token empty and tap **Connect
+   hub**. Allow local network access if prompted. HTTP is unencrypted.
+6. After changing the Hub's configuration, choose **Refresh** on the watch.
+   To disconnect, use **Forget hub and token** on the phone and revoke any
+   earlier dedicated token in the Hub's **Users & Auth** settings.
+
+Use `--preview` with `HNG_DEMO=plugins-pebble` or
+`HNG_DEMO=plugins-pebble-open` to review both sign-in states with a simulated
+Hub. See the [integration checks](../../docs/PLUGIN_LIBRARY.md#pebble-smartwatch)
+for the reviewed file and security limits.
+
 ## Linux
 
 For a Hub already running Harmony-NG, [install Companion on its own](linux/companion/README.md).
