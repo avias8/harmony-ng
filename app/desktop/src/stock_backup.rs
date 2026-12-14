@@ -121,7 +121,7 @@ fn backup_problem(error: export::Error) -> Stop {
 
 /// Always choose a private application data directory, never the working
 /// directory, Downloads, or a Parallels share containing the unzipped app.
-fn private_root() -> Result<PathBuf, Stop> {
+pub(super) fn private_root() -> Result<PathBuf, Stop> {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]

@@ -106,6 +106,8 @@ Linux debug builds display the checked-in handset photos. Release builds use dra
 
 ## Keep your recovery files
 
+To put verified Logitech settings back, return the same Hub to Logitech firmware first, then choose its settings under **Recover your Hub**. Keep the original TAR and SHA-256 filenames together in their per-Hub folder under `Harmony-NG/Backups/Logitech`. Recovery checks the unit, contents and checksum again. Earlier checkpoint exports without a unit tag cannot be verified automatically. Keep those files and any existing firmware backups.
+
 Backups are under `$XDG_STATE_HOME/harmony-ng/backups`, normally `~/.local/state/harmony-ng/backups`. Touchscreen archives are in `remotes` inside that directory. Use a private location accessible only to your account. Setup also uses the Harmony owner key in `~/.ssh` and a separate Harmony known-hosts file. Keep encrypted copies of backups and keys. Never share them in support requests.
 
 Removing the package with `sudo apt remove harmony-ng-desktop` or deleting the portable folder leaves this private state intact. If you installed the portable rule manually, remove only that copy from `/etc/udev/rules.d` when it is no longer needed.

@@ -153,6 +153,54 @@ impl Receipt {
     }
 }
 
+// Bind the checksum filename to the original unit even if both files are
+// accidentally copied into another Hub's directory. Never embed a serial.
+fn recovery_tag(unit: UnitId) -> String {
+    let digest = Sha256::digest(format!("settings-v1:{}", unit.fingerprint()));
+    hex(&digest[..12])
+}
+
+/// Validate a completed checkpoint for recovery. This never creates an install approval.
+pub fn verify_export(path: &Path, unit: UnitId) -> Result<(), Error> {
+    let suffix = format!("-{}.tar", recovery_tag(unit));
+    if !path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|name| name.ends_with(&suffix))
+    {
+        return Err(Error::Identity);
+    }
+    let dir = path.parent().ok_or(Error::Local)?;
+    if !fs::symlink_metadata(dir)?.is_dir() || !fs::symlink_metadata(path)?.is_file() {
+        return Err(Error::Local);
+    }
+    verify_checksum(path, &disk_digest(path)?)?;
+    // The exporter accepts an explicitly empty cache only after checking the mount.
+    readback::check(path, false, None).or_else(|_| readback::check(path, true, None))?;
+    Ok(())
+}
+
+fn verify_checksum(path: &Path, digest: &str) -> Result<(), Error> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::Local)?;
+    let expected = format!("{digest}  {name}\n");
+    let sum = path.with_extension("tar.sha256");
+    let meta = fs::symlink_metadata(&sum)?;
+    if !meta.is_file()
+        || meta.len() != expected.len() as u64
+        || fs::read(sum)? != expected.as_bytes()
+    {
+        return Err(Error::Digest);
+    }
+    Ok(())
+}
+
+pub(super) fn verify_buffer(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    verify_checksum(path, &hex(&Sha256::digest(bytes)))
+}
+
 struct HashWriter<'a>(&'a mut Sha256);
 
 impl Write for HashWriter<'_> {
@@ -296,7 +344,7 @@ fn create(path: &Path) -> io::Result<File> {
     opts.open(path)
 }
 impl Partial {
-    fn begin(dir: &Path) -> Result<(Self, File), Error> {
+    fn begin(dir: &Path, unit: UnitId) -> Result<(Self, File), Error> {
         let mut opts = fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -308,13 +356,14 @@ impl Partial {
             return Err(Error::Local);
         }
         let stamp = backup::timestamp(SystemTime::now());
+        let tag = recovery_tag(unit);
         for number in 0..1000 {
             let suffix = if number == 0 {
                 String::new()
             } else {
                 format!("_{number:03}")
             };
-            let final_path = dir.join(format!("stock_hub_backup_{stamp}{suffix}.tar"));
+            let final_path = dir.join(format!("stock_hub_backup_{stamp}{suffix}-{tag}.tar"));
             if final_path.try_exists()? || final_path.with_extension("tar.sha256").try_exists()? {
                 continue;
             }
@@ -378,7 +427,7 @@ pub fn export(
     verify_selected(remote, unit)?;
     let before = cache_empty(remote)?;
     let tar = native_tar(remote)?;
-    let (partial, mut file) = Partial::begin(dir)?;
+    let (partial, mut file) = Partial::begin(dir, unit)?;
     let mut writer = Capture {
         writer: Limited::new(&mut file, MAX_BYTES),
         hash: Sha256::new(),
