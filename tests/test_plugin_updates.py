@@ -97,6 +97,8 @@ class PluginUpdate(unittest.TestCase):
         self.assertIs(caps["storage"]["reuse_unchanged"], True)
         self.assertEqual(caps["storage"]["reserve_bytes"], 256 * 1024)
         self.assertEqual(caps["config_migrations"], 1)
+        legacy = next(p for p in caps["plugins"] if p["id"] == PLUGIN)
+        self.assertNotIn("config_schema", legacy["manifest"])
         self.add_device({"inpt": "A", "preset": 1})
         self.add_device({"inpt": "B", "preset": 5})
         snapshot = self.get("devices")["devices"]
@@ -126,6 +128,7 @@ class PluginUpdate(unittest.TestCase):
         self.assertEqual(self.get("devices")["devices"], expected)
         installed = next(p for p in self.get("plugins")["plugins"] if p["id"] == PLUGIN)
         self.assertEqual(installed["manifest"]["version"], "1.2.0")
+        self.assertEqual(installed["manifest"]["config_schema"], 2)
         self.assertTrue(installed["running"])
 
     def test_rename_preserves_infrared_fallback(self):

@@ -19,6 +19,7 @@ struct plugin_edit {
     cJSON *tree;
     char receipt[256];
     char digests[2][65]; /* previous and intended bytes, including string terminators */
+    char restore[65]; /* canonical bytes the store will write on rollback */
     size_t bytes;
     int locked, pending, reverting, absent;
 };
@@ -37,6 +38,20 @@ static int pm_pending(const char *id) {
 static int pm_fail(char *err, size_t cap, const char *why) {
     if (err) snprintf(err, cap, "%s", why);
     return -1;
+}
+
+/* Printing a large inventory can allocate. Do it once per version, before
+ * stopping the old instance, and retain only the digests and larger length. */
+static int pm_measure(const cJSON *tree, char digest[65], size_t *largest, char *err, size_t cap) {
+    char *text = cJSON_Print(tree);
+    if (!text) return pm_fail(err, cap, "Not enough memory to prepare the plugin settings");
+    size_t len = strlen(text);
+    sha256_hex((const uint8_t *)text, len, digest);
+    free(text);
+    if (len >= CONFIG_FILE_MAX_BYTES)
+        return pm_fail(err, cap, "Updating or restoring devices would exceed the Hub configuration limit");
+    if (len > *largest) *largest = len;
+    return 0;
 }
 
 /* Inspect a retained immutable version. Do not hold a configuration lock over
@@ -91,13 +106,9 @@ static int pm_plan(struct plugin_edit *e, const char *id, const cJSON *m, const 
         e->tree = NULL;
         return 0;
     }
-    char *planned = cJSON_Print(e->tree);
-    if (!planned) return pm_fail(err, cap, "Not enough memory to prepare the plugin settings");
-    size_t len = strlen(planned);
-    sha256_hex((const uint8_t *)planned, len, e->digests[1]);
-    free(planned);
-    if (len >= CONFIG_FILE_MAX_BYTES) return pm_fail(err, cap, "Updated devices exceed the Hub configuration limit");
-    e->bytes = len + sizeof(e->digests);
+    if (pm_measure(e->tree, e->digests[1], &e->bytes, err, cap) ||
+        pm_measure(e->previous, e->restore, &e->bytes, err, cap)) return -1;
+    e->bytes += sizeof(e->digests);
     pm_path(e->receipt, id);
     return 0;
 }
@@ -145,12 +156,8 @@ static int pm_validate(const char *out, size_t len, void *ctx) {
  * choice. A cut during rollback must not discard the old package on reboot. */
 static int pm_revert(struct plugin_edit *e) {
     char rollback[2][65] = {{0}};
-    char *printed = cJSON_Print(e->previous);
-    if (printed) {
-        sha256_hex((const uint8_t *)printed, strlen(printed), rollback[0]);
-        free(printed);
-    }
-    if (atomic_file_write(e->receipt, rollback, sizeof(rollback)) || !rollback[0][0]) return -1;
+    memcpy(rollback[0], e->restore, sizeof(e->restore));
+    if (atomic_file_write(e->receipt, rollback, sizeof(rollback))) return -1;
     memcpy(e->digests[0], rollback[0], sizeof(rollback[0]));
     cJSON *old = cJSON_Duplicate(e->previous, 1);
     if (!old) return -1;

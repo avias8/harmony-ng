@@ -297,6 +297,25 @@ static void test_config_updates(void) {
     check_devices(OLD_DEVICE);
     check_installed_version("1");
 
+    /* A rename can shrink devices.json when both keys already have the
+     * same value. Budget the larger file needed after a failed launch. */
+    const char *before = "{\"devices\":[{\"id\":7,\"plugin\":\"" UPDATE_ID
+                         "\",\"config\":{\"host\":\"demo\",\"address\":\"demo\"}}]}";
+    cJSON *smaller = cJSON_Parse("{\"devices\":[{\"id\":7,\"plugin\":\"" UPDATE_ID
+                                 "\",\"config\":{\"address\":\"demo\"}}]}");
+    char *formatted = cJSON_Print(smaller);
+    assert(formatted);
+    write_file(SETTINGS, before, 0);
+    test_flash = UPDATE_RESERVE + strlen(release) + strlen(formatted) + 130;
+    free(formatted);
+    cJSON_Delete(smaller);
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, sha, err, sizeof(err)) < 0 && strstr(err, "flash"));
+    test_flash = -1;
+    check_installed_version("1");
+    check_devices(before);
+    assert(!saves && access(RECEIPT, F_OK));
+    write_file(SETTINGS, OLD_DEVICE, 0);
+
     for (int when = 3; when <= 4; ++when) {
         interrupt_update(sha, when);
         assert(!plugin_mgr_init());
