@@ -88,12 +88,12 @@ Never infer support from a firmware version string. The native Rust desktop clie
 
 A host fixture with 4 KiB free above the reserve reused a byte-identical 600 KiB file. Changing a single byte or refusing the link removed that saving. A separate JFFS2 simulation gave a changed 600 KiB payload 384 KiB of working space. It completed when writes cost half their logical size and stopped at full cost. Actual savings depend on the Hub filesystem and release contents.
 
-The following matched build comparison uses the implementation on top of `35862ee8`. The MIPS builds used Bootlin 2026.08-1, identical build identifiers, size optimization, link-time optimization and stripped binaries. The daemon delegates TLS to the shared fetch utility. The browser rows count separately gzipped text assets. A Hub uses one web interface.
+The following matched build comparison uses the implementation on top of `35862ee8`. The MIPS builds used Bootlin 2026.08-1, identical build identifiers and UTC timestamp (`SOURCE_DATE_EPOCH=1797206400`), size optimization, link-time optimization and stripped binaries. The daemon delegates TLS to the shared fetch utility. The browser rows count separately gzipped text assets. A Hub uses one web interface.
 
 | Bytes | Baseline | Candidate | Growth |
 | --- | ---: | ---: | ---: |
 | Stripped daemon | 901,648 | 918,040 | 16,392 |
-| Daemon compressed with gzip -9 | 413,497 | 422,466 | 8,969 |
+| Daemon compressed with gzip -9 | 413,488 | 422,489 | 9,001 |
 | Static RAM, data plus BSS | 707,100 | 707,128 | 28 |
 | Legacy web assets | 650,779 | 651,770 | 991 |
 | Modular web assets | 348,432 | 349,205 | 773 |
