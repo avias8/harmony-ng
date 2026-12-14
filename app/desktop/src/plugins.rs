@@ -1365,11 +1365,14 @@ impl Setup {
             ).into_any_element();
         }
         if !busy && !p.adding_repository {
-            content = content.child(secondary_button(
-                "manage-gear",
-                "Add or manage devices and remotes",
-                cx,
-                |this, _, cx| this.show_gear(cx),
+            content = content.child(key_scroll::Action(
+                "manage-gear".into(),
+                secondary_button(
+                    "manage-gear",
+                    "Add or manage devices and remotes",
+                    cx,
+                    |this, _, cx| this.show_gear(cx),
+                ),
             ));
         }
         let admin_app = self.can_connect_admin_app();
@@ -2649,15 +2652,14 @@ pub(crate) fn row_button(
     if !enabled {
         return button
             .bg(theme::key_raised())
-            .text_color(theme::text_variant());
+            .text_color(theme::text_variant())
+            .into_any_element();
     }
     let button = button
-        .focusable()
-        .tab_stop(true)
         .focus(crate::button_focus)
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| on_press(this, cx)));
-    if primary {
+    let button = if primary {
         button
             .bg(theme::primary())
             .text_color(theme::on_primary())
@@ -2666,7 +2668,8 @@ pub(crate) fn row_button(
         button
             .bg(theme::key_raised())
             .hover(|style| style.bg(theme::primary_container()))
-    }
+    };
+    key_scroll::Action(id.into(), button).into_any_element()
 }
 
 /// Numbered steps in a card.

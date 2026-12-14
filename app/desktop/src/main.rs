@@ -20,6 +20,7 @@ mod handset;
 mod hub_art;
 mod hub_login;
 mod install;
+mod key_scroll;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -925,9 +926,8 @@ fn step_layout(
                 .gap(px(36.0))
                 // Leave room for the content when the illustration is visible.
                 .when(!narrow, |row| row.child(illustration))
-                .child(
+                .child(key_scroll::StepBody(
                     div()
-                        .id("step-content")
                         .flex_1()
                         // a flex item is never narrower than its content unless told so:
                         // without this the text does not wrap and the card overflows
@@ -935,7 +935,6 @@ fn step_layout(
                         .max_w(px(520.0))
                         // a step taller than the window scrolls, the footer stays in view
                         .max_h_full()
-                        .overflow_y_scroll()
                         .py(px(8.0))
                         .flex()
                         .flex_col()
@@ -955,7 +954,7 @@ fn step_layout(
                             )
                         })
                         .child(content),
-                ),
+                )),
         )
         .child(footer)
 }
@@ -2765,7 +2764,7 @@ fn secondary_button(
     label: &'static str,
     cx: &mut Context<Setup>,
     on_press: impl Fn(&mut Setup, &mut Window, &mut Context<Setup>) + 'static,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .role(Role::Button)
