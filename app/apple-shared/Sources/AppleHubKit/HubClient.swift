@@ -251,7 +251,7 @@ public actor HubClient {
             else { throw HubError.invalidAddress }
             reply = try await request(path,body)
         } else {
-            guard ["plugins","plugins/marketplace","status"].contains(path) else { throw HubError.invalidAddress }
+            guard ["plugins","plugins/marketplace","status","system-info"].contains(path) else { throw HubError.invalidAddress }
             reply = try await request(path)
         }
         return try JSONSerialization.data(withJSONObject:reply)

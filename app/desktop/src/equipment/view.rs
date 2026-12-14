@@ -424,6 +424,17 @@ impl Panel {
                 "Plugin list unavailable. Check administrator access and refresh."
             }));
         };
+        if cfg!(target_os = "macos") {
+            list = list.child(row().child(self.button("hub-usage",
+                if self.show_usage { "Hide details" } else { "Hub and plugin details" },
+                Style::Plain, cx, |s, cx| { s.show_usage = !s.show_usage; cx.notify(); }
+            )));
+            if self.show_usage {
+                list = list.child(card()
+                    .child(note(format!("Storage · {}", cat.installed.storage_usage())))
+                    .child(note(format!("RAM · {}", cat.installed.resources.memory_usage()))));
+            }
+        }
         if cat.offline {
             list = list.child(note(
                 "The community catalog is offline. Showing built-in and installed plugins.",
@@ -480,6 +491,7 @@ impl Panel {
             let mut actions = row();
             let installed = e.installed.as_ref();
             let ready = cat.installed.active(e.id());
+            let advice = if cfg!(target_os = "macos") { cat.installed.advice(e) } else { Default::default() };
             let version = installed
                 .map(|p| p.version.as_str())
                 .or_else(|| e.offer.as_ref().map(|o| o.version.as_str()))
@@ -501,6 +513,8 @@ impl Panel {
                 } else {
                     icon(if !device {
                         "remote"
+                    } else if cfg!(target_os = "macos") {
+                        device_icon(e.name())
                     } else if e.id().contains("ps") {
                         "games"
                     } else {
@@ -522,7 +536,7 @@ impl Panel {
                         ),
                 );
             if !e.protected_apple_tv() {
-                if let Some(label) = p::text::install_button(e).filter(|_| e.can_install()) {
+                if let Some(label) = p::text::install_button(e).filter(|_| e.can_install() && !advice.blocked) {
                     let entry = e.clone();
                     actions = actions.child(self.button(
                         format!("install{i}"),
@@ -577,6 +591,15 @@ impl Panel {
                     } else {
                         col().child(head).child(actions)
                     })
+                    .when(!advice.label.is_empty(), |v| v.child(note(advice.label)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(match advice.label {
+                            "Likely to fit" => theme::live(),
+                            "Not enough space" => theme::error(),
+                            "Memory may be too low" => theme::warning(),
+                            _ => theme::text_variant(),
+                        })))
+                    .when(self.show_usage && !advice.detail.is_empty(), |v| v.child(note(advice.detail)))
                     .when(!detail.is_empty(), |v| v.child(note(detail.to_owned()))),
             );
         }

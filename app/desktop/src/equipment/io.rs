@@ -125,14 +125,22 @@ impl Link {
         if result["unsupported"] == true {
             return Err(MISSING.into());
         }
-        serde_json::from_value(result).map_err(|_| MISSING.into())
+        OnHub::inventory(&result).map_err(|_| MISSING.into())
     }
     pub fn catalog(&self) -> Result<Catalog> {
-        let installed = self.installed()?;
-        let offers = self
-            .call(api::marketplace())
-            .ok()
-            .and_then(|v| api::read_marketplace(200, v.to_string().as_bytes()).ok());
+        let mut installed = self.installed()?;
+        let raw = self.call(api::marketplace()).ok();
+        if cfg!(target_os = "macos") {
+            if let Some(market) = &raw { installed.resources.market(market); }
+            if !self.demo && installed.resources.needs_memory() {
+                if let Ok(system) = self.get("/api/system-info") {
+                    if system["hub_id"].as_str().is_none_or(|id| self.matches_unit(id)) {
+                        installed.resources.system(&system);
+                    }
+                }
+            }
+        }
+        let offers = raw.and_then(|v| api::read_marketplace(200, v.to_string().as_bytes()).ok());
         let offline = offers.is_none();
         let entries = p::release_library(offers.unwrap_or_default(), &installed);
         Ok(Catalog {

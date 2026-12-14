@@ -23,6 +23,7 @@ pub mod api;
 pub mod devices;
 pub mod matter;
 pub mod pair;
+pub mod resources;
 pub mod text;
 
 /// What the Hub keeps free on `/data` beyond a plugin's files (`PLUGIN_FLASH_RESERVE`).
@@ -117,6 +118,9 @@ pub struct Storage {
 /// What the Hub has.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OnHub {
+    /// Volatile planning data never participates in plugin identity or write plans.
+    #[serde(skip)]
+    pub resources: resources::Resources,
     /// Reported by fork firmware. Older Hubs do not advertise these capabilities.
     #[serde(default)]
     pub platform: Option<String>,
@@ -627,8 +631,8 @@ pub fn fits(offer: &Offer, storage: Option<Storage>) -> Result<(), NoRoom> {
     let (Some(size), Some(storage)) = (offer.unpacked_bytes, storage) else {
         return Ok(());
     };
-    let need = size + RESERVE;
-    if need > storage.free_bytes {
+    let need = size.saturating_add(RESERVE);
+    if size.checked_add(RESERVE).is_none() || need > storage.free_bytes {
         Err(NoRoom {
             need,
             free: storage.free_bytes,
@@ -702,6 +706,7 @@ pub(crate) mod tests {
     fn fork_catalog_advances_only_verified_pins() {
         use serde_json::json;
         let mut hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],
@@ -956,6 +961,7 @@ pub(crate) mod tests {
     #[test]
     fn the_library_merges_by_id_built_in_first() {
         let on_hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],
@@ -1054,6 +1060,7 @@ pub(crate) mod tests {
     #[test]
     fn missing_is_the_built_in_offers_the_hub_lacks() {
         let on_hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],
@@ -1068,6 +1075,7 @@ pub(crate) mod tests {
         let ids: Vec<&str> = missing(&entries).into_iter().map(Entry::id).collect();
         assert_eq!(ids, ["harmony-matter", "apple-tv"]);
         let has_matter = OnHub {
+            resources: Default::default(),
             platform: Some("v4".into()),
             ipv6_available: true,
             bundled: vec![],

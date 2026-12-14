@@ -6,8 +6,9 @@ fn plan(call: api::Call, title: &str) -> Value {
     json!({"title":title,"route":&call.path[5..],"body":call.body})
 }
 pub fn catalog(request: &Value) -> Result<Value, String> {
-    let hub: OnHub =
-        serde_json::from_value(request["hub"].clone()).map_err(|_| "Invalid plugin inventory")?;
+    let mut hub = OnHub::inventory(&request["hub"]).map_err(|_| "Invalid plugin inventory")?;
+    hub.resources.system(&request["system"]);
+    hub.resources.market(&request["market"]);
     let market =
         api::read_marketplace(200, request["market"].to_string().as_bytes()).unwrap_or_default();
     let mut rows = vec![];
@@ -51,8 +52,6 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
                             offer.version
                         ),
                     ));
-                } else {
-                    state.push_str(" Insufficient storage");
                 }
             } else if !offer.compatible {
                 state.push_str(
@@ -66,7 +65,8 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
         if entry.installed.is_some() && !entry.protected_apple_tv() {
             actions.push(plan(api::remove(entry.id()), "Remove"));
         }
-        rows.push(json!({"id":entry.id(),"name":entry.name(),"detail":entry.description(),"input":kind==Kind::Remote,"state":state,"source":origin,"actions":actions}));
+        let advice = hub.advice(&entry);
+        rows.push(json!({"installed":entry.installed.is_some(),"fit":advice.label,"usage":advice.detail,"blocked":advice.blocked,"id":entry.id(),"name":entry.name(),"detail":entry.description(),"input":kind==Kind::Remote,"state":state,"source":origin,"actions":actions}));
     }
     if let Some(action) = hub.bundled_action(PS3_BD_REMOTE_ID) {
         let plan = plan(
@@ -79,10 +79,10 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
         if let Some(row) = rows.iter_mut().find(|v| v["id"] == PS3_BD_REMOTE_ID) {
             row["actions"].as_array_mut().unwrap().insert(0, plan);
         } else {
-            rows.push(json!({"id":PS3_BD_REMOTE_ID,"name":"PS3 Blu-ray remote","detail":"Use Bluetooth to control your devices and activities.","input":true,"state":"Bundled","source":"","actions":[plan]}));
+            rows.push(json!({"installed":false,"id":PS3_BD_REMOTE_ID,"name":"PS3 Blu-ray remote","detail":"Use Bluetooth to control your devices and activities.","input":true,"state":"Bundled","source":"","actions":[plan]}));
         }
     }
-    Ok(json!({"rows":rows}))
+    Ok(json!({"rows":rows, "storage":hub.storage_usage(), "memory":hub.resources.memory_usage()}))
 }
 
 #[test]
@@ -94,4 +94,23 @@ fn separate_bundled_input_without_matter() {
     assert_eq!(input["input"], true);
     assert_eq!(input["actions"][0]["title"], "Restore");
     assert!(rows.iter().any(|r| r["input"] == false));
+}
+
+#[test]
+fn native_shelf_withholds_install_on_storage_shortage() {
+    let v = catalog(
+        &json!({"hub":{"plugins":[],"platform":"v4","ipv6_available":true,
+        "storage":{"total_bytes":1048576,"free_bytes":1}},
+        "system":{"mem_total_kb":32768,"mem_available_kb":1024}}),
+    )
+    .unwrap();
+    assert!(v["memory"].as_str().unwrap().contains("1.0 MB available"));
+    let apple = v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "apple-tv")
+        .unwrap();
+    assert_eq!(apple["fit"], "Not enough space");
+    assert_eq!(apple["actions"], json!([]));
 }

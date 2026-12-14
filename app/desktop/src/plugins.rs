@@ -141,6 +141,7 @@ pub struct PluginStep {
     pub auth: Option<Auth>,
     pub session: Option<Session>,
     pub on_hub: Option<OnHub>,
+    show_usage: bool,
     pub entries: Vec<Entry>,
     pub busy: Option<Busy>,
     pub problem: Option<Stop>,
@@ -185,6 +186,7 @@ impl PluginStep {
             auth: None,
             session: None,
             on_hub: None,
+            show_usage: false,
             entries: Vec::new(),
             busy: None,
             problem: None,
@@ -269,8 +271,32 @@ pub(crate) fn stop_for(error: &PluginError, doing: Doing) -> Stop {
 /// What the Hub has and can get. The marketplace is optional: a Hub that cannot reach its
 /// repositories still has the plugins built into this app.
 pub(super) fn lists(session: &Session) -> Result<(OnHub, Vec<Entry>), Stop> {
-    let on_hub = plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
-    let market = plugins::marketplace(session).unwrap_or_default();
+    #[cfg(not(target_os = "macos"))]
+    let (on_hub, market) = (
+        plugins::on_hub(session).map_err(|e| stop_for(&e, Doing::ListPlugins))?,
+        plugins::marketplace(session).unwrap_or_default(),
+    );
+    #[cfg(target_os = "macos")]
+    let (on_hub, market) = {
+        use plugins::api;
+        let mut hub = plugins::request(session, api::on_hub(), |status, body| {
+            OnHub::inventory(&api::read::<serde_json::Value>(status, body)?)
+                .map_err(|e| Problem::BadAnswer(e.to_string()))
+        }).map_err(|e| stop_for(&e, Doing::ListPlugins))?;
+        let optional = |call| match plugins::request(session, call, api::read::<serde_json::Value>) {
+            Ok(data) => Ok(data),
+            Err(e @ PluginError::Hub(Problem::SignInNeeded)) => Err(stop_for(&e, Doing::ListPlugins)),
+            Err(_) => Ok(serde_json::Value::Null),
+        };
+        let raw = optional(api::marketplace())?;
+        hub.resources.market(&raw);
+        if session.signed_in() && hub.resources.needs_memory() {
+            hub.resources.system(&optional(api::Call {
+                method: api::Method::Get, path: "/api/system-info", body: None, timeout: api::TIMEOUT,
+            })?);
+        }
+        (hub, api::read_marketplace(200, raw.to_string().as_bytes()).unwrap_or_default())
+    };
     let entries = plugins::release_library(market, &on_hub);
     Ok((on_hub, entries))
 }
@@ -368,6 +394,8 @@ fn install_offer(
     if !install_allowed(&before, offer, expected) {
         return Err(plugin_changed());
     }
+    #[cfg(target_os = "macos")]
+    plugins::fits(offer, before.storage).map_err(|missing| stop(text::no_room(&offer.name, missing)))?;
     plugins::install(session, offer).map_err(|e| stop_for(&e, Doing::Install))?;
     let result = lists(session)?;
     verify_install(offer, &result.0)?;
@@ -1205,7 +1233,22 @@ impl Setup {
         if cfg!(windows) {
             content = content.child(self.account_status(cx));
         }
-        if let Some(free) = p.free_bytes() {
+        if cfg!(target_os = "macos") {
+            if let Some(hub) = &p.on_hub {
+                content = content.child(div().flex().child(row_button(
+                    ("hub-usage", 0), if p.show_usage { "Hide details" } else { "Hub and plugin details" },
+                    false, !busy, cx, |this,cx| {
+                        this.plugins.show_usage = !this.plugins.show_usage;
+                        cx.notify();
+                    },
+                )));
+                if p.show_usage {
+                    content = content.child(details_card(vec![
+                        ("Storage", hub.storage_usage()), ("RAM", hub.resources.memory_usage()),
+                    ]));
+                }
+            }
+        } else if let Some(free) = p.free_bytes() {
             content = content.child(details_card(vec![
                 (
                     text::HUB,
@@ -2075,7 +2118,7 @@ impl Setup {
                             i,
                             &p.entries[i],
                             Some(s),
-                            p.busy.as_ref(),
+                            p,
                             self.narrow,
                             cx,
                         ))
@@ -2358,7 +2401,7 @@ fn full_plugin_row(
             )
             .into_any_element();
     }
-    plugin_row(index, entry, None, p.busy.as_ref(), narrow, cx).into_any_element()
+    plugin_row(index, entry, None, p, narrow, cx).into_any_element()
 }
 
 /// One plugin: its name, version and state, what it does, and its buttons.
@@ -2368,10 +2411,13 @@ fn plugin_row(
     index: usize,
     entry: &Entry,
     suggested: Option<&Suggestion>,
-    busy: Option<&Busy>,
+    p: &PluginStep,
     narrow: bool,
     cx: &mut Context<Setup>,
 ) -> impl IntoElement {
+    let busy = p.busy.as_ref();
+    let advice = p.on_hub.as_ref().filter(|_| cfg!(target_os = "macos"))
+        .map(|hub| hub.advice(entry)).unwrap_or_default();
     let key = index + if suggested.is_some() { 1000 } else { 0 };
     let line = text::row_line(entry);
     let incompatible = text::incompatible(entry);
@@ -2390,7 +2436,7 @@ fn plugin_row(
             ("plugin-install", key),
             label,
             !quiet,
-            free_hand && incompatible.is_none(),
+            free_hand && incompatible.is_none() && !advice.blocked,
             cx,
             move |this, cx| this.plugin_install(index, cx),
         ));
@@ -2450,6 +2496,18 @@ fn plugin_row(
                     .text_color(theme::text_variant())
                     .child(line),
             );
+    if !advice.label.is_empty() {
+        let tint = match advice.label {
+            "Likely to fit" => theme::live(),
+            "Not enough space" => theme::error(),
+            "Memory may be too low" => theme::warning(),
+            _ => theme::text_variant(),
+        };
+        text = text.child(status_chip(tint, advice.label, false));
+    }
+    if p.show_usage && !advice.detail.is_empty() {
+        text = text.child(div().text_size(px(13.)).text_color(theme::text_variant()).child(advice.detail));
+    }
     if let Some(line) = suggested.and_then(|s| text::suggested_line(entry, s)) {
         text = text.child(div().text_size(px(13.0)).line_height(px(20.0)).child(line));
     } else if entry.id() != matter::MATTER_ID && !entry.description().is_empty() {
@@ -2491,6 +2549,19 @@ fn plugin_row(
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::card());
+    #[cfg(target_os = "macos")]
+    let text = {
+        use hng_desktop::icons::{device_icon, glyph, BLUE, GREEN};
+        let (icon, color) = match entry.kind() {
+            Some(Kind::Remote) => ("remote", 0xc4a5ff),
+            Some(Kind::Device) => (device_icon(entry.name()), BLUE),
+            None => ("box", GREEN),
+        };
+        div().flex().flex_1().min_w_0().gap_3()
+            .child(div().size(px(42.)).flex_none().flex().items_center().justify_center()
+                .rounded(px(12.)).bg(theme::key()).child(glyph(icon, color, 23.)))
+            .child(text)
+    };
     if under {
         card.flex_col().gap_3().child(text).child(buttons)
     } else {
@@ -2828,6 +2899,7 @@ pub(crate) mod sim {
     pub fn lists() -> (OnHub, Vec<Entry>) {
         let h = hub();
         let on_hub = OnHub {
+            resources: Default::default(),
             platform: Some("v4".to_owned()),
             bundled: vec![],
             ipv6_available: std::env::var("HNG_DEMO").as_deref() != Ok("plugins-no-ipv6"),
