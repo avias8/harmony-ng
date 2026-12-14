@@ -938,6 +938,7 @@ dependencies = [
  "tar",
  "thiserror",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
