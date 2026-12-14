@@ -75,8 +75,15 @@ public actor HubClient {
         let signingIn = route == "auth/token"
         guard !rejected || signingIn else { throw HubError.unauthorized }
         let credential = signingIn ? nil : token
-        guard let url = URL(string: "/api/" + route, relativeTo: origin) else { throw HubError.invalidAddress }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: route == "plugins/install" ? 180 : 15)
+        var path = "/api/" + route
+        var timeout: TimeInterval = route == "plugins/install" ? 180 : 15
+        #if os(macOS)
+        // Only this fixed endpoint sits outside /api. The Hub origin and redirect policy never change.
+        if route == "ir/new-device" { path = "/ir/new-device" }
+        if route == "plugins/pair" { timeout = 25 }
+        #endif
+        guard let url = URL(string: path, relativeTo: origin) else { throw HubError.invalidAddress }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         req.httpMethod = method ?? (body == nil ? "GET" : "POST")
         req.httpShouldHandleCookies = false
         if let credential { req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization") }
@@ -365,6 +372,49 @@ extension HubClient {
 
 #if os(macOS)
 extension HubClient {
+    /// Only the fixed Apple TV operations produced by the local plugin planner.
+    /// Verify the selected Hub again before each POST, including the optional hide step.
+    public func appleTVEquipment(_ operation: String, unit: String, body: Data?) async throws -> Data {
+        guard token?.isEmpty == false else { throw HubError.unauthorized }
+        guard MemoryAdvertisement.identity(unit) == unit, expectedUnit == nil || expectedUnit == unit else {
+            throw HubError.invalidAddress
+        }
+        let stamp = generation
+        try Task.checkCancellation()
+        if body == nil && (operation == "devices" || operation == "plugins") {
+            return try JSONSerialization.data(withJSONObject: await request(operation))
+        }
+        guard let body, let fields = try JSONSerialization.jsonObject(with: body) as? Object else {
+            throw HubError.invalidAddress
+        }
+        let path: String
+        switch operation {
+        case "pair" where fields["id"] as? String == "apple-tv" &&
+            ["start", "pin"].contains(fields["action"] as? String ?? ""):
+            path = "plugins/pair"
+        case "new" where fields["plugin"] as? String == "apple-tv" &&
+            fields["type"] as? String == "plugin:apple-tv":
+            path = "ir/new-device"
+        case "update" where fields["plugin"] as? String == "apple-tv" &&
+            fields["deviceId"] != nil &&
+            (fields["type"] as? String == "Combined" ||
+             (fields["expectedPairHost"] is String && fields["hideOnRemote"] as? Bool == true &&
+              fields["hideInDevicesTab"] as? Bool == true)):
+            path = "device-save"
+        default: throw HubError.invalidAddress
+        }
+        struct Identity: Decodable { let auth_enabled: Bool; let role, hub_id: String }
+        let status = try await request("status")
+        guard let identity = try? JSONDecoder().decode(Identity.self, from: JSONSerialization.data(withJSONObject: status))
+        else { throw HubError.invalidResponse }
+        guard stamp == generation, token != nil, identity.auth_enabled, identity.hub_id == unit else {
+            throw HubError.rejected("Hub changed. Select the Hub again before pairing.")
+        }
+        guard identity.role == "admin" else { throw HubError.http(403) }
+        try Task.checkCancellation()
+        return try JSONSerialization.data(withJSONObject: await request(path, fields))
+    }
+
     public func mapperRequest(_ route:String, slot:Int, payload:Data?) async throws -> Data {
         guard (0...6).contains(slot) else { throw HubError.invalidAddress }
         let read = slot == 0 ? "remote-mapping" : "rf-mapping?slot=\(slot)"

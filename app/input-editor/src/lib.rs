@@ -9,6 +9,8 @@ pub mod hub {
         }
     }
 }
+#[cfg(any(target_os = "macos", test))]
+mod apple_tv;
 mod catalog;
 mod input_art {
     include!(concat!(env!("OUT_DIR"), "/input_art.rs"));
@@ -293,6 +295,10 @@ pub unsafe extern "C" fn hng_render_map(input: *const libc::c_char) -> *mut libc
     let answer = std::panic::catch_unwind(|| {
         let request: Value = serde_json::from_slice(std::ffi::CStr::from_ptr(input).to_bytes())
             .map_err(|_| INVALID.to_string())?;
+        #[cfg(any(target_os = "macos", test))]
+        if let Some(input) = request.get("appleTV") {
+            return apple_tv::render(input);
+        }
         if let Some(input) = request.get("catalog") {
             return catalog::catalog(input);
         }

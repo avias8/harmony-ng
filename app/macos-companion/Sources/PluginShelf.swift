@@ -45,6 +45,7 @@
     @State private var expanded: String?
     @State private var showUsage = false
     @State private var pairingHome = false
+    @State private var pairingTV = false
     @State private var catalog: Catalog?
     @State private var rows: [PluginRow] = []
     @State private var pending: Confirm?
@@ -152,6 +153,10 @@
               Image(systemName: open ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
             }.contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityHint("Show or hide plugin details")
+          if row.id == "apple-tv" && row.installed && !row.input {
+            Button("Set up") { pairingTV = true }
+              .accessibilityLabel("Set up Apple TV")
+          }
           if row.id == "harmony-matter" && row.installed && !row.input {
             Button("Pair a home") { pairingHome = true }
           }
@@ -220,7 +225,7 @@
             if rows.isEmpty && !busy && message == nil { Text("No plugins available for this Hub.") }
             group(true)
             group(false)
-            Text(shelf == .inputs ? "Open Handsets to pair and map your remote." : "Pair Apple TV and combine it with an infrared device in Harmony-NG Setup.")
+            Text(shelf == .inputs ? "Open Handsets to pair and map your remote." : "Choose Set up on Apple TV to pair it or combine it with an infrared device.")
               .foregroundStyle(.secondary)
             if let url = URL(string: "/#/setup/plugins", relativeTo: api.origin) {
               Link("Configure in Hub setup ↗", destination: url.absoluteURL)
@@ -229,6 +234,21 @@
         }
       }.padding(24).frame(width: 560, height: 620).disabled(busy).interactiveDismissDisabled(busy)
         .task { await refresh() }
+        .sheet(isPresented: $pairingTV, onDismiss: {
+          Task { await refresh(); if session.api === api { await session.refresh() } }
+        }) {
+          AppleTVSetup(hubName: hubName) { operation, body in
+            guard let hubID, session.api === api, session.admin else { throw CancellationError() }
+            do {
+              let result = try await api.appleTVEquipment(operation, unit: hubID, body: body)
+              guard session.api === api, session.admin else { throw CancellationError() }
+              return result
+            } catch {
+              if session.api === api, error as? HubError == .unauthorized { session.failure(error) }
+              throw error
+            }
+          }
+        }
         .sheet(isPresented: $pairingHome, onDismiss: { Task { await refresh() } }) {
           MatterGuide(request: { route, body in
             guard session.api === api, session.admin, let id = hubID else { throw CancellationError() }
