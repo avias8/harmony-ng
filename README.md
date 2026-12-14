@@ -14,6 +14,7 @@ Use **Setup** for backups and installation. Use **Companion** for everyday contr
 | Mac · Apple silicon | [0.2.0 preview · ZIP](https://github.com/avias8/harmony-ng/releases/download/mac-setup-preview-1/Harmony-NG-Setup-0.2.0-macos-arm64.zip) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/mac-setup-preview-1) | [1.0 · DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1) |
 | Linux · Intel/AMD (`x86_64`) and ARM64 (`aarch64`) | [Setup + Companion (`x86_64`)](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/harmony-ng-desktop-amd64.deb) · [ARM64](https://github.com/avias8/harmony-ng/releases/download/linux-preview-1/harmony-ng-desktop-arm64.deb) · [All Linux files](#linux-setup-and-companion) | **x86-64**: [`.deb`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-amd64.deb) · [`.flatpak`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-x86_64.flatpak) \| **ARM64**: [`.deb`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-arm64.deb) · [`.flatpak`](https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-aarch64.flatpak) |
 | iPhone and iPad | — | [Join TestFlight](https://testflight.apple.com/join/mATMudD7) · [Build 8 · unsigned IPA](https://github.com/avias8/harmony-ng/releases/download/apple-preview-3/Harmony-NG-iOS-1.0.0-8.ipa) · [AltStore](#installing-apple-previews) |
+| Apple Watch · watchOS 10+ | — | [Xcode project and screenshots](app/watchos/README.md) · Source only |
 
 Read the [Setup requirements and USB warnings](#desktop-setup) before installing. The published Mac previews are for Apple silicon. Intel builds are still in testing.
 
@@ -149,7 +150,7 @@ Sign the iPhone or iPad build with your own Apple Account using AltStore Classic
 
 [Join the public iOS beta](https://testflight.apple.com/join/mATMudD7). TestFlight shows the build available to you. The AltStore download is **1.0.0 (8)** and includes the Device Library. As a Hub administrator, open **Devices → Add or manage devices** to search the Harmony IR Archive or import READYWARE JSON.
 
-**Apple Watch** (`watchOS`) targets are integrated on `main` (see [to-do.md](to-do.md) for TestFlight/signing status). There is no standalone watchOS binary release yet.
+**Apple Watch** connects directly to a Harmony-NG Hub for activity, playback and volume controls. The build 8 IPA does not include the Watch app. See the [Watch guide and screenshots](app/watchos/README.md) to build it from source.
 
 ## Desktop Setup
 
