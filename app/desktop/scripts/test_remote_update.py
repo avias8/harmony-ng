@@ -179,6 +179,22 @@ class Remote(unittest.TestCase):
                 with self.assertRaisesRegex(r.Stop, "unconfirmed"):
                     r.install("install", token)
 
+    def test_bundle_files_keeps_402_optional_only_when_both_text_assets_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp) / "bin"
+            bin_dir.mkdir()
+            with patch.object(r.deploy, "BIN_DIR", bin_dir):
+                df, rf = r.bundle_files("4.0.2")
+                self.assertFalse(any(p.name in r.TEXT_ASSETS for p in df))
+                self.assertFalse(any(p.name in r.TEXT_ASSETS for p in rf))
+                df_403, rf_403 = r.bundle_files("4.0.3")
+                self.assertTrue(all(any(p.name == a for p in df_403) for a in r.TEXT_ASSETS))
+                self.assertTrue(all(any(p.name == a for p in rf_403) for a in r.TEXT_ASSETS))
+                (bin_dir / "remote_bidi_v1").write_bytes(b"x")
+                df_partial, rf_partial = r.bundle_files("4.0.2")
+                self.assertTrue(all(any(p.name == a for p in df_partial) for a in r.TEXT_ASSETS))
+                self.assertTrue(all(any(p.name == a for p in rf_partial) for a in r.TEXT_ASSETS))
+
 
 if __name__ == "__main__":
     unittest.main()

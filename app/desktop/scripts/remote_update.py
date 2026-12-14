@@ -27,8 +27,22 @@ class Stop(Exception):
     pass
 
 
+TEXT_ASSETS = {"remote_bidi_v1", "remote_fonts_v1.bin"}
+
+
+def bundle_files(version):
+    """4.0.3+ bundles include external bidi/font assets; pinned 4.0.2 bundles omit both."""
+    if version == "4.0.2" and not any((deploy.BIN_DIR / name).exists() for name in TEXT_ASSETS):
+        return (
+            [p for p in deploy.DEPLOY_FILES if p.name not in TEXT_ASSETS],
+            [p for p in deploy.REQUIRED_FILES if p.name not in TEXT_ASSETS],
+        )
+    return deploy.DEPLOY_FILES, deploy.REQUIRED_FILES
+
+
 def check_files():
     version = (ROOT / "VERSION").read_text().strip()
+    deploy.DEPLOY_FILES, deploy.REQUIRED_FILES = bundle_files(version)
     if deploy.runtime_platform() != "v4" or deploy.wrong_arch_files() or not deploy.theme_dirs():
         raise Stop("bundle")
     for path in [*deploy.DEPLOY_FILES, deploy.RCS_LOCAL_FILE]:
