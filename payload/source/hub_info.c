@@ -41,6 +41,7 @@ static const char *const k_capabilities[] = {
     "device_state_reports",
     "plugin_reply",
     "plugin_state",
+    "bt_ack",
     NULL
 };
 

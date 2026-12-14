@@ -963,7 +963,7 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
                  p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
     }
-    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u,\"caps_schema\":1%s%s,\"timestamp\":%ld}\n",
+    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u,\"caps_schema\":2%s%s,\"timestamp\":%ld}\n",
                  slot, v->sw_version, v->config_version, v->caps, extra, sent, (long)time(NULL));
     return (n > 0 && (size_t)n < len) ? n : -1;
 }
@@ -1049,12 +1049,16 @@ void rf_state_load_version_file(int slot) {
             if (cJSON_IsString(jsent) && strspn(jsent->valuestring, "0123456789.") == strlen(jsent->valuestring))
                 snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
-            if (cJSON_IsNumber(jcaps) && jcaps->valuedouble >= 0 && jcaps->valuedouble <= 0x3ffff &&
+            /* An unknown cache format cannot keep a previous handset's features. */
+            v->caps = 0;
+            if (cJSON_IsNumber(jcaps) && jcaps->valuedouble >= 0 && jcaps->valuedouble <= RF_CAP_ALL_MASK &&
                 jcaps->valuedouble == jcaps->valueint) {
                 cJSON *schema = cJSON_GetObjectItem(vroot, "caps_schema");
                 if (!schema && jcaps->valueint <= 0xffff)
-                    v->caps = rf_report_caps((uint16_t)jcaps->valueint, 0);
-                else if (cJSON_IsNumber(schema) && schema->valuedouble == 1)
+                    v->caps = (uint16_t)jcaps->valueint;
+                else if (cJSON_IsNumber(schema) && schema->valuedouble == 1 && jcaps->valueint <= 0x3ffff)
+                    v->caps = rf_caps_from_schema1((uint32_t)jcaps->valueint);
+                else if (cJSON_IsNumber(schema) && schema->valuedouble == 2)
                     v->caps = (uint32_t)jcaps->valueint;
             }
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);

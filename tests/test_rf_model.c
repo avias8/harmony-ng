@@ -183,27 +183,32 @@ int main(void) {
     CHECK(rf_slot_apply_unit_id(1, p) == 1, "skin without a unit id is stored");
     CHECK_STR(rf_slot_model_id(1), "elite", "Elite from the skin");
 
-    /* Fork and upstream used overlapping legacy flags. Test all combinations,
-     * including unknown extension bytes and an upstream-only handset. */
+    /* All 16 upstream bits survive, including 0x8000 (long labels). No
+     * untagged packet may turn long-press or ACK into a pairing feature. */
     for (unsigned int bits = 0; bits < 8; ++bits) {
         unsigned int raw = (bits << 13) | RF_CAP_TIME64_KERNEL;
-        unsigned int old = rf_report_caps(raw, 0);
-        CHECK((old & RF_CAP_TIME64_KERNEL) != 0, "kernel flag unchanged");
-        if (raw & RF_CAP_DEVICE_LAYOUT) {
-            CHECK(!(old & (RF_CAP_KEY_ACK | RF_CAP_LONG_PRESS)), "old fork has no stage/ack support");
-            CHECK(!!(old & RF_CAP_NET_PAIR) == !!(raw & 0x4000), "legacy network pair");
-            CHECK(!!(old & RF_CAP_BT_PAIRING) == !!(raw & 0x2000), "legacy Bluetooth pair");
-        } else {
-            CHECK(old == raw, "ordinary upstream report never implies pairing");
-        }
-        for (unsigned int ext = 1; ext <= 255; ++ext) {
-            unsigned int caps = rf_report_caps(raw, ext);
+        CHECK(rf_report_caps(raw, 0, 0, 0) == raw, "plain upstream report");
+        for (unsigned int ext = 0; ext <= 255; ++ext) {
+            unsigned int legacy = rf_report_caps(raw, ext, 0, 0);
+            unsigned int both = rf_report_caps(raw, ext, RF_CAP_LAYOUT_TAG, 0);
             if ((ext & 0xfc) == RF_CAP_EXT_TAG) {
-                CHECK((caps & 0xffff) == raw, "extended report preserves upstream flags");
-                CHECK((caps >> 16) == (ext & 3), "independent pairing flags");
+                unsigned int pairs = (ext & 3) << 16;
+                CHECK(both == (raw | pairs | RF_CAP_DEVICE_LAYOUT), "independent flags");
+                CHECK(legacy == rf_caps_from_schema1(raw | pairs), "first tagged profile");
+                CHECK(!(legacy & RF_CAP_BUTTON_LABELS), "old fork never receives label frames");
+                CHECK(!(rf_report_caps(raw, ext, 0xff, 0) &
+                        (RF_CAP_DEVICE_LAYOUT | RF_CAP_BUTTON_LABELS)), "unknown layout marker");
             } else {
-                CHECK(!(caps & RF_CAP_EXT_PAIR_MASK), "unknown extension cannot advertise pairing");
+                CHECK(legacy == raw && both == raw, "unrecognized reports grant no extension");
             }
+        }
+        if (raw & RF_CAP_BUTTON_LABELS) {
+            unsigned int known = RF_CAP_DEVICE_LAYOUT | RF_CAP_TIME64_KERNEL |
+                ((raw & RF_CAP_LONG_PRESS) ? RF_CAP_BT_PAIRING : 0) |
+                ((raw & RF_CAP_KEY_ACK) ? RF_CAP_NET_PAIR : 0);
+            CHECK(rf_report_caps(raw, 0, 0, known) == known, "retain matching known legacy profile");
+            CHECK(rf_report_caps(raw ^ RF_CAP_KEY_ACK, 0, 0, known) == (raw ^ RF_CAP_KEY_ACK),
+                  "do not reuse a different profile");
         }
     }
     /* Exact keyboard name, before and after the first stock HID packet. */

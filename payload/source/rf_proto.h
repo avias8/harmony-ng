@@ -300,30 +300,45 @@
 #define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
 #define RF_CAP_BUTTON_LAYOUT       0x0400  /* supports width/icon-only/confirm in BUTTON_ICON + RF_MSG_CONFIRM_KEY */
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
-#define RF_CAP_DEVICE_LAYOUT       0x8000  /* device commands in groups, nav keys hidden: RF_MSG_DEVICE_CMD_META */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
 #define RF_CAP_LONG_PRESS          0x2000  /* remote sends press/hold/release on screen buttons and supports long/double flags */
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
-/* VERSION_REPORT payload[7] carries an extension marker and independent pairing bits.
- * Byte 6 stays the libc ID. Preserve upstream's 16-bit flags on the wire. */
+#define RF_CAP_BUTTON_LABELS       0x8000u  /* NAME_TAIL_CHUNK kind 2 */
+/* VERSION_REPORT byte 7 preserves the pairing flags introduced in the fork.
+ * Byte 8 explicitly marks independent device layouts. Older receivers ignore
+ * this byte. No untagged upstream bit can add a pairing capability. */
 #define RF_CAP_BT_PAIRING          0x10000u
 #define RF_CAP_NET_PAIR            0x20000u
+#define RF_CAP_DEVICE_LAYOUT       0x40000u  /* RF_MSG_DEVICE_CMD_META */
 #define RF_CAP_EXT_TAG             0xA0u
+#define RF_CAP_LAYOUT_TAG          0xD1u
 #define RF_CAP_EXT_PAIR_MASK       (RF_CAP_NET_PAIR | RF_CAP_BT_PAIRING)
+#define RF_CAP_ALL_MASK            (0xffffu | RF_CAP_EXT_PAIR_MASK | RF_CAP_DEVICE_LAYOUT)
 
-static inline uint32_t rf_report_caps(uint16_t raw, uint8_t extension) {
-    if ((extension & 0xfc) == RF_CAP_EXT_TAG)
-        return raw | (((uint32_t)extension << 16) & RF_CAP_EXT_PAIR_MASK);
-    /* Earlier fork handsets advertised device layout together with pairing in
-     * bits 13/14. Upstream never advertised layout with those bits. */
-    if (raw & RF_CAP_DEVICE_LAYOUT) {
-        uint32_t result = raw & ~(RF_CAP_LONG_PRESS | RF_CAP_KEY_ACK);
-        if (!extension) {
-            if (raw & 0x2000) result |= RF_CAP_BT_PAIRING;
-            if (raw & 0x4000) result |= RF_CAP_NET_PAIR;
-        }
-        return result;
+/* In version files written before the label change, 0x8000 in schema 1
+ * unambiguously meant device layouts. Unversioned files can be upstream. */
+static inline uint32_t rf_caps_from_schema1(uint32_t caps) {
+    return (caps & RF_CAP_BUTTON_LABELS) ?
+        (caps & ~RF_CAP_BUTTON_LABELS) | RF_CAP_DEVICE_LAYOUT : caps;
+}
+
+static inline uint32_t rf_report_caps(uint16_t raw, uint8_t extension, uint8_t layout,
+                                      uint32_t same_version_caps) {
+    if ((extension & 0xfc) == RF_CAP_EXT_TAG) {
+        uint32_t caps = raw | (((uint32_t)extension << 16) & RF_CAP_EXT_PAIR_MASK);
+        if (layout == RF_CAP_LAYOUT_TAG) return caps | RF_CAP_DEVICE_LAYOUT;
+        if (layout == 0) return rf_caps_from_schema1(caps);
+        return caps & ~RF_CAP_BUTTON_LABELS;
+    }
+    /* An untagged report is the upstream format. Only retain a known older
+     * fork handset's normalized profile if its report matches exactly. */
+    if (!extension && !layout && (same_version_caps & RF_CAP_DEVICE_LAYOUT) &&
+        !(same_version_caps & (RF_CAP_LONG_PRESS | RF_CAP_KEY_ACK | RF_CAP_BUTTON_LABELS))) {
+        uint16_t old = (same_version_caps & 0xffffu) | RF_CAP_BUTTON_LABELS;
+        if (same_version_caps & RF_CAP_BT_PAIRING) old |= RF_CAP_LONG_PRESS;
+        if (same_version_caps & RF_CAP_NET_PAIR) old |= RF_CAP_KEY_ACK;
+        if (raw == old) return same_version_caps;
     }
     return raw;
 }

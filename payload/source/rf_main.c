@@ -362,10 +362,13 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t min = f->payload[1];
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
-            uint32_t caps = rf_report_caps((uint16_t)(f->payload[4] | (f->payload[5] << 8)), f->payload[7]);
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
             snprintf(new_ver, sizeof(new_ver), "%u.%u.%u", maj, min, pat);
+            uint32_t previous = strcmp(g_remote_versions[idx].sw_version, new_ver) == 0
+                                    ? g_remote_versions[idx].caps : 0;
+            uint32_t caps = rf_report_caps((uint16_t)(f->payload[4] | (f->payload[5] << 8)),
+                                           f->payload[7], f->payload[8], previous);
             /* The file is read back at start; the remote reports every 24 h and on every link,
              * so rewrite it only when something in it changed */
             bool ver_changed = strcmp(g_remote_versions[idx].sw_version, new_ver) != 0 ||

@@ -272,7 +272,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x29` | `RF_MSG_OTA_REQUEST` | Remote -> Hub | The remote asks the Hub to start an RF OTA (Settings, Firmware Update). The Hub's ACK status: `0x00` started, `0x01` could not start, `0x02` busy (an update is already running or being prepared) |
 | `0x2A` | `RF_MSG_UPDATE_NOTIFY` | Hub -> Remote | A config or firmware update is waiting for the remote: flags (byte 0: bit 0 = the Hub's config version differs from the remote's, bit 1 = the Hub has a newer remote firmware), Hub config version (1), firmware version major, minor, patch (2-4). Sent after a version report and by `/api/rf/push-config`, only when a flag is set; the remote ACKs it |
 | `0x2B` | `RF_MSG_ACT_DEVICES_CHUNK` | Hub -> Remote | Devices one activity uses (ACK'd); sent only to remotes that report `RF_CAP_ACT_DEVICES` |
-| `0x2C` | `RF_MSG_NAME_TAIL_CHUNK` | Hub -> Remote | Rest of an activity or device name (ACK'd); sent only to remotes that report `RF_CAP_LONG_NAMES` |
+| `0x2C` | `RF_MSG_NAME_TAIL_CHUNK` | Hub -> Remote | Rest of an activity/device name or on-screen button label (ACK'd); capability-gated (see below) |
 | `0x2D` | `RF_MSG_HELP_REQUEST` | Remote -> Hub | Help: repair the running activity |
 | `0x2E` | `RF_MSG_HELP_STATUS` | Hub -> Remote | Help progress, or a device to ask about (ACK'd except a repeated "started"); sent only in reply to `RF_MSG_HELP_REQUEST` |
 | `0x2F` | `RF_MSG_HELP_ANSWER` | Remote -> Hub | Help: whether a device is on (ACK'd) |
@@ -328,14 +328,8 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `RF_BTN_FLAG_HAS_LONG` / `RF_BTN_FLAG_HAS_DOUBLE` in `RF_MSG_BUTTON_ICON`.
   - `0x40` (`RF_CAP_KEY_ACK`, `0x4000`): remote supports `RF_SET_KEY_ACK_ENABLED` and sets
     `RF_FLAG_ACK_REQ` on `RF_MSG_BUTTON_PRESS` frames (with 1 retry after 45 ms timeout).
-  - `0x80` (`RF_CAP_DEVICE_LAYOUT`, `0x8000`): draws a device's commands in groups and leaves out
-    those on its nav keys: understands `RF_MSG_DEVICE_CMD_META`.
-
-  Byte 7 carries the extension tag 0xA0 plus 0x01 for Bluetooth pairing and 0x02 for network
-  pairing. The Hub stores those two flags as bits 16 and 17. A zero extension with the layout
-  bit set identifies earlier fork reports, where bits 13 and 14 meant Bluetooth and network
-  pairing. Without the layout bit the upstream definitions apply. Unknown extensions never
-  grant pairing features.
+  - `0x80` (`RF_CAP_BUTTON_LABELS`, `0x8000`) accepts kind 2 of `RF_MSG_NAME_TAIL_CHUNK`,
+    extending on-screen and favourite labels to 64 UTF-8 bytes plus NUL.
 - `payload[6]`: The shared C library of the remote's root file system (`RF_LIBC_ID`), sent only
   with the Linux 6.18 kernel (with `RF_CAP_TIME64_KERNEL`): uClibc-ng `1.0.N` is `N` (1 to 254),
   read from the link `/lib/libc.so.0` -> `libuClibc-<version>.so` when `/lib` also has
@@ -348,6 +342,20 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   has no symbol versions, and a shared-library build linked against a newer one may need a
   symbol an older one lacks. A version, not a capability bit, for that reason. The Hub keeps it
   in memory only: until the first report after a `hub_rf` start, a remote gets the static image.
+
+- `payload[7]` carries the fork tag `0xA0` plus 1 for Bluetooth pairing and 2 for
+  network pairing. The Hub stores these as bits 16 and 17.
+- `payload[8]` equal to `0xD1` with that tag declares grouped device layouts
+  (`RF_MSG_DEVICE_CMD_META`, bit 18 in the Hub). With both bytes present, the
+  first 16 bits retain their upstream meanings.
+
+An older tagged report with a zero layout byte used bit 15 for layouts and
+lacks extended labels. The Hub converts those reports and its schema 1 cache
+entries to separate flags, saved as `caps_schema` 2. Untagged reports follow
+upstream conventions. The only exception is a previously identified legacy
+handset in the same slot with matching software version and matching flags.
+An ambiguous, unversioned record cannot establish pairing support. These
+feature hints convey no permissions.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -468,10 +476,17 @@ sends the pending key, not `OK`'s own action. Confirm Switch (`payload[8]` of
 
 #### `RF_MSG_NAME_TAIL_CHUNK` (`0x2C`)
 Follows an `RF_MSG_ACTIVITY_LIST_CHUNK` or `RF_MSG_DEVICE_LIST_CHUNK` whose name didn't fit, one frame per 22 bytes of the rest of the name. Names are up to 39 bytes (`RF_NAME_SIZE`); older remotes keep the part in the list chunk.
-- `payload[0]`: `0` activity, `1` device
-- `payload[1]`: Activity or device index
+- `payload[0]`: `0` activity, `1` device, `2` on-screen button/favourite label
+- `payload[1]`: Activity, device or button-list index
 - `payload[2]`: Offset of this part in the name
 - `payload[3..24]`: Name bytes, NUL-padded
+
+Kinds 0/1 require `RF_CAP_LONG_NAMES`. Kind 2 requires `RF_CAP_BUTTON_LABELS`; its
+first offset is zero, replacing the unchanged 12-byte base label, and subsequent offsets
+advance by 22. Hard-key labels and fragments leaving a gap are rejected. Labels are bounded
+to 64 UTF-8 bytes; activity/device names to 39. Final truncation keeps whole code points,
+while fragments can split a code point and are reassembled before display. Older remotes
+receive only the original base label.
 
 #### Help: `RF_MSG_HELP_REQUEST` (`0x2D`), `RF_MSG_HELP_STATUS` (`0x2E`), `RF_MSG_HELP_ANSWER` (`0x2F`)
 Help re-sends the running activity's commands except power toggles, then asks about each device whose only power command is a toggle. The Hub sends `RF_MSG_HELP_STATUS` only to a remote that asked, so no capability bit is needed.
@@ -567,7 +582,7 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[17]`: No-Screen Mode (`1` on, `0` off)
 - `payload[18]`: Capacitive Buttons (`1` enabled, `2` disabled)
 - `payload[19]`: Debug Logging (`1` on, `2` off)
-- `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it)
+- `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
 - `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful; `0` keeps the remote's choice)
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Physical Button Nav (`1` on, `0` off)

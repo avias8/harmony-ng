@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """build/kernel6/modprobe.sh: the Linux 6.18 Hub system's modprobe (and the kernel's on-demand
 loader). A name resolves through modules.dep (dashes and underscores alike) or modules.alias, the
-needs load first, and a name that is not there fails without loading anything. A module of a kernel
-module package (kpkg.index) loads from that package when it is installed for the root file system's
-kernel build (/cache/kernel6/pkg/<build>/<package>/modules/), and fails before anything loads when
-it is not (docs/KERNEL_PACKAGES.md). IPv6 loads only with its opt-in marker."""
+needs load first, and a name that is not there fails without loading anything. IPv6 loads only with
+its opt-in marker, and then with addresses that do not carry the MAC. A module of a kernel module
+package (kpkg.index) loads from that package when it is installed for the root file system's kernel
+build (/cache/kernel6/pkg/<build>/<package>/modules/), and fails before anything loads when it is
+not (docs/KERNEL_PACKAGES.md)."""
 
 from __future__ import annotations
 
@@ -60,7 +61,9 @@ class ModprobeScript(unittest.TestCase):
                   "kernel/net/802/stp.ko", "kernel/net/llc/llc.ko",
                   "kernel/drivers/bluetooth/hci_uart.ko", "kernel/net/bluetooth/bluetooth.ko",
                   "kernel/drivers/net/wireless/rtw88/rtw88_8822bu.ko", "kernel/drivers/net/wireless/rtw88/rtw88_usb.ko",
-                  "kernel/drivers/net/wireless/rtw88/rtw88_core.ko", "kernel/drivers/usb/core/usbcore.ko"):
+                  "kernel/drivers/net/wireless/rtw88/rtw88_core.ko", "kernel/drivers/usb/core/usbcore.ko",
+                  "kernel/net/ipv6/ipv6.ko", "kernel/lib/crypto/libsha1.ko",
+                  "kernel/net/bridge/bridge.ko", "kernel/net/802/stp.ko", "kernel/net/llc/llc.ko"):
             (self.mods / m).parent.mkdir(parents=True, exist_ok=True)
             (self.mods / m).write_bytes(b"")
         self.kpkg = r / "kpkg"
@@ -72,8 +75,9 @@ class ModprobeScript(unittest.TestCase):
         stub.mkdir()
         self.log = r / "calls"
         self.paths = r / "paths"
-        # the file's name, then its parameters if any
-        (stub / "insmod").write_text(f"#!/bin/sh\necho \"$1\" >> '{self.paths}'\nf=${{1##*/}}; shift\necho \"insmod $f${{*:+ $*}}\" >> '{self.log}'\n")
+        # the file's name (then its parameters if any), and the path it was loaded from
+        (stub / "insmod").write_text(f"#!/bin/sh\necho \"$1\" >> '{self.paths}'\n"
+                                     f"f=${{1##*/}}; shift\necho \"insmod $f${{*:+ $*}}\" >> '{self.log}'\n")
         (stub / "insmod").chmod(0o755)
         (stub / "rmmod").write_text(f"#!/bin/sh\necho rmmod \"$1\" >> '{self.log}'\n")
         (stub / "rmmod").chmod(0o755)
@@ -92,8 +96,9 @@ class ModprobeScript(unittest.TestCase):
             (d / "addr_gen_mode").write_text("0\n")
             (d / "disable_ipv6").write_text("1\n")
         self.env = dict(os.environ, PATH=f"{stub}:/usr/bin:/bin", MODPROBE_DIR=str(self.mods),
-                        MODPROBE_LOADED=str(loaded), MODPROBE_KPKG=str(self.kpkg), MODPROBE_PKGS=str(self.pkgs), MODPROBE_IPV6_FLAG=str(self.flag),
-                        MODPROBE_SYS=str(self.sys), MODPROBE_SYSCTL=str(self.sysctl))
+                        MODPROBE_LOADED=str(loaded), MODPROBE_IPV6_FLAG=str(self.flag),
+                        MODPROBE_SYS=str(self.sys), MODPROBE_SYSCTL=str(self.sysctl),
+                        MODPROBE_KPKG=str(self.kpkg), MODPROBE_PKGS=str(self.pkgs))
 
     def tearDown(self):
         self.tmp.cleanup()
