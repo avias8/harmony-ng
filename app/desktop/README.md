@@ -133,7 +133,8 @@ image, as on iOS. Unidentified remotes use the shared drawings.
 Windows preview builds use the pinned photo set. Source credits are in
 `Start Here.txt`. Third-party images are separate from the code license.
 Redistribution rights for the Logitech and Newegg images are unconfirmed.
-For a drawings-only build, leave `HNG_REMOTE_PHOTOS` unset. Cargo rebuilds when
+Linux debug builds use the in-tree photos. For a Linux release with drawn handset cards,
+leave `HNG_REMOTE_PHOTOS` unset. Cargo rebuilds when
 the variable changes.
 
 ### Simulated walkthroughs

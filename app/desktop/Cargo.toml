@@ -64,3 +64,9 @@ gpui_platform = { version = "0.3", features = ["font-kit"] }
 # Both Linux window systems are opt-in in GPUI 0.3. Without them it starts headless.
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
+# Same Linux async runtime and keyring already used by GPUI.
+oo7 = { version = "0.7.3", default-features = false, features = ["async-std", "native_crypto"] }
+smol = "2"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = "3"

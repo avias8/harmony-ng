@@ -6,7 +6,11 @@ fn main() {
     if target.ends_with("apple-darwin") {
         device_library(&target);
     }
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var_os("HNG_REMOTE_PHOTOS").is_none() {
+    // Use the checked-in handset artwork for Linux development. Distribution
+    // builds retain explicit photo staging until redistribution is cleared.
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let local_linux = os == "linux" && std::env::var("PROFILE").as_deref() == Ok("debug");
+    if (os == "macos" || local_linux) && std::env::var_os("HNG_REMOTE_PHOTOS").is_none() {
         std::env::set_var("HNG_REMOTE_PHOTOS", std::fs::canonicalize("../gpui-ios/assets/products").unwrap());
     }
     input_image();

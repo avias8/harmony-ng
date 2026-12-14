@@ -328,7 +328,7 @@ impl Companion {
             set(&app.address, &address, cx);
             app.connect(cx);
         } else {
-            app.discover_for_startup(cfg!(windows), cx);
+            app.discover_for_startup(account_form::supports_saved(CLIENT), cx);
             window.focus(&app.address.read(cx).focus_handle(cx), cx);
         }
         cx.spawn(async move |weak, cx| loop {
@@ -444,7 +444,7 @@ impl Companion {
                 .spawn(async move {
                     let found = discover::discover(discover::LISTEN);
                     let preferred = if startup {
-                        account::desktop(CLIENT).startup_hub(&found)
+                        account_form::accounts(CLIENT).startup_hub(&found)
                     } else {
                         None
                     };
@@ -568,18 +568,49 @@ impl Companion {
         }
         self.forget = None;
         if self.saved.take().is_none() {
-            match account::desktop(CLIENT).profiles() {
-                Ok(profiles) => self.saved = Some(profiles),
-                Err(e) => self.problem = Some(e.message().into()),
-            }
+            self.update_saved(None, cx);
         }
         cx.notify();
+    }
+    // Secret Service and the Flatpak portal can wait for the desktop.
+    // Keep that work off the event thread and discard stale replies.
+    fn update_saved(&mut self, remove: Option<account::Profile>, cx: &mut Context<Self>) {
+        let session = self.session;
+        self.pending = Some("Checking saved accounts…");
+        self.problem = None;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let accounts = account_form::accounts(CLIENT);
+                    if let Some(item) = remove {
+                        accounts.forget(&item)?;
+                    }
+                    accounts.profiles()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if session != this.session {
+                    return;
+                }
+                this.pending = None;
+                match result {
+                    Ok(profiles) => this.saved = Some(profiles),
+                    Err(e) => {
+                        this.saved = None;
+                        this.problem = Some(e.message().into());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
     fn forget_account(&mut self, item: account::Profile, cx: &mut Context<Self>) {
         if self.preview_only || self.pending.is_some() || self.login.is_some() {
             return;
         }
-        let Some(saved) = self.saved.as_mut() else {
+        let Some(saved) = self.saved.as_ref() else {
             return;
         };
         if !saved.contains(&item) {
@@ -589,10 +620,7 @@ impl Companion {
             self.forget = Some(item)
         } else {
             self.forget = None;
-            match account::desktop(CLIENT).forget(&item) {
-                Ok(()) => saved.retain(|p| p != &item),
-                Err(e) => self.problem = Some(e.message().into()),
-            }
+            self.update_saved(Some(item), cx);
         }
         cx.notify()
     }

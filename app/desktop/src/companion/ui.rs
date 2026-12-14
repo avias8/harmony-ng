@@ -282,7 +282,7 @@ impl Companion {
                 .when(enabled,|v|v.child(stack().gap_2().child(caption("HUB ADDRESS")).child(self.address.clone())))
                 .when(!enabled,|v|v.child(small("Checking the selected Hub…")))
                 .child(small("Enter a local Hub or a trusted HTTPS address. HTTP defaults to 8089 and HTTPS to 443. You can specify a port."));
-            if cfg!(windows) && enabled {
+            if account_form::supports_saved(CLIENT) && enabled {
                 content = content.child(line().child(account_form::action(
                     "saved-hubs",
                     if self.saved.is_some() {

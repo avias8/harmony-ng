@@ -1,4 +1,4 @@
-//! Single-origin REST and WebSocket sessions. Windows may retain a verified per-Hub grant.
+//! Single-origin REST and WebSocket sessions. Companion may retain a verified per-Hub grant.
 //! Do not follow redirects, consult proxy settings, or log server bodies.
 use crate::model::{Command, Hub, State};
 use hng_core::hub::{
@@ -322,7 +322,7 @@ impl Client {
     }
     pub fn logout(self) -> Result<()> {
         if let Some(a) = &self.access {
-            return account::desktop(ClientApp::Companion)
+            return hng_desktop::account_form::accounts(ClientApp::Companion)
                 .sign_out(a)
                 .map_err(Error::Account);
         }
