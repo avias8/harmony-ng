@@ -4,6 +4,9 @@
 Creates golden and rolling tar backups of Harmony Hub configuration over SSH.
 Based on build/backup_hub.sh.
 
+For a full Logitech backup instead, use --backup-only --hub-ip ADDRESS.
+Use --verify FILE.tar to check that copy offline. Both use backup_stock.py.
+
 Features:
 - Auto-detects SSH keys (~/.ssh/harmony_owner_*, id_ed25519)
 - Automatically stages RAM BusyBox (/tmp/busybox) if Hub stock BusyBox lacks tar
@@ -32,6 +35,16 @@ from collections.abc import Callable
 _HK_DIR = pathlib.Path(__file__).resolve().parent
 if str(_HK_DIR) not in sys.path:
     sys.path.append(str(_HK_DIR))
+if __name__ == "__main__" and any(
+    option.split("=", 1)[0] in ("--backup-only", "--hub-ip", "--verify") for option in sys.argv[1:]
+):
+    # Never send a stock request through the configuration backup or its default host.
+    if sys.version_info < (3, 10):
+        sys.exit("Stock backups require Python 3.10 or newer.")
+    from backup_stock import main as stock_backup_main
+
+    sys.exit(stock_backup_main())
+
 import ssh_hostkeys  # noqa: E402
 
 
@@ -396,7 +409,10 @@ def backup_hub(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Create tar backups of Logitech Harmony Hub over SSH")
+    parser = argparse.ArgumentParser(
+        description="Back up an installed Harmony-NG configuration over SSH.",
+        epilog="Stock Logitech Hub? Use --backup-only --hub-ip ADDRESS, or --verify FILE.tar offline.",
+    )
     parser.add_argument("host", nargs="?", default="192.168.1.1", help="Harmony Hub IP address (default: 192.168.1.1)")
     parser.add_argument("--user", default="root", help="SSH username (default: root)")
     parser.add_argument("--key", help="Path to SSH private key")
