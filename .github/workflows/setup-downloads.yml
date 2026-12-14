@@ -28,45 +28,61 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
-      - name: Build pinned USB installer
+      - name: Stage handset photos and download pinned runtime
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -B app/desktop/scripts/windows_release.py photos --folder app/desktop/target/remote-photos
+          photos_dir=$(python -c "import pathlib; print(pathlib.Path('app/desktop/target/remote-photos').resolve())")
+          echo "HNG_REMOTE_PHOTOS=$photos_dir" >> "$GITHUB_ENV"
+          hub_ver=$(tr -d '[:space:]' < app/desktop/assets/hub-version.txt)
+          gh release download "setup-runtime-v${hub_ver}" --repo "${{ github.repository }}" --pattern "setup-runtime-v${hub_ver}.zip" --dir inputs
+      - name: Build pinned update-only helper
         shell: bash
         run: |
+          set -euo pipefail
           python -m pip install pyinstaller==6.22.0
           if [ "${{ runner.os }}" = "macOS" ]; then
-            python -B app/desktop/scripts/build_remote_helper.py --target-arch "${{ matrix.arch }}"
+            python -B app/desktop/scripts/upgrade_runtime.py helper --source inputs --arch "${{ matrix.arch }}"
           else
-            python -B app/desktop/scripts/build_remote_helper.py
+            python -B app/desktop/scripts/upgrade_runtime.py helper --source inputs
           fi
-          echo "HNG_REMOTE_SHA256=$(cat app/desktop/target/remote/sha256)" >> "$GITHUB_ENV"
-      - name: Check USB install safeguards without hardware
-        run: python -B app/desktop/scripts/test_remote_install.py
+          echo "HNG_REMOTE_SHA256=$(tr -d '[:space:]' < app/desktop/target/upgrade-helper/sha256)" >> "$GITHUB_ENV"
+      - name: Check safeguards without hardware
+        run: |
+          python -B app/desktop/scripts/test_package_setup.py
+          python -B app/desktop/scripts/test_remote_update.py
+          python -B app/desktop/scripts/test_windows_release.py
       - name: Test shared libraries
-        run: cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --lib
+        run: cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
       - name: Test Setup
-        run: cargo test --locked --manifest-path app/desktop/Cargo.toml
+        run: cargo test --locked --manifest-path app/desktop/Cargo.toml --features owner-setup -- --skip live_scan
       - name: Lint Setup
-        run: cargo clippy --locked --manifest-path app/desktop/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path app/desktop/Cargo.toml --features owner-setup --all-targets -- -D warnings
       - name: Build Windows Setup
         if: runner.os == 'Windows'
-        run: cargo build --locked --release --manifest-path app/desktop/Cargo.toml
+        run: cargo build --locked --release --manifest-path app/desktop/Cargo.toml --features owner-setup
       - name: Build and ad hoc sign Mac Setup
         if: runner.os == 'macOS'
-        run: sh app/desktop/scripts/build-mac.sh --arch "${{ matrix.arch }}"
-      - name: Test packaging safeguards
-        run: python -B app/desktop/scripts/test_package_setup.py
+        shell: bash
+        run: sh app/desktop/scripts/build-mac.sh --owner-setup --arch "${{ matrix.arch }}"
       - name: Package Setup and check the extracted download
         shell: bash
         run: |
+          set -euo pipefail
           if [ "${{ runner.os }}" = "macOS" ]; then
-            python -B app/desktop/scripts/package_setup.py --output setup-downloads --arch "${{ matrix.arch }}"
+            python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source inputs --output setup-downloads --arch "${{ matrix.arch }}"
           else
-            python -B app/desktop/scripts/package_setup.py --output setup-downloads
+            python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source inputs --output setup-downloads
           fi
       - name: Save candidate and checksum for review
         uses: actions/upload-artifact@v7
