@@ -126,12 +126,30 @@ pub struct OnHub {
     pub platform: Option<String>,
     #[serde(default)]
     pub ipv6_available: bool,
+    #[serde(deserialize_with = "installed_plugins")]
     pub plugins: Vec<Installed>,
     /// Plugin ids available offline from this firmware, including removed ones.
     #[serde(default)]
     pub bundled: Vec<String>,
     #[serde(default)]
     pub storage: Option<Storage>,
+}
+
+// Catalog merging coalesces offers by ID. Reject ambiguous *installed*
+// identities before a row, removal or update plan can be produced.
+fn installed_plugins<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Vec<Installed>, D::Error> {
+    let plugins = Vec::<Installed>::deserialize(input)?;
+    let mut ids = std::collections::HashSet::with_capacity(plugins.len());
+    for plugin in &plugins {
+        if plugin.id.trim().is_empty() || !ids.insert(plugin.id.as_str()) {
+            return Err(serde::de::Error::custom(
+                "Missing or duplicate installed plugin ID",
+            ));
+        }
+    }
+    Ok(plugins)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

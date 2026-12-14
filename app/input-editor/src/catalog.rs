@@ -12,12 +12,8 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
     let market =
         api::read_marketplace(200, request["market"].to_string().as_bytes()).unwrap_or_default();
     let mut rows = vec![];
-    let mut ids = std::collections::HashSet::new();
     for entry in p::release_library(market, &hub) {
         let Some(kind) = entry.kind() else { continue };
-        if !ids.insert(entry.id().to_string()) {
-            return Err("Duplicate plugin ID".into());
-        }
         let mut actions = vec![];
         let mut state = String::new();
         let mut origin = String::new();
@@ -113,4 +109,23 @@ fn native_shelf_withholds_install_on_storage_shortage() {
         .unwrap();
     assert_eq!(apple["fit"], "Not enough space");
     assert_eq!(apple["actions"], json!([]));
+}
+
+#[test]
+fn duplicate_installed_ids_cannot_offer_write_plans() {
+    // The release library intentionally collapses overlapping offers. Installed
+    // rows must be checked before that merge or one could hide the other.
+    for id in ["local-only", "apple-tv", PS3_BD_REMOTE_ID, "harmony-matter"] {
+        let first = json!({"id":id, "name":"First", "version":"1.0.0"});
+        let second = json!({"id":id, "name":"Other", "version":"2.0.0"});
+        for plugins in [
+            json!([first, first]),
+            json!([first, second]),
+            json!([second, first]),
+        ] {
+            let request = json!({"hub":{"plugins":plugins, "bundled":[PS3_BD_REMOTE_ID]}});
+            assert!(catalog(&request).is_err(), "ambiguous inventory for {id}");
+            assert!(serde_json::from_value::<OnHub>(request["hub"].clone()).is_err());
+        }
+    }
 }

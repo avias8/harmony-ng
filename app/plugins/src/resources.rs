@@ -57,9 +57,7 @@ impl OnHub {
             };
             hub.resources
                 .installed
-                .entry(id.into())
-                .and_modify(|p| *p = (None, None))
-                .or_insert((row["size_bytes"].as_u64(), rss));
+                .insert(id.into(), (row["size_bytes"].as_u64(), rss));
         }
         hub.resources.memory = memory(raw);
         Ok(hub)
