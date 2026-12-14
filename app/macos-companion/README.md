@@ -7,10 +7,11 @@ for the Bitwarden URI and signing requirements. Only a signed build with the ass
 
 ## Install the Mac preview
 
-- **Native SwiftUI Companion `1.0` (Apple silicon, notarized, macOS 14+):** [Download Harmony-NG Companion 1.0 for Apple silicon](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Release notes and checksums](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1)
-- **Universal GPUI Companion `0.3.0` (Apple silicon + Intel `x86_64`, Developer ID signed / unnotarized, macOS 12+):** Included in [`apple-0.60.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1) alongside Mac Setup `0.60.0`.
+- [Native SwiftUI Companion 0.60.0](https://github.com/avias8/harmony-ng/releases/download/apple-pebble-0.60.0-preview.2/Harmony-NG-Companion-Native-0.60.0-macOS-universal-unnotarized.zip) supports Apple silicon and Intel on macOS 14 and later.
+- [GPUI Companion 0.60.0](https://github.com/avias8/harmony-ng/releases/download/apple-pebble-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-macOS-universal-unnotarized.zip) supports Apple silicon and Intel on macOS 12 and later.
+- [Earlier notarized SwiftUI 1.0 DMG](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) is available for Apple silicon.
 
-Both native SwiftUI and universal GPUI previews support unified `1–63` `[A-Za-z0-9_.@+-]` usernames (including email addresses) and `unitID`-bound Keychain token storage across macOS Hubs. Open the disk image and drag Harmony-NG Companion to Applications. Back up your Hub configuration before trying edits.
+The [0.60 preview](https://github.com/avias8/harmony-ng/releases/tag/apple-pebble-0.60.0-preview.2) uses the desktop suite version. Both ZIPs are Developer ID signed and unnotarized. [Verify the download](../../APPLE-INSTALL.md#apple-and-pebble-060-preview-2) before opening. Use manual sign-in. Remembered access uses each app’s own Keychain storage. Back up your Hub configuration before editing equipment.
 
 ## Build and run
 

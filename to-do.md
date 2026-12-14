@@ -1,15 +1,16 @@
 # Mac & Apple Auth / Setup Release To-Do
 
-`staging/mac-setup-0.60` has been consolidated into `main`, and [`apple-0.60.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1) published the unnotarized universal (`arm64` + `x86_64`) Mac Setup `0.60.0`, GPUI Companion `0.3.0`, and Apple Mobile `0.60.0` source kit. Remaining items below track final notarization, AASA watchOS bundle ID association, hardware smoke tests, and notarized Companion/TestFlight releases.
+[Apple and Pebble 0.60 Preview 2](https://github.com/avias8/harmony-ng/releases/tag/apple-pebble-0.60.0-preview.2) includes universal Mac Setup, GPUI Companion and SwiftUI Companion, plus the mobile source kit and the verified Pebble package. [Preview 1](https://github.com/avias8/harmony-ng/releases/tag/apple-0.60.0-preview.1) remains available.
 
-## Local validation on 2026-12-14
+## Validation on 2026-12-14
 
-- Desktop tests passed on Apple silicon and x86_64 under Rosetta (138 passed and seven skipped on each), as did AppleHubKit (24), native Mac Companion (9), GPUI iOS host tests (86), visionOS host tests (6), tvOS simulator (19) and watchOS simulator (30). The unsigned iOS archive embeds the Watch app. The visionOS target built for a generic destination.
-- Local universal builds contain arm64 and x86_64 for Setup 0.60.0, GPUI Companion 0.3.0 and native Mac Companion. Setup and GPUI Companion passed version checks on both slices. Native Intel hardware and release packages remain unverified.
-- The Mac Setup tests cover the shared account form, AutoFill field transfer, password retention and switching between Plugins and Remotes. The native Apple Passwords sheet and recovery still require manual checks.
-- Saved access uses the factory ID from authenticated status. Address changes require the matching factory Bonjour hostname or unambiguous IPv4 resolution on a trusted network, with the same scheme and port. Unconfirmed routing can require another sign-in.
-- The checkout passes the AutoFill configuration check. Both the website and Apple CDN lack `ZAKNS6KQRV.com.avias8.harmonyng.watchkitapp`. Repeat the live check after the association file is updated.
-- Distribution tasks below remain open. Owner Setup packaging needs the matching runtime and packaging tools. Signing, notarization, hardware checks and distribution require a separate release pass.
+- Mac revision `19cbc33a` integrates the 0.60 desktop work through `39b02f4d`. The combined desktop configuration passed 140 tests on Apple silicon and 140 under Rosetta. Four optional cases were excluded on each run. The local Pebble file check passed separately on both architectures.
+- All three universal Mac ZIPs passed strict signature verification on both slices. Setup checked 53 pinned files and rejected incorrect or missing inputs. This Developer ID preview is unnotarized. The existing-Hub build excludes factory installation, login recovery and remote firmware updates.
+- Native Companion passed 14 tests, AppleHubKit 31 and the shared editor 30. The Swift bridge checked all 51 PS3 hotspots and touchscreen restoration.
+- The packaged mobile source at `da677bca` passed 87 mobile Rust tests, 29 AppleHubKit tests, 14 Device Library tests and 27 editor tests. Its iOS, embedded watchOS and tvOS Release simulator builds passed.
+- Simulated Hubs passed 32 tests on each of the 40 mm and 46 mm Watch simulators and 20 on the Apple TV simulator. The integrated iOS and Watch 1.0.0 (19) beta is testing. Apple TV 1.0.0 (6) replaced (5) in external beta review. Both App Store versions are saved drafts.
+- The checkout passed the AutoFill configuration check. The origin and Apple CDN both lack `ZAKNS6KQRV.com.avias8.harmonyng.watchkitapp`. Check again after the website owner adds the embedded identifier.
+- Pending work includes real-device checks, a physical Intel Mac, Mac notarization and live Watch AutoFill. The preview does not validate physical Hub or remote firmware updates.
 
 ---
 
@@ -45,7 +46,7 @@
   - First-account setup (`plugin_screen.rs`) pre-fills `admin`, accepts email usernames (`user+home@example.com`), and uses `TextContentType::Password` so iOS does not trigger premature Apple Passwords save sheets before Hub confirmation.
   - Main sign-in (`sign_in_screen.rs`) fills cleanly from Apple Passwords AutoFill, trims whitespace, stores the issued PAT behind Face ID / Touch ID Keychain access control, and shows upgrade guidance if targeting older 31-byte Hub firmware.
 - [x] Adopt `unitID`-bound Keychain lookup (matching `HubKeychain` `unitID` helpers) so DHCP IP changes keep saved logins without risking token replay to another unit at a reused IP.
-- [ ] Build, sign (with Associated Domains profile), and publish an updated IPA / TestFlight build.
+- [x] Sign the integrated iPhone, iPad and Watch build with Associated Domains and distribute it through TestFlight. Build 19 is in public testing.
 
 ## 5. tvOS, visionOS & watchOS (`app/tvos`, `app/visionos`, `app/watchos`)
 - [x] Run Swift test suites for `app/tvos`, `app/visionos`, and `app/watchos` against the updated `AppleHubKit` (`HubClient.login` trimming and `HubLogin.validUsername(_:)`).
@@ -53,7 +54,9 @@
   - `app/tvos/TV/Session.swift`
   - `app/visionos/Vision/Core/Session.swift`
   - `app/watchos/Watch/HubAccessStore.swift`
-- [ ] Rebuild and ship updated TestFlight / Xcode source archives (`Harmony-NG · Vision Pro` tokens are now also listed & revocable from Desktop Setup's **Other remembered apps** view).
+- [x] Package the iOS, watchOS and tvOS source kit and submit the updated builds for external beta testing.
+- [ ] Confirm Apple TV approval and availability to public testers.
+- [ ] Prepare a separate Vision Pro distribution candidate.
 
 ## 6. End-to-End Hardware Smoke Test (Setup → Companion → Recovery)
 - [ ] Enable Hub sign-in in Setup using an email username (e.g. `user+home@example.com`) and save the credential in Apple Passwords.
