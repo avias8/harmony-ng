@@ -1,4 +1,6 @@
 use super::*;
+#[path = "map_view.rs"]
+mod map_view;
 use crate::{
     icons::{device_icon, glyph, BLUE, LIGHT},
     remote_art, theme,
@@ -343,17 +345,23 @@ impl Panel {
                         ))
                     }
                     if rmt.kind == r::Kind::Ps3 {
-                        text = text.child(tag("PS3 input plugin", true))
+                        text = text.child(row().child(tag("PS3 input plugin", true)))
                     }
                     let mut actions = row();
-                    if !self.setup && can_map(rmt) {
+                    if rmt.kind == r::Kind::Ps3 || (!self.setup && can_map(rmt)) {
                         let rmt = rmt.clone();
                         actions = actions.child(self.button(
                             format!("map{i}"),
                             "Map buttons",
                             Style::Selected,
                             cx,
-                            move |_, cx| cx.emit(Event::Map(rmt.clone())),
+                            move |s, cx| {
+                                if rmt.kind == r::Kind::Ps3 {
+                                    s.map_input(rmt.clone(), cx)
+                                } else {
+                                    cx.emit(Event::Map(rmt.clone()))
+                                }
+                            },
                         ));
                     }
                     if let Some(identity) = hands.identity(rmt) {
@@ -368,8 +376,11 @@ impl Panel {
                             },
                         ));
                     }
-                    let art =
-                        remote_art::remote_image(rmt.display_model(), 116., |_| false, 0., false);
+                    let art = if rmt.kind == r::Kind::Ps3 {
+                        crate::input_art::thumbnail(116.)
+                    } else {
+                        remote_art::remote_image(rmt.display_model(), 116., |_| false, 0., false)
+                    };
                     body = body.child(
                         card().child(
                             line()
@@ -476,13 +487,17 @@ impl Panel {
                 "Plugin required"
             };
             let head = line()
-                .child(icon(if !device {
-                    "remote"
-                } else if e.id().contains("ps") {
-                    "games"
+                .child(if e.id() == sony {
+                    crate::input_art::thumbnail(82.)
                 } else {
-                    "box"
-                }))
+                    icon(if !device {
+                        "remote"
+                    } else if e.id().contains("ps") {
+                        "games"
+                    } else {
+                        "box"
+                    })
+                })
                 .child(
                     col()
                         .flex_1()
@@ -926,6 +941,7 @@ impl Panel {
                 },
                 self.overview(cx),
             ),
+            Screen::Input(e) => return self.input_view(e, cx),
             Screen::Network(f) => ("network", self.network_view(f, cx)),
             Screen::Plugins => ("plugins", self.plugin_rows(true, cx)),
             Screen::Brands(rows) => ("brands", self.results(None, rows, cx)),

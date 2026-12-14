@@ -193,6 +193,21 @@ static void test_remote_input(void) {
     cJSON *buttons = cJSON_GetObjectItem(def, "buttons");
     remote_input_t profile;
     assert(remote_input_parse(m, &profile));
+    cJSON *mapper = cJSON_GetObjectItem(def, "mapper");
+    cJSON_DeleteItemFromObject(mapper, "image");
+    /* Existing data still decodes, new installations require artwork. */
+    assert(remote_input_parse(m, &profile));
+    for (int i = 0; i < 2; i++) {
+        if (i) cJSON_AddStringToObject(mapper, "image", "unregistered");
+        char *missing = cJSON_PrintUnformatted(m);
+        write_file(SRC "/manifest.json", missing, 0);
+        free(missing);
+        sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json");
+        assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) != 0);
+        assert(strstr(err, "remote image") && plugin_mgr_is_running(BD_INPUT_ID));
+    }
+    cJSON_DeleteItemFromObject(mapper, "image");
+    cJSON_AddStringToObject(mapper, "image", BD_IMAGE_SHA256);
     cJSON_AddStringToObject(m, "entrypoint", "anything");
     assert(!remote_input_parse(m, &profile));
     cJSON_DeleteItemFromObject(m, "entrypoint");

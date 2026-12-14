@@ -8,8 +8,7 @@ mod edit;
 mod editor;
 use hng_desktop::icons;
 mod map_view;
-mod mapper;
-mod model;
+use hng_desktop::{mapper, model};
 mod ui;
 
 use api::{Client, Error, Event, Listener, Origin};
@@ -343,6 +342,14 @@ impl Companion {
     }
 
     fn open_equipment(&mut self, area: Area, cx: &mut Context<Self>) {
+        self.equipment_page(area, None, cx)
+    }
+    fn equipment_page(
+        &mut self,
+        area: Area,
+        remote: Option<remotes::Remote>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.may_operate() {
             return;
         }
@@ -365,7 +372,7 @@ impl Companion {
                 .clone()
         };
         let session = self.session;
-        let panel = cx.new(|cx| Panel::new(source, area, false, hub.name.clone(), cx));
+        let panel = cx.new(|cx| Panel::open(source, area, false, hub.name.clone(), remote, cx));
         cx.subscribe(&panel, move |this, entity, ev: &equipment::Event, cx| {
             if this.session != session || this.library.as_ref() != Some(&entity) {
                 return;

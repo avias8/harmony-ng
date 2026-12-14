@@ -1,5 +1,6 @@
 //! Native Devices and Remotes setup, shared by both desktop applications.
 mod archive;
+mod input;
 mod io;
 mod network;
 mod view;
@@ -74,6 +75,7 @@ enum Screen {
     Models(Item, Vec<Item>),
     Review(Profile, Vec<bool>),
     Network(Box<network::Form>),
+    Input(Box<input::Editor>),
     Confirm(Box<Action>),
 }
 pub struct Panel {
@@ -92,12 +94,23 @@ pub struct Panel {
     notice: Option<String>,
     changed: bool,
     wide: bool,
+    height: f32,
     loading_catalog: bool,
     generation: u64,
     model_list: Option<(Item, Vec<Item>)>,
 }
 impl Panel {
     pub fn new(link: Link, area: Area, setup: bool, hub: String, cx: &mut Context<Self>) -> Self {
+        Self::open(link, area, setup, hub, None, cx)
+    }
+    pub fn open(
+        link: Link,
+        area: Area,
+        setup: bool,
+        hub: String,
+        remote: Option<Remote>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let query = cx.new(|cx| TextField::new("Filter list", "Search by name", cx));
         cx.observe(&query, |_, _, cx| cx.notify()).detach();
         let mut panel = Self {
@@ -116,11 +129,16 @@ impl Panel {
             notice: None,
             changed: false,
             wide: true,
+            height: 800.,
             loading_catalog: false,
             generation: 0,
             model_list: None,
         };
-        panel.reload(cx);
+        if let Some(remote) = remote {
+            panel.map_input(remote, cx)
+        } else {
+            panel.reload(cx)
+        }
         panel
     }
     pub fn changed(&self) -> bool {
@@ -306,6 +324,7 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.height = window.viewport_size().height.into();
         self.wide = window.viewport_size().width >= gpui::px(780.);
         self.view(cx)
     }

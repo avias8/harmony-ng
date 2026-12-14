@@ -1,23 +1,30 @@
-# Map remote buttons in Companion
+# Map remote buttons in Setup and Companion
 
-Pair your remote in Setup. In desktop Companion, connect as a Hub administrator and
-choose **Remotes → Map buttons** on the handset you want to change. **Try demo**
-stores changes in memory until you close the demo.
+Connect as a Hub administrator. Under **Remotes**, choose **Map buttons** on
+a paired PS3 Blu-ray remote in either app. Companion also supports the Harmony
+radio handsets. In the demo, changes stay in memory.
 
-1. Click a physical button on the drawing. Hover to check what it does. Editing
-   and saving a map do not send equipment commands. Pressing a real button still
-   runs its current action.
-2. Choose **Default** for the normal assignment, or pick an activity for an override.
-   Select a device and **Bind** a command. Alternatively, choose **Activities** to
-   start a specific activity or stop the current one.
-3. For example, bind PS3 **Up** to an Apple TV direction command, **Red** to
-   receiver mute, and **PS** to start Movie night. A PlayStation console is optional.
-4. **Reset button** removes that override. A default, older shared mapping or
-   built-in device match may then apply. Review the selection before saving.
-5. Choose **Save to Hub**. Companion checks the current remote, inventory and
-   map before writing and checks the saved map afterwards. If a save is
-   unconfirmed, reopen the mapper before retrying. The Hub uses whole-map
-   writes. Avoid editing a single map from two apps at the same time.
+1. Click a button on the photo. Green dots show assignments. Editing and
+   saving send no equipment commands. Physical presses still run the saved map.
+2. Under **When this button works**, choose **Default** or an activity that
+   should override it. For example, choose **Default**, click the **PS** key,
+   then choose **Activities → Start Movie night**. No console is required.
+3. Click **Red**, then **Matter buttons → Button 2**. In your home app,
+   assign a scene or automation to that bridge button. Any other input using
+   the same Matter button will trigger the same automation. To change what
+   Red does during Movie night, select that activity and pick another target.
+4. **Devices** lets you send a device command instead. **Reset button**
+   removes the selected assignment. A default or older shared mapping may
+   then apply.
+5. Choose **Save to Hub**. The app checks the input, inventory, activities
+   and map again before writing, then reads back the result. If a save is
+   unconfirmed, reopen the editor before retrying. The Hub saves whole maps.
+   Avoid concurrent edits.
+
+Matter choices require the running bridge and its button commands. With
+remote keys enabled, a compatible bridge checks for paired inputs at startup.
+Older bridges may need a Harmony handset with smart-home keys before buttons
+appear. The editor never creates a Matter device or sets up home automations.
 
 ## Touchscreen devices
 
@@ -39,29 +46,35 @@ assignments only. PS3 mappings have no touchscreen list.
 
 ## Input plugin contract
 
-Use the existing [remote input manifest](PLUGINS.md#remote-input-plugins).
-The Hub supplies the installed manifest through GET /api/plugins. The client
-uses remote_definition.buttons values as stable input names. Old profiles
-can supply pairing_hint. An optional remote_definition.mapper object adds
-reviewable text for the input without shipping new editor code.
+Each new [remote input plugin](PLUGINS.md#remote-input-plugins) must supply
+a PNG and an artwork.json with one unique hotspot per event. Use the
+[PS3 example](../plugins/ps3-bd-remote/artwork.json). Coordinates are
+integer button centres measured from the upper left on the declared logical
+canvas (170 × 690 for this remote). The event names must match the values
+of remote_definition.buttons exactly. The mapper field under remote_definition
+for this image looks like this.
 
-```json
+~~~json
 {
   "version": 1,
+  "image": "2c73f0ca9bb5bd5364d181706339d00a680a27867dd8a0b9cc3fb352f6539224",
   "labels": { "play": "Play", "select": "Enter" },
   "setup_steps": ["Wake the remote.", "Choose a button to assign."]
 }
-```
+~~~
 
-The shared hng-remotes parser accepts up to 64 button codes, labels up to
-64 UTF-8 bytes tied to declared events and up to six plain text steps of
-180 bytes each. Unsupported versions and malformed profiles block editing.
-Declared buttons without a drawing hotspot appear as named controls.
-A plugin cannot supply an executable, URL, save route, device target or
-activity action through this descriptor. The host chooses the transport,
-binding namespace and supported actions. Further transports need a reviewed
-Hub adapter and matching client registration. The only plugin transport
-implemented today is bluetooth-bd-v1.
+The image field and artwork.json sha256 must match the PNG's lowercase
+SHA-256 digest. The packer checks the supplied image (maximum 512 KiB)
+and hotspots. It emits desktop artwork separately from the manifest-only
+Hub archive. Desktop builds verify and embed the reviewed image offline.
+The Hub checks the registered digest on new installs. Already installed
+PS3 1.0.0 profiles can still use the registered photo.
+
+Only ps3-bd-remote on bluetooth-bd-v1 is registered today. A new input needs
+a reviewed transport and artwork registration. The client chooses the
+binding namespace, actions and save route. Plugins cannot provide code or
+image URLs. The shared parser allows up to 64 unique events, labels of up
+to 64 UTF-8 bytes and six setup steps of up to 180 bytes each.
 
 ## Compatibility
 

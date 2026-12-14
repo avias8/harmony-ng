@@ -47,8 +47,10 @@ remotes** on the Remotes page. Switch between the tabs without signing in again.
   entries may still be used by old bindings.
 - **Pair Harmony** uses a free RF slot. Touchscreen firmware is separate.
   **Remote plugins** includes the PS3 Blu-ray input profile on compatible Hubs.
-  Restoring its profile and pairing the handset are separate steps. In
-  Companion, **Map buttons** opens the mapper for supported remotes.
+  Restoring its profile and pairing the handset are separate steps.
+  **Map buttons** opens the [photo mapper](../../docs/INPUT_MAPPER.md) in
+  both apps for the PS3 input. Choose activities, Matter buttons or device
+  commands. Companion also maps supported Harmony radio remotes.
 - Device removal, unpairing and plugin removal each require confirmation.
   Deleting a device removes its learned commands. Uninstalling a plugin can
   erase settings and pairing data. Resolve any activity or mapping references

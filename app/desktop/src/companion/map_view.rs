@@ -86,6 +86,10 @@ impl Companion {
         if !self.may_operate() {
             return;
         }
+        if remote.kind == Kind::Ps3 {
+            self.equipment_page(Area::Remotes, Some(remote), cx);
+            return;
+        }
         let Some(hub) = self.hub.as_ref().filter(|h| h.admin).cloned() else {
             return;
         };

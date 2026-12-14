@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub struct Profile {
     pub id: String,
     pub transport: String,
+    /// SHA-256 lookup in the host's offline artwork registry. Never a path or URL.
+    pub image: Option<String>,
     pub buttons: BTreeMap<String, String>,
     pub steps: Vec<String>,
 }
@@ -35,6 +37,21 @@ impl Profile {
         if def.get("mapper").is_some() && map["version"] != 1 {
             return None;
         }
+        let image = match map.get("image") {
+            Some(v) => {
+                let hash = plain(v, 64)?;
+                if hash.len() != 64
+                    || !hash
+                        .bytes()
+                        .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+                {
+                    return None;
+                }
+                Some(hash.to_owned())
+            }
+            None if id == "ps3-bd-remote" && manifest["version"] == "1.0.0" => None,
+            None => return None,
+        };
         let mut buttons = BTreeMap::new();
         let raw = def["buttons"].as_object()?;
         if !(1..=64).contains(&raw.len()) {
@@ -42,7 +59,9 @@ impl Profile {
         }
         for v in raw.values() {
             let name = ident(v, 23)?;
-            buttons.insert(name.into(), name.into());
+            if buttons.insert(name.into(), name.into()).is_some() {
+                return None;
+            }
         }
         if let Some(labels) = map.get("labels") {
             for (name, label) in labels.as_object()? {
@@ -64,6 +83,7 @@ impl Profile {
         Some(Self {
             id,
             transport,
+            image,
             buttons,
             steps,
         })
@@ -79,6 +99,10 @@ mod tests {
         let mut m = json!({"id":"test-pad","kind":"remote","remote_definition":{
           "transport":"example-v1","buttons":{"01":"go","02":"next"},
           "mapper":{"version":1,"labels":{"go":"Start music"},"setup_steps":["Wake the pad.","Choose a button."]}}});
+        assert!(Profile::parse(&m).is_none());
+        m["remote_definition"]["mapper"]["image"] = json!("https://example.invalid/icon.png");
+        assert!(Profile::parse(&m).is_none());
+        m["remote_definition"]["mapper"]["image"] = json!("a".repeat(64));
         let p = Profile::parse(&m).unwrap();
         assert_eq!(p.buttons["go"], "Start music");
         assert_eq!(p.steps.len(), 2);

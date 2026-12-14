@@ -85,7 +85,7 @@ pub struct Device {
 }
 
 impl Device {
-    pub(super) fn from_row(raw: Value) -> Option<Self> {
+    pub fn from_row(raw: Value) -> Option<Self> {
         let key = id(&raw["id"])?;
         let commands = raw["commands"]
             .as_array()
@@ -432,7 +432,10 @@ mod tests {
                 "{case}"
             );
         }
-        assert_eq!(hng_core::hub::account::ram::capacity_mb(Some(u64::MAX)), None);
+        assert_eq!(
+            hng_core::hub::account::ram::capacity_mb(Some(u64::MAX)),
+            None
+        );
         let mut hub = sample();
         assert_eq!(hub.subtitle(false), "RAM unknown");
         hub.version = "4.0.3".into();

@@ -38,6 +38,10 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"], optional = true }
 
+[build-dependencies]
+sha2 = "0.10"
+serde_json = "1"
+
 [dev-dependencies]
 # In-memory window and clipboard only. No desktop input, Hub or vault.
 gpui = { version = "0.3", features = ["test-support"] }

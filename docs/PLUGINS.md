@@ -125,6 +125,9 @@ doesn't advertise this bundle may have the older built-in pairing feature.
 - Only the `bluetooth-bd-v1` transport and `ps3-bd-remote` ID are supported
   for remote input today. Other protocols will need their own transport support.
   An older Hub that expects executable plugins cannot install this archive.
+- New remote plugins must supply a [photo and button hotspots](INPUT_MAPPER.md#input-plugin-contract).
+  The Hub validates the registered image digest. Setup and Companion use the
+  same offline photo to map buttons to activities, Matter buttons and devices.
 
 The remote archive contains only `manifest.json`. The report uses byte offsets
 including the HID header. The code and state offsets must be distinct, at least
@@ -135,7 +138,9 @@ The table holds up to 64 unique codes. The no-key sentinel is reserved.
 After editing the manifest, regenerate the offline copy with
 `python plugins/ps3-bd-remote/pack.py --refresh`. To verify that copy and build a
 reproducible archive, run `python plugins/ps3-bd-remote/pack.py --output build/output`.
-The script prints its SHA-256. No download is needed to restore the bundled version.
+The packer uses the registered PS3 PNG by default. Pass `--image path/to/remote.png`
+to supply it explicitly. It prints the archive SHA-256 and writes the desktop
+assets under `build/output/desktop/ps3-bd-remote/`. No image is sent to the Hub.
 
 ### Plugin Package Structure
 A device plugin distribution is a compressed archive (`.tar.gz` or `.tgz`) containing:

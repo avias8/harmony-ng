@@ -22,55 +22,7 @@ use zeroize::Zeroizing;
 const HTTP_LIMIT: u64 = 4 * 1024 * 1024;
 const FRAME_LIMIT: usize = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    Address,
-    Login,
-    Gateway,
-    Account(account::Error),
-    Http(u16),
-    Invalid,
-    Rejected,
-    SaveUnconfirmed,
-    Network,
-    Validation(&'static str),
-}
-
-impl Error {
-    pub fn message(self) -> String {
-        match self {
-            Self::Address => "Enter a Hub IP address or host name, optionally with a port.".into(),
-            Self::Gateway=>"This address needs a gateway or browser sign-in before the Hub is reachable. Use the Hub’s local address. Companion can’t import browser cookies.".into(),
-            Self::Account(e)=>e.message().into(),
-            Self::Login => "Sign in with your Hub account.".into(),
-            Self::Http(403) => "This action needs a Hub administrator account.".into(),
-            Self::Http(409) => {
-                "The Hub is busy or the command needs a specific transport. Refresh and try again."
-                    .into()
-            }
-            Self::Http(429) => {
-                "The Hub is limiting requests. Wait a minute before trying again.".into()
-            }
-            Self::Http(300..=399) => {
-                "The Hub tried to redirect the connection. Enter its final address directly.".into()
-            }
-            Self::Http(code) => format!("The Hub returned HTTP {code}."),
-            Self::Invalid => {
-                "Unexpected response. Check the address and Harmony-NG version.".into()
-            }
-            Self::Rejected => {
-                "The Hub declined that action. Refresh to check its current state.".into()
-            }
-            Self::SaveUnconfirmed => "The Hub may have saved your changes. Close this draft and check the refreshed list before trying again.".into(),
-            Self::Network => {
-                "Can’t reach the Hub. Check the network, address and any HTTPS certificate.".into()
-            }
-            Self::Validation(detail) => detail.into(),
-        }
-    }
-}
-pub type Result<T> = std::result::Result<T, Error>;
-
+pub use hng_desktop::map_error::{Error, Result};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Origin {
     host: Host,
@@ -277,7 +229,11 @@ impl Client {
             .map(serde_json::from_str)
             .transpose()
             .map_err(|_| "Invalid Hub request.")?;
-        self.request_timeout(path,body,call.timeout).map_err(|e|match e{
+        let reply = self.request_timeout(path, body, call.timeout);
+        if path == "plugins" && matches!(reply, Err(Error::Http(404))) {
+            return Ok(json!({"plugins":[],"unsupported":true}));
+        }
+        reply.map_err(|e|match e{
             Error::Http(409)=>"This item is busy or in use. Check devices, activity steps and button bindings first.".to_string(),
             other=>other.message(),
         })

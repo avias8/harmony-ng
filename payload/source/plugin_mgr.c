@@ -1642,6 +1642,16 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     if (!strcmp(j_id->valuestring, BD_INPUT_ID) || input_string_is(m, "kind", "remote") ||
         cJSON_GetObjectItemCaseSensitive(m, "remote_definition")) {
         remote_input_t profile;
+        /* Require reviewed offline artwork on installation. Previously installed
+         * 1.0 profiles still start through the decoder above without a migration. */
+        const cJSON *def = cJSON_GetObjectItemCaseSensitive(m, "remote_definition");
+        const cJSON *mapper = cJSON_GetObjectItemCaseSensitive(def, "mapper");
+        uint8_t version;
+        if (!input_byte(mapper, "version", &version) || version != 1 ||
+            !input_string_is(mapper, "image", BD_IMAGE_SHA256)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Missing or unregistered remote image");
+            return -1;
+        }
         if (!remote_input_parse(m, &profile)) {
             if (err_msg) snprintf(err_msg, err_msg_sz, "Invalid or unsupported remote input profile");
             return -1;

@@ -1,10 +1,10 @@
 //! Remote edits never issue a command. Keep each map intact and replace only
 //! the binding or device screen that was actually reviewed.
 use super::{
-    api::{Error, Result},
+    map_error::{Error, Result},
     model::{Command, Device, Hub},
-    remotes::{input::Profile, Family, Kind, Remote, Remotes},
 };
+use hng_core::hub::remotes::{input::Profile, Family, Kind, Remote, Remotes};
 use serde_json::{json, Value};
 
 const CHANGED: Error =
@@ -79,12 +79,17 @@ impl Source {
         // Only the transport adapter knows which plugin owns this input.
         // A marketplace entry cannot register an input by advertising a model name.
         let Kind::Ps3 = self.kind else { return Ok(()) };
-        let Some(row) = plugins["plugins"]
+        let mut matches = plugins["plugins"]
             .as_array()
-            .and_then(|rows| rows.iter().find(|r| r["id"] == "ps3-bd-remote"))
-        else {
+            .into_iter()
+            .flatten()
+            .filter(|r| r["id"] == "ps3-bd-remote");
+        let Some(row) = matches.next() else {
             return Ok(());
         };
+        if matches.next().is_some() {
+            return Err(BAD);
+        }
         if row["enabled"] != true || row["running"] != true || row["compatible"] == false {
             return Err(Error::Validation(
                 "Enable this remote’s input plugin in Setup first.",
@@ -93,6 +98,19 @@ impl Source {
         let profile = Profile::parse(&row["manifest"]).ok_or(BAD)?;
         if profile.id != "ps3-bd-remote" || profile.transport != "bluetooth-bd-v1" {
             return Err(BAD);
+        }
+        if profile
+            .image
+            .as_deref()
+            .is_some_and(|v| v != crate::input_art::HASH)
+            || profile.buttons.len() != crate::input_art::PS3.len()
+            || !crate::input_art::PS3
+                .iter()
+                .all(|(key, _, _)| profile.buttons.contains_key(*key))
+        {
+            return Err(Error::Validation(
+                "This input needs matching remote artwork. Update your app or check the plugin.",
+            ));
         }
         self.profile = Some(profile);
         Ok(())
@@ -546,7 +564,7 @@ pub enum Action {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::demo;
+    use crate::demo_home as demo;
     fn draft(h: &Hub, kind: Kind, map: Value) -> Draft {
         let remote = h
             .remotes

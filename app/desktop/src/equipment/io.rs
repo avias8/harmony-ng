@@ -32,7 +32,20 @@ impl Link {
     }
     pub fn setup(session: p::Session) -> Self {
         Self::live(move |call| {
-            p::request(&session,call,api::read::<Value>).map_err(|e|match e{
+            let legacy_list = call.path == "/api/plugins" && call.body.is_none();
+            let answer = p::request(&session, call, api::read::<Value>);
+            if legacy_list
+                && matches!(
+                    answer,
+                    Err(p::PluginError::Hub(api::Problem::Refused {
+                        status: 404,
+                        ..
+                    }))
+                )
+            {
+                return Ok(json!({"plugins":[],"unsupported":true}));
+            }
+            answer.map_err(|e|match e{
                 p::PluginError::Hub(api::Problem::Refused{status:409,..})=>"This item is busy or in use. Check devices, activity steps and button bindings first.",
                 _=>"The Hub couldn’t complete the request. Check the connection and administrator sign-in."
             }.into())
@@ -80,7 +93,11 @@ impl Link {
         })
     }
     fn installed(&self) -> Result<OnHub> {
-        serde_json::from_value(self.call(api::on_hub())?).map_err(|_| MISSING.into())
+        let result = self.call(api::on_hub())?;
+        if result["unsupported"] == true {
+            return Err(MISSING.into());
+        }
+        serde_json::from_value(result).map_err(|_| MISSING.into())
     }
     pub fn catalog(&self) -> Result<Catalog> {
         let installed = self.installed()?;
@@ -335,15 +352,27 @@ impl Link {
                 plugins.push(item)
             }
         }
-        let demo = Mutex::new((rows, slots, plugins, true, 100u64));
+        let demo = Mutex::new((rows, slots, plugins, true, 100u64, json!({"activities":{}})));
         Self {
             demo: true,
             send: Arc::new(move |call| {
                 let mut demo = demo.lock().unwrap();
-                let (rows, slots, plugins, paired, next) = &mut *demo;
+                let (rows, slots, plugins, paired, next, mapping) = &mut *demo;
                 let mut body: Value =
                     serde_json::from_str(call.body.as_deref().unwrap_or("{}")).unwrap();
                 match call.path {
+                    "/api/status" => {
+                        return Ok(
+                            json!({"hub_name":"Simulated Hub","hub_id":"demo","role":"admin"}),
+                        )
+                    }
+                    "/api/activities" => {
+                        return Ok(
+                            json!({"activities":crate::demo_home::home().activities.iter().map(|a|&a.raw).collect::<Vec<_>>()}),
+                        )
+                    }
+                    "/api/remote-mapping" => return Ok(mapping.clone()),
+                    "/api/remote-mapping-save" => *mapping = body,
                     "/api/plugins/pair" => {
                         return Ok(if body["action"] == "start" {
                             json!({"ok":true,"stage":"pin"})
@@ -424,7 +453,7 @@ impl Link {
                     }
                     "/api/bt-status" => {
                         return Ok(
-                            json!({"running":true,"backend":"btstack","bd_remote":{"addr":if *paired{"02:00:00:00:00:01"}else{""},"pairing":false}}),
+                            json!({"running":true,"backend":"btstack","bd_remote":{"scoped_mapping":true,"addr":if *paired{"02:00:00:00:00:01"}else{""},"pairing":false}}),
                         )
                     }
                     "/api/bt-bd-remote" => *paired = body["action"] == "pair",
@@ -462,7 +491,11 @@ fn sample(key: &str) -> Option<Value> {
             json!({"id":key,"version":"1.1.0","name":"Apple TV","enabled":true,"running":true,"manifest":apple,"device_definition":apple["device_definition"]})
         }
         p::PS3_BD_REMOTE_ID => {
-            json!({"id":key,"version":"1.0.0","name":"PS3 Blu-ray remote","enabled":true,"running":true,"manifest":{"kind":"remote"}})
+            let m: Value = serde_json::from_str(include_str!(
+                "../../../../plugins/ps3-bd-remote/manifest.json"
+            ))
+            .ok()?;
+            json!({"id":key,"version":m["version"],"name":"PS3 Blu-ray remote","enabled":true,"running":true,"manifest":m})
         }
         "roku-ecp" => {
             json!({"id":key,"version":"1.0.0","name":"Roku","enabled":true,"running":true,"manifest":{"kind":"device"},"device_definition":{"display_name":"Roku","config_fields":[{"key":"host","label":"Roku address"}],"default_commands":[{"name":"Play","raw":"Play"}]}})
