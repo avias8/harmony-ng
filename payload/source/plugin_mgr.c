@@ -172,14 +172,18 @@ static int archive_entries_safe(const char *archive_path, const char *list_path,
              archive_path, list_path);
     int ok = (system(cmd) == 0);
     FILE *f = ok ? fopen(list_path, "r") : NULL;
+    if (!f) ok = 0;
     char line[1024];
     while (ok && f && fgets(line, sizeof(line), f)) {
         if (line[0] != '-' && line[0] != 'd') ok = 0;
         /* BusyBox tar lists a hard link as a plain file ("-rw-r--r-- ... name -> target") */
         if (strstr(line, " -> ")) ok = 0;
         unsigned long long sz = 0;
-        if (ok && sscanf(line, "%*s %*s %llu", &sz) == 1) *unpacked += sz;
+        if (!strchr(line, '\n') || sscanf(line, "%*s %*s %llu", &sz) != 1 ||
+            sz > UINT64_MAX - *unpacked) ok = 0;
+        if (ok) *unpacked += sz;
     }
+    if (f && ferror(f)) ok = 0;
     if (f) fclose(f);
     if (ok) {
         snprintf(cmd, sizeof(cmd),
@@ -187,7 +191,9 @@ static int archive_entries_safe(const char *archive_path, const char *list_path,
                  archive_path, list_path);
         ok = (system(cmd) == 0);
         f = ok ? fopen(list_path, "r") : NULL;
+        if (!f) ok = 0;
         while (ok && f && fgets(line, sizeof(line), f)) {
+            if (!strchr(line, '\n')) ok = 0;
             line[strcspn(line, "\r\n")] = '\0';
             const char *name = line;
             while (name[0] == '.' && name[1] == '/') name += 2;
@@ -199,6 +205,7 @@ static int archive_entries_safe(const char *archive_path, const char *list_path,
                 if (*c == '/') c++;
             }
         }
+        if (f && ferror(f)) ok = 0;
         if (f) fclose(f);
     }
     unlink(list_path);
@@ -1106,12 +1113,6 @@ static void delete_dir_recursive(const char *dir_path) {
 #define PLUGIN_FLASH_RESERVE (256ULL * 1024)
 #endif
 
-static uint64_t free_bytes_at(const char *path) {
-    struct statvfs vfs;
-    if (statvfs(path, &vfs) != 0) return 0;
-    return (uint64_t)vfs.f_bavail * vfs.f_frsize;
-}
-
 /* a host test points these at /proc (0 blocks, like ramfs) and a meminfo file of its own */
 #ifndef PLUGIN_TMP_STATFS_PATH
 #define PLUGIN_TMP_STATFS_PATH "/tmp"
@@ -1273,7 +1274,8 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     struct stat st;
     int had_old = lstat(dest_dir, &st) == 0;
     if ((had_old ? !S_ISDIR(st.st_mode) : errno != ENOENT) ||
-        !lstat(old_dir, &st) || errno != ENOENT || !lstat(new_dir, &st) || errno != ENOENT) {
+        !lstat(old_dir, &st) || errno != ENOENT || !lstat(new_dir, &st) || errno != ENOENT ||
+        pm_pending(plug_id)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "A previous plugin update needs recovery");
         return -1;
     }
@@ -1296,9 +1298,21 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         snprintf(path, sizeof(path), "%s/disabled", new_dir);
         if (atomic_file_write(path, "", 0)) goto write_failed;
     }
-    if (stage.copy_bytes > UINT64_MAX - edit.bytes ||
-        plugin_space(stage.copy_bytes + edit.bytes, err_msg, err_msg_sz)) goto done;
-    if (stage_tree(&stage, STAGE_COPY, 0, 0)) goto write_failed;
+    if (stage.copy_bytes > UINT64_MAX - edit.bytes) goto write_failed;
+    uint64_t need = stage.copy_bytes + edit.bytes;
+    if (plugin_space(need, NULL, 0)) {
+        if (!had_old || !stage_window_available(HARMONY_PLUGINS_DIR) ||
+            plugin_space(STAGE_WINDOW + edit.bytes, NULL, 0)) {
+            plugin_space(need, err_msg, err_msg_sz);
+            goto done;
+        }
+        stage.protected_bytes = PLUGIN_FLASH_RESERVE + edit.bytes;
+    }
+    if (stage_tree(&stage, STAGE_COPY, 0, 0)) {
+        if (!stage.shortfall) goto write_failed;
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Not enough flash space after checking the update in batches. The installed version is unchanged.");
+        goto done;
+    }
     if (plugin_space(edit.bytes, err_msg, err_msg_sz)) goto done;
     atomic_file_sync_dir(new_dir);
 
@@ -1643,6 +1657,11 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON_AddNumberToObject(p_obj, "restarts", wd_restarts(de->d_name));
         char why[128];
         int compatible = plugin_mgr_platform_ok(manifest, why, sizeof(why)) == 0;
+        if (pm_pending(de->d_name)) {
+            cJSON_AddBoolToObject(p_obj, "update_pending", 1);
+            snprintf(why, sizeof(why), "Plugin settings verification pending. Keep both versions until recovery completes.");
+            compatible = 0;
+        }
         cJSON_AddBoolToObject(p_obj, "compatible", compatible);   /* false: not started, update it */
         if (!compatible) cJSON_AddStringToObject(p_obj, "incompatible_reason", why);
         if (pid > 0) cJSON_AddNumberToObject(p_obj, "pid", (double)pid);
@@ -2042,7 +2061,7 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         if (err_msg) snprintf(err_msg, err_msg_sz, "Archive unreadable, or has a link, absolute or '..' entry");
         return -1;
     }
-    if (unpacked + TMP_RAM_MARGIN > tmp_free_bytes()) {
+    if (unpacked > UINT64_MAX - TMP_RAM_MARGIN || unpacked + TMP_RAM_MARGIN > tmp_free_bytes()) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Not enough free RAM in /tmp to unpack %llu KB",
                               (unsigned long long)(unpacked / 1024));
         return -1;
@@ -2052,7 +2071,8 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
     /* The full unpacked size is a RAM cost. The flash cost depends on which
      * files in this verified release can be linked from the existing version. */
     if (plugin_space(0, err_msg, err_msg_sz)) return -1;
-    mkdir(tmp_unpack, 0755);
+    if (mkdir(tmp_unpack, 0700))
+        return pm_fail(err_msg, err_msg_sz, "Could not create a temporary folder for the plugin");
 
     char cmd[512];
     snprintf(cmd, sizeof(cmd),
@@ -2065,6 +2085,9 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         return -1;
     }
 
+    /* Only the internal URL downloader owns this temporary archive. Release
+     * its RAM before parsing device settings and starting the new version. */
+    if (source_url) unlink(archive_path);
     char mpath[256];
     snprintf(mpath, sizeof(mpath), "%s/manifest.json", tmp_unpack);
     if (access(mpath, R_OK) != 0) {
@@ -2510,6 +2533,10 @@ cJSON *plugin_mgr_get_storage_json(void) {
     uint64_t free_bytes = (uint64_t)vfs.f_bavail * vfs.f_frsize;
     uint64_t used_bytes = (total_bytes >= free_bytes) ? (total_bytes - free_bytes) : 0;
 
+    cJSON_AddBoolToObject(obj, "reuse_unchanged", 1);
+    cJSON_AddNumberToObject(obj, "reserve_bytes", (double)PLUGIN_FLASH_RESERVE);
+    if (stage_window_available(HARMONY_PLUGINS_DIR))
+        cJSON_AddNumberToObject(obj, "update_window_bytes", STAGE_WINDOW);
     cJSON_AddNumberToObject(obj, "total_bytes", (double)total_bytes);
     cJSON_AddNumberToObject(obj, "free_bytes", (double)free_bytes);
     cJSON_AddNumberToObject(obj, "used_bytes", (double)used_bytes);

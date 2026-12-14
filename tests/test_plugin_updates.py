@@ -91,6 +91,10 @@ class PluginUpdate(unittest.TestCase):
     def test_update_as_owner(self):
         initial, release = package("1.0.0"), package("1.2.0", 2)
         self.install(initial)
+        caps = self.get("plugins")
+        self.assertIs(caps["storage"]["reuse_unchanged"], True)
+        self.assertEqual(caps["storage"]["reserve_bytes"], 256 * 1024)
+        self.assertEqual(caps["config_migrations"], 1)
         self.add_device({"inpt": "A", "preset": 1})
         self.add_device({"inpt": "B", "preset": 5})
         snapshot = self.get("devices")["devices"]

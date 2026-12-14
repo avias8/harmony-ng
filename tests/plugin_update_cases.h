@@ -1,6 +1,8 @@
 /* Compiled only into test_plugin_mgr. Model a small flash partition without
  * relying on physical media, disk pressure, privileges or a live Hub. */
 #include <sys/statvfs.h>
+#include <sys/vfs.h>
+#include <linux/magic.h>
 #include <errno.h>
 
 #define UPDATE_ID "test-projector"
@@ -13,6 +15,16 @@
 
 static long test_flash = -1;
 static int fail_links, fail_switch, fail_restore;
+static int jffs_cost_divisor, window_checks;
+static off_t max_staged;
+
+int __real_statfs(const char *, struct statfs *);
+int __wrap_statfs(const char *path, struct statfs *fs) {
+    if (test_flash < 0 || strcmp(path, ROOT "/plugins")) return __real_statfs(path, fs);
+    memset(fs, 0, sizeof(*fs));
+    if (jffs_cost_divisor) fs->f_type = JFFS2_SUPER_MAGIC;
+    return 0;
+}
 int __real_statvfs(const char *, struct statvfs *);
 int __real_link(const char *, const char *);
 int __real_rename(const char *, const char *);
@@ -21,6 +33,13 @@ int __wrap_statvfs(const char *path, struct statvfs *v) {
     memset(v, 0, sizeof(*v));
     v->f_frsize = 1;
     v->f_bavail = test_flash;
+    struct stat st;
+    if (jffs_cost_divisor && !stat(UPDATE_NEW "/bin/asset", &st)) {
+        unsigned long written = st.st_size / jffs_cost_divisor;
+        v->f_bavail = written < test_flash ? test_flash - written : 0;
+        if (st.st_size > max_staged) max_staged = st.st_size;
+        window_checks++;
+    }
     v->f_blocks = 5 * 1024 * 1024;
     return 0;
 }
@@ -114,6 +133,24 @@ static void test_space_updates(void) {
     assert(!plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)));
     fail_links = 0;
     assert(!stat(UPDATE_DIR "/bin/asset", &after) && before.st_ino != after.st_ino);
+    /* A changed monolithic payload. Mock observed free bytes, never a
+     * production compression prediction. A full-cost copy stops in flight. */
+    test_flash = UPDATE_RESERVE + 384 * 1024;
+    pack_projector("4", 1);
+    jffs_cost_divisor = 1;
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
+    assert(strstr(err, "batches") && window_checks >= 6 && max_staged == 384 * 1024);
+    check_installed_version("3");
+    assert(access(UPDATE_NEW, F_OK) && access(UPDATE_OLD, F_OK));
+    jffs_cost_divisor = 2;
+    window_checks = 0;
+    assert(!plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)));
+    check_installed_version("4");
+    assert(window_checks >= 10 && max_staged == 600 * 1024);
+    assert(!plugin_mgr_is_running(UPDATE_ID));
+    jffs_cost_divisor = 0;
+    test_flash = -1;
+    puts("[+] Simulated JFFS2: 600 KiB changed payload with 384 KiB budget; actual-cost progress and stop.");
     assert(!plugin_mgr_uninstall(UPDATE_ID));
     unlink(UPDATE_TGZ);
     printf("[+] 600 KiB reused with 4 KiB above reserve; full copy fallback, state, stop and rollback checked.\n");

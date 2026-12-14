@@ -12,13 +12,35 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/vfs.h>
+#include <linux/magic.h>
 #include <unistd.h>
 
 struct plugin_stage {
     char src[512], dst[512], old[512];
-    uint64_t copy_bytes, shared_bytes;
+    uint64_t copy_bytes;
+    uint64_t protected_bytes; /* nonzero only for measured, low-space updates */
     unsigned links;
+    int shortfall;
 };
+
+static uint64_t free_bytes_at(const char *path) {
+    struct statvfs vfs;
+    if (statvfs(path, &vfs) || !vfs.f_frsize ||
+        vfs.f_bavail > UINT64_MAX / vfs.f_frsize) return 0;
+    return (uint64_t)vfs.f_bavail * vfs.f_frsize;
+}
+
+/* A replaced executable is often the whole plugin. On JFFS2 the next write
+ * can use space actually saved by compression of the previous write. Never
+ * budget a compression ratio or count any part of the installed tree as free.
+ * Normal installs and updates that already fit avoid the extra syncs. */
+#define STAGE_WINDOW (64U * 1024)
+static int stage_window_available(const char *dir) {
+    struct statfs fs;
+    return !statfs(dir, &fs) && fs.f_type == JFFS2_SUPER_MAGIC;
+}
 
 static int stage_same_bytes(const char *a, const char *b) {
     FILE *x = fopen(a, "rb");
@@ -41,19 +63,29 @@ static int stage_same_bytes(const char *a, const char *b) {
 }
 
 /* Never open a staged link for writing, even after an unexpected filesystem error. */
-static int stage_copy_file(const char *src, const char *dst, off_t size) {
-    int in = open(src, O_RDONLY | O_NOFOLLOW);
+static int stage_copy_file(struct plugin_stage *s, off_t size) {
+    int in = open(s->src, O_RDONLY | O_NOFOLLOW);
     if (in < 0) return -1;
-    int out = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    int out = open(s->dst, O_WRONLY | O_CREAT | O_EXCL, 0600);
     int rc = -1;
     if (out >= 0) {
         char buf[4096];
-        ssize_t n;
-        while ((n = read(in, buf, sizeof(buf))) > 0) {
-            if (n > size || write(out, buf, n) != n) break;
+        unsigned window = 0;
+        while (size > 0) {
+            if (s->protected_bytes && !window) {
+                window = size > STAGE_WINDOW ? STAGE_WINDOW : (unsigned)size;
+                if (free_bytes_at(HARMONY_PLUGINS_DIR) < s->protected_bytes + window) {
+                    s->shortfall = 1;
+                    break;
+                }
+            }
+            size_t ask = window && window < sizeof(buf) ? window : sizeof(buf);
+            ssize_t n = read(in, buf, ask);
+            if (n <= 0 || n > size || write(out, buf, n) != n) break;
             size -= n;
+            if (window && !(window -= n) && size && fsync(out)) break;
         }
-        if (n == 0 && !size && !fchmod(out, 0755) && !fsync(out)) rc = 0;
+        if (!size && !read(in, buf, 1) && !fchmod(out, 0755) && !fsync(out)) rc = 0;
         if (close(out)) rc = -1;
     }
     close(in);
@@ -71,7 +103,6 @@ static int stage_file(struct plugin_stage *s, enum stage_pass pass, int reuse, o
         if (reuse && !lstat(s->old, &st) && S_ISREG(st.st_mode) && st.st_nlink == 1 &&
             st.st_uid == geteuid() && st.st_gid == getegid() && (st.st_mode & 07777) == 0755 &&
             st.st_size == size && stage_same_bytes(s->src, s->old) && !link(s->old, s->dst)) {
-            s->shared_bytes += size;
             s->links++;
         } else {
             if ((uint64_t)size > UINT64_MAX - s->copy_bytes) return -1;
@@ -80,7 +111,7 @@ static int stage_file(struct plugin_stage *s, enum stage_pass pass, int reuse, o
         return 0;
     }
     if (lstat(s->dst, &st))
-        return pass == STAGE_COPY && errno == ENOENT ? stage_copy_file(s->src, s->dst, size) : -1;
+        return pass == STAGE_COPY && errno == ENOENT ? stage_copy_file(s, size) : -1;
     if (!S_ISREG(st.st_mode) || st.st_size != size || (st.st_mode & 07777) != 0755) return -1;
     /* Recheck shared files after the old process stops. No package may inherit
      * a local edit made between the space check and activation. */

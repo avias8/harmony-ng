@@ -233,6 +233,7 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
         /* Report capability without loading a module or changing the Hub. */
         cJSON_AddStringToObject(resp, "platform", HARMONY_OTA_PLATFORM);
         cJSON_AddBoolToObject(resp, "ipv6_available", plugin_mgr_ipv6_available());
+        cJSON_AddNumberToObject(resp, "config_migrations", 1);
         const char *bundled[] = { BD_INPUT_ID };
         cJSON_AddItemToObject(resp, "bundled", cJSON_CreateStringArray(bundled, 1));
         cJSON *plugs = plugin_mgr_get_installed_json();
@@ -368,7 +369,15 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
                             ssize_t w = write(fd, data, out_len);
                             close(fd);
                             if (w == (ssize_t)out_len) {
-                                rc = plugin_mgr_install_archive(tmp_tar, sha, err, sizeof(err));
+                                /* Do not retain a second base64 copy and the decoded bytes
+                                 * throughout unpacking and migration on small Hubs. */
+                                char digest[65] = {0};
+                                if (sha) memcpy(digest, sha, 65);
+                                free(data);
+                                data = NULL;
+                                cJSON_Delete(json);
+                                json = NULL;
+                                rc = plugin_mgr_install_archive(tmp_tar, digest[0] ? digest : NULL, err, sizeof(err));
                                 status = install_status(rc);
                             } else {
                                 snprintf(err, sizeof(err), "Failed to store the uploaded archive (no RAM left in /tmp?)");
