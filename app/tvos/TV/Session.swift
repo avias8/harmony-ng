@@ -157,15 +157,17 @@ final class Session {
         busy = true
         defer { busy = false }
         var restoring = false
+        var restoredUnit: String?
         do {
             let api = try makeClient(input)
             let origin = api.origin.absoluteString
             address = origin
             if let username {
                 try await api.login(username: username, password: password)
-            } else if !fixture, let access = try keychain.read(origin) {
+            } else if !fixture, let access = try await keychain.candidate(for: api.origin) {
                 restoring = true
-                await api.resumeSession(token: access.token)
+                restoredUnit = access.unitID
+                await api.resumeSession(token: access.token, unitID: access.unitID)
             } else if automatic {
                 defaults.removeObject(forKey: "resumeHub")
                 return
@@ -184,9 +186,10 @@ final class Session {
                 throw error
             }
 
+            if let restoredUnit { keychain.bind(restoredUnit, to: origin) }
             remembered = restoring
             if username != nil && remember && !fixture {
-                remembered = await rememberAccess(api, isAdmin: info.isAdmin)
+                remembered = await rememberAccess(api, isAdmin: info.isAdmin, unit: info.identity)
                 // A rejected temporary grant cannot be used even for this launch.
                 if await api.sessionToken() == nil {
                     activities = []
@@ -204,7 +207,7 @@ final class Session {
             let recent = [origin] + saved.filter { $0 != origin }
             // Keep remembered Hubs reachable for explicit removal.
             saved = Array(recent.prefix(8)) + recent.dropFirst(8).filter {
-                (try? keychain.read($0) != nil) ?? true
+                (try? keychain.localAccess($0) != nil) ?? true
             }
             defaults.set(saved, forKey: "hubs")
             defaults.set(remembered ? origin : nil, forKey: "resumeHub")
@@ -218,12 +221,12 @@ final class Session {
         } catch { message = HubError.message(for: error) }
     }
 
-    private func rememberAccess(_ api: HubClient, isAdmin: Bool) async -> Bool {
+    private func rememberAccess(_ api: HubClient, isAdmin: Bool, unit: String?) async -> Bool {
         let origin = api.origin.absoluteString
         do {
             let issued = try await api.createDeviceToken(name: "Harmony-NG · Apple TV", isAdmin: isAdmin)
             do {
-                try keychain.add(HubAccess(token: issued.token, id: issued.id), for: origin)
+                try keychain.save(HubAccess(token: issued.token, id: issued.id, unitID: unit), at: origin)
             } catch {
                 do {
                     try await api.revokeDeviceToken(id: issued.id)
@@ -234,12 +237,12 @@ final class Session {
                 return false
             }
             try? await api.logout()
-            await api.resumeSession(token: issued.token)
+            await api.resumeSession(token: issued.token, unitID: HubBinding.factoryID(unit))
             return true
         } catch HubError.http(let code) where [404, 405, 501].contains(code) {
             if let token = await api.sessionToken() {
                 do {
-                    try keychain.add(HubAccess(token: token, id: nil), for: origin)
+                    try keychain.save(HubAccess(token: token, id: nil, unitID: unit), at: origin)
                     message = "This Hub supports temporary sessions only. Sign in again when the session expires."
                     return true
                 } catch {
@@ -259,7 +262,7 @@ final class Session {
 
     private func clearRejectedAccess() {
         if defaults.string(forKey: "resumeHub") == address { defaults.removeObject(forKey: "resumeHub") }
-        do { try keychain.remove(address) }
+        do { try keychain.removeLocal(address) }
         catch { message = HubError.message(for: error) }
     }
 
@@ -268,8 +271,8 @@ final class Session {
         busy = true
         defer { busy = false }
         do {
-            let access = try keychain.read(origin)
-            try keychain.remove(origin)
+            let access = try keychain.localAccess(origin)
+            try keychain.removeLocal(origin)
             saved.removeAll { $0 == origin }
             defaults.set(saved, forKey: "hubs")
             if defaults.string(forKey: "resumeHub") == origin { defaults.removeObject(forKey: "resumeHub") }
@@ -280,7 +283,8 @@ final class Session {
     private func revoke(_ access: HubAccess, at origin: String) async {
         do {
             let api = try makeClient(origin)
-            await api.resumeSession(token: access.token)
+            guard await HubBinding.permits(api.origin, unit: access.unitID) else { throw HubError.invalidAddress }
+            await api.resumeSession(token: access.token, unitID: access.unitID)
             if let id = access.id {
                 try await api.revokeDeviceToken(id: id)
             } else {
@@ -295,8 +299,8 @@ final class Session {
         guard !busy else { return }
         let origin = address
         do {
-            let stored = try keychain.read(origin)
-            try keychain.remove(origin)
+            let stored = try keychain.localAccess(origin)
+            try keychain.removeLocal(origin)
             leave()
             if let stored {
                 busy = true

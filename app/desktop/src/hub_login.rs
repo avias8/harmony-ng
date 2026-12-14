@@ -935,10 +935,6 @@ impl Setup {
                 .child(p.password.clone())
                 .child(ui::label("Confirm new Hub password"))
                 .child(p.confirm.clone());
-            #[cfg(target_os = "macos")]
-            if self.backend == Backend::Usb {
-                body = body.child(crate::macos::autofill_button(cx));
-            }
             if self.may_remember_new() {
                 body=body.child(ui::info("Only remember on a trusted PC. Setup saves a revocable token. Keep the password in your password manager for your other devices."))
                     .child(div().flex().child(ui::action("create-remember","Create account and remember",cx,|this,cx|this.create_first_account(Mode::Remember,cx))));

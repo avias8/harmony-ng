@@ -73,6 +73,7 @@ impl KeyAction {
 fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
+        .max_redirects(0)
         .http_status_as_error(false)
         .build()
         .into()
@@ -149,6 +150,9 @@ impl Hub {
         body: Option<&Value>,
         bearer: Option<&str>,
     ) -> HubResult<Value> {
+        if normalize_origin(&self.origin).is_none() {
+            return Err(HubError::Bad("Invalid Hub address.".into()));
+        }
         let url = self.url(path);
         if self.rejected() {
             return Err(HubError::Unauthorized);
@@ -291,7 +295,9 @@ impl Hub {
 
     /// `GET /api/status`: its name, version and whether an update runs. Any session.
     pub fn status(&self, sources: &crate::discovery::MemorySources) -> HubResult<HubStatus> {
-        self.status_from(self.get("/api/status")?, sources, || self.get("/api/system-info"))
+        self.status_from(self.get("/api/status")?, sources, || {
+            self.get("/api/system-info")
+        })
     }
 
     pub(crate) fn status_from(
@@ -301,7 +307,9 @@ impl Hub {
         legacy: impl FnOnce() -> HubResult<Value>,
     ) -> HubResult<HubStatus> {
         let mut status: HubStatus = parse(raw.clone())?;
-        let id = raw["hub_id"].as_str().filter(|s| crate::discovery::identity(s));
+        let id = raw["hub_id"]
+            .as_str()
+            .filter(|s| crate::discovery::identity(s));
         let authenticated = self.token.is_some() && raw["auth_enabled"] != false;
         if authenticated {
             status.authenticated_id = id.map(str::to_owned);
@@ -316,7 +324,9 @@ impl Hub {
         } else if authenticated {
             status.ram = self.memory.read(&raw, || match legacy() {
                 Err(HubError::Unauthorized) => Err(HubError::Unauthorized),
-                Ok(value) if value.get("hub_id").is_some() && value["hub_id"] != raw["hub_id"] => Ok(Value::Null),
+                Ok(value) if value.get("hub_id").is_some() && value["hub_id"] != raw["hub_id"] => {
+                    Ok(Value::Null)
+                }
                 result => Ok(result.unwrap_or(Value::Null)),
             })?;
             if status.ram != "RAM unknown" {
@@ -491,8 +501,15 @@ impl Hub {
             .or_else(|| str_field(&login, "role"))
             .unwrap_or_else(|| "user".into());
 
-        let Some(token_name) = token_name else {
+        let unit = if token_name.is_some() {
+            let status = anon.call("GET", "/api/status", None, Some(&session))?;
+            str_field(&status, "hub_id").filter(|id| crate::store::factory_id(id))
+        } else {
+            None
+        };
+        let Some(token_name) = token_name.filter(|_| unit.is_some()) else {
             return Ok(Some(StoredLogin {
+                unit: None,
                 policy,
                 issued_seconds,
                 token: session,
@@ -511,20 +528,36 @@ impl Hub {
             Ok(made) => {
                 let token = str_field(&made, "token")
                     .ok_or_else(|| HubError::Bad("The Hub sent no token".into()));
-                token.map(|token| {
-                    Some(StoredLogin {
-                        token,
-                        policy,
-                        issued_seconds: None,
-                        token_id: str_field(&made, "id"),
-                        role: str_field(&made, "role").unwrap_or(role.clone()),
-                        username: username.clone(),
+                let id = str_field(&made, "id")
+                    .filter(|id| {
+                        id.len() == 12
+                            && id
+                                .strip_prefix("tok_")
+                                .is_some_and(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
                     })
-                })
+                    .ok_or_else(|| HubError::Bad("The Hub returned an invalid token ID.".into()))?;
+                let token = token?;
+                if token.len() != 36
+                    || !token
+                        .strip_prefix("pat_")
+                        .is_some_and(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    return Err(HubError::Bad("Invalid device token.".into()));
+                }
+                Ok(Some(StoredLogin {
+                    unit,
+                    token,
+                    policy,
+                    issued_seconds: None,
+                    token_id: Some(id),
+                    role: str_field(&made, "role").unwrap_or(role.clone()),
+                    username: username.clone(),
+                }))
             }
             // The Hub declined a personal token. Session lifetime is set by the Hub.
             Err(HubError::Status(403, _)) => {
                 return Ok(Some(StoredLogin {
+                    unit: None,
                     policy,
                     issued_seconds,
                     token: session,
@@ -622,6 +655,8 @@ fn parse<T: for<'de> Deserialize<'de>>(v: Value) -> HubResult<T> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredLogin {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
     // Per-connection metadata. Never reconstruct a deadline from a saved credential.
     #[serde(skip)]
     pub policy: Option<AccessPolicy>,
@@ -983,7 +1018,13 @@ pub fn normalize_origin(input: &str) -> Option<String> {
         format!("http://{s}")
     };
     let after = with_scheme.split_once("://")?.1;
-    if after.is_empty() || after.contains('/') {
+    let uri = with_scheme.parse::<ureq::http::Uri>().ok()?;
+    if uri
+        .host()?
+        .trim_end_matches('.')
+        .eq_ignore_ascii_case("harmony-ng.downwithmusk.ca")
+        || after.contains(['/', '@', '#', '?', '%', '\\'])
+    {
         return None;
     }
     let has_port = after
@@ -1019,6 +1060,11 @@ mod tests {
             normalize_origin(" http://hub.local:80/ ").as_deref(),
             Some("http://hub.local:80")
         );
+        assert_eq!(
+            normalize_origin("https://HARMONY-NG.downwithmusk.ca.:443"),
+            None
+        );
+        assert_eq!(normalize_origin("http://name@hub.local"), None);
         assert_eq!(normalize_origin(""), None);
         assert_eq!(normalize_origin("http://x/y"), None);
     }
@@ -1129,6 +1175,7 @@ mod tests {
     #[test]
     fn stored_login_matches_svelte_shape() {
         let v = serde_json::to_value(StoredLogin {
+            unit: None,
             policy: None,
             issued_seconds: Some(86400),
             token: "pat_x".into(),

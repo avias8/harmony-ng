@@ -283,11 +283,11 @@ struct Connect: View {
   @FocusState private var passwordFocused: Bool
   @State var remember = true
   func connect(_ host: String) {
-    guard !s.busy, !s.login || account.isComplete else { return }
+    guard !s.busy, !s.login || (account.isComplete && HubLogin.validUsername(account.username)) else { return }
     let submitted = account
-    account.password = ""
     Task {
       await s.connect(host, user: submitted.username, password: submitted.password, remember: remember)
+      if !s.login { account.password = "" }
     }
   }
   var body: some View {
@@ -317,11 +317,13 @@ struct Connect: View {
           TextField("Username", text: $account.username)
             .textContentType(.username).autocorrectionDisabled()
             .onSubmit { passwordFocused = true }
+          Text("Use admin or an email address. 1–63 letters, digits or _.@+-")
+            .font(.caption).foregroundStyle(HubLogin.validUsername(account.username) ? Color.secondary : Color.orange)
           SecureField("Password", text: $account.password)
             .textContentType(.password).focused($passwordFocused)
             .onAppear { passwordFocused = true }
-          Toggle("Remember this session in Keychain", isOn: $remember)
-          Text("Only the session token is saved. The Hub sets its expiry.").font(.caption)
+          Toggle("Remember this Mac", isOn: $remember)
+          Text("Keychain saves a revocable Hub token. Your password stays in Apple Passwords.").font(.caption)
           HStack {
             Button("Back") {
               account = HubLogin()
@@ -330,7 +332,7 @@ struct Connect: View {
             }
             Spacer()
             Button("Sign In") { connect(s.address) }.keyboardShortcut(.defaultAction)
-              .disabled(!account.isComplete)
+              .disabled(!account.isComplete || !HubLogin.validUsername(account.username))
           }
         } else {
           Text("Enter the address or choose a Hub on your network.").foregroundStyle(.secondary)

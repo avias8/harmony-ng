@@ -15,6 +15,8 @@ Requires macOS 14 or later and a Hub already running Harmony-NG firmware. Open t
 
 From this directory, with recent Xcode command line tools and Python 3 installed, run `./build.sh` and open `build/Harmony-NG Companion.app`. The script produces a locally signed application for the build machine. Run `swift test` for the isolated loopback workflows and `swift test --package-path ../apple-shared` for the client and configuration suites.
 
+For an unsigned local build covering Apple silicon and Intel, run `./build.sh --arch universal --unsigned`. Both Rust targets (`aarch64-apple-darwin` and `x86_64-apple-darwin`) must be installed. Use `--arch arm64` or `--arch x86_64` for one slice. Unsigned output goes to `build/unsigned/`.
+
 To explore without hardware, run `python3 Tests/fixture.py` in a separate terminal. Then run `open -n "build/Harmony-NG Companion.app" --args -fixture`. This mode restricts connection to 127.0.0.1 on port 18189 and skips discovery, saved addresses and Keychain. The fixture cycles through the Companion home buttons. Changes live in memory until the fixture stops.
 
 ## Menu bar
@@ -28,7 +30,9 @@ can import IR profiles, find missing buttons and change activity membership. Bui
 
 ## Everyday use
 
-Choose a Bonjour result or enter an address. Plain host names use HTTP port 8089. Use a trusted network or a trusted HTTPS endpoint. Sign in with the Hub account when prompted. Only a session token is optionally saved in Keychain for the exact origin. The Hub sets the session lifetime. Switching leaves remembered sessions available. Sign Out and Forget tries to remove the local login and end the Hub session. Companion reports Keychain failures and warns if the Hub does not confirm sign-out.
+Choose a Bonjour result or enter an address. Plain host names use HTTP port 8089. Use a trusted network or a trusted HTTPS endpoint. Sign in with the Hub account when prompted. Choose Remember to save a revocable device token in Keychain for the verified Hub ID. Existing users of the old session store must sign in again. If the Hub cannot supply its ID or issue a device token, use Sign in once.
+
+After an address change, select the Hub's factory Bonjour hostname or its uniquely resolved IPv4 address with the same scheme and port. If local name resolution fails, you may need to sign in again. Local DNS is a routing check and requires a trusted network. Companion checks the authenticated Hub ID before opening the dashboard. Switching Hubs retains saved access. Sign Out and Forget removes local access and requests revocation for the saved token. Check Hub settings if revocation cannot be confirmed.
 
 - Use the sidebar to browse. Only Start, All Off, remote keys and send buttons on a device page operate equipment. The sequence switch displays steps. Neither preview nor selection executes a sequence.
 - Command-1 shows the live remote, Command-2 opens the pinnable remote, Command-3 shows handsets, Command-R refreshes and Command-K switches Hubs. Click a remote key or focus the pad to enable arrows, Return, Delete, Space, P, H, M, minus and equals for navigation, selection, back, play, pause, home, mute and volume.

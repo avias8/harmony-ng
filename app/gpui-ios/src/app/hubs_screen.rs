@@ -440,6 +440,7 @@ impl HngApp {
             }
             found = true;
             let h = SavedHub {
+                unit: None,
                 name: hub.name.clone(),
                 origin: hub.origin.clone(),
             };

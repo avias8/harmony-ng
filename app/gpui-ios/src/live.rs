@@ -549,6 +549,7 @@ mod reconnect {
         assert_eq!(session.policy.unwrap().session_limit(), "24 h from sign-in");
         control("issue");
         let personal = anon.sign_in("alex", "demo", "fixture").unwrap().unwrap();
+        assert_eq!(personal.unit.as_deref(), Some("12345678901234-123456"));
         assert!(personal.token_id.is_some());
         assert!(personal.issued_seconds.is_none());
         assert!(!personal.policy.unwrap().pat_expires);

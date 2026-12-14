@@ -1592,7 +1592,7 @@ impl Setup {
             this.update(cx, |this, cx| {
                 this.install.running = false;
                 this.step = MATTER_STEP;
-                if cfg!(windows) {
+                if cfg!(any(windows, target_os = "macos")) {
                     this.account_after_install(cx);
                 }
                 cx.notify();

@@ -40,6 +40,8 @@ pub fn save_hub(origin: Option<&str>) {
 pub struct SavedHub {
     /// `http://10.0.0.245:8089`
     pub origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
     /// The Hub's own name when it gave one, else its address.
     pub name: String,
 }
@@ -86,8 +88,8 @@ pub fn name_hub(origin: &str, name: &str) {
 
 /// Forgets a Hub: out of the list, its token out of the Keychain, no longer the one in use.
 pub fn forget_hub(origin: &str) -> bool {
-    write_hubs(&without_hub(saved_hubs(), origin));
     let removed = forget_login(origin);
+    write_hubs(&without_hub(saved_hubs(), origin));
     if saved_hub().as_deref() == Some(origin) {
         save_hub(None);
     }
@@ -107,6 +109,7 @@ fn with_hub(mut list: Vec<SavedHub>, origin: &str, name: Option<&str>) -> Vec<Sa
         .iter()
         .position(|h| h.origin == origin)
         .map(|i| list.remove(i));
+    let unit = old.as_ref().and_then(|h| h.unit.clone());
     let name = name
         .map(str::trim)
         .filter(|n| !n.is_empty())
@@ -117,6 +120,7 @@ fn with_hub(mut list: Vec<SavedHub>, origin: &str, name: Option<&str>) -> Vec<Sa
         0,
         SavedHub {
             origin: origin.to_string(),
+            unit,
             name,
         },
     );
@@ -202,8 +206,132 @@ mod keychain {
     }
 }
 
-/// May display the system Face ID / passcode prompt. Call off the UI thread.
+pub fn factory_id(id: &str) -> bool {
+    id.len() == 21
+        && id.bytes().enumerate().all(|(i, b)| {
+            if i == 14 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+}
+
+pub fn bind(origin: &str, unit: &str) {
+    let mut list = with_hub(saved_hubs(), origin, None);
+    for h in &mut list {
+        if h.origin == origin {
+            h.unit = Some(unit.to_owned());
+        } else if h.unit.as_deref() == Some(unit) {
+            h.unit = None;
+        }
+    }
+    write_hubs(&list);
+}
+
+fn matches_address(
+    host: &str,
+    unit: &str,
+    resolve: impl FnOnce(&str) -> Vec<std::net::Ipv4Addr>,
+) -> bool {
+    if !factory_id(unit) {
+        return false;
+    }
+    let name = format!("harmony-ng-{unit}.local");
+    if host.trim_end_matches('.').eq_ignore_ascii_case(&name) {
+        return true;
+    }
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let addresses = resolve(&name);
+    !addresses.is_empty() && addresses.iter().all(|a| *a == ip)
+}
+
+fn routing_match(host: &str, unit: &str) -> bool {
+    use std::net::{IpAddr, ToSocketAddrs};
+    matches_address(host, unit, |name| {
+        (name, 0)
+            .to_socket_addrs()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| match a.ip() {
+                IpAddr::V4(ip) => Some(ip),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// Resolve the factory hostname before asking for biometrics. An IP or TXT
+/// advertisement by itself cannot select a credential.
 pub fn load_login(origin: &str) -> Result<Option<StoredLogin>, String> {
+    let url = origin
+        .parse::<ureq::http::Uri>()
+        .map_err(|_| "Invalid Hub address")?;
+    let host = url.host().ok_or("Missing Hub address")?;
+    let hubs = saved_hubs();
+    let bound = hubs
+        .iter()
+        .find(|h| h.origin == origin)
+        .and_then(|h| h.unit.as_ref());
+    let mut matched = None;
+    for h in &hubs {
+        let Some(unit) = &h.unit else { continue };
+        let Ok(old) = h.origin.parse::<ureq::http::Uri>() else {
+            continue;
+        };
+        if old.scheme() == url.scheme()
+            && old.port_u16() == url.port_u16()
+            && routing_match(host, unit)
+        {
+            if matched.is_some() || bound.is_some_and(|id| id != unit) {
+                return Ok(None);
+            }
+            matched = Some(unit);
+        }
+    }
+    if let Some(unit) = matched {
+        return Ok(read_login(&format!("unit:{unit}"))?.filter(|v| v.unit.as_ref() == Some(unit)));
+    }
+    if bound.is_some() {
+        return Ok(None);
+    }
+    if host
+        .trim_matches(['[', ']'])
+        .parse::<std::net::IpAddr>()
+        .is_ok()
+    {
+        return Ok(None);
+    }
+    read_login(origin)
+}
+
+pub fn save_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
+    let Some(unit) = &login.unit else {
+        return Err("Cannot confirm Hub identity".into());
+    };
+    write_login(&format!("unit:{unit}"), login)?;
+    bind(origin, unit);
+    delete_login(origin);
+    Ok(())
+}
+
+pub fn forget_login(origin: &str) -> bool {
+    let mut list = saved_hubs();
+    if let Some(entry) = list.iter_mut().find(|h| h.origin == origin)
+        && let Some(unit) = entry.unit.take()
+    {
+        if !delete_login(&format!("unit:{unit}")) {
+            return false;
+        }
+        write_hubs(&list);
+    }
+    delete_login(origin)
+}
+
+/// May display the system Face ID / passcode prompt. Call off the UI thread.
+fn read_login(origin: &str) -> Result<Option<StoredLogin>, String> {
     #[cfg(target_vendor = "apple")]
     {
         keychain::get(origin)?
@@ -217,7 +345,7 @@ pub fn load_login(origin: &str) -> Result<Option<StoredLogin>, String> {
     }
 }
 
-pub fn save_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
+fn write_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
     #[cfg(target_vendor = "apple")]
     {
         let bytes = serde_json::to_vec(login).map_err(|e| e.to_string())?;
@@ -230,7 +358,7 @@ pub fn save_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
     }
 }
 
-pub fn forget_login(origin: &str) -> bool {
+fn delete_login(origin: &str) -> bool {
     #[cfg(target_vendor = "apple")]
     {
         keychain::delete(origin)
@@ -302,6 +430,21 @@ mod tests {
         let list = without_hub(list, "http://10.0.0.9:8089");
         assert_eq!(list.len(), 1);
         assert_eq!(shown_address("http://hub.local:8080"), "hub.local:8080");
+    }
+
+    #[test]
+    fn stable_address_is_required_for_saved_access() {
+        let id = "12345678901234-123456";
+        let current = "192.0.2.5".parse().unwrap();
+        assert!(matches_address("192.0.2.5", id, |_| vec![current]));
+        assert!(!matches_address("192.0.2.6", id, |_| vec![current]));
+        assert!(!matches_address("192.0.2.5", id, |_| vec![]));
+        assert!(!matches_address("192.0.2.5", "unknown", |_| vec![current]));
+        assert!(matches_address(
+            &format!("harmony-ng-{id}.local"),
+            id,
+            |_| panic!()
+        ));
     }
 
     #[test]

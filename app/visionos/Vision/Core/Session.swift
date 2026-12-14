@@ -3,9 +3,21 @@ import Combine
 import AppleHubKit
 
 protocol AccessVault {
+    func candidate(for url: URL) async throws -> HubAccess?
+    func bind(_ unit: String, to origin: String)
+    func save(_ grant: HubAccess, at origin: String) throws
+    func localAccess(_ origin: String) throws -> HubAccess?
+    func removeLocal(_ origin: String) throws
     func read(_ origin: String) throws -> HubAccess?
     func add(_ access: HubAccess, for origin: String) throws
     func remove(_ origin: String) throws
+}
+extension AccessVault {
+    func candidate(for url: URL) async throws -> HubAccess? { try read(url.absoluteString) }
+    func bind(_ unit: String, to origin: String) {}
+    func save(_ grant: HubAccess, at origin: String) throws { try add(grant, for: origin) }
+    func localAccess(_ origin: String) throws -> HubAccess? { try read(origin) }
+    func removeLocal(_ origin: String) throws { try remove(origin) }
 }
 extension HubKeychain: AccessVault {}
 
@@ -63,15 +75,16 @@ final class Session: ObservableObject {
     func forget(_ address: String) {
         guard !working else { return }
         do {
-            if let saved = try vault.read(address) {
+            if let saved = try vault.localAccess(address) {
                 let api = try HubClient(address: address, session: transport)
-                try vault.remove(address)
+                try vault.removeLocal(address)
                 if origin == address { leave() }
                 working = true
                 Task {
                     defer { working = false }
-                    await api.resumeSession(token: saved.token)
                     do {
+                        guard await HubBinding.permits(api.origin, unit: saved.unitID) else { throw HubError.invalidAddress }
+                        await api.resumeSession(token: saved.token, unitID: saved.unitID)
                         if let id = saved.id { try await api.revokeDeviceToken(id: id) }
                         else { try await api.logout() }
                     } catch { problem = "Removed locally. The Hub didn’t confirm revocation." }
@@ -111,9 +124,12 @@ final class Session: ObservableObject {
         Task {
             defer { if self.client === client { working = false } }
             do {
-                if restore, let grant = try vault.read(origin) {
+                var restoredUnit: String?
+                if restore, let grant = try await vault.candidate(for: client.origin) {
+                    guard self.client === client else { return }
+                    restoredUnit = grant.unitID
                     remembered = true
-                    await client.resumeSession(token: grant.token)
+                    await client.resumeSession(token: grant.token, unitID: grant.unitID)
                 }
                 if let (name, password) = credentials {
                     try await client.login(username: name, password: password)
@@ -123,12 +139,13 @@ final class Session: ObservableObject {
                 let inventory = try await client.devices()
                 let state = try await client.currentActivity()
                 guard self.client === client else { return }
+                if let restoredUnit { vault.bind(restoredUnit, to: origin) }
                 if credentials != nil && remember {
                     do {
                         let issued = try await client.createDeviceToken(name: "Harmony-NG · Vision Pro", isAdmin: info.isAdmin)
                         var stored = false
                         do {
-                            try vault.add(HubAccess(token: issued.token, id: issued.id), for: origin)
+                            try vault.save(HubAccess(token: issued.token, id: issued.id, unitID: info.identity), at: origin)
                             stored = true
                         } catch {
                             do {
@@ -140,7 +157,7 @@ final class Session: ObservableObject {
                         }
                         if stored {
                             try? await client.logout()
-                            await client.resumeSession(token: issued.token)
+                            await client.resumeSession(token: issued.token, unitID: HubBinding.factoryID(info.identity))
                             remembered = true
                             info = try await client.status(includeLegacyRAM: true)
                         }
@@ -230,7 +247,7 @@ final class Session: ObservableObject {
         guard client === source else { return }
         if error as? HubError == .unauthorized {
             let address = origin
-            if remembered { try? vault.remove(address) }
+            if remembered { try? vault.removeLocal(address) }
             leave()
             client = try? HubClient(address: address, session: transport)
             needsLogin = true

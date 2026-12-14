@@ -115,7 +115,7 @@ private func fixture(_ address: String = "hub.invalid") throws -> HubClient {
 @Test func sessionLifetime() async throws {
     let client = try fixture()
     await #expect(throws: HubError.unauthorized) { try await client.status() }
-    try await client.login(username: "alex", password: "fixture")
+    try await client.login(username: "  alex  ", password: "fixture")
     let hub = try await client.status()
     #expect(!hub.isAdmin && hub.name == "Den")
     try await client.logout()
@@ -336,4 +336,14 @@ private func memoryTXT(_ fields: String...) -> Data {
             _ = try await api.mapperRequest(route,slot:2,payload:Data("{}".utf8))
         }
     }
+}
+
+@Test func statusRejectsReassignedAddress() async throws {
+    let client = try fixture("reused.invalid")
+    await client.resumeSession(token: "token", unitID: "12345678901234-123456")
+    do {
+        _ = try await client.status()
+        Issue.record("Unexpectedly accepted a different Hub")
+    } catch HubError.rejected {}
+    #expect(await client.sessionToken() == nil)
 }

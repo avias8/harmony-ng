@@ -86,6 +86,28 @@ final class SessionTests: XCTestCase {
     private lazy var defaults = UserDefaults(suiteName: suite)!
     private lazy var vault = HubKeychain(service: "HarmonyTV-tests-" + suite)
 
+    func testUnitBoundKeychainAndPortIsolation() async throws {
+        let unit = "12345678901234-123456"
+        let old = "http://192.0.2.1:8089"
+        let current = try XCTUnwrap(URL(string: "http://harmony-ng-\(unit).local:8089"))
+        defer {
+            try? vault.removeLocal(old)
+            try? vault.removeLocal(current.absoluteString)
+        }
+        try vault.save(HubAccess(token: HubStub.token, id: "tok_1234abcd", unitID: unit), at: old)
+        XCTAssertEqual(try vault.read(unitID: unit)?.id, "tok_1234abcd")
+        XCTAssertNil(try vault.read(old))
+        let wrong = try await vault.candidate(for: URL(string: "http://harmony-ng-\(unit).local:9000")!)
+        XCTAssertNil(wrong)
+        let moved = try await vault.candidate(for: current)
+        XCTAssertEqual(moved?.token, HubStub.token)
+        vault.bind(unit, to: current.absoluteString)
+        XCTAssertNil(try vault.localAccess(old))
+        try vault.removeLocal(current.absoluteString)
+        XCTAssertNil(try vault.read(unitID: unit))
+    }
+
+
     private func session(_ mode: String = "normal") -> Session {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [HubStub.self]

@@ -153,6 +153,7 @@ pub fn autofill_button(cx: &mut gpui::Context<crate::Setup>) -> impl gpui::IntoE
         cx,
         |setup, _, cx| {
             let flow = setup.flow;
+            let attempt = setup.login.attempt.clone();
             let host = match flow {
                 Some(Flow::Plugins) => setup.plugins.host.clone(),
                 Some(Flow::Remotes) => setup.remotes.host.clone(),
@@ -162,10 +163,10 @@ pub fn autofill_button(cx: &mut gpui::Context<crate::Setup>) -> impl gpui::IntoE
             let task = cx.spawn(async move |this, cx| {
                 let result = hng_apple_passwords::pick().await;
                 this.update(cx, |setup, cx| {
-                    if setup.flow != flow || setup.step != WORK {
+                    if setup.flow != flow || setup.step != WORK || !setup.login.attempt.current(&attempt) || !setup.show_login() {
                         return;
                     }
-                    let (user, password, problem) = match flow {
+                    let problem = match flow {
                         Some(Flow::Plugins) => {
                             let p = &mut setup.plugins;
                             if p.host.as_ref() != Some(&host)
@@ -175,7 +176,7 @@ pub fn autofill_button(cx: &mut gpui::Context<crate::Setup>) -> impl gpui::IntoE
                             {
                                 return;
                             }
-                            (&p.username, &p.password, &mut p.problem)
+                            &mut p.problem
                         }
                         Some(Flow::Remotes) => {
                             let r = &mut setup.remotes;
@@ -185,16 +186,13 @@ pub fn autofill_button(cx: &mut gpui::Context<crate::Setup>) -> impl gpui::IntoE
                             {
                                 return;
                             }
-                            (&r.username, &r.password, &mut r.problem)
+                            &mut r.problem
                         }
                         _ => return,
                     };
                     match result {
                         Ok(Some(login)) => {
-                            if !login.username.is_empty() {
-                                user.update(cx, |field, cx| field.set_text(&login.username, cx));
-                            }
-                            password.update(cx, |field, cx| field.set_text(&login.password, cx));
+                            setup.login.autofill(&login.username, &login.password, cx);
                             *problem = None;
                         }
                         Ok(None) => return,

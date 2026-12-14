@@ -217,6 +217,7 @@ impl HngApp {
     /// Turns the Hub's sign-in on with the account typed here, then signs in with it.
     fn plugins_turn_on(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
+        let generation = self.access_generation;
         let p = &mut self.plugins;
         if p.busy.is_some() {
             return;
@@ -265,6 +266,14 @@ impl HngApp {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if this.access_generation != generation
+                    || !this
+                        .hub
+                        .as_ref()
+                        .is_some_and(|current| current.same_connection(&hub))
+                {
+                    return;
+                }
                 this.plugins.busy = None;
                 match result {
                     Ok((login, (on_hub, entries))) => {
@@ -275,9 +284,16 @@ impl HngApp {
                         p.sign_in_off = false;
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
+                        this.temporary_login = false;
                         if let Some(login) = &login
                             && let Err(e) = store::save_login(&hub.origin, login)
                         {
+                            this.temporary_login = true;
+                            this.show_snack(
+                                "Signed in once. Couldn’t save this account.",
+                                false,
+                                cx,
+                            );
                             log::warn!("could not keep the token: {e}");
                         }
                         this.hub = Some(hub.with_token(login.as_ref().map(|l| l.token.clone())));

@@ -442,7 +442,17 @@ impl HngApp {
                 .background_spawn(async move {
                     let login = store::load_login(&address)?;
                     let hub = Hub::new(&address, login.as_ref().map(|l| l.token.clone()));
-                    let me = hub.me();
+                    let me = hub.me().and_then(|me| {
+                        if me.verified()
+                            && let Some(unit) = login.as_ref().and_then(|v| v.unit.as_ref())
+                            && hub.get("/api/status")?["hub_id"].as_str() != Some(unit.as_str())
+                        {
+                            return Err(HubError::Bad(
+                                "Hub identity changed. Select your Hub again.".into(),
+                            ));
+                        }
+                        Ok(me)
+                    });
                     Ok::<_, String>((hub, login, me))
                 })
                 .await;
@@ -462,6 +472,9 @@ impl HngApp {
                 match me {
                     Ok(me) if me.verified() || (!me.auth_enabled && this.login.is_none()) => {
                         if let Some(login) = this.login.as_mut() {
+                            if let Some(unit) = &login.unit {
+                                store::bind(&origin, unit);
+                            }
                             login.policy = me.lifecycle;
                             login.role = me.role.unwrap_or_else(|| "user".into());
                         }
@@ -511,8 +524,10 @@ impl HngApp {
             if confirmed
                 && !self.temporary_login
                 && let Some(rejected) = hub.token()
-                && let Ok(Some(saved)) = store::load_login(&hub.origin)
-                && saved.token == rejected
+                && self
+                    .login
+                    .as_ref()
+                    .is_some_and(|saved| saved.token == rejected)
             {
                 store::forget_login(&hub.origin);
             }
@@ -548,7 +563,12 @@ impl HngApp {
         }
         let username = self.username.read(cx).text().trim().to_string();
         let password = self.password.read(cx).text();
-        if username.is_empty() || password.is_empty() {
+        if !hng_plugins::text::valid_username(&username) {
+            self.sign_in_error = Some("Use 1–63 letters, digits or _.@+- for the username.".into());
+            cx.notify();
+            return;
+        }
+        if password.is_empty() {
             self.sign_in_error = Some("Enter your username and password.".into());
             cx.notify();
             return;
@@ -585,6 +605,7 @@ impl HngApp {
                             && let Some(login) = &login
                             && let Err(e) = store::save_login(&hub.origin, login)
                         {
+                            this.temporary_login = true;
                             log::warn!("could not keep the token: {e}");
                             this.show_snack(
                                 "Signed in for this session only. Couldn't save the login.",
@@ -594,6 +615,7 @@ impl HngApp {
                         }
                         // A token from an earlier sign-in on this Hub is no longer needed.
                         if remember
+                            && !this.temporary_login
                             && let Some(old) = previous
                             && !hub.rejected()
                         {
@@ -3337,7 +3359,7 @@ impl Render for HngApp {
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
             Screen::Remotes => self.remotes_view(width, cx),
-            Screen::Plugins => self.plugins_view(width,cx),
+            Screen::Plugins => self.plugins_view(width, cx),
         };
         let sheet = self
             .sheet

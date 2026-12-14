@@ -2,7 +2,6 @@ import AppleHubKit
 #if HNG_INPUT
 import HNGInput
 #endif
-import Security
 import SwiftUI
 
 func activityIcon(_ name: String) -> String {
@@ -25,33 +24,6 @@ func deviceIcon(_ name: String) -> String {
   if text.contains("tv") || text.contains("television") { return "tv.fill" }
   if text.contains("bluetooth") { return "dot.radiowaves.left.and.right" }
   return "cpu"
-}
-
-enum Vault {
-  static func query(_ origin: String) -> [String: Any] {
-    [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "org.harmony-ng.MacCompanion.session",
-      kSecAttrAccount as String: origin,
-    ]
-  }
-  static func read(_ origin: String) -> String? {
-    var q = query(origin)
-    q[kSecReturnData as String] = true
-    var result: CFTypeRef?
-    guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
-      let data = result as? Data
-    else { return nil }
-    return String(data: data, encoding: .utf8)
-  }
-  @discardableResult static func store(_ token: String?, at origin: String) -> Bool {
-    var q = query(origin)
-    let status = SecItemDelete(q as CFDictionary)
-    guard let token else { return status == errSecSuccess || status == errSecItemNotFound }
-    q[kSecValueData as String] = Data(token.utf8)
-    q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-    return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
-  }
 }
 
 enum Page: Hashable {
@@ -85,7 +57,11 @@ enum Action {
   var hub: HubStatus?
   var api: HubClient?
   var address = ""
-  @ObservationIgnored private var usesSavedGrant = false
+  private let keychain = HubKeychain(service: "org.harmony-ng.MacCompanion.access")
+  // Old sessions are raw bearer strings with no verified unit. Never replay them.
+  private let legacy = HubKeychain(service: "org.harmony-ng.MacCompanion.session")
+  @ObservationIgnored private var grant: HubAccess?
+  private var usesSavedGrant: Bool { grant != nil }
   var login = false
   var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
   var activities = [Activity]()
@@ -138,7 +114,7 @@ enum Action {
     if ephemeral { recent = [] }
   }
   func forget(_ origin: String) {
-    if !ephemeral && !Vault.store(nil, at: origin) {
+    if !ephemeral && ((try? keychain.removeLocal(origin)) == nil || (try? legacy.remove(origin)) == nil) {
       message = "Couldn’t remove this session from Keychain."
       return
     }
@@ -154,7 +130,7 @@ enum Action {
     busy = true
     message = nil
     defer { busy = false }
-    var restoring = false
+    var restored: HubAccess?
     do {
       let client = try HubClient(address: host)
       let origin = client.origin.absoluteString
@@ -162,17 +138,39 @@ enum Action {
       address = origin
       if login {
         try await client.login(username: user, password: password)
-      } else if recent.contains(origin), !ephemeral, let token = Vault.read(origin) {
-        restoring = true
-        await client.resumeSession(token: token)
+      } else if !ephemeral, let saved = try await keychain.candidate(for: client.origin) {
+        restored = saved
+        await client.resumeSession(token: saved.token, unitID: saved.unitID)
       }
       try await reload(client)
       api = client
-      usesSavedGrant = restoring
+      grant = restored
+      if let unit = restored?.unitID { keychain.bind(unit, to: origin) }
       if !ephemeral {
-        if login && remember, let token = await client.sessionToken() {
-          usesSavedGrant = Vault.store(token, at: origin)
-          if !usesSavedGrant { message = "Connected for now. Keychain couldn’t save this session." }
+        if login && remember {
+          do {
+            guard let unit = HubBinding.factoryID(hub?.identity) else {
+              throw HubError.rejected("This Hub cannot confirm its identity.")
+            }
+            let issued = try await client.createDeviceToken(name: "Harmony-NG · Mac Companion", isAdmin: admin)
+            let access = HubAccess(token: issued.token, id: issued.id, unitID: unit)
+            do {
+              try keychain.save(access, at: origin)
+              try? legacy.remove(origin)
+              grant = access
+              try? await client.logout()
+              await client.resumeSession(token: access.token, unitID: unit)
+            } catch {
+              do {
+                try await client.revokeDeviceToken(id: issued.id)
+                message = "Signed in once. Couldn’t save another login for this Hub."
+              } catch {
+                message = "Signed in once. Check the unused Mac Companion token in Hub settings."
+              }
+            }
+          } catch {
+            message = "Signed in once. " + HubError.message(for: error)
+          }
         }
         recent = Array(([origin] + recent.filter { $0 != origin }).prefix(10))
         UserDefaults.standard.set(recent, forKey: "recent")
@@ -182,8 +180,9 @@ enum Action {
       search = ""
       liveTask = Task { await follow() }
     } catch HubError.unauthorized {
-      if restoring {
-        Vault.store(nil, at: address)
+      if let restored {
+        if let unit = restored.unitID { try? keychain.remove(unitID: unit) }
+        else { try? keychain.removeLocal(address) }
         message = HubError.unauthorized.localizedDescription
       }
       if login { message = "Sign-in failed. Check your Hub credentials." }
@@ -198,9 +197,13 @@ enum Action {
       forget(address)
       if let old = api {
         let generation = accessGeneration
+        let saved = grant
         logoutTask = Task { [weak self] in
           do {
-            try await old.logout()
+            if let id = saved?.id {
+              guard await HubBinding.permits(old.origin, unit: saved?.unitID) else { throw HubError.invalidAddress }
+              try await old.revokeDeviceToken(id: id)
+            } else { try await old.logout() }
           } catch {
             // A late result belongs to the departed account, even after reopening the same Hub.
             guard let self, self.accessGeneration == generation else { return }
@@ -211,7 +214,7 @@ enum Action {
       }
     }
     api = nil
-    usesSavedGrant = false
+    grant = nil
     hub = nil
     online = false
     current = nil
@@ -298,8 +301,8 @@ enum Action {
   func failure(_ error: Error) {
     message = HubError.message(for: error)
     if error as? HubError == .unauthorized {
-      if usesSavedGrant { Vault.store(nil, at: address) }
-      usesSavedGrant = false
+      if usesSavedGrant { try? keychain.removeLocal(address) }
+      grant = nil
       login = true
       busy = false
       online = false
