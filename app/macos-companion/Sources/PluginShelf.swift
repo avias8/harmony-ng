@@ -1,6 +1,7 @@
 #if HNG_INPUT
   import SwiftUI
   import AppleHubKit
+  import DeviceLibrary
 
   enum Shelf: String, Identifiable {
     case devices = "Device plugins"
@@ -43,6 +44,7 @@
     @State private var hubName = "Harmony Hub"
     @State private var expanded: String?
     @State private var showUsage = false
+    @State private var pairingHome = false
     @State private var catalog: Catalog?
     @State private var rows: [PluginRow] = []
     @State private var pending: Confirm?
@@ -150,6 +152,9 @@
               Image(systemName: open ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
             }.contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityHint("Show or hide plugin details")
+          if row.id == "harmony-matter" && row.installed && !row.input {
+            Button("Pair a home") { pairingHome = true }
+          }
           ForEach(row.actions.filter { $0.title != "Remove" }, id: \.title) { plan in
             Button(plan.title) { pending = Confirm(row: row, plan: plan) }
               .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
@@ -224,6 +229,23 @@
         }
       }.padding(24).frame(width: 560, height: 620).disabled(busy).interactiveDismissDisabled(busy)
         .task { await refresh() }
+        .sheet(isPresented: $pairingHome, onDismiss: { Task { await refresh() } }) {
+          MatterGuide(request: { route, body in
+            guard session.api === api, session.admin, let id = hubID else { throw CancellationError() }
+            if let body {
+              guard route == "plugins/action",
+                try JSONSerialization.jsonObject(with: body) as? [String: String] ==
+                  ["id": "harmony-matter", "action": "restart"] else { throw HubError.invalidAddress }
+            } else if !["plugins", "status"].contains(route) { throw HubError.invalidAddress }
+            let data = try await api.equipmentPlugins(route, payload: body)
+            guard session.api === api, session.admin else { throw CancellationError() }
+            if route == "status" {
+              guard (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["hub_id"] as? String == id
+                else { throw HubError.invalidResponse }
+            }
+            return data
+          }, close: { pairingHome = false })
+        }
         .alert(item: $pending) { item in
           let removing = item.plan.title == "Remove"
           let detail =

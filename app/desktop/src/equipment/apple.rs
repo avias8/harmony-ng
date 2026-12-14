@@ -6,6 +6,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+pub(super) const MATTER_GUIDE: i32 = -2;
 struct Sheet {
     slot: i32,
     link: Link,
@@ -30,7 +31,23 @@ unsafe extern "C" fn exchange(
 ) -> *mut c_char {
     let sheet = &*ptr.cast::<Sheet>();
     let route = CStr::from_ptr(route).to_bytes();
-    let (method, path) = if sheet.slot >= 0 {
+    let (method, path) = if sheet.slot == MATTER_GUIDE {
+        // A pairing code never leaves the Swift sheet. Only this fixed restart
+        // can be submitted, with Link's pinned administrator check before POST.
+        match (route, body.is_null()) {
+            (b"status", true) => (Method::Get, "/api/status"),
+            (b"plugins", true) => (Method::Get, "/api/plugins"),
+            (b"plugins/action", false) => {
+                let Ok(value) = serde_json::from_slice::<Value>(CStr::from_ptr(body).to_bytes())
+                else { return std::ptr::null_mut() };
+                if value != serde_json::json!({"id":p::matter::MATTER_ID, "action":"restart"}) {
+                    return std::ptr::null_mut();
+                }
+                (Method::Post, "/api/plugins/action")
+            }
+            _ => return std::ptr::null_mut(),
+        }
+    } else if sheet.slot >= 0 {
         let routes = [
             ("/api/remote-mapping", "/api/remote-mapping-save"),
             ("/api/rf-mapping?slot=1", "/api/rf-mapping-save?slot=1"),

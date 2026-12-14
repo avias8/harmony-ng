@@ -583,6 +583,16 @@ impl Panel {
                         |s, cx| s.confirm(Action::Pair(true), cx),
                     ));
                 }
+                #[cfg(target_os = "macos")]
+                if device && !self.link.demo && installed.is_some() && e.id() == p::matter::MATTER_ID {
+                    actions = actions.child(self.button(
+                        "matter-guide",
+                        "Pair a home",
+                        Style::Selected,
+                        cx,
+                        |s, cx| s.apple_sheet(super::apple::MATTER_GUIDE, cx),
+                    ));
+                }
                 if ready && device && e.device_setup().is_some() {
                     let entry = e.clone();
                     actions = actions.child(self.button(
