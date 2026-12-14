@@ -526,47 +526,106 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
     }
 }
 
-/// The stock backup over SSH, into `backups` of the Harmony-NG folder, where
-/// `tools/restore_stock.py` looks: the step that makes the install undoable.
+/// A backup-only run is a separate operation. It can never accept a previous
+/// recovery set as evidence that a new stock archive was saved.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    BeforeInstall,
+    BackupOnly,
+}
+
 fn back_up(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+    let Some(taken) = capture_stock(target, Purpose::BeforeInstall, progress)? else {
+        return Ok(Ran::done("taken before the switch"));
+    };
+    Ok(Ran::done(format!(
+        "{:.1} MB saved",
+        taken.bytes as f64 / (1024.0 * 1024.0)
+    )))
+}
+
+/// No install phases, key creation, firmware selection or automatic retry.
+pub(crate) fn backup_only(
+    target: &Target,
+    progress: &mut dyn FnMut(String),
+) -> Result<backup::Backup, Stop> {
+    if cfg!(feature = "upgrade-only") || target.resume || target.unit.is_none() {
+        return Err(identity_stop());
+    }
+    progress("Checking the USB connection".into());
+    target.verify_usb(&status::over_usb().map_err(|e| usb_stop(&e))?)?;
+    capture_stock(target, Purpose::BackupOnly, progress)?.ok_or_else(identity_stop)
+}
+
+fn capture_stock(
+    target: &Target,
+    purpose: Purpose,
+    progress: &mut dyn FnMut(String),
+) -> Result<Option<backup::Backup>, Stop> {
     let host = host(target)?;
     let setup = ssh_setup()?;
-    let folder = setup.folder.clone();
+    let folder = &setup.folder;
+    let dir = target.backups(folder)?;
+    check_backup_dir(&dir).map_err(|_| {
+        Stop::new(
+            "Cannot save a backup here",
+            "Check free space and write access to your private backup folder.",
+        )
+    })?;
+    let only = purpose == Purpose::BackupOnly;
+    let pinned = only || cfg!(feature = "owner-setup");
     let request = backup::Request {
-        dir: target.backups(&folder)?,
-        busybox: backup::find_stock_busybox(Some(&folder)),
-        // a backup taken here follows the root just done: it replaces an older latest
-        keep_latest: false,
+        dir,
+        busybox: if pinned {
+            Some(folder.join("tools/bin/busybox"))
+        } else {
+            backup::find_stock_busybox(Some(folder))
+        },
+        keep_latest: only,
     };
-
-    progress("connecting over SSH".to_owned());
+    let manifest: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../assets/hub-files.json"))
+            .map_err(|e| files_stop(e.to_string()))?;
+    let pin = if pinned {
+        Some(
+            manifest
+                .get("tools/bin/busybox")
+                .ok_or_else(|| files_stop("Missing backup tool checksum"))?
+                .as_str(),
+        )
+    } else {
+        None
+    };
+    progress("Checking owner access".to_owned());
     let mut session =
         ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
     target.verify_session(&mut session)?;
     let mut last = None;
-    let taken = backup::backup_stock(&mut session, &request, &mut |stage| {
+    let taken = backup::backup_stock_checked(&mut session, &request, pin, &mut |stage| {
         let words = match stage {
-            backup::Stage::Checking => "checking the Hub".to_owned(),
-            backup::Stage::StagingBusybox { .. } => "sending the backup tool".to_owned(),
-            backup::Stage::Copying { bytes } => format!("{} MB copied", bytes / (1024 * 1024)),
-            backup::Stage::Verifying => "checking the copy".to_owned(),
+            backup::Stage::Checking => "Checking Logitech firmware".to_owned(),
+            backup::Stage::StagingBusybox { .. } => {
+                "Preparing the temporary backup tool".to_owned()
+            }
+            backup::Stage::Copying { bytes } => {
+                format!("{:.1} MiB copied", bytes as f64 / (1024. * 1024.))
+            }
+            backup::Stage::Verifying => "Reading back /cache and /data".to_owned(),
         };
         if last.as_ref() != Some(&words) {
             progress(words.clone());
             last = Some(words);
         }
     });
-    let taken = match taken {
-        // Try again after the switch: the backup taken before it stands
-        Err(BackupError::NotStock { .. }) if has_backup(&request.dir, target.unit()?) => {
-            return Ok(Ran::done("taken before the switch"));
+    match taken {
+        // Only a resumed installation can already be past the firmware switch.
+        Err(BackupError::NotStock { .. })
+            if !only && target.resume && has_backup(&request.dir, target.unit()?) =>
+        {
+            Ok(None)
         }
-        other => other.map_err(|e| backup_stop(&e))?,
-    };
-    Ok(Ran::done(format!(
-        "{:.1} MB saved",
-        taken.bytes as f64 / (1024.0 * 1024.0)
-    )))
+        other => other.map(Some).map_err(|e| backup_stop(&e)),
+    }
 }
 
 /// Never accept another Hub's global "latest" or an IP match as recovery evidence.
@@ -857,7 +916,7 @@ pub(crate) fn ssh_stop(error: &SshError) -> Stop {
         SshError::Connect { .. } => Stop::new(
             "The Hub does not let this computer in",
             format!(
-                "{error}. Check that the Hub is plugged in and on the network, then try again."
+                "{error}. If the Hub just started, give it a minute. Check its network connection and existing owner access, then try again."
             ),
         ),
         SshError::HostKeyChanged { .. } => Stop::new(
@@ -867,8 +926,7 @@ pub(crate) fn ssh_stop(error: &SshError) -> Stop {
         SshError::NotAuthorized { .. } => Stop::new(
             "The Hub does not know this computer's key",
             format!(
-                "{error}. Start over from the first step: opening the Hub again lets this \
-                 computer in."
+                "{error}. Use the computer and owner key already authorized for this Hub."
             ),
         ),
         SshError::KnownHostsFile { .. } | SshError::Key { .. } | SshError::Local(_) => Stop::new(

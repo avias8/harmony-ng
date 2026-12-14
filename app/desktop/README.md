@@ -3,6 +3,23 @@
 Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
+### Back up only in Setup 0.48
+
+For a Hub still running Logitech firmware with existing owner access, connect one
+Hub by USB and leave it on your local network. Select **Back up only** on the
+home or Hub confirmation screen, confirm the Hub address and select **Save
+backup**. On Linux, use **Back up only** and then select **Review backup**.
+Setup checks the owner key and matches USB and network identity. It can use a
+temporary archive utility in Hub memory. **Show file** locates the dated TAR.
+Keep a private second copy outside cloud storage. Finishing returns to the home
+screen with no firmware installation.
+
+The archive check requires a successful copy and readable files in both `/cache`
+and `/data`. It does not test restoration or replace the system image backup.
+If a check fails, leave the Hub on Logitech firmware. Without a desktop app,
+see [command-line backup and offline checks](../../tools/STOCK_BACKUP.md).
+
+
 In the Windows account review build, choose **Manage a Hub → Hub access** to
 sign in, manage remembered devices or forget a local account. Read the
 [Hub account and Bitwarden guide](../../docs/WINDOWS_HUB_ACCOUNTS.md) and

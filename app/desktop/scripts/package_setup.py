@@ -139,6 +139,13 @@ Before you start
   Keep existing Hub files/backups folders. Never share keys, backups or codes.
 
 Choose a path in Harmony-NG Setup.exe
+  Back up only (Logitech firmware with existing owner access)
+    Keep the Hub on your network and connect one Hub by USB. Choose Back up only,
+    check the Hub address, then Save backup. Setup checks the dated TAR for
+    both /cache and /data. Use Show file to keep a private second copy.
+    This does not install firmware or make a full flash image. If verification
+    fails, stop here. A simulated preview never saves a real backup.
+
   Logitech firmware with owner access
     Connect one supported Hub to this PC with a USB data cable. Choose Set up Hub.
     Check the Hub and Wi-Fi, then choose whether to keep devices and activities.

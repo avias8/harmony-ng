@@ -27,6 +27,7 @@ mod macos;
 mod maintain;
 mod plugins;
 mod remotes;
+mod stock_backup;
 use hng_desktop::{remote_art, text_field, theme};
 mod upgrade;
 mod wifi_scan;
@@ -98,6 +99,7 @@ struct Setup {
     wifi: WifiStep,
     install: InstallStep,
     install_unit: Option<hng_core::hub::unit_id::UnitId>,
+    stock_backup: Option<stock_backup::Page>,
     missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
@@ -170,6 +172,7 @@ impl Setup {
                 view.upgrade().is_none_or(|view| {
                     let setup = view.read(cx);
                     !setup.install.running
+                        && !setup.copying_stock()
                         && !setup.maintain.run.running
                         && !matches!(
                             setup.handset,
@@ -243,6 +246,7 @@ impl Setup {
             },
             install: InstallStep::default(),
             install_unit: None,
+            stock_backup: None,
             missing_stock_key: false,
             narrow: false,
             old_setup: None,
@@ -286,7 +290,7 @@ impl Setup {
             self.looking_since = Instant::now().checked_sub(Duration::from_secs(30));
             return;
         }
-        let on_wifi = state == "wifi-keep" || state.starts_with("install") || state == "done";
+        let on_wifi = state == "backup-only" || state == "wifi-keep" || state.starts_with("install") || state == "done";
         // (install-switching, install-kernel-incomplete: the switch running, and failed mid-write)
         let network = if on_wifi {
             Some("MyHomeWiFi".to_owned())
@@ -295,6 +299,10 @@ impl Setup {
         };
         self.detection = Detection::Found(detect::simulated_hub(network));
         self.found_count = 1;
+        if state == "backup-only" {
+            self.stock_backup = self.backup_choice().map(stock_backup::Page::Review);
+            return;
+        }
         let fill = |this: &mut Self, ssid: &str, password: &str, cx: &mut Context<Self>| {
             this.wifi
                 .ssid
@@ -494,6 +502,9 @@ impl Setup {
     /// The start screen and the install's first step watch USB; elsewhere a look would get in
     /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
     fn looks_on_usb(&self) -> bool {
+        if let Some(page) = &self.stock_backup {
+            return matches!(page, stock_backup::Page::Choose);
+        }
         !cfg!(feature = "upgrade-only")
             && self.handset.is_none()
             && ((!cfg!(target_os = "linux") && self.flow.is_none())
@@ -585,7 +596,7 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        if self.gear.is_some() {
+        if self.gear.is_some() || self.stock_backup.is_some() {
             return;
         }
         if self.handset.is_some() {
@@ -803,6 +814,7 @@ impl Render for Setup {
             self.show_gear(cx)
         }
         let body = match (self.flow, self.step) {
+            _ if self.stock_backup.is_some() => self.stock_backup_view(cx),
             _ if self.gear.is_some() => self.gear.clone().unwrap().into_any_element(),
             #[cfg(target_os = "linux")]
             _ if !matches!(self.usb_page, linux::UsbPage::Closed) => self.usb_screen(cx),
@@ -844,7 +856,7 @@ impl Render for Setup {
                 v.child(top_bar(
                     self.upgrade
                         .as_ref()
-                        .map_or(self.flow.filter(|_| self.handset.is_none()), |_| {
+                        .map_or(self.flow.filter(|_| self.handset.is_none() && self.stock_backup.is_none()), |_| {
                             Some(Flow::Update)
                         }),
                     self.upgrade
@@ -1092,13 +1104,17 @@ impl Setup {
                     secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
                         .into_any_element(),
                 ),
-                primary_button(
-                    "continue",
-                    "Check Wi-Fi",
-                    stock && !self.missing_stock_key,
-                    cx,
-                    |this, window, cx| this.go_to(WIFI, window, cx),
-                ),
+                div().flex().flex_wrap().gap_2()
+                    .when(stock && self.on_wifi() && !self.missing_stock_key, |v| {
+                        v.child(self.backup_button(cx))
+                    })
+                    .child(primary_button(
+                        "continue",
+                        "Check Wi-Fi",
+                        stock && !self.missing_stock_key,
+                        cx,
+                        |this, window, cx| this.go_to(WIFI, window, cx),
+                    )),
             ),
         )
     }
@@ -1463,7 +1479,7 @@ impl Setup {
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
     fn start_install(&mut self, cx: &mut Context<Self>) {
-        if cfg!(feature = "upgrade-only") {
+        if cfg!(feature = "upgrade-only") || self.stock_backup.is_some() {
             return;
         }
         let Some(mut target) = self.install_target() else {
@@ -1708,7 +1724,10 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(before),
+                .child(before)
+                .when(self.backup_choice().is_some(), |v| {
+                    v.child(div().flex().child(self.backup_button(cx)))
+                }),
             div().flex_none().flex().flex_col().pt_2()
                 .when(compact && self.on_wifi(), |v| {
                     v.child(div().flex().justify_center().pb_2()

@@ -155,6 +155,10 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
+        if self.copying_stock() {
+            return;
+        }
+        self.stock_backup = None;
         if cfg!(windows) {
             self.disconnect_accounts(cx);
         }
@@ -336,6 +340,7 @@ impl Setup {
                         .flex()
                         .flex_wrap()
                         .gap_2()
+                        .when(install, |v| v.child(self.backup_button(cx)))
                         .child(secondary_button("manage", "Manage a Hub", cx, manage))
                         .child(secondary_button(
                             "upgrade",
@@ -406,7 +411,9 @@ impl Setup {
                 .flex_col()
                 .gap_6()
                 .child(self.usb_card(cx))
-                .child(div().flex().child(upgrade_button))
+                .child(div().flex().flex_wrap().gap_2()
+                    .when(stock && !cfg!(feature = "upgrade-only"), |v| v.child(self.backup_button(cx)))
+                    .child(upgrade_button))
                 .child(
                     div()
                         .flex()
