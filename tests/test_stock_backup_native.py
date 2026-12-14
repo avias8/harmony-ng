@@ -144,7 +144,8 @@ class NativeBackupTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name)
+        # macOS aliases /var to /private/var. Use a real directory for the fixture.
+        self.base = Path(temp.name).resolve()
         self.folder = self.base / "backups"
         self.key = self.base / "fixture key"
         self.known = self.base / "trusted hosts"
@@ -367,6 +368,14 @@ class NativeBackupTests(unittest.TestCase):
             self.mock.identity = IDENTITY.replace(b"02:11", b"02:33")
             self.cli(expect=0)
             self.assertEqual(len(list(self.folder.glob("stock-*"))), 2)
+
+    @unittest.skipUnless(os.name == "posix", "directory symlinks require privileges on Windows")
+    def test_backup_rejects_symlink_parent(self):
+        alias = self.base / "alias"
+        alias.symlink_to(self.base, target_is_directory=True)
+        with self.assertRaises(stock.BackupError):
+            stock.private_folder(alias / "backups")
+        self.calls.assert_not_called()
 
     def test_untrusted_paths_and_unknown_options_fail_before_ssh(self):
         for extra in (["--allow-temp-tool"], ["--verify", "missing.tar"],
