@@ -699,7 +699,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       });
       const prompt = document.createElement('option');
       prompt.value = '';
-      prompt.textContent = mappedMatter && !selected ? 'Matter · ' + mapping.command : t('mapper_matter_button');
+      prompt.textContent = t('mapper_matter_button') + (mappedMatter && !selected ? ' · ' + mapping.command : '');
       matter.replaceChildren(prompt, ...options);
       matter.disabled = !buttons.length;
       matter.value = selected ? JSON.stringify(selected.action) : '';
