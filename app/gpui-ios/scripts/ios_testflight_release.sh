@@ -59,27 +59,48 @@ xcodebuild -quiet -project ios/Harmony-NG.xcodeproj -scheme Harmony-NG \
   "MARKETING_VERSION=$version" "CURRENT_PROJECT_VERSION=$build" "${signing[@]}" archive
 
 check() {
-  if [[ $(plutil -extract "$1" raw "$app/Info.plist") != "$2" ]]; then
-    echo "Unexpected $1 in $app" >&2; exit 1
+  local bundle=${3:-$app}
+  if [[ $(plutil -extract "$1" raw "$bundle/Info.plist") != "$2" ]]; then
+    echo "Unexpected $1 in $bundle (expected $2)" >&2; exit 1
   fi
 }
+uuid() { xcrun dwarfdump --uuid "$1" | awk '/^UUID:/ {print $2, $3}' | sort; }
+check_bundle() {
+  local bundle=$1 exe binary_uuid symbol_uuid
+  check CFBundleShortVersionString "$version" "$bundle"
+  check CFBundleVersion "$build" "$bundle"
+  plutil -lint "$bundle/PrivacyInfo.xcprivacy"
+  test -s "$bundle/Assets.car"
+  cmp ../../LICENSE "$bundle/LICENSE"
+  exe=$(plutil -extract CFBundleExecutable raw "$bundle/Info.plist")
+  binary_uuid=$(uuid "$bundle/$exe")
+  symbol_uuid=$(uuid "$archive/dSYMs/${bundle##*/}.dSYM")
+  if [[ -z $binary_uuid || $binary_uuid != "$symbol_uuid" ]]; then
+    echo "Missing or mismatched archive symbols for $bundle" >&2; exit 1
+  fi
+  if [[ $mode != unsigned ]]; then codesign --verify --strict "$bundle"; fi
+}
 check CFBundleIdentifier com.avias8.harmonyng
-check CFBundleShortVersionString "$version"
-check CFBundleVersion "$build"
 check CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName AppIcon
 check CFBundleIcons~ipad.CFBundlePrimaryIcon.CFBundleIconName AppIcon
-plutil -lint "$app/PrivacyInfo.xcprivacy"
-test -s "$app/Assets.car"
-cmp ../../LICENSE "$app/LICENSE"
-uuid() { xcrun dwarfdump --uuid "$1" | awk '/^UUID:/ {print $2}'; }
-binary_uuid=$(uuid "$app/Harmony-NG")
-symbol_uuid=$(uuid "$archive/dSYMs/Harmony-NG.app.dSYM")
-if [[ -z $binary_uuid || $binary_uuid != "$symbol_uuid" ]]; then
-  echo 'Missing or mismatched archive symbols' >&2; exit 1
+check_bundle "$app"
+
+watch="$app/Watch/HarmonyWatch.app"
+children=("$app"/Watch/*.app)
+if [[ ${#children[@]} != 1 || ${children[0]} != "$watch" || ! -d $watch ]]; then
+  echo "Expected exactly one embedded HarmonyWatch.app in $app/Watch" >&2; exit 1
 fi
+check DTPlatformName watchos "$watch"
+check CFBundleIdentifier com.avias8.harmonyng.watchkitapp "$watch"
+check WKCompanionAppBundleIdentifier com.avias8.harmonyng "$watch"
+check WKApplication true "$watch"
+check WKRunsIndependentlyOfCompanionApp true "$watch"
+if plutil -extract WKWatchOnly raw "$watch/Info.plist" >/dev/null 2>&1; then
+  echo 'Embedded Watch app must omit WKWatchOnly' >&2; exit 1
+fi
+check_bundle "$watch"
 echo "Verified archive $archive"
 if [[ $mode == unsigned ]]; then exit 0; fi
-codesign --verify --strict "$app"
 
 # External builds must be explicitly requested. This never submits to review.
 cat >"$run/ExportOptions.plist" <<PLIST

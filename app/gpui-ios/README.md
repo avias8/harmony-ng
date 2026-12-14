@@ -153,6 +153,13 @@ and includes the project [license](../../LICENSE) before signing.
 
 ## TestFlight builds
 
+The iOS archive embeds [HarmonyWatch](../watchos/README.md) under the original
+`com.avias8.harmonyng` app. The Watch app can launch and connect directly to a Hub
+without the iPhone app installed. Use Xcode with the watchOS SDK. The iOS target
+and its `com.avias8.harmonyng.watchkitapp` child each need Associated Domains
+for signed distribution. Verify both IDs with `python3 ../apple-passwords/check_domains.py --live`.
+The separate Watch-only scheme retains its own ID and container for standalone testing.
+
 Run these commands from `app/gpui-ios` with Xcode, Rust via rustup and XcodeGen
 (`brew install xcodegen`). The script generates `ios/Harmony-NG.xcodeproj` from
 [`ios/project.yml`](ios/project.yml). Cargo links the ARM64 executable and creates
