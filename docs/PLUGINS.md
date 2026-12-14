@@ -13,20 +13,26 @@ Official plugin repository: [**https://github.com/iranl/harmony-ng-plugins**](ht
    - [Accessing the Marketplace](#accessing-the-marketplace)
    - [Installing & Managing Plugins](#installing--managing-plugins)
    - [Updating plugins and correcting settings](PLUGIN_UPDATES.md)
+   - [The plugin library in Setup & Companion](PLUGIN_LIBRARY.md)
+   - [Resource & RAM planning](PLUGIN_RESOURCE_PLANNING.md)
    - [Adding Community Repositories](#adding-community-repositories)
    - [Creating a Plugin Device in Device Studio](#creating-a-plugin-device-in-device-studio)
 3. [Developer Guide](#developer-guide)
+   - [Remote input plugins](#remote-input-plugins)
+   - [Remote Artwork & Image Requirements](#remote-artwork--image-requirements)
    - [Plugin Package Structure](#plugin-package-structure)
    - [Manifest Specification (`manifest.json`)](#manifest-specification-manifestjson)
    - [Process Lifecycle & Supervisor](#process-lifecycle--supervisor)
    - [UNIX Domain Datagram IPC Protocol](#unix-domain-datagram-ipc-protocol)
    - [Pairing Protocol](#pairing-protocol)
    - [Network Pairing Fields](#network-pairing-fields)
+   - [Core vs Plugin Boundaries](CORE_AND_PLUGINS.md)
    - [Bluetooth Helpers (`BLEADV:`, `adv`, `bt_page`)](#bluetooth-helpers-bleadv-adv-bt_page)
    - [Action Lifecycle & Debounce Rules](#action-lifecycle--debounce-rules)
    - [Target Architecture & Cross-Compilation](#target-architecture--cross-compilation)
    - [Packaging & Testing](#packaging--testing)
-   - [Publishing to a Repository](#publishing--distribution)
+   - [Publishing & Distribution](#publishing--distribution)
+   - [Catalog Size & Resource Metadata](#catalog-size--resource-metadata)
    - [Security](#security)
 4. [Reference Plugins](#reference-plugins)
 
@@ -101,47 +107,85 @@ Once a plugin is installed (e.g. `roku-ecp`, `android-tv`, or `ps5-wake`):
 
 ### Remote input plugins
 
-See [visual button mapping and plugin setup metadata](INPUT_MAPPER.md) for the desktop Companion editor.
+See [visual button mapping and plugin setup metadata](INPUT_MAPPER.md) and [the plugin library spec](PLUGIN_LIBRARY.md) for how Setup and Companion render and save mappings.
 
-A **device plugin** controls equipment. A **remote plugin** lets a handset control
-the Hub. Set `kind` to `device` or `remote` in the manifest and the catalog.
-Existing plugins without a kind default to device. Setup keeps Matter in its
-smart home step.
+A **device plugin** (`"kind": "device"`, the default) runs an executable process to control equipment. A **remote input plugin** (`"kind": "remote"`, `"platform": "any"`) is a data-only profile that lets a handset control the Hub: `entrypoint` is **forbidden** because the Hub compiles the manifest's `remote_definition` into a bounded lookup table in RAM and routes presses directly inside the Bluetooth process (`hub_btstack`). `GET /api/plugins` reports it as `running: true` without a PID.
 
-The first remote input plugin is [PS3 Blu-ray remote](../plugins/ps3-bd-remote/manifest.json).
-On firmware with this feature it comes installed so existing remotes still work.
-In Setup, open the remote plugins list to enable or restore it, then open **Remotes**
-and hold **START + ENTER** to pair. You can also restore the bundled copy from
-the Hub web interface. Sign in as an administrator to install it. A Hub that
-doesn't advertise this bundle may have the older built-in pairing feature.
+The first remote input plugin is the [PS3 Blu-ray remote](../plugins/ps3-bd-remote/manifest.json) (`ps3-bd-remote`). Firmware with this feature compiles its offline header ([`bundled.h`](../plugins/ps3-bd-remote/bundled.h)) into `plugin_mgr`, advertises `"bundled": ["ps3-bd-remote"]` in `GET /api/plugins`, and installs it automatically on first boot so existing remotes keep working. Setup and the web UI can also restore or re-enable it completely offline via `POST /api/plugins/install` with `{"bundled": "ps3-bd-remote"}` (admin role required). Community feeds cannot replace the bundled decoder, and Hubs that do not advertise `bundled` fall back to built-in pairing.
 
-- Removing or disabling the plugin stops button input. The Hub retains the saved
-  remote address and activity mappings. Use **Forget** to clear registration.
-- The plugin defines the input report layout and 51 button names. The Hub owns
-  Bluetooth discovery, pairing, connection handling and action dispatch.
-  Controlling a PlayStation 3 console uses the separate PS3 host profile.
-- The plugin manager validates the manifest and publishes a bounded lookup table
-  in RAM. It launches no process. The Hub reports `running` without a PID.
-  This keeps a button press local to the Bluetooth process.
-- Only the `bluetooth-bd-v1` transport and `ps3-bd-remote` ID are supported
-  for remote input today. Other protocols will need their own transport support.
-  An older Hub that expects executable plugins cannot install this archive.
-- New remote plugins must supply a [photo and button hotspots](INPUT_MAPPER.md#input-plugin-contract).
-  The Hub validates the registered image digest. Setup and Companion use the
-  same offline photo to map buttons to activities, Matter buttons and devices.
+- **Lifecycle:** Removing or disabling the plugin stops button input, while the Hub retains the saved remote address and activity mappings (`Forget` clears registration).
+- **Capabilities:** The plugin defines the HID input report layout and up to 64 named buttons (51 for PS3). The Hub owns Bluetooth discovery, pairing, connection handling, and action dispatch (`ps3:<button>` scoped lookup when `bd_remote.scoped_mapping` is advertised). Controlling a PlayStation 3 console uses the separate PS3 host profile.
+- **Transport constraint:** Only `"transport": "bluetooth-bd-v1"` (`ps3-bd-remote`) is supported today. Other handsets need reviewed Hub transport support; older firmware that expects an executable `entrypoint` refuses data-only remote archives.
 
-The remote archive contains only `manifest.json`. The report uses byte offsets
-including the HID header. The code and state offsets must be distinct, at least
-2 and below the report length (maximum 64). Buttons use two lowercase hex digits
-and map to a name of 1 to 23 lowercase letters, digits, underscores or hyphens.
-The table holds up to 64 unique codes. The no-key sentinel is reserved.
+Example `remote_definition` structure (see [`plugins/ps3-bd-remote/manifest.json`](../plugins/ps3-bd-remote/manifest.json)):
 
-After editing the manifest, regenerate the offline copy with
-`python plugins/ps3-bd-remote/pack.py --refresh`. To verify that copy and build a
-reproducible archive, run `python plugins/ps3-bd-remote/pack.py --output build/output`.
-The packer uses the registered PS3 PNG by default. Pass `--image path/to/remote.png`
-to supply it explicitly. It prints the archive SHA-256 and writes the desktop
-assets under `build/output/desktop/ps3-bd-remote/`. No image is sent to the Hub.
+```json
+{
+  "id": "ps3-bd-remote",
+  "name": "PS3 Blu-ray remote",
+  "version": "1.1.0",
+  "kind": "remote",
+  "platform": "any",
+  "remote_definition": {
+    "transport": "bluetooth-bd-v1",
+    "pairing_hint": "Hold START + ENTER until the light blinks.",
+    "report": {
+      "id": 1,
+      "length": 13,
+      "key_offset": 5,
+      "state_offset": 11,
+      "down": 1,
+      "no_key": 255
+    },
+    "buttons": {
+      "0b": "select",
+      "32": "play",
+      "43": "home",
+      "5d": "back"
+    },
+    "mapper": {
+      "version": 1,
+      "image": "2c73f0ca9bb5bd5364d181706339d00a680a27867dd8a0b9cc3fb352f6539224",
+      "labels": {
+        "select": "Enter",
+        "home": "PS",
+        "back": "Circle"
+      },
+      "setup_steps": ["Wake the remote.", "Choose a button to assign."]
+    }
+  }
+}
+```
+
+- **`report`**: Byte offsets include the HID report header (`id`). `key_offset` and `state_offset` must be distinct integers, at least `2` and below `length` (maximum `length`: 64). `no_key` is reserved as the idle sentinel.
+- **`buttons`**: Up to 64 entries mapping two-digit lowercase hex HID codes to button event names of 1 to 23 characters (`[a-z0-9_-]`).
+- **`mapper` parser bounds**: `version` must be `1`, `labels` values may be up to 64 UTF-8 bytes each, and `setup_steps` may hold at most 6 strings of up to 180 UTF-8 bytes each.
+
+#### Remote Artwork & Image Requirements
+
+Interactive button mapping in Setup, Companion (`app/desktop`, `app/gpui-ios`), and Apple apps requires every remote input plugin to pair its `manifest.json` with a **reviewed offline product PNG** and an **`artwork.json`** hotspot map ([PS3 example](../plugins/ps3-bd-remote/artwork.json)):
+
+1. **PNG format, size & offline-only storage**:
+   - Must be a genuine PNG (valid `\x89PNG\r\n\x1a\n` signature), at most **512 KiB**.
+   - **Never sent to the Hub and never fetched from a remote URL at runtime**: `pack.py` strips images out of the Hub `.tar.gz` (which contains only `manifest.json`), while desktop and mobile builds verify and embed the PNG offline (`app/input_art_build.rs`).
+2. **Logical canvas & aspect ratio (`artwork.json`)**:
+   - Declare integer `width` and `height` in `1..=4096` (e.g., `170 × 690` for `ps3-bd-remote`).
+   - The PNG's actual pixel dimensions (from its IHDR chunk) must **exactly match** the declared aspect ratio: `png_width * height == png_height * width`.
+3. **Three-way SHA-256 image registration**:
+   - The lowercase 64-character hex SHA-256 of the PNG must match identically in three places:
+     1. `artwork.json` → `"sha256"`
+     2. `manifest.json` → `"remote_definition.mapper.image"`
+     3. Hub firmware's registered digest (`BD_IMAGE_SHA256` in `plugins/ps3-bd-remote/bundled.h`)
+   - `plugin_mgr.c` checks `mapper.version == 1` and `mapper.image == BD_IMAGE_SHA256` on new installs. Previously installed `1.0.0` profiles without `mapper` still use the registered offline image.
+4. **Button hotspots (`artwork.json` → `"hotspots"`)**:
+   - Keys must match the values of `remote_definition.buttons` **1:1** (exact set equality and identical count — no missing or extra button events).
+   - Each coordinate `[x, y]` is the integer button center from the upper-left corner on the logical canvas, strictly inside bounds (`0 < x < width` and `0 < y < height`), with no two buttons sharing the same `[x, y]` coordinate.
+5. **Two-artifact packaging & verification (`pack.py`)**:
+   - After editing `manifest.json`, `artwork.json`, or the PNG, run:
+     - `python plugins/ps3-bd-remote/pack.py --refresh` — validates the PNG, digest, canvas, and hotspots, then regenerates `bundled.h`.
+     - `python plugins/ps3-bd-remote/pack.py --output build/output` — verifies `bundled.h` is up to date, builds a deterministic USTAR archive `ps3-bd-remote-<version>.tar.gz` (manifest only, prints its SHA-256), and writes the verified offline artwork bundle (`remote.png` + `artwork.json`) under `build/output/desktop/<id>/`. Pass `--image path/to/remote.png` if overriding the default PNG (`app/gpui-ios/assets/products/ps3-bd.png`).
+6. **Security & client boundary**:
+   - Remote plugins cannot supply executable code, external image URLs, or custom write endpoints; clients own the binding namespace, actions, and save verification ([`INPUT_MAPPER.md#save-protection`](INPUT_MAPPER.md#save-protection)).
 
 ### Plugin Package Structure
 A device plugin distribution is a compressed archive (`.tar.gz` or `.tgz`) containing:
@@ -206,22 +250,22 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `version` | `string` | **Required.** Semantic version string (e.g. `1.0.0`). |
 | `author` | `string` | Author or organization name. |
 | `description` | `string` | Short summary of plugin capabilities. |
-| `homepage` | `string` | URL to source repository or documentation. |
-| `kind` | `string` | `device` (default) or `remote`. |
-| `remote_definition` | `object` | Remote input transport, report layout and button table. |
-| `entrypoint` | `string` | Required for device plugins and forbidden for data-only remote inputs. Relative path of the binary or script the Hub runs (it must be in the archive). |
+| `homepage` | `string` | URL to source repository or documentation. Native clients also use the homepage repository path (e.g. `github.com/owner/repo`, falling back to `author`) for source-lineage checks: two plugins sharing an ID from different sources show as `OtherSource` and cannot cross-update or auto-migrate. |
+| `kind` | `string` | `"device"` (default) for executable device drivers, or `"remote"` for data-only remote input profiles (`"platform": "any"`, `entrypoint` forbidden). Clients group/filter by `kind` and treat unrecognized values as unknown. |
+| `remote_definition` | `object` | Required when `kind` is `"remote"`: declares `transport`, `pairing_hint`, HID `report` offsets, `buttons` table (max 64), and `mapper` artwork digest/labels/setup steps. |
+| `entrypoint` | `string` | Required for `"device"` plugins and **forbidden** for data-only `"remote"` inputs. Relative path of the binary or script the Hub runs (must exist in the archive). |
 | `files` | `array` | *(Dev installs)* Relative paths the dev install downloads next to `manifest.json`. |
 | `pairing` | `object` | *(Optional)* Pairing: `supported`, `type` (`pin_display`, the default, `confirm` or `listen`), `requires_host` (default true; false for `listen`), `timeout_s` (default 15, at most 60) and the dialog texts (`title`, `button_label`, `description`, `instructions`, `host_label`, `prompt`, `pin_length`). See [Pairing Protocol](#pairing-protocol). |
 | `discovery`, `connect`, `replaces`, `replaces_match`, `remote_keys` | `object` / `string` | *(Optional)* For the Hub's network pairing session: how to find the device, connect while an activity uses it, and take the place of another device. See [Network Pairing Fields](#network-pairing-fields). |
 | `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. `default_commands` are added to newly created devices and shown in the legacy web UI's device editor picker; `optional_commands` are selectable in the legacy web UI's device editor picker without being added to new devices by default. Firmware older than this feature ignores `optional_commands`, so they do not appear there; also note `manifest.json` is capped at 32 KB (a larger one is refused with "manifest.json is larger than 32 KB"; a development install downloads at most 256 KB of it, and a larger download fails with "Failed to download manifest.json from URL"). Entries in either list may have `"range": [min, max]` (see `value` below) and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
 | `requires_libs` | `array` | *(Optional)* File names of the Hub's shared libraries the binary links, e.g. `["libbearssl.so.0"]` (see "Using TLS: the shared BearSSL" below). |
 | `needs` | `array` | *(Optional)* Required Hub capabilities. Include `"config-migrations-v1"` when declaring a settings schema. Declare `"ipv6"` to load IPv6 when the plugin starts. The start then writes `/data/harmony/ipv6`, so IPv6 loads at every boot, and loads it at once (addresses come with the next router advertisement). Its addresses are random and new at each boot (and when a USB network adapter is plugged in again), not built from the MAC: do not count on a fixed address. When no enabled plugin needs it any more (the last one is disabled, uninstalled, or updated to a version without the need), the marker goes and IPv6 is off from the next boot. A Hub Pro 2400 gets IPv6 only from the next boot after the first start (its Ethernet bridge loads the module disabled). Harmony-NG itself stays on IPv4, but once IPv6 is on any installed plugin that listens on `[::]` is reachable over it too, also one that does not need it (see [Security](#security)). A Hub that cannot load IPv6 (stock or older firmware, or programs newer than its kernel) refuses an IPv6-dependent plugin at install. Unsupported capabilities also prevent installation on Hubs that check this field. A Hub from before this field ignores it and starts the plugin without IPv6, so set `min_harmony_version` to the first release with `needs`. |
-| `config_schema` | `integer` | Optional version of the saved device settings layout. [Migration rules](PLUGIN_UPDATES.md#rules-and-limits) govern compatible updates. |
-| `config_migrations` | `array` | Direct key renames and value corrections from supported older schemas. [Example](PLUGIN_UPDATES.md#how-a-plugin-requests-a-settings-correction). |
+| `config_schema` | `integer` | Optional version (`1..=65535`) of the saved device settings layout; unversioned plugins start at schema `0`. [Migration rules](PLUGIN_UPDATES.md#rules-and-limits) govern compatible updates. |
+| `config_migrations` | `array` | Direct key renames and value corrections from supported older schemas. Requires `"config-migrations-v1"` in `needs`. [Example](PLUGIN_UPDATES.md#how-a-plugin-requests-a-settings-correction). |
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
-| `platform` | `string` | *(Optional)* The platform the plugin's binaries were built for: `"v4"` (Bootlin 2017.05, uClibc-ng 1.0.24, 32-bit `time_t`) or `"v4-time64"` (Bootlin 2026.08-1, uClibc-ng 1.0.59, 64-bit `time_t`); no field means `"v4"`. The Hub installs and starts only a plugin of its own platform, so after an update to the other platform an installed plugin is not started until it is updated. The marketplace offers the build for the Hub's platform as that update also at the same version, so a rebuild for the other platform needs no version bump. The 64-bit `time_t` is an ABI break the loader cannot catch (the library names are unchanged). A plugin with no binary of its own (shell only) sets `"any"`. Put the field in the repository entry's release block too, with `min_harmony_version`: Hubs from before this field ignore it and check only the version. |
+| `platform` | `string` | *(Optional)* The platform the plugin's binaries were built for: `"v4"` (Bootlin 2017.05, uClibc-ng 1.0.24, 32-bit `time_t`) or `"v4-time64"` (Bootlin 2026.08-1, uClibc-ng 1.0.59, 64-bit `time_t`); no field means `"v4"`. The Hub installs and starts only a plugin of its own platform, so after an update to the other platform an installed plugin is not started until it is updated. The marketplace offers the build for the Hub's platform as that update also at the same version, so a rebuild for the other platform needs no version bump. The 64-bit `time_t` is an ABI break the loader cannot catch (the library names are unchanged). A plugin with no binary of its own (shell script or remote input data) sets `"any"`. Put the field in the repository entry's release block too, with `min_harmony_version`: Hubs from before this field ignore it and check only the version. |
 
-The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, no valid `entrypoint` (or one not in the archive), a malformed `config_fields`, a `default_commands` or `optional_commands` range that is not two integers with min <= max, a `default_commands` or `optional_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first), or a `platform` that is not the Hub's own (or `any`), or a `needs` entry the Hub does not provide.
+The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, a device plugin missing a valid `entrypoint` in the archive (or a `"remote"` plugin that declares `entrypoint`), an invalid `remote_definition` or unmatching `mapper.image` SHA-256 (`BD_IMAGE_SHA256`), malformed `config_fields` or invalid `config_schema`/`config_migrations`, a `default_commands` or `optional_commands` range that is not two integers with `min <= max`, an invalid `irKeyCode`/`irWhen`, a `requires_libs` entry not in `/data/harmony/lib` (older firmware: update first), a `platform` other than the Hub's own (or `"any"`), or a `needs` entry the Hub does not provide.
 
 #### Config Field Types
 
@@ -609,11 +653,14 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
       "id": "my-plugin",
       "name": "My Custom Driver",
       "version": "1.0.0",
+      "kind": "device",
+      "platform": "v4-time64",
       "author": "Your Name",
       "description": "Integration driver for my smart device",
       "homepage": "https://github.com/username/my-plugin",
       "download_url": "https://github.com/username/my-plugin/releases/download/v1.0.0/my-plugin.tar.gz",
       "sha256": "<64 hex characters: SHA-256 of the archive at download_url>",
+      "unpacked_bytes": 53248,
       "device_definition": {
         "device_type": "my_device",
         "display_name": "My Device",
@@ -631,26 +678,36 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 
 Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
 
+#### Catalog Size & Resource Metadata
+
+- **`unpacked_bytes`** *(optional, integer)*: Exact uncompressed sum of files inside the archive at `download_url` (matching `tar -tvzf`). The Hub requires `unpacked_bytes + 256 KiB` (`PLUGIN_FLASH_RESERVE`) free on the plugin flash partition and `unpacked_bytes + 2 MiB` free in `/tmp` RAM while staging (see [Resource & RAM planning](PLUGIN_RESOURCE_PLANNING.md)). Each `next` release block brings its own `unpacked_bytes` and `platform` so clients never read a stale top-level size onto a stand-in row.
+- **`ram_required_kb`** *(optional, integer KiB)*: Conservative additional RAM forecast for a measured release under representative load, bound to its exact `version` and `sha256`. Clients warn on constrained 32 MB Hubs when known, and leave suitability unknown when absent rather than guessing from archive size.
+- **Release pinning & source disambiguation**: When two catalogs list the same plugin ID, updates stay pinned to the repository that supplied the installed copy (matched by `homepage` repository / `author` and catalog provenance). Bundled remote input decoders (`ps3-bd-remote`) restore locally offline and are never replaced from a community feed.
+
 **Releases for a newer Harmony-NG**: the top level of an entry is the release every Hub can run
 (Hubs on 3.0.0 and older read nothing else). A release that raises `min_harmony_version` goes
 into `next`, a release block or a list of them:
 
 ```json
 "version": "1.2.0",
+"platform": "v4",
 "download_url": "https://github.com/username/my-plugin/releases/download/v1.2.0/my-plugin.tar.gz",
 "sha256": "<64 hex characters>",
+"unpacked_bytes": 53248,
 "next": [
   {
     "version": "1.3.0",
+    "platform": "v4-time64",
     "min_harmony_version": "4.0.0",
     "download_url": "https://github.com/username/my-plugin/releases/download/v1.3.0/my-plugin.tar.gz",
-    "sha256": "<64 hex characters>"
+    "sha256": "<64 hex characters>",
+    "unpacked_bytes": 61440
   }
 ]
 ```
 
 A Hub takes the newest `next` release whose `min_harmony_version` it meets in place of the entry
-(its `version`, `download_url`, `sha256` and minimum) for the marketplace, installs and pulls by
+(its `version`, `download_url`, `sha256`, minimum, `platform` and `unpacked_bytes`) for the marketplace, installs and pulls by
 id, when it is newer than the top level, or when the Hub cannot run the top level (its own
 `min_harmony_version` is higher than the Hub's version): then even an older `next` release
 stands in. Any other Hub keeps the top level. `gen_repository.py`
