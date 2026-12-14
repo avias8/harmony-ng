@@ -84,7 +84,10 @@ class TestSigner:
         env = dict(os.environ, HNG_REMOTE_SHA256=self.signed[HELPER],
                    HNG_EXISTING_REMOTES_ONLY="1", CARGO_TARGET_DIR=str(target))
         env.pop("HNG_REMOTE_PHOTOS", None)
-        subprocess.run(["cargo", "build", "--locked", "--release", "--offline"],
+        # The environment flag alone only limits touchscreen actions. The feature also
+        # removes stock Hub installation, so the signed build matches the upgrade download.
+        subprocess.run(["cargo", "build", "--locked", "--release", "--offline",
+                        "--features", "upgrade-only"],
                        cwd=setup.DESKTOP, env=env, check=True)
         app = root / setup.WIN_EXE
         shutil.copyfile(target / "release/harmony-ng-setup.exe", app)

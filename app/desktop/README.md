@@ -382,8 +382,10 @@ python -B scripts/sign_windows_test.py --signtool $tool --thumbprint $thumbprint
 ```
 
 The script signs a temporary copy of the helper, embeds the signed hash in
-a fresh offline release build, then signs Setup. It checks both files before
-packaging and again after extraction. The normal bundle checks still run.
+a fresh offline release build with the `upgrade-only` feature, then signs Setup.
+That build cannot install on a stock Hub. It checks both files before
+packaging and again after extraction. The normal bundle checks still run, and
+the extracted Setup must report an upgrade-only build.
 The ZIP name ends in `-local-test.zip`. Windows should report an untrusted
 root. This test build has no timestamp or public publisher trust. Keep it
 local and keep the Hub firmware signing key separate.
