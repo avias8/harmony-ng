@@ -160,6 +160,23 @@ SAME_HUB = ('read arch && read kernel && read interface && '
             'test "$(' + CHECK + ')" = "$arch\n$kernel\n$interface" && ')
 
 
+def cleanup_issue(ssh: list[str], identity: bytes, folder: str) -> str | None:
+    """Preserve the original failure even when the cleanup connection also fails."""
+    message = "Could not confirm removal of the temporary backup utility."
+    try:
+        result = run(ssh, f"rm -f {folder}/busybox && rmdir {folder}", identity,
+                     stdout=subprocess.DEVNULL, timeout=30)
+    except subprocess.TimeoutExpired:
+        return message + " Cleanup timed out."
+    except OSError:
+        return message + " Could not run the local SSH client."
+    if result.returncode == 255:
+        return message + " The SSH connection failed."
+    if result.returncode:
+        return message + f" Cleanup returned status {result.returncode}."
+    return None
+
+
 @contextmanager
 def tar_program(ssh: list[str], identity: bytes, allow_tool: bool):
     for program in ("tar", "/cache/bin/busybox tar"):
@@ -184,6 +201,7 @@ def tar_program(ssh: list[str], identity: bytes, allow_tool: bool):
     if run(ssh, f"umask 077 && mkdir {folder}", identity,
            stdout=subprocess.DEVNULL, timeout=30).returncode:
         raise BackupError("Could not reserve temporary space on the selected Hub.")
+    failure = None
     try:
         program = folder + "/busybox"
         # Pass the checked bytes to the shared transport, even if the original file changes.
@@ -194,11 +212,20 @@ def tar_program(ssh: list[str], identity: bytes, allow_tool: bool):
         if transfer.returncode:
             raise BackupError("Could not send the temporary backup utility.")
         yield program + " tar"
+    except BackupError as exc:
+        failure = str(exc)
+    except subprocess.TimeoutExpired:
+        failure = "Temporary backup operation timed out."
+    except (OSError, ImportError):
+        failure = "Check local backup storage, permissions and SSH tools."
     finally:
-        cleaned = run(ssh, f"rm -f {folder}/busybox && rmdir {folder}", identity,
-                      stdout=subprocess.DEVNULL, timeout=30)
-        if cleaned.returncode:
-            raise BackupError("Could not confirm removal of the temporary backup utility.")
+        issue = cleanup_issue(ssh, identity, folder)
+    if failure:
+        if issue:
+            failure += " " + issue
+        raise BackupError(failure)
+    if issue:
+        raise BackupError(issue + " No new backup was saved. Stop before installation.")
 
 
 def publish(part: Path, directory: Path, stamp: str) -> Path:
@@ -251,12 +278,15 @@ def capture(ssh: list[str], base: Path, allow_tool: bool) -> tuple[Path, Checked
         with out, tar_program(ssh, identity, allow_tool) as program:
             result = run(ssh, f"{program} -cf - /cache /data", identity,
                          stdout=out, timeout=600)
+            if result.returncode == 255:
+                raise BackupError("SSH disconnected during the stock copy. No backup was saved.")
             if result.returncode:
                 raise BackupError("The stock copy did not finish cleanly. Wait for the Hub "
                                   "to be idle and retry. Do not install yet.")
             out.flush()
             os.fsync(out.fileno())
-        checked = verify(part)
+            # Check before cleanup so a second error cannot obscure a malformed copy.
+            checked = verify(part)
         dated = publish(part, directory, stamp)
     finally:
         part.unlink(missing_ok=True)

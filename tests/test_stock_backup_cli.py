@@ -66,6 +66,8 @@ class FakeHub:
         if "mkdir /tmp/hng-backup-" in command:
             return subprocess.CompletedProcess(argv, 0)
         if "rmdir /tmp/hng-backup-" in command:
+            if isinstance(self.cleanup, Exception):
+                raise self.cleanup
             return subprocess.CompletedProcess(argv, self.cleanup)
         raise AssertionError("Unexpected remote operation")
 
@@ -244,6 +246,34 @@ class StockBackupTests(unittest.TestCase):
             self.assert_no_backup()
             self.hub.cleanup = 0
             self.assertEqual(self.capture(True)[1].entries, 2)
+
+    def test_cleanup_does_not_hide_an_earlier_error(self):
+        self.hub.tar_missing = True
+        (self.base / "bin").mkdir()
+        (self.base / "bin/busybox").write_bytes(b"fixture")
+        (self.base / "ssh_hostkeys.py").touch()
+        with patch.object(stock, "HERE", self.base), \
+                patch.object(stock, "BUSYBOX_SHA256", hashlib.sha256(b"fixture").hexdigest()), \
+                patch("ssh_hostkeys.stage_busybox", return_value=subprocess.CompletedProcess([], 0)) as staged:
+            for copy, content, cleanup, pattern in (
+                (1, archive(), 127, "copy did not finish.*removal.*status 127"),
+                (255, archive(), 255, "SSH disconnected.*removal.*SSH connection"),
+                (0, archive(CONTENTS[:1]), 1, "both /cache and /data.*removal"),
+                (0, archive()[:400], subprocess.TimeoutExpired("private", 30),
+                 "Incomplete TAR.*removal.*timed out"),
+                (0, archive(), OSError("private"), "removal.*local SSH client"),
+            ):
+                with self.subTest(copy=copy, cleanup=cleanup):
+                    self.hub.tar_status, self.hub.payload, self.hub.cleanup = copy, content, cleanup
+                    with self.assertRaisesRegex(stock.BackupError, pattern) as error:
+                        self.capture(True)
+                    self.assertNotIn("private", str(error.exception))
+                    self.assert_no_backup()
+            staged.return_value = subprocess.CompletedProcess([], 1)
+            self.hub.cleanup = 1
+            with self.assertRaisesRegex(stock.BackupError, "Could not send.*removal"):
+                self.capture(True)
+            self.assert_no_backup()
 
     def test_setup_and_cli_pin_same_tool_and_release_includes_entry(self):
         pins = json.loads((ROOT / "app/desktop/assets/hub-files.json").read_text())
