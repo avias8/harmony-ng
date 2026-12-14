@@ -44,6 +44,13 @@ pub struct Plugins {
     /// A line on what the last action did ("… was removed").
     notice: Option<String>,
     kind: Option<Kind>,
+    /// The whole library, every kind: opened only when the user asks for it.
+    all: bool,
+    /// A plugin to install as soon as the Hub's lists are read and its sign-in is on
+    /// (the Hub page's "Add Matter support").
+    pending: Option<String>,
+    /// Opened from the Hub page, which Back and Done return to.
+    from_hub_page: bool,
     removing: Option<usize>,
     form: Option<device::Form>,
     bridge: Option<bridge::Recovery>,
@@ -65,6 +72,9 @@ impl Plugins {
             kept: None,
             notice: None,
             kind: None,
+            all: false,
+            pending: None,
+            from_hub_page: false,
             removing: None,
             form: None,
             bridge: None,
@@ -87,6 +97,9 @@ impl Plugins {
         }
     }
     fn title(&self) -> &'static str {
+        if self.all {
+            return "Plugin library";
+        }
         match self.kind {
             None => "Matter",
             Some(Kind::Remote) => "Remote plugins",
@@ -96,22 +109,53 @@ impl Plugins {
 }
 
 impl HngApp {
+    /// The Hub page's Matter row: the Matter bridge's entry.
     pub(super) fn open_plugins(&mut self, cx: &mut Context<Self>) {
-        self.library(None, cx)
+        self.library(None, true, cx)
+    }
+    /// The Hub page's "Add Matter support": the Matter entry, installing at once. The free-space
+    /// and sign-in checks of a tap on Install still come first.
+    pub(super) fn add_matter(&mut self, cx: &mut Context<Self>) {
+        self.library(None, true, cx);
+        self.plugins.pending = Some(hng_plugins::matter::MATTER_ID.to_owned());
+    }
+    /// The Hub page's Matter row once the bridge is installed: how to add it to a home app.
+    pub(super) fn open_matter_pairing(&mut self, cx: &mut Context<Self>) {
+        self.library(None, true, cx);
+        self.plugins.bridge = Some(bridge::Recovery::new(false, cx));
+    }
+    /// The Hub page's "More plugins": every plugin the Hub has or can get.
+    pub(super) fn open_plugin_library(&mut self, cx: &mut Context<Self>) {
+        self.library(None, true, cx);
+        self.plugins.all = true;
     }
     pub(super) fn open_device_plugins(&mut self, cx: &mut Context<Self>) {
-        self.library(Some(Kind::Device), cx)
+        self.library(Some(Kind::Device), false, cx)
     }
     pub(super) fn open_remote_plugins(&mut self, cx: &mut Context<Self>) {
         self.remotes.stop();
-        self.library(Some(Kind::Remote), cx)
+        self.library(Some(Kind::Remote), false, cx)
     }
-    fn library(&mut self, kind: Option<Kind>, cx: &mut Context<Self>) {
+    fn library(&mut self, kind: Option<Kind>, from_hub_page: bool, cx: &mut Context<Self>) {
         self.leave_remote();
         self.plugins = Plugins::new(cx);
         self.plugins.kind = kind;
+        self.plugins.from_hub_page = from_hub_page;
         self.screen = Screen::Plugins;
         self.look_for_plugins(cx);
+    }
+    /// Installs the plugin the Hub page asked for, once the lists are in and sign-in is on.
+    fn install_pending(&mut self, cx: &mut Context<Self>) {
+        let p = &mut self.plugins;
+        if p.sign_in_off || p.busy.is_some() || p.on_hub.is_none() {
+            return;
+        }
+        let Some(id) = p.pending.take() else { return };
+        match p.entries.iter().position(|e| e.id() == id) {
+            Some(i) if p.entries[i].can_install() => self.plugin_install(i, cx),
+            // already there (installed meanwhile) or the Hub cannot run it: the row says why
+            _ => {}
+        }
     }
     pub(super) fn close_plugins(&mut self, cx: &mut Context<Self>) {
         let p = &mut self.plugins;
@@ -124,8 +168,11 @@ impl HngApp {
             return;
         }
         let kind = p.kind;
+        let from_hub_page = p.from_hub_page;
         self.plugins = Plugins::new(cx);
-        if kind == Some(Kind::Remote) {
+        if from_hub_page {
+            self.open_hub_page(cx)
+        } else if kind == Some(Kind::Remote) {
             self.open_remotes(cx)
         } else {
             self.show_remote(cx)
@@ -184,6 +231,7 @@ impl HngApp {
                         p.sign_in_off = !on;
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
+                        this.install_pending(cx);
                     }
                     Err(e) => this.plugin_stop(stop_with_request(
                         &e,
@@ -275,6 +323,7 @@ impl HngApp {
                         }
                         this.hub = Some(hub.with_token(login.as_ref().map(|l| l.token.clone())));
                         this.login = login;
+                        this.install_pending(cx);
                     }
                     Err(stop) => this.plugin_stop(stop),
                 }
@@ -334,7 +383,7 @@ impl HngApp {
                         p.entries = entries;
                         p.notice = Some(format!("{} {} installed", offer.name, offer.version));
                         if offer.id == hng_plugins::matter::MATTER_ID && entry.installed.is_none() {
-                            p.bridge = Some(bridge::Recovery::new(cx));
+                            p.bridge = Some(bridge::Recovery::new(true, cx));
                         }
                     }
                     Err(stop) => this.plugin_stop(stop),
@@ -424,16 +473,15 @@ impl HngApp {
     fn plugins_list(&mut self, cx: &mut Context<Self>) -> Div {
         let p = &self.plugins;
         let busy = p.busy.clone();
-        let mut body = heading(
-            p.title(),
-            match p.kind {
-                None => "Bring activities and remote buttons into Apple Home or Google Home.",
-                Some(Kind::Remote) => {
-                    "Add input devices to your Hub. Pair Bluetooth remotes in Remotes."
-                }
-                Some(Kind::Device) => "Install a plugin, then connect your device to the Hub.",
-            },
-        );
+        let help: SharedString = match p.kind {
+            _ if p.all => hng_plugins::text::library_heading().detail.into(),
+            None => "Bring activities and remote buttons into Apple Home or Google Home.".into(),
+            Some(Kind::Remote) => {
+                "Add input devices to your Hub. Pair Bluetooth remotes in Remotes.".into()
+            }
+            Some(Kind::Device) => "Install a plugin, then connect your device to the Hub.".into(),
+        };
+        let mut body = heading(p.title(), help);
         if let Some(storage) = p.on_hub.as_ref().and_then(|h| h.storage) {
             body = body.child(details(vec![
                 ("Hub", self.hub_name.to_string()),
@@ -501,7 +549,7 @@ impl HngApp {
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.kind() == p.kind)
+            .filter(|(_, e)| p.all || e.kind() == p.kind)
         {
             if entry.id() == PS3_BD_REMOTE_ID && action.is_some() && entry.installed.is_none() {
                 continue;
@@ -736,9 +784,9 @@ fn plugin_row(
         && !matches!(entry.state(), State::OtherSource { .. })
     {
         buttons = buttons.child(
-            ui::button("recover", "Pairing codes", Tone::Filled).on_click(cx.listener(
+            ui::button("recover", hng_plugins::text::PAIR, Tone::Filled).on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| {
-                    this.plugins.bridge = Some(bridge::Recovery::new(cx));
+                    this.plugins.bridge = Some(bridge::Recovery::new(false, cx));
                     cx.notify()
                 },
             )),
@@ -825,7 +873,7 @@ impl HngApp {
         p.on_hub = Some(hub);
         if scene == "codes" {
             bridge::verify_example();
-            p.bridge = Some(bridge::Recovery::new(cx))
+            p.bridge = Some(bridge::Recovery::new(scene == "codes", cx))
         }
         if matches!(scene.as_str(), "apple" | "connect" | "new") {
             let i = p.entries.iter().position(|e| e.id() == "apple-tv").unwrap();

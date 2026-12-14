@@ -215,6 +215,36 @@ pub fn remove(hub: &Hub, entry: &Entry) -> Result<(), PluginError> {
     Ok(())
 }
 
+/// What the Hub page says about Matter, from the library ([`lists`]): the phone's unasked offer
+/// (docs/PLUGIN_LIBRARY.md, "Open": `missing` and `missing_offer`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MatterOnHub {
+    /// The bridge is on the Hub: offer to add it to a home app.
+    Installed,
+    /// The Hub lacks it and can run it: "Add Matter support".
+    Missing(Box<Offer>),
+    /// The Hub lacks it and cannot run it yet (not a v4 fork Hub, no IPv6): why.
+    CannotRun(String),
+}
+
+/// Whether the Hub has the Matter bridge, lacks it, or cannot run it.
+pub fn matter_on_hub(entries: &[Entry]) -> Option<MatterOnHub> {
+    let entry = entries
+        .iter()
+        .find(|e| e.id() == hng_plugins::matter::MATTER_ID)?;
+    if entry.installed.is_some() {
+        return Some(MatterOnHub::Installed);
+    }
+    if let Some(offer) = hng_plugins::missing(entries)
+        .into_iter()
+        .find(|e| e.id() == hng_plugins::matter::MATTER_ID)
+        .and_then(|e| e.offer.clone())
+    {
+        return Some(MatterOnHub::Missing(Box::new(offer)));
+    }
+    hng_plugins::text::incompatible(entry).map(MatterOnHub::CannotRun)
+}
+
 /// Turns the Hub's authentication on with this admin account. Only for a Hub whose
 /// authentication is off: every LAN client is admin there, so the request needs no token.
 pub fn turn_on_sign_in(hub: &Hub, username: &str, password: &str) -> HubResult<()> {
@@ -266,6 +296,44 @@ mod tests {
             device_definition: None,
             manifest: None,
         }
+    }
+
+    #[test]
+    fn hub_page_offers_matter_only_when_missing_and_runnable() {
+        let hub = |platform: Option<&str>, ipv6: bool, plugins: Vec<Installed>| OnHub {
+            platform: platform.map(str::to_owned),
+            ipv6_available: ipv6,
+            bundled: vec![],
+            plugins,
+            storage: None,
+        };
+        let check = |on_hub: &OnHub| matter_on_hub(&hng_plugins::release_library(vec![], on_hub));
+        match check(&hub(Some("v4"), true, vec![])) {
+            Some(MatterOnHub::Missing(offer)) => {
+                assert_eq!(offer.id, hng_plugins::matter::MATTER_ID);
+                assert_eq!(
+                    hng_plugins::text::missing_offer(&offer).title,
+                    "Add Matter support"
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            check(&hub(
+                Some("v4"),
+                true,
+                vec![installed(hng_plugins::matter::MATTER_ID, "0.3.1")]
+            )),
+            Some(MatterOnHub::Installed)
+        );
+        assert!(matches!(
+            check(&hub(Some("v4"), false, vec![])),
+            Some(MatterOnHub::CannotRun(why)) if why.contains("IPv6")
+        ));
+        assert!(matches!(
+            check(&hub(None, true, vec![])),
+            Some(MatterOnHub::CannotRun(_))
+        ));
     }
 
     #[test]
@@ -537,6 +605,17 @@ pub fn activate(hub: &Hub, action: hng_plugins::BundledAction) -> Checked<()> {
         std::thread::sleep(Duration::from_millis(500));
     }
     Err("The PS3 plugin did not start. Check Bluetooth on the Hub.")
+}
+
+/// Restarts the Matter bridge, which opens its 15 minutes for a first home again
+/// (`text::PAIR_AGAIN`). The setup code stays the same.
+pub fn restart_matter(hub: &Hub) -> Checked<()> {
+    request(
+        hub,
+        api::restart(hng_plugins::matter::MATTER_ID),
+        api::read::<Value>,
+    )
+    .map(|_| ())
 }
 
 pub fn inventory(hub: &Hub) -> Checked<Inventory> {
