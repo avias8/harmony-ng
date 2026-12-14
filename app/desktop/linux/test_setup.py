@@ -50,6 +50,20 @@ def walkthrough(binary, output):
                         return
                     assert time.monotonic() < until, f"Missing preview or text on {name}: {needles}\n{page}"
 
+            def click_text(name, word):
+                path = output / (name + ".png")
+                tsv = subprocess.check_output(
+                    ["tesseract", path, "stdout", "--psm", "11", "tsv"], text=True, timeout=12,
+                    stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+                target = words(word)
+                for row in tsv.splitlines()[1:]:
+                    cols = row.split("\t")
+                    if len(cols) >= 12 and words(cols[11]) == target:
+                        left, top, width, height = (int(cols[i]) for i in range(6, 10))
+                        click(left + width // 2, top + height // 2)
+                        return
+                raise AssertionError(f"Word {word!r} not found in {name}.png\n{tsv}")
+
             expect("start", "Hub or remote", "Check USB connection")
             click(610, 390)
             expect("touchscreen", "Set up a touchscreen")
@@ -66,12 +80,14 @@ def walkthrough(binary, output):
             click(800, 718)
             expect("wifi", "Your Hub is on")
             click(800, 718)
-            expect("review", "Keep my devices", "Start fresh", "second-hand Hub", "Check a remote")
+            expect("review", "Keep my devices", "Start fresh", "Back up settings", "Check a remote")
             # With no import decision the installer must remain on review.
             click(805, 718)
-            expect("blocked", "second-hand Hub")
-            click(398, 458)
+            expect("blocked", "What would you like to bring over", "Back up settings")
+            click_text("blocked", "fresh")
             click(805, 718)
+            expect("backup", "Preview backup verified", "Continue installation", "Stop here", timeout=20)
+            click_text("backup", "Continue")
             expect("installing", "Installing Harmony-NG")
             expect("matter", "Connect your home", timeout=75)
             click(90, 718)
