@@ -1,13 +1,12 @@
 // Standalone mapper harness. No discovery, network, Keychain or control transport.
+import HNGInput
 import SwiftUI
-
-@_silgen_name("hng_render_map") private func renderMap(_ input: UnsafePointer<CChar>)
-  -> UnsafeMutablePointer<CChar>?
 
 @MainActor final class Fixture {
   typealias Row = [String: Any]
   var values: Row
   var writes = 0
+  var interruption = ""
   var lost = false
   var mismatch = false
   init(_ url: URL) throws {
@@ -15,7 +14,7 @@ import SwiftUI
   }
   func request(_ path: String, _ body: Data?) async throws -> Data {
     if path == "input-preview", let body {
-      guard let answer = String(decoding: body, as: UTF8.self).withCString(renderMap) else {
+      guard let answer = String(decoding: body, as: UTF8.self).withCString(hng_render_map) else {
         throw CancellationError()
       }
       defer { free(answer) }
@@ -26,6 +25,15 @@ import SwiftUI
         "bt-status": "remote", "rf/status": "remote", "remote-mapping": "map",
         "rf-mapping?slot=2": "map",
       ][path] ?? path
+    if path == "remote-mapping" {
+      if interruption == "lateSwitch" || (interruption == "afterWrite" && writes > 0) {
+        values["status"] = ["role": "admin", "hub_id": "different", "hub_name": "Studio"]
+      } else if interruption == "roleLoss" {
+        var status = values["status"] as! Row
+        status["role"] = "user"
+        values["status"] = status
+      }
+    }
     let value: Any
     switch key {
     case "activities": value = ["activities": values["activities"]!]
@@ -34,7 +42,7 @@ import SwiftUI
       writes += 1
       if lost { throw CancellationError() }
       if !mismatch { values["map"] = try JSONSerialization.jsonObject(with: body!) }
-      value = ["ok": true]
+      if interruption == "numericAck" { value = ["ok": 1] } else { value = ["ok": true] }
     case "status", "remote", "plugins", "map": value = values[key]!
     default: fatalError("Unexpected operation " + path)
     }
@@ -46,16 +54,36 @@ import SwiftUI
     @MainActor static func main() async throws {
       let url = URL(fileURLWithPath: CommandLine.arguments[1])
       for mode in [
-        "ok", "lost", "mismatch", "devices", "activities", "map", "status", "remote", "plugins",
+        "lateSwitch", "roleLoss", "afterWrite", "numericAck", "ok", "lost", "mismatch", "devices",
+        "activities", "map", "status", "remote", "plugins",
       ] {
         let f = try Fixture(url)
         let s = InputSession(slot: 0, request: f.request)
         await s.load()
         precondition(s.page?.buttons.count == 51, s.problem ?? "Missing keys")
+        if mode == "ok" {
+          let root = url.deletingLastPathComponent().deletingLastPathComponent()
+          let metadata = root.deletingLastPathComponent().appendingPathComponent(
+            "plugins/ps3-bd-remote/artwork.json")
+          let artwork =
+            try JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as! Fixture.Row
+          let points = artwork["hotspots"] as! [String: [Int]]
+          let buttons = s.page!.buttons
+          precondition(s.page!.width == 170 && s.page!.height == 690)
+          precondition(Set(buttons.map(\.id)) == Set(points.keys))
+          for button in buttons {
+            precondition(points[button.id] == [Int(button.x), Int(button.y)])
+          }
+          let image = try Data(
+            contentsOf: root.appendingPathComponent("gpui-ios/assets/products/ps3-bd.png"))
+          precondition(s.photo == image)
+          print("Passed registered artwork and all 51 coordinates through Swift")
+        }
         s.selected = "red"
         await s.change(context: "a:1")
         await s.change("bind", id: "smart", index: 3)
         precondition(s.page?.dirty == true && f.writes == 0, s.problem ?? "Missing change")
+        f.interruption = mode
         switch mode {
         case "lost": f.lost = true
         case "mismatch": f.mismatch = true
@@ -72,7 +100,9 @@ import SwiftUI
         }
         await s.save()
         await s.save()
-        precondition(f.writes == (["ok", "lost", "mismatch"].contains(mode) ? 1 : 0))
+        precondition(
+          f.writes
+            == (["ok", "lost", "mismatch", "afterWrite", "numericAck"].contains(mode) ? 1 : 0))
         precondition(s.saved == (mode == "ok") && s.blocked == (mode != "ok"), s.problem ?? mode)
         if mode == "ok" {
           let reopened = InputSession(slot: 0, request: f.request)

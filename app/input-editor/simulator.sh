@@ -20,7 +20,7 @@ cat >"$app/Info.plist" <<'PLIST'
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 <key>UILaunchScreen</key><dict/></dict></plist>
 PLIST
-xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -parse-as-library ../device-library/Sources/*.swift Fixture.swift target/$target/debug/libhng_input_editor.a -o "$app/MapperPreview"
+xcrun --sdk iphonesimulator swiftc -I include -target arm64-apple-ios17.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -parse-as-library ../device-library/Sources/*.swift Fixture.swift target/$target/debug/libhng_input_editor.a -o "$app/MapperPreview"
 codesign --force -s - "$app"
 for dev in "$@"; do
 xcrun simctl install "$dev" "$app"

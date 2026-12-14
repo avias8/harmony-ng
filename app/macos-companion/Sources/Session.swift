@@ -1,4 +1,7 @@
 import AppleHubKit
+#if HNG_INPUT
+import HNGInput
+#endif
 import Security
 import SwiftUI
 
@@ -343,7 +346,7 @@ enum Action {
         switch action {
         case .radio:
           try await api.pairRadio { data in
-            Int(String(decoding:data, as:UTF8.self).withCString(radioSlot))
+            Int(String(decoding:data, as:UTF8.self).withCString(hng_radio_slot))
           }
         case .removeRadio(let handset): try await api.removeRadio(handset)
         case .removePS3(let prior): try await api.removePS3(prior)

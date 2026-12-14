@@ -1,4 +1,5 @@
 import Combine
+import CoreFoundation
 import Foundation
 
 // The only write this session can construct is the selected handset's map.
@@ -134,15 +135,25 @@ struct InputPage: Decodable {
         throw LibraryError(
           "The Hub, handset, plugins, inventory or map changed. Reopen before editing.")
       }
-      try Task.checkCancellation()
       let data = Data(page.map.utf8)
-      let expected = try JSONSerialization.jsonObject(with: data) as? NSDictionary
+      let expected = try JSONSerialization.data(
+        withJSONObject: JSONSerialization.jsonObject(with: data), options: .sortedKeys)
+      // The Hub can change while the inventory and map are being loaded.
+      // Recheck at the write boundary, then again after the read-back.
+      guard let unit = (snapshot["status"] as? Row)?["hub_id"] as? String else {
+        throw LibraryError("Reopen the editor to verify the Hub.")
+      }
+      let current = try await read("status")
+      guard current["hub_id"] as? String == unit, current["role"] as? String == "admin" else {
+        throw LibraryError("Hub or administrator access changed. Nothing was saved.")
+      }
+      try Task.checkCancellation()
       sent = true
       let ack = try await read(route(true), body: data)
-      guard ack["ok"] as? Bool == true, let expected,
-        try await read(route(false)) as NSDictionary == expected,
-        try await read("status")["hub_id"] as? String == (snapshot["status"] as? Row)?["hub_id"]
-          as? String
+      guard let ok = ack["ok"] as? NSNumber, CFGetTypeID(ok) == CFBooleanGetTypeID(), ok.boolValue,
+        try await JSONSerialization.data(withJSONObject: read(route(false)), options: .sortedKeys)
+          == expected,
+        try await read("status")["hub_id"] as? String == unit
       else { throw LibraryError("Read-back failed.") }
       problem = nil
       saved = true

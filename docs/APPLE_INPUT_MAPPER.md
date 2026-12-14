@@ -19,7 +19,10 @@ Older bridge builds may require an RF handset before they expose buttons.
 - The GPUI Mac Setup and Companion equipment panels and the iPhone/iPad app
   present the SwiftUI editor in app/device-library over their existing authenticated
   transports. The standalone SwiftUI Companion links the same editor via
-  app/macos-companion/build.sh. Its catalog uses the shared plugin library.
+  app/macos-companion/build.sh. Keep app/input-editor/include with the crate.
+  The Mac and simulator harnesses import its C module and copy each JSON
+  response into Swift Data before releasing the original buffer with free().
+  The Mac catalog uses the shared plugin library.
   Configuration opens the Hub setup page without forwarding a token. Use
   Setup for Apple TV pairing and combining an existing infrared device.
 - app/input-editor builds the existing desktop draft and model sources with
@@ -32,8 +35,9 @@ Older bridge builds may require an RF handset before they expose buttons.
   alone cannot register it. Legacy shared Bluetooth mapping refuses a second
   Bluetooth input. Scoped mapping depends on bd_remote.scoped_mapping.
 - The editor does not send controls. It fingerprints the opening snapshot,
-  rechecks it before a single save and compares the returned map and Hub ID
-  afterwards. This is optimistic verification. The Hub has no atomic conditional
+  rechecks it and confirms Hub ID and admin access immediately before a single
+  save. It requires a boolean acknowledgement and compares the complete map and
+  Hub ID afterwards. This is optimistic verification. The Hub has no atomic conditional
   write, so avoid concurrent edits. Reopen after an interrupted save.
 - watchOS shows paired RF status in Devices. tvOS and visionOS provide handset
   information and mapping guidance. Use a phone, tablet or Mac for editing.

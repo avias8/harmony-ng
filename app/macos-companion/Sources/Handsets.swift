@@ -3,8 +3,16 @@ import DeviceLibrary
 import SwiftUI
 
 #if HNG_INPUT
-  @_silgen_name("hng_radio_slot")
-  func radioSlot(_ input: UnsafePointer<CChar>) -> Int32
+  import HNGInput
+
+  func renderInput(_ input: Data) throws -> Data {
+    guard let buffer = String(decoding: input, as: UTF8.self).withCString(hng_render_map) else {
+      throw HubError.invalidResponse
+    }
+    defer { free(buffer) }
+    return Data(bytes: buffer, count: strlen(buffer))
+  }
+
   private struct PairingIntent {
     let title: String
     let action: Action
@@ -14,8 +22,6 @@ import SwiftUI
       return false
     }
   }
-  @_silgen_name("hng_render_map")
-  func renderInput(_ input: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
   private struct MappingTarget: Identifiable {
     let id: Int
     let hub: HubClient
@@ -135,12 +141,7 @@ struct Handsets: View {
           request: { route, body in
             guard s.api === item.hub else { throw CancellationError() }
             if route == "input-preview", let body {
-              return try await Task.detached {
-                guard let answer = String(decoding: body, as: UTF8.self).withCString(renderInput)
-                else { throw HubError.invalidResponse }
-                defer { free(answer) }
-                return Data(bytes: answer, count: strlen(answer))
-              }.value
+              return try await Task.detached { try renderInput(body) }.value
             }
             return try await item.hub.mapperRequest(route, slot: item.id, payload: body)
           }, close: { target = nil }

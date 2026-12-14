@@ -63,13 +63,7 @@
           "market": try JSONSerialization.jsonObject(with: market),
         ]
       ])
-      guard let output = String(decoding: input, as: UTF8.self).withCString(renderInput) else {
-        throw HubError.invalidResponse
-      }
-      defer { free(output) }
-      return try JSONDecoder().decode(
-        Catalog.self, from: Data(bytes: output, count: strlen(output))
-      ).rows.filter { $0.input == (shelf == .inputs) }
+      return try JSONDecoder().decode(Catalog.self, from: renderInput(input)).rows.filter { $0.input == (shelf == .inputs) }
     }
     @MainActor private func refresh(_ confirmed: Confirm? = nil) async {
       guard !busy else { return }
