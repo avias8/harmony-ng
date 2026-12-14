@@ -23,6 +23,8 @@ final class WatchSession {
     private(set) var hub: HubStatus?
     private(set) var activities: [Activity] = []
     private(set) var handsets: [AppleHubKit.Remote] = []
+    private(set) var bluetooth: BluetoothStatus?
+    private(set) var bluetoothLayout = RemoteMapping()
     private(set) var devices: [Device] = []
     private(set) var current: ActivityState?
     private(set) var mapping = RemoteMapping()
@@ -157,7 +159,20 @@ final class WatchSession {
                 // Unavailable on some firmware. Match names in the inventory.
             }
         }
+        var bt: BluetoothStatus?
+        var btLayout = RemoteMapping()
+        if admin {
+            do {
+                bt = try await api.bluetooth()
+                if bt?.paired == true || bt?.hasHandset == true {
+                    btLayout = try await api.bluetoothMapping()
+                }
+            } catch HubError.unauthorized { throw HubError.unauthorized }
+            catch { /* Bluetooth inventory is optional on older Hubs. */ }
+        }
         let state = try await api.currentActivity()
+        bluetooth = bt
+        bluetoothLayout = btLayout
         activities = list.filter { !$0.id.isEmpty && $0.id != "-1" }
         handsets = slots
         devices = inventory
@@ -252,6 +267,7 @@ final class WatchSession {
         do {
             let state = try await api.currentActivity()
             guard !Task.isCancelled, client === api, revision == stamp else { return }
+            if offline { await refresh(); return }
             update(state)
             offline = false
             checking = false
@@ -341,6 +357,8 @@ final class WatchSession {
         hub = nil
         current = nil
         activities = []
+        bluetooth = nil
+        bluetoothLayout = RemoteMapping()
         handsets = []
         devices = []
         mapping = RemoteMapping()
@@ -367,6 +385,7 @@ final class WatchSession {
             }
         } else {
             if error as? HubError == .http(403) {
+                if silent { current = nil }
                 if !silent { message = Self.explain(error) }
                 return
             }

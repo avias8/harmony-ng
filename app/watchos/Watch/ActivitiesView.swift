@@ -2,7 +2,7 @@ import AppleHubKit
 import SwiftUI
 
 enum Destination: Hashable {
-    case devices, settings, remote(RemoteTarget), commands(RemoteTarget), sleep(String)
+    case devices, handsets, settings, remote(RemoteTarget), commands(RemoteTarget), sleep(String)
 }
 
 struct ActivitiesView: View {
@@ -36,6 +36,9 @@ struct ActivitiesView: View {
                     NavigationLink(value: Destination.devices) {
                         Label("Devices", systemImage: "hifispeaker.2.fill")
                     }
+                    NavigationLink(value: Destination.handsets) {
+                        Label("Remotes", systemImage: "av.remote")
+                    }
                     NavigationLink(value: Destination.settings) {
                         Label(name, systemImage: "gearshape.fill")
                     }
@@ -47,6 +50,7 @@ struct ActivitiesView: View {
             .navigationDestination(for: Destination.self) { destination in
                 switch destination {
                 case .devices: DeviceList()
+                case .handsets: HandsetList()
                 case .settings: HubSettings()
                 case .remote(let target): RemoteView(target: target)
                 case .commands(let target): CommandList(target: target)
@@ -60,6 +64,12 @@ struct ActivitiesView: View {
     }
 
     private func syncRemote() {
+        #if DEBUG && targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-fixture"), args.contains("-handsets") { path = [.handsets]; return }
+        if args.contains("-fixture"), args.contains("-settings") { path = [.settings]; return }
+        if args.contains("-fixture"), args.contains("-home") { path = []; return }
+        #endif
         if let requested = model.openActivity, requested == model.running?.id {
             path = [.remote(.activity(requested))]
             model.openActivity = nil
@@ -128,17 +138,7 @@ private struct DeviceList: View {
                     }
                 }
             }
-            if !model.handsets.isEmpty {
-                Section("Paired remotes") {
-                    ForEach(model.handsets) { handset in
-                        VStack(alignment: .leading) {
-                            Text(handset.name)
-                            Text(handset.linkSummary).font(.caption)
-                            if let battery = handset.battery { Text("Battery \(battery)%").font(.caption) }
-                        }
-                    }
-                }
-            }
+
         }
         .navigationTitle("Devices")
     }
@@ -170,5 +170,64 @@ struct RetryConnection: View {
             .accessibilityHint("Hub unavailable. Try connecting again.")
             .tint(.orange)
             .disabled(model.busy)
+    }
+}
+
+private struct HandsetList: View {
+    @Environment(WatchSession.self) private var model
+
+    var body: some View {
+        List {
+            if model.offline { RetryConnection() }
+            if let bt = model.bluetooth {
+                Section("Bluetooth") {
+                    if bt.paired {
+                        VStack(alignment: .leading) {
+                            Label("PS3 Blu-ray", systemImage: "av.remote")
+                            Text(bt.connected ? "Connected" : "Disconnected").foregroundStyle(.secondary)
+                        }
+                    }
+                    if bt.hasHandset {
+                        Text(bt.handsetConnected ? "Handset connected" : "Handset disconnected")
+                    }
+                    if !bt.paired && !bt.hasHandset { Text("No paired handsets") }
+                }
+                if bt.paired { Text(bt.mappingAdvice).font(.footnote) }
+                let labels = model.bluetoothLayout.matterLabels(activityID: model.running?.id,
+                    devices: model.devices, ps3Only: bt.scopedMapping && !bt.hasHandset)
+                if !labels.isEmpty {
+                    Section("Bluetooth · Matter") {
+                        ForEach(labels, id: \.self) { Text($0) }
+                    }
+                }
+            }
+            if !model.handsets.isEmpty {
+                Section("Radio · RF") {
+                    ForEach(model.handsets) { handset in
+                        VStack(alignment: .leading) {
+                            Text(handset.name)
+                            Text(handset.linkSummary).font(.caption)
+                            if let battery = handset.battery { Text("Battery \(battery)%").font(.caption) }
+                        }
+                    }
+                }
+            }
+            let labels = model.mapping.matterLabels(activityID: model.running?.id, devices: model.devices)
+            if !labels.isEmpty {
+                Section("Primary RF · Matter") {
+                    ForEach(labels, id: \.self) { Text($0) }
+                }
+            }
+            if model.handsets.isEmpty && model.bluetooth == nil {
+                Text(model.hub?.isAdmin == true ? "No handset details available" : "Administrator required")
+            }
+            Text("Edit button assignments and activity overrides on iPhone, iPad or Mac.").font(.footnote)
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                .disabled(model.busy)
+        }
+        .navigationTitle("Remotes")
+        .task {
+            if !model.offline && model.hub?.isAdmin == true { await model.refresh() }
+        }
     }
 }

@@ -106,6 +106,17 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertFalse(app.buttons["Sign in and remember"].isEnabled)
     }
 
+    func testControlDashboard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "Control"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Power off"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Select"].isEnabled)
+        XCTAssertTrue(app.buttons["VolumeUp"].isEnabled)
+        XCTAssertTrue(app.buttons["Play"].isEnabled)
+        XCTAssertTrue(app.buttons["Activities"].exists)
+    }
+
     func testActivitySettings() {
         let app = launch("Activities")
         XCTAssertTrue(app.buttons["Watch TV"].hasFocus)

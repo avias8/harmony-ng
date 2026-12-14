@@ -5,6 +5,8 @@ import WatchKit
 struct HubPicker: View {
     @Environment(WatchSession.self) private var model
     @State private var removing: String?
+    @State private var checks = [String:String]()
+    @State private var checking = false
 
     var body: some View {
         Group {
@@ -19,11 +21,29 @@ struct HubPicker: View {
                             VStack(alignment: .leading) {
                                 Text(model.access.name(for: origin) ?? "Harmony Hub").font(.headline)
                                 Text(origin).font(.caption2).foregroundStyle(.secondary)
+                                if let check = checks[origin] { Text(check).font(.caption).foregroundStyle(Color.sky) }
                             }
                         }
                         .swipeActions {
                             Button("Forget", systemImage: "trash", role: .destructive) { removing = origin }
                         }
+                    }
+                    Button(checking ? "Checking…" : "Check saved Hubs", systemImage: "wifi") {
+                        checking = true
+                        checks = [:]
+                    }
+                    .disabled(checking)
+                    .task(id: checking) {
+                        guard checking else { return }
+                        await withTaskGroup(of: (String, String).self) { group in
+                            for origin in model.recent {
+                                group.addTask { (origin, await HubLookup.check(origin)) }
+                            }
+                            for await (origin, result) in group where !Task.isCancelled {
+                                checks[origin] = result
+                            }
+                        }
+                        checking = false
                     }
                     NavigationLink { AddHub() } label: {
                         Label("Add Hub", systemImage: "plus")
@@ -46,6 +66,10 @@ struct HubPicker: View {
 private struct AddHub: View {
     @Environment(WatchSession.self) private var model
     @State private var address = ""
+    @State private var byID = false
+    @State private var checking = false
+    @State private var result: String?
+    private var endpoint: String? { byID ? HubLookup.host(address) : address }
 
     var body: some View {
         ScrollView {
@@ -54,20 +78,36 @@ private struct AddHub: View {
                     .resizable().scaledToFit().frame(height: WKInterfaceDevice.current().screenBounds.width < 180 ? 38 : 51)
                     .shadow(color: .sky.opacity(0.7), radius: 16, y: -5)
                     .accessibilityHidden(true)
-                TextField("Hub IP or name", text: $address)
+                TextField(byID ? "Hub ID" : "Hub IP or name", text: $address)
                     .textContentType(.URL)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Hub address")
-                Button("Connect") { Task { await model.connect(address) } }
-                    .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if byID, let endpoint { Text(endpoint).font(.caption2) }
+                Button("Connect") {
+                    if let endpoint { Task { await model.connect(endpoint) } }
+                }
+                    .disabled(checking || endpoint == nil || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .buttonStyle(.borderedProminent)
                     .tint(Color.sky)
                     .foregroundStyle(.black)
+                Toggle("Use Hub ID", isOn: $byID)
+                Button(checking ? "Checking…" : "Check address") { checking = true }
+                    .disabled(checking || endpoint == nil || address.isEmpty)
+                    .task(id: checking) {
+                        guard checking, let endpoint else { return }
+                        let reply = await HubLookup.check(endpoint)
+                        guard !Task.isCancelled, self.endpoint == endpoint else { return }
+                        result = reply
+                        checking = false
+                    }
+                if let result { Text(result).font(.footnote).foregroundStyle(Color.sky) }
                 Text("Use your Hub’s address on trusted Wi-Fi. HTTP uses port 8089 and is unencrypted.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Harmony-NG")
+        .onChange(of: address) { _, _ in checking = false; result = nil }
+        .onChange(of: byID) { _, _ in checking = false; result = nil }
     }
 }
 
@@ -153,6 +193,9 @@ struct HubSettings: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let policy = model.hub?.policy { Text(policy.detail).font(.footnote) }
                 Text(model.hub?.name ?? "Hub").font(.headline)
+                Text(model.offline ? "Offline" : model.checking ? "Checking…" : "Connected")
+                    .foregroundStyle(model.offline ? Color.orange : Color.sky)
+                Text("Firmware " + (model.hub?.firmware ?? "Unknown")).font(.caption)
                 Text(model.hub?.ramLabel ?? "RAM unknown").font(.caption).foregroundStyle(.secondary)
                 Text(model.origin).font(.footnote).foregroundStyle(.secondary)
                 if model.signedIn {
@@ -176,5 +219,27 @@ struct HubSettings: View {
                 Task { await model.remove(model.origin, forget: false) }
             }
         }
+    }
+}
+
+// Standalone watchOS cannot browse Bonjour services. Resolve only a user-supplied
+// Hub ID through the firmware's hostname convention, or check known origins.
+enum HubLookup {
+    static func host(_ raw: String) -> String? {
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...52).contains(id.utf8.count), id != "unknown", !id.hasPrefix("-"), !id.hasSuffix("-"),
+              id.allSatisfy({ $0.isASCII && ($0.isNumber || $0.isLetter || $0 == "-") }) else { return nil }
+        return "harmony-ng-\(id).local"
+    }
+
+    static func check(_ address: String) async -> String {
+        do {
+            // No Keychain lookup, saved grant, automatic login or configuration write.
+            let api = try HubClient(address: address)
+            let info = try await api.status()
+            return [info.name, info.ramLabel, info.firmware].joined(separator: " · ")
+        } catch HubError.unauthorized { return "Reachable · Sign-in required" }
+        catch HubError.http(403) { return "Reachable · Restricted" }
+        catch { return HubError.message(for: error) }
     }
 }

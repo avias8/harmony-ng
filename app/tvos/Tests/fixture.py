@@ -8,7 +8,8 @@ names = ["Watch TV", "Apple TV", "Movie night", "Listen to music", "Play games",
 commands = ["Direction" + key for key in ("Up", "Down", "Left", "Right")]
 commands += "PowerOn PowerOff InputHDMI1 InputHDMI2 VolumeUp VolumeDown ChannelUp ChannelDown Select Back Home Menu Guide Info Mute Play Pause Rewind Stop FastForward".split()
 data = {
-    "status": {"hub_name": "Living Room", "role": "admin"},
+    "plugins": {"plugins":[{"id":"harmony-matter","running":True}]},
+    "status": {"mem_total_kb":61000,"hub_name": "Living Room", "role": "admin"},
     "activity": {"activity": "2", "state": 2},
     "activities": {"activities": [{"id": i, "name": name, "deviceIds": [1, "2"], "order": i,
                                   "startSequence": [{"type": "Command", "deviceId": "1", "command": "PowerOn", "hold": 350},
@@ -40,7 +41,13 @@ class Hub(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/api/activity-save":
+        if self.path == "/api/activity":
+            data["activity"] = {"activity":body["activity"],"state":2}
+        elif self.path == "/api/poweroff":
+            data["activity"] = {"activity":"-1","state":0}
+        elif self.path == "/api/ir-send":
+            pass
+        elif self.path == "/api/activity-save":
             items = data["activities"]["activities"]
             if "id" in body:
                 current = next(row for row in items if str(row["id"]) == str(body["id"]))
