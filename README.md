@@ -51,6 +51,10 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 ### Upstream Takeover Checklist
 
+**How to read the screenshots.** These examples show the fork with sample data. The checkboxes track upstream work. The touchscreen images use the firmware’s own renderer with simulated Hub responses. Select any image to see it at full size.
+
+[Bluetooth status](#fork-bluetooth) · [Setup and RAM](#fork-setup) · [Handset pairing](#fork-pairing) · [Plugin libraries](#fork-plugins) · [TV and Watch controls](#fork-controls) · [Updates](#fork-updates)
+
 #### Open Upstream PRs (as of 2026-12-14)
 
 | PR | State | Slice | Wave |
@@ -66,35 +70,84 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 Each stacked draft is rebased and marked ready when the PR below it merges. Nothing from Wave 1's username rules, `net_discover.c` or host tooling has an upstream slice yet.
 
+<a name="fork-bluetooth"></a>
+
 #### Wave 0 — Already Converged
 - [x] Sync kernel 6.18 `CONFIG_IPV6=m` and `/data/harmony/ipv6` gating in `build/kernel6/` — merged upstream as [#438](https://github.com/iranl/harmony-ng/pull/438) (`c04dd1ed`, 2026-12-14), including the atomic `ipv6` marker refresh in `plugin_mgr.c`, the `ipv6_available()` check, and `-p 0.0.0.0:22` on every Dropbear start — **Achieves**: zero kernel divergence from `iranl/harmony-ng:main`.
 - [x] Upstream the Hub-side PS3 host profile fix (generic `l2cap_set_security_exempt_handler()` in `btstack.patch`, `ps3_security_exempt()`, LIAC+GIAC, `0000` PIN, and input-agnostic `PS3:<hex>` routing) — merged upstream as [#437](https://github.com/iranl/harmony-ng/pull/437) (`89f911f4`, 2026-12-14) — **Achieves**: a paired PS3 host stays reachable from any input on upstream Hubs.
 - [x] Make clients treat `/api/auth/me` `lifecycle`, mDNS `ram_mb`, `/api/pair-session`, and legacy 31-byte `pat:`/username replies as optional/backward-compatible — **Achieves**: fork Companion and Apple clients already work safely against stock upstream `4.0.x` Hubs.
+
+<p align="center">
+  <a href=".github/images/rollout/watch-bluetooth.png"><img src=".github/images/rollout/watch-bluetooth.png" width="21%" alt="Watch showing a connected PS3 Blu-ray remote and a disconnected handset"></a>
+</p>
+<p align="center"><em>The Watch shows Bluetooth connection status. Upstream merged the PS3 host profile. Pairing a physical Blu-ray remote to the Hub is a separate feature in Wave 2.</em></p>
+
+<a name="fork-setup"></a>
 
 #### Wave 1 — Standalone Tooling, Auth Hardening & Networking PRs
 - [ ] Upstream unified username rules (`1–63` `[A-Za-z0-9_.@+-]` across `http_auth.*`, `http_api_*.c`, `hub_user.sh`, Web, and Android) plus additive `GET /api/auth/me` `lifecycle` metadata — **Achieves**: eliminates email-username lockouts across every client and exposes session/PAT policy uniformly.
 - [ ] Upstream `net_discover.c` mDNS helper, additive `mem_total_kb`/`ram_mb` reporting, and `plugin_mgr_ipv6_available()` — **Achieves**: enables pre-install IPv6/RAM checks and Hub-side LAN discovery on upstream firmware.
 - [ ] Upstream host tooling (`backup_stock*.py`, `--start-fresh` / `--import-stock-setup`, offline icon extraction, `daemon_transaction.sh`) and `hng` CLI including `hng hub reset-auth` — **Achieves**: delivers owner backups, clean factory re-deploys, and self-service SSH password recovery directly in upstream.
 
+<p align="center">
+  <a href=".github/images/rollout/windows-install.png"><img src=".github/images/rollout/windows-install.png" width="53%" alt="Simulated Windows Setup showing the two import choices before installation"></a>
+  <a href=".github/images/rollout/watch-status.png"><img src=".github/images/rollout/watch-status.png" width="22%" alt="Apple Watch showing a connected sample Hub running 4.0.3 with 64 MB RAM"></a>
+</p>
+<p align="center"><em>Windows Setup lets you keep devices and activities or start fresh. On Apple Watch, the connected Hub reports firmware and RAM.</em></p>
+
+<a name="fork-pairing"></a>
+
 #### Wave 2 — Remote Firmware, RF & Bluetooth Parity PRs
 - [ ] Upstream `bt_bdr.c` (`POST /api/bt-bd-remote`) and `bt_remote.c` held-key / forget fixes as a separate PR or plugin (the PS3 host-pairing half already landed in [#437](https://github.com/iranl/harmony-ng/pull/437); the maintainer asked for BD Remote input to stay out of that PR) — **Achieves**: full BD Remote pairing reliability on upstream Hubs.
 - [ ] Upstream capability-gated RF opcodes `0x37`–`0x3B`, `device_layouts`, and touchscreen remote BT/network pairing & localization UIs — **Achieves**: full on-remote pairing and structured device command layouts while keeping older upstream/fork remotes interoperable.
+
+<p align="center">
+  <a href=".github/images/rollout/bd-choose.png"><img src=".github/images/rollout/bd-choose.png" width="25%" alt="Bluetooth Pairing with Sony BD Remote to Hub highlighted"></a>
+  <a href=".github/images/rollout/bd-search.png"><img src=".github/images/rollout/bd-search.png" width="25%" alt="Nine seconds left to hold START and ENTER while the Hub searches"></a>
+  <a href=".github/images/rollout/bd-paired.png"><img src=".github/images/rollout/bd-paired.png" width="25%" alt="Touchscreen confirming BD Remote registered with a Done button"></a>
+</p>
+<p align="center"><em>Pairing from the fork’s touchscreen remote. Choose Sony BD Remote to Hub, hold START and ENTER on the Sony handset, then wait for registration.</em></p>
 
 > [!IMPORTANT]
 > **Plugin-first constraint (maintainer feedback on [#437](https://github.com/iranl/harmony-ng/pull/437))**: upstream does not want on-remote pairing UI or RF-remote pairing opcodes in core firmware. Pairing is a one-time operation that does not belong on the Harmony remotes, device specifics belong in plugins so only their users carry the flash cost, and a remote plugin system is under consideration. The on-remote pairing parts of Wave 2 therefore stay fork-only until they can be reshaped as plugins or that remote plugin system exists.
 >
 > **PR etiquette upstream asked for**: draft PRs are not reviewed, so mark them ready when done; answer review feedback in a separate comment that says how each point was addressed and when the PR is ready for review again.
 
+<a name="fork-plugins"></a>
+
 #### Wave 3 — Plugin Runtime, Network Pairing & Shared Library PRs
 - [ ] Upstream transactional low-space plugin staging (`plugin_stage.h`), versioned migrations (`plugin_migration.h`), activity-scoped plugin connections (`plugin_connect.c`), and `/api/pair-session` + `expectedPairHost` guards — **Achieves**: safe plugin upgrades on 32 MB Hubs and race-free Apple TV / Matter pairing.
 - [ ] Upstream bundled `ps3-bd-remote` and `web-shared/` visual plugin library UI, and publish signed `apple-tv` (`1.1.0+`) & `harmony-matter` (`0.3.1+`) packages to `iranl/harmony-ng-plugins` — **Achieves**: removes every `avias8` plugin repository pin from `fork_format()` and `app/plugins/plugins.json`.
+
+<p align="center">
+  <a href=".github/images/rollout/remote-plugins.png"><img src=".github/images/rollout/remote-plugins.png" width="21%" alt="iPhone Remote plugins showing offline restore for the bundled PS3 Blu-ray remote"></a>
+  <a href=".github/images/rollout/device-plugins.png"><img src=".github/images/rollout/device-plugins.png" width="21%" alt="iPhone Device plugins showing Apple TV running, a receiver likely to fit and a player needing more space"></a>
+  <a href=".github/images/rollout/plugin-usage.png"><img src=".github/images/rollout/plugin-usage.png" width="21%" alt="Expanded Hub details with storage, available memory and Apple TV plugin usage"></a>
+</p>
+<p align="center"><em>Remote plugins handle incoming button presses. Device plugins control equipment. Open Hub details to check storage and memory before installing.</em></p>
+
+<a name="fork-controls"></a>
 
 #### Wave 4 — Native Clients & AutoFill Domain Handoff
 - [ ] Adopt an upstream-owned AutoFill AASA domain (replacing the `harmony-ng.downwithmusk.ca` placeholder) and upstream Linux Flatpak/App IDs across `app/hub-account`, `app/apple-passwords`, `app/apple-shared`, `app/gpui-ios`, and `app/desktop` — **Achieves**: unified Apple Passwords AutoFill association and native packaging with zero fork domains or bundle IDs.
 - [ ] Switch Desktop Setup release pins (`package_setup.py`, `build_remote_helper.py`, `app/desktop/assets/`) to upstream `iranl/harmony-ng` Hub & remote releases and upstream/align Companion, Apple apps, and `hng-mcp` — **Achieves**: fresh Hub/remote installations and all control apps ship directly from upstream.
 
+<p align="center">
+  <a href=".github/images/rollout/tvos-control.png"><img src=".github/images/rollout/tvos-control.png" width="61%" alt="Apple TV Companion showing activity selection, playback and navigation"></a>
+  <a href="app/watchos/Screenshots/Navigation.png"><img src="app/watchos/Screenshots/Navigation.png" width="21%" alt="Watch navigation pad for Apple TV with Crown volume"></a>
+</p>
+<p align="center"><em>Apple TV and Watch both offer playback and navigation. Use the Siri Remote to move between controls on the TV, or the Digital Crown to adjust volume from your wrist.</em></p>
+
+<a name="fork-updates"></a>
+
 #### Wave 5 — Final Cutover (Retire the Fork OTA Feed)
 - [ ] Publish one **`avias8`-signed transition OTA release** whose `ota_keys.h` trusts upstream `iranl/harmony-ng` `OTA_RELEASE_PUBKEYS` and whose `ota_source.h`, `update.sh`, and `update_source.js` remove the `iranl → avias8` URL rewrite — **Achieves**: every deployed fork Hub seamlessly migrates onto `iranl/harmony-ng:main` via normal OTA without USB or SSH intervention, letting `avias8/harmony-ng` retire into a clean mirror.
+
+<p align="center">
+  <a href=".github/images/rollout/windows-upgrade.png"><img src=".github/images/rollout/windows-upgrade.png" width="49%" alt="Windows Setup preview identifying the avias8 upgrade and backup step"></a>
+  <a href=".github/images/rollout/remote-update.png"><img src=".github/images/rollout/remote-update.png" width="26%" alt="Touchscreen Firmware Update showing remote version 4.0.3 and Check for Updates"></a>
+</p>
+<p align="center"><em>Setup identifies the fork supplying the Hub upgrade. The handset checks for its own image on the Hub. The upstream feed transition is still planned.</em></p>
 
 <details>
 <summary><strong>Full technical deviation spec (file-level reference)</strong></summary>
@@ -109,6 +162,11 @@ Each stacked draft is rebased and marked ready when the PR below it merges. Noth
 | **Release Tag Scheme** | `v<ver>` | `hub-v<ver>` (Hub OTA notices), `desktop-setup-<ver>` / `setup-v<ver>-rc.N` (Setup) | [`http_api_ota.c`](payload/source/http_api_ota.c), [`package_setup.py`](app/desktop/scripts/package_setup.py), [`build_remote_helper.py`](app/desktop/scripts/build_remote_helper.py) |
 | **Custom Domains / App IDs** | None | `https://harmony-ng.downwithmusk.ca/` (Apple/password-manager AutoFill AASA placeholder), `www.avivarma.ca/harmony-ng/companion/`, Flatpak/Linux ID `io.github.avias8.harmonyng.companion` | [`app/hub-account/src/lib.rs`](app/hub-account/src/lib.rs), [`app/apple-passwords`](app/apple-passwords/README.md), [`app/desktop/linux`](app/desktop/linux/COMPANION_RELEASE.md) |
 
+<p align="center">
+  <a href=".github/images/rollout/windows-handset.png"><img src=".github/images/rollout/windows-handset.png" width="49%" alt="Simulated Windows Setup offering to back up and update a Harmony Ultimate"></a>
+</p>
+<p align="center"><em>The Windows preview identifies the target handset and package version before backup and update. This example shows the earlier 4.0.2 package.</em></p>
+
 ### 2. Networking: IPv4, IPv6 & LAN Discovery
 
 - **Kernel IPv6 (`CONFIG_IPV6=m`) — zero deviation**: `build/kernel6/` is identical to `origin/main` (upstream already merged `CONFIG_IPV6=m` in [`harmony_hub.config`](build/kernel6/harmony_hub.config) and `/data/harmony/ipv6` gating in [`modprobe.sh`](build/kernel6/modprobe.sh)). The only fork IPv6 delta is `plugin_mgr_ipv6_available()` in [`plugin_mgr.c`](payload/source/plugin_mgr.c), which verifies IPv6 kernel availability before installing plugins declaring `"needs": ["ipv6"]`.
@@ -116,11 +174,23 @@ Each stacked draft is rebased and marked ready when the PR below it merges. Noth
 - **Hub-side LAN discovery**: [`net_discover.c`](payload/source/net_discover.c) (+426 lines) adds Hub-side mDNS discovery used by `/api/pair-session` (e.g., Apple TV `_companion-link`).
 - **Additive RAM reporting**: [`hub_info.c`](payload/source/hub_info.c), [`http_api_system.c`](payload/source/http_api_system.c), and [`hub_mdns.c`](payload/source/hub_mdns.c) expose `mem_total_kb` in `GET /api/status` and append optional `ram_mb=32|64` as the last `_harmony-ng._tcp` mDNS TXT record. Clients degrade cleanly when absent.
 
+<p align="center">
+  <a href=".github/images/rollout/watch-hubs.png"><img src=".github/images/rollout/watch-hubs.png" width="25%" alt="Watch Hubs list with Check saved Hubs and Add Hub"></a>
+  <a href=".github/images/rollout/tv-connection.png"><img src=".github/images/rollout/tv-connection.png" width="19%" alt="Apple TV connection form with a saved tv.local target and a new connection option"></a>
+</p>
+<p align="center"><em>A saved Hub can be checked again from the Watch. For Apple TV pairing on iPhone, select a saved connection or enter a hostname.</em></p>
+
 ### 3. Token Authentication, AutoFill & SSH Recovery
 
 - **Hub firmware ([`http_auth.h`](payload/source/http_auth.h), [`http_api_auth.c`](payload/source/http_api_auth.c), [`http_api_system.c`](payload/source/http_api_system.c), [`hub_user.sh`](payload/scripts/hub_user.sh))**: Unifies username validation (`1–63` ASCII bytes `[A-Za-z0-9_.@+-]`, supporting email-style usernames), returns `"username"` on `POST /api/system-action` `action: "auth"`, and adds the optional static `"lifecycle"` object (`{"version":1,"session_ttl_seconds":86400,"session_sliding":false,"pat_expires":false}`) to `GET /api/auth/me`.
 - **Client auth, AutoFill & vault layer**: [`app/hub-account`](app/hub-account/src/lib.rs) and [`docs/AUTH_LIFECYCLE_CONTRACT.md`](docs/AUTH_LIFECYCLE_CONTRACT.md) implement mDNS `hub_id`-bound credential reuse, unified Windows/macOS/Linux Setup login (`hub_login.rs` pre-filling `admin`, preserving entered passwords on failure), OS vault storage (Windows Credential Manager / macOS Keychain / Linux secret store), per-device PAT issuance/revocation (supporting both 63-byte and legacy 31-byte Hub `pat:` truncation), and `verify_setup_update()` release guards. Web, Android, iOS (`app/gpui-ios`), and `app/apple-shared` enforce matching `1–63` `[A-Za-z0-9_.@+-]` validation; [`app/apple-passwords`](app/apple-passwords/README.md) documents `harmony-ng.downwithmusk.ca` as a replaceable AutoFill association placeholder.
 - **Self-service SSH auth reset**: [`app/core/src/hub/reset_auth.rs`](app/core/src/hub/reset_auth.rs), `hng hub reset-auth` ([`app/cli/src/main.rs`](app/cli/src/main.rs)), and Setup **Recover your Hub › Reset Hub web UI sign-in over SSH** ([`flows.rs`](app/desktop/src/flows.rs)) allow owners locked out of web auth to disable sign-in or reset an admin password over SSH with stdin secret streaming.
+
+<p align="center">
+  <a href=".github/images/rollout/iphone-login.png"><img src=".github/images/rollout/iphone-login.png" width="20%" alt="iPhone Hub sign-in with AutoFill, Sign in and remember, and Sign in once"></a>
+  <a href=".github/images/rollout/watch-login.png"><img src=".github/images/rollout/watch-login.png" width="25%" alt="Apple Watch sign-in showing the trusted Wi-Fi warning and AutoFill"></a>
+</p>
+<p align="center"><em>Choose Sign in once on a shared phone. The Watch sign-in screen shows the AutoFill option.</em></p>
 
 ### 4. Plugin Library, Marketplace Pins & Plugin Runtime
 
@@ -134,6 +204,13 @@ Each stacked draft is rebased and marked ready when the PR below it merges. Noth
 | **Bundled Input Plugin (`ps3-bd-remote`)** | Embedded PS3 Blu-ray remote manifest, artwork, and `plugin_mgr_install_bundled()` | [`plugins/ps3-bd-remote`](plugins/ps3-bd-remote/manifest.json), [`remote_input.h`](payload/source/remote_input.h) |
 | **Shared Visual Plugin Library UI** | Searchable catalog, SVG artwork, update guard, and resource planning shared across WebUI, Android, Desktop, and Apple clients | [`plugin_library.mjs`](web-shared/plugin_library.mjs), [`plugin_update.mjs`](web-shared/plugin_update.mjs), [`docs/PLUGIN_LIBRARY.md`](docs/PLUGIN_LIBRARY.md) |
 
+<p align="center">
+  <a href=".github/images/rollout/windows-plugins.png"><img src=".github/images/rollout/windows-plugins.png" width="46%" alt="Windows Setup showing Device plugins, Remote plugins and the Apple TV installation option"></a>
+  <a href=".github/images/rollout/tv-pin.png"><img src=".github/images/rollout/tv-pin.png" width="22%" alt="Touchscreen with an empty four-digit Apple TV pairing keypad"></a>
+  <a href=".github/images/rollout/tv-paired.png"><img src=".github/images/rollout/tv-paired.png" width="22%" alt="Apple TV pairing confirmation on the handset"></a>
+</p>
+<p align="center"><em>Windows Setup separates device and remote plugins. On a compatible touchscreen, enter the code displayed by the Apple TV and wait for confirmation.</em></p>
+
 ### 5. Remote Firmware, RF Protocol & Bluetooth
 
 `remote/deploy_remote.py` and the `remote/` deployment scripts match `origin/main` (`4.0.2` remote-helper compatibility without `4.0.3` text assets is isolated in [`remote_update.py`](app/desktop/scripts/remote_update.py) and [`remote_install.py`](app/desktop/scripts/remote_install.py)). Firmware modifications live in `payload/source/`:
@@ -142,12 +219,24 @@ Each stacked draft is rebased and marked ready when the PR below it merges. Noth
 - **Capability-gated RF opcodes ([`rf_proto.h`](payload/source/rf_proto.h))**: Adds `0x37` `RF_MSG_BT_PAIR_REQUEST` / `0x38` `RF_MSG_BT_PAIR_STATUS` ([`rf_btpair.c`](payload/source/rf_btpair.c)), `0x39` `RF_MSG_DEVICE_CMD_META` + `RF_DEVICE_PAIRABLE` ([`rf_config_push.c`](payload/source/rf_config_push.c)), `0x3A` `RF_MSG_PAIR_STATUS` / `0x3B` `RF_MSG_PAIR_INPUT` ([`rf_netpair.c`](payload/source/rf_netpair.c)), [`rf_hid_keyboard.h`](payload/source/rf_hid_keyboard.h), and [`rf_keymap.c`](payload/source/rf_keymap.c). Older upstream/fork peers safely ignore unadvertised capabilities.
 - **Hub Bluetooth & PS3 BD Remote (`payload/source/hub_btstack/`, [`btstack.patch`](build/patches/btstack.patch), [`http_api_remotes.c`](payload/source/http_api_remotes.c))**: Adds [`bt_bdr.c`](payload/source/hub_btstack/bt_bdr.c), `POST /api/bt-bd-remote` (`pair`/`forget`), `bd_remote` status in `GET /api/bt-status`, PS3 host-pairing fixes, and held-key / forget-during-registration fixes in [`bt_remote.c`](payload/source/hub_btstack/bt_remote.c).
 
+<p align="center">
+  <a href=".github/images/rollout/mac-remotes.png"><img src=".github/images/rollout/mac-remotes.png" width="47%" alt="Mac Companion showing Light 2 on a Harmony Companion and a PS3 pairing option"></a>
+  <a href=".github/images/rollout/elite-mapping.png"><img src=".github/images/rollout/elite-mapping.png" width="44%" alt="Elite button editor showing InputTV assigned to Red, with on-screen and hidden commands"></a>
+</p>
+<p align="center"><em>Mac Companion highlights the key you press. In the Elite editor, a command can be mapped to a key, shown on the touchscreen or hidden.</em></p>
+
 ### 6. Native Clients, Web UI & Host Tooling
 
 - **Rust device core & CLI**: [`app/core`](app/core/src/lib.rs) and [`app/cli`](app/cli/src/main.rs) implement USB HID, `russh` SSH, root, stock backup + native-only local TAR (`stock_export.rs`), kernel 6.18 switch/rollback, deploy, restore-stock, `reset-auth`, and signed release verification.
 - **GPUI, Apple & MCP clients**: [`app/desktop`](app/desktop/README.md) (Setup `0.60.0` & Companion), `app/gpui-ios`, `app/apple-shared`, `app/macos-companion`, `app/tvos`, `app/watchos`, `app/visionos`, `app/input-editor`, `app/remotes`, `app/device-library`, `app/shell`, and [`app/mcp`](app/mcp/README.md).
 - **Web UI & Android**: Packed Norwegian locales ([`pack_locales.mjs`](build/pack_locales.mjs), [`check_browser_size.py`](build/check_browser_size.py)), responsive idle activity launcher, shared map-identity guard ([`map_guard.mjs`](web-shared/map_guard.mjs)), and network pairing / plugin library screens in `frontend/` and `android-app/`.
 - **Host tooling**: [`backup_stock.py`](tools/backup_stock.py), [`backup_stock_native.py`](tools/backup_stock_native.py), `--start-fresh` / `--import-stock-setup` in [`deploy_hub.py`](build/deploy_hub.py), offline remote-backup icon extraction in [`harmony_firmware.py`](tools/harmony_firmware.py), PS3 BD migration in [`migrate_hub_configs.py`](tools/migrate_hub_configs.py), and [`review_daemon_update.py`](tools/review_daemon_update.py) / [`daemon_transaction.sh`](tools/daemon_transaction.sh).
+
+<p align="center">
+  <a href=".github/images/rollout/readyware-import.png"><img src=".github/images/rollout/readyware-import.png" width="18%" alt="iPhone Remote Finder with Open ReadyWare and Import JSON"></a>
+  <a href=".github/images/mac-companion.png"><img src=".github/images/mac-companion.png" width="58%" alt="Mac Companion with an Apple TV control pad and startup commands"></a>
+</p>
+<p align="center"><em>On iPhone, Remote Finder imports a READYWARE JSON file. Mac Companion puts device controls next to the activity sequence.</em></p>
 
 </details>
 
