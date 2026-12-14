@@ -1,12 +1,12 @@
 // Ship the keys once. Keep normal, human-readable dictionaries for translators,
 // development and the key/placeholder checker. The Hub only serves static files.
+// The language files must stay JSON after `export default` (double quotes, no
+// comments): the build reads them with JSON.parse.
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 function dictionary(code) {
-  // Both projects use a default JSON object, sometimes with a trailing comma.
-  const text = code.trim().replace(/^export default\s+/, '').replace(/;$/, '');
-  return JSON.parse(text.replace(/,\s*}$/, '}'));
+  return JSON.parse(code.trim().replace(/^export default\s+/, '').replace(/;$/, ''));
 }
 
 // A blank slot means "same as the base". Use ordinary arrays when that
@@ -36,14 +36,24 @@ export function packLocales() {
       const current = dictionary(code);
       const en = lang === 'en' ? current : read('en');
       const keys = Object.keys(en);
-      const values = data => {
-        if (keys.length !== Object.keys(data).length ||
-            keys.some(k => !Object.hasOwn(data, k) || typeof data[k] !== 'string')) {
-          this.error('Each language must have the same keys as English and only string values');
-        }
-        return keys.map(k => data[k]);
+      const bad = keys.filter(k => typeof en[k] !== 'string');
+      if (bad.length) this.error(`en.js: not a string: ${bad.join(', ')}`);
+      // As t() at run time, a missing or empty text reads as English (undefined
+      // here) and a key English lacks is left out. A non-string text is replaced
+      // by English too, where t() would show the value itself.
+      const values = (name, data) => {
+        const extra = Object.keys(data).filter(k => !Object.hasOwn(en, k));
+        const odd = keys.filter(k => Object.hasOwn(data, k) && typeof data[k] !== 'string');
+        if (extra.length) this.warn(`${name}.js: left out, English has no such key: ${extra.join(', ')}`);
+        if (odd.length) this.warn(`${name}.js: not a string, English is used: ${odd.join(', ')}`);
+        return keys.map(k => typeof data[k] === 'string' && data[k] !== '' ? data[k] : undefined);
       };
-      const labels = values(current);
+      // nn.js re-exports its half of nb.js's list, where its texts are read (and
+      // warned about once).
+      if (lang === 'nn') {
+        return { code: "import { nynorsk } from './nb.js'; export default nynorsk();", map: null };
+      }
+      const labels = lang === 'en' ? keys.map(k => en[k]) : values(lang, current);
       if (lang === 'en') {
         return {
           code: `const keys = ${pack(keys)};
@@ -57,15 +67,18 @@ export function packLocales() {
         };
       }
 
-      // Interleave the two Norwegian variants so gzip sees common phrases in
-      // the same window. Only requesting a Norwegian variant needs this chunk.
-      if (lang === 'nn') {
-        return { code: "import { nynorsk } from './nb.js'; export default nynorsk();", map: null };
-      }
+      // Bokmål and Nynorsk share one interleaved list, so gzip finds their
+      // common phrases in the same window.
       const nb = lang === 'nb';
-      const nn = nb ? values(read('nn')) : null;
-      const changed = labels.map((v, i) => v === en[keys[i]] ? null : v);
-      const data = nb ? changed.flatMap((v, i) => [v, nn[i] === labels[i] ? null : nn[i]]) : changed;
+      const nn = nb ? values('nn', read('nn')) : null;
+      const changed = labels.map((v, i) => v === undefined || v === en[keys[i]] ? null : v);
+      // A blank Nynorsk slot reads as Bokmål, so a Nynorsk text that is missing
+      // stores the English one (blank again when Bokmål has the English text).
+      const nnSlot = i => {
+        const v = nn[i] ?? en[keys[i]];
+        return v === (changed[i] ?? en[keys[i]]) ? null : v;
+      };
+      const data = nb ? changed.flatMap((v, i) => [v, nnSlot(i)]) : changed;
       return {
         code: `import { unpack } from './en.js';
           const data = ${pack(data)};
