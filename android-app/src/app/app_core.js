@@ -129,9 +129,10 @@ export class HarmonyAppCore {
   updateHubStatusTitles() {
     const online = this.isHubOnline;
     const dot = document.getElementById('activeHubStatusDot');
-    if (dot) dot.title = online ? t('hub_is_online') : t('hub_is_offline');
+    const unselected = this.isNative && !this.activeHub?.host;
+    if (dot) dot.title = unselected ? t('no_hub_selected') : online ? t('hub_is_online') : t('hub_is_offline');
     const name = this.activeHub ? this.activeHub.name : 'Hub';
-    const statusText = tf('hub_name_status', { name: name, status: online ? t('online') : t('offline') });
+    const statusText = unselected ? t('no_hub_selected') : tf('hub_name_status', { name: name, status: online ? t('online') : t('offline') });
     const title = this.isNative ? tf('tap_to_manage_hubs', { status: statusText }) : statusText;
     const hubBtn = document.getElementById('hubSelectorBtn');
     if (hubBtn) hubBtn.title = title;
@@ -153,19 +154,22 @@ export class HarmonyAppCore {
     const desc = document.getElementById('offlineBannerDesc');
     const content = document.querySelector('.app-content');
 
-    if (dot) dot.className = online ? 'hub-status-dot online' : 'hub-status-dot offline';
+    // On first launch there is no selected endpoint to retry.
+    const unselected = this.isNative && !this.activeHub?.host;
+    const disconnected = !online && !unselected;
+    if (dot) dot.className = unselected ? 'hub-status-dot' : online ? 'hub-status-dot online' : 'hub-status-dot offline';
     this.updateHubStatusTitles();
     if (banner) {
-      banner.style.display = online ? 'none' : 'flex';
+      banner.style.display = disconnected ? 'flex' : 'none';
       if (!online && this.activeHub && desc) {
         desc.textContent = tf('cannot_reach_hub_at', { host: this.activeHub.host || t('specified_address') });
       }
     }
     if (content) {
-      content.classList.toggle('hub-offline-disabled', !online);
+      content.classList.toggle('hub-offline-disabled', disconnected);
     }
 
-    if (!online) {
+    if (disconnected) {
       this.ensureAutoReconnect();
     } else {
       this.stopAutoReconnect();

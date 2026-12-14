@@ -171,8 +171,10 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     const lbl = document.getElementById('activeHubLabel');
     const ovLbl = document.getElementById('ovActiveHubLabel');
 
+    const banner = document.getElementById('activityBanner');
+    if (this.isNative && banner) banner.style.display = this.activeHub?.host ? '' : 'none';
     if (!this.activeHub || !this.activeHub.host) {
-      if (lbl) lbl.textContent = t('no_hub_selected');
+      if (lbl) lbl.textContent = t('no_hub_short');
       if (ovLbl) ovLbl.textContent = t('active_none');
       this.loadingHub = false;
       this.client.updateHub(null);

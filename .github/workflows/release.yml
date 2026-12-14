@@ -423,6 +423,18 @@ jobs:
           node-version: '26'
           cache: 'npm'
           cache-dependency-path: 'android-app/package-lock.json'
+      - name: Get the matching touchscreen renderer from the WebUI job
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: build/android-webui
+      - name: Restore preview files for the Android WebView
+        run: |
+          mkdir -p android-app/public/assets
+          for asset in remote_preview.js remote_render.js remote_render.wasm; do
+            gzip -dc "build/android-webui/assets/$asset.gz" > "android-app/public/assets/$asset"
+          done
+          node android-app/check-renderer.mjs
       - name: Build Web Bundle & Sync Capacitor
         working-directory: android-app
         run: |
