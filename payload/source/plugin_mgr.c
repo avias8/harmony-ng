@@ -1218,7 +1218,7 @@ static int plugin_space(uint64_t need, char *err, size_t cap) {
 #include "plugin_migration.h"
 
 static cJSON *installed_source(const char *plugin_id);
-static void proxy_source(const char *id, const char *version, const char *sha,
+static int proxy_source(const char *id, const char *version, const char *sha,
                          char url[512], char repo[512]);
 
 /* A local or raw development package can never request a settings rewrite.
@@ -1233,7 +1233,7 @@ static int same_update_source(const char *id, const cJSON *manifest, const char 
     cJSON_Delete(src);
     if (!trusted) return 0;
     char listed_url[512] = {0}, listed_repo[512] = {0};
-    proxy_source(id, v, sha, listed_url, listed_repo);
+    if (proxy_source(id, v, sha, listed_url, listed_repo)) return 0;
     return !strcmp(url, listed_url) && !strcmp(repo, listed_repo);
 }
 
@@ -2022,9 +2022,10 @@ int plugin_mgr_offer_ok(const cJSON *entry, char *err, size_t size) {
 /* Browser proxy installs only carry the verified bytes and digest. Recover the
  * matching catalog source so the next pull can use the same repository. */
 static cJSON *read_catalog_cache(const char *cache_path);
-static void proxy_source(const char *id, const char *version, const char *sha,
+static int proxy_source(const char *id, const char *version, const char *sha,
                          char url[512], char repo[512]) {
     cJSON *cat = read_catalog_cache(HARMONY_PLUGINS_RUN_DIR "/marketplace_cache.json");
+    int mismatch = 0;
     const cJSON *e;
     cJSON_ArrayForEach(e, cat) {
         const char *i = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "id"));
@@ -2032,19 +2033,31 @@ static void proxy_source(const char *id, const char *version, const char *sha,
         const char *h = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "sha256"));
         const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "download_url"));
         const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "repository"));
-        if (i && v && h && u && r && !strcmp(id, i) && !strcmp(version, v) && !strcasecmp(sha, h) &&
+        if (!h || strcasecmp(sha, h)) continue;
+        mismatch = 1;
+        if (i && v && u && r && !strcmp(id, i) && !strcmp(version, v) &&
             strlen(u) < 512 && strlen(r) < 512) {
             strcpy(url, u);
             strcpy(repo, r);
+            mismatch = 0;
             break;
         }
     }
     cJSON_Delete(cat);
+    return mismatch ? -1 : 0;
 }
 
+/* Pin one marketplace selection for the entire download. Never re-resolve a
+ * URL against a different catalog between choosing the release and installing. */
+struct plugin_release {
+    char id[64], version[128], url[512], repo[512], sha[65];
+};
+
 static int install_archive_unlocked(const char *archive_path, const char *sha256_hex,
-                                    const char *source_url, const char *source_repo, int dev,
+                                    const struct plugin_release *download, int dev,
                                     char *err_msg, size_t err_msg_sz) {
+    const char *source_url = download ? download->url : NULL;
+    const char *source_repo = download ? download->repo : NULL;
     if (!archive_path || access(archive_path, R_OK) != 0) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin archive not readable");
         return -1;
@@ -2136,12 +2149,15 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         char proxy_url[512] = {0}, proxy_repo[512] = {0};
         if (!dev) {
             const char *version = cJSON_GetObjectItemCaseSensitive(manifest, "version")->valuestring;
-            if (!source_url && sha256_hex) {
-                proxy_source(plug_id, version, sha256_hex, proxy_url, proxy_repo);
+            if (download && download->id[0]) {
+                if (strcmp(download->id, plug_id) || strcmp(download->version, version)) rc = -1;
+            } else if (!download && sha256_hex) {
+                rc = proxy_source(plug_id, version, sha256_hex, proxy_url, proxy_repo);
                 source_url = proxy_url;
                 source_repo = proxy_repo;
             }
-            rc = release_ok(plug_id, version, source_url, source_repo, err_msg, err_msg_sz);
+            if (rc) rc = pm_fail(err_msg, err_msg_sz, "Plugin ID or version differs from the selected release");
+            else rc = release_ok(plug_id, version, source_url, source_repo, err_msg, err_msg_sz);
             if (rc == 0 && fork_format(plug_id)) source_repo = HARMONY_FORK_REPO_URL;
         }
         if (rc == 0) rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev,
@@ -2157,65 +2173,47 @@ int plugin_mgr_install_archive(const char *archive_path, const char *sha256_hex,
         if (err_msg) snprintf(err_msg, err_msg_sz, "Another plugin install is running");
         return PLUGIN_ERR_BUSY;
     }
-    int rc = install_archive_unlocked(archive_path, sha256_hex, NULL, NULL, sha256_hex && sha256_hex[0] ? 0 : 1,
+    int rc = install_archive_unlocked(archive_path, sha256_hex, NULL, sha256_hex && sha256_hex[0] ? 0 : 1,
                                       err_msg, err_msg_sz);
     pthread_mutex_unlock(&s_install_lock);
     return rc;
 }
 
-/* The marketplace entry for a download URL or a plugin id: its download URL, SHA-256 and
- * repository. repo: only an entry of that repository matches the id (two repositories may
- * list the same id: a pull took the first one). */
-static int catalog_lookup(const char *url, const char *id, const char *repo,
-                          char url_out[512], char sha_out[65], char repo_out[512]) {
-    sha_out[0] = '\0';
-    if (url_out) url_out[0] = '\0';
-    if (repo_out) repo_out[0] = '\0';
+/* A pull is by repository and id, not by the first URL that happens to
+ * occur in the catalog. An explicit checksum also pins direct URL requests. */
+static int catalog_lookup(const char *url, const char *id, const char *repo, const char *sha,
+                          struct plugin_release *out) {
+    int rc = -1;
     cJSON *cat = plugin_mgr_get_marketplace_catalog(0);
-    const cJSON *p = NULL;
+    const cJSON *p;
     cJSON_ArrayForEach(p, cat) {
-        const cJSON *u = cJSON_GetObjectItemCaseSensitive(p, "download_url");
-        const cJSON *h = cJSON_GetObjectItemCaseSensitive(p, "sha256");
-        const cJSON *i = cJSON_GetObjectItemCaseSensitive(p, "id");
-        const cJSON *r = cJSON_GetObjectItemCaseSensitive(p, "repository");
-        const char *r_url = cJSON_IsString(r) ? r->valuestring : "";
-        if (!cJSON_IsString(u) || !cJSON_IsString(h) || strlen(h->valuestring) != 64) continue;
-        if ((url && strcmp(u->valuestring, url) == 0) ||
-            (id && cJSON_IsString(i) && strcmp(i->valuestring, id) == 0 &&
-             (!repo || !repo[0] || strcmp(r_url, repo) == 0))) {
-            snprintf(sha_out, 65, "%s", h->valuestring);
-            if (url_out) snprintf(url_out, 512, "%s", u->valuestring);
-            if (repo_out) snprintf(repo_out, 512, "%s", r_url);
-            break;
-        }
+        const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "download_url"));
+        const char *h = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "sha256"));
+        const char *i = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "id"));
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "version"));
+        const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "repository"));
+        if (!r) r = "";
+        if (!is_safe_url(u) || !is_safe_plugin_id(i) || !h || strlen(h) != 64 ||
+            !v || !*v || strlen(v) >= sizeof(out->version) || strlen(r) >= sizeof(out->repo) ||
+            (url && strcmp(u, url)) || (id && strcmp(i, id)) ||
+            (repo && strcmp(r, repo)) || (sha && *sha && strcasecmp(h, sha))) continue;
+        strcpy(out->id, i);
+        strcpy(out->version, v);
+        strcpy(out->url, u);
+        strcpy(out->sha, h);
+        strcpy(out->repo, r);
+        rc = 0;
+        break;
     }
     cJSON_Delete(cat);
-    return sha_out[0] ? 0 : -1;
+    return rc;
 }
 
-static int install_from_url_unlocked(const char *url, const char *sha256_hex, char *err_msg, size_t err_msg_sz) {
-    if (!is_safe_url(url)) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
-        return -1;
-    }
-
-    /* The SHA-256 (from the caller or the marketplace entry) is what tells a damaged or
-     * replaced archive (the busybox wget fallback checks no certificate). It is required. */
-    char want[65] = {0}, cat_sha[65], repo[512];
-    /* its repository is recorded (for a pull) only when that entry has this checksum */
-    int listed = catalog_lookup(url, NULL, NULL, NULL, cat_sha, repo) == 0;
-    if (sha256_hex && sha256_hex[0]) snprintf(want, sizeof(want), "%s", sha256_hex);
-    else if (listed) snprintf(want, sizeof(want), "%s", cat_sha);
-    if (!listed || strcasecmp(want, cat_sha) != 0) repo[0] = '\0';
-    if (!want[0]) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "No SHA-256 for this archive: pass sha256, or install it from a repository that lists one");
-        return -1;
-    }
-
+static int download_release(const struct plugin_release *selected, char *err_msg, size_t err_msg_sz) {
     char tmp_tar[128];
     tmp_name(tmp_tar, sizeof(tmp_tar), "/tmp/plug_dl", ".tar.gz");
 
-    int rc = fetch_url(url, tmp_tar, FETCH_ARCHIVE_MAX_BYTES, FETCH_ARCHIVE_MAX_MS);
+    int rc = fetch_url(selected->url, tmp_tar, FETCH_ARCHIVE_MAX_BYTES, FETCH_ARCHIVE_MAX_MS);
     if (rc != 0) {
         if (err_msg) snprintf(err_msg, err_msg_sz, rc == RUN_TOO_BIG ? "Archive larger than 1 MB" :
                                                    rc == RUN_TOO_SLOW ? "Archive download took too long" :
@@ -2223,7 +2221,7 @@ static int install_from_url_unlocked(const char *url, const char *sha256_hex, ch
         return rc == RUN_TOO_BIG ? -1 : PLUGIN_ERR_DOWNLOAD;
     }
 
-    int res = install_archive_unlocked(tmp_tar, want, url, repo, 0, err_msg, err_msg_sz);
+    int res = install_archive_unlocked(tmp_tar, selected->sha, selected, 0, err_msg, err_msg_sz);
     unlink(tmp_tar);
     return res;
 }
@@ -2233,12 +2231,23 @@ int plugin_mgr_install_from_url(const char *url, const char *sha256_hex, char *e
         if (err_msg) snprintf(err_msg, err_msg_sz, "Another plugin install is running");
         return PLUGIN_ERR_BUSY;
     }
-    int rc = install_from_url_unlocked(url, sha256_hex, err_msg, err_msg_sz);
+    struct plugin_release selected = {0};
+    int rc;
+    if (!is_safe_url(url)) rc = pm_fail(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
+    else if (!catalog_lookup(url, NULL, NULL, sha256_hex, &selected))
+        rc = download_release(&selected, err_msg, err_msg_sz);
+    else if (sha256_hex && strlen(sha256_hex) == 64) {
+        /* Direct checksum-pinned download. It has no catalog authority. */
+        strcpy(selected.url, url);
+        strcpy(selected.sha, sha256_hex);
+        rc = download_release(&selected, err_msg, err_msg_sz);
+    } else rc = pm_fail(err_msg, err_msg_sz, "No SHA-256 for this archive: pass sha256, or install it from a repository that lists one");
     pthread_mutex_unlock(&s_install_lock);
     return rc;
 }
 
-static int install_dev_raw_unlocked(const char *url, char *err_msg, size_t err_msg_sz) {
+static int install_dev_raw_unlocked(const char *url, const char *expected_id,
+                                    char *err_msg, size_t err_msg_sz) {
     if (!is_safe_url(url)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
         return -1;
@@ -2304,6 +2313,11 @@ static int install_dev_raw_unlocked(const char *url, char *err_msg, size_t err_m
     snprintf(plug_id, sizeof(plug_id), "%s", cJSON_GetObjectItemCaseSensitive(manifest, "id")->valuestring);
     const cJSON *ep = cJSON_GetObjectItemCaseSensitive(manifest, "entrypoint");
     const char *entry = ep ? ep->valuestring : "manifest.json";
+    if (expected_id && strcmp(expected_id, plug_id)) {
+        cJSON_Delete(manifest);
+        delete_dir_recursive(tmp_dev);
+        return pm_fail(err_msg, err_msg_sz, "Plugin ID differs from the selected update");
+    }
 
     /* 2. Download the files the manifest lists, or the entrypoint alone */
     cJSON *j_files = cJSON_GetObjectItemCaseSensitive(manifest, "files");
@@ -2379,7 +2393,7 @@ int plugin_mgr_install_dev_raw(const char *url, char *err_msg, size_t err_msg_sz
         if (err_msg) snprintf(err_msg, err_msg_sz, "Another plugin install is running");
         return PLUGIN_ERR_BUSY;
     }
-    int rc = install_dev_raw_unlocked(url, err_msg, err_msg_sz);
+    int rc = install_dev_raw_unlocked(url, NULL, err_msg, err_msg_sz);
     pthread_mutex_unlock(&s_install_lock);
     return rc;
 }
@@ -2391,6 +2405,10 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Invalid plugin ID");
         return -1;
     }
+    if (pthread_mutex_trylock(&s_install_lock) != 0) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Another plugin install is running");
+        return PLUGIN_ERR_BUSY;
+    }
     cJSON *src = installed_source(plugin_id);
     const cJSON *j_url = cJSON_GetObjectItemCaseSensitive(src, "url");
     int dev = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(src, "dev"));
@@ -2400,27 +2418,20 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
     if (cJSON_IsString(j_repo)) snprintf(repo, sizeof(repo), "%s", j_repo->valuestring);
     cJSON_Delete(src);
 
-    if (pthread_mutex_trylock(&s_install_lock) != 0) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Another plugin install is running");
-        return PLUGIN_ERR_BUSY;
-    }
     int rc;
-    char cat_url[512], sha[65];
+    struct plugin_release selected;
     if (dev && url[0]) {
-        rc = install_dev_raw_unlocked(url, err_msg, err_msg_sz);
-    } else if (!repo[0] && (!url[0] || catalog_lookup(url, NULL, NULL, NULL, sha, repo) != 0 || !repo[0])) {
-        /* an upload, or an install that recorded no repository and whose archive no catalog
-         * lists now: the first entry with this id could come from any repository */
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Where '%s' came from is not known (uploaded, or installed by an older version): install it again from the marketplace", plugin_id);
-        rc = -1;
+        rc = install_dev_raw_unlocked(url, plugin_id, err_msg, err_msg_sz);
     } else {
-        /* from the repository it was installed from */
-        if (catalog_lookup(NULL, plugin_id, repo, cat_url, sha, NULL) != 0) {
+        if (!repo[0] && url[0] && !catalog_lookup(url, plugin_id, NULL, NULL, &selected))
+            strcpy(repo, selected.repo);
+        if (!repo[0]) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Where '%s' came from is not known (uploaded, or installed by an older version): install it again from the marketplace", plugin_id);
+            rc = -1;
+        } else if (catalog_lookup(NULL, plugin_id, repo, NULL, &selected)) {
             if (err_msg) snprintf(err_msg, err_msg_sz, "Its repository no longer lists '%s'", plugin_id);
             rc = -1;
-        } else {
-            rc = install_from_url_unlocked(cat_url, sha, err_msg, err_msg_sz);
-        }
+        } else rc = download_release(&selected, err_msg, err_msg_sz);
     }
     pthread_mutex_unlock(&s_install_lock);
     return rc;
@@ -2787,11 +2798,8 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
     char *cat_str = cJSON_PrintUnformatted(catalog);
     if (cat_str) {
         mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
-        int fd = open(cache_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) {
-            write(fd, cat_str, strlen(cat_str));
-            close(fd);
-        }
+        /* Readers checking a migration must see a complete catalog. */
+        (void)atomic_file_write_str(cache_path, cat_str);
         free(cat_str);
     }
 
