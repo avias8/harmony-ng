@@ -62,7 +62,9 @@ public actor HubClient {
               ["","/"].contains(parts.path), (1...65535).contains(parts.port ?? 8089) else { throw HubError.invalidAddress }
         parts.path = ""
         if parts.port == nil && parts.scheme?.lowercased() == "http" { parts.port = 8089 }
-        guard let url = parts.url else { throw HubError.invalidAddress }
+        guard let url = parts.url,
+              let canonicalHost = url.host(percentEncoded: false)?.lowercased(),
+              canonicalHost.trimmingCharacters(in: CharacterSet(charactersIn: ".")) != URL(string: hubPasswordSite)?.host else { throw HubError.invalidAddress }
         origin = url
         self.session = session
     }
@@ -196,7 +198,7 @@ public actor HubClient {
             guard generation == stamp else { throw CancellationError() }
             if legacyID == identity { ram = legacyRAM ?? "RAM unknown" }
         }
-        return HubStatus(ramLabel: ram, policy: policy, name: name, isAdmin: admin)
+        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin)
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
@@ -288,6 +290,20 @@ public actor HubClient {
     }
 
     public func pairPS3() async throws { _ = try await request("bt-bd-remote", ["action": "pair"]) }
+    public func bluetoothMapping() async throws -> RemoteMapping {
+        RemoteMapping(try await request("remote-mapping"))
+    }
+
+    public func pluginSummaries() async throws -> [String] {
+        let plugins = try await request("plugins")["plugins"] as? [Object] ?? []
+        return plugins.compactMap { item in
+            guard let id = item["id"] as? String else { return nil }
+            let state = item["enabled"] as? Bool == false ? "Disabled" :
+                item["running"] as? Bool == true ? "Running" : "Not running"
+            return (item["name"] as? String ?? id) + " · " + state
+        }
+    }
+
     public func mapping(slot: Int) async throws -> RemoteMapping {
         RemoteMapping(try await request("rf-mapping?slot=\(slot)"))
     }

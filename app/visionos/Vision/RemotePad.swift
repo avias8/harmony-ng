@@ -67,10 +67,12 @@ struct RemotePad: View {
     }
 
     private func key(_ name: String, _ icon: String, _ label: String? = nil) -> some View {
-        let command = (hub.mapping ?? RemoteMapping()).command(
-            for: name, activityID: hub.device == nil ? hub.running?.id : nil, devices: hub.targets)
+        let map = hub.mapping ?? RemoteMapping()
+        let command: Command?
+        if let device = hub.device { command = map.deviceCommand(for: name, device: device) }
+        else { command = map.command(for: name, activityID: hub.running?.id, devices: hub.targets) }
         return Button {
-            if let command { hub.send(command.deviceID, command.name) }
+            if let command { hub.send(command.deviceID, command.name, mapped: command) }
         } label: {
             Group {
                 if icon.isEmpty { Text("OK").bold().foregroundStyle(.mint) }
@@ -94,10 +96,12 @@ private struct Commands: View {
             List {
                 ForEach(hub.targets) { device in
                     Section(device.name) {
-                        ForEach(Array(Set(device.commands)).sorted().filter {
-                            search.isEmpty || $0.localizedCaseInsensitiveContains(search)
-                        }, id: \.self) { name in
-                            Button(name) { hub.send(device.id, name) }
+                        ForEach(Array(device.catalog.enumerated()).filter {
+                            search.isEmpty || $0.element.name.localizedCaseInsensitiveContains(search)
+                        }, id: \.offset) { _, entry in
+                            Button([entry.label ?? entry.name, entry.plugin ?? entry.transport].compactMap { $0 }.joined(separator: " · ")) {
+                                hub.send(device.id, entry.name, entry: entry)
+                            }
                         }
                     }
                 }

@@ -3,6 +3,114 @@ import AppleHubKit
 
 @MainActor @Observable
 final class Session {
+    enum Action {
+        case start(String), stop, key(String), direct(String, DeviceCommand)
+    }
+    private(set) var current: ActivityState?
+    private(set) var disconnected = false
+    private(set) var pluginStatus: [String] = []
+    private var routing = RemoteMapping()
+    private var generation = 0
+    var ready: Bool { !busy && !disconnected && (current?.state == 0 || current?.state == 2) }
+    var running: Activity? {
+        activities.first { current?.state == 2 && $0.id == current?.id }
+    }
+
+    func route(_ key: String) -> Command? {
+        guard let running else { return nil }
+        let group = running.deviceIDs.compactMap { id in devices.first { $0.id == id } }
+        return routing.command(for: key, activityID: running.id, devices: group)
+    }
+
+    func resetControl() {
+        generation += 1
+        current = nil
+        disconnected = false
+        routing = RemoteMapping()
+        pluginStatus = []
+    }
+
+    func monitor() async {
+        resetControl()
+        guard let api = client else { return }
+        while !Task.isCancelled && client === api {
+            if !busy { await pollControl() }
+            try? await Task.sleep(for: .milliseconds(current?.transitioning == true ? 550 : 3000))
+        }
+    }
+
+    func pollControl() async {
+        guard let api = client, !busy else { return }
+        let stamp = generation
+        do {
+            let needsReload = disconnected
+            if needsReload { try await reload(api) }
+            let state = try await api.currentActivity()
+            guard client === api, !Task.isCancelled, generation == stamp else { return }
+            if needsReload || state != current {
+                var layout = RemoteMapping()
+                var plugins: [String] = []
+                if hub?.isAdmin == true {
+                    let slots: [Remote]
+                    do { slots = try await api.remotes() }
+                    catch HubError.http(let code) where [403,404,501].contains(code) { slots = [] }
+                    if let slot = slots.first(where: \.hasScreen) ?? slots.first {
+                        do { layout = try await api.mapping(slot: slot.id) }
+                        catch HubError.http(let code) where [403,404,501].contains(code) {}
+                    }
+                    do { plugins = try await api.pluginSummaries() }
+                    catch HubError.unauthorized { throw HubError.unauthorized }
+                    catch { plugins = ["Plugin status unavailable"] }
+                }
+                guard client === api, !Task.isCancelled, generation == stamp else { return }
+                routing = layout
+                pluginStatus = plugins
+            }
+            current = state
+            disconnected = false
+        } catch {
+            guard client === api, !Task.isCancelled, generation == stamp else { return }
+            if error as? HubError == .unauthorized { handle(error, from: api) }
+            else { disconnected = true }
+        }
+    }
+
+    func perform(_ action: Action, expected: ActivityState?) async {
+        guard let api = client, ready, current == expected else { return }
+        generation += 1
+        let stamp = generation
+        busy = true
+        defer { if client === api, generation == stamp { busy = false } }
+        do {
+            switch action {
+            case .start(let id):
+                guard activities.contains(where: { $0.id == id && id != "-1" }), running?.id != id else { return }
+                try await api.start(activityID: id)
+                current = nil
+            case .stop:
+                guard expected?.state == 2 else { return }
+                try await api.powerOff()
+                current = nil
+            case .key(let key):
+                guard let command = route(key) else { return }
+                try await api.send(mapped: command)
+            case .direct(let id, let entry):
+                guard devices.contains(where: { $0.id == id && $0.catalog.contains(entry) }) else { return }
+                try await api.send(deviceID: id, entry: entry)
+            }
+            guard client === api else { return }
+            if stamp != generation { busy = false; return }
+            guard current == nil else { return }
+            busy = false
+            await pollControl()
+        } catch {
+            guard client === api else { return }
+            busy = false
+            if HubError.isUnavailable(error) || error is URLError { disconnected = true }
+            handle(error, from: api)
+        }
+    }
+
     var client: HubClient?
     var hub: HubStatus?
     var activities: [Activity] = []
@@ -199,6 +307,7 @@ final class Session {
     }
 
     func leave() {
+        resetControl()
         let old = client
         accessGeneration += 1
         let stamp = accessGeneration
@@ -241,7 +350,7 @@ final class Session {
     private func reload(_ api: HubClient) async throws {
         let updatedActivities = try await api.activities()
         let updatedDevices = try await api.devices()
-        guard api === client else { return }
+        guard api === client, !Task.isCancelled else { return }
         activities = updatedActivities
         devices = updatedDevices
     }

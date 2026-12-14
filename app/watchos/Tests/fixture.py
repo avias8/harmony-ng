@@ -96,10 +96,12 @@ class Hub(BaseHTTPRequestHandler):
             return self.reply({}, 400)
         data = {
             "/api/auth/me": {"auth_enabled":True,"authenticated":True},
-            "/api/status": {"hub_name": "Living Room", "role": "user" if self.mode == "operator" else "admin",
+            "/api/bt-status": {"running": True, "bd_remote": {"addr":"02:00:00:00:00:01","connected":True,"scoped_mapping":True}},
+            "/api/remote-mapping": {"activities":{"-1":{"ps3:red":{"deviceId":"lights","command":"Button1"}}}},
+            "/api/status": {"version":"4.0.3","mem_total_kb":61000,"hub_name": "Living Room", "role": "user" if self.mode == "operator" else "admin",
                             "auth_enabled": self.server.protected and self.mode != "open"},
             "/api/activities": {"activities": ACTIVITIES},
-            "/api/inventory": {"devices": DEVICES},
+            "/api/inventory": {"devices": DEVICES + [{"id":"lights","plugin":"harmony-matter","name":"Lights","commands":[{"name":"Button1","label":"Reading lights"}]}]},
             "/api/activity": {"activity": active, "state": state},
             "/api/rf/status": {"slots": [{"slot": 3, "active": True}, {"slot": 1, "active": True, "has_screen": True}]},
             "/api/rf-mapping?slot=1": {"activities": {"2": {"PlayPause": {

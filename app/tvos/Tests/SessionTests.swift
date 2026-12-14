@@ -5,6 +5,8 @@ import XCTest
 // Every request is intercepted, including logout and revocation. The mock
 // session and device token are deliberately accepted by only one origin.
 private final class HubStub: URLProtocol, @unchecked Sendable {
+    static let lock = NSLock()
+    nonisolated(unsafe) static var writes = [String]()
     static let token = "pat_" + String(repeating: "1", count: 32)
     static let origin = "http://living.invalid:8089"
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -54,6 +56,18 @@ private final class HubStub: URLProtocol, @unchecked Sendable {
             case "/api/system-info":
                 XCTAssertTrue(admin)
                 json = #"{"mem_total_kb":29000}"#
+            case "/api/activities" where mode == "control":
+                json = #"{"activities":[{"id":"2","name":"Movie","deviceIds":["1"]},{"id":"3","name":"TV","deviceIds":["1"]}]}"#
+            case "/api/inventory" where mode == "control":
+                json = #"{"devices":[{"id":"1","name":"TV","commands":["Select","Play"]}]}"#
+            case "/api/activity" where request.httpMethod == "GET":
+                json = #"{"activity":"2","state":2}"#
+            case "/api/rf/status": json = #"{"slots":[{"slot":1,"active":true,"has_screen":true}]}"#
+            case "/api/rf-mapping": json = #"{"activities":{"2":{"Select":{"deviceId":"1","command":"Play"},"Back":{}}}}"#
+            case "/api/plugins": json = #"{"plugins":[{"id":"demo","running":true}]}"#
+            case "/api/ir-send", "/api/activity", "/api/poweroff":
+                Self.lock.withLock { Self.writes.append(url.path) }
+                if url.path == "/api/ir-send" { status = 503 }
             case "/api/activities": json = #"{"activities":[]}"#
             case "/api/inventory": json = #"{"devices":[]}"#
             default: XCTFail("Unexpected route")
@@ -94,6 +108,27 @@ final class SessionTests: XCTestCase {
             defaults.removePersistentDomain(forName: suite)
             try vault.remove(HubStub.origin)
         }
+    }
+
+    func testControlRecoveryAndStaleActions() async throws {
+        HubStub.lock.withLock { HubStub.writes = [] }
+        let app = await login("control", remember: false)
+        await app.pollControl()
+        XCTAssertEqual(app.running?.name, "Movie")
+        XCTAssertEqual(app.route("Select")?.name, "Play")
+        XCTAssertNil(app.route("Back"))
+        XCTAssertEqual(app.pluginStatus, ["demo · Running"])
+        await app.perform(.key("Select"), expected: app.current)
+        XCTAssertTrue(app.disconnected)
+        await app.perform(.key("Select"), expected: app.current)
+        await app.pollControl()
+        XCTAssertTrue(app.ready)
+        await app.perform(.start("3"), expected: app.current)
+        await app.perform(.stop, expected: nil)
+        XCTAssertEqual(HubStub.lock.withLock { HubStub.writes }, ["/api/ir-send","/api/activity"])
+        app.leave()
+        XCTAssertNil(app.current)
+        XCTAssertNil(app.route("Select"))
     }
 
     func testRelaunchSwitchAndSignOut() async throws {

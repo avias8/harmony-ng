@@ -5,6 +5,8 @@ struct HubPicker: View {
     @EnvironmentObject var hub: Session
     @StateObject private var discovery = HubDiscovery()
     @State private var address = ""
+    @State private var remember = false
+    @State private var removing: String?
     @State private var account = HubLogin()
     @FocusState private var focus: Field?
     enum Field { case address, username, password }
@@ -33,6 +35,7 @@ struct HubPicker: View {
                             .textContentType(.password)
                             .focused($focus, equals: .password)
                             .onSubmit(login)
+                        Toggle("Remember on this Vision Pro", isOn: $remember)
                         HStack {
                             Button("Back") { account = HubLogin(); hub.leave() }
                             HubPasswordButton(origin: hub.origin, login: $account, onFailure: { hub.problem = $0 })
@@ -55,7 +58,7 @@ struct HubPicker: View {
                             ForEach(hub.recent, id: \.self) { origin in
                                 HStack {
                                     choice(origin, origin)
-                                    Button("Forget", systemImage: "xmark") { hub.forget(origin) }
+                                    Button("Forget", systemImage: "xmark") { removing = origin }
                                         .labelStyle(.iconOnly)
                                 }
                             }
@@ -76,6 +79,13 @@ struct HubPicker: View {
             }
             .onChange(of: hub.needsLogin) { _, login in focus = login ? .password : nil }
         }
+        .confirmationDialog("Forget Hub and revoke saved access?", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            if let address = removing {
+                Button("Forget Hub", role: .destructive) { hub.forget(address) }
+            }
+        }
+        .onChange(of: hub.origin) { _, _ in account = HubLogin(); remember = false }
         .padding(36)
         .onAppear { discovery.start() }
         .onDisappear { discovery.stop() }
@@ -83,7 +93,8 @@ struct HubPicker: View {
 
     private func login() {
         guard account.isComplete, !hub.working else { return }
-        hub.login(account.username, account.password)
+        hub.login(account.username, account.password, remember: remember)
+        remember = false
         account.password = ""
     }
 

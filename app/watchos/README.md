@@ -10,7 +10,7 @@ A standalone SwiftUI remote for watchOS 10 or later. It connects directly to an 
 
 ## Connect
 
-1. On trusted Wi-Fi, enter the Hub’s stable hostname or IP address, such as `living-room.local` or `192.168.1.20:8089`. Plain addresses use unencrypted HTTP on port 8089. For a trusted TLS proxy, enter its full `https://` origin.
+1. Choose **Check saved Hubs** to check known addresses without sending a saved sign-in. For a new Hub, choose **Add Hub** and enter its address or enable **Use Hub ID** for the firmware hostname. **Check address** does a read-only status check. A protected Hub can require sign-in before showing details. Standalone watchOS restricts Bonjour browsing, so the watch cannot enumerate unknown Hubs. On trusted Wi-Fi, enter the Hub’s stable hostname or IP address, such as `living-room.local` or `192.168.1.20:8089`. Plain addresses use unencrypted HTTP on port 8089. For a trusted TLS proxy, enter its full `https://` origin.
 2. For a protected Hub, check the address and the Hub name if known. Enter your account or tap **AutoFill**. The username starts as `admin` and is editable. Verify the selection, particularly when multiple Hubs use the same username.
 3. Choose **Sign in once** to keep access in memory, or **Sign in & remember** to reopen this Hub on launch. Selecting a password leaves that choice to you.
 
@@ -23,6 +23,8 @@ The [Apple password manager guide](../apple-passwords/README.md) describes how t
 - Open **All commands** to search by name. On a combined device, the route below the command helps distinguish entries. Use **Devices** from the activity list to control a visible device independently, even with no activity running.
 - **Sleep timer** lets the Hub turn off the current activity after 15 minutes to 4 hours. The timer keeps running when the watch sleeps. Changing activities clears it. Older firmware may lack this feature. **Power off** asks for confirmation before stopping the current activity.
 - Tap the gear beside the Hub name to refresh the device list and mappings, switch Hubs, or sign out. Swipe left on a Hub in the picker to forget it.
+
+Open **Remotes** for reported Bluetooth and RF connections, battery levels and configured Matter assignments. The current activity takes precedence over defaults. Use iPhone, iPad or Mac to edit assignments. Open the Hub settings for firmware, RAM and connection status.
 
 Administrators use the first paired remote with a screen, falling back to the first paired remote. Other accounts and Hubs without a mapping use the activity’s device commands. Explicit blank bindings remain disabled. The watch uses foreground HTTP requests and refreshes state on wake. Queued button presses are discarded on sleep, a lost connection or an activity change. See [Apple’s watchOS networking guidance](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos).
 

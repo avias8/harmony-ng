@@ -35,7 +35,8 @@ public struct AccessPolicy: Decodable, Sendable, Equatable {
 }
 
 public struct HubStatus: Sendable {
-    public let ramLabel: String
+    public let identity: String?
+    public let firmware, ramLabel: String
 
     // Linux MemTotal is usable KiB. Reserved memory varies by model.
     static func ram(_ value: Any?) -> String {
@@ -99,12 +100,13 @@ public struct Activity: Identifiable, Sendable, Hashable {
 /// A command name alone can be ambiguous on a combined device.
 public struct DeviceCommand: Sendable, Hashable {
     public let name: String
-    public let id, transport, plugin: String?
+    public let label, id, transport, plugin: String?
 
     init?(_ raw: Any) {
         let command = raw as? Object
         guard let name = command?["name"] as? String ?? raw as? String, !name.isEmpty else { return nil }
         self.name = name
+        label = command?["label"] as? String
         id = identifier(command?["id"])
         transport = command?["transport"] as? String
         plugin = command?["plugin"] as? String
@@ -113,6 +115,7 @@ public struct DeviceCommand: Sendable, Hashable {
 
 public struct Device: Identifiable, Sendable, Hashable {
     public let id, name, type: String
+    public let plugin: String?
     public let catalog: [DeviceCommand]
     public let manufacturer, model: String
     public let commands: [String]
@@ -125,6 +128,7 @@ public struct Device: Identifiable, Sendable, Hashable {
         type = json["type"] as? String ?? ""
         manufacturer = json["manufacturer"] as? String ?? ""
         model = json["model"] as? String ?? ""
+        plugin = json["plugin"] as? String
         catalog = (json["commands"] as? [Any] ?? []).compactMap(DeviceCommand.init)
         commands = catalog.map(\.name)
     }

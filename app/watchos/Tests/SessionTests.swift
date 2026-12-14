@@ -206,6 +206,28 @@ import XCTest
         XCTAssertNotNil(full.message)
     }
 
+    func testKnownHubLookupNeverUsesSavedGrant() async {
+        XCTAssertEqual(HubLookup.host("demo-123"), "harmony-ng-demo-123.local")
+        XCTAssertNil(HubLookup.host("not.an.id"))
+        XCTAssertNil(HubLookup.host("unknown"))
+        let model = await login()
+        let locked = await HubLookup.check(origin)
+        XCTAssertEqual(locked, "Reachable · Sign-in required")
+        let open = await HubLookup.check("127.0.0.1:18289")
+        XCTAssertTrue(open.contains("64 MB RAM"))
+        await model.remove(origin, forget: true)
+    }
+
+    func testHandsetScope() async {
+        let model = await login(remember: false)
+        XCTAssertEqual(model.hub?.firmware, "4.0.3")
+        XCTAssertEqual(model.bluetooth?.paired, true)
+        XCTAssertEqual(model.bluetooth?.scopedMapping, true)
+        model.leave()
+        XCTAssertNil(model.bluetooth)
+        XCTAssertTrue(model.handsets.isEmpty)
+    }
+
     func testMappingAndWake() async {
         let model = await login(remember: false)
         let target = RemoteTarget.activity("2")

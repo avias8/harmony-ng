@@ -38,8 +38,10 @@ live sends, first-time PS3 registration, logout and recent Hub management.
 - Allow Local Network access to browse `_harmony-ng._tcp`. Choose a Hub or enter
   its hostname or IP address. Plain HTTP defaults to port 8089. Use only a trusted
   network since HTTP exposes credentials and commands. HTTPS requires a trusted
-  certificate. Only the five most recent addresses persist. The session token stays
-  in memory. Switch Hubs clears the session and attempts server logout.
+  certificate. Sign-in is temporary unless you select **Remember on this Vision Pro**.
+  This stores a revocable token in the local Keychain for that exact Hub origin.
+  Switch Hubs ends temporary sessions. Use Forget on a recent Hub to remove
+  its saved access and request revocation.
 - Select a tile to start an activity. The browser scrolls independently of the remote.
   Choose Devices to control one device directly, even when no activity is running.
   Choose Activity on the pad to return to the running activity. All commands searches
@@ -58,6 +60,8 @@ Hub responses still need validation on Vision Pro. No signing or provisioning is
 The app polls activity state while active and sends individual live HTTP taps through
 AppleHubKit. It uses the first touchscreen remote's activity map when available,
 then command-name matching. Direct device control uses the device command inventory.
-Refresh reloads configuration and RF status. Saved password unlock, WebSocket push,
-held keys, physical key highlighting, gesture and keyboard streaming, favorites,
-activity editing, firmware and plugin administration are outside this version.
+Refresh reloads configuration and RF status. Live button feedback uses Hub events.
+Open Remotes to review PS3 assignments for the current activity on the registered photo.
+Use iPhone, iPad or Mac to edit assignments. Administrators can rename devices and
+activities via their context menus when the Hub reports a stable identity and complete
+settings. Sequence editing and plugin administration remain on other clients.
