@@ -31,6 +31,22 @@ static int pc_schema(const cJSON *manifest) {
     return n ? pc_schema_number(n) : 0;
 }
 
+/* Some older plugins declare a registration key as plain text. Protect
+ * common credential names on both sides even when the type is misleading.
+ * Authors must still mark other sensitive fields. */
+static int pc_private_name(const char *key) {
+    if (!key) return 0;
+    const char *part = key;
+    for (const char *p = key; *p; ++p)
+        if (*p == '_' || *p == '-') part = p + 1;
+    return !strcasecmp(part, "password") || !strcasecmp(part, "passphrase") ||
+           !strcasecmp(part, "pin") || !strcasecmp(part, "psk") ||
+           !strcasecmp(part, "token") || !strcasecmp(part, "secret") ||
+           !strcasecmp(part, "credentials") || !strcasecmp(key, "regist_key") ||
+           !strcasecmp(key, "registration_key") || !strcasecmp(key, "pairing_key") ||
+           !strcasecmp(key, "api_key") || !strcasecmp(key, "private_key");
+}
+
 /* A correction can only carry a declared, non-password scalar to a field
  * of the same type. A missing or ambiguous declaration never grants access. */
 static const char *pc_type(const cJSON *m, const char *key) {
@@ -41,7 +57,9 @@ static const char *pc_type(const cJSON *m, const char *key) {
         const char *k = PC_STR(f, "key");
         if (!k || !pc_once(f, "key")) return NULL;
         if (strcmp(k, key)) continue;
-        if (found || !pc_once(f, "type")) return NULL;
+        const cJSON *secret = PC_GET(f, "secret"), *sensitive = PC_GET(f, "sensitive");
+        if (found || !pc_once(f, "type") || !pc_once(f, "secret") || !pc_once(f, "sensitive") ||
+            (secret && !cJSON_IsFalse(secret)) || (sensitive && !cJSON_IsFalse(sensitive))) return NULL;
         found = PC_STR(f, "type");
         if (!found || (strcmp(found, "string") && strcmp(found, "number") &&
                        strcmp(found, "boolean"))) return NULL;
@@ -58,7 +76,7 @@ static int pc_scalar(const cJSON *v, const char *type) {
 static int pc_valid_rule(const cJSON *rule, const cJSON *m, const cJSON *old) {
     const char *key = PC_STR(rule, "key"), *rename = PC_STR(rule, "rename_to");
     const cJSON *map = PC_GET(rule, "remap");
-    if (!cJSON_IsObject(rule) || !plugin_mgr_is_safe_id(key) ||
+    if (!cJSON_IsObject(rule) || !plugin_mgr_is_safe_id(key) || pc_private_name(key) || pc_private_name(rename) ||
         (!rename && !map) || cJSON_GetArraySize(rule) != 1 + !!rename + !!map ||
         (rename && (!plugin_mgr_is_safe_id(rename) || !strcmp(rename, key)))) return 0;
     const char *type = pc_type(m, rename ? rename : key);
@@ -104,11 +122,12 @@ static int pc_valid_manifest(const cJSON *m) {
     int requested = 0;
     if (cJSON_IsArray(needs)) cJSON_ArrayForEach(v, needs)
         if (cJSON_IsString(v) && !strcmp(v->valuestring, PLUGIN_CONFIG_NEED)) requested++;
+    if (!pc_once(m, "id") || !pc_once(m, "version") || !pc_once(m, "needs")) return 0;
     if (!requested && !steps && !PC_GET(m, "config_schema")) return 1;
     int schema = pc_schema(m);
     if (requested != 1 || schema < 1 || PC_GET(m, "remote_definition") ||
         !pc_once(m, "config_schema") || !pc_once(m, "config_migrations") ||
-        !pc_once(m, "needs") || !pc_once(m, "device_definition") ||
+        !pc_once(m, "device_definition") ||
         !pc_once(PC_GET(m, "device_definition"), "config_fields") ||
         !cJSON_IsArray(PC_GET(PC_GET(m, "device_definition"), "config_fields"))) return 0;
     if (!steps) return 1;
@@ -128,7 +147,8 @@ static int pc_valid_manifest(const cJSON *m) {
 static int pc_select(const cJSON *old, const cJSON *m, const cJSON **rules) {
     *rules = NULL;
     int from = pc_schema(old), to = pc_schema(m);
-    if (from < 0 || from > to || !pc_once(old, "config_schema")) return -1;
+    if (from < 0 || from > to || !pc_once(old, "config_schema") ||
+        !pc_once(old, "id") || !pc_once(old, "version")) return -1;
     if (from == to) return 0;
     if (!pc_once(old, "device_definition") ||
         !pc_once(PC_GET(old, "device_definition"), "config_fields")) return -1;

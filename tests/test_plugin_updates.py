@@ -169,6 +169,28 @@ class PluginUpdate(unittest.TestCase):
         self.assertTrue(installed["running"])
         self.assertFalse(any(self.path.parent.glob("." + PLUGIN + ".*")))
 
+    def test_empty_cache_cannot_hide_an_imported_config(self):
+        self.install(package("1.0.0"))
+        self.assertEqual(self.get("devices")["devices"], [])
+        path = Path(self.hub.data_dir, "config", "devices.json")
+        original = path.read_bytes()
+        for data in (b'{"devices":[', json.dumps({"devices": [
+            {"plugin": PLUGIN, "config": {"inpt": "A"}}
+        ]}).encode()):
+            path.write_bytes(data)
+            self.install(package("1.1.0", 1), 400)
+            self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(json.loads((self.path / "manifest.json").read_text())["version"], "1.0.0")
+        path.write_bytes(original)
+        self.install(package("1.1.0", 1))
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_fresh_hub_without_a_devices_file(self):
+        path = Path(self.hub.data_dir, "config", "devices.json")
+        path.unlink(missing_ok=True)
+        self.install(package("1.1.0", 1))
+        self.assertFalse(path.exists())
+
     def test_conflict_cancels_the_whole_update(self):
         self.install(package("1.0.0"))
         self.add_device({"inpt": "A", "preset": 2})

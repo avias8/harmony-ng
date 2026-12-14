@@ -20,7 +20,7 @@ struct plugin_edit {
     char receipt[256];
     char digests[2][65]; /* previous and intended bytes, including string terminators */
     size_t bytes;
-    int locked, pending, reverting;
+    int locked, pending, reverting, absent;
 };
 
 static void pm_path(char out[256], const char *id) {
@@ -46,7 +46,7 @@ static int pm_plan(struct plugin_edit *e, const char *id, const cJSON *m, const 
     const cJSON *current = config_store_devices_acquire(&e->snapshot);
     e->previous = current;
     const cJSON *devices = cJSON_GetObjectItemCaseSensitive(current, "devices"), *dev;
-    if (!current || !e->snapshot || !cJSON_IsArray(devices))
+    if (!current || !e->snapshot || !cJSON_IsArray(devices) || !pc_once(current, "devices"))
         return pm_fail(err, cap, "Could not read devices for the plugin update");
     int found = 0;
     cJSON_ArrayForEach(dev, devices) {
@@ -55,9 +55,18 @@ static int pm_plan(struct plugin_edit *e, const char *id, const cJSON *m, const 
         if ((plugin_mgr_device_plugin_id(dev, primary, sizeof(primary)) && !strcmp(primary, id)) ||
             cJSON_GetObjectItemCaseSensitive(plugins, id)) { found = 1; break; }
     }
-    if (!found) return 0;
-    if (fresh) return pm_fail(err, cap, "Saved devices have no installed plugin schema. Restore their matching plugin version first.");
-    if (!rules) return 0;
+    if (found && fresh)
+        return pm_fail(err, cap, "Saved devices have no installed plugin schema. Restore their matching plugin version first.");
+    if (!rules && !fresh) return 0;
+
+    /* A stale or unreadable file can look like an empty inventory. Never
+     * advance the schema on that assumption. A genuinely empty Hub may not
+     * have written its first devices.json yet. */
+    struct stat st;
+    if (!devices->child && lstat(PM_DEVICES, &st) && errno == ENOENT) {
+        e->absent = 1;
+        return 0;
+    }
 
     size_t n = 0;
     char *data = read_file_text_alloc(PM_DEVICES, CONFIG_FILE_MAX_BYTES - 1, &n);
@@ -68,9 +77,14 @@ static int pm_plan(struct plugin_edit *e, const char *id, const cJSON *m, const 
     sha256_hex((const uint8_t *)data, n, e->digests[0]);
     e->tree = cJSON_ParseWithLengthOpts(data, n + 1, NULL, 1);
     free(data);
-    if (!e->tree || !cJSON_Compare(e->tree, current, 1))
+    /* With no devices to change, compare just the inventory. Older files
+     * can lack the in-memory commandPorts default. Never rewrite them merely
+     * to advance a plugin. Any actual edit requires the whole tree to agree. */
+    const cJSON *saved = cJSON_GetObjectItemCaseSensitive(e->tree, "devices");
+    if (!e->tree || !pc_once(e->tree, "devices") ||
+        !(found ? cJSON_Compare(e->tree, current, 1) : cJSON_Compare(saved, devices, 1)))
         return pm_fail(err, cap, "Saved devices differ from the Hub inventory. Refresh before updating.");
-    int changed = pc_apply(e->tree, id, rules, m);
+    int changed = found ? pc_apply(e->tree, id, rules, m) : 0;
     if (changed < 0) return pm_fail(err, cap, "Conflicting or invalid plugin settings. Review the affected devices before updating.");
     if (!changed) {
         cJSON_Delete(e->tree);
@@ -99,6 +113,11 @@ static int pm_begin(struct plugin_edit *e, char *err, size_t cap) {
     int same = latest == e->snapshot;
     config_store_release(&latest);
     if (!same) return pm_fail(err, cap, "Devices changed during this update. Refresh before retrying.");
+    if (e->absent) {
+        struct stat st;
+        if (!lstat(PM_DEVICES, &st) || errno != ENOENT)
+            return pm_fail(err, cap, "Saved devices changed during this update. Refresh before retrying.");
+    }
     if (!e->digests[0][0]) return 0;
     char hex[65];
     if (file_sha256_hex(PM_DEVICES, hex) || strcmp(hex, e->digests[0]))

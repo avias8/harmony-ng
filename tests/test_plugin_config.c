@@ -7,7 +7,7 @@
 
 #define OLD "{\"id\":\"projector\",\"device_definition\":{\"config_fields\":[" \
             "{\"key\":\"adress\",\"type\":\"string\"},{\"key\":\"mode\",\"type\":\"number\"}," \
-            "{\"key\":\"old_password\",\"type\":\"password\"},{\"key\":\"power\",\"type\":\"boolean\"}]}}"
+            "{\"key\":\"legacy_login\",\"type\":\"password\"},{\"key\":\"power\",\"type\":\"boolean\"}]}}"
 #define HEAD "{\"id\":\"projector\",\"needs\":[\"config-migrations-v1\"],\"config_schema\":2," \
              "\"device_definition\":{\"config_fields\":[{\"key\":\"address\",\"type\":\"string\"}," \
              "{\"key\":\"mode\",\"type\":\"number\"},{\"key\":\"power\",\"type\":\"boolean\"}]}," \
@@ -110,7 +110,7 @@ int main(void) {
     cJSON *no_path = parse(HEAD "]}");
     assert(pc_select(old, no_path, &rules) < 0);
     cJSON_Delete(no_path);
-    cJSON *sensitive = parse(BAD("{\"key\":\"old_password\",\"rename_to\":\"address\"}"));
+    cJSON *sensitive = parse(BAD("{\"key\":\"legacy_login\",\"rename_to\":\"address\"}"));
     assert(pc_valid_manifest(sensitive) && pc_select(old, sensitive, &rules) < 0);
     cJSON_Delete(sensitive);
     cJSON_AddNumberToObject(old, "config_schema", 1);
@@ -118,6 +118,19 @@ int main(void) {
     cJSON_Delete(old);
     cJSON_Delete(m);
 
+    invalid("{\"id\":\"a\",\"id\":\"b\"}");
+    invalid("{\"version\":\"2\",\"version\":\"1\"}");
+    invalid("{\"needs\":[],\"needs\":[\"config-migrations-v1\"]}");
+    invalid(BAD("{\"key\":\"regist_key\",\"rename_to\":\"address\"}"));
+    invalid(BAD("{\"key\":\"Access_TOKEN\",\"rename_to\":\"address\"}"));
+    invalid(BAD("{\"key\":\"adress\",\"rename_to\":\"link_pin\"}"));
+    cJSON *field = cJSON_Parse(GOOD);
+    assert(field);
+    cJSON *first = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(field, "device_definition"), "config_fields")->child;
+    cJSON_AddBoolToObject(first, "sensitive", 1);
+    assert(!pc_valid_manifest(field));
+    cJSON_Delete(field);
     invalid("{\"config_schema\":1}");
     invalid("{\"config_migrations\":[]}");
     invalid(HEAD "{\"from\":2,\"changes\":[]}]}");
