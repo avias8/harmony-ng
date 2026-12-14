@@ -120,7 +120,7 @@ TIMESTAMP=1
 HUB_UTIL='{r}/stub/hub_util'
 K6_DEFER_KB=0
 K6_PF=v4
-install_room_kb() {{ echo 100; }}
+install_room_kb() {{ _irk_kb=100; }}
 download_retry() {{ echo "${{1%%\\?*}}" >> '{r}/downloads'; cp "{r}/serve/$(basename "${{1%%\\?*}}")" "$2" 2>/dev/null; }}
 # as hub_util ota-verify for the files the manifest gives a SHA-256 (the images here have none)
 verify_files() {{
@@ -1105,6 +1105,60 @@ class PruneWww(unittest.TestCase):
         self.assertEqual(len(list(self.assets.iterdir())), 2)
 
 
+class RoomMeasurement(unittest.TestCase):
+    """Exercise the real preflight with a missing result at each depth of the walk."""
+
+    def check_room(self, fault, icons=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "cache").mkdir()
+            if icons:
+                (root / "cache/icons.tar.gz").write_bytes(b"x" * 4096)
+            (root / "pkg/scripts").mkdir(parents=True)
+            (root / "pkg/scripts/test.sh").write_bytes(b"abc")
+            funcs = "".join(function_text(n) for n in (
+                "flash_bytes", "install_room_kb", "room_need_kb", "install_room_check",
+                "drop_icons", "icons_dest", "pkg_dropbear", "link_kept"))
+            funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
+            script = funcs + """
+df() { echo header; echo 'flash 1000 935 65'; }
+flash_free_kb() { echo 69; }
+flash_reserve_kb() { echo 1; }
+room_hint() { :; }
+kpkg_hint() { :; }
+gzip() { return 1; }
+""" + fault + '\ninstall_room_check pkg\n'
+            r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertEqual(r.stderr, "")
+            return r.stdout, (root / "cache/icons.tar.gz").exists()
+
+    def test_file_measurement_failed(self):
+        out, kept = self.check_room('wc() { return 1; }')
+        self.assertIn("Could not measure", out)
+        self.assertTrue(kept)
+
+    def test_missing_reserve(self):
+        out, kept = self.check_room('flash_reserve_kb() { :; }')
+        self.assertIn("Could not measure", out)
+        self.assertTrue(kept)
+
+    def test_failed_icons_estimate_keeps_archive(self):
+        out, kept = self.check_room('install_room_kb() { [ -z "$ICONS_GONE" ] || return 1; _irk_kb=66; }')
+        self.assertIn("Keeping the archive", out)
+        self.assertTrue(kept)
+
+    def test_no_icons_no_second_walk(self):
+        out, _ = self.check_room('install_room_kb() { [ -z "$ICONS_GONE" ] || echo repeated >&2; _irk_kb=66; }',
+                                 icons=False)
+        self.assertIn("67 KB", out)
+
+    def test_no_free_space_reading_after_removal(self):
+        out, kept = self.check_room('install_room_kb() { _irk_kb=66; }\nflash_free_kb() { :; }')
+        self.assertIn("Cannot confirm free space", out)
+        self.assertFalse(kept)
+
+
 class InstallRoomKb(unittest.TestCase):
     """install_room_kb() alone on a crafted package, with the KB it must answer worked out by hand
     (sizes in KB; growth G and highest point P walked in install_bundle's order):
@@ -1130,7 +1184,7 @@ class InstallRoomKb(unittest.TestCase):
                                                   "icons_dest", "www_room_bytes", "link_kept", "flash_bytes",
                                                   "install_room_kb"))
         body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
-        (r / "f.sh").write_text(body + '\ninstall_room_kb "$1"\n')
+        (r / "f.sh").write_text(body + '\ninstall_room_kb "$1" && echo "$_irk_kb"\n')
         self.pkg = r / "pkg"
 
     def tearDown(self):

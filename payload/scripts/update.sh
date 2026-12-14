@@ -551,8 +551,11 @@ prune_www() {
 drop_icons() {
   _di=$(icons_dest)
   [ -n "$_di" ] && [ -f "$_di" ] && [ ! -L "$_di" ] || return 1
-  case "$1$2" in ''|*[!0-9]*) return 1 ;; esac
-  [ $(( $1 + $(flash_bytes "$_di") / 1024 )) -ge "$2" ] || return 1
+  for _di_kb in "$1" "$2"; do
+    case "$_di_kb" in ''|*[!0-9]*) return 1 ;; esac
+  done
+  flash_bytes "$_di" || return 1
+  [ $(( $1 + _fb_bytes / 1024 )) -ge "$2" ] || return 1
   rm -f "$_di" 2>/dev/null || return 1
   [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
   echo "[!] Not enough room on flash: the icon archive ($_di) was removed for this update. To put it back, run build/deploy_hub.py from a PC once there is room (it builds the archive from the official remote firmware), for example after moving the data to a USB stick."
@@ -590,18 +593,22 @@ www_room_bytes() {
   } | awk '{ s += $1 } END { print s + 0 }'
 }
 
-# flash_bytes FILE: what FILE takes on JFFS2, which compresses each 4 KB block with zlib: its
+# flash_bytes FILE sets _fb_bytes to what FILE takes on JFFS2, which compresses each 4 KB block with zlib: its
 # gzip size and a quarter (the 4 KB blocks compress worse than the whole file: measured on a Hub,
 # the programs took 1.0 to 1.21 times their gzip size), plus 128 bytes of node headers, at most
 # its size (a file that does not compress, such as the icon archive). Its size when gzip fails.
 flash_bytes() {
-  _fb_raw=$(wc -c < "$1")
+  _fb_raw=$(wc -c < "$1") || return 1
+  _fb_bytes=${_fb_raw##* }
+  case "$_fb_bytes" in ''|*[!0-9]*) return 1 ;; esac
   _fb_gz=$(gzip -c "$1" 2>/dev/null | wc -c)
+  _fb_gz=${_fb_gz##* }
+  case "$_fb_gz" in ''|*[!0-9]*|0) return 0 ;; esac
   _fb_est=$((_fb_gz + _fb_gz / 4 + 128))
-  if [ "${_fb_gz:-0}" -gt 0 ] && [ "$_fb_est" -lt "$_fb_raw" ]; then echo "$_fb_est"; else echo "$_fb_raw"; fi
+  if [ "$_fb_est" -lt "$_fb_bytes" ]; then _fb_bytes=$_fb_est; fi
 }
 
-# install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
+# install_room_kb PKG sets _irk_kb to the KB the package install needs on flash beyond what is there, walking
 # the files in the order install_bundle writes them, with install_file's own rules: a file that is
 # already installed (same MD5, not a link) is skipped and needs nothing, and so is a link that
 # stays (link_kept: applet links); any other destination that is a link gets
@@ -619,17 +626,24 @@ install_room_kb() {
   _irk_pkg="$1"
   _irk_part="$2"
   _irk_mode="$3"
+  # A single subshell (room_need_kb) isolates the walk. On a 32 MB Hub avoid
+  # keeping two more shells resident for every gzip | wc during a crossing.
+  _irk_failed=
   _irk() {
+    [ -z "$_irk_failed" ] || return 1
     [ -f "$1" ] || return 0
     case "$2" in /cache/*) _p=cache ;; *) _p=data ;; esac
     [ -z "$_irk_part" ] || [ "$_irk_part" = "$_p" ] || return 0
     _o=0
     # "gone": the installed file counts as removed (ICONS_GONE, the icon archive)
     if [ "$3" != gone ] && [ -f "$2" ] && [ ! -L "$2" ]; then
-      [ "$(file_md5 "$2")" = "$(file_md5 "$1")" ] && return 0
-      _o=$(flash_bytes "$2")
+      _irk_old=$(file_md5 "$2")
+      [ -n "$_irk_old" ] && [ "$_irk_old" = "$(file_md5 "$1")" ] && return 0
+      flash_bytes "$2" || { _irk_failed=1; return 1; }
+      _o=$_fb_bytes
     fi
-    _n=$(flash_bytes "$1")
+    flash_bytes "$1" || { _irk_failed=1; return 1; }
+    _n=$_fb_bytes
     [ $((_grow + _n)) -gt "$_peak" ] && _peak=$((_grow + _n))
     [ "$_n" -gt "$_o" ] && _grow=$((_grow + _n - _o))
     return 0
@@ -663,15 +677,17 @@ install_room_kb() {
     _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
   fi
   [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz ${ICONS_GONE:+gone}
+  [ -z "$_irk_failed" ] || return 1
   if [ -d "$_irk_pkg/www" ] && [ "$_irk_part" != data ]; then
-    _w=$(www_room_bytes "$_irk_pkg/www" "$_irk_mode")
-    if [ "${_w:-0}" -gt 0 ]; then
+    _w=$(www_room_bytes "$_irk_pkg/www" "$_irk_mode") || return 1
+    case "${_w#-}" in ''|*[!0-9]*) return 1 ;; esac
+    if [ "$_w" -gt 0 ]; then
       _grow=$((_grow + _w))
       [ "$_grow" -gt "$_peak" ] && _peak=$_grow
     fi
   fi
   # nothing to write needs nothing (a partition the package does not change)
-  if [ "$_peak" -gt 0 ]; then echo $(( _peak / 1024 + 64 )); else echo 0; fi
+  if [ "$_peak" -gt 0 ]; then _irk_kb=$(( _peak / 1024 + 64 )); else _irk_kb=0; fi
 }
 
 # install_room_check PKG [over]: 0 when the package fits on flash beside what is installed,
@@ -691,9 +707,16 @@ install_room_kb() {
 # archive goes only when the estimate made as if it were gone (ICONS_GONE: a package that brings
 # its own archive then needs all of it) fits, so an update that does not fit anyway removes nothing.
 room_need_kb() {
-  _rn=$(install_room_kb "$1" "$2" "$3")
+  _irk_kb=
+  install_room_kb "$1" "$2" "$3" || return 1
+  case "$_irk_kb" in ''|*[!0-9]*) return 1 ;; esac
+  _rn=$_irk_kb
   [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0} + ${KPKG_KB:-0}))
-  [ "$_rn" -gt 0 ] && _rn=$((_rn + $(flash_reserve_kb)))
+  if [ "$_rn" -gt 0 ]; then
+    _rn_reserve=$(flash_reserve_kb) || return 1
+    case "$_rn_reserve" in ''|*[!0-9]*) return 1 ;; esac
+    _rn=$((_rn + _rn_reserve))
+  fi
   echo "$_rn"
 }
 install_room_check() {
@@ -712,16 +735,21 @@ install_room_check() {
     shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
     _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+    case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed."; return 1 ;; esac
     [ "$_rc_free" -ge "$_rc_need" ] && continue
     # the icon archive is the last thing that goes (on /cache: the one partition, or cache), and
     # only when the update then fits (drop_icons: free plus the archive against the estimate
     # without it)
-    if [ "$_rc_part" != data ] &&
-       drop_icons "$_rc_free" "$(ICONS_GONE=1 room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")"; then
-      _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
-      _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
-      case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
-      [ "$_rc_free" -ge "$_rc_need" ] && continue
+    if [ "$_rc_part" != data ] && [ -f /cache/icons.tar.gz ] && [ ! -L /cache/icons.tar.gz ]; then
+      _rc_without=$(ICONS_GONE=1 room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+      case "$_rc_without" in ''|*[!0-9]*) echo "[-] Could not measure space without icons. Keeping the archive."; return 1 ;; esac
+      if drop_icons "$_rc_free" "$_rc_without"; then
+        _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
+        _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+        case "$_rc_free" in ''|*[!0-9]*) echo "[-] Cannot confirm free space after removing icons."; return 1 ;; esac
+        case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. The icon archive was removed."; return 1 ;; esac
+        [ "$_rc_free" -ge "$_rc_need" ] && continue
+      fi
     fi
     _rc_big=$(room_hint "$_rc_part")
     echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name}${_rc_big:+ (largest you can remove: $_rc_big)} and run the update again.$([ "$_rc_part" = data ] || kpkg_hint)"
@@ -1347,7 +1375,7 @@ kernel6_fetch() {
   if [ "${_free:-0}" -lt "$_need" ] && [ -f "$_di" ] && [ ! -L "$_di" ] &&
      [ "$(df -Pk "$_di" 2>/dev/null | awk 'NR == 2 { print $1 }')" = \
        "$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $1 }')" ] &&
-     [ $(( ${_free:-0} + $(flash_bytes "$_di") / 1024 )) -ge "$_need" ]; then
+     flash_bytes "$_di" && [ $(( ${_free:-0} + _fb_bytes / 1024 )) -ge "$_need" ]; then
     K6_DEFER_KB=$((_need - $(flash_reserve_kb) - KPKG_KB))
     K6=1
     echo "[*] The root file system fits only if the icon archive goes: decided with the package's room check."
@@ -1816,6 +1844,8 @@ do_apply() {
 
     mkdir -p "$TMPDIR/pkg" 2>/dev/null
     if $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$TMPDIR/pkg/" 2>/dev/null; then
+      # Free the compressed archive from tmpfs before install_room_check and install_bundle
+      rm -f "$TMPDIR/hub_ota.tar.gz" 2>/dev/null
       # The package must fit on each partition (also beside a staged system image,
       # kernel6_fetch): otherwise the install would stop half way on every try (v3.1.0 to v3.1.1:
       # /cache/bin/busybox.new on a /cache full of the icon archive). Nothing installed yet;
