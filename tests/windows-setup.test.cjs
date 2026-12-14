@@ -33,4 +33,10 @@ const selected = pickSetup([newer, desktopCandidate]);
 assert.equal(selected.title, "0.50.0 · Preview 1");
 assert.equal(selected.zip, "https://github.com/avias8/harmony-ng/releases/download/desktop-setup-0.50.0-rc.1/" + desktopFile);
 assert.equal(selected.sha, selected.zip + ".sha256");
+const unified = {
+  ...desktopCandidate, tag_name: "harmony-ng-0.60.0-preview.2",
+  assets: desktopCandidate.assets.map(asset => ({ ...asset, name: asset.name.replace("0.50.0", "0.60.0") }))
+};
+assert.equal(pickSetup([desktopCandidate, unified]).title, "0.60.0 · Preview 2");
+assert.equal(pickSetup([{ ...unified, assets: desktopCandidate.assets }]), undefined);
 console.log("Windows Setup release selection passed");

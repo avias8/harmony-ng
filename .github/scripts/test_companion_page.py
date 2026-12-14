@@ -42,6 +42,21 @@ class TestCompanionPage(unittest.TestCase):
         with self.assertRaises(ValueError):
             page.select_preview(items[2:])
 
+    def test_unified_download_uses_original_attested_companion_manifest(self):
+        tag = "harmony-ng-0.60.0-preview.2"
+        release = preview(2, tag_name=tag)
+        with self.assertRaises(ValueError):
+            page.select_preview([release])
+        manifest = dict(release["assets"][0], name="Linux-Companion-SHA256SUMS.txt")
+        release["assets"].append(manifest)
+        selected, assets = page.select_preview([preview(90), release])
+        self.assertEqual(selected, tag)
+        self.assertEqual(assets[page.SUMS], manifest)
+        html = page.render(page.PAGE.read_text(), tag, "0.60.0")
+        self.assertIn(f"/{tag}/Linux-Companion-SHA256SUMS.txt", html)
+        with self.assertRaises(ValueError):
+            page.render(html, tag, "0.50.0")
+
     def test_checksum_file_and_every_download_must_match(self):
         _, assets = page.select_preview([preview(3)])
         rows = []

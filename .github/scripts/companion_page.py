@@ -9,7 +9,7 @@ import tomllib
 from pathlib import Path
 
 REPO = "avias8/harmony-ng"
-TAG = re.compile(r"linux-companion-preview-([1-9][0-9]*)")
+TAG = re.compile(r"(?:linux-companion-preview-|harmony-ng-([0-9]+\.[0-9]+\.[0-9]+)-preview\.)([1-9][0-9]*)")
 FILES = {
     "Harmony-NG-Companion-aarch64.flatpak",
     "Harmony-NG-Companion-x86_64.flatpak",
@@ -18,6 +18,15 @@ FILES = {
 }
 SUMS = "SHA256SUMS.txt"
 PAGE = Path("docs/companion/index.html")
+
+
+def order(match):
+    # Unified app versions take priority over earlier standalone numbering.
+    return (*map(int, (match[1] or "0.0.0").split(".")), int(match[2]))
+
+
+def manifest(tag):
+    return "Linux-Companion-SHA256SUMS.txt" if tag.startswith("harmony-ng-") else SUMS
 
 
 def select_preview(releases, expected=""):
@@ -29,15 +38,15 @@ def select_preview(releases, expected=""):
         if not match or release["draft"] or not release["prerelease"] or not release["published_at"]:
             continue
         assets = {a["name"]: a for a in release["assets"] if a["state"] == "uploaded" and a["size"] > 0}
-        if not (FILES | {SUMS}) <= assets.keys():
+        if not (FILES | {manifest(tag)}) <= assets.keys():
             continue
-        found[int(match[1])] = (tag, assets)
+        found[order(match)] = (tag, {**assets, SUMS: assets[manifest(tag)]})
     if not found:
         raise ValueError("No complete public Linux Companion preview")
     number = max(found)
     if expected:
         minimum = TAG.fullmatch(expected)
-        if not minimum or number < int(minimum[1]):
+        if not minimum or number < order(minimum):
             raise ValueError("New Companion release is not visible yet")
     return found[number]
 
@@ -59,14 +68,18 @@ def render(html, tag, version):
     match = TAG.fullmatch(tag)
     if not match or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Invalid Companion tag or version")
-    # Use the working Preview 1 HTML as a local fallback. Never copy URLs or HTML from release notes.
+    if match[1] and match[1] != version:
+        raise ValueError("Unified version and desktop crate disagree")
+    # Rewrite only the standalone Companion download URLs.
     html = TAG.sub(tag, html)
-    html, n = re.subn(r"Linux preview [0-9]+", f"Linux preview {match[1]}", html)
+    html = re.sub(rf"/releases/download/{re.escape(tag)}/(?:Linux-Companion-)?SHA256SUMS\.txt",
+                  f"/releases/download/{tag}/{manifest(tag)}", html)
+    html, n = re.subn(r"Linux preview [0-9]+", f"Linux preview {match[2]}", html)
     html, v = re.subn(r"Version [0-9]+\.[0-9]+\.[0-9]+", f"Version {version}", html)
     base = f"https://github.com/{REPO}"
     if n != 1 or v != 1 or f"{base}/releases/tag/{tag}" not in html or f"{base}/blob/{tag}/" not in html:
         raise ValueError("Update the Companion page template")
-    for name in FILES | {SUMS}:
+    for name in FILES | {manifest(tag)}:
         if html.count(f'href="{base}/releases/download/{tag}/{name}"') != 1:
             raise ValueError(f"Missing or duplicate download link for {name}")
     return html

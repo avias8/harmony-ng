@@ -15,7 +15,7 @@ Use a graphical Linux desktop with X11 or Wayland, glibc 2.39 or later and a wor
 | x86_64 (Intel or AMD) | `harmony-ng-desktop-amd64.deb` | `Harmony-NG-Linux-x86_64.tar.gz` |
 | aarch64 (64-bit Arm) | `harmony-ng-desktop-arm64.deb` | `Harmony-NG-Linux-aarch64.tar.gz` |
 
-Download your file and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/avias8/harmony-ng/releases/tag/linux-preview-2). From that folder run `sha256sum --ignore-missing -c SHA256SUMS.txt` and check that your file shows **OK**. These preview packages are unsigned.
+Download your file and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2). From that folder run `sha256sum --ignore-missing -c SHA256SUMS.txt` and check that your file shows **OK**. These preview packages are unsigned.
 
 ### Install the desktop launchers
 

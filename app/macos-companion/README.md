@@ -7,8 +7,8 @@ for the Bitwarden URI and signing requirements. Only a signed build with the ass
 
 ## Install the Mac preview
 
-- **Native SwiftUI Companion `1.0` (Apple silicon, notarized, macOS 14+):** [Download Harmony-NG Companion 1.0 for Apple silicon](https://github.com/avias8/harmony-ng/releases/download/apple-preview-1/Harmony-NG-Companion-1.0-arm64.dmg) · [Release notes and checksums](https://github.com/avias8/harmony-ng/releases/tag/apple-preview-1)
-- **Universal GPUI Companion `0.60.0` (Apple silicon + Intel `x86_64`, Developer ID signed / unnotarized, macOS 12+):** Included in [`apple-pebble-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/apple-pebble-0.60.0-preview.2) alongside Mac Setup `0.60.0`.
+- **Native SwiftUI Companion `1.0` (Apple silicon, notarized, macOS 14+):** [Download Harmony-NG Companion 1.0 for Apple silicon](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-legacy-2026-12-14/Harmony-NG-Companion-1.0-arm64.dmg) · [Release notes and checksums](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-legacy-2026-12-14)
+- **Universal GPUI Companion `0.60.0` (Apple silicon + Intel `x86_64`, Developer ID signed / unnotarized, macOS 12+):** Included in [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) alongside Mac Setup `0.60.0`.
 
 Both native SwiftUI and universal GPUI previews support unified `1–63` `[A-Za-z0-9_.@+-]` usernames (including email addresses) and `unitID`-bound Keychain token storage across macOS Hubs. Open the disk image and drag Harmony-NG Companion to Applications. Back up your Hub configuration before trying edits.
 

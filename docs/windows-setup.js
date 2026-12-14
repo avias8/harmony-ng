@@ -5,7 +5,8 @@ function pickSetup(releases) {
   const choices = [];
   for (const release of releases) {
     const tag = release.tag_name;
-    const match = /^(?:setup-v|desktop-setup-)(\d+\.\d+\.\d+)-rc\.([1-9]\d*)$/.exec(tag);
+    const match = /^harmony-ng-(\d+\.\d+\.\d+)-preview\.([1-9]\d*)$/.exec(tag)
+      || /^(?:setup-v|desktop-setup-)(\d+\.\d+\.\d+)-rc\.([1-9]\d*)$/.exec(tag);
     if (!match || release.draft || !release.prerelease || !release.published_at) continue;
     const name = "Harmony-NG-Setup-" + match[1] + "-windows-x64.zip";
     const uploaded = file => release.assets?.find(a => a.name === file && a.state === "uploaded" && a.size > 0);

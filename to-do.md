@@ -1,6 +1,6 @@
 # Mac & Apple Auth / Setup Release To-Do
 
-`staging/mac-setup-0.60` has been consolidated into `main`, and [`apple-pebble-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/apple-pebble-0.60.0-preview.2) published the unnotarized universal (`arm64` + `x86_64`) Mac Setup `0.60.0`, GPUI Companion `0.60.0`, and Apple Mobile `0.60.0` source kit. Remaining items below track final notarization, AASA watchOS bundle ID association, hardware smoke tests, and notarized Companion/TestFlight releases.
+`staging/mac-setup-0.60` has been consolidated into `main`, and [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) published the unnotarized universal (`arm64` + `x86_64`) Mac Setup `0.60.0`, GPUI Companion `0.60.0`, and Apple Mobile `0.60.0` source kit. Remaining items below track final notarization, AASA watchOS bundle ID association, hardware smoke tests, and notarized Companion/TestFlight releases.
 
 ## Local validation on 2026-12-14
 
