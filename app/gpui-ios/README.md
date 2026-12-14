@@ -86,9 +86,16 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
 - **Remote plugins** lives under Remotes. Restore the PS3 Blu-ray remote profile
   offline if the Hub advertises it, then use Remotes to pair over Bluetooth.
   Older Hubs can still offer pairing directly.
-- **Matter** lives on the Hub page. Mac Setup uses the owner's SSH connection
+- **Matter** lives on the Hub page. Opening the page lists the Hub's plugins: when the
+  Matter bridge is missing and the Hub can run it, an "Add Matter support" card installs it
+  (free space and sign-in are checked first, as in the setup app); when the Hub cannot run it
+  yet, the card says why. After the install, and from the Matter row once it is there, the
+  phone asks Apple Home or Google Home and shows that app's steps (`hng_plugins::text::home_steps`),
+  the setup code and Start pairing again (restarts the bridge for 15 more minutes).
+  **More plugins** on the Hub page opens the whole plugin library, only when chosen.
+  Mac Setup uses the owner's SSH connection
   to check that the bridge is ready and has no homes. Enter its setup text
-  in Pairing codes on iOS 17.6 or later for a QR and manual code. The 11-digit
+  on iOS 17.6 or later for a QR and manual code. The 11-digit
   code alone supports manual entry. A paired bridge uses the home app's own
   sharing flow. The phone cannot read the initial secret from the Hub directly.
 - **Catalog.** The shared release library pins Apple TV 1.1.0 and Matter 0.3.1

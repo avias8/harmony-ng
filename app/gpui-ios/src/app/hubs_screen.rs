@@ -19,6 +19,7 @@ use gpui::{
 use super::remotes_screen::status_line;
 use super::{CONFIRM_WINDOW, HngApp, Screen, row, row_text};
 use crate::hub::{Hub, HubError, HubStatus, UpdateStatus};
+use crate::plugins::{self, MatterOnHub};
 use crate::store::{self, SavedHub};
 use crate::theme::{self, size};
 use crate::ui::{self, Tone};
@@ -99,6 +100,9 @@ pub struct HubsState {
     updated_to: Option<String>,
     /// A button that asks for a second tap ("update", "forget"), and when the first came.
     confirm: Option<(&'static str, Instant)>,
+    /// The Hub's plugins, checked when the page opens: whether to offer "Add Matter support".
+    /// `None` while unknown, or when the Hub's plugins cannot be listed.
+    matter: Option<MatterOnHub>,
     work: Vec<Task<()>>,
     follow: Option<Task<()>>,
 }
@@ -136,6 +140,7 @@ impl HubsState {
             started: None,
             updated_to: None,
             confirm: None,
+            matter: None,
             work: Vec::new(),
             follow: None,
         }
@@ -538,12 +543,14 @@ impl HngApp {
         if fresh {
             h.status = None;
             h.update = None;
+            h.matter = None;
         }
         h.busy = Some(UpdateBusy::Reading);
         h.update_problem = None;
         h.admin_needed = false;
         cx.notify();
         let origin = hub.origin.clone();
+        let plugin_hub = hub.clone();
         let connection = hub.clone();
         let memory = self.memory_sources();
         let task = cx.spawn(async move |this, cx| {
@@ -582,7 +589,31 @@ impl HngApp {
             })
             .ok();
         });
-        self.hubs.work = vec![task];
+        let plugin_connection = plugin_hub.clone();
+        // The plugins are checked beside the status: a Hub without plugin support, or a login
+        // that may not list them, shows no Matter offer and nothing else changes.
+        let check = cx.spawn(async move |this, cx| {
+            let matter = cx
+                .background_spawn(async move {
+                    plugins::lists(&plugin_hub)
+                        .ok()
+                        .and_then(|(_, entries)| plugins::matter_on_hub(&entries))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if !this
+                    .hub
+                    .as_ref()
+                    .is_some_and(|active| active.same_connection(&plugin_connection))
+                {
+                    return;
+                }
+                this.hubs.matter = matter;
+                cx.notify();
+            })
+            .ok();
+        });
+        self.hubs.work = vec![task, check];
     }
 
     fn check_update(&mut self, cx: &mut Context<Self>) {
@@ -821,8 +852,32 @@ impl HngApp {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_remotes(cx))),
             )
             .child(
-                action(1, "plus", "Matter", "Connect your smart home")
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugins(cx))),
+                action(
+                    1,
+                    "home",
+                    "Matter",
+                    if matches!(h.matter, Some(MatterOnHub::Installed)) {
+                        "Add your Hub to Apple Home or Google Home"
+                    } else {
+                        "Connect your smart home"
+                    },
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if matches!(this.hubs.matter, Some(MatterOnHub::Installed)) {
+                        this.open_matter_pairing(cx)
+                    } else {
+                        this.open_plugins(cx)
+                    }
+                })),
+            )
+            .child(
+                action(
+                    5,
+                    "download",
+                    hng_plugins::text::MORE_PLUGINS,
+                    "Browse the plugin library and choose what to install",
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugin_library(cx))),
             )
             .child(
                 action(
@@ -870,12 +925,59 @@ impl HngApp {
             .gap_4()
             .child(header)
             .child(self.update_card(cx))
+            .when_some(self.matter_card(cx), |d, card| d.child(card))
             .child(details(facts))
             .child(actions)
             .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
             .child(help_links(cx))
             .child(ui::subtitle("Harmony-NG © 2026 iranl and contributors").text_center())
             .into_any_element()
+    }
+
+    /// "Add Matter support" when the Hub lacks the bridge (`hng_plugins::missing`), or why it
+    /// cannot run it yet. Nothing when the Hub has it or its plugins are unknown.
+    fn matter_card(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let (title, detail, offer) = match self.hubs.matter.as_ref()? {
+            MatterOnHub::Installed => return None,
+            MatterOnHub::Missing(offer) => {
+                let m = hng_plugins::text::missing_offer(offer);
+                (m.title, m.detail, true)
+            }
+            MatterOnHub::CannotRun(why) => ("Matter support".to_owned(), why.clone(), false),
+        };
+        let card = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .rounded(px(24.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::border())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(ui::icon_tile("home", false))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(size::ROW))
+                            .child(title.clone()),
+                    ),
+            )
+            .child(ui::subtitle(detail));
+        Some(if offer {
+            card.child(
+                ui::button("add-matter", title, Tone::Filled)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.add_matter(cx))),
+            )
+        } else {
+            card
+        })
     }
 
     fn update_card(&mut self, cx: &mut Context<Self>) -> Div {
