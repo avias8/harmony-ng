@@ -275,6 +275,10 @@ static void test_remote_input(void) {
     printf("[+] Remote profile install, stop, disabled update, validation, removal and restore passed.\n");
 }
 
+#ifdef PLUGIN_UPDATE_TESTS
+#include "plugin_update_cases.h"
+#endif
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0); /* progress survives an abort in CI logs */
     char err[256] = {0};
@@ -286,6 +290,11 @@ int main(void) {
     unlink(RUN "/marketplace_cache.json");
     /* /tmp has no size here (statfs of /proc, as ramfs on the Hub): free RAM is read from this */
     write_file(PLUGIN_MEMINFO_PATH, MEMINFO_PLENTY, 0);
+
+#ifdef PLUGIN_UPDATE_TESTS
+    test_space_updates();
+    if (getenv("HNG_ONLY_PLUGIN_UPDATES")) return 0;
+#endif
 
     /* The fork pin can work with an offline feed. Never overwrite an
      * unidentified installation, even when the version appears older. */
