@@ -1,3 +1,4 @@
+import { observeStatus, checkConfiguration, editsConfiguration } from '../../../web-shared/map_guard.mjs';
 // Core HTTP and WebSocket client for Harmony Hub
 import { t } from '../i18n/index.js';
 
@@ -165,6 +166,14 @@ export class HarmonyClientCore {
   }
 
   async request(path, options = {}) {
+    const requestBase = this.baseUrl;
+    const requestSession = this.sessionVersion;
+    if (options.method === 'POST' && editsConfiguration(path)) {
+      await checkConfiguration(this);
+      if (requestBase !== this.baseUrl || requestSession !== this.sessionVersion) {
+        throw new Error('Hub changed. Reopen the editor.');
+      }
+    }
     const url = this.buildUrl(path);
     const { ignoreUnauthorized, ...fetchOptions } = options;
     const opts = {
@@ -213,6 +222,9 @@ export class HarmonyClientCore {
         throw httpErr;
       }
 
+      if (path === '/api/status' && requestBase === this.baseUrl && requestSession === this.sessionVersion) {
+        observeStatus(this, j);
+      }
       return j !== null ? j : text;
     } catch (err) {
       clearTimeout(timeout);

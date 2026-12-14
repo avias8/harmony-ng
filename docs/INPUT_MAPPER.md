@@ -101,7 +101,8 @@ to 64 UTF-8 bytes and six setup steps of up to 180 bytes each.
 For an isolated build, retain the repository layout. Alongside the desktop and
 workspace crates, include the following inputs.
 
-- app/input-editor with its own Cargo.lock, app/input_art_build.rs,
+- app/input-editor with its own Cargo.lock and include/ directory (hng_input.h
+  and module.modulemap), app/input_art_build.rs,
   app/apple_library_build.rs and app/matter_targets.rs
 - app/hub-account, app/apple-passwords, app/remotes, app/plugins and the
   desktop model, mapper, demo sources, fixtures and assets
@@ -123,3 +124,31 @@ Use Companion for Harmony RF button and touchscreen edits on those systems.
 The Hub browser's B25 controls do not expose the PS3 photo editor or its
 activity-specific Matter assignments. Check the Bluetooth capability on
 the actual Hub before reviewing legacy shared mappings.
+
+## Save protection
+
+Setup and Companion retain the Hub ID independently of RAM measurements.
+The mapper compares the handset, plugin state, devices, activities and original
+map before saving. It checks the Hub ID and administrator role again immediately
+before the write. It accepts only a JSON boolean true for the ok field, then
+compares the entire saved map and rechecks the Hub ID. If the result is
+uncertain, reopen the editor to read the stored settings before editing again.
+
+Both browser builds use web-shared/map_guard.mjs. Include web-shared when
+building either browser in isolation. The browser keeps its snapshot in
+memory. When copying slots, the read-back check accounts for screen controls
+removed by the Hub on a screenless target. B25 edits preserve PS3 assignments.
+Activity and device edits also check the selected Hub and administrator access.
+These checks require an identifiable Hub and an administrator response.
+
+The Hub still accepts a whole map in a separate request. A change after the
+final status response can race the write. A mismatch detected during read-back
+cannot undo a write. Closing that interval requires a firmware operation that
+checks the expected Hub ID and map revision as part of applying the change.
+Avoid concurrent edits. No firmware change is needed for the client checks.
+
+Run the client regression with Node from the repository root.
+
+~~~sh
+node tests/test_webui_map_identity.mjs
+~~~

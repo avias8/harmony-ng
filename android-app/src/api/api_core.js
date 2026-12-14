@@ -1,3 +1,4 @@
+import { observeStatus, checkConfiguration, editsConfiguration } from '../../../web-shared/map_guard.mjs';
 // Error texts are translated; code that needs the kind of error reads err.status, not the text.
 import { t, tf } from '../i18n.js';
 
@@ -181,6 +182,14 @@ export class HarmonyClientCore {
   }
 
   async request(path, options = {}) {
+    const requestBase = this.baseUrl;
+    const requestSession = this.sessionVersion;
+    if (options.method === 'POST' && editsConfiguration(path)) {
+      await checkConfiguration(this);
+      if (requestBase !== this.baseUrl || requestSession !== this.sessionVersion) {
+        throw new Error('Hub changed. Reopen the editor.');
+      }
+    }
     const version = this.sessionVersion;
     if (this.loginRequired && options.method && options.method !== 'GET') {
       throw Object.assign(new Error(t('auth_required_short')), { status: 401 });
@@ -231,6 +240,9 @@ export class HarmonyClientCore {
         throw httpErr;
       }
 
+      if (path === '/api/status' && requestBase === this.baseUrl && requestSession === this.sessionVersion) {
+        observeStatus(this, j);
+      }
       return j !== null ? j : text;
     } catch (err) {
       clearTimeout(timeout);

@@ -1,3 +1,4 @@
+import { openMap, saveMap, copyMap, rfSlot } from '../../../web-shared/map_guard.mjs';
 import { t } from '../i18n.js';
 import { HarmonyClientActivitiesDevices } from './api_activities_devices.js';
 import { createAppToken, revokeAppToken, loginFields, finishReplace } from '../app_token.js';
@@ -34,11 +35,11 @@ export async function postBatchPieces(commands, post, limit = 60000) {
 export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   /* Homatics B25 / Physical BT Remote Mapping */
   async getRemoteMappings() {
-    return this.request('/api/remote-mapping');
+    return openMap(this, 0);
   }
 
   async saveRemoteMappings(data) {
-    return this.postJson('/api/remote-mapping-save', data);
+    return saveMap(this, 0, data);
   }
 
   async getUiRemoteLayout() {
@@ -51,22 +52,15 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
 
   /* Harmony Touchscreen / Companion RF Remote & Mapping */
   async getRFMapping(slot = 1) {
-    return this.request(`/api/rf-mapping?slot=${slot}`);
+    return openMap(this, rfSlot(slot));
   }
 
   async saveRFMapping(data, slot = 1) {
-    return this.postJson(`/api/rf-mapping-save?slot=${slot}`, data);
+    return saveMap(this, rfSlot(slot), data);
   }
 
   async copyRFMapping(fromSlot, toSlot, opts = null) {
-    if (opts && typeof opts === 'object') {
-      return this.postJson(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, {
-        from: fromSlot,
-        to: toSlot,
-        ...opts,
-      });
-    }
-    return this.request(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, { method: 'POST' });
+    return copyMap(this, fromSlot, toSlot, opts);
   }
 
   async getHealth() {

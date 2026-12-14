@@ -5,6 +5,7 @@
 //   editor offers no per-device bindings for it
 // - both UIs: Clear Map empties the editor only; the Hub keeps its map until a save
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
+import { mapFixture } from './map_fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
@@ -20,7 +21,7 @@ const slots = (model) => Array.from({ length: 6 }, (_, i) => ({ slot: i + 1, act
 let rfModel = 'smart_control';
 globalThis.fetch = async (url) => {
   const path = String(url).replace(/^https?:\/\/[^/]+/, '');
-  let r = { ok: true };
+  let r = mapFixture(path, [SHIELD]);
   if (path.startsWith('/api/rf/status')) r = { ok: true, running: true, slots: slots(rfModel) };
   else if (path.startsWith('/api/rf-mapping?')) r = { activities: {}, devices: {} };
   else if (path.startsWith('/api/devices')) r = { devices: [SHIELD] };
@@ -187,7 +188,8 @@ await t.check('legacy UI: Clear Map empties the editor copy only, Save All write
   assert.match(html, /id="remoteClearMapBtn"/);
   assert.match(html, /id="b25ClearMapBtn"/);
   const app = legacyApp();
-  app.selectedRemoteSlot = 2;
+  app.selectedRemoteSlot = 3;
+  await app.loadRemoteMap();
   app.remoteMapData = { activities: { '5': { Select: { command: 'Select', deviceId: '7' } } }, devices: { '7': { Back: { command: 'Back' } } } };
   app.updateRemoteButtonStates = () => {};
   app.selectRemoteButton = () => {};
@@ -204,7 +206,7 @@ await t.check('legacy UI: Clear Map empties the editor copy only, Save All write
     assert.equal(posts.length, 0, `clear sent ${JSON.stringify(posts)}`);
     await app.saveAllRemoteMappings();
     assert.equal(posts.length, 1);
-    assert.equal(posts[0].path, '/api/rf-mapping-save?slot=2');
+    assert.equal(posts[0].path, '/api/rf-mapping-save?slot=3');
     assert.deepEqual(JSON.parse(posts[0].body), { activities: {}, devices: {} });
 
     // Bluetooth remote: activities go, the remote's name, address and other fields stay
@@ -237,7 +239,7 @@ await t.check('new UI: Clear Map is a draft edit, Revert brings the map back', a
   const editor = createButtonEditor();
   body.appendChild(editor.element);
   try {
-    await editor.load(1);
+    await editor.load(3);
     const badge = [...editor.element.querySelectorAll('.badge')].find(b => /Unsaved/.test(b.textContent));
     const button = text => [...editor.element.querySelectorAll('button')].find(b => b.textContent === text);
     const hereKeys = () => editor.element.querySelectorAll('.eb-key.eb-here').length;
