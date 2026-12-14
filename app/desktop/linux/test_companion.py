@@ -16,7 +16,9 @@ import threading
 import time
 
 TOKEN = "local-integration-session"
-STATUS = {"hub_name": "Local fixture", "role": "admin", "version": "4.0.2"}
+# An authenticated Hub ID is required before any configuration write.
+STATUS = {"hub_id": "loopback-fixture", "hub_name": "Local fixture", "role": "admin",
+          "version": "4.0.3", "mem_total_kb": 30720}
 ACTIVITIES = [
     {"id": "1", "name": "Watch TV", "deviceIds": ["1", "2"], "order": 1,
      "startSequence": [{"type": "Command", "command": "PowerOn", "deviceId": "1", "hold": 500, "keep": 17}],

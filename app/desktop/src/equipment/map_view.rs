@@ -1,5 +1,6 @@
 use super::super::input::{matter_device, targets, Editor, Tab};
 use super::*;
+use crate::mapper::Target;
 use crate::{
     input_art as art,
     mapper::{Action as Edit, Scope},
@@ -223,7 +224,7 @@ impl Panel {
             }
             Tab::Matter => {
                 let buttons = targets(&e.hub);
-                if !e.matter_ready {
+                if !e.draft.plugins.matter_ready {
                     choices=choices.child(note("Open Matter in Setup and check that the bridge is running, then reopen this remote."))
                 } else if buttons.is_empty() {
                     choices=choices.child(note("This bridge has no available buttons. Check its remote key settings and reopen after the bridge starts with the remote paired."))
@@ -263,7 +264,7 @@ impl Panel {
                     devices = devices.child(self.button(
                         format!("dev-{i}"),
                         dev.name.clone(),
-                        if d.target.as_ref() == Some(&id) {
+                        if d.target.device_id() == Some(&id) {
                             Style::Selected
                         } else {
                             Style::Plain
@@ -271,12 +272,12 @@ impl Panel {
                         cx,
                         move |s, cx| {
                             s.query.update(cx, |f, cx| f.set_text("", cx));
-                            s.input_change(cx, |e| e.draft.target = Some(id.clone()))
+                            s.input_change(cx, |e| e.draft.target = Target::Device(id.clone()))
                         },
                     ));
                 }
                 choices = choices.child(devices);
-                if let Some(dev) = d.target.as_ref().and_then(|id| e.hub.device(id)) {
+                if let Some(dev) = d.target.device_id().and_then(|id| e.hub.device(id)) {
                     let q = self.query.read(cx).text().to_lowercase();
                     let mut commands = row();
                     let mut count = 0;

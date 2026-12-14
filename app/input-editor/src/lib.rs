@@ -37,10 +37,9 @@ mod map_error {
         }
     }
 }
-use model::{Command, Hub};
+use model::Hub;
 use serde_json::{json, Value};
-const MATTER: &str = "harmony-matter";
-include!("../../matter_targets.rs");
+pub use mapper::matter::{matter_device, targets};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hng_remotes::{Kind, Remotes};
@@ -124,26 +123,12 @@ fn render(v: &Value) -> Result<Value, String> {
         .ok_or(BAD)?
         .clone();
     let mut source = Source::read(&remote, &s["remote"]).map_err(|e| e.message())?;
-    let plugins = s["plugins"]["plugins"].as_array().ok_or(BAD)?;
     source.installed(&s["plugins"]).map_err(|e| e.message())?;
     let identity = source.identity.clone();
     if identity.is_empty() || identity == "00:00:00:00:00:00" {
         return Err(BAD.into());
     }
-    let active = bridge_ready(plugins);
-    let plugin_state: Vec<_> = plugins
-        .iter()
-        .map(|p| {
-            json!([
-                p["id"],
-                p["version"],
-                p["enabled"],
-                p["compatible"],
-                p["running"],
-                p["manifest"]
-            ])
-        })
-        .collect();
+    let plugins = Source::plugin_state(&s["plugins"]).map_err(|e| e.message())?;
     let fingerprint = json!([
         unit,
         slot,
@@ -151,7 +136,7 @@ fn render(v: &Value) -> Result<Value, String> {
         remote.id,
         remote.model.name(),
         source.scoped,
-        plugin_state,
+        plugins.fingerprint,
         s["activities"],
         s["devices"],
         s["map"]
@@ -159,6 +144,8 @@ fn render(v: &Value) -> Result<Value, String> {
     let guard = format!("{:x}", Sha256::digest(fingerprint.to_string()));
     let photo = photos::Photo::for_model(remote.model).ok_or(INVALID)?;
     let mut d = Draft::open(remote, source, s["map"].clone(), &h).map_err(|e| e.message())?;
+    d.plugins = plugins;
+    let active = d.plugins.matter_ready;
     let matter = targets(&h);
     let mut changes = vec![];
     for op in v["ops"].as_array().ok_or(INVALID)? {

@@ -1,7 +1,10 @@
 //! The editor uses the same Hub session as Companion. It never calls send or switch.
 use super::*;
 use crate::{
-    mapper::{Action, Draft, Scope, Source},
+    mapper::{
+        matter::{matter_device, targets},
+        Action, Draft, Scope, Source, Target,
+    },
     ui::*,
 };
 use remotes::{Kind, Remote};
@@ -75,6 +78,13 @@ fn describe(d: &Draft, h: &Hub, k: &str) -> String {
                 .unwrap_or("unknown activity")
         ),
         Some("activity_stop") => "Stop current activity".into(),
+        _ if device.is_some_and(|dev| matter_device(&dev.raw)) => {
+            let label = targets(h)
+                .into_iter()
+                .find(|(_, c)| c.name == cmd && b["deviceId"] == c.device)
+                .map_or_else(|| cmd.to_owned(), |(label, _)| label);
+            format!("Matter · {label}")
+        }
         _ if device.is_some() => format!("{} · {cmd}", device.unwrap().name),
         _ => format!("{} · {cmd}", action.unwrap_or("Existing action")),
     };
@@ -109,7 +119,10 @@ impl Companion {
                 .cloned()
                 .unwrap_or_else(|| json!({"activities":{},"devices":{}}));
             match Draft::open(remote, source, map, &hub) {
-                Ok(draft) => self.mapper = Some(draft),
+                Ok(mut draft) => {
+                    draft.plugins.matter_ready = true;
+                    self.mapper = Some(draft);
+                }
                 Err(e) => self.failed(e, cx),
             }
             cx.notify();
@@ -339,7 +352,12 @@ impl Companion {
             .child(choices);
         if d.remote.touchscreen.is_some() {
             let mut devices = row();
-            for (i, dev) in h.devices.iter().enumerate() {
+            for (i, dev) in h
+                .devices
+                .iter()
+                .enumerate()
+                .filter(|(_, dev)| !matter_device(&dev.raw))
+            {
                 let scope = Scope::Device(dev.id.clone());
                 devices = devices.child(button(
                     format!("device{i}"),
@@ -379,29 +397,74 @@ impl Companion {
         let device_mode = matches!(d.scope, Scope::Device(_));
         let id = if let Scope::Device(id) = &d.scope {
             panel=panel.child(small("Bound commands stay on the keys. Choose which other commands appear on this device’s touchscreen list."));
-            Some(id)
+            Some(id.as_str())
         } else {
-            let mut targets = row().child(button(
-                "activities",
-                "Activities",
-                chip(d.target.is_none()),
-                true,
-                cx,
-                |this, _, cx| this.change_map(cx, |d| d.target = None),
-            ));
-            for (i, dev) in h.devices.iter().enumerate() {
-                let id = dev.id.clone();
-                targets = targets.child(button(
-                    format!("target{i}"),
-                    dev.name.clone(),
-                    chip(d.target.as_ref() == Some(&id)),
+            let mut actions = row()
+                .child(button(
+                    "activities",
+                    "Activities",
+                    chip(d.target == Target::Activities),
                     true,
                     cx,
-                    move |this, _, cx| this.change_map(cx, |d| d.target = Some(id.clone())),
+                    |this, _, cx| this.change_map(cx, |d| d.target = Target::Activities),
+                ))
+                .child(button(
+                    "matter",
+                    "Matter",
+                    chip(d.target == Target::Matter),
+                    true,
+                    cx,
+                    |this, _, cx| this.change_map(cx, |d| d.target = Target::Matter),
+                ));
+            for (i, dev) in h
+                .devices
+                .iter()
+                .enumerate()
+                .filter(|(_, dev)| !matter_device(&dev.raw))
+            {
+                let id = dev.id.clone();
+                actions = actions.child(button(
+                    format!("target{i}"),
+                    dev.name.clone(),
+                    chip(d.target.device_id() == Some(&id)),
+                    true,
+                    cx,
+                    move |this, _, cx| {
+                        this.change_map(cx, |d| d.target = Target::Device(id.clone()))
+                    },
                 ));
             }
-            panel = panel.child(caption("CHOOSE AN ACTION")).child(targets);
-            d.target.as_ref()
+            panel = panel.child(caption("CHOOSE AN ACTION")).child(actions);
+            if d.target == Target::Matter {
+                if !d.plugins.matter_ready {
+                    return panel.child(small("Check that the Matter bridge is running in Setup, then reopen this remote."));
+                }
+                let buttons = targets(h);
+                if buttons.is_empty() {
+                    return panel.child(small("No Matter buttons are available. Check the bridge’s remote key settings, then reopen this remote."));
+                }
+                let mut choices = row();
+                let current = d.binding(&d.selected);
+                for (i, (name, cmd)) in buttons.into_iter().enumerate() {
+                    let enabled = h
+                        .device(&cmd.device)
+                        .is_some_and(|dev| d.can_map(dev, &cmd));
+                    choices = choices.child(button(
+                        format!("matter-{i}"),
+                        name,
+                        chip(current["deviceId"] == cmd.device && current["command"] == cmd.name),
+                        enabled,
+                        cx,
+                        move |this, _, cx| this.map_action(Action::Bind(cmd.clone()), cx),
+                    ));
+                }
+                return panel
+                    .child(small(
+                        "Choose a button here, then set its automation in your home app.",
+                    ))
+                    .child(choices);
+            }
+            d.target.device_id()
         };
         if let Some(dev) = id.and_then(|id| h.device(id)) {
             if dev.commands.is_empty() {
@@ -605,5 +668,76 @@ impl Render for KeyHint {
             .rounded_md()
             .p_2()
             .child(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(slot: u8) -> (Hub, Draft) {
+        let mut hub = demo::home();
+        hub.devices.insert(0, demo::matter_buttons());
+        let remote = hub
+            .remotes
+            .rf
+            .iter()
+            .find(|r| r.kind == Kind::Rf { slot })
+            .unwrap()
+            .clone();
+        let source = Source {
+            kind: remote.kind,
+            identity: remote.id.clone(),
+            scoped: false,
+            profile: None,
+        };
+        let mut draft = Draft::open(
+            remote,
+            source,
+            json!({"slot":slot,"activities":{},"devices":{}}),
+            &hub,
+        )
+        .unwrap();
+        draft.plugins = Source::plugin_state(
+            &json!({"plugins":[{"id":"harmony-matter","running":true,"enabled":true}]}),
+        )
+        .unwrap();
+        (hub, draft)
+    }
+
+    #[test]
+    fn rf_matter_labels_follow_default_override_and_reset() {
+        let (hub, mut d) = fixture(1);
+        d.selected = "Ha2".into();
+        let buttons = targets(&hub);
+        d.edit(&hub, Action::Bind(buttons[0].1.clone())).unwrap();
+        assert_eq!(
+            describe(&d, &hub, "Ha2"),
+            "Matter · Button 1 · Reading lights"
+        );
+        assert_eq!(d.binding("Ha2")["command"], "Button1");
+        assert!(d.binding("Ha3").is_null());
+        d.scope = Scope::Activity("2".into());
+        d.edit(&hub, Action::Bind(buttons[1].1.clone())).unwrap();
+        assert_eq!(describe(&d, &hub, "Ha2"), "Matter · Button 2 · Curtains");
+        d.edit(&hub, Action::Clear).unwrap();
+        assert_eq!(
+            describe(&d, &hub, "Ha2"),
+            "Inherited · Matter · Button 1 · Reading lights"
+        );
+    }
+
+    #[test]
+    fn rf_matter_is_never_a_touchscreen_device() {
+        let (hub, mut d) = fixture(2);
+        assert_eq!(d.scope, Scope::Device("1".into()));
+        let cmd = targets(&hub)[0].1.clone();
+        d.scope = Scope::Device(cmd.device.clone());
+        assert!(d.edit(&hub, Action::Toggle(cmd.clone())).is_err());
+        assert!(d.edit(&hub, Action::Bind(cmd.clone())).is_err());
+        assert!(!d.dirty());
+        d.scope = Scope::Default;
+        d.edit(&hub, Action::Bind(cmd)).unwrap();
+        assert_eq!(d.map["devices"], json!({}));
     }
 }

@@ -464,7 +464,7 @@ impl Client {
     fn map_source(
         &self,
         remote: &hng_core::hub::remotes::Remote,
-    ) -> Result<(crate::mapper::Source, Value)> {
+    ) -> Result<(crate::mapper::Source, crate::mapper::PluginState)> {
         let path = if remote.kind == hng_core::hub::remotes::Kind::Ps3 {
             "bt-status"
         } else {

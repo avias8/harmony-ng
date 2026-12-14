@@ -3,14 +3,14 @@
 use super::*;
 use crate::{
     mapper::{Action as Edit, Draft, Source},
-    model::{Command, Hub},
+    model::Hub,
 };
 use p::api::{Call, Method, TIMEOUT};
 use serde_json::json;
 const BAD: &str = "Check the Hub, remote and administrator access, then reopen the mapper.";
 const STALE: &str = "The Hub, remote or assignments changed. Reopen the mapper before saving.";
 const LOST: &str = "Save could not be confirmed. Reopen the mapper to check what was saved.";
-const MATTER: &str = p::matter::MATTER_ID;
+use crate::mapper::matter::MATTER;
 
 #[derive(Clone, PartialEq)]
 pub enum Tab {
@@ -24,12 +24,11 @@ pub struct Editor {
     pub hub: Hub,
     unit: String,
     pub tab: Tab,
-    pub matter_ready: bool,
     pub discard: bool,
     pub blocked: bool,
 }
 
-include!("../../../matter_targets.rs");
+pub(super) use crate::mapper::matter::{matter_device, targets};
 impl Editor {
     pub fn load(link: &Link, remote: &Remote) -> Result<Self> {
         if remote.kind != r::Kind::Ps3 {
@@ -49,29 +48,22 @@ impl Editor {
         .filter(|h| h.admin)
         .ok_or(BAD)?;
 
-        if link.demo {
+        if link.demo && !hub.devices.iter().any(|dev| matter_device(&dev.raw)) {
             let cmds:Vec<_>=(1..=6).map(|i|json!({"name":format!("Button{i}"),"keyCode":format!("PLUGIN:harmony-matter:Button{i}")})).collect();
             hub.devices.push(crate::model::Device::from_row(json!({"id":"demo-matter","plugin":MATTER,"name":"Matter buttons","hideOnRemote":true,"commands":cmds})).unwrap());
         }
         let mut source =
             Source::read(remote, &link.get("/api/bt-status")?).map_err(|e| e.message())?;
         let plugins = link.get("/api/plugins")?;
-        let rows = plugins["plugins"].as_array().ok_or(BAD)?;
         source.installed(&plugins).map_err(|e| e.message())?;
-        let active = link.demo || bridge_ready(rows);
         let map = link.get("/api/remote-mapping")?;
         let mut draft = Draft::open(remote.clone(), source, map, &hub).map_err(|e| e.message())?;
         draft.plugins = Source::plugin_state(&plugins).map_err(|e| e.message())?;
-        draft.target = hub
-            .devices
-            .iter()
-            .find(|d| !matter_device(&d.raw))
-            .map(|d| d.id.clone());
+        draft.plugins.matter_ready |= link.demo;
         Ok(Self {
             draft,
             hub,
             unit,
-            matter_ready: active,
             tab: Tab::Activities,
             discard: false,
             blocked: false,
@@ -86,7 +78,6 @@ impl Editor {
             || self.unit != fresh.unit
             || self.draft.source != fresh.draft.source
             || self.draft.plugins != fresh.draft.plugins
-            || self.matter_ready != fresh.matter_ready
             || self.draft.before != fresh.draft.before
             || !self.hub.activities.iter().map(|a| &a.raw).eq(fresh
                 .hub
@@ -181,16 +172,6 @@ impl Editor {
         format!("{prefix}{text}")
     }
     fn edit(&mut self, action: Edit) -> Result<()> {
-        if let Edit::Bind(ref c) = action {
-            if self
-                .hub
-                .device(&c.device)
-                .is_some_and(|dev| matter_device(&dev.raw))
-                && (!self.matter_ready || !targets(&self.hub).iter().any(|(_, v)| v == c))
-            {
-                return Err("Check Matter in Setup first.".into());
-            }
-        }
         self.draft.edit(&self.hub, action).map_err(|e| e.message())
     }
 }
@@ -406,11 +387,19 @@ mod tests {
     #[test]
     fn dormant_bridge_and_unregistered_art_block_edits() {
         let bridge = json!({"id":MATTER,"enabled":true,"running":true});
-        assert!(bridge_ready(std::slice::from_ref(&bridge)));
-        assert!(!bridge_ready(&[bridge.clone(), bridge]));
+        assert!(
+            Source::plugin_state(&json!({"plugins":[bridge]}))
+                .unwrap()
+                .matter_ready
+        );
+        assert!(
+            !Source::plugin_state(&json!({"plugins":[bridge, bridge]}))
+                .unwrap()
+                .matter_ready
+        );
         let (link, remote) = fixture();
         let mut e = Editor::load(&link, &remote).unwrap();
-        e.matter_ready = false;
+        e.draft.plugins.matter_ready = false;
         let c = targets(&e.hub)[0].1.clone();
         assert!(e.edit(Edit::Bind(c)).is_err());
         let mut plugins = link.get("/api/plugins").unwrap();

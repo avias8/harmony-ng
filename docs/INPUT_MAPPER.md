@@ -26,6 +26,19 @@ remote keys enabled, a compatible bridge checks for paired inputs at startup.
 Older bridges may need a Harmony handset with smart-home keys before buttons
 appear. The editor never creates a Matter device or sets up home automations.
 
+## Harmony handsets in desktop Companion
+
+Select **Default** or an activity, choose a physical key, then select **Matter**.
+For example, in **Try demo**, open the Harmony Companion, choose **Light 2**
+(HA2) and assign **Button 1 · Reading lights**. Under **Movie night**, assign
+**Button 2 · Curtains** instead. **Reset button** on that activity returns to
+the inherited Reading lights assignment. The demo never contacts a bridge.
+
+The button labels come from the device inventory. A missing or stopped bridge
+prevents new Matter assignments. Existing ones remain visible and you can
+still edit other keys. The bridge is excluded from **When browsing a device**
+because its buttons trigger home automations.
+
 ## Touchscreen devices
 
 On an Elite or Ultimate family handset, choose a device under **When browsing

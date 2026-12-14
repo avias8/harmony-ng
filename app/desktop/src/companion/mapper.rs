@@ -7,6 +7,34 @@ use super::{
 use hng_core::hub::remotes::{input::Profile, Family, Kind, Remote, Remotes};
 use serde_json::{json, Value};
 
+pub mod matter {
+    use super::{Command, Hub, Value};
+    pub const MATTER: &str = "harmony-matter";
+    include!("../../../matter_targets.rs");
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct PluginState {
+    pub fingerprint: Value,
+    pub matter_ready: bool,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Target {
+    Activities,
+    Matter,
+    Device(String),
+}
+
+impl Target {
+    pub fn device_id(&self) -> Option<&str> {
+        match self {
+            Self::Device(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 const CHANGED: Error =
     Error::Validation("The Hub, remote or map changed. Close and reopen the mapper.");
 const BAD: Error = Error::Validation("This mapping format can’t be edited safely.");
@@ -35,22 +63,25 @@ impl Source {
         status["role"] == "admin" && Self::unit_id(status) == Some(unit)
     }
 
-    pub fn plugin_state(plugins: &Value) -> Result<Value> {
+    pub fn plugin_state(plugins: &Value) -> Result<PluginState> {
         let rows = plugins["plugins"].as_array().ok_or(BAD)?;
-        Ok(Value::Array(
-            rows.iter()
-                .map(|p| {
-                    json!([
-                        p["id"],
-                        p["version"],
-                        p["enabled"],
-                        p["running"],
-                        p["compatible"],
-                        p["manifest"]
-                    ])
-                })
-                .collect(),
-        ))
+        Ok(PluginState {
+            matter_ready: matter::bridge_ready(rows),
+            fingerprint: Value::Array(
+                rows.iter()
+                    .map(|p| {
+                        json!([
+                            p["id"],
+                            p["version"],
+                            p["enabled"],
+                            p["compatible"],
+                            p["running"],
+                            p["manifest"]
+                        ])
+                    })
+                    .collect(),
+            ),
+        })
     }
 
     pub fn read(remote: &Remote, status: &Value) -> Result<Self> {
@@ -178,9 +209,9 @@ pub struct Draft {
     pub map: Value,
     pub scope: Scope,
     pub selected: String,
-    pub target: Option<String>,
+    pub target: Target,
     pub saved: bool,
-    pub plugins: Value,
+    pub plugins: PluginState,
     pub initial_inventory: Value,
 }
 
@@ -236,7 +267,11 @@ impl Draft {
             _ if remote.kind == Kind::Ps3 => "play".into(),
             _ => "Play".into(),
         };
-        let target = hub.devices.first().map(|d| d.id.clone());
+        let target = hub
+            .devices
+            .iter()
+            .find(|d| !matter::matter_device(&d.raw))
+            .map(|d| d.id.clone());
         let scope = if remote.touchscreen.is_none() {
             Scope::Default
         } else {
@@ -249,9 +284,9 @@ impl Draft {
             map,
             scope,
             selected,
-            target,
+            target: target.map_or(Target::Activities, Target::Device),
             saved: false,
-            plugins: Value::Null,
+            plugins: PluginState::default(),
             initial_inventory: Self::inventory(hub),
         })
     }
@@ -389,7 +424,7 @@ impl Draft {
         let screen = match &self.scope {
             Scope::Device(id) => Some(
                 hub.device(id)
-                    .filter(|_| self.remote.touchscreen.is_some())
+                    .filter(|d| self.remote.touchscreen.is_some() && !matter::matter_device(&d.raw))
                     .ok_or(CHANGED)?,
             ),
             Scope::Activity(id) if hub.activity(id).is_none() || !possible(id, 32) => {
@@ -415,6 +450,12 @@ impl Draft {
                     || !self.can_map(d, &cmd)
                 {
                     return Err(UNSUPPORTED);
+                }
+                if matter::matter_device(&d.raw)
+                    && (!self.plugins.matter_ready
+                        || !matter::targets(hub).iter().any(|(_, c)| c == &cmd))
+                {
+                    return Err(Error::Validation("Check Matter in Setup first."));
                 }
                 let mut row = cmd.body();
                 row["action"] = json!("device_cmd");
@@ -786,6 +827,42 @@ mod tests {
         assert!(d.edit(&h, Action::Toggle(cmd(&h, "1", "Play"))).is_err());
         assert!(d.map.get("devices").is_none());
     }
+    #[test]
+    fn unavailable_bridges_and_invalid_targets_cannot_replace_a_saved_rf_key() {
+        let mut h = demo::home();
+        h.devices.push(Device::from_row(json!({"id":"42","type":"plugin:harmony-matter","commands":[
+            {"name":"Button1"},{"name":"Button2","keyCode":"PLUGIN:other:Button2"},{"name":"PowerOn"}
+        ]})).unwrap());
+        let mut d = draft(
+            &h,
+            Kind::Rf { slot: 1 },
+            json!({"activities":{"-1":{"Ha2":{"deviceId":"42","command":"Button1"}}}}),
+        );
+        d.selected = "Ha2".into();
+        let bridge = json!({"id":"harmony-matter","running":true,"enabled":true});
+        for rows in [
+            json!([]),
+            json!([bridge, bridge]),
+            json!([{"id":"harmony-matter","running":false,"enabled":true}]),
+            json!([{"id":"harmony-matter","running":true,"enabled":false}]),
+            json!([{"id":"harmony-matter","running":true,"enabled":true,"compatible":false}]),
+        ] {
+            d.plugins = Source::plugin_state(&json!({"plugins":rows})).unwrap();
+            assert!(d.edit(&h, Action::Bind(cmd(&h, "42", "Button1"))).is_err());
+            assert!(!d.dirty());
+        }
+        d.plugins = Source::plugin_state(&json!({"plugins":[bridge]})).unwrap();
+        for invalid in ["Button2", "PowerOn"] {
+            assert!(d.edit(&h, Action::Bind(cmd(&h, "42", invalid))).is_err());
+            assert!(!d.dirty());
+        }
+        d.plugins = PluginState::default();
+        d.selected = "Ha3".into();
+        d.edit(&h, Action::Bind(cmd(&h, "1", "Menu"))).unwrap();
+        assert_eq!(d.binding("Ha2")["command"], "Button1");
+        assert_eq!(d.binding("Ha3")["command"], "Menu");
+    }
+
     #[test]
     fn rf_slot_reuse_does_not_identify_a_new_handset_as_the_old_one() {
         let h = demo::home();

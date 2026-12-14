@@ -1,4 +1,4 @@
-fn bridge_ready(plugins: &[Value]) -> bool {
+pub(super) fn bridge_ready(plugins: &[Value]) -> bool {
     let mut bridge = plugins.iter().filter(|p| p["id"] == MATTER);
     bridge
         .next()

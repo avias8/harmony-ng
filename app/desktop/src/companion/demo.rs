@@ -6,6 +6,13 @@ use crate::{
 use serde_json::{json, Value};
 
 pub use hng_desktop::demo_home::home;
+pub fn matter_buttons() -> crate::model::Device {
+    crate::model::Device::from_row(json!({
+        "id":"demo-matter","plugin":"harmony-matter","name":"Matter buttons","hideOnRemote":true,
+        "commands":[{"name":"Button1","label":"Reading lights"},{"name":"Button2","label":"Curtains"}]
+    })).unwrap()
+}
+
 pub fn save(hub: &mut Hub, draft: &Draft) -> Result<(), &'static str> {
     let mut devices: Vec<_> = hub.devices.iter().map(|d| d.raw.clone()).collect();
     let mut activities: Vec<_> = hub.activities.iter().map(|a| a.raw.clone()).collect();

@@ -644,7 +644,9 @@ impl Companion {
         self.form.reset(cx);
         self.saved = None;
         self.forget = None;
-        self.replace(demo::home(), true);
+        let mut home = demo::home();
+        home.devices.push(demo::matter_buttons());
+        self.replace(home, true);
         window.focus(&self.pad, cx);
         cx.notify();
     }
