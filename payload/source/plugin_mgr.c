@@ -1166,6 +1166,13 @@ int plugin_mgr_uninstall(const char *plugin_id) {
         pthread_mutex_unlock(&s_install_lock);
         return -1;
     }
+    {
+        char leftover[300];
+        snprintf(leftover, sizeof(leftover), "%s/.%s.new", HARMONY_PLUGINS_DIR, plugin_id);
+        delete_dir_recursive(leftover);
+        snprintf(leftover, sizeof(leftover), "%s/.%s.old", HARMONY_PLUGINS_DIR, plugin_id);
+        delete_dir_recursive(leftover);
+    }
     delete_dir_recursive(plug_dir);
     busy_drop(plugin_id);
     ipv6_marker_refresh();
@@ -1216,6 +1223,9 @@ static int plugin_space(uint64_t need, char *err, size_t cap) {
 }
 
 #include "plugin_migration.h"
+
+static void recover_replaced_dir(const char *id);
+#define START_FAILED_MARK ".start-failed"
 
 static cJSON *installed_source(const char *plugin_id);
 static int proxy_source(const char *id, const char *version, const char *sha,
@@ -1271,17 +1281,20 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     snprintf(old_dir, sizeof(old_dir), "%s/.%s.old", HARMONY_PLUGINS_DIR, plug_id);
     mkdir(HARMONY_PLUGIN_ROOT, 0755);
     mkdir(HARMONY_PLUGINS_DIR, 0755);
+    /* The install and per-plugin locks protect recovery renames as well as replacement. */
+    if (!busy_take(plug_id)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "The plugin is being started or stopped; try again");
+        return PLUGIN_ERR_BUSY;
+    }
+    recover_replaced_dir(plug_id);
     struct stat st;
     int had_old = lstat(dest_dir, &st) == 0;
     if ((had_old ? !S_ISDIR(st.st_mode) : errno != ENOENT) ||
         !lstat(old_dir, &st) || errno != ENOENT || !lstat(new_dir, &st) || errno != ENOENT ||
         pm_pending(plug_id)) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "A previous plugin update needs recovery");
+        busy_drop(plug_id);
+        if (err_msg) snprintf(err_msg, err_msg_sz, "A previous plugin update could not be recovered; check the plugin folder and try again");
         return -1;
-    }
-    if (!busy_take(plug_id)) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "The plugin is being started or stopped; try again");
-        return PLUGIN_ERR_BUSY;
     }
     int rc = -1;
     int was_disabled = had_old && !is_plugin_enabled(plug_id);
@@ -1344,10 +1357,20 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         edit.tree = NULL; /* the store took ownership */
     }
     if (start && do_start(plug_id) != 0) {
-        if (migrated && pm_revert(&edit)) goto recovery;
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Could not activate the new plugin");
-        if (rename(dest_dir, new_dir)) goto recovery;
-        goto restore_old;
+        if (!had_old) {
+            if (migrated && pm_revert(&edit)) goto recovery;
+            printf("[!] Plugin '%s' was installed but could not start\n", plug_id);
+        } else {
+            char mark[300];
+            if (migrated && pm_revert(&edit)) goto recovery;
+            if (err_msg) snprintf(err_msg, err_msg_sz, "The new version could not start; the installed version was put back");
+            snprintf(mark, sizeof(mark), "%s/" START_FAILED_MARK, dest_dir);
+            if (atomic_file_write(mark, "", 0)) {
+                printf("[!] Plugin '%s': could not write %s; rolling back anyway\n", plug_id, START_FAILED_MARK);
+            }
+            if (rename(dest_dir, new_dir)) goto recovery;
+            goto restore_old;
+        }
     }
     if (pm_clear(&edit)) goto recovery;
     if (had_old) delete_dir_recursive(old_dir);
@@ -1382,6 +1405,49 @@ done:
  * before the first rename. Without .<id>.old it is a first install cut during its copy
  * (half the files, maybe a cut script) and goes. Puts a version back in place, then removes
  * what is left. */
+static int start_failed(const char *dir) {
+    char mark[300];
+    snprintf(mark, sizeof(mark), "%s/" START_FAILED_MARK, dir);
+    return access(mark, F_OK) == 0;
+}
+
+static void recover_replaced_dir(const char *id) {
+    char dest[256], nw[256], old[256];
+    snprintf(dest, sizeof(dest), "%s/%s", HARMONY_PLUGINS_DIR, id);
+    snprintf(nw, sizeof(nw), "%s/.%s.new", HARMONY_PLUGINS_DIR, id);
+    snprintf(old, sizeof(old), "%s/.%s.old", HARMONY_PLUGINS_DIR, id);
+    if (pm_recover(id, dest, nw, old)) return;
+    struct stat st;
+    if (lstat(dest, &st) != 0) {
+        if (errno != ENOENT) return;
+        if (!lstat(old, &st)) {
+            if (!S_ISDIR(st.st_mode)) {
+                unlink(old);
+                delete_dir_recursive(nw);
+                return;
+            }
+            /* a marked .new is a version that did not start: the installed one goes back */
+            int ready = !lstat(nw, &st) && S_ISDIR(st.st_mode) && !start_failed(nw);
+            if ((!ready || rename(nw, dest)) && rename(old, dest)) return;
+            atomic_file_sync_dir(dest);
+            printf("[*] Plugin '%s' put back in place after an interrupted install\n", id);
+        } else {
+            if (errno == ENOENT) delete_dir_recursive(nw);
+            return;
+        }
+    } else if (!S_ISDIR(st.st_mode)) {
+        return;
+    } else if (start_failed(dest) && !lstat(old, &st) && S_ISDIR(st.st_mode)) {
+        /* cut after the mark, before the version that did not start left <id> */
+        delete_dir_recursive(nw);
+        if (rename(dest, nw) || rename(old, dest)) return;
+        atomic_file_sync_dir(dest);
+        printf("[*] Plugin '%s': the installed version put back after a failed update\n", id);
+    }
+    delete_dir_recursive(nw);
+    delete_dir_recursive(old);
+}
+
 static void recover_replaced_dirs(void) {
     char names[32][80];
     int n = 0;
@@ -1399,28 +1465,7 @@ static void recover_replaced_dirs(void) {
     for (int i = 0; i < n; i++) {
         char id[80];
         snprintf(id, sizeof(id), "%.*s", (int)strlen(names[i]) - 5, names[i] + 1);
-        if (!is_safe_plugin_id(id)) continue;
-        char dest[256], nw[256], old[256];
-        snprintf(dest, sizeof(dest), "%s/%s", HARMONY_PLUGINS_DIR, id);
-        snprintf(nw, sizeof(nw), "%s/.%s.new", HARMONY_PLUGINS_DIR, id);
-        snprintf(old, sizeof(old), "%s/.%s.old", HARMONY_PLUGINS_DIR, id);
-        struct stat st;
-        if (pm_recover(id, dest, nw, old)) continue;
-        if (lstat(dest, &st) != 0) {
-            if (errno != ENOENT) continue;
-            if (!lstat(old, &st)) {
-                if (!S_ISDIR(st.st_mode)) continue;
-                int ready = !lstat(nw, &st) && S_ISDIR(st.st_mode);
-                if ((!ready || rename(nw, dest)) && rename(old, dest)) continue;
-                atomic_file_sync_dir(dest);
-                printf("[*] Plugin '%s' put back in place after an interrupted install\n", id);
-            } else {
-                if (errno == ENOENT) delete_dir_recursive(nw);
-                continue;
-            }
-        } else if (!S_ISDIR(st.st_mode)) continue;
-        delete_dir_recursive(nw);
-        delete_dir_recursive(old);
+        if (is_safe_plugin_id(id)) recover_replaced_dir(id);
     }
 }
 

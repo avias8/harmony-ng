@@ -274,7 +274,6 @@ static void test_remote_input(void) {
     assert(plugin_mgr_is_running(BD_INPUT_ID));
     printf("[+] Remote profile install, stop, disabled update, validation, removal and restore passed.\n");
 }
-
 #ifdef PLUGIN_UPDATE_TESTS
 #include "plugin_update_cases.h"
 #endif
@@ -293,7 +292,11 @@ int main(void) {
 
 #ifdef PLUGIN_UPDATE_TESTS
     test_space_updates();
+    test_update_rules();
     test_config_updates();
+#ifdef PLUGIN_UPDATE_TESTS_ONLY
+    return 0;
+#endif
     if (getenv("HNG_ONLY_PLUGIN_UPDATES")) return 0;
 #endif
 
@@ -970,6 +973,10 @@ int main(void) {
         usleep(300000); /* its stop waits 1 s for a leader that ignores SIGTERM */
         assert(plugin_mgr_set_enabled("slowstop", 0) == PLUGIN_ERR_BUSY);
         assert(access(ROOT "/plugins/slowstop/disabled", F_OK) != 0);
+        {   FILE *lf = fopen(ROOT "/plugins/.slowstop.old", "w"); assert(lf); fputs("x", lf); fclose(lf);
+            int brc = plugin_mgr_install_archive("/tmp/test_slowstop.tar.gz", NULL, err, sizeof(err));
+            assert(brc == PLUGIN_ERR_BUSY && !access(ROOT "/plugins/.slowstop.old", F_OK));
+            unlink(ROOT "/plugins/.slowstop.old"); }
         pthread_join(t, NULL);
         assert(t_rc == 0 && plugin_mgr_is_running("slowstop"));
     }
