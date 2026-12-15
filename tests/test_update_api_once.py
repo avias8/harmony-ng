@@ -63,7 +63,8 @@ def main():
     uptime = os.path.join(flag_dir, "uptime")
     channel = os.path.join(flag_dir, "update_channel")
     conf = os.path.join(flag_dir, "update_state.conf")
-    env = {"HARMONY_TEST_UPDATING_FLAG": flag, "HARMONY_TEST_UPDATE_STATE": state, "HARMONY_TEST_UPDATE_LOG": log,
+    health = state + ".health"
+    env = {"HARMONY_TEST_UPDATE_HEALTH": health, "HARMONY_TEST_UPDATING_FLAG": flag, "HARMONY_TEST_UPDATE_STATE": state, "HARMONY_TEST_UPDATE_LOG": log,
            "HARMONY_TEST_UPTIME_FILE": uptime, "HARMONY_TEST_UPDATE_CHANNEL": channel,
            "HARMONY_TEST_UPDATE_CONF": conf}
 
@@ -81,6 +82,12 @@ def main():
             st, r = hub.http_get("/api/update-status")
             check(st == 200 and r.get("update_state") == "idle" and r.get("updating") is False,
                   "status before any update: idle", (st, r))
+            check("last_update_health" not in r, "no invented restart result", r)
+            write(health, '{"state":"failed","version":"4.0.5","reason":"unreachable"}\n')
+            st, r = hub.http_get("/api/update-status")
+            check(r.get("last_update_health", {}).get("reason") == "unreachable"
+                  and r["update_state"] == "idle", "prior failure separate from live state", r)
+            os.unlink(health)
             st, r = hub.http_post("/api/update-apply", {})
             check(st == 200 and r.get("status") == "applying", "first apply starts", (st, r))
             check(os.path.exists(flag), "the updating flag is set")

@@ -4739,6 +4739,12 @@ paths:
       tags:
         - Updates & Maintenance
       summary: Firmware & software version details
+      description: |
+        last_update_health is optional and independent of the current update_state.
+        It records the last OTA service restart, including version, run, attempts,
+        timestamp (Unix seconds), state (pending, healthy or failed) and reason.
+        A healthy result confirms the expected daemon on local port 8089.
+        It does not test the Wi-Fi connection from another device.
       responses:
         '200':
           description: Version metadata
