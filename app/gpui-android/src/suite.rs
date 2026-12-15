@@ -10,6 +10,34 @@ enum Suite {
 }
 
 impl Suite {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let back = hng_android_platform::back_events();
+        cx.spawn(async move |this, cx| {
+            while back.recv().await.is_ok() {
+                if this
+                    .update(cx, |suite, cx| match suite {
+                        Suite::Companion(view) => view.update(cx, |v, cx| v.android_back(cx)),
+                        Suite::Setup(view) => view.update(cx, |v, cx| v.android_back(cx)),
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let root = cx.weak_entity();
+        cx.on_app_lifecycle(move |phase, cx| {
+            let _ = root.update(cx, |suite, cx| {
+                if let Suite::Companion(view) = suite {
+                    view.update(cx, |v, cx| v.android_lifecycle(phase, cx));
+                }
+            });
+        })
+        .detach();
+        Self::companion(window, cx)
+    }
+
     fn companion(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = cx.new(|cx| HngApp::new(window, cx));
         cx.subscribe_in(&view, window, |this, _, _: &Switch, window, cx| {
@@ -59,7 +87,7 @@ pub fn android_main(app: gpui_platform_android::AndroidApp) {
                 hng_companion::bind_keys(cx);
                 hng_setup::bind_keys(cx);
                 cx.open_window(WindowOptions::default(), |window, cx| {
-                    cx.new(|cx| Suite::companion(window, cx))
+                    cx.new(|cx| Suite::new(window, cx))
                 })
                 .detach_and_log_err(cx);
                 cx.activate(true);

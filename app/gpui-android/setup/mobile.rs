@@ -1,12 +1,12 @@
 //! Android landing page. Setup jobs continue through the shared desktop state machine.
 use super::*;
-use hng_android_platform::{Switch, interact, owner, usb};
+use hng_android_platform::{interact, owner, usb, Switch};
 
 #[derive(Default)]
 pub(super) struct State {
     runtime: Option<Result<usize, &'static str>>,
     key: bool,
-    busy: bool,
+    pub(super) busy: bool,
     notice: Option<String>,
 }
 
@@ -161,5 +161,153 @@ impl Setup {
             });
         })
         .detach();
+    }
+}
+
+impl Setup {
+    pub fn android_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(panel) = &self.gear {
+            panel.update(cx, |p, cx| p.android_back(cx));
+            return;
+        }
+        if self.mobile.busy
+            || self.install.running
+            || self.maintain.run.running
+            || self.maintain.looking
+            || self.copying_stock()
+            || matches!(self.wifi.attempt, Attempt::Running { .. })
+        {
+            return;
+        }
+        if self.flow.is_none() {
+            if self.managing {
+                self.managing = false;
+                cx.notify();
+            } else {
+                cx.emit(Switch);
+            }
+        } else if self.stock_backup.is_none() && self.step == 0 {
+            self.go_start(cx);
+        } else {
+            // Later steps have context-specific Cancel, Stop here or Back
+            // controls. Back must never imply installation consent.
+            hng_android_platform::hint("Use the controls on this step to go back or stop.");
+        }
+    }
+}
+
+use hng_core::hub::{stock_export, unit_id::UnitId};
+
+impl Setup {
+    pub(super) fn export_settings(
+        &mut self,
+        receipt: stock_export::Receipt,
+        unit: UnitId,
+        cx: &mut Context<Self>,
+    ) {
+        if self.mobile.busy {
+            return;
+        }
+        self.mobile.busy = true;
+        cx.spawn(async move |view, cx| {
+            let checked = cx.background_spawn(async move {
+                receipt.verify(unit).ok()?;
+                receipt.path().to_str().map(str::to_owned)
+            }).await;
+            let message = if let Some(path) = checked {
+                interact("backup-save", "Save settings", path.as_bytes()).await.map(|v| {
+                    if v.as_slice() == [1] { "ZIP copy verified. Keep it in a private location." }
+                    else { "Couldn’t verify this copy. Discard it and try again. The original is safe." }
+                })
+            } else { Some("The backup changed. Retry the backup before exporting.") };
+            let _ = view.update(cx, |this, cx| {
+                this.mobile.busy = false;
+                if let Some(message) = message { hng_android_platform::hint(message); }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn import_settings(&mut self, cx: &mut Context<Self>) {
+        use hng_core::hub::system::Mode;
+        if self.mobile.busy
+            || self.maintain.run.running
+            || self.flow != Some(Flow::Recover)
+            || self.backend != Backend::Usb
+        {
+            return;
+        }
+        let Some(info) = self.maintain.info.clone().filter(|h| h.mode == Mode::Stock) else {
+            return;
+        };
+        let Some(unit) = info.unit else { return };
+        self.mobile.busy = true;
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let result = if let Some(bytes) = interact("backup-open", "Check settings", &[]).await {
+                Some(
+                    cx.background_spawn(async move {
+                        stage_settings(&bytes, unit)?;
+                        Ok::<_, &'static str>(maintain::stock_backups(Backend::Usb, &info))
+                    })
+                    .await,
+                )
+            } else {
+                None
+            };
+            let _ = view.update(cx, |this, cx| {
+                this.mobile.busy = false;
+                if this.flow == Some(Flow::Recover)
+                    && this.maintain.info.as_ref().and_then(|h| h.unit) == Some(unit)
+                {
+                    match result {
+                        Some(Ok(list)) => {
+                            this.maintain.stock_backups = list;
+                            this.maintain.recovery = None;
+                            this.maintain.picked = 0;
+                            hng_android_platform::hint(
+                                "Verified settings added. Review the backup before restoring.",
+                            );
+                        }
+                        Some(Err(error)) => hng_android_platform::hint(error),
+                        None => {}
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+fn stage_settings(bytes: &[u8], unit: UnitId) -> Result<(), &'static str> {
+    use std::{fs, path::Path};
+    const INVALID: &str = "Choose an intact Harmony-NG settings ZIP from this Hub.";
+    let path = Path::new(std::str::from_utf8(bytes).map_err(|_| INVALID)?);
+    let dir = path.parent().ok_or(INVALID)?;
+    let files = hng_android_platform::files().ok_or(INVALID)?;
+    if dir.parent() != Some(files.as_path())
+        || !dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.starts_with("settings-import-"))
+        || !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+    {
+        return Err(INVALID);
+    }
+    let result = stock_backup::private_root()
+        .map_err(|_| INVALID)
+        .and_then(|root| stock_export::import_export(path, unit, &root).map_err(|_| INVALID));
+    let _ = fs::remove_file(path.with_extension("tar.sha256"));
+    let _ = fs::remove_file(path);
+    let _ = fs::remove_dir(dir);
+    result.map(|_| ())
+}
+
+pub(super) fn example() -> Option<String> {
+    if cfg!(feature = "lab") {
+        hng_android_platform::example()
+    } else {
+        None
     }
 }

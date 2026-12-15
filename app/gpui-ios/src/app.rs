@@ -8,7 +8,7 @@ use crate::android::TextContentType;
 #[cfg(not(target_os = "android"))]
 use gpui::TextContentType;
 use gpui::{
-    Animation, AnimationExt, AnyElement, ClickEvent, ClipboardItem, Context, Div, ElementId,
+    Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId,
     Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, SharedString,
     Stateful, Subscription, Task, Window, div, ease_out_quint, prelude::*, px,
 };
@@ -561,6 +561,9 @@ impl HngApp {
     }
 
     fn show_sign_in(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "android")]
+        { self.equipment = None; }
+        self.signing_in = false;
         self.access_generation += 1;
         self.leave_remote();
         self.home = Default::default();
@@ -1468,7 +1471,10 @@ impl HngApp {
         text.push('\n');
         text.push_str(&problem.text());
         text.push('\n');
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        if !crate::platform_actions::copy(cx, text) {
+            self.show_snack("Clipboard unavailable.", true, cx);
+            return;
+        }
         self.show_snack("Copied the problem", false, cx);
     }
 
@@ -1492,7 +1498,10 @@ impl HngApp {
             this.update(cx, |this, cx| {
                 this.reporting = false;
                 let report = this.problems.report(&this.report_context(), log.as_deref());
-                cx.write_to_clipboard(ClipboardItem::new_string(report));
+                if !crate::platform_actions::copy(cx, report) {
+                    this.show_snack("Clipboard unavailable.", true, cx);
+                    return;
+                }
                 this.show_snack(
                     if log.is_some() {
                         "Copied the report, with the end of the Hub's log"
@@ -1582,6 +1591,11 @@ impl HngApp {
         cx: &mut Context<Self>,
     ) {
         if self.screen != Screen::Remote || self.sheet.is_some() || self.home_open || held {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if keystroke.key == "escape" {
+            if down { self.android_back(cx); }
             return;
         }
         let Some(key) = keyboard_key(keystroke) else {

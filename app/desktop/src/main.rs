@@ -287,6 +287,10 @@ impl Setup {
             _work: Vec::new(),
         };
         if backend == Backend::Simulated {
+            #[cfg(target_os = "android")]
+            if let Some(example) = mobile::example() {
+                setup.open_on(&example, window, cx);
+            }
             if let Some(state) = std::env::var_os("HNG_DEMO") {
                 setup.open_on(&state.to_string_lossy(), window, cx);
             }
@@ -1939,7 +1943,7 @@ impl Setup {
                             "open-web-ui",
                             "Advanced web settings",
                             cx,
-                            move |_, _, cx| cx.open_url(&url),
+                            move |_, _, cx| hng_desktop::platform_actions::open(cx, &url),
                         )
                         .into_any_element()
                     }),
@@ -2148,7 +2152,7 @@ fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement 
                     .cursor_pointer()
                     .hover(|style| style.bg(theme::primary_container()))
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                        hng_desktop::platform_actions::copy(cx, copied.clone());
                     }))
                     .child("Copy"),
             )

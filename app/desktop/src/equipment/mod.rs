@@ -145,6 +145,30 @@ impl Panel {
         }
         panel
     }
+    #[cfg(target_os = "android")]
+    pub fn android_back(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_some() { return; }
+        match &mut self.screen {
+            Screen::Overview => cx.emit(Event::Close),
+            Screen::Input(e) if e.discard => { e.discard = false; cx.notify(); }
+            Screen::Input(e) if e.page == input::Page::Assign && !e.blocked => {
+                e.page = input::Page::Photo;
+                cx.notify();
+            }
+            Screen::Input(e) if e.draft.dirty() && !e.blocked => {
+                e.discard = true;
+                cx.notify();
+            }
+            Screen::Models(..) => self.browse(None, cx),
+            Screen::Review(..) if self.model_list.is_some() => {
+                if let Some((brand, models)) = self.model_list.take() {
+                    self.go(Screen::Models(brand, models), cx);
+                }
+            }
+            _ if self.devices.is_none() && self.hands.is_none() => self.reload(cx),
+            _ => self.go(Screen::Overview, cx),
+        }
+    }
     pub fn changed(&self) -> bool {
         self.changed
     }

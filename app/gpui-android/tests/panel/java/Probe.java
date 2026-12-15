@@ -24,9 +24,14 @@ public final class Probe extends Instrumentation {
         Bundle result = new Bundle();
         try {
             String pkg = getTargetContext().getPackageName();
-            Activity a = startActivitySync(new Intent(Intent.ACTION_MAIN)
-                .setClassName(pkg, "io.github.avias8.harmonyng.android.HarmonyActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            Thread.sleep(2200);
+            Intent intent = new Intent(Intent.ACTION_MAIN)
+                .setClassName(pkg, "io.github.avias8.harmonyng.android.HarmonyActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (pkg.endsWith(".lab") && args.containsKey("example")) {
+                intent.putExtra("example", args.getString("example"));
+            }
+            Activity a = startActivitySync(intent);
+            runOnMainSync(() -> a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+            Thread.sleep(1700);
             for (String step : args.getString("steps", "shot-home").split(",")) {
                 String[] parts = step.split("-");
                 switch (parts[0]) {
@@ -81,7 +86,7 @@ public final class Probe extends Instrumentation {
             field.setText(text);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         });
-        Thread.sleep(650);
+        Thread.sleep(420);
     }
 
     private static final String TEST_ID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -148,12 +153,25 @@ public final class Probe extends Instrumentation {
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             sendPointerSync(event);
             event.recycle();
-            Thread.sleep(moves == 0 ? 85 : 23);
+            Thread.sleep(moves == 0 ? 60 : 22);
         }
-        Thread.sleep(800);
+        Thread.sleep(380);
     }
 
     private void capture(Activity a, String name) throws Exception {
+        // Horizon may be resuming the panel after proximity sleep.
+        for (int i = 0; i < 6; i++) {
+            try {
+                copyFrame(a, name);
+                return;
+            } catch (IOException e) {
+                if (i == 5) throw e;
+                Thread.sleep(350);
+            }
+        }
+    }
+
+    private void copyFrame(Activity a, String name) throws Exception {
         if (!name.matches("[A-Za-z0-9_]+")) throw new IllegalArgumentException("Bad file name");
         View v = a.getWindow().getDecorView();
         Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);

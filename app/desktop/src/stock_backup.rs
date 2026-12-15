@@ -206,7 +206,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
                 }
                 last = Some(tenth);
                 let what = if method == Method::ComputerArchive {
-                    "Creating the TAR on this computer"
+                    "Creating the TAR on this device"
                 } else {
                     "Reading the Hub’s TAR"
                 };
@@ -223,8 +223,10 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
             export::export(&mut remote,unit,&dir,&mut notify)
         }
         Backend::Simulated=>{
-            #[cfg(not(test))]
+            #[cfg(all(not(test),not(target_os="android")))]
             let dir=std::env::temp_dir().join("Harmony-NG Preview").join("Simulated Hub");
+            #[cfg(all(not(test),target_os="android"))]
+            let dir=private_root()?.join("Preview");
             #[cfg(test)]
             let dir=tests::fixture_dir();
             let case=match selected.rehearsal {
@@ -596,21 +598,38 @@ impl Setup {
                 let demo=saved.selected.backend==Backend::Simulated;
                 let method=match r.method(){
                     export::Method::HubArchive=>"TAR from the Hub",
-                    export::Method::ComputerArchive=>"TAR built on this computer",
+                    export::Method::ComputerArchive=>"TAR built on this device",
                 };
                 let dirs=if r.empty_cache(){"/data checked · /cache confirmed empty"}else{"/cache and /data checked"};
                 let size=if r.bytes()<1_048_576 {format!("{} KiB",r.bytes().div_ceil(1024))}else{format!("{:.1} MiB",r.bytes() as f64/1_048_576.)};
                 let summary=format!("{dirs}\n{method}  ·  {size}  ·  {} entries",r.entries());
+                #[cfg(not(target_os="android"))]
                 let show=if cfg!(windows){"Show in File Explorer"}else if cfg!(target_os="macos"){"Show in Finder"}else{"Show in folder"};
+                #[cfg(not(target_os="android"))]
                 let clipboard=path.to_string_lossy().into_owned();
-                let body=div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::live(),"Archive and SHA-256 verified",summary))
-                    .child(div().flex().flex_col().p_4().rounded_lg().gap_2().bg(theme::card())
+                #[cfg(not(target_os="android"))]
+                let location=div().flex().flex_col().gap_2()
                         .child(div().font_weight(FontWeight::MEDIUM).child(if demo{"Simulated file location"}else{"Saved on this computer"}))
                         .child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::text_variant()).child(wrapped_path(&path)))
                         .child(div().flex().flex_wrap().gap_2()
                             .child(secondary_button("backup-reveal",show,cx,move|_,_,cx|cx.reveal_path(&path)))
-                            .child(secondary_button("backup-copy-path","Copy path",cx,move|_,_,cx|cx.write_to_clipboard(ClipboardItem::new_string(clipboard.clone()))))))
+                            .child(secondary_button("backup-copy-path","Copy path",cx,move|_,_,cx|cx.write_to_clipboard(ClipboardItem::new_string(clipboard.clone())))));
+                #[cfg(target_os="android")]
+                let location = {
+                    let receipt = r.clone();
+                    let unit = saved.selected.unit().ok();
+                    div().flex().flex_col().gap_2()
+                        .child(div().font_weight(FontWeight::MEDIUM).child(if demo { "Sample saved in this app" } else { "Saved privately in this app" }))
+                        .child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::text_variant()).child(wrapped_path(Path::new(path.file_name().unwrap_or_default()))))
+                        .child("Uninstalling deletes app storage. A ZIP copy contains sensitive settings. Save it somewhere private.")
+                        .child(secondary_button("backup-export","Save verified ZIP copy",cx,move|view,_,cx| {
+                            if let Some(unit) = unit { view.export_settings(receipt.clone(), unit, cx); }
+                        }))
+                };
+                let body=div().flex().flex_col().gap_3()
+                    .child(notice_card(theme::live(),"Archive and SHA-256 verified",summary))
+                    .child(div().flex().flex_col().p_4().rounded_lg().gap_2().bg(theme::card())
+                        .child(location))
                     .child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::text_variant())
                         .child("Keep the TAR and its .sha256 file together in a private location. This copy covers settings. A full firmware recovery image is separate."));
                 let ready=self.backup_target().is_some_and(|t|saved.selected.matches(&t,self.backend));

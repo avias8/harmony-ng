@@ -874,6 +874,8 @@ impl Setup {
         else {
             return;
         };
+        #[cfg(target_os = "android")]
+        if self.mobile.busy { return; }
         if self.maintain.run.running || self.step != WORK || self.upgrade.is_some() {
             return;
         }
@@ -1110,10 +1112,18 @@ impl Setup {
         let m = &self.maintain;
         let recoveries = m.recoveries();
         let mut content = div().flex().flex_col().gap_3();
+        #[cfg(target_os = "android")]
+        if self.backend == Backend::Usb && info.mode == Mode::Stock && info.unit.is_some() {
+            content = content.child(secondary_button("settings-load", "Import verified settings ZIP", cx,
+                |this, _, cx| this.import_settings(cx)));
+        }
         if recoveries.is_empty() {
             content = content.child(problem_card(
                 "No verified backups found for this Hub".to_owned(),
                 match info.mode {
+                    _ if cfg!(target_os = "android") => {
+                        "Only backups in this app that match the selected Hub can be restored."
+                    }
                     _ if cfg!(target_os = "linux") => {
                         "Setup looks in your private Harmony-NG state folder, normally ~/.local/state/harmony-ng/backups. Only matching backups are shown."
                     }
@@ -1402,7 +1412,7 @@ impl Setup {
                         if this.backend == Backend::Simulated {
                             this.go_start(cx);
                         } else if let Some(url) = &web_ui {
-                            cx.open_url(url);
+                            hng_desktop::platform_actions::open(cx, url);
                         }
                     },
                 ),

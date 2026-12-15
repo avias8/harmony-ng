@@ -96,7 +96,7 @@ impl Panel {
             .id(ElementId::Name(key.into()))
             .role(Role::Button)
             .aria_label(label.clone())
-            .min_h(px(36.))
+            .min_h(px(if cfg!(target_os = "android") { 48. } else { 36. }))
             .flex_none()
             .justify_center()
             .rounded(px(10.))
@@ -369,7 +369,7 @@ impl Panel {
                     }
                     let mut actions = row();
                     if rmt.kind == r::Kind::Ps3
-                        || ((!self.setup || (cfg!(target_os = "macos") && !self.link.demo))
+                        || ((!self.setup || cfg!(target_os = "android") || (cfg!(target_os = "macos") && !self.link.demo))
                             && can_map(rmt))
                     {
                         let rmt = rmt.clone();
@@ -387,7 +387,7 @@ impl Panel {
                                     };
                                     return s.apple_sheet(slot, cx);
                                 }
-                                if rmt.kind == r::Kind::Ps3 {
+                                if rmt.kind == r::Kind::Ps3 || cfg!(target_os = "android") {
                                     s.map_input(rmt.clone(), cx)
                                 } else {
                                     cx.emit(Event::Map(rmt.clone()))
@@ -977,7 +977,7 @@ impl Panel {
         }
         if self.link.demo {
             top = top.child(tag("Preview · Simulated Hub", false))
-        } else {
+        } else if self.wide || !cfg!(target_os = "android") {
             top = top.child(note(self.hub.clone()).truncate())
         }
         top = top.child(div().flex_1());
@@ -1031,7 +1031,10 @@ impl Panel {
             .text_color(theme::text())
             .p_4()
             .gap_3()
-            .child(top);
+            .child(top)
+            .when(cfg!(target_os = "android") && !self.wide && !self.link.demo, |v| {
+                v.child(note(self.hub.clone()).truncate())
+            });
         if let Some(msg) = self.busy {
             frame = frame.child(note(msg).text_color(theme::primary()))
         } else if let Some(msg) = &self.problem {

@@ -9,13 +9,17 @@
             <action android:name="android.intent.action.OPEN_DOCUMENT"/>
             <data android:mimeType="*/*"/>
         </intent>
+        <intent>
+            <action android:name="android.intent.action.CREATE_DOCUMENT"/>
+            <data android:mimeType="application/zip"/>
+        </intent>
     </queries>
     <application android:label="Harmony-NG" android:allowBackup="false" android:icon="@drawable/launcher"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <meta-data android:name="com.oculus.application_type" android:value="panel"/>
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest3"/>
         <activity android:name=".HarmonyActivity" android:exported="true" android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize" android:resizeableActivity="true"
+            android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize" android:resizeableActivity="true"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|density|uiMode|keyboard|navigation">
             <meta-data android:name="android.app.lib_name" android:value="hng_quest"/>
             <intent-filter>

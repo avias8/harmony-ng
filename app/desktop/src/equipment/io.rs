@@ -441,13 +441,14 @@ impl Link {
                 plugins.push(item)
             }
         }
-        let demo = Mutex::new((rows, slots, plugins, true, 100u64, json!({"activities":{}})));
+        let rf = std::array::from_fn::<_, 6, _>(|_| json!({"activities":{}}));
+        let demo = Mutex::new((rows, slots, plugins, true, 100u64, json!({"activities":{}}), rf));
         Self {
             demo: true,
             unit: Default::default(),
             send: Arc::new(move |call| {
                 let mut demo = demo.lock().unwrap();
-                let (rows, slots, plugins, paired, next, mapping) = &mut *demo;
+                let (rows, slots, plugins, paired, next, mapping, rf) = &mut *demo;
                 let mut body: Value =
                     serde_json::from_str(call.body.as_deref().unwrap_or("{}")).unwrap();
                 match call.path {
@@ -460,6 +461,17 @@ impl Link {
                         return Ok(
                             json!({"activities":crate::demo_home::home().activities.iter().map(|a|&a.raw).collect::<Vec<_>>()}),
                         )
+                    }
+                    path if path.starts_with("/api/rf-mapping") => {
+                        for (i, map) in rf.iter_mut().enumerate() {
+                            let (read, save) = super::input::paths(Kind::Rf { slot: (i+1) as u8 })?;
+                            if read == path { return Ok(map.clone()); }
+                            if save == path {
+                                *map = body;
+                                return Ok(json!({"ok":true}));
+                            }
+                        }
+                        return Err(CHECK.into());
                     }
                     "/api/remote-mapping" => return Ok(mapping.clone()),
                     "/api/remote-mapping-save" => *mapping = body,

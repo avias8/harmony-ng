@@ -18,6 +18,7 @@ static VM: OnceLock<JavaVM> = OnceLock::new();
 static HOST: Mutex<Option<GlobalRef>> = Mutex::new(None);
 type Reply = Zeroizing<Vec<u8>>;
 static REQUEST: Mutex<Option<(i64, async_channel::Sender<Reply>)>> = Mutex::new(None);
+static BACK: Mutex<Option<async_channel::Sender<()>>> = Mutex::new(None);
 static NEXT: AtomicI64 = AtomicI64::new(1);
 
 pub struct Switch;
@@ -39,11 +40,18 @@ pub unsafe fn initialize(
     let class = env.get_object_class(&host)?;
     env.register_native_methods(
         class,
-        &[NativeMethod {
-            name: "complete".into(),
-            sig: "(J[B)V".into(),
-            fn_ptr: complete as *mut std::ffi::c_void,
-        }],
+        &[
+            NativeMethod {
+                name: "navigateBack".into(),
+                sig: "()V".into(),
+                fn_ptr: navigate_back as *mut std::ffi::c_void,
+            },
+            NativeMethod {
+                name: "complete".into(),
+                sig: "(J[B)V".into(),
+                fn_ptr: complete as *mut std::ffi::c_void,
+            },
+        ],
     )?;
     let global = env.new_global_ref(&host)?;
     drop(env);
@@ -53,6 +61,7 @@ pub unsafe fn initialize(
 }
 
 pub fn shutdown() {
+    BACK.lock().unwrap_or_else(|e| e.into_inner()).take();
     HOST.lock().unwrap_or_else(|e| e.into_inner()).take();
     REQUEST.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
@@ -136,4 +145,61 @@ pub async fn interact(action: &str, label: &str, initial: &[u8]) -> Option<Reply
         return None;
     }
     rx.recv().await.ok()
+}
+
+extern "system" fn navigate_back(_: JNIEnv, _: JObject) {
+    if let Ok(back) = BACK.lock() {
+        if let Some(tx) = back.as_ref() {
+            let _ = tx.try_send(());
+        }
+    }
+}
+
+pub fn back_events() -> async_channel::Receiver<()> {
+    let (tx, rx) = async_channel::bounded(1);
+    *BACK.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    let _ = with_host(|env, host| env.call_method(host, "listenForBack", "()V", &[])?.v());
+    rx
+}
+
+pub fn minimize() {
+    let _ = with_host(|env, host| env.call_method(host, "minimizePanel", "()V", &[])?.v());
+}
+
+pub fn open(url: &str) {
+    let _ = with_host(|env, host| {
+        let text = env.new_string(url)?;
+        env.call_method(host, "openPage", "(Ljava/lang/String;)V", &[(&text).into()])?
+            .v()
+    });
+}
+
+pub fn copy(text: &str) -> bool {
+    with_host(|env, host| {
+        let text = env.new_string(text)?;
+        env.call_method(host, "copyText", "(Ljava/lang/String;)Z", &[(&text).into()])?
+            .z()
+    })
+    .unwrap_or(false)
+}
+
+pub fn hint(message: &str) {
+    let _ = with_host(|env, host| {
+        let value = env.new_string(message)?;
+        env.call_method(host, "hint", "(Ljava/lang/String;)V", &[(&value).into()])?
+            .v()
+    });
+}
+
+pub fn example() -> Option<String> {
+    with_host(|env, host| {
+        let result = env
+            .call_method(host, "example", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let string = jni::objects::JString::from(result);
+        let name: String = env.get_string(&string)?.into();
+        Ok(name)
+    })
+    .ok()
+    .filter(|name| !name.is_empty())
 }

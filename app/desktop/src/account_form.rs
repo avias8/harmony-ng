@@ -1,8 +1,10 @@
 //! Shared GPUI fields for *existing* Hub accounts. No creation, Wi-Fi or
 //! device pairing screen owns these entities or receives their contents.
 use crate::{text_field::TextField, theme};
+#[cfg(test)]
+use gpui::ClipboardItem;
 use gpui::{
-    div, prelude::*, px, ClipboardItem, Context, Div, Entity, Focusable, FontWeight, Role, Window,
+    div, prelude::*, px, Context, Div, Entity, Focusable, FontWeight, Role, Window,
 };
 use hng_core::hub::{
     account::{self, Access, App, Attempt, Error, Mode, Profile, Target},
@@ -462,7 +464,7 @@ impl Form {
                 uri
             }
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(value));
+        if !crate::platform_actions::copy(cx, value) { return; }
         self.copied = Some(kind);
         cx.notify();
     }

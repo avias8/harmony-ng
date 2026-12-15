@@ -4,6 +4,8 @@
 #[cfg(target_os = "android")]
 #[path = "../../gpui-android/companion/android.rs"]
 mod android;
+#[path = "../../platform_actions.rs"]
+mod platform_actions;
 mod app;
 mod assets;
 mod discovery;

@@ -22,8 +22,8 @@ model.routes["auth/me"].update(role="admin", username="alex",
 model.bt.update(snapshot["remote"])
 model.routes["plugins"] = snapshot["plugins"]
 model.routes["remote-mapping"] = snapshot["map"]
-model.routes["rf-mapping?slot=1"] = {"activities": {"-1": {}}}
 for slot in model.routes["rf/status"]["slots"]:
+    model.routes["rf-mapping?slot=" + str(slot["slot"])] = {"activities": {"-1": {}}}
     slot["rf_address"] = "0102030" + str(slot["slot"])
 model.devices.extend(snapshot["devices"])
 events = []

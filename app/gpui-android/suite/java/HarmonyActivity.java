@@ -3,8 +3,18 @@ package io.github.avias8.harmonyng.android;
 import android.app.NativeActivity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.os.Build;
+import android.os.PersistableBundle;
+import android.view.KeyEvent;
+import android.widget.Toast;
 import android.net.Uri;
+import java.io.File;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
@@ -18,8 +28,88 @@ public final class HarmonyActivity extends NativeActivity {
     private AlertDialog editor;
     private long document;
     private int limit;
+    private File export;
+    private boolean importing;
     private static final int PICK = 2001;
     private native void complete(long request, byte[] value);
+    private native void navigateBack();
+    private boolean backReady;
+
+    public void listenForBack() {
+        runOnUiThread(() -> {
+            if (backReady || isDestroyed()) return;
+            backReady = true;
+            if (Build.VERSION.SDK_INT >= 33) {
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+            }
+        });
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (backReady && editor == null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) navigateBack();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        if (backReady) navigateBack();
+        else super.onBackPressed();
+    }
+
+    public void hint(String text) {
+        runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+    }
+
+    public void minimizePanel() {
+        runOnUiThread(() -> moveTaskToBack(true));
+    }
+
+    public boolean copyText(String value) {
+        try {
+            ClipData clip = ClipData.newPlainText("Harmony-NG", value);
+            PersistableBundle flags = new PersistableBundle();
+            flags.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(flags);
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    // A Hub can provide a release URL. Never treat it as an Android intent,
+    // a local file or an arbitrary scheme. Do not pass authentication headers.
+    public void openPage(String url) {
+        runOnUiThread(() -> {
+            try {
+                Uri uri = Uri.parse(url);
+                String host = uri.getHost();
+                if (host == null || uri.getUserInfo() != null || url.length() > 2048
+                        || url.indexOf((char) 92) >= 0) throw new IllegalArgumentException();
+                boolean local = host.endsWith(".local") || host.endsWith(".local.")
+                    || host.matches("(10|192[.]168|172[.](1[6-9]|2[0-9]|3[01])|169[.]254)[.][0-9.]+")
+                    || host.matches("(?i)\\[f[cd][0-9a-f:]+\\]");
+                boolean secure = "https".equals(uri.getScheme());
+                if (!(local && ("http".equals(uri.getScheme()) || secure)
+                        || secure && (host.equals("github.com") || host.equals("www.avivarma.ca")
+                            || host.equals("avias8.github.io")))) throw new IllegalArgumentException();
+                startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+            } catch (RuntimeException unavailable) {
+                Toast.makeText(this, "Cannot open this link on this device.", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    // Only the separate lab package has simulated Setup screens.
+    public String example() {
+        if (!getPackageName().endsWith(".lab")) return "";
+        String name = getIntent().getStringExtra("example");
+        return name != null && name.matches("[a-z0-9-]{1,48}") ? name : "";
+    }
 
     public int prepareRuntime() throws Exception {
         return SetupRuntime.prepare(this);
@@ -40,6 +130,22 @@ public final class HarmonyActivity extends NativeActivity {
             try {
                 if (isFinishing() || isDestroyed() || editor != null || document != 0) {
                     complete(request, null);
+                    return;
+                }
+                if ("backup-open".equals(mode) || "backup-save".equals(mode)) {
+                    boolean save = mode.equals("backup-save");
+                    Intent pick = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+                        .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+                    if (save) pick.putExtra(Intent.EXTRA_TITLE, "Harmony-NG-settings.zip");
+                    if (pick.resolveActivity(getPackageManager()) == null) {
+                        complete(request, new byte[0]);
+                        return;
+                    }
+                    startActivityForResult(pick, PICK);
+                    export = save ? new File(new String(data, StandardCharsets.UTF_8)) : null;
+                    importing = !save;
+                    document = request;
                     return;
                 }
                 if (mode.startsWith("file:")) {
@@ -69,10 +175,18 @@ public final class HarmonyActivity extends NativeActivity {
         super.onActivityResult(requestCode, result, data);
         if (requestCode != PICK || document == 0) return;
         long id = document;
+        File archive = export;
+        boolean restore = importing;
+        export = null;
+        importing = false;
         document = 0;
         Uri uri = data == null ? null : data.getData();
         if (result != RESULT_OK || uri == null || !"content".equals(uri.getScheme())) {
             complete(id, null);
+            return;
+        }
+        if (archive != null || restore) {
+            new Thread(() -> transferSettings(id, archive, uri), "Settings file").start();
             return;
         }
         int max = limit;
@@ -85,6 +199,35 @@ public final class HarmonyActivity extends NativeActivity {
                 complete(id, new byte[0]);
             }
         }, "Harmony document").start();
+    }
+
+    private void transferSettings(long id, File archive, Uri uri) {
+        File stage = null;
+        try {
+            if (archive != null) {
+                byte[] expected;
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    expected = BackupPair.write(getFilesDir(), archive, out);
+                }
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    BackupPair.read(in, null, expected);
+                }
+                complete(id, new byte[]{1});
+                return;
+            }
+            stage = Files.createTempDirectory(getFilesDir().toPath(), "settings-import-").toFile();
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                String name = BackupPair.read(in, stage, null);
+                complete(id, new File(stage, name).getPath().getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception failure) {
+            if (stage != null) {
+                File[] files = stage.listFiles();
+                if (files != null) for (File file : files) file.delete();
+                stage.delete();
+            }
+            complete(id, new byte[0]);
+        }
     }
 
     private void edit(long request, String mode, String label, byte[] data) {

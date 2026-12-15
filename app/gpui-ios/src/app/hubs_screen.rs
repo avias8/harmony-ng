@@ -44,7 +44,7 @@ fn help_links(cx: &mut Context<HngApp>) -> Div {
                 .text_size(px(size::CAPTION))
                 .text_color(theme::accent())
                 .child(title)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(url))),
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::platform_actions::open(cx, url))),
         );
     }
     links
@@ -890,7 +890,7 @@ impl HngApp {
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     if let Some(hub) = &this.hub {
-                        cx.open_url(&hub.origin);
+                        crate::platform_actions::open(cx, &hub.origin);
                     }
                 })),
             );
@@ -1141,7 +1141,7 @@ impl HngApp {
                         .text_size(px(size::SUBTITLE))
                         .text_color(theme::accent())
                         .child("What's new")
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))),
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::platform_actions::open(cx, &url))),
                 );
             }
         } else if u.update_available {

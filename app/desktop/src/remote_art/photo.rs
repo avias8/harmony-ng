@@ -17,15 +17,15 @@ macro_rules! product {
     }};
 }
 
-struct Photo {
-    image: &'static Arc<RenderImage>,
-    width: u16,
-    height: u16,
-    keys: &'static [(&'static str, u16, u16)],
+pub(crate) struct Photo {
+    pub(crate) image: &'static Arc<RenderImage>,
+    pub(crate) width: u16,
+    pub(crate) height: u16,
+    pub(crate) keys: &'static [(&'static str, u16, u16)],
 }
 
 impl Photo {
-    fn for_model(model: Model) -> Option<Self> {
+    pub(crate) fn for_model(model: Model) -> Option<Self> {
         use Model::*;
         let (image, width, height, keys) = match model {
             Elite | Pro2400 => (product!("harmony-elite.png"), 160, 515, ELITE),

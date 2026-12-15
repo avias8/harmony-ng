@@ -332,6 +332,20 @@ impl Profile {
 mod tests {
     use super::*;
     #[test]
+    fn readyware_mobile_import_is_bounded_and_validates_each_signal() {
+        let good = json!({"name":"Power","raw":"0000 006D 0001 0000 0010 0020"});
+        let export = json!({"commands":[good,good,{"name":"Mute","raw":"0000"}]});
+        for value in [good,export] {
+            let profile = Profile::readyware_bytes(value.to_string().as_bytes()).unwrap();
+            assert_eq!(profile.commands.len(), 1);
+            assert_eq!(profile.commands[0]["name"], "Power");
+        }
+        assert!(Profile::readyware_bytes(&vec![b' '; LIMIT as usize + 1]).is_err());
+        for bad in ["null", "{}", "{", "[]", r#"{"commands": [{"raw":"bad"}]}"#] {
+            assert!(Profile::readyware_bytes(bad.as_bytes()).is_err());
+        }
+    }
+    #[test]
     fn refuses_non_archive_paths_and_invalid_codes() {
         for path in [
             "../a.json",

@@ -133,6 +133,13 @@ impl Change {
 }
 
 impl HngApp {
+    #[cfg(target_os = "android")]
+    pub(super) fn dismiss_mobile_editor(&mut self, cx: &mut Context<Self>) {
+        if self.home.editor.as_ref().is_some_and(|editor| !editor.saving) {
+            self.home.editor = None;
+            cx.notify();
+        }
+    }
     pub(super) fn open_home(&mut self, cx: &mut Context<Self>) {
         haptics::tap();
         self.sheet = None;
@@ -775,7 +782,7 @@ impl HngApp {
                 ui::button("setup", "Open full setup", Tone::Tonal).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| {
                         if let Some(hub) = &this.hub {
-                            cx.open_url(&hub.origin);
+                            crate::platform_actions::open(cx, &hub.origin);
                         }
                     },
                 )),

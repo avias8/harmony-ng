@@ -1152,7 +1152,7 @@ impl Setup {
                     false,
                     !busy,
                     cx,
-                    move |_, cx| cx.open_url(&url),
+                    move |_, cx| hng_desktop::platform_actions::open(cx, &url),
                 )));
             }
             if self.upgrade.is_some() {
