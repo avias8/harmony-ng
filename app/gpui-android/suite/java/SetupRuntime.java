@@ -52,7 +52,7 @@ final class SetupRuntime {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 String name = entry.getName();
-                if ("remote.zip".equals(name)) continue; // desktop-only helper payload
+                if ("remote.zip".equals(name)) continue; // handset() checks this separately in Rust
                 File file = new File(root, name);
                 if (entry.isDirectory() || !pins.has(name) || !seen.add(name) ||
                     !file.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator))

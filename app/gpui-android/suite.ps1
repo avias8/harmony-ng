@@ -1,6 +1,7 @@
 param(
     [ValidateSet('arm64-v8a','x86_64')] [string]$Abi = 'arm64-v8a',
     [switch]$Release,
+    [switch]$Distribution,
     [switch]$Install,
     [string]$Serial,
     [switch]$Lab,
@@ -12,18 +13,98 @@ function Invoke-Tool($Tool, [string[]]$Arguments) {
     & $Tool @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Tool failed with $LASTEXITCODE" }
 }
+function Test-HngInventory([IO.Compression.ZipArchive]$Archive, [string]$File, [string]$Additional = '') {
+    $pins = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable
+    $verified = [ordered]@{}
+    foreach ($name in $pins.Keys) {
+        if ($name.EndsWith('.py')) { continue }
+        $entry = $Archive.GetEntry($name)
+        if (!$entry -or $entry.Length -gt 32MB) { throw "Missing or oversized runtime file $name" }
+        $stream = $entry.Open()
+        try { $actual = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+        finally { $stream.Dispose() }
+        if ($actual -ne $pins[$name]) { throw "Unverified runtime file $name" }
+        $verified[$name] = $pins[$name]
+    }
+    if ($Additional -and !$Archive.GetEntry($Additional)) { throw "Missing $Additional" }
+    if ($Archive.Entries.Count -ne ($verified.Count + [int][bool]$Additional)) {
+        throw 'Unexpected or duplicate runtime files'
+    }
+    return $verified
+}
+function Test-HngNativeLibrary([string]$File) {
+    $readelf = "$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-readelf.exe"
+    $headers = & $readelf --program-headers --wide $File
+    if ($LASTEXITCODE) { throw 'Unable to read ELF program headers' }
+    $loads = @($headers | Where-Object { $_ -match '^\s*LOAD\s+' })
+    if (!$loads.Count) { throw 'No native loadable segments' }
+    foreach ($segment in $loads) {
+        if ($segment -notmatch '\s+0x([0-9a-fA-F]+)\s*$' -or [Convert]::ToInt64($Matches[1],16) -lt 16384) {
+            throw 'Native library needs at least 16 KB alignment'
+        }
+    }
+}
+$priorFlags = $env:CARGO_ENCODED_RUSTFLAGS
+$priorHubs = $env:HNG_ANDROID_HUBS
+$priorStrip = $env:CARGO_PROFILE_RELEASE_STRIP
+$storePassword = $env:HNG_ANDROID_STORE_PASSWORD
+$keyPassword = $env:HNG_ANDROID_KEY_PASSWORD
 Push-Location $PSScriptRoot
 try {
+    # Cargo build scripts and packaging utilities must never inherit passwords.
+    $env:HNG_ANDROID_STORE_PASSWORD = $null
+    $env:HNG_ANDROID_KEY_PASSWORD = $null
+    if ($Distribution -and (!$Release -or $Lab -or $Probe -or $Install)) {
+        throw 'Distribution signing requires -Release and excludes Lab, instrumentation and sideloading.'
+    }
+    if ($Install -and !$Serial) { throw 'Specify an authorized device with -Serial.' }
     if (!$env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA/Android/Sdk" }
     if (!$env:ANDROID_NDK_HOME) { $env:ANDROID_NDK_HOME = "$env:ANDROID_HOME/ndk/29.0.13113456" }
     $tools = "$env:ANDROID_HOME/build-tools/35.0.1"
     $platform = "$env:ANDROID_HOME/platforms/android-35/android.jar"
     $key = "$HOME/.android/debug.keystore"
+    if ($Distribution) {
+        $key = $env:HNG_ANDROID_KEYSTORE
+        if (!$key -or !$env:HNG_ANDROID_KEY_ALIAS -or !$storePassword -or !$keyPassword) {
+            throw 'Missing Android signing configuration. See SUITE.md.'
+        }
+        if (!(Test-Path -LiteralPath $key -PathType Leaf) -or
+            (Resolve-Path -LiteralPath $key).Path -eq [IO.Path]::GetFullPath((Join-Path $HOME '.android/debug.keystore')) -or
+            $env:HNG_ANDROID_KEY_ALIAS -eq 'androiddebugkey') {
+            throw 'Distribution signing needs a separate, non-debug signing key.'
+        }
+        $signing = @('--ks',$key,'--ks-key-alias',$env:HNG_ANDROID_KEY_ALIAS,
+                     '--ks-pass','env:HNG_ANDROID_STORE_PASSWORD','--key-pass','env:HNG_ANDROID_KEY_PASSWORD')
+    } else {
+        if (!(Test-Path -LiteralPath $key)) { throw 'Create an Android debug keystore first. See SUITE.md.' }
+        $signing = @('--ks',$key,'--ks-key-alias','androiddebugkey','--ks-pass','pass:android')
+    }
+    $env:HNG_ANDROID_HUBS = $null
+    if ($Release) {
+        $env:CARGO_PROFILE_RELEASE_STRIP = 'symbols'
+        $root = (Resolve-Path ../..).Path
+        $cache = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+        $encoded = @()
+        if ($priorFlags) { $encoded = @($priorFlags) }
+        elseif ($env:RUSTFLAGS) { $encoded = @($env:RUSTFLAGS -split ' +') }
+        $env:CARGO_ENCODED_RUSTFLAGS = ($encoded + @(
+            "--remap-path-prefix=$cache=/cargo"
+            "--remap-path-prefix=$root=/harmony-ng"
+            "--remap-path-prefix=$HOME=/home/builder"
+        )) -join [char]31
+    }
     $adb = "$env:ANDROID_HOME/platform-tools/adb.exe"
     $variant = if ($Release) { "release" } else { "debug" }
     if ($Lab) { $variant += "-lab" }
+    if ($Distribution) { $variant += "-distribution" }
     $dest = "target/suite-$Abi-$variant"
     $package = "io.github.avias8.harmonyng.android"
+    $appVersion = ([xml](Get-Content suite/AndroidManifest.xml -Raw)).manifest.versionName
+    foreach ($cargo in 'Cargo.toml','companion/Cargo.toml','setup/Cargo.toml','../desktop/Cargo.toml') {
+        if (!$appVersion -or !(Select-String -LiteralPath $cargo -Pattern ('^version = "' + [regex]::Escape($appVersion) + '"$') -Quiet)) {
+            throw "Android and Setup versions differ in $cargo"
+        }
+    }
     $version = (Get-Content ../desktop/assets/hub-version.txt -Raw).Trim()
     if ($version -ne '4.0.2') { throw 'Review the new Hub payload and update the pinned archive digest first.' }
     $expected = '1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc'
@@ -41,33 +122,29 @@ try {
     New-Item -ItemType Directory -Path $assets -Force | Out-Null
     $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Runtime))
     try {
-        $pins = Get-Content ../desktop/assets/hub-files.json -Raw | ConvertFrom-Json -AsHashtable
+        $verified = Test-HngInventory $archive '../desktop/assets/hub-files.json' 'remote.zip'
         $stream = $archive.GetEntry("remote.zip").Open()
         try { $remotePin = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
         finally { $stream.Dispose() }
         if ($remotePin -ne 'e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb') {
             throw 'Unexpected touchscreen archive. Refusing to package it.'
         }
-        $verified = [ordered]@{}
-        foreach ($name in $pins.Keys) {
-            if ($name.EndsWith('.py')) { continue }
-            $entry = $archive.GetEntry($name)
-            if (!$entry) { throw "Missing Hub file $name" }
-            $inputStream = $entry.Open()
-            try { $actual = (Get-FileHash -InputStream $inputStream -Algorithm SHA256).Hash }
-            finally { $inputStream.Dispose() }
-            if ($actual -ne $pins[$name]) { throw "Unverified Hub file $name" }
-            $verified[$name] = $pins[$name]
-        }
+        $remote = [IO.Compression.ZipArchive]::new($archive.GetEntry("remote.zip").Open())
+        try { $handset = Test-HngInventory $remote '../desktop/assets/remote-files.json' }
+        finally { $remote.Dispose() }
+        Write-Host "Verified $version with $($verified.Count) Hub files and $($handset.Count) touchscreen files."
         $verified | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$assets/hub-pins.json"
     } finally { $archive.Dispose() }
     Copy-Item -LiteralPath $Runtime -Destination "$assets/hub.zip"
-    if (!(Test-Path $key)) { throw 'Create an Android debug keystore first. See README.md.' }
-    if ($Install -and !$Serial) { throw 'Specify an authorized device with -Serial.' }
+    if ((Get-FileHash -LiteralPath "$assets/hub.zip" -Algorithm SHA256).Hash -ne $expected -or
+        @(Get-ChildItem -LiteralPath $assets -Force).Count -ne 2) {
+        throw 'Unexpected or changed APK assets'
+    }
     $flags = @('ndk','-t',$Abi,'--platform','29','-o',"$dest/lib",'build','--locked','--features','suite')
     if ($Lab) { $flags[-1] = 'lab' }
     if ($Release) { $flags += '--release' }
     Invoke-Tool cargo $flags
+    Test-HngNativeLibrary "$dest/lib/$Abi/libhng_quest.so"
     $resources = "$dest/res/drawable-nodpi"
     New-Item -ItemType Directory -Force -Path $resources | Out-Null
     Copy-Item -LiteralPath '../shell/icons/128x128@2x.png' -Destination "$resources/launcher.png"
@@ -105,19 +182,35 @@ try {
         }
         Invoke-Tool "$tools/zipalign.exe" @('-f','-P','16','4',"$Output/raw.apk","$Output/aligned.apk")
         $apk = "$Output/$Name.apk"
-        Invoke-Tool java @('-jar',"$tools/lib/apksigner.jar",'sign','--ks',$key,'--ks-key-alias','androiddebugkey','--ks-pass','pass:android','--out',$apk,"$Output/aligned.apk")
+        try {
+            if ($Distribution) {
+                $env:HNG_ANDROID_STORE_PASSWORD = $storePassword
+                $env:HNG_ANDROID_KEY_PASSWORD = $keyPassword
+            }
+            Invoke-Tool java (@('-jar',"$tools/lib/apksigner.jar",'sign') + $signing + @('--out',$apk,"$Output/aligned.apk"))
+        } finally {
+            $env:HNG_ANDROID_STORE_PASSWORD = $null
+            $env:HNG_ANDROID_KEY_PASSWORD = $null
+        }
         Invoke-Tool java @('-jar',"$tools/lib/apksigner.jar",'verify','--verbose',$apk)
+        Invoke-Tool "$tools/zipalign.exe" @('-c','-P','16','4',$apk)
         $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $Name.apk" | Set-Content -Encoding ascii "$apk.sha256"
         Write-Host "$apk  $hash"
         if ($Install) { Invoke-Tool $adb @('-s',$Serial,'install','--no-incremental','-r',$apk) }
     }
-    New-Package 'suite' $dest "Harmony-NG-0.60.0-$Abi" $true
+    $suffix = if ($Lab) { '-lab' } else { '' }
+    New-Package 'suite' $dest "Harmony-NG-$appVersion-$Abi$suffix" $true
     if ($Probe) { New-Package 'tests/panel' "$dest/test" 'panel-test' $false }
     if ($Install -and !$Probe) {
         $id = if ($Lab) { "$package.lab" } else { $package }
         Invoke-Tool $adb @('-s',$Serial,'shell','am','start','-W','-n',"$id/$package.HarmonyActivity")
     }
 } finally {
+    $env:HNG_ANDROID_STORE_PASSWORD = $storePassword
+    $env:HNG_ANDROID_KEY_PASSWORD = $keyPassword
+    $env:CARGO_PROFILE_RELEASE_STRIP = $priorStrip
+    $env:CARGO_ENCODED_RUSTFLAGS = $priorFlags
+    $env:HNG_ANDROID_HUBS = $priorHubs
     Pop-Location
 }
