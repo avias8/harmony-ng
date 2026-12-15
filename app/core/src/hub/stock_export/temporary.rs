@@ -3,7 +3,7 @@
 //! a temporary executable in RAM on this USB-selected, already trusted Hub.
 use super::*;
 
-// Hub files/tools/bin/busybox in the 4.0.2 runtime shipped with Mac build 8.
+// Hub files/tools/bin/busybox in the packaged 4.0.2 runtime.
 // Never accept the remote's ARM tool or a newer rescue kernel binary.
 const PIN: &str = "09035af1b52c48b817a9cee4ccdf85ae701ba142f05b6f3cf9952c369e7f6d83";
 const SIZE: u64 = 1_138_140;
@@ -11,16 +11,32 @@ const UPLOAD: Duration = Duration::from_secs(120);
 const CHECK_RAM: &str =
     "cd -P /tmp && test -w . && test -x . && test -x /bin/rm && pwd -P && cat /proc/mounts";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Bundle,
+    Storage,
+    Reservation,
+    Transfer,
+    Readback,
+    Permissions,
+    Probe,
+    Cleanup,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Problem {
     #[error("The bundled Hub archive tool does not match this release.")]
     Bundle,
     #[error("Could not confirm an executable RAM folder and cleanup command on the Hub.")]
     Storage,
-    #[error("The temporary archive tool could not be reserved or transferred.")]
+    #[error("The Hub could not confirm reservation of a new temporary file.")]
+    Reservation,
+    #[error("The temporary archive tool could not be transferred.")]
     Transfer,
     #[error("The temporary archive tool failed readback verification.")]
     Readback,
+    #[error("The Hub could not set permissions on the verified temporary tool.")]
+    Permissions,
     #[error("The temporary archive tool could not archive a regular file on this Hub.")]
     Probe,
     #[error(transparent)]
@@ -107,6 +123,11 @@ fn pinned(path: &Path) -> Result<Vec<u8>, Problem> {
     Ok(bytes)
 }
 
+/// Check the exact stock helper in an extracted Setup package without contacting a Hub.
+pub fn verify_bundle(path: &Path) -> Result<(), Problem> {
+    pinned(path).map(drop)
+}
+
 /// Use only after explicit consent to temporary staging on the selected stock
 /// Hub. The caller must provide the same strictly pinned owner session used for
 /// the read-only attempt. This function cannot enroll a key or reconnect.
@@ -117,6 +138,7 @@ pub fn export_with_consent(
     bundled_tool: &Path,
     notify: &mut dyn FnMut(Progress),
 ) -> Result<Receipt, Failure> {
+    notify(Progress::Temporary(Step::Bundle));
     let bytes = pinned(bundled_tool)?;
     run(remote, unit, dir, &bytes, notify)
 }
@@ -131,6 +153,7 @@ fn run(
     notify(Progress::Checking);
     verify_selected(remote, unit).map_err(Problem::from)?;
     let before = cache_empty(remote).map_err(Problem::from)?;
+    notify(Progress::Temporary(Step::Storage));
     let out = remote
         .exec(CHECK_RAM, b"", WAIT)
         .map_err(|e| Problem::Backup(e.into()))?;
@@ -150,17 +173,20 @@ fn run(
     // A failed reservation never licenses deletion of an existing path.
     // A disconnect can lose the acknowledgement after creation. Never
     // assume ownership or try to unlink a path when creation is uncertain.
-    if let Err(problem) = quiet(remote, &reserve, b"", Problem::Transfer) {
+    notify(Progress::Temporary(Step::Reservation));
+    if let Err(problem) = quiet(remote, &reserve, b"", Problem::Reservation) {
         return Err(Failure::CleanupUnconfirmed(problem));
     }
     let checked = format!("{guard} && test -f {tool} && test ! -L {tool}");
     let result = (|| -> Result<Receipt, Problem> {
+        notify(Progress::Temporary(Step::Transfer));
         quiet(
             remote,
             &format!("{checked} && test ! -s {tool} && cat >> {tool}"),
             bytes,
             Problem::Transfer,
         )?;
+        notify(Progress::Temporary(Step::Readback));
         let mut sink = Limited::new(Vec::new(), bytes.len() as u64);
         let reply = remote.exec_to(
             &format!("{checked} && cat {tool}"),
@@ -175,13 +201,15 @@ fn run(
         if !status(code)? || !err.is_empty() || sink.inner != bytes {
             return Err(Problem::Readback);
         }
+        notify(Progress::Temporary(Step::Permissions));
         quiet(
             remote,
             &format!("{checked} && chmod 700 {tool}"),
             b"",
-            Problem::Transfer,
+            Problem::Permissions,
         )?;
         // Probe only a regular file and discard all bytes on the Hub.
+        notify(Progress::Temporary(Step::Probe));
         let probe = format!(
             "{checked} && cd / && test -f etc/passwd && test ! -L etc/passwd && \
              {tool} tar -cf - etc/passwd >/dev/null"
@@ -196,6 +224,7 @@ fn run(
             Some(&format!("{tool} tar")),
         )?)
     })();
+    notify(Progress::Temporary(Step::Cleanup));
     let cleanup = format!("{checked} && /bin/rm -f {tool} && test ! -e {tool} && test ! -L {tool}");
     let removed = quiet(remote, &cleanup, b"", Problem::Transfer).is_ok();
     match (result, removed) {

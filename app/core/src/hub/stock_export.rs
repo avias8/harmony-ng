@@ -45,7 +45,9 @@ pub enum Progress {
     Checking,
     Copying(Method, u64),
     CheckingFiles,
+    Temporary(temporary::Step),
     Verifying,
+    Checksum,
 }
 
 /// Deliberately free of paths, device identifiers, SSH output and archive data.
@@ -488,6 +490,7 @@ fn capture_settings(
     notify(Progress::Verifying);
     let (bytes, entries, empty_cache) =
         readback::check(&partial.part, before == Some(true), expected.as_ref())?;
+    notify(Progress::Checksum);
     if disk_digest(&partial.part)? != digest {
         return Err(Error::Digest);
     }

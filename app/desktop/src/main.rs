@@ -2900,6 +2900,11 @@ fn main() {
             .and_then(|folder| {
                 hng_core::hub::preflight::validate_files(&folder)?;
                 install::verify_bundle(&folder)?;
+                #[cfg(desktop_owner)]
+                hng_core::hub::stock_export::temporary::verify_bundle(
+                    &folder.join("tools/bin/busybox"),
+                )
+                .map_err(|error| error.to_string())?;
                 let full = std::env::args_os().any(|arg| arg == "--require-stock-remote");
                 if full && handset::updates_only() {
                     return Err("Stock remote installation is disabled".into());

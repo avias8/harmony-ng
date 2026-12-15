@@ -138,7 +138,22 @@ fn bad_local_pin_or_wrong_unit_never_reserves_a_file() {
 fn limited_hub_uses_one_verified_file_and_normal_archive_checks() {
     let tmp = tempfile::tempdir().unwrap();
     let mut hub = Hub::new(Case::NoMetadata);
-    let r = hub.backup(tmp.path()).unwrap();
+    let mut history = Vec::new();
+    let r = run(&mut hub, unit(), tmp.path(), SAMPLE, &mut |s| history.push(s)).unwrap();
+    assert!(history.starts_with(&[
+        Progress::Checking,
+        Progress::Temporary(Step::Storage),
+        Progress::Temporary(Step::Reservation),
+        Progress::Temporary(Step::Transfer),
+        Progress::Temporary(Step::Readback),
+        Progress::Temporary(Step::Permissions),
+        Progress::Temporary(Step::Probe),
+    ]));
+    assert!(history.ends_with(&[
+        Progress::Verifying,
+        Progress::Checksum,
+        Progress::Temporary(Step::Cleanup),
+    ]));
     r.verify(unit()).unwrap();
     assert_eq!(r.entries(), 4);
     assert_eq!(
@@ -155,7 +170,14 @@ fn failed_reservation_is_never_removed_and_bad_bytes_never_execute() {
     ] {
         let mut hub = Hub::new(Case::Good);
         hub.fail = step;
-        assert!(hub.backup(tmp.path()).is_err());
+        let error = hub.backup(tmp.path()).unwrap_err();
+        match step {
+            "reserve" => assert!(matches!(error, Failure::CleanupUnconfirmed(Problem::Reservation))),
+            "upload" => assert!(matches!(error, Failure::Failed(Problem::Transfer))),
+            "chmod" => assert!(matches!(error, Failure::Failed(Problem::Permissions))),
+            "probe" => assert!(matches!(error, Failure::Failed(Problem::Probe))),
+            _ => assert!(matches!(error, Failure::Failed(Problem::Readback))),
+        }
         assert_eq!(hub.log.contains(&"cleanup"), step != "reserve");
         if matches!(step, "short" | "corrupt" | "extra") {
             assert!(!hub.log.contains(&"chmod"));

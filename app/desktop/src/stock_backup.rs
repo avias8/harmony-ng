@@ -284,7 +284,20 @@ fn progress_text(
     move |stage| {
         use export::{Method, Progress::*};
         let msg = match stage {
-            Checking if temporary => "Checking the Hub, RAM and temporary tool".into(),
+            Checking if temporary => "Rechecking the selected Hub and settings folders".into(),
+            Temporary(step) => {
+                use export::temporary::Step;
+                match step {
+                    Step::Bundle => "Verifying the bundled BusyBox checksum",
+                    Step::Storage => "Checking temporary storage in Hub RAM",
+                    Step::Reservation => "Reserving a new file in Hub RAM",
+                    Step::Transfer => "Copying BusyBox to Hub RAM",
+                    Step::Readback => "Comparing the transferred tool with the bundled copy",
+                    Step::Permissions => "Setting permissions on the verified tool",
+                    Step::Probe => "Testing TAR on the Hub",
+                    Step::Cleanup => "Removing BusyBox and confirming removal",
+                }.into()
+            }
             Checking => "Checking for a working TAR on the Hub".into(),
             CheckingFiles => "Checking files for a local archive".into(),
             Copying(method, bytes) => {
@@ -300,7 +313,8 @@ fn progress_text(
                 };
                 format!("{what}  ·  {:.1} MiB", tenth as f64 / 10.)
             }
-            Verifying => "Reading the archive back and verifying SHA-256".into(),
+            Verifying => "Reading back the TAR and checking /cache and /data".into(),
+            Checksum => "Verifying the saved archive and SHA-256 file".into(),
         };
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
     }
