@@ -336,13 +336,25 @@ public final class Probe extends Instrumentation {
         }
         java.lang.reflect.Field editor = a.getClass().getDeclaredField("editor");
         editor.setAccessible(true);
-        AlertDialog dialog = (AlertDialog) editor.get(a);
-        if (dialog == null) throw new IOException("No active input field");
-        runOnMainSync(() -> {
-            EditText field = findField(dialog.getWindow().getDecorView());
-            field.setText(text);
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        });
+        // A newly shown dialog can exist before its window receives focus.
+        // Let the input connection attach before editing or dismissing it.
+        long deadline = SystemClock.uptimeMillis() + 12_000;
+        boolean[] submitted = {false};
+        while (!submitted[0] && SystemClock.uptimeMillis() < deadline) {
+            runOnMainSync(() -> {
+                AlertDialog dialog;
+                try { dialog = (AlertDialog) editor.get(a); }
+                catch (IllegalAccessException e) { throw new AssertionError(e); }
+                if (dialog == null || !dialog.isShowing() || dialog.getWindow() == null) return;
+                View decor = dialog.getWindow().getDecorView();
+                EditText field = findField(decor);
+                if (!decor.hasWindowFocus() || field == null || !field.isShown() || !field.hasFocus()) return;
+                field.setText(text);
+                submitted[0] = dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            });
+            if (!submitted[0]) Thread.sleep(80);
+        }
+        if (!submitted[0]) throw new IOException("Editor did not acquire focus");
         Thread.sleep(420);
     }
 
