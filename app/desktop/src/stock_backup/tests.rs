@@ -637,7 +637,7 @@ fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
         (export::Error::FileMetadata, "FileMetadata"),
         (export::Error::ArchiveRead, "ArchiveRead"),
     ] {
-        assert!(backup_problem(problem).diagnostic.report().ends_with(code));
+        assert!(backup_problem(problem).diagnostic.report().ends_with(&format!(" / Export({code})")));
     }
     let mut stop = access_problem(&SshError::KnownHostsFile {
         path: "private-path".into(),

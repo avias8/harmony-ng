@@ -272,7 +272,9 @@ public final class Probe extends Instrumentation {
             Bundle info = new Bundle();
             info.putString("Photo", selected[0]);
             sendStatus(1, info);
-            Thread.sleep(240);
+            // Allow the newly displayed photo to draw before injecting the
+            // next touch. Never retry a tap or skip a missing assignment.
+            Thread.sleep(touch ? 650 : 240);
         }
     }
 
