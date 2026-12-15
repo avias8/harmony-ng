@@ -10,6 +10,8 @@ pub(super) struct State {
     touchscreen: Option<bool>,
     pub(super) busy: bool,
     notice: Option<String>,
+    pub(super) recovery_message: Option<&'static str>,
+    pub(super) review_recovery: bool,
 }
 
 impl Drop for State {
@@ -163,6 +165,15 @@ impl Setup {
                         .child(runtime),
                 ),
         );
+        if lab || state.key {
+            content = content.child(flows::action_row(
+                "recover",
+                "Recover Hub settings",
+                "Check a backup for this Hub. On Logitech firmware you can import a settings ZIP.",
+                cx,
+                |this, window, cx| this.recover_settings(window, cx),
+            ));
+        }
         step_layout(
             true,
             div(),
@@ -216,10 +227,38 @@ impl Setup {
         })
         .detach();
     }
+
+    fn recover_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mobile.busy { return; }
+        self.begin(Flow::Recover, window, cx);
+        // The lab package uses the existing synthetic stock exporter and a
+        // second fictional serial to exercise the identity failure path.
+        #[cfg(feature = "lab")]
+        if self.backend == Backend::Simulated {
+            let other = example().as_deref() == Some("install-backup-other");
+            let info = maintain::HubInfo {
+                unit: if other {
+                    UnitId::from_serial("00000000000000-000002")
+                } else { Some(stock_export::fixture::unit()) },
+                address: if other { "192.168.1.51" } else { "192.168.1.50" }.into(),
+                tag: "001122aabbcc".into(),
+                mode: hng_core::hub::system::Mode::Stock,
+                platform: String::new(),
+                kernel: String::new(),
+                version: None,
+            };
+            self.hub_found(Ok((info, (vec![], vec![], vec![], None))), cx);
+        }
+    }
 }
 
 impl Setup {
     pub fn android_back(&mut self, cx: &mut Context<Self>) {
+        if self.mobile.review_recovery {
+            self.mobile.review_recovery = false;
+            cx.notify();
+            return;
+        }
         if self.handset.is_some() {
             if !matches!(
                 self.handset,
@@ -304,7 +343,8 @@ impl Setup {
         if self.mobile.busy
             || self.maintain.run.running
             || self.flow != Some(Flow::Recover)
-            || self.backend != Backend::Usb
+            || self.step != flows::WORK
+            || !(self.backend == Backend::Usb || cfg!(feature = "lab"))
         {
             return;
         }
@@ -313,13 +353,21 @@ impl Setup {
         };
         let Some(unit) = info.unit else { return };
         self.mobile.busy = true;
+        self.mobile.recovery_message = Some("Checking settings…");
+        self.maintain.recovery = None;
+        let address = info.address.clone();
         cx.notify();
         cx.spawn(async move |view, cx| {
             let result = if let Some(bytes) = interact("backup-open", "Check settings", &[]).await {
                 Some(
                     cx.background_spawn(async move {
-                        stage_settings(&bytes, unit)?;
-                        Ok::<_, &'static str>(maintain::stock_backups(Backend::Usb, &info))
+                        let saved = stage_settings(&bytes, unit)?;
+                        // Read the local recovery inventory, never the canned
+                        // Lab entry. Only a re-verified file can be offered.
+                        let list = maintain::stock_backups(Backend::Usb, &info);
+                        let pos = list.iter().position(|item| item.path == saved)
+                            .ok_or("Could not reopen the saved settings. Check app storage.")?;
+                        Ok::<_, &'static str>((list, pos))
                     })
                     .await,
                 )
@@ -329,20 +377,20 @@ impl Setup {
             let _ = view.update(cx, |this, cx| {
                 this.mobile.busy = false;
                 if this.flow == Some(Flow::Recover)
-                    && this.maintain.info.as_ref().and_then(|h| h.unit) == Some(unit)
+                    && this.step == flows::WORK
+                    && this.maintain.info.as_ref().is_some_and(|h|
+                        h.unit == Some(unit) && h.address == address && h.mode == Mode::Stock)
                 {
-                    match result {
-                        Some(Ok(list)) => {
+                    this.maintain.recovery = None;
+                    this.mobile.recovery_message = match result {
+                        Some(Ok((list, pos))) => {
                             this.maintain.stock_backups = list;
-                            this.maintain.recovery = None;
-                            this.maintain.picked = 0;
-                            hng_android_platform::hint(
-                                "Verified settings added. Review the backup before restoring.",
-                            );
+                            this.maintain.picked = pos;
+                            Some("Verified settings added. Choose the Logitech setup and review the backup before restoring.")
                         }
-                        Some(Err(error)) => hng_android_platform::hint(error),
-                        None => {}
-                    }
+                        Some(Err(error)) => Some(error),
+                        None => None,
+                    };
                 }
                 cx.notify();
             });
@@ -351,7 +399,7 @@ impl Setup {
     }
 }
 
-fn stage_settings(bytes: &[u8], unit: UnitId) -> Result<(), &'static str> {
+fn stage_settings(bytes: &[u8], unit: UnitId) -> Result<std::path::PathBuf, &'static str> {
     use std::{fs, path::Path};
     const INVALID: &str = "Choose an intact Harmony-NG settings ZIP from this Hub.";
     let path = Path::new(std::str::from_utf8(bytes).map_err(|_| INVALID)?);
@@ -373,7 +421,7 @@ fn stage_settings(bytes: &[u8], unit: UnitId) -> Result<(), &'static str> {
     let _ = fs::remove_file(path.with_extension("tar.sha256"));
     let _ = fs::remove_file(path);
     let _ = fs::remove_dir(dir);
-    result.map(|_| ())
+    result
 }
 
 pub(super) fn example() -> Option<String> {

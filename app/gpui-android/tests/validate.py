@@ -34,7 +34,7 @@ RADIO = HOME + ",press-Remotes,see-Map_buttons,wait-480,scroll-Map_buttons,wait-
 ELITE = (RADIO + ",scroll-Map_buttons,wait-560,scroll-Map_buttons,wait-620,"
          "press-Map_buttons_for_Harmony_Elite,see-Assign,press-Assign,wait-630,scroll-Default,"
          "wait-550,press-Living_Room_TV,scroll-Living_Room_TV,wait-330,press-Filter_list,text-search,wait-540")
-SETUP = "press-Open_Harmony,wait-690"
+SETUP = "see-Open_Harmony,wait-360,press-Open_Harmony,wait-840"
 BACKUP = SETUP + ",see-Back_up_Hub_settings,press-Back_up_settings"
 
 
@@ -330,9 +330,24 @@ class Lab:
                           "see-Installation_paused", example="install-backup-" + error)
         self.scenario("cancel", BACKUP + ",see-Cancel_installation,press-Cancel_installation,"
                       "see-Installation_cancelled,shot-cancelled,see-Manage_a_Hub", example="install-backup-cancel")
-        self.scenario("verify", BACKUP + ",see-Preview_backup_verified,wait-530,shot-backup,document-save,"
-                      "press-Save_verified_ZIP,picked,archive,wait-470,press-Stop_here,see-Manage_a_Hub",
-                      example="install-backup")
+        for other in (False, True):
+            case = "wrongUnit" if other else "roundTrip"
+            steps = (BACKUP + ",see-Preview_backup_verified,wait-550,shot-" + case + "Backup,"
+                     "document-save,press-Save_verified_ZIP,picked,archive,wait-530,press-Stop_here,"
+                     "see-Manage_a_Hub,scroll-Manage_a_Hub,wait-630,press-Recover_Hub_settings,"
+                     "see-Import_verified,document-restore,press-Import_verified,picked,wait-1100,"
+                     "shot-" + case + "Import,disabled-Put_it_back")
+            if other:
+                steps += ",see-Choose_an_intact,absent-Put_back_its_Logitech_setup"
+            else:
+                steps += (",see-Verified_settings_added,press-Put_back_its_Logitech,wait-530,"
+                          "shot-restoreChosen,press-Put_it_back,see-Review_recovery,wait-430,"
+                          "shot-restoreReview,press-Cancel,see-Put_it_back,press-Put_it_back,"
+                          "see-Review_recovery,back,see-Put_it_back,press-Put_it_back,"
+                          "see-Review_recovery,press-Confirm_restore,wait-1700,shot-restoring,"
+                          "see-Start_over,wait-520,shot-restored")
+            s = self.scenario(case, steps, example="install-backup-other" if other else "install-backup")
+            require(not s["commands"] and not s["connections"], "Settings rehearsal reached a Hub")
         self.scenario("trust", BACKUP + ",see-Installation_paused,press-Choose_trusted,see-Ready_to_retry,"
                       "press-Retry_backup,see-Preview_backup_verified,wait-380,shot-retry,press-Stop_here",
                       example="install-backup-trust")

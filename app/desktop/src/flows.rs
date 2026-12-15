@@ -193,6 +193,13 @@ impl Setup {
         self.stock_backup = None;
         self.backup_approval = None;
         self.backup_rehearsal = None;
+        #[cfg(target_os = "android")]
+        {
+            self.mobile.review_recovery = false;
+            self.mobile.recovery_message = None;
+            self.maintain.reset_password.update(cx, |field, cx| field.set_text("", cx));
+            self.maintain.reset_confirm.update(cx, |field, cx| field.set_text("", cx));
+        }
         self.disconnect_accounts(cx);
         if self.upgrade.take().is_some() {
             self.plugins.session = None;
@@ -215,6 +222,11 @@ impl Setup {
     }
 
     pub fn begin(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "android")]
+        {
+            self.mobile.recovery_message = None;
+            self.mobile.review_recovery = false;
+        }
         self.gear = None;
         self.gear_start = false;
         self.gear_demo = None;
@@ -873,6 +885,11 @@ impl Setup {
         m.looking = false;
         match found {
             Ok((info, (setup, switch, stock, release))) => {
+                #[cfg(target_os = "android")]
+                {
+                    self.mobile.recovery_message = None;
+                    self.mobile.review_recovery = false;
+                }
                 m.info = Some(info);
                 m.setup_backups = setup;
                 m.switch_backups = switch;
@@ -944,7 +961,14 @@ impl Setup {
             doing: doing.clone(),
             ..InstallStep::default()
         };
-        self.maintain.job = Some(job.clone());
+        // The progress and result screens need only the account name. Keep
+        // the password with the in-flight operation, never the UI history.
+        self.maintain.job = Some(match &job {
+            Job::ResetLogin { action: ResetAction::SetAdmin { username, .. } } => Job::ResetLogin {
+                action: ResetAction::set_admin(username.clone(), String::new()),
+            },
+            other => other.clone(),
+        });
         let target = maintain::Target {
             unit: info.unit,
             address: info.address,
@@ -1103,12 +1127,22 @@ impl Setup {
                         "try-again",
                         if flow == Flow::Update && m.run.retry_check_only() {
                             "Check again"
+                        } else if cfg!(target_os = "android") && flow == Flow::Recover {
+                            "Review again"
                         } else {
                             "Try again"
                         },
                         true,
                         cx,
-                        |this, _, cx| this.start_job(cx),
+                        |this, _, cx| {
+                            if cfg!(target_os = "android") && this.flow == Some(Flow::Recover) {
+                                this.maintain.run = InstallStep::default();
+                                this.maintain.job = None;
+                                cx.notify();
+                            } else {
+                                this.start_job(cx);
+                            }
+                        },
                     ),
                 ),
             )
@@ -1136,12 +1170,23 @@ impl Setup {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let m = &self.maintain;
+        #[cfg(target_os = "android")]
+        if self.mobile.review_recovery {
+            if let Some(selection) = m.job(Flow::Recover) {
+                return self.confirm_recovery(info, selection, cx);
+            }
+        }
         let recoveries = m.recoveries();
         let mut content = div().flex().flex_col().gap_3();
         #[cfg(target_os = "android")]
-        if self.backend == Backend::Usb && info.mode == Mode::Stock && info.unit.is_some() {
+        if (self.backend == Backend::Usb || cfg!(feature = "lab")) && info.mode == Mode::Stock && info.unit.is_some() {
             content = content.child(secondary_button("settings-load", "Import verified settings ZIP", cx,
                 |this, _, cx| this.import_settings(cx)));
+            if let Some(message) = self.mobile.recovery_message {
+                content = content.child(div()
+                    .text_color(theme::text_variant())
+                    .children(android_node(message, AndroidRole::Text)).child(message));
+            }
         }
         if recoveries.is_empty() {
             content = content.child(problem_card(
@@ -1194,8 +1239,10 @@ impl Setup {
             let chosen = m.recovery == Some(*recovery);
             let pick = *recovery;
             ways = ways.child(choice_row(id, title, detail, chosen, cx, move |this, _| {
+                if pick != Recovery::LogitechSetup || !cfg!(target_os = "android") {
+                    this.maintain.picked = 0;
+                }
                 this.maintain.recovery = Some(pick);
-                this.maintain.picked = 0;
                 this.maintain.reset_problem = None;
             }));
         }
@@ -1299,6 +1346,12 @@ impl Setup {
             }
         }
         let job = m.job(Flow::Recover);
+        #[cfg(target_os = "android")]
+        let job = if self.backend == Backend::Usb && info.unit.is_none() {
+            content = content.child(problem_card("Hub identity unavailable".into(),
+                "Reconnect with the existing owner key before starting recovery.".into()));
+            None
+        } else if self.mobile.busy { None } else { job };
         let start_label = match m.recovery {
             Some(Recovery::LogitechFirmware) => "Go back",
             Some(Recovery::ResetLogin) if m.reset_disable => "Turn sign-in off",
@@ -1338,11 +1391,85 @@ impl Setup {
             footer(
                 back,
                 primary_button("start", start_label, job.is_some(), cx, |this, _, cx| {
+                    #[cfg(target_os = "android")]
+                    if !this.mobile.busy {
+                        this.mobile.review_recovery = true;
+                        cx.notify();
+                    }
+                    #[cfg(not(target_os = "android"))]
                     this.start_job(cx)
                 }),
             ),
         )
         .into_any_element()
+    }
+
+    /// Show the actual archive and effect before a recovery can change the
+    /// Hub. Put Cancel under the previous action to make double taps safe.
+    #[cfg(target_os = "android")]
+    fn confirm_recovery(&self, info: &HubInfo, selection: Job, cx: &mut Context<Self>) -> AnyElement {
+        let (action, effect, file) = match &selection {
+            Job::RestoreSetup { backup, network } => (
+                "Confirm restore",
+                if *network {
+                    "Replace devices, activities, Bluetooth pairings and network settings, then restart the Hub."
+                } else {
+                    "Replace devices, activities and Bluetooth pairings, then restart the Hub. Keep its current network settings."
+                },
+                Some(backup),
+            ),
+            Job::RestoreStock { backup } => (
+                "Confirm restore",
+                "Replace the current Logitech settings with this backup and restart the Hub.",
+                Some(backup),
+            ),
+            Job::Rollback { backup } => (
+                "Restore firmware",
+                "Replace Harmony-NG with the saved Logitech system. This rewrites firmware and can take 20 minutes. Keep the Hub powered.",
+                Some(backup),
+            ),
+            Job::ResetLogin { .. } if self.maintain.reset_disable => (
+                "Disable sign-in",
+                "Allow local network access without signing in. Existing accounts will remain on the Hub.",
+                None,
+            ),
+            Job::ResetLogin { .. } => (
+                "Set password",
+                "Set the administrator password for the selected account and keep sign-in enabled.",
+                None,
+            ),
+            Job::Update => unreachable!(),
+        };
+        let mut body = div().flex().flex_col().gap_3();
+        if let Some(name) = file.and_then(|p| p.file_name()) {
+            body = body.child(notice_card(theme::primary(), "Selected backup",
+                super::stock_backup::wrapped_path(std::path::Path::new(name))));
+        }
+        body = body.child(notice_card(theme::warning(), "Check before continuing", effect));
+        let address = info.address.clone();
+        let unit = info.unit;
+        let target = if self.backend == Backend::Simulated {
+            format!("Simulated Hub at {address}. No physical device will change.")
+        } else {
+            format!("Selected Hub at {address}")
+        };
+        step_layout(true, div(), "Review recovery", target, body, footer(
+            Some(secondary_button("recovery-apply", action, cx, move |this, _, cx| {
+                let same = this.maintain.info.as_ref().is_some_and(|h| h.address == address && h.unit == unit);
+                if this.mobile.review_recovery && !this.mobile.busy && same
+                    && (unit.is_some() || this.backend == Backend::Simulated)
+                    && this.maintain.job(Flow::Recover).as_ref() == Some(&selection)
+                {
+                    this.mobile.review_recovery = false;
+                    this.start_job(cx);
+                }
+                cx.notify();
+            }).into_any_element()),
+            primary_button("recovery-cancel", "Cancel", true, cx, |this, _, cx| {
+                this.mobile.review_recovery = false;
+                cx.notify();
+            }),
+        )).into_any_element()
     }
 
     pub fn finished_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1381,8 +1508,12 @@ impl Setup {
                 rows.push(("From the backup", backup_label(backup)));
                 (
                     "Your Hub's setup is back",
-                    "The setup it had just before is backed up on this computer too: put that \
-                     one back to undo this.",
+                    if cfg!(target_os = "android") {
+                        "The previous setup is backed up in this app. You can restore it to undo the change."
+                    } else {
+                        "The setup it had just before is backed up on this computer too: put that \
+                         one back to undo this."
+                    },
                 )
             }
             Some(Job::Rollback { backup }) => {

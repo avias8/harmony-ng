@@ -960,7 +960,7 @@ fn step_layout(
         .flex()
         .flex_col()
         .px(px(if cfg!(target_os = "android") { 16.0 } else { 32.0 }))
-        .py(px(18.0))
+        .py(px(if cfg!(target_os = "android") { 12.0 } else { 18.0 }))
         .child(
             div()
                 .flex_1()
@@ -1012,8 +1012,9 @@ fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoEleme
     div()
         // keeps its height when the step above scrolls
         .flex_none()
-        .pt(px(16.0))
+        .pt(px(if cfg!(target_os = "android") { 10.0 } else { 16.0 }))
         .flex()
+        .when(cfg!(target_os = "android"), |v| v.flex_wrap().gap_2())
         .justify_between()
         .items_center()
         .child(back.unwrap_or_else(|| div().into_any_element()))
@@ -1050,7 +1051,7 @@ fn top_bar(
         (
             flow.map_or(
                 concat!("Harmony-NG Setup  ·  ", env!("HNG_SETUP_DISPLAY_VERSION")),
-                Flow::title,
+                |f| if cfg!(target_os = "android") && f == Flow::Install { "Set up Hub" } else { f.title() },
             ),
             flow.map_or(&[], Flow::steps),
         )
@@ -1766,9 +1767,24 @@ impl Setup {
             .into_any_element();
         }
 
-        // On short screens, pin both import choices above the power warning.
-        // Neither the selected option nor the alternative can hide behind Start.
+        // On a short phone a fixed warning and both choices can crowd out
+        // the entire step. Keep the two navigation actions reachable and
+        // let the rest scroll with the touchscreen advice.
         let compact = self.remotes.viewport_h < 716.;
+        let inline_warning = cfg!(target_os = "android") && self.remotes.viewport_h < 600.;
+        let inline_choices = inline_warning && self.remotes.viewport_h < 490.;
+        let warning = || notice_card(
+            theme::warning(),
+            if cfg!(target_os = "android") { "Keep USB connected and the screen awake" }
+            else { "Keep the USB data cable connected and this computer awake" },
+            if cfg!(target_os = "android") {
+                "Power loss during installation can stop the Hub from starting."
+            } else if cfg!(target_os = "linux") {
+                "Use a spare Hub. Linux installs are unverified. Losing power can leave the Hub unable to start."
+            } else {
+                "Losing power while writing firmware can leave the Hub unable to start."
+            },
+        );
         // On Linux both the touchscreen check and the import decision
         // should be visible before the owner can commit to installation.
         let beside = cfg!(target_os = "linux") && !single_column && !compact && self.on_wifi();
@@ -1801,8 +1817,8 @@ impl Setup {
                 .flex_col()
                 .gap_4()
                 .when(!beside, |v| v.child(self.remote_review.card()))
-                .when(!compact, |v| {
-                    v.child(old_setup_card(self.old_setup, false, cx))
+                .when(!compact || inline_choices, |v| {
+                    v.child(old_setup_card(self.old_setup, compact, cx))
                 })
                 .into_any_element()
         } else {
@@ -1838,24 +1854,14 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(before),
+                .child(before)
+                .when(inline_warning, |v| v.child(warning())),
             div().flex_none().flex().flex_col().pt_2()
-                .when(compact && self.on_wifi(), |v| {
+                .when(compact && !inline_choices && self.on_wifi(), |v| {
                     v.child(div().flex().justify_center().pb_2()
                         .child(old_setup_card(self.old_setup, true, cx)))
                 })
-                .child(notice_card(
-                    theme::warning(),
-                    if cfg!(target_os = "android") { "Keep USB connected and the screen awake" }
-                    else { "Keep the USB data cable connected and this computer awake" },
-                    if cfg!(target_os = "android") {
-                        "Power loss during installation can stop the Hub from starting."
-                    } else if cfg!(target_os = "linux") {
-                        "Use a spare Hub. Linux installs are unverified. Losing power can leave the Hub unable to start."
-                    } else {
-                        "Losing power while writing firmware can leave the Hub unable to start."
-                    },
-                ))
+                .when(!inline_warning, |v| v.child(warning()))
                 .child(footer(
                     Some(
                         div()
@@ -2856,7 +2862,7 @@ fn primary_button(
         .role(Role::Button)
         .aria_label(label)
         .children(android_node(label, if enabled { AndroidRole::Button } else { AndroidRole::Disabled }))
-        .px(px(28.0))
+        .px(px(if cfg!(target_os = "android") { 18.0 } else { 28.0 }))
         .py(px(12.0))
         .rounded_full()
         .font_weight(FontWeight::MEDIUM)
@@ -2893,7 +2899,7 @@ fn secondary_button(
         .tab_stop(true)
         .focus(button_focus)
         .flex_none()
-        .px(px(24.0))
+        .px(px(if cfg!(target_os = "android") { 16.0 } else { 24.0 }))
         .py(px(12.0))
         .rounded_full()
         .bg(theme::key_raised())

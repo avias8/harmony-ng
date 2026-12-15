@@ -29,6 +29,7 @@ public final class Probe extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        Activity activeLab = null;
         try {
             String pkg = getTargetContext().getPackageName();
             Intent intent = new Intent(Intent.ACTION_MAIN)
@@ -37,6 +38,7 @@ public final class Probe extends Instrumentation {
                 intent.putExtra("example", args.getString("example"));
             }
             Activity a = startActivitySync(intent);
+            if (pkg.endsWith(".lab")) activeLab = a;
             runOnMainSync(() -> a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
             Thread.sleep(1700);
             for (String step : args.getString("steps", "shot-home").split(",")) {
@@ -83,6 +85,9 @@ public final class Probe extends Instrumentation {
             finish(Activity.RESULT_OK, result);
         } catch (Throwable e) {
             deleteDocument();
+            if (activeLab != null) {
+                try { capture(activeLab, "failure"); } catch (Throwable ignored) {}
+            }
             result.putString("Error", android.util.Log.getStackTraceString(e));
             finish(Activity.RESULT_CANCELED, result);
         }

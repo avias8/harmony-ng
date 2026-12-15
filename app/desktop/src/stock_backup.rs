@@ -738,9 +738,23 @@ impl Setup {
                 // stop the wizard. Never put install consent under that pointer.
                 let next=ready.then(||secondary_button("backup-continue","Continue installation",cx,|view,_,cx|view.continue_from_backup(cx)).into_any_element());
                 let address=&saved.selected.target.address;
+                #[cfg(target_os="android")]
+                let checkpoint = {
+                    let action = match saved.selected.target.old_setup {
+                        OldSetup::Keep => "Keep devices and activities",
+                        OldSetup::StartFresh => "Start fresh without devices or activities",
+                    };
+                    if demo {
+                        format!("Sample Hub at {address}. {action}. Stop here to keep the backup.")
+                    } else {
+                        format!("Install Harmony-NG {} on {address}. {action}. Keep power and USB connected. Stop here to save only the backup.", install::preview_version())
+                    }
+                };
+                #[cfg(not(target_os="android"))]
+                let checkpoint = if demo{format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")}else{format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")};
                 step_layout(narrow,hub_illustration(HubLook::Live),
                     if demo{"Preview backup verified"}else{"Your backup is ready"},
-                    if demo{format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")}else{format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")},
+                    checkpoint,
                     body,footer(next,primary_button("backup-stop","Stop here",true,cx,|view,_,cx|view.go_start(cx))),
                 ).into_any_element()
             }
@@ -756,7 +770,7 @@ impl Setup {
 
 /// Give narrow windows break opportunities without changing the actual path
 /// passed to the file manager or copied to the clipboard.
-fn wrapped_path(path: &Path) -> String {
+pub(super) fn wrapped_path(path: &Path) -> String {
     let mut display = String::new();
     let mut count = 0;
     for c in path.to_string_lossy().chars() {
