@@ -29,7 +29,9 @@ class RemoteBackup(unittest.TestCase):
         ctx = contextlib.ExitStack()
         self.addCleanup(ctx.close)
         self.folder = Path(ctx.enter_context(tempfile.TemporaryDirectory()))
-        ctx.enter_context(patch.object(tool, "BACKUP_DIR", self.folder))
+        ctx.enter_context(patch.dict(os.environ, {"HNG_BACKUP_DIR": str(self.folder)}))
+        self.folder = self.folder / "remote"
+        self.folder.mkdir()
         ctx.enter_context(patch.object(tool, "remote_ssh_cmd", return_value=["fake"]))
         ctx.enter_context(patch.object(tool, "find_remote_tar_busybox", return_value="/bin/busybox"))
         ctx.enter_context(patch.object(tool.shutil, "disk_usage", return_value=Mock(free=1 << 30)))
@@ -76,6 +78,20 @@ class RemoteBackup(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertIsNone(tool.backup_remote(self.key))
                 self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_existing_destination_survives_name_collision(self):
+        create = tempfile.NamedTemporaryFile
+
+        def collide(**kwargs):
+            f = create(**kwargs)
+            if kwargs.get("suffix") == ".partial":
+                Path(f.name).with_suffix(".tar").write_bytes(b"prior")
+            return f
+
+        with patch.object(tempfile, "NamedTemporaryFile", side_effect=collide):
+            self.assertIsNone(tool.backup_remote(self.key))
+        saved, = self.folder.iterdir()
+        self.assertEqual(saved.read_bytes(), b"prior")
 
     def test_bad_repeat_leaves_prior_backup_unchanged(self):
         tool.backup_remote(self.key)

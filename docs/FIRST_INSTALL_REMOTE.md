@@ -115,7 +115,7 @@ The tool automatically:
 
 ## 3. Stock Remote Backup (Automatic)
 
-As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite. `--backup-dir <folder>` or `HNG_BACKUP_DIR` puts `remote/` in another folder, and tools installed outside a checkout or bundle use `$XDG_STATE_HOME/harmony-ng/backups` ([where the backups are](FIRST_INSTALL_HUB.md#3-stock-backup--recovery-safety)).
+As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>_<unique>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite. `--backup-dir <folder>` or `HNG_BACKUP_DIR` puts `remote/` in another folder, and tools installed outside a checkout or bundle use `$XDG_STATE_HOME/harmony-ng/backups` ([where the backups are](FIRST_INSTALL_HUB.md#3-stock-backup--recovery-safety)).
 
 The stock BusyBox on the Elite, 950, Touch and Ultimate has no `tar`. The tool copies the project's own ARM BusyBox to `/tmp/busybox` (RAM) for the backup and removes it afterwards; nothing is written to flash. It looks for that BusyBox in `bin/` of the release bundle or in `remote/bin/` after `./build/build_busybox.sh arm`.
 
@@ -125,7 +125,7 @@ To make another backup of a rooted remote at any time:
 python remote/setup_remote.py --backup
 ```
 
-Pass `--no-backup` to skip the automatic backup during setup.
+Setup checks the local destination before starting. Choose a folder outside OneDrive with at least 512 MiB free. The remote must be accessible before Setup can read its files, so the backup cannot undo any initial access changes. Setup requires a successful transfer, readable files under all three directories and a complete TAR trailer before replacing the interface or applying settings. If backup fails, correct the reported problem and retry. Previous archives are preserved.
 
 > [!NOTE]
 > Backups and restores use uncompressed tar archives (`.tar`, not `.tar.gz`). Embedded BusyBox on the device does not use gzip to avoid memory and CPU bottlenecks on flash.

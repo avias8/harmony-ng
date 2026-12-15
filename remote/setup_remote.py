@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 
@@ -391,6 +392,101 @@ def stage_busybox(ssh: list[str], local_bb: pathlib.Path) -> str:
     return "/tmp/busybox"
 
 
+def prepare_backup_dir() -> pathlib.Path:
+    """Test the local destination before any changes to the remote."""
+    folder = backup_folder().resolve()
+    synced = [pathlib.Path(value).resolve() for key, value in os.environ.items()
+              if key.lower() in ("onedrive", "onedriveconsumer", "onedrivecommercial") and value]
+    if (any(folder.is_relative_to(root) for root in synced)
+            or any(part.lower() == "onedrive" or part.lower().startswith("onedrive - ") for part in folder.parts)):
+        raise OSError("Choose a backup folder outside OneDrive before saving private remote data.")
+    backup_location.mkdir(folder.parent)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if shutil.disk_usage(folder).free < 512 * 1024**2:
+        raise OSError("Free at least 512 MiB on the backup drive.")
+    with tempfile.NamedTemporaryFile(dir=folder) as probe:
+        probe.write(b"backup check")
+        probe.flush()
+        os.fsync(probe.fileno())
+    return folder
+
+
+def backup_preflight(needs_local_tar: bool) -> bool:
+    try:
+        prepare_backup_dir()
+        if not shutil.which("ssh"):
+            raise OSError("The OpenSSH client is missing.")
+        if needs_local_tar and find_local_arm_busybox() is None:
+            raise OSError("The ARM backup utility is missing from the remote package.")
+        return True
+    except OSError as error:
+        print(f"[-] Backup preflight failed. {error}")
+        return False
+
+
+def verify_remote_archive(path: pathlib.Path) -> int:
+    """Read each file without extracting. A readable tar index alone can be truncated."""
+    required = set(BACKUP_PATHS)
+    count = 0
+    if path.stat().st_size % 512:
+        raise tarfile.ReadError("partial tar block")
+    with tarfile.open(path, "r:") as archive:
+        for member in archive:
+            count += 1
+            name = pathlib.PurePosixPath(member.name)
+            if name.is_absolute() or ".." in name.parts:
+                raise tarfile.ReadError("unsafe archive path")
+            if not member.isfile() or not member.size:
+                continue
+            with archive.extractfile(member) as stream:
+                while stream.read(65536):
+                    pass
+            required.difference_update(root for root in BACKUP_PATHS if pathlib.PurePosixPath(root) in name.parents)
+        end = archive.offset
+    if required:
+        raise tarfile.ReadError("missing files under " + ", ".join(sorted(required)))
+    with path.open("rb") as data:
+        data.seek(end)
+        if data.read(1024) != bytes(1024) or any(
+            chunk.strip(b"\0") for chunk in iter(lambda: data.read(65536), b"")
+        ):
+            raise tarfile.ReadError("incomplete or damaged tar trailer")
+    return count
+
+
+def keep_first_backup(out: pathlib.Path) -> None:
+    """Publish an independent first copy only after verification, without overwriting it."""
+    golden = out.with_name("golden_remote_backup.tar")
+    if golden.is_symlink() or (golden.exists() and not golden.is_file()):
+        raise OSError("The first backup destination is not a regular file.")
+    if golden.exists():
+        return
+    with tempfile.NamedTemporaryFile(dir=out.parent, suffix=".partial", delete=False) as copy:
+        partial = pathlib.Path(copy.name)
+    try:
+        with out.open("rb") as src, partial.open("wb") as dst:
+            shutil.copyfileobj(src, dst)
+            dst.flush()
+            os.fsync(dst.fileno())
+        with out.open("rb") as src, partial.open("rb") as dst:
+            while True:
+                chunk = src.read(65536)
+                if chunk != dst.read(65536):
+                    raise OSError("first backup copy did not match")
+                if not chunk:
+                    break
+        try:
+            if os.name == "nt":
+                partial.rename(golden)  # Windows refuses an existing destination.
+            else:
+                os.link(partial, golden)
+        except FileExistsError:
+            return
+        print(f"[+] First verified copy kept as {golden.name}")
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path | None:
     """Stream /data, /opt/luadraws and /etc of the remote to backups/remote/ (plain tar)."""
     print("\n" + "=" * 70)
@@ -398,19 +494,21 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
     print("=" * 70)
     ssh = remote_ssh_cmd(priv_path, ip)
     staged = False
+    partial = None
     try:
+        folder = prepare_backup_dir()
         reach = subprocess.run(ssh + ["true"], capture_output=True, text=True, timeout=30, check=False)
         if reach.returncode != 0:
             if not ssh_hostkeys.report_failure(reach.stderr, ip):
                 print(f"[-] Cannot log in to the remote over SSH: {(reach.stderr or '').strip()}")
-            print("[-] Backup skipped.")
+            print("[-] Backup failed.")
             return None
         bb = find_remote_tar_busybox(ssh)
         if not bb:
             local_bb = find_local_arm_busybox()
             if not local_bb:
                 print("[-] The remote's BusyBox has no tar, and no ARM BusyBox was found locally")
-                print("    (build it with ./build/build_busybox.sh arm). Backup skipped.")
+                print("    Backup failed.")
                 return None
             bb = stage_busybox(ssh, local_bb)
             if not bb:
@@ -419,42 +517,36 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         else:
             print(f"[*] Using {bb} on the remote.")
 
-        backup_dir = backup_folder()
-        backup_location.mkdir(backup_dir.parent)
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        out = backup_dir / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
-        tar_cmd = (
-            f"cd / && p=''; for d in {' '.join(BACKUP_PATHS)}; do [ -e \"$d\" ] && p=\"$p $d\"; done; "
-            f"{bb} tar -cf - $p 2>/dev/null"
-        )
-        t0 = time.time()
-        with open(out, "wb") as f:
+        # Require every tree. Never hide a tar error or accept partial SSH output.
+        tar_cmd = f"cd / && {bb} tar -cf - {' '.join(BACKUP_PATHS)}"
+        prefix = time.strftime("remote_backup_%Y%m%d_%H%M%S_")
+        with tempfile.NamedTemporaryFile(dir=folder, prefix=prefix, suffix=".partial", delete=False) as f:
+            partial = pathlib.Path(f.name)
             res = subprocess.run(ssh + [tar_cmd], stdout=f, stderr=subprocess.PIPE, timeout=900, check=False)
-        try:
-            with tarfile.open(out, "r:") as t:
-                entries = len(t.getnames())
-        except (tarfile.TarError, OSError) as e:
-            print(f"[-] Backup is not a valid tar archive ({e}); removed.")
-            out.unlink(missing_ok=True)
-            return None
-        if entries == 0:
-            print("[-] Backup is empty; removed.")
-            out.unlink(missing_ok=True)
-            return None
-        size_mb = out.stat().st_size / (1024 * 1024)
-        note = "" if res.returncode == 0 else f", tar exit code {res.returncode}: some files could not be read"
-        print(f"[+] Backup saved: {out} ({size_mb:.1f} MB, {entries} entries, {time.time() - t0:.0f} s{note})")
-        golden = backup_dir / "golden_remote_backup.tar"
-        if not golden.exists():
-            shutil.copyfile(out, golden)
-            print(f"[+] First backup also kept as {golden.name}")
+            if res.returncode != 0:
+                raise OSError(f"archive transfer exited with code {res.returncode}")
+            f.flush()
+            os.fsync(f.fileno())
+        entries = verify_remote_archive(partial)
+        out = partial.with_suffix(".tar")
+        if os.name == "nt":
+            partial.rename(out)
+        else:
+            os.link(partial, out)  # Never replace a prior archive on a name collision.
+        print(f"[+] Verified backup saved to {out} ({entries} entries).")
+        keep_first_backup(out)
         return out
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"[-] Backup failed: {e}")
+    except (OSError, EOFError, tarfile.TarError, subprocess.SubprocessError) as error:
+        print(f"[-] Backup failed. {error}")
         return None
     finally:
+        if partial is not None:
+            partial.unlink(missing_ok=True)
         if staged:
-            subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=False)
+            try:
+                subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=True)
+            except (OSError, subprocess.SubprocessError):
+                print("[!] The temporary backup utility could not be removed from RAM.")
 
 
 # ==============================================================================
@@ -842,7 +934,7 @@ def write_no_screen(priv_path: pathlib.Path) -> bool:
 # STEP 2: Install Dropbear & Persistence
 # ==============================================================================
 
-def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False, no_backup: bool = False) -> bool:
+def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False) -> bool:
     print("\n" + "=" * 70)
     print(" [STEP 2/2] INSTALLING PERSISTENT DROPBEAR SSH & USB ETHERNET")
     print("=" * 70)
@@ -966,12 +1058,9 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         return False
 
     # Back up the remote before the Harmony-NG runtime changes /data
-    backed_up = False
-    if not no_backup:
-        if not backup_remote(pub_path.with_suffix("")):
-            print("[-] Remote backup failed. Stopping before copying runtime files.")
-            return False
-        backed_up = True
+    if not backup_remote(pub_path.with_suffix("")):
+        print("[-] Remote backup failed. Stopping before copying runtime files.")
+        return False
 
     # 10. Deploy remote payload binaries & rcS.local (from deploy_remote.py)
     print("\n" + "=" * 70)
@@ -1014,7 +1103,7 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         if not stock_bb.is_file():
             print(f"[-] {stock_bb} not found (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm): "
                   "tools/install_remote_kernel6.py needs it as /data/busybox. The SSH setup "
-                  f"{'and the backup are' if backed_up else 'is'} done; the runtime was not installed. "
+                  "and the backup are done; the runtime was not installed. "
                   "Build busybox_stock and run this step again.")
             return False
         print("    -> busybox (for the stock kernel)")
@@ -1173,12 +1262,13 @@ def wait_for_usb_transition() -> bool:
     return True
 
 
-def _finish_ssh_setup(priv_path: pathlib.Path, no_backup: bool, no_screen: bool) -> bool:
+def _finish_ssh_setup(priv_path: pathlib.Path, no_screen: bool) -> bool:
     if not verify_ssh_login(priv_path):
         print("[-] SSH login to the remote failed; setup is NOT complete.")
         return False
-    if not no_backup:
-        backup_remote(priv_path)
+    if not backup_remote(priv_path):
+        print("[-] Backup failed. Setup stopped before changing settings.")
+        return False
     if no_screen:
         write_no_screen(priv_path)
     post_state = detect_remote_usb_state(check_firmware=False)
@@ -1196,7 +1286,6 @@ def main():
     parser.add_argument("--factory-reset", action="store_true", help="Revert the Harmony remote to official stock firmware with factory_reset.sh (deletes its settings, logs and SSH access).")
     parser.add_argument("--no-screen", action="store_true", help="Install in no-screen mode (for remotes with broken screens).")
     parser.add_argument("--backup", action="store_true", help="Only back up the rooted remote over SSH to backups/remote/ and exit.")
-    parser.add_argument("--no-backup", action="store_true", help="Do not back up the remote after SSH comes up.")
     parser.add_argument("--ssh-config", action="store_true",
                         help="Add a 'harmony-remote' entry to ~/.ssh/config (otherwise it is only printed).")
     ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})")
@@ -1258,6 +1347,15 @@ def main():
 
     # Before step 1 or 2 change the remote: a stop here leaves it untouched
     ssh_hostkeys.require_known_hosts()
+    needs_local_tar = not args.backup and (
+        args.step is not None or pre_state.mode == UsbMode.USB_HID
+        or (pre_state.mode == UsbMode.USB_ETHERNET and not pre_state.ssh_reachable)
+    )
+    if not backup_preflight(needs_local_tar):
+        sys.exit(1)
+    if not args.backup and not pre_state.ssh_reachable:
+        print("[!] Full backup requires access to the filesystem. Initial access can change the remote "
+              "before this backup. Setup will stop before installing the interface if backup fails.")
     if args.reset_host_key:
         ssh_hostkeys.reset_host(REMOTE_IP)
 
@@ -1285,7 +1383,7 @@ def main():
         print(f"[*] Waiting for Dropbear SSH on {REMOTE_IP}:22...")
         if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
             print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-            if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+            if not _finish_ssh_setup(priv_path, no_screen=args.no_screen):
                 sys.exit(1)
         else:
             print(f"\n[-] Timed out waiting for Dropbear SSH on {REMOTE_IP}:22.")
@@ -1301,7 +1399,7 @@ def main():
             if pre_state.remediation_cmd:
                 print(f"    Remediation: {pre_state.remediation_cmd}")
             sys.exit(1)
-        if not step2_install_permanent_ssh(pub_path, no_screen=args.no_screen, no_backup=args.no_backup):
+        if not step2_install_permanent_ssh(pub_path, no_screen=args.no_screen):
             sys.exit(1)
         post_state = detect_remote_usb_state(check_firmware=False)
         print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
@@ -1326,13 +1424,13 @@ def main():
 
         if probe_tcp(REMOTE_IP, 22, timeout_s=0.5):
             print(f"[+] Remote is ALREADY online with SSH active at {REMOTE_IP}:22!")
-            if not _finish_ssh_setup(priv_path, no_backup=True, no_screen=args.no_screen):
+            if not _finish_ssh_setup(priv_path, no_screen=args.no_screen):
                 sys.exit(1)
             return
 
         if probe_remote():
             print(f"[+] Remote USB Ethernet active at {REMOTE_IP}:{REMOTE_PORT}. Running Step 2 directly...")
-            if not step2_install_permanent_ssh(pub_path, no_screen=args.no_screen, no_backup=args.no_backup):
+            if not step2_install_permanent_ssh(pub_path, no_screen=args.no_screen):
                 print("[-] Step 2 failed.")
                 sys.exit(1)
             post_state = detect_remote_usb_state(check_firmware=False)
@@ -1351,7 +1449,7 @@ def main():
     print(f"\n[*] Waiting for Dropbear SSH on {REMOTE_IP}:22 (up to 60s)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+        if not _finish_ssh_setup(priv_path, no_screen=args.no_screen):
             sys.exit(1)
         return
 
@@ -1360,7 +1458,7 @@ def main():
     print("[*] Re-checking for SSH connection (press Ctrl+C to cancel)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+        if not _finish_ssh_setup(priv_path, no_screen=args.no_screen):
             sys.exit(1)
         return
     sys.exit(1)

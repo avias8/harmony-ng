@@ -118,6 +118,8 @@ class DriverErrorAndSshVerifyTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(sys, "argv", ["setup_remote.py", "--key", str(self.key), *argv]))
             stack.enter_context(mock.patch.object(self.mod.pathlib.Path, "home", lambda: self.base))
+            stack.enter_context(mock.patch.object(self.mod, "backup_preflight", return_value=True))
+            stack.enter_context(mock.patch.object(self.mod, "backup_remote", return_value=True))
             stack.enter_context(mock.patch.object(self.mod, "print_usb_state_banner", lambda *a, **k: None))
             for p in patches:
                 stack.enter_context(p)
@@ -207,7 +209,7 @@ class DriverErrorAndSshVerifyTests(unittest.TestCase):
             t_now[0] += secs
 
         code, out = self._run_main(
-            ["--step", "1", "--no-backup"],
+            ["--step", "1"],
             [
                 mock.patch.object(mod.sys, "platform", "win32"),
                 mock.patch.object(mod.time, "time", side_effect=lambda: t_now[0]),
@@ -248,7 +250,7 @@ class DriverErrorAndSshVerifyTests(unittest.TestCase):
         eth_state = mod.UsbState(mode=mod.UsbMode.USB_ETHERNET, ip_valid=True)
         ok_ssh = subprocess.CompletedProcess(["ssh"], 0, "", "")
         code, out = self._run_main(
-            ["--step", "1", "--no-backup"],
+            ["--step", "1"],
             [
                 mock.patch.object(mod, "detect_remote_usb_state", side_effect=[hid_state, eth_state, eth_state]),
                 mock.patch.object(mod, "step1_enable_usb_debug", return_value=True),
