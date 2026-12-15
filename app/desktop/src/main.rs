@@ -26,12 +26,7 @@ mod key_scroll;
 mod mobile;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
-mod mac_owner;
-#[cfg(any(
-    all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"),
-    all(test, unix)
-))]
+#[cfg(any(desktop_owner, all(test, unix)))]
 mod owner_files;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -123,8 +118,8 @@ pub struct Setup {
     stock_backup: Option<stock_backup::Page>,
     backup_approval: Option<stock_backup::Approval>,
     backup_rehearsal: Option<stock_backup::Rehearsal>,
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-    owner: mac_owner::Choices,
+    #[cfg(desktop_owner)]
+    owner: owner_files::Choices,
     missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
@@ -189,7 +184,7 @@ impl Setup {
         Self::with_backend(Backend::from_env(), window, cx)
     }
 
-    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "owner-setup")))]
+    #[cfg(any(target_os = "linux", desktop_owner))]
     fn can_close(&self) -> bool {
         self.backend == Backend::Simulated
             || (!self.install.running
@@ -203,7 +198,7 @@ impl Setup {
     }
 
     fn with_backend(backend: Backend, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "owner-setup")))]
+        #[cfg(any(target_os = "linux", desktop_owner))]
         if backend == Backend::Usb {
             let view = cx.weak_entity();
             window.on_window_should_close(cx, move |_, cx| {
@@ -242,16 +237,16 @@ impl Setup {
                         (Detection::Looking, Some(_)) => {}
                         _ => this.looking_since = None,
                     }
-                    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                    #[cfg(desktop_owner)]
                     let reset = match (&this.detection, &detection) {
                         (Detection::Found(a), Detection::Found(b)) => {
-                            a.unit != b.unit || mac_owner::supported(a) != mac_owner::supported(b)
+                            a.unit != b.unit || owner_files::supported(a) != owner_files::supported(b)
                         }
                         (Detection::Found(_), _) | (_, Detection::Found(_)) => true,
                         _ => false,
                     };
                     this.detection = detection;
-                    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                    #[cfg(desktop_owner)]
                     if reset && this.flow == Some(Flow::Install) {
                         this.reset_owner(cx);
                     }
@@ -299,7 +294,7 @@ impl Setup {
             stock_backup: None,
             backup_approval: None,
             backup_rehearsal: None,
-            #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             owner: Default::default(),
             missing_stock_key: false,
             narrow: false,
@@ -587,7 +582,7 @@ impl Setup {
 
     fn go_to(&mut self, step: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.step = step;
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         match step {
             INSTALL => self.check_owner(cx),
             WIFI | CONNECT => self.invalidate_check(),
@@ -1150,11 +1145,11 @@ impl Setup {
         let stock = matches!(self.found().map(|s| &s.system), Some(System::Stock { .. }));
         let ready = stock && !self.missing_stock_key;
         let content = self.detection_view();
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         let ready = ready
             && (self.backend == Backend::Simulated
-                || self.found().is_some_and(mac_owner::supported));
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                || self.found().is_some_and(owner_files::supported));
+        #[cfg(desktop_owner)]
         let content = div()
             .flex()
             .flex_col()
@@ -1168,12 +1163,7 @@ impl Setup {
             } else {
                 HubLook::Searching
             }),
-            if stock && self.missing_stock_key && cfg!(target_os = "android") {
-                "Use your existing owner key"
-            } else if stock
-                && cfg!(all(target_os = "macos", feature = "owner-setup"))
-                && self.backend == Backend::Usb
-            {
+            if stock && cfg!(desktop_owner) && self.backend == Backend::Usb {
                 "Check this Hub and your owner files"
             } else if stock && self.missing_stock_key {
                 "Use the computer with your owner key"
@@ -1182,13 +1172,13 @@ impl Setup {
             } else {
                 "Plug in your Harmony Hub"
             },
-            if stock && self.missing_stock_key && cfg!(target_os = "android") {
-                "Go back to Setup and choose Use an existing owner key. This Hub must already accept the key. Setup cannot unlock a factory Hub."
+            if stock && self.backend == Backend::Usb && cfg!(target_os = "android") {
+                "Use the key and trusted SSH record for this Hub. Setup checks access after Wi-Fi and cannot unlock a factory Hub."
             } else if stock
-                && cfg!(all(target_os = "macos", feature = "owner-setup"))
+                && cfg!(desktop_owner)
                 && self.backend == Backend::Usb
             {
-                "Logitech firmware doesn’t report owner access over USB. Choose the existing SSH files from your Mac or Windows PC. Setup can’t grant access to a factory Hub."
+                "Logitech firmware doesn’t report owner access over USB. Choose the existing private key and trusted-hosts file on this computer. Setup can’t grant access to a factory Hub."
             } else if stock && self.missing_stock_key {
                 "Setup couldn’t find a Harmony owner key on this computer. This Hub must already accept the key. Setup cannot unlock a factory Hub."
             } else if stock && cfg!(feature = "owner-setup") {
@@ -1275,7 +1265,7 @@ impl Setup {
         let to_install = |enabled: bool, cx: &mut Context<Self>| {
             primary_button(
                 "continue",
-                if cfg!(all(target_os = "macos", feature = "owner-setup"))
+                if cfg!(desktop_owner)
                     && self.backend == Backend::Usb
                 {
                     "Verify owner access"
@@ -1561,8 +1551,8 @@ impl Setup {
 
     /// The Hub to install, once it is on Wi-Fi and the old setup question is answered.
     fn install_target(&self) -> Option<install::Target> {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-        if self.backend == Backend::Usb && !mac_owner::supported(self.found()?) {
+        #[cfg(desktop_owner)]
+        if self.backend == Backend::Usb && !owner_files::supported(self.found()?) {
             return None;
         }
         let old_setup = self.old_setup?;
@@ -1710,7 +1700,7 @@ impl Setup {
             )
             .into_any_element();
         }
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if let Some(screen) = self.access_screen(cx) {
             return screen;
         }
@@ -1843,7 +1833,7 @@ impl Setup {
             },
             if cfg!(target_os = "android") {
                 format!("Save /cache and /data from {address} privately on this device. You can review the backup before installation.")
-            } else if cfg!(all(target_os = "macos", feature = "owner-setup")) && self.backend == Backend::Usb {
+            } else if cfg!(desktop_owner) && self.backend == Backend::Usb {
                 "Logitech firmware · Owner access verified. Back up /cache and /data before deciding whether to install.".to_owned()
             } else if minimal {
                 "Backup first. Installation waits for your confirmation.".to_owned()
@@ -2661,7 +2651,7 @@ fn found_card(status: &HubStatus) -> impl IntoElement {
         System::Unknown => "Not recognised".to_owned(),
     };
     let mut rows = vec![("System", system)];
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     if let System::Stock { skin, .. } = status.system {
         rows.push((
             "Model",
@@ -2980,6 +2970,11 @@ fn main() {
             .and_then(|folder| {
                 hng_core::hub::preflight::validate_files(&folder)?;
                 install::verify_bundle(&folder)?;
+                #[cfg(desktop_owner)]
+                hng_core::hub::stock_export::temporary::verify_bundle(
+                    &folder.join("tools/bin/busybox"),
+                )
+                .map_err(|error| error.to_string())?;
                 let full = std::env::args_os().any(|arg| arg == "--require-stock-remote");
                 if full && handset::updates_only() {
                     return Err("Stock remote installation is disabled".into());

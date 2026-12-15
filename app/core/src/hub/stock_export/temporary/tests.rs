@@ -27,6 +27,7 @@ struct Hub {
     path: String,
     fail: &'static str,
     cleanup_fails: bool,
+    uploaded: Vec<u8>,
     log: Vec<&'static str>,
 }
 impl Hub {
@@ -36,6 +37,7 @@ impl Hub {
             path: String::new(),
             fail: "",
             cleanup_fails: false,
+            uploaded: Vec::new(),
             log: vec![],
         }
     }
@@ -69,7 +71,7 @@ impl Remote for Hub {
             assert!(suffix.bytes().all(|b| b.is_ascii_hexdigit()));
             "reserve"
         } else if cmd.contains("cat >>") {
-            assert_eq!(input, SAMPLE);
+            self.uploaded = input.to_vec();
             "upload"
         } else if cmd.contains("chmod 700") {
             "chmod"
@@ -104,7 +106,7 @@ impl Remote for Hub {
                 "short" => b"short",
                 "corrupt" => b"Offline tool fixture",
                 "extra" => b"offline tool fixture!",
-                _ => SAMPLE,
+                _ => &self.uploaded,
             };
             out.write_all(bytes).map_err(SshError::Local)?;
             return Ok((Some(0), vec![]));
@@ -138,7 +140,22 @@ fn bad_local_pin_or_wrong_unit_never_reserves_a_file() {
 fn limited_hub_uses_one_verified_file_and_normal_archive_checks() {
     let tmp = tempfile::tempdir().unwrap();
     let mut hub = Hub::new(Case::NoMetadata);
-    let r = hub.backup(tmp.path()).unwrap();
+    let mut history = Vec::new();
+    let r = run(&mut hub, unit(), tmp.path(), SAMPLE, &mut |s| history.push(s)).unwrap();
+    assert!(history.starts_with(&[
+        Progress::Checking,
+        Progress::Temporary(Step::Storage),
+        Progress::Temporary(Step::Reservation),
+        Progress::Temporary(Step::Transfer),
+        Progress::Temporary(Step::Readback),
+        Progress::Temporary(Step::Permissions),
+        Progress::Temporary(Step::Probe),
+    ]));
+    assert!(history.ends_with(&[
+        Progress::Verifying,
+        Progress::Checksum,
+        Progress::Temporary(Step::Cleanup),
+    ]));
     r.verify(unit()).unwrap();
     assert_eq!(r.entries(), 4);
     assert_eq!(
@@ -155,7 +172,14 @@ fn failed_reservation_is_never_removed_and_bad_bytes_never_execute() {
     ] {
         let mut hub = Hub::new(Case::Good);
         hub.fail = step;
-        assert!(hub.backup(tmp.path()).is_err());
+        let error = hub.backup(tmp.path()).unwrap_err();
+        match step {
+            "reserve" => assert!(matches!(error, Failure::CleanupUnconfirmed(Problem::Reservation))),
+            "upload" => assert!(matches!(error, Failure::Failed(Problem::Transfer))),
+            "chmod" => assert!(matches!(error, Failure::Failed(Problem::Permissions))),
+            "probe" => assert!(matches!(error, Failure::Failed(Problem::Probe))),
+            _ => assert!(matches!(error, Failure::Failed(Problem::Readback))),
+        }
         assert_eq!(hub.log.contains(&"cleanup"), step != "reserve");
         if matches!(step, "short" | "corrupt" | "extra") {
             assert!(!hub.log.contains(&"chmod"));
@@ -188,4 +212,18 @@ fn cleanup_never_hides_capture_failure_or_returns_approval() {
     };
     verify_export(&path, unit()).unwrap();
     assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+}
+
+// Exercise a locally extracted release offline. The fake Hub only stores bytes.
+#[test]
+#[ignore = "requires the stock BusyBox from a local Setup package"]
+fn packaged_helper_round_trip() {
+    let tool = PathBuf::from(std::env::var_os("HNG_TEST_STOCK_HELPER").unwrap());
+    let tmp = tempfile::tempdir().unwrap();
+    let mut hub = Hub::new(Case::NoMetadata);
+    let receipt = export_with_consent(&mut hub, unit(), tmp.path(), &tool, &mut |_| {}).unwrap();
+    assert_eq!(hub.uploaded.len() as u64, SIZE);
+    assert_eq!(hex(&Sha256::digest(&hub.uploaded)), PIN);
+    receipt.verify(unit()).unwrap();
+    assert_eq!(hub.log.last(), Some(&"cleanup"));
 }

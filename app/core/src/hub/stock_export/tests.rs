@@ -40,7 +40,7 @@ fn complete_archive_and_checksum_survive_retry() {
     let mut steps = vec![];
     let a = capture(Case::Good, &dir.0, &mut |s| steps.push(s)).unwrap();
     assert_eq!(a.method(), Method::HubArchive);
-    assert_eq!(steps.last(), Some(&Progress::Verifying));
+    assert!(steps.ends_with(&[Progress::Verifying, Progress::Checksum]));
     assert_eq!(a.entries(), 4);
     assert_eq!(a.sha256().len(), 64);
     assert_eq!(
@@ -129,6 +129,9 @@ fn interruptions_bad_metadata_unavailable_tools_and_identity_loss_never_publish(
         (Case::Changed, Error::Changed),
         (Case::LateSwitch, Error::Identity),
         (Case::BadList, Error::Unsupported),
+        (Case::ListingDenied, Error::Read),
+        (Case::PartialList, Error::Read),
+        (Case::LateMetadataLoss, Error::Changed),
         (Case::NestedLink, Error::Unsupported),
         (Case::ShortFile, Error::Read),
         (Case::Stderr, Error::Read),

@@ -326,7 +326,7 @@ class Lab:
     def setup(self):
         for error in ("interrupted", "truncated"):
             self.scenario("backup-" + error, BACKUP + ",see-Installation_paused,wait-540,"
-                          "absent-Continue_installation,shot-" + error + ",press-Retry_backup,"
+                          "see-Copy_diagnostic_details,absent-Allow_once,absent-Continue_installation,shot-" + error + ",press-Retry_backup,"
                           "see-Installation_paused", example="install-backup-" + error)
         self.scenario("cancel", BACKUP + ",see-Cancel_installation,press-Cancel_installation,"
                       "see-Installation_cancelled,shot-cancelled,see-Manage_a_Hub", example="install-backup-cancel")

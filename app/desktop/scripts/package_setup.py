@@ -97,7 +97,14 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
     if subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True).returncode != 1:
         raise RuntimeError("Setup accepted a different Hub RF binary")
     rf.write_bytes(original)
-    (root / "Hub files/tools/bin/busybox").unlink()
+    helper = root / "Hub files/tools/bin/busybox"
+    if owner_setup:
+        damaged = bytearray(helper.read_bytes())
+        damaged[-1] ^= 1
+        helper.write_bytes(damaged)
+        if subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True).returncode != 1:
+            raise RuntimeError("Setup accepted a modified stock backup tool")
+    helper.unlink()
     rejected = subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True)
     if rejected.returncode != 1:
         raise RuntimeError("Setup did not reject a missing recovery utility as expected")
@@ -140,8 +147,8 @@ def owner_guide(mac=False, target=None):
         "     If the Hub lacks tools or file metadata, Allow once lets Setup copy\n"
         "     and run the bundled BusyBox in Hub RAM for this backup only.\n"
         "     Keep USB and Wi-Fi connected until removal is confirmed. If removal\n"
-        "     is uncertain, stop. A verified copy can still be kept via Finder."
-        if mac else "Setup never uploads a tool to make this settings backup."
+        "     is uncertain, keep any verified copy and stop. Installation is blocked.\n"
+        "     Retry read-only checks again without uploading. Stop here declines."
     )
     platform_help = (
         "USB and owner access were tested on one Intel Mac with build 8.\n"
@@ -153,7 +160,8 @@ def owner_guide(mac=False, target=None):
         "  Keep Harmony-NG Setup.app, Remote files and Hub files together.\n"
         "  Open Setup from the complete extracted folder, with a USB data cable."
         if mac else
-        "Windows may warn about the publisher. This build is unsigned.\n"
+        "Use a standard Hub (skin 97 or 106) on Logitech firmware 4.15.600.\n"
+        "  Windows may warn about the publisher. This build is unsigned.\n"
         "  Keep Harmony-NG Setup.exe, Remote files and Hub files together.\n"
         "  In Parallels, use a private local C: folder and connect USB to Windows."
     )
@@ -174,18 +182,19 @@ Before you start
 
 Save the Logitech settings first
   1. Connect one supported Hub by USB and keep it on its existing network.
-     Choose Set up Hub. Check the Hub and its address, keep its Wi-Fi and
-     choose whether to keep your devices and activities.
-  2. Select Back up settings (or Back up Hub settings). If prompted, choose
-     the existing trusted-hosts file for this Hub. Stop on a key mismatch.
-     If the Hub lacks TAR, Setup tries to build one locally using read-only
-     file access. {backup_help}
+     Choose Set up Hub. Check its address. Select the existing OpenSSH
+     private key (without .pub) and the matching trusted-hosts file.
+     Keep Wi-Fi and choose Verify owner access. Stop on any mismatch.
+  2. Choose whether to keep your devices and activities. Select Back up settings.
+     Setup tries TAR and BusyBox TAR on the Hub, then a local TAR if needed.
+     {backup_help}
   3. Wait for the verified archive screen. Select {show}.
      Keep the dated TAR and its .sha256 file together in a private second
      location. This copy covers /cache and /data. It is not a full firmware
      image or a tested restore. An empty /cache needs live confirmation.
   4. Choose Stop here to finish with the copy. If any check fails, leave
-     the Hub on Logitech firmware. Retry after resolving the problem.
+     the Hub on Logitech firmware. For help, use Copy diagnostic details.
+     Share only that text. Keep both SSH files and backups private.
      Only choose Continue installation if you intend to replace firmware.
      Keep the Hub powered and this computer awake through installation.
 

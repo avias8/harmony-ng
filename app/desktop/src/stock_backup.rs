@@ -1,4 +1,4 @@
-//! Start read-only. A limited Hub can require separate, single-use consent.
+//! Read-only first, with a separate one-time consent for limited Hubs.
 //! A verified backup never starts an installation on its own.
 use super::*;
 use hng_core::{
@@ -12,7 +12,7 @@ use hng_core::{
 use install::Stop;
 use std::path::{Path, PathBuf};
 
-#[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 mod compat;
 
 const TRUST_MISSING: &str = "No trusted Hub record";
@@ -31,22 +31,22 @@ pub(super) enum Rehearsal {
 struct Selection {
     target: install::Target,
     backend: Backend,
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     key: Option<PathBuf>,
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     revision: Option<owner_files::Files>,
     hosts: Option<PathBuf>,
     rehearsal: Option<Rehearsal>,
 }
 impl Selection {
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
         let current = owner_files::files(self.key.as_deref(), self.hosts.as_deref())?;
         if self.revision != Some(current) || self.backend != Backend::Usb {
             return Err(Stop::new(
                 "Owner files changed",
                 "Start over and verify the owner key and trusted hosts again.",
-            ));
+            ).with_diagnostic(Diagnostic::OwnerFiles));
         }
         Ok((
             self.key.clone().ok_or_else(install::identity_stop)?,
@@ -79,7 +79,7 @@ pub(super) struct Saved {
 #[derive(Clone)]
 pub(super) struct Approval(Saved);
 impl Approval {
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     pub(super) fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
         self.0.selected.owner_paths()
     }
@@ -106,11 +106,58 @@ pub(super) enum Page {
     Busy(Arc<Mutex<String>>),
     Cancelling(Arc<Mutex<String>>),
     Failed(Arc<Failure>),
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     Limited(compat::Stage),
     Saved(Box<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
     PreviewComplete,
+}
+
+// Only closed categories go on the clipboard. Never copy Stop strings, SSH
+// errors, file names, USB output or the saved path into a support report.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Diagnostic {
+    #[default]
+    Preflight,
+    TrustMissing,
+    TrustChanged,
+    OwnerKey,
+    OwnerRejected,
+    Connection,
+    Export(export::Error),
+    #[cfg(any(desktop_owner, all(test, unix)))]
+    OwnerFiles,
+    #[cfg(desktop_owner)]
+    Temporary(export::temporary::Problem),
+    #[cfg(desktop_owner)]
+    CleanupUnconfirmed(export::temporary::Problem),
+    #[cfg(desktop_owner)]
+    VerifiedCleanupUnconfirmed,
+}
+
+impl Diagnostic {
+    fn report(self) -> String {
+        format!(
+            "Harmony-NG Setup {} / {} {} / stock backup / {self:?}",
+            env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH,
+        )
+    }
+
+    pub(super) fn button(self, cx: &mut Context<Setup>) -> AnyElement {
+        secondary_button("copy-backup-diagnostic", "Copy diagnostic details", cx, move |_, _, cx| {
+            #[cfg(target_os = "android")]
+            {
+                let _ = cx;
+                hng_android_platform::hint(if hng_android_platform::copy(&self.report()) {
+                    "Diagnostic details copied"
+                } else {
+                    "Clipboard unavailable"
+                });
+            }
+            #[cfg(not(target_os = "android"))]
+            cx.write_to_clipboard(ClipboardItem::new_string(self.report()))
+        }).into_any_element()
+    }
 }
 
 fn access_problem(error: &SshError) -> Stop {
@@ -125,7 +172,13 @@ fn access_problem(error: &SshError) -> Stop {
             "Use the computer and existing owner key authorized for this Hub. Setup won’t change access."),
         _=>Stop::new("The SSH connection stopped",
             "Keep USB connected, check the Hub’s network and wait for it to finish starting. Then retry."),
-    }
+    }.with_diagnostic(match error {
+        SshError::KnownHostsFile { .. } => Diagnostic::TrustMissing,
+        SshError::HostKeyChanged { .. } => Diagnostic::TrustChanged,
+        SshError::Key { .. } => Diagnostic::OwnerKey,
+        SshError::NotAuthorized { .. } => Diagnostic::OwnerRejected,
+        _ => Diagnostic::Connection,
+    })
 }
 fn backup_problem(error: export::Error) -> Stop {
     use export::Error as E;
@@ -150,7 +203,22 @@ fn backup_problem(error: export::Error) -> Stop {
         E::Connection=>"Keep USB connected and check Wi-Fi. Wait for the Hub to finish starting, then retry.".to_owned(),
         _=>error.to_string()
     };
-    Stop::new(title, detail)
+    Stop::new(title, detail).with_diagnostic(Diagnostic::Export(error))
+}
+
+#[cfg(windows)]
+fn fixed_drive(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::{Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED};
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return false;
+    };
+    let root = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    // SAFETY: root holds a NUL-terminated UTF-16 drive root for this call.
+    path.is_absolute() && unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
 }
 
 /// Always choose a private application data directory, never the working
@@ -165,12 +233,15 @@ pub(super) fn private_root() -> Result<PathBuf, Stop> {
     let base = crate::linux::backup_path();
     #[cfg(target_os = "android")]
     let base = hng_android_platform::files();
+    backup_root(base)
+}
+
+fn backup_root(base: Option<PathBuf>) -> Result<PathBuf, Stop> {
     let base = base
         .filter(|p| p.is_absolute())
         .ok_or_else(|| backup_problem(export::Error::Local))?;
     #[cfg(windows)]
-    if !matches!(base.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
-    {
+    if !fixed_drive(&base) {
         return Err(backup_problem(export::Error::Local));
     }
     if base.components().any(|p| {
@@ -192,9 +263,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         .target
         .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     let host = install::host_at(&selection.target.address)?;
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     let (private, hosts) = selection.owner_paths()?;
-    #[cfg(not(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup")))]
+    #[cfg(not(desktop_owner))]
     let (private, hosts) = {
         let key = hng_core::owner_key::ssh_dir()
             .ok()
@@ -215,12 +286,12 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     };
     let session =
         ssh::Session::connect_trusted(&host, &private, &hosts).map_err(|e| access_problem(&e))?;
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     selection.owner_paths()?;
     Ok(session)
 }
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 pub(super) fn check_owner(
     target: install::Target,
     key: Option<PathBuf>,
@@ -260,6 +331,17 @@ pub(super) fn demo_case(state: &str) -> Rehearsal {
         _ => Good,
     })
 }
+#[cfg(not(target_os = "android"))]
+fn reveal_label() -> &'static str {
+    if cfg!(windows) {
+        "Show in File Explorer"
+    } else if cfg!(target_os = "macos") {
+        "Show in Finder"
+    } else {
+        "Show in folder"
+    }
+}
+
 fn progress_text(
     progress: &Arc<Mutex<String>>,
     temporary: bool,
@@ -268,7 +350,20 @@ fn progress_text(
     move |stage| {
         use export::{Method, Progress::*};
         let msg = match stage {
-            Checking if temporary => "Checking the Hub, RAM and temporary tool".into(),
+            Checking if temporary => "Rechecking the selected Hub and settings folders".into(),
+            Temporary(step) => {
+                use export::temporary::Step;
+                match step {
+                    Step::Bundle => "Verifying the bundled BusyBox checksum",
+                    Step::Storage => "Checking temporary storage in Hub RAM",
+                    Step::Reservation => "Reserving a new file in Hub RAM",
+                    Step::Transfer => "Copying BusyBox to Hub RAM",
+                    Step::Readback => "Comparing the transferred tool with the bundled copy",
+                    Step::Permissions => "Setting permissions on the verified tool",
+                    Step::Probe => "Testing TAR on the Hub",
+                    Step::Cleanup => "Removing BusyBox and confirming removal",
+                }.into()
+            }
             Checking => "Checking for a working TAR on the Hub".into(),
             CheckingFiles => "Checking files for a local archive".into(),
             Copying(method, bytes) => {
@@ -284,7 +379,8 @@ fn progress_text(
                 };
                 format!("{what}  ·  {:.1} MiB", tenth as f64 / 10.)
             }
-            Verifying => "Reading the archive back and verifying SHA-256".into(),
+            Verifying => "Reading back the TAR and checking /cache and /data".into(),
+            Checksum => "Verifying the saved archive and SHA-256 file".into(),
         };
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
     }
@@ -292,28 +388,6 @@ fn progress_text(
 
 fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop> {
     let unit = selected.unit()?;
-    // Run this on the copy worker, never in the render or USB polling path.
-    // Imported known_hosts selections remain read-only across every reconnect.
-    #[cfg(all(target_os = "android", feature = "owner-setup"))]
-    let selected = if selected.backend == Backend::Usb {
-        let mut selection = selected;
-        let key = hng_core::owner_key::ssh_dir()
-            .ok()
-            .and_then(|dir| hng_core::owner_key::find(&dir).ok().flatten())
-            .ok_or_else(|| Stop::new(
-                "Existing owner key needed",
-                "Choose the authorized owner key in Setup and try again.",
-            ))?;
-        selection.key = Some(key.private_path);
-        selection.revision = Some(
-            owner_files::files(selection.key.as_deref(), selection.hosts.as_deref())
-                .map_err(|_| Stop::new(TRUST_MISSING,
-                    "Choose the existing known_hosts file for this Hub. Setup won’t add or replace a key."))?,
-        );
-        selection
-    } else {
-        selected
-    };
     let mut notify = progress_text(progress, false);
     let (result, session) = match selected.backend {
         Backend::Usb => {
@@ -348,7 +422,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             (fixture::capture(case, &dir, &mut notify), None)
         }
     };
-    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     if let Err(reason @ (export::Error::Metadata | export::Error::Tools)) = result {
         return Ok(compat::offer(selected, reason, session));
     }
@@ -382,7 +456,7 @@ fn approve(
 
 impl Setup {
     pub(super) fn copying_stock(&self) -> bool {
-        #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if matches!(
             self.stock_backup,
             Some(Page::Limited(compat::Stage::Working(_)))
@@ -401,7 +475,7 @@ impl Setup {
         {
             return None;
         }
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if self.backend == Backend::Usb && self.owner.verified().is_none() {
             return None;
         }
@@ -436,9 +510,9 @@ impl Setup {
             }
             return;
         }
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         let hosts = self.owner.hosts.clone();
-        #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+        #[cfg(not(desktop_owner))]
         let hosts = if self.backend == Backend::Usb {
             ssh::known_hosts_file()
         } else {
@@ -448,13 +522,9 @@ impl Setup {
             Selection {
                 target,
                 backend: self.backend,
-                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 key: self.owner.key.clone(),
-                #[cfg(all(target_os = "android", feature = "owner-setup"))]
-                key: None,
-                #[cfg(all(target_os = "android", feature = "owner-setup"))]
-                revision: None,
-                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 revision: self.owner.verified(),
                 hosts,
                 rehearsal: self.backup_rehearsal,
@@ -543,14 +613,14 @@ impl Setup {
     }
 
     fn backup_running(&self, id: &Arc<Mutex<String>>) -> bool {
-        #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if let Some(Page::Limited(compat::Stage::Working(p))) = &self.stock_backup {
             return Arc::ptr_eq(p, id);
         }
         matches!(&self.stock_backup,Some(Page::Busy(p)) if Arc::ptr_eq(p,id))
     }
     fn retry_backup(&mut self, cx: &mut Context<Self>) {
-        #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if let Some(Page::Limited(compat::Stage::Offer(request))) = &self.stock_backup {
             return self.collect_settings(request.selected.clone(), cx);
         }
@@ -582,65 +652,43 @@ impl Setup {
                 ),
             })));
             cx.notify();
-            return;
-        }
-        let previous = previous.clone();
-        #[cfg(not(target_os = "android"))]
-        let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Use existing trusted hosts".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            #[cfg(target_os = "android")]
-            let path = {
-                let Some(bytes) = hng_android_platform::interact(
-                    "file:1048576", "Trusted hosts", &[]
-                ).await else { return };
-                match cx.background_spawn(async move {
-                    hng_android_platform::owner::trust_file(&bytes)
-                }).await {
-                    Ok(path) => path,
-                    Err(message) => {
-                        let _ = this.update(cx, |view, cx| {
-                            if matches!(&view.stock_backup, Some(Page::Failed(f)) if Arc::ptr_eq(f, &previous)) {
-                                view.stock_backup = Some(Page::Failed(Arc::new(Failure {
-                                    selected: previous.selected.clone(),
-                                    stop: Stop::new(TRUST_MISSING, message),
-                                })));
-                                cx.notify();
-                            }
-                        });
+        } else {
+            // A real verified selection can only be changed at the USB step.
+            #[cfg(not(any(desktop_owner, target_os = "android")))]
+            {
+                let previous = previous.clone();
+                let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: Some("Use existing trusted hosts".into()),
+                });
+                cx.spawn(async move |this, cx| {
+                    let Ok(Ok(Some(paths))) = choice.await else {
                         return;
-                    }
-                }
-            };
-            #[cfg(not(target_os = "android"))]
-            let Ok(Ok(Some(paths))) = choice.await else {
-                return;
-            };
-            #[cfg(not(target_os = "android"))]
-            let [path] = paths.as_slice() else {
-                return;
-            };
-            let _ = this.update(cx, |view, cx| {
-                if !matches!(&view.stock_backup,Some(Page::Failed(f)) if Arc::ptr_eq(f,&previous)) {
-                    return;
-                }
-                let mut selected = previous.selected.clone();
-                selected.hosts = Some(path.clone());
-                view.stock_backup = Some(Page::Failed(Arc::new(Failure {
-                    selected,
-                    stop: Stop::new(
-                        TRUST_SELECTED,
-                        "Retry to check this file against the Hub. No trust records were changed.",
-                    ),
-                })));
-                cx.notify();
-            });
-        })
-        .detach();
+                    };
+                    let [path] = paths.as_slice() else {
+                        return;
+                    };
+                    let _ = this.update(cx, |view, cx| {
+                        if !matches!(&view.stock_backup,Some(Page::Failed(f)) if Arc::ptr_eq(f,&previous)) {
+                            return;
+                        }
+                        let mut selected = previous.selected.clone();
+                        selected.hosts = Some(path.clone());
+                        view.stock_backup = Some(Page::Failed(Arc::new(Failure {
+                            selected,
+                            stop: Stop::new(
+                                TRUST_SELECTED,
+                                "Retry to check this file against the Hub. No trust records were changed.",
+                            ),
+                        })));
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
     }
 
     fn continue_from_backup(&mut self, cx: &mut Context<Self>) {
@@ -719,7 +767,7 @@ impl Setup {
         };
         let narrow = self.narrow || self.remotes.viewport_h < 665.;
         match self.stock_backup.as_ref().expect("checkpoint page"){
-            #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             Page::Limited(stage)=>self.compat_view(stage, narrow, cx),
             Page::Busy(progress)=>step_layout(
                 narrow,hub_illustration(HubLook::Working),"Checking your backup",
@@ -737,8 +785,11 @@ impl Setup {
                 let again=self.backup_target().is_some_and(|t|problem.selected.matches(&t,self.backend));
                 let mut body=div().flex().flex_col().gap_3()
                     .child(notice_card(theme::warning(),problem.stop.title.clone(),problem.stop.detail.clone()));
+                if problem.stop.title != TRUST_SELECTED {
+                    body = body.child(div().flex().child(problem.stop.diagnostic.button(cx)));
+                }
                 if matches!(problem.stop.title.as_str(), TRUST_MISSING | TRUST_SELECTED)
-                    && !(cfg!(all(target_os="macos",feature="owner-setup")) && self.backend==Backend::Usb) {
+                    && !(cfg!(desktop_owner) && self.backend==Backend::Usb) {
                     body=body.child(div().flex().child(secondary_button("backup-trust","Choose trusted-hosts file…",cx,|view,_,cx|view.choose_trust_file(cx))));
                 }
                 step_layout(narrow,hub_illustration(HubLook::Stopped),
@@ -759,9 +810,9 @@ impl Setup {
                 let dirs=if r.empty_cache(){"/data checked · /cache confirmed empty"}else{"/cache and /data checked"};
                 let size=if r.bytes()<1_048_576 {format!("{} KiB",r.bytes().div_ceil(1024))}else{format!("{:.1} MiB",r.bytes() as f64/1_048_576.)};
                 let summary=format!("{dirs}\n{method}  ·  {size}  ·  {} entries",r.entries());
-                #[cfg(not(target_os="android"))]
-                let show=if cfg!(windows){"Show in File Explorer"}else if cfg!(target_os="macos"){"Show in Finder"}else{"Show in folder"};
-                #[cfg(not(target_os="android"))]
+                #[cfg(not(target_os = "android"))]
+                let show = reveal_label();
+                #[cfg(not(target_os = "android"))]
                 let clipboard=path.to_string_lossy().into_owned();
                 #[cfg(not(target_os="android"))]
                 let location=div().flex().flex_col().gap_2()

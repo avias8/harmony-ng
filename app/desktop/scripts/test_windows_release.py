@@ -100,10 +100,11 @@ class ReleaseTests(unittest.TestCase):
                          "Continue installation", "never uploads", "trusted-hosts"):
                 self.assertIn(text, guide)
             self.assertLess(guide.index("Stop here"), guide.index("Continue installation"))
-        mac_guide = release.setup.owner_guide(mac=True)
-        self.assertIn("Allow once", mac_guide)
-        self.assertIn("removal is confirmed", mac_guide)
-        self.assertNotIn("Allow once", release.setup.owner_guide(mac=False))
+            for text in ("Verify owner access", "Allow once", "Hub RAM", "Retry read-only",
+                         "removal is confirmed", "Installation is blocked", "Copy diagnostic details"):
+                self.assertIn(text, guide)
+            self.assertLess(guide.index("Verify owner access"), guide.index("Back up settings"))
+            self.assertLess(guide.index("Back up settings"), guide.index("Allow once"))
         self.assertNotIn(".exe", release.setup.owner_guide(mac=True))
         intel_guide = release.setup.owner_guide(mac=True, target="macos-x86_64")
         self.assertIn("Intel Mac (x86_64)", intel_guide)

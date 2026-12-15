@@ -20,6 +20,15 @@ pub fn register() {
     }
 }
 
+/// The path is derived from the registered app directory without any I/O.
+pub fn marker() -> Option<PathBuf> {
+    Some(owner_key::ssh_dir().ok()?.join(NAME))
+}
+
+pub fn available() -> bool {
+    marker().is_some_and(|path| path.with_extension("pub").is_file() && read_key(&path).is_some())
+}
+
 fn read_key(path: &Path) -> Option<Reply> {
     let dir = owner_key::ssh_dir().ok()?;
     if path != dir.join(NAME) || path.is_symlink() {

@@ -138,7 +138,7 @@ fn failures_cannot_continue_even_after_retry() {
                 this.continue_from_backup(cx);
                 match &this.stock_backup {
                     Some(Page::Failed(f)) => assert_eq!(f.stop.title, title),
-                    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                    #[cfg(desktop_owner)]
                     Some(Page::Limited(compat::Stage::Offer(r))) => assert_eq!(r.reason, why),
                     _ => panic!("{case} did not pause on the backup failure screen"),
                 }
@@ -280,11 +280,11 @@ fn existing_trust_selection_is_explicit_and_does_not_open_real_files_in_preview(
     .unwrap();
 }
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 #[test]
-fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
+fn approval_is_bound_to_both_selected_files_even_after_reboot() {
     let dir = tempfile::tempdir().unwrap();
-    let key = dir.path().join("owner key");
+    let key = dir.path().join("clé propriétaire");
     let hosts = dir.path().join("trusted hosts");
     std::fs::write(&key, "fictional").unwrap();
     std::fs::write(&hosts, "fictional").unwrap();
@@ -328,7 +328,7 @@ fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 mod limited_hubs {
     use super::*;
     use compat::Stage;
@@ -491,14 +491,62 @@ mod limited_hubs {
                 v.continue_from_backup(cx);
                 v.retry_backup(cx);
                 idle(v);
-                let Some(Page::Limited(Stage::Stopped(_, path))) = &v.stock_backup else {
+                let Some(Page::Limited(Stage::Stopped(stop, path))) = &v.stock_backup else {
                     panic!("expected hard stop")
                 };
                 assert_eq!(path.as_deref(), saved.then_some(r.path()));
+                let report = stop.diagnostic.report();
+                assert!(!report.contains("tar"));
+                assert!(report.ends_with(if saved {
+                    "VerifiedCleanupUnconfirmed"
+                } else if stop.diagnostic == Diagnostic::Temporary(Problem::Readback) {
+                    "Temporary(Readback)"
+                } else {
+                    "CleanupUnconfirmed(Transfer)"
+                }));
                 r.verify(fixture::unit()).unwrap();
             }
             discard_sample(&r);
         })
         .unwrap();
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_backup_stays_on_a_local_drive_and_handles_unicode() {
+    for path in [r"\\Mac\Home\Backup", r"\\server\share", "relative", r"C:\OneDrive - Example"] {
+        assert!(backup_root(Some(path.into())).is_err());
+    }
+    let local = tempfile::tempdir().unwrap();
+    let base = local.path().join("Données privées");
+    let root = backup_root(Some(base.clone())).unwrap();
+    assert!(root.starts_with(&base));
+    let receipt = fixture::capture(fixture::Case::Good, &root, &mut |_| {}).unwrap();
+    receipt.verify(fixture::unit()).unwrap();
+    let blocked = base.join("file in the way");
+    std::fs::write(&blocked, "untouched").unwrap();
+    let path = backup_root(Some(blocked.clone())).unwrap();
+    assert_eq!(fixture::capture(fixture::Case::NoMetadata, &path, &mut |_| {}).unwrap_err(), export::Error::Local);
+    assert_eq!(std::fs::read(blocked).unwrap(), b"untouched");
+    receipt.verify(fixture::unit()).unwrap();
+}
+
+#[test]
+fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
+    let mut stop = access_problem(&SshError::KnownHostsFile {
+        path: "private-path".into(),
+        reason: "sensitive-host".into(),
+    });
+    stop.title = "device-id".into();
+    stop.detail = "ssh-output".into();
+    let report = stop.diagnostic.report();
+    assert!(report.ends_with("TrustMissing"));
+    for secret in ["private-path", "sensitive-host", "device-id", "ssh-output"] {
+        assert!(!report.contains(secret));
+    }
+    assert_ne!(
+        backup_problem(export::Error::Archive).diagnostic,
+        backup_problem(export::Error::Digest).diagnostic
+    );
 }

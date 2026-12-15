@@ -1,7 +1,23 @@
-//! The offer owns the original SSH connection. Consuming
+//! Stock backup fallback. The offer owns the original SSH connection. Consuming
 //! it cannot reconnect, change credentials or authorize a subsequent attempt.
 use super::*;
 use export::temporary::{self, Failure as ToolFailure, Problem};
+
+#[cfg(target_os = "macos")]
+use crate::macos::bundled_archiver;
+
+#[cfg(target_os = "android")]
+fn bundled_archiver() -> Option<PathBuf> {
+    hng_core::hub::backup::harmony_folder().map(|dir| dir.join("tools/bin/busybox"))
+}
+
+#[cfg(windows)]
+fn bundled_archiver() -> Option<PathBuf> {
+    // Use only the packaged payload beside Setup. The core verifies its size and hash.
+    let exe = std::env::current_exe().ok()?;
+    let folder = hng_core::hub::backup::packaged_folder(exe.parent()?)?;
+    Some(folder.join("tools/bin/busybox"))
+}
 
 pub(crate) struct Request {
     pub(super) selected: Selection,
@@ -40,12 +56,15 @@ pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>)
         Ok(receipt) => Page::Saved(Box::new(Saved { selected, receipt, temporary: true })),
         Err(ToolFailure::SavedWithoutCleanup { path }) => stopped(
             Stop::new("Backup verified • removal unconfirmed",
-                "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying."), Some(path)),
+                "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying.")
+                .with_diagnostic(Diagnostic::VerifiedCleanupUnconfirmed), Some(path)),
         Err(ToolFailure::CleanupUnconfirmed(problem)) => stopped(
             Stop::new("Tool removal unconfirmed",
-                format!("{problem} A temporary file may remain in Hub memory. Stop here and check the Hub before retrying.")), None),
+                format!("{problem} A temporary file may remain in Hub memory. Stop here and check the Hub before retrying."))
+                .with_diagnostic(Diagnostic::CleanupUnconfirmed(problem)), None),
         Err(ToolFailure::Failed(problem)) => stopped(
-            Stop::new("Backup stopped", format!("{problem} Check the Hub and the extracted Setup folder before starting a new backup.")), None),
+            Stop::new("Backup stopped", format!("{problem} Check the Hub and the extracted Setup folder before starting a new backup."))
+                .with_diagnostic(Diagnostic::Temporary(problem)), None),
     }
 }
 
@@ -60,12 +79,7 @@ fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 .target
                 .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
             let dir = unit.backup_dir(&private_root()?);
-            #[cfg(target_os = "macos")]
-            let tool = macos::bundled_archiver();
-            #[cfg(target_os = "android")]
-            let tool = hng_core::hub::backup::harmony_folder()
-                .map(|dir| dir.join("tools/bin/busybox"));
-            match tool {
+            match bundled_archiver() {
                 Some(tool) => {
                     temporary::export_with_consent(session, unit, &dir, &tool, &mut notify)
                 }
@@ -111,17 +125,8 @@ impl Setup {
             return false;
         }
         if self.backend == Backend::Simulated { return true; }
-        #[cfg(target_os = "macos")]
-        {
-            selected.key == self.owner.key && selected.hosts == self.owner.hosts
-                && selected.revision == self.owner.verified()
-        }
-        #[cfg(target_os = "android")]
-        {
-            // No keyring or file access on the UI thread. The worker checks
-            // the exact selected revisions before using the open session.
-            self.mobile.key && selected.revision.is_some()
-        }
+        selected.key == self.owner.key && selected.hosts == self.owner.hosts
+            && selected.revision == self.owner.verified()
     }
 
     pub(super) fn allow_once(&mut self, id: &Arc<()>, cx: &mut Context<Self>) {
@@ -210,7 +215,8 @@ impl Setup {
                 div()).into_any_element(),
             Stage::Stopped(problem, path) => {
                 let mut body = div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()));
+                    .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()))
+                    .child(div().flex().child(problem.diagnostic.button(cx)));
                 if let Some(path) = path {
                     #[cfg(target_os = "android")]
                     {
@@ -222,10 +228,10 @@ impl Setup {
                         };
                         body = body.child(notice_card(theme::text(), "Saved privately in this app", detail));
                     }
-                    #[cfg(target_os = "macos")]
+                    #[cfg(not(target_os = "android"))]
                     {
-                    let path = path.clone();
-                    body = body.child(div().flex().child(secondary_button("backup-reveal", "Show in Finder", cx, move |_, _, cx| cx.reveal_path(&path))));
+                        let path = path.clone();
+                        body = body.child(div().flex().child(secondary_button("backup-reveal", reveal_label(), cx, move |_, _, cx| cx.reveal_path(&path))));
                     }
                 }
                 step_layout(narrow, hub_illustration(HubLook::Stopped), "Installation blocked",

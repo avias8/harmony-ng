@@ -30,11 +30,17 @@ impl State {
                     let runtime = owner::stage_runtime().and_then(|count| {
                         install::verify_update_bundle()
                             .map_err(|_| "Hub files failed verification. Reinstall Harmony-NG.")?;
+                        let folder = hng_core::hub::backup::harmony_folder()
+                            .ok_or("The Hub runtime folder is missing.")?;
+                        hng_core::hub::stock_export::temporary::verify_bundle(
+                            &folder.join("tools/bin/busybox"),
+                        )
+                        .map_err(|_| "Backup tools failed verification. Reinstall Harmony-NG.")?;
                         Ok(count)
                     });
                     (
                         runtime,
-                        install::has_owner_key(),
+                        owner::available(),
                         hng_android_platform::handset::run("bundle", "").is_ok(),
                     )
                 })
@@ -42,8 +48,12 @@ impl State {
             let _ = view.update(cx, |this, cx| {
                 this.mobile.runtime = Some(runtime);
                 this.mobile.key = key;
-                if this.backend == Backend::Usb && this.flow == Some(Flow::Install) {
-                    this.missing_stock_key = !key;
+                #[cfg(desktop_owner)]
+                if this.backend == Backend::Usb
+                    && this.flow == Some(Flow::Install)
+                    && this.step == CONNECT
+                {
+                    this.reset_mobile_owner();
                 }
                 this.mobile.touchscreen = Some(touchscreen);
                 cx.notify();
@@ -198,6 +208,114 @@ impl Setup {
         )
     }
 
+    #[cfg(desktop_owner)]
+    pub(super) fn reset_mobile_owner(&mut self) {
+        self.owner = owner_files::Choices::default();
+        if self.backend == Backend::Usb
+            && self.flow == Some(Flow::Install)
+            && self.mobile.key
+            && self.found().is_some_and(owner_files::supported)
+        {
+            self.owner.key = owner::marker();
+        }
+        // A trusted-hosts file must be selected again after a reconnect.
+        self.missing_stock_key = self.backend == Backend::Usb;
+    }
+
+    #[cfg(desktop_owner)]
+    pub(super) fn owner_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(hub) = self
+            .found()
+            .filter(|h| self.backend == Backend::Usb && matches!(h.system, System::Stock { .. }))
+        else {
+            return div().into_any_element();
+        };
+        if let Some(reason) = owner_files::issue(hub) {
+            return notice_card(theme::warning(), "Installation unavailable", reason)
+                .into_any_element();
+        }
+        let mut rows = div().flex().flex_col().gap_2();
+        if !self.mobile.key {
+            rows = rows.child(primary_button(
+                "owner",
+                "Choose existing key",
+                !self.mobile.busy,
+                cx,
+                |this, _, cx| this.import_key(cx),
+            ));
+        } else {
+            rows = rows.child(primary_button(
+                "hosts",
+                "Choose trusted hosts",
+                !self.mobile.busy,
+                cx,
+                |this, _, cx| this.choose_mobile_hosts(cx),
+            ));
+            if self.owner.hosts.is_none() {
+                rows = rows.child("Select the known_hosts file that already identifies this Hub.");
+            }
+        }
+        if let Some(notice) = &self.mobile.notice {
+            rows = rows.child(
+                div()
+                    .text_color(theme::text_variant())
+                    .child(notice.clone()),
+            );
+        }
+        rows.into_any_element()
+    }
+
+    #[cfg(desktop_owner)]
+    fn choose_mobile_hosts(&mut self, cx: &mut Context<Self>) {
+        if self.backend != Backend::Usb
+            || self.flow != Some(Flow::Install)
+            || self.step != CONNECT
+            || !self.found().is_some_and(owner_files::supported)
+            || self.owner.key.is_none()
+            || self.mobile.busy
+        {
+            return;
+        }
+        self.invalidate_check();
+        self.owner.hosts = None;
+        self.missing_stock_key = true;
+        let id = self.owner.generation.clone();
+        self.mobile.busy = true;
+        self.mobile.notice = None;
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let result = match interact("file:1048576", "Trusted hosts", &[]).await {
+                Some(bytes) => Some(
+                    cx.background_spawn(async move { owner::trust_file(&bytes) })
+                        .await,
+                ),
+                None => None,
+            };
+            let _ = view.update(cx, |this, cx| {
+                this.mobile.busy = false;
+                cx.notify();
+                if !Arc::ptr_eq(&id, &this.owner.generation)
+                    || this.backend != Backend::Usb
+                    || this.flow != Some(Flow::Install)
+                    || this.step != CONNECT
+                    || !this.found().is_some_and(owner_files::supported)
+                {
+                    return;
+                }
+                this.invalidate_check();
+                this.mobile.notice = result.map(|result| match result {
+                    Ok(path) => {
+                        this.owner.hosts = Some(path);
+                        this.missing_stock_key = this.owner.key.is_none();
+                        "Trusted hosts selected. Access will be checked after Wi-Fi.".into()
+                    }
+                    Err(message) => message.to_owned(),
+                });
+            });
+        })
+        .detach();
+    }
+
     fn import_key(&mut self, cx: &mut Context<Self>) {
         if self.mobile.busy || self.mobile.key || self.backend != Backend::Usb {
             return;
@@ -219,7 +337,10 @@ impl Setup {
                 this.mobile.notice = result.map(|result| match result {
                     Ok(message) => {
                         this.mobile.key = true;
-                        this.missing_stock_key = false;
+                        #[cfg(desktop_owner)]
+                        if this.flow == Some(Flow::Install) && this.step == CONNECT {
+                            this.reset_mobile_owner();
+                        }
                         message
                     }
                     Err(message) => message.to_owned(),
@@ -231,7 +352,9 @@ impl Setup {
     }
 
     fn recover_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mobile.busy { return; }
+        if self.mobile.busy {
+            return;
+        }
         self.begin(Flow::Recover, window, cx);
         // The lab package uses the existing synthetic stock exporter and a
         // second fictional serial to exercise the identity failure path.
@@ -241,8 +364,15 @@ impl Setup {
             let info = maintain::HubInfo {
                 unit: if other {
                     UnitId::from_serial("00000000000000-000002")
-                } else { Some(stock_export::fixture::unit()) },
-                address: if other { "192.168.1.51" } else { "192.168.1.50" }.into(),
+                } else {
+                    Some(stock_export::fixture::unit())
+                },
+                address: if other {
+                    "192.168.1.51"
+                } else {
+                    "192.168.1.50"
+                }
+                .into(),
                 tag: "001122aabbcc".into(),
                 mode: hng_core::hub::system::Mode::Stock,
                 platform: String::new(),

@@ -164,6 +164,13 @@ pub struct BackupChoice {
     pub label: String,
 }
 
+/// An example Hub exactly one patch ahead of this build, including test bundles.
+pub fn newer_preview_version() -> Option<String> {
+    let (prefix, patch) = install::preview_version().rsplit_once('.')?;
+    let next = patch.parse::<u32>().ok()?.checked_add(1)?;
+    Some(format!("{prefix}.{next}"))
+}
+
 /// The release this app installs: its Harmony-NG version.
 pub fn release_version(backend: Backend) -> Option<String> {
     if backend == Backend::Simulated {
@@ -1068,13 +1075,11 @@ mod tests {
         assert!(hub.upgrade_issue(Backend::Usb, release).is_some());
         assert!(hub.upgrade_issue(Backend::Simulated, None).is_some());
         assert!(hub.upgrade_issue(Backend::Simulated, release).is_none());
-        if release == Some("4.0.2") {
-            hub.version = Some("4.0.3".into());
-            assert!(hub
-                .upgrade_issue(Backend::Simulated, release)
-                .unwrap()
-                .contains("downgrade"));
-        }
+        hub.version = Some(newer_preview_version().expect("numeric release"));
+        assert!(hub
+            .upgrade_issue(Backend::Simulated, release)
+            .unwrap()
+            .contains("downgrade"));
         for bad in ["4.99.0", "3.1.0", "unknown", "4.0"] {
             hub.version = Some(bad.into());
             assert!(hub.upgrade_issue(Backend::Simulated, release).is_some());

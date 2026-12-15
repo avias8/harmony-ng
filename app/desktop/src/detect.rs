@@ -87,19 +87,19 @@ impl Backend {
         match self {
             #[cfg(not(any(
                 target_os = "linux",
-                all(target_os = "macos", feature = "owner-setup")
+                desktop_owner
             )))]
             Self::Usb => wifi::set_over_usb(credentials, WIFI_WAIT, || {}),
-            #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "owner-setup")))]
+            #[cfg(any(target_os = "linux", desktop_owner))]
             Self::Usb => {
                 let opened = hng_core::usb::device::open_hub()?;
                 let mut client = hng_core::usb::client::Client::new(opened.transport);
                 let hub = status::read(opened.model, &mut client)?;
                 // Keep this exact handle until the settings have been sent. A Hub
                 // swapped after selection must never get the network password.
-                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-                let supported = crate::mac_owner::supported(&hub);
-                #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+                #[cfg(desktop_owner)]
+                let supported = crate::owner_files::supported(&hub);
+                #[cfg(not(desktop_owner))]
                 let supported = hub.standard_stock_hub();
                 if !supported || hub.unit != _selected {
                     return Err(UsbError::Os {

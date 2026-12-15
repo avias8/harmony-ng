@@ -116,13 +116,17 @@ fn children(remote: &mut dyn Remote, dir: &Member) -> Result<Vec<Member>, Error>
     }
     let (code, err) = result?;
     if !status(code)? || !err.is_empty() {
-        return Err(Error::Tools);
+        return Err(if matches!(code, Some(126 | 127)) && sink.inner.is_empty() {
+            Error::Tools
+        } else {
+            Error::Read
+        });
     }
-    let listing = sink.inner.strip_suffix(&[0]).ok_or(Error::Tools)?;
+    let listing = sink.inner.strip_suffix(&[0]).ok_or(Error::Read)?;
     if listing.is_empty() {
         return Ok(vec![]);
     }
-    let names = listing.strip_suffix(&[0]).ok_or(Error::Tools)?;
+    let names = listing.strip_suffix(&[0]).ok_or(Error::Read)?;
     let mut children = Vec::new();
     for name in names.split(|b| *b == 0) {
         if name.contains(&b'/') || children.len() >= MAX_ENTRIES {
@@ -194,7 +198,7 @@ fn inventory(remote: &mut dyn Remote) -> Result<Inventory, Error> {
     if !err.is_empty() {
         return Err(Error::Read);
     }
-    let names = sink.inner.strip_suffix(&[0]).ok_or(Error::Tools)?;
+    let names = sink.inner.strip_suffix(&[0]).ok_or(Error::Read)?;
     let mut inventory = Inventory::new();
     for name in names.split(|b| *b == 0) {
         let name = Member::checked(name)?;
@@ -216,6 +220,12 @@ pub(super) fn build(
     notify: &mut dyn FnMut(Progress),
 ) -> Result<readback::Contents, Error> {
     let inventory_before = inventory(remote)?;
+    // A complete inventory already proved tool support. Losing it during
+    // copying or verification must never authorize a temporary-tool offer.
+    let during_copy = |error| match error {
+        Error::Tools | Error::Metadata => Error::Changed,
+        other => other,
+    };
     let mut copied = 0;
     let method = Method::ComputerArchive;
     notify(Progress::Copying(method, 0));
@@ -237,7 +247,7 @@ pub(super) fn build(
         if entry.directory() {
             continue;
         }
-        if name.metadata(remote)? != *entry {
+        if name.metadata(remote).map_err(during_copy)? != *entry {
             return Err(Error::Changed);
         }
         let cmd = format!(
@@ -262,7 +272,7 @@ pub(super) fn build(
         copied += entry.size;
     }
     notify(Progress::CheckingFiles);
-    if inventory(remote)? != inventory_before {
+    if inventory(remote).map_err(during_copy)? != inventory_before {
         return Err(Error::Changed);
     }
     out.write_all(&[0; 1024])?;

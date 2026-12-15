@@ -206,7 +206,7 @@ impl Setup {
             self.remotes.session = None;
         }
         self.flow = None;
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         self.reset_owner(cx);
         self.remote_review = Default::default();
         self.step = 0;
@@ -257,15 +257,9 @@ impl Setup {
             self.stock_backup = None;
             self.backup_approval = None;
             self.backup_rehearsal = None;
-            #[cfg(target_os = "android")]
-            {
-                // Android Keystore may block. Its worker refreshes this flag if
-                // the owner opens the USB flow before the first check finishes.
-                self.missing_stock_key = self.backend == Backend::Usb && !self.mobile.key;
-            }
-            #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             self.reset_owner(cx);
-            #[cfg(not(any(target_os = "android", all(target_os = "macos", feature = "owner-setup"))))]
+            #[cfg(not(any(target_os = "android", desktop_owner)))]
             {
                 self.missing_stock_key = cfg!(feature = "owner-setup")
                     && self.backend == Backend::Usb
@@ -1625,7 +1619,7 @@ impl Setup {
         match state {
             "update-newer" if backend == Backend::Simulated => {
                 if let Some(info) = self.maintain.info.as_mut() {
-                    info.version = Some(include_str!("../../../VERSION").trim().to_owned());
+                    info.version = maintain::newer_preview_version();
                 }
             }
             "update-run" if self.backend == Backend::Simulated => self.start_job(cx),
