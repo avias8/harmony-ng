@@ -341,6 +341,96 @@ mod limited_hubs {
         r
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_quit_after_temporary_backup_and_on_home_respects_active_work() {
+        use crate::{macos, Quit};
+        use gpui::VisualTestContext;
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = TestAppContext::single();
+        let exits = Rc::new(Cell::new(0));
+        let counter = exits.clone();
+        app.update(|cx| macos::bind_quit(cx, move |_| counter.set(counter.get() + 1)));
+        let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+        let mut window = VisualTestContext::from_window(win.into(), &app);
+        let mut check = |app: &mut TestAppContext, allowed: bool| {
+            let before = exits.get();
+            app.dispatch_action(win.into(), Quit);
+            app.simulate_keystrokes(win.into(), "cmd-q");
+            assert_eq!(exits.get(), before + if allowed { 2 } else { 0 });
+            assert_eq!(window.simulate_close(), allowed);
+        };
+
+        win.update(&mut app, |v, w, cx| {
+            v.open_on("install-backup-no-metadata", w, cx);
+            v.begin_settings_backup(cx);
+        })
+        .unwrap();
+        settle(&mut app);
+        win.update(&mut app, |v, _, cx| {
+            let id = offer(v).id.clone();
+            v.allow_once(&id, cx);
+        })
+        .unwrap();
+        settle(&mut app);
+        let receipt = win
+            .update(&mut app, |v, _, _| {
+                assert!(matches!(&v.stock_backup, Some(Page::Saved(s)) if s.temporary));
+                idle(v);
+                let receipt = sample(v);
+                receipt.verify(fixture::unit()).unwrap();
+                // The watcher captured Simulated. Only exercise the USB exit guard.
+                v.backend = Backend::Usb;
+                receipt
+            })
+            .unwrap();
+        check(&mut app, true);
+        win.update(&mut app, |v, _, cx| {
+            v.backend = Backend::Simulated;
+            v.go_start(cx);
+            assert!(v.flow.is_none() && v.stock_backup.is_none());
+            v.backend = Backend::Usb;
+        })
+        .unwrap();
+        check(&mut app, true);
+        discard_sample(&receipt);
+
+        win.update(&mut app, |v, _, _| {
+            v.stock_backup = Some(Page::Limited(Stage::Working(Arc::new(
+                std::sync::Mutex::new("Confirming removal".into()),
+            ))));
+        })
+        .unwrap();
+        check(&mut app, false);
+        win.update(&mut app, |v, _, _| {
+            v.stock_backup = None;
+            v.maintain.run.running = true;
+        })
+        .unwrap();
+        check(&mut app, false);
+        win.update(&mut app, |v, _, _| {
+            v.maintain.run.running = false;
+            v.handset = Some(handset::Page::Installing("Fixture".into()));
+        })
+        .unwrap();
+        check(&mut app, false);
+        win.update(&mut app, |v, _, _| {
+            v.handset = None;
+            v.wifi.attempt = Attempt::Running {
+                ssid: "Fixture".into(),
+                started: std::time::Instant::now(),
+            };
+        })
+        .unwrap();
+        check(&mut app, false);
+        win.update(&mut app, |v, _, _| v.wifi.attempt = Attempt::None)
+            .unwrap();
+        settle(&mut app);
+        assert_eq!(exits.get(), 4, "blocked quits must never be replayed");
+        check(&mut app, true);
+    }
+
     #[test]
     fn automatic_read_only_choice_never_prompts_or_installs() {
         use export::Method::*;
