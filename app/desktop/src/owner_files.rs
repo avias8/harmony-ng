@@ -2,10 +2,7 @@
 //! trust record or silently switch back to ~/.ssh after the backup checkpoint.
 use super::*;
 use hng_core::{hub_ssh, owner_key};
-use std::{
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub(super) fn supported(hub: &HubStatus) -> bool {
     hub.standard_stock_hub()
@@ -60,17 +57,63 @@ struct Revision {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Files(Revision, Revision);
 
-fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static str> {
-    fn revision(path: &Path) -> Option<Revision> {
-        let m = path.symlink_metadata().ok()?;
-        (m.is_file() && m.len() > 0).then(|| Revision {
-            device: m.dev(),
-            inode: m.ino(),
-            changed: (m.ctime(), m.ctime_nsec()),
-            modified: (m.mtime(), m.mtime_nsec()),
-            length: m.len(),
-        })
+#[cfg(unix)]
+fn revision(path: &Path) -> Option<Revision> {
+    use std::os::unix::fs::MetadataExt;
+    let m = path.symlink_metadata().ok()?;
+    (m.is_file() && m.len() > 0).then(|| Revision {
+        device: m.dev(),
+        inode: m.ino(),
+        changed: (m.ctime(), m.ctime_nsec()),
+        modified: (m.mtime(), m.mtime_nsec()),
+        length: m.len(),
+    })
+}
+
+#[cfg(windows)]
+fn revision(path: &Path) -> Option<Revision> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_BASIC_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    };
+
+    // Query the file itself, without following a link or opening the key for data access.
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let handle = file.as_raw_handle();
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let mut basic = FILE_BASIC_INFO::default();
+    // SAFETY: file owns the live handle for both calls. Each output buffer matches
+    // the requested Win32 structure and is inspected only after successful calls.
+    let ok = unsafe {
+        GetFileInformationByHandle(handle, &mut info) != 0
+            && GetFileInformationByHandleEx(
+                handle,
+                FileBasicInfo,
+                (&raw mut basic).cast(),
+                std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+            ) != 0
+    };
+    if !ok || info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) != 0 {
+        return None;
     }
+    let inode = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    let length = (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow);
+    (inode != 0 && length > 0).then_some(Revision {
+        device: info.dwVolumeSerialNumber.into(),
+        inode,
+        changed: (basic.ChangeTime, 0),
+        modified: (basic.LastWriteTime, 0),
+        length,
+    })
+}
+
+fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static str> {
     let key = key.ok_or("Choose the private owner key already accepted by this Hub.")?;
     if key
         .extension()
@@ -395,9 +438,12 @@ mod tests {
         std::fs::hard_link(&key, &hosts).unwrap();
         assert!(!valid());
         std::fs::remove_file(&hosts).unwrap();
-        std::os::unix::fs::symlink(&key, &hosts).unwrap();
-        assert!(!valid());
-        std::fs::remove_file(&hosts).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&key, &hosts).unwrap();
+            assert!(!valid());
+            std::fs::remove_file(&hosts).unwrap();
+        }
         std::fs::write(&hosts, "").unwrap();
         assert!(!valid());
         std::fs::write(&hosts, "fixture").unwrap();

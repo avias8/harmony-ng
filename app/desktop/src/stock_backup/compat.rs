@@ -1,7 +1,18 @@
-//! Mac backup fallback. The offer owns the original SSH connection. Consuming
+//! Stock backup fallback. The offer owns the original SSH connection. Consuming
 //! it cannot reconnect, change credentials or authorize a subsequent attempt.
 use super::*;
 use export::temporary::{self, Failure as ToolFailure, Problem};
+
+#[cfg(target_os = "macos")]
+use crate::macos::bundled_archiver;
+
+#[cfg(windows)]
+fn bundled_archiver() -> Option<PathBuf> {
+    // Use only the packaged payload beside Setup. The core verifies its size and hash.
+    let exe = std::env::current_exe().ok()?;
+    let folder = hng_core::hub::backup::packaged_folder(exe.parent()?)?;
+    Some(folder.join("tools/bin/busybox"))
+}
 
 pub(crate) struct Request {
     pub(super) selected: Selection,
@@ -34,7 +45,7 @@ fn stopped(stop: Stop, saved: Option<PathBuf>) -> Page {
 }
 
 // Even a valid archive is never returned as a continuation receipt when
-// cleanup failed. Retain only a Finder link in that case.
+// cleanup failed. Retain only a folder link in that case.
 pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>) -> Page {
     match result {
         Ok(receipt) => Page::Saved(Box::new(Saved { selected, receipt, temporary: true })),
@@ -60,7 +71,7 @@ fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 .target
                 .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
             let dir = unit.backup_dir(&private_root()?);
-            match macos::bundled_archiver() {
+            match bundled_archiver() {
                 Some(tool) => {
                     temporary::export_with_consent(session, unit, &dir, &tool, &mut notify)
                 }
@@ -156,12 +167,12 @@ impl Setup {
                 let id = request.id.clone();
                 let address = &request.selected.target.address;
                 let reason = if request.reason == export::Error::Metadata {
-                    "The Hub has no working TAR and can’t supply the file details your Mac needs to build one."
+                    "The Hub has no working TAR and can’t supply the file details this computer needs to build one."
                 } else {
-                    "The Hub has no working TAR and can’t list all the files your Mac needs for a complete backup."
+                    "The Hub has no working TAR and can’t list all the files this computer needs for a complete backup."
                 };
                 let text = if request.selected.backend == Backend::Simulated {
-                    "This preview simulates BusyBox and creates a sample backup on your Mac. It won’t contact a Hub.".into()
+                    "This preview simulates BusyBox and creates a sample backup on this computer. It won’t contact a Hub.".into()
                 } else {
                     format!("Allow Setup to copy and run BusyBox (1.1 MiB) in RAM on {address} once? It will archive /cache and /data, then remove the tool and check that it’s gone. A disconnect could leave it in RAM. This won’t install firmware.")
                 };
@@ -183,7 +194,7 @@ impl Setup {
                     .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()));
                 if let Some(path) = path {
                     let path = path.clone();
-                    body = body.child(div().flex().child(secondary_button("backup-reveal", "Show in Finder", cx, move |_, _, cx| cx.reveal_path(&path))));
+                    body = body.child(div().flex().child(secondary_button("backup-reveal", reveal_label(), cx, move |_, _, cx| cx.reveal_path(&path))));
                 }
                 step_layout(narrow, hub_illustration(HubLook::Stopped), "Installation blocked",
                     "No firmware was installed.", body, footer(None, stop(cx))).into_any_element()

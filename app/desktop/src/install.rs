@@ -209,12 +209,12 @@ pub fn run(
                 progress("checking the Hub".to_owned());
                 find_on_network(target)
             }
-            #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             Phase::Key => {
                 approval.ok_or_else(identity_stop)?.owner_paths()?;
                 Ok(Ran::done("existing owner files checked"))
             }
-            #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+            #[cfg(not(desktop_owner))]
             Phase::Key => owner_key(),
             #[cfg(feature = "owner-setup")]
             Phase::Root => verify_owner_access(target, approval.ok_or_else(identity_stop)?),
@@ -279,7 +279,7 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
 
 /// First installation is tied to the files used to authenticate the backup.
 /// Upgrade and recovery continue to use their existing access settings.
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     let (key, known_hosts) = receipt.owner_paths()?;
     let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
@@ -290,7 +290,7 @@ fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop
     })
 }
 
-#[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+#[cfg(not(desktop_owner))]
 fn install_ssh(_: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     ssh_setup()
 }
@@ -301,7 +301,7 @@ impl SshSetup {
         host: &Host,
         _receipt: &crate::stock_backup::Approval,
     ) -> Result<ssh::Session, SshError> {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         {
             // Especially important for wait_back, which can span a reboot.
             let unchanged = || {
@@ -317,12 +317,12 @@ impl SshSetup {
             unchanged()?;
             Ok(session)
         }
-        #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+        #[cfg(not(desktop_owner))]
         ssh::Session::connect(host, &self.key, &self.known_hosts)
     }
 }
 
-#[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+#[cfg(not(desktop_owner))]
 /// Local availability only. Access and session identity still need to be verified on the Hub.
 pub(crate) fn has_owner_key() -> bool {
     owner_key::ssh_dir()
@@ -331,13 +331,13 @@ pub(crate) fn has_owner_key() -> bool {
 }
 
 /// Owner Setup only reads an existing key. Never create or install a key here.
-#[cfg(all(feature = "owner-setup", not(target_os = "macos")))]
+#[cfg(all(feature = "owner-setup", not(desktop_owner)))]
 fn owner_key() -> Result<Ran, Stop> {
     let dir = owner_key::ssh_dir().map_err(|_| missing_key())?;
     require_owner_key(&dir)
 }
 
-#[cfg(all(feature = "owner-setup", any(test, not(target_os = "macos"))))]
+#[cfg(all(feature = "owner-setup", any(test, not(desktop_owner))))]
 fn missing_key() -> Stop {
     Stop::new(
         "Choose your Hub’s owner key",
@@ -345,7 +345,7 @@ fn missing_key() -> Stop {
     )
 }
 
-#[cfg(all(feature = "owner-setup", any(test, not(target_os = "macos"))))]
+#[cfg(all(feature = "owner-setup", any(test, not(desktop_owner))))]
 fn require_owner_key(dir: &Path) -> Result<Ran, Stop> {
     owner_key::find(dir)
         .ok()
@@ -410,8 +410,8 @@ impl Target {
     }
 
     pub(crate) fn verify_usb(&self, current: &status::HubStatus) -> Result<(), Stop> {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-        if !crate::mac_owner::supported(current) {
+        #[cfg(desktop_owner)]
+        if !crate::owner_files::supported(current) {
             return Err(identity_stop());
         }
         let wifi = current.wifi.as_ref().filter(|w| w.is_connected());
@@ -749,7 +749,7 @@ fn deploy_harmony(
         // the switch wrote these images: nothing to compare
         kernel_check: false,
         // A user-selected Windows trust file is read-only.
-        known_hosts: (!cfg!(all(target_os = "macos", feature = "owner-setup")))
+        known_hosts: (!cfg!(desktop_owner))
             .then(|| setup.known_hosts.clone()),
     };
 

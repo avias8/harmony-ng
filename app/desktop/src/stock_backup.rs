@@ -1,4 +1,4 @@
-//! Read-only first, with a separate one-time Mac consent for limited Hubs.
+//! Read-only first, with a separate one-time consent for limited Hubs.
 //! A verified backup never starts an installation on its own.
 use super::*;
 use hng_core::{
@@ -12,7 +12,7 @@ use hng_core::{
 use install::Stop;
 use std::path::{Path, PathBuf};
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 mod compat;
 
 const TRUST_MISSING: &str = "No trusted Hub record";
@@ -26,17 +26,17 @@ pub(super) enum Rehearsal {
 struct Selection {
     target: install::Target,
     backend: Backend,
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     key: Option<PathBuf>,
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-    revision: Option<mac_owner::Files>,
+    #[cfg(desktop_owner)]
+    revision: Option<owner_files::Files>,
     hosts: Option<PathBuf>,
     rehearsal: Option<Rehearsal>,
 }
 impl Selection {
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
-        let current = mac_owner::files(self.key.as_deref(), self.hosts.as_deref())?;
+        let current = owner_files::files(self.key.as_deref(), self.hosts.as_deref())?;
         if self.revision != Some(current) || self.backend != Backend::Usb {
             return Err(Stop::new(
                 "Owner files changed",
@@ -74,7 +74,7 @@ pub(super) struct Saved {
 #[derive(Clone)]
 pub(super) struct Approval(Saved);
 impl Approval {
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     pub(super) fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
         self.0.selected.owner_paths()
     }
@@ -101,7 +101,7 @@ pub(super) enum Page {
     Busy(Arc<Mutex<String>>),
     Cancelling(Arc<Mutex<String>>),
     Failed(Arc<Failure>),
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     Limited(compat::Stage),
     Saved(Box<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
@@ -148,6 +148,21 @@ fn backup_problem(error: export::Error) -> Stop {
     Stop::new(title, detail)
 }
 
+#[cfg(windows)]
+fn fixed_drive(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::{Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED};
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return false;
+    };
+    let root = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    // SAFETY: root holds a NUL-terminated UTF-16 drive root for this call.
+    path.is_absolute() && unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+}
+
 /// Always choose a private application data directory, never the working
 /// directory, Downloads, or a Parallels share containing the unzipped app.
 pub(super) fn private_root() -> Result<PathBuf, Stop> {
@@ -158,12 +173,15 @@ pub(super) fn private_root() -> Result<PathBuf, Stop> {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
     #[cfg(target_os = "linux")]
     let base = crate::linux::backup_path();
+    backup_root(base)
+}
+
+fn backup_root(base: Option<PathBuf>) -> Result<PathBuf, Stop> {
     let base = base
         .filter(|p| p.is_absolute())
         .ok_or_else(|| backup_problem(export::Error::Local))?;
     #[cfg(windows)]
-    if !matches!(base.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
-    {
+    if !fixed_drive(&base) {
         return Err(backup_problem(export::Error::Local));
     }
     if base.components().any(|p| {
@@ -185,9 +203,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         .target
         .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     let host = install::host_at(&selection.target.address)?;
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     let (private, hosts) = selection.owner_paths()?;
-    #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+    #[cfg(not(desktop_owner))]
     let (private, hosts) = {
         let key = hng_core::owner_key::ssh_dir()
             .ok()
@@ -208,18 +226,18 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     };
     let session =
         ssh::Session::connect_trusted(&host, &private, &hosts).map_err(|e| access_problem(&e))?;
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     selection.owner_paths()?;
     Ok(session)
 }
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 pub(super) fn check_owner(
     target: install::Target,
     key: Option<PathBuf>,
     hosts: Option<PathBuf>,
-) -> Result<mac_owner::Files, Stop> {
-    let revision = mac_owner::files(key.as_deref(), hosts.as_deref())?;
+) -> Result<owner_files::Files, Stop> {
+    let revision = owner_files::files(key.as_deref(), hosts.as_deref())?;
     let selection = Selection {
         target,
         backend: Backend::Usb,
@@ -248,6 +266,16 @@ pub(super) fn demo_case(state: &str) -> Rehearsal {
         _ => Good,
     })
 }
+fn reveal_label() -> &'static str {
+    if cfg!(windows) {
+        "Show in File Explorer"
+    } else if cfg!(target_os = "macos") {
+        "Show in Finder"
+    } else {
+        "Show in folder"
+    }
+}
+
 fn progress_text(
     progress: &Arc<Mutex<String>>,
     temporary: bool,
@@ -305,7 +333,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             (fixture::capture(case, &dir, &mut notify), None)
         }
     };
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     if let Err(reason @ (export::Error::Metadata | export::Error::Tools)) = result {
         return Ok(compat::offer(selected, reason, session));
     }
@@ -339,7 +367,7 @@ fn approve(
 
 impl Setup {
     pub(super) fn copying_stock(&self) -> bool {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if matches!(
             self.stock_backup,
             Some(Page::Limited(compat::Stage::Working(_)))
@@ -358,7 +386,7 @@ impl Setup {
         {
             return None;
         }
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if self.backend == Backend::Usb && self.owner.verified().is_none() {
             return None;
         }
@@ -393,9 +421,9 @@ impl Setup {
             }
             return;
         }
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         let hosts = self.owner.hosts.clone();
-        #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+        #[cfg(not(desktop_owner))]
         let hosts = if self.backend == Backend::Usb {
             ssh::known_hosts_file()
         } else {
@@ -405,9 +433,9 @@ impl Setup {
             Selection {
                 target,
                 backend: self.backend,
-                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 key: self.owner.key.clone(),
-                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 revision: self.owner.verified(),
                 hosts,
                 rehearsal: self.backup_rehearsal,
@@ -496,14 +524,14 @@ impl Setup {
     }
 
     fn backup_running(&self, id: &Arc<Mutex<String>>) -> bool {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if let Some(Page::Limited(compat::Stage::Working(p))) = &self.stock_backup {
             return Arc::ptr_eq(p, id);
         }
         matches!(&self.stock_backup,Some(Page::Busy(p)) if Arc::ptr_eq(p,id))
     }
     fn retry_backup(&mut self, cx: &mut Context<Self>) {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if let Some(Page::Limited(compat::Stage::Offer(request))) = &self.stock_backup {
             return self.collect_settings(request.selected.clone(), cx);
         }
@@ -646,7 +674,7 @@ impl Setup {
         };
         let narrow = self.narrow || self.remotes.viewport_h < 665.;
         match self.stock_backup.as_ref().expect("checkpoint page"){
-            #[cfg(all(target_os="macos",feature="owner-setup"))]
+            #[cfg(desktop_owner)]
             Page::Limited(stage)=>self.compat_view(stage, narrow, cx),
             Page::Busy(progress)=>step_layout(
                 narrow,hub_illustration(HubLook::Working),"Checking your backup",
@@ -665,7 +693,7 @@ impl Setup {
                 let mut body=div().flex().flex_col().gap_3()
                     .child(notice_card(theme::warning(),problem.stop.title.clone(),problem.stop.detail.clone()));
                 if matches!(problem.stop.title.as_str(), TRUST_MISSING | TRUST_SELECTED)
-                    && !(cfg!(all(target_os="macos",feature="owner-setup")) && self.backend==Backend::Usb) {
+                    && !(cfg!(desktop_owner) && self.backend==Backend::Usb) {
                     body=body.child(div().flex().child(secondary_button("backup-trust","Choose trusted-hosts file…",cx,|view,_,cx|view.choose_trust_file(cx))));
                 }
                 step_layout(narrow,hub_illustration(HubLook::Stopped),
@@ -686,7 +714,7 @@ impl Setup {
                 let dirs=if r.empty_cache(){"/data checked · /cache confirmed empty"}else{"/cache and /data checked"};
                 let size=if r.bytes()<1_048_576 {format!("{} KiB",r.bytes().div_ceil(1024))}else{format!("{:.1} MiB",r.bytes() as f64/1_048_576.)};
                 let summary=format!("{dirs}\n{method}  ·  {size}  ·  {} entries",r.entries());
-                let show=if cfg!(windows){"Show in File Explorer"}else if cfg!(target_os="macos"){"Show in Finder"}else{"Show in folder"};
+                let show = reveal_label();
                 let clipboard=path.to_string_lossy().into_owned();
                 let body=div().flex().flex_col().gap_3()
                     .child(notice_card(theme::live(),if demo{"Archive and SHA-256 verified"}else{"Owner access, archive and SHA-256 verified"},summary))

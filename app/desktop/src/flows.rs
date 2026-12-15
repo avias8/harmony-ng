@@ -199,7 +199,7 @@ impl Setup {
             self.remotes.session = None;
         }
         self.flow = None;
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         self.reset_owner(cx);
         self.remote_review = Default::default();
         self.step = 0;
@@ -245,9 +245,9 @@ impl Setup {
             self.stock_backup = None;
             self.backup_approval = None;
             self.backup_rehearsal = None;
-            #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             self.reset_owner(cx);
-            #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+            #[cfg(not(desktop_owner))]
             {
                 self.missing_stock_key = cfg!(feature = "owner-setup")
                     && self.backend == Backend::Usb
