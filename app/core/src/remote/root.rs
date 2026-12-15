@@ -183,10 +183,7 @@ mod tests {
         let text = String::from_utf8_lossy(&payload[..payload.len() - DROPBEAR.len()]).into_owned();
         assert!(text.contains(key.line().trim()));
         assert!(!text.contains("%OFFSET%") && !text.contains("%PUBKEY%"));
-        let offset: usize = text
-            .split("f:seek(\"set\",")
-            .nth(1)
-            .unwrap()[..8]
+        let offset: usize = text.split("f:seek(\"set\",").nth(1).unwrap()[..8]
             .parse()
             .unwrap();
         assert_eq!(&payload[offset..], DROPBEAR);

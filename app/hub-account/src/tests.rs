@@ -1097,9 +1097,7 @@ fn email_username_setup_and_macos_vision_pro_grants_and_legacy_limit() {
             _: Option<&str>,
         ) -> Result<(u16, Vec<u8>), Error> {
             match (method, path) {
-                ("GET", "/api/auth/me") => {
-                    Ok((200, br#"{"auth_enabled":false}"#.to_vec()))
-                }
+                ("GET", "/api/auth/me") => Ok((200, br#"{"auth_enabled":false}"#.to_vec())),
                 ("POST", "/api/system-action") => Ok((
                     400,
                     br#"{"ok":false,"error":"Username must be shorter than 32 bytes"}"#.to_vec(),
@@ -1114,9 +1112,12 @@ fn email_username_setup_and_macos_vision_pro_grants_and_legacy_limit() {
         vault: &vault,
         app: App::Setup,
     };
-    let old_target =
-        Target::from_probe([192, 168, 11, 9].into(), None, old.identity([192, 168, 11, 9].into()))
-            .unwrap();
+    let old_target = Target::from_probe(
+        [192, 168, 11, 9].into(),
+        None,
+        old.identity([192, 168, 11, 9].into()),
+    )
+    .unwrap();
     let err = match old_setup.create_admin(
         &old_target,
         "very.long.email.address@example.com",

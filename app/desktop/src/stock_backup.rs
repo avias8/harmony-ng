@@ -107,7 +107,7 @@ pub(super) enum Page {
     Failed(Arc<Failure>),
     #[cfg(desktop_owner)]
     Limited(compat::Stage),
-    Saved(Box<Saved>),
+    Saved(Arc<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
     PreviewComplete,
 }
@@ -237,6 +237,9 @@ fn backup_problem(error: export::Error) -> Stop {
         E::Tools => "No supported way to copy the settings",
         E::Metadata => "The Hub couldn’t provide file metadata",
         E::Unsupported => "Some files can’t be copied safely",
+        E::Enumeration => "Couldn’t list all the settings",
+        E::FileMetadata => "Couldn’t read the settings file details",
+        E::ArchiveRead => "The Hub couldn’t create the archive",
         E::Read => "Couldn’t read all the settings",
         E::Changed => "The settings changed",
         E::Archive => "The archive is incomplete",
@@ -312,9 +315,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     let host = install::host_at(&selection.target.address)?;
     #[cfg(desktop_owner)]
-    let (private, hosts) = selection.owner_paths()?;
+    let (private, trusted_file) = selection.owner_paths()?;
     #[cfg(desktop_owner)]
-    let hosts = hosts.as_path();
+    let hosts = trusted_file.as_path();
     #[cfg(not(desktop_owner))]
     let (private, hosts) = {
         let key = hng_core::owner_key::ssh_dir()
@@ -480,7 +483,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
     }
     drop(session);
     let receipt = result.map_err(backup_problem)?;
-    Ok(Page::Saved(Box::new(Saved {
+    Ok(Page::Saved(Arc::new(Saved {
         selected,
         receipt,
         temporary: false,
@@ -557,7 +560,7 @@ impl Setup {
             .filter(|_| self.install.stop.is_some())
         {
             if approval.matches(&target, self.backend) {
-                self.stock_backup = Some(Page::Saved(Box::new(approval.0.clone())));
+                self.stock_backup = Some(Page::Saved(Arc::new(approval.0.clone())));
                 cx.notify();
             }
             return;
@@ -743,6 +746,14 @@ impl Setup {
         }
     }
 
+    // A queued click must belong to this exact checkpoint, even when a
+    // retry reopens a backup at the same path for the same Hub.
+    fn continue_displayed(&mut self, shown: &Arc<Saved>, cx: &mut Context<Self>) {
+        if matches!(&self.stock_backup, Some(Page::Saved(now)) if Arc::ptr_eq(now, shown)) {
+            self.continue_from_backup(cx);
+        }
+    }
+
     fn continue_from_backup(&mut self, cx: &mut Context<Self>) {
         let Some(Page::Saved(saved)) = &self.stock_backup else {
             return;
@@ -895,7 +906,11 @@ impl Setup {
                 let ready=self.backup_target().is_some_and(|t|saved.selected.matches(&t,self.backend));
                 // A second click in the location of Back up settings can only
                 // stop the wizard. Never put install consent under that pointer.
-                let next=ready.then(||secondary_button("backup-continue","Continue installation",cx,|view,_,cx|view.continue_from_backup(cx)).into_any_element());
+                let shown = saved.clone();
+                let next = ready.then(|| secondary_button(
+                    "backup-continue", "Continue installation", cx,
+                    move |view, _, cx| view.continue_displayed(&shown, cx),
+                ).into_any_element());
                 let address=&saved.selected.target.address;
                 #[cfg(target_os="android")]
                 let checkpoint = {

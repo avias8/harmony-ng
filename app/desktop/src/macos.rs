@@ -10,13 +10,12 @@ use hng_core::hub::backup;
 use crate::text_field::{Copy, Cut, Paste, SelectAll};
 use crate::Quit;
 
-fn bind_quit(cx: &mut App, quit: impl Fn(&App) + Clone + 'static) {
+pub(super) fn bind_quit(cx: &mut App, quit: impl Fn(&App) + Clone + 'static) {
     cx.on_action(move |_: &Quit, cx| {
         // GPUI takes the active window out of App during action dispatch.
         // Read every window once it is back, still refusing unknown/busy state.
         let quit = quit.clone();
         cx.defer(move |cx| {
-            #[cfg(feature = "owner-setup")]
             if cx
                 .windows()
                 .iter()
@@ -218,7 +217,7 @@ pub fn autofill_button(cx: &mut gpui::Context<crate::Setup>) -> impl gpui::IntoE
 mod tests {
     use std::path::Path;
 
-    #[cfg(feature = "owner-setup")]
+    #[cfg(desktop_owner)]
     #[test]
     fn quit_from_menu_and_keyboard_after_a_backup_failure() {
         use crate::{detect::Backend, stock_backup::Page, Quit, Setup};

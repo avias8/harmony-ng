@@ -15,10 +15,10 @@
 use serde_json::Value;
 
 pub mod api;
-pub mod radio;
 pub mod design;
 pub mod input;
 pub mod playback;
+pub mod radio;
 pub mod text;
 
 pub use design::{Family, Model};

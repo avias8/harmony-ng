@@ -128,15 +128,18 @@ fn interruptions_bad_metadata_unavailable_tools_and_identity_loss_never_publish(
         (Case::Truncated, Error::Archive),
         (Case::Changed, Error::Changed),
         (Case::LostMetadata, Error::Changed),
-        (Case::ShortList, Error::Read),
-        (Case::ReadDenied, Error::Read),
+        (Case::ShortList, Error::Enumeration),
+        (Case::CutAtRecord, Error::Enumeration),
+        (Case::FindDenied, Error::Enumeration),
+        (Case::ReadDenied, Error::Enumeration),
+        (Case::StatDenied, Error::FileMetadata),
         (Case::EmptyArchive, Error::Archive),
         (Case::CorruptHeader, Error::Archive),
         (Case::LateSwitch, Error::Identity),
         (Case::BadList, Error::Unsupported),
         (Case::NestedLink, Error::Unsupported),
         (Case::ShortFile, Error::Read),
-        (Case::Stderr, Error::Read),
+        (Case::Stderr, Error::ArchiveRead),
     ] {
         let dir = Scratch::new();
         let kept = capture(Case::Good, &dir.0, &mut |_| {}).unwrap();
@@ -168,6 +171,14 @@ fn continue_refuses_changed_archive_checksum_or_different_unit() {
     assert_eq!(next.verify(unit()), Err(Error::Digest));
     fs::remove_file(check).unwrap();
     assert_eq!(next.verify(unit()), Err(Error::Digest));
+}
+
+#[test]
+fn unsupported_print0_still_uses_read_only_enumeration() {
+    let dir = Scratch::new();
+    let r = capture(Case::NoPrint0, &dir.0, &mut |_| {}).unwrap();
+    assert_eq!(r.method(), Method::ComputerArchive);
+    r.verify(unit()).unwrap();
 }
 
 #[test]
@@ -252,6 +263,9 @@ fn only_missing_capabilities_can_request_temporary_support() {
         Identity,
         Folders,
         Unsupported,
+        Enumeration,
+        FileMetadata,
+        ArchiveRead,
         Read,
         Changed,
         Archive,

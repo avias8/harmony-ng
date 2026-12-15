@@ -225,7 +225,8 @@ fn run_inner(
     drop(session);
 
     // Wait for the remote to come back with the installed binaries running.
-    let expected_ui_md5 = deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_ui")).map_err(|_| "bundle")?);
+    let expected_ui_md5 =
+        deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_ui")).map_err(|_| "bundle")?);
     let expected_sync_md5 =
         deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_sync")).map_err(|_| "bundle")?);
 

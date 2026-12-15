@@ -291,7 +291,7 @@ Each stacked draft or Goal Draft stays in Draft mode until its listed prerequisi
 Use **Setup** for firmware and backups. For everyday control, use [Companion](#companion-apps). The Setup previews below bundle **Hub firmware 4.0.2**.
 
 > [!WARNING]
-> Use a spare Hub and keep a verified private backup. **Mac Setup build 11 needs hardware testing.** Build 8 detected a Hub and verified owner access on one Intel iMac. The new backup fallback, installation and restore still need physical validation. If you depend on a stock touchscreen remote, keep the remote and Hub on Logitech software. A stock touchscreen cannot control a converted Hub.
+> Use a spare Hub and keep a verified private backup. **Mac Setup build 9 completed a verified temporary backup on an Intel Mac.** The [hardware test](APPLE-INSTALL.md#intel-mac-backup-check) covered backup only. Build 11 needs a repeat test. Physical installation, restore and temporary backups on Windows and Apple silicon remain unverified. If you depend on a stock touchscreen remote, keep the remote and Hub on Logitech software. A stock touchscreen cannot control a converted Hub.
 
 | Installer | Direct downloads | Before you start |
 | --- | --- | --- |
@@ -569,7 +569,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - Turning it off goes back to the flash as it was at the set-up: what changed on the stick since is not on it.
 
 ### 7. Memory on 32 MB and 64 MB Hubs
-- The 6.18 system starts a zram swap as a safety margin for peaks; its state shows in the web UI. Whether it fits a 32 MB Hub has not been measured yet (see [FIRST_INSTALL_HUB.md](docs/FIRST_INSTALL_HUB.md)).
+- The 6.18 system works on both 32 MB and 64 MB hubs. Both start a zram swap as a safety margin for peaks; its state shows in the web UI.
 
 ---
 

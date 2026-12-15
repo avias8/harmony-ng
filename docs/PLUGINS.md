@@ -660,7 +660,7 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
       "homepage": "https://github.com/username/my-plugin",
       "download_url": "https://github.com/username/my-plugin/releases/download/v1.0.0/my-plugin.tar.gz",
       "sha256": "<64 hex characters: SHA-256 of the archive at download_url>",
-      "unpacked_bytes": 53248,
+      "unpacked_bytes": 58858,
       "device_definition": {
         "device_type": "my_device",
         "display_name": "My Device",
@@ -678,9 +678,31 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 
 Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
 
-#### Catalog Size & Resource Metadata
+#### Catalog size and resource metadata
 
-- **`unpacked_bytes`** *(optional, integer)*: Exact uncompressed sum of files inside the archive at `download_url` (matching `tar -tvzf`). The Hub requires `unpacked_bytes + 256 KiB` (`PLUGIN_FLASH_RESERVE`) free on the plugin flash partition and `unpacked_bytes + 2 MiB` free in `/tmp` RAM while staging (see [Resource & RAM planning](PLUGIN_RESOURCE_PLANNING.md)). Each `next` release block brings its own `unpacked_bytes` and `platform` so clients never read a stale top-level size onto a stand-in row.
+**Unpacked size** *(optional)*: `unpacked_bytes` (a non-negative integer, in bytes) is the total
+size of the files in the archive at `download_url`, the figure the Hub adds up from `tar -tvzf`
+before an install. The official repository does not write it yet. The Hub does not use the value
+for its own checks; its marketplace rows carry it, for a client that wants to warn before a
+download. The Hub passes the repository's value through without checking its type; a client
+treats a value that is not a non-negative integer as unknown.
+
+To install, the Hub needs the unpacked size plus 256 KiB free on the plugin partition, and plus
+2 MiB free in `/tmp`, where the downloaded archive is at the same time. The `storage` object of
+`GET /api/plugins` covers the first check only. The second depends on free RAM on a Hub whose
+`/tmp` is a ramfs (`MemFree` plus half of `Cached`), which no route returns, so a client can say
+that a plugin does not fit on the partition, but not that an install will succeed.
+
+The value describes one exact archive: give each release block in `next` its own, never one copied
+from another release. A `next` release that stands in brings its own value to the row, or none
+when its block has none. Older firmware (`v3.1.2` and `v4.0.0` beta-3 among them) keeps the top
+level's value next to the stand-in's `version` and `download_url`, and no field in `/api/status`
+tells those builds apart from a newer build. Without a capability for this, a client whose row has
+a different `version` than the entry's top level reads the size from the matching release block of
+`repository.json` or treats the row's value as unknown, on every Hub.
+
+See [Resource and RAM planning](PLUGIN_RESOURCE_PLANNING.md) for the fork’s estimates.
+
 - **`ram_required_kb`** *(optional, integer KiB)*: Conservative additional RAM forecast for a measured release under representative load, bound to its exact `version` and `sha256`. Clients warn on constrained 32 MB Hubs when known, and leave suitability unknown when absent rather than guessing from archive size.
 - **Release pinning & source disambiguation**: When two catalogs list the same plugin ID, updates stay pinned to the repository that supplied the installed copy (matched by `homepage` repository / `author` and catalog provenance). Bundled remote input decoders (`ps3-bd-remote`) restore locally offline and are never replaced from a community feed.
 
@@ -707,7 +729,8 @@ into `next`, a release block or a list of them:
 ```
 
 A Hub takes the newest `next` release whose `min_harmony_version` it meets in place of the entry
-(its `version`, `download_url`, `sha256`, minimum, `platform` and `unpacked_bytes`) for the marketplace, installs and pulls by
+(its `version`, `download_url`, `sha256`, minimum, `platform` and `unpacked_bytes`) for the
+marketplace, installs and pulls by
 id, when it is newer than the top level, or when the Hub cannot run the top level (its own
 `min_harmony_version` is higher than the Hub's version): then even an older `next` release
 stands in. Any other Hub keeps the top level. `gen_repository.py`

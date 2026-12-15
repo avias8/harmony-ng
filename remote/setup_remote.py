@@ -968,7 +968,10 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
     # Back up the remote before the Harmony-NG runtime changes /data
     backed_up = False
     if not no_backup:
-        backed_up = backup_remote(pub_path.with_suffix("")) is not None
+        if not backup_remote(pub_path.with_suffix("")):
+            print("[-] Remote backup failed. Stopping before copying runtime files.")
+            return False
+        backed_up = True
 
     # 10. Deploy remote payload binaries & rcS.local (from deploy_remote.py)
     print("\n" + "=" * 70)

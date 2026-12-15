@@ -184,7 +184,7 @@ impl Setup {
         Self::with_backend(Backend::from_env(), window, cx)
     }
 
-    #[cfg(any(target_os = "linux", desktop_owner))]
+    #[cfg(any(target_os = "linux", target_os = "macos", desktop_owner))]
     fn can_close(&self) -> bool {
         self.backend == Backend::Simulated
             || (!self.install.running
@@ -198,8 +198,8 @@ impl Setup {
     }
 
     fn with_backend(backend: Backend, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        #[cfg(any(target_os = "linux", desktop_owner))]
-        if backend == Backend::Usb {
+        #[cfg(any(target_os = "linux", target_os = "macos", desktop_owner))]
+        if backend == Backend::Usb || cfg!(target_os = "macos") {
             let view = cx.weak_entity();
             window.on_window_should_close(cx, move |_, cx| {
                 view.upgrade().is_none_or(|view| view.read(cx).can_close())
@@ -2853,6 +2853,7 @@ fn primary_button(
 ) -> impl IntoElement {
     let button = div()
         .id(id)
+        .debug_selector(|| id.to_owned())
         .role(Role::Button)
         .aria_label(label)
         .children(android_node(label, if enabled { AndroidRole::Button } else { AndroidRole::Disabled }))
@@ -2886,6 +2887,7 @@ fn secondary_button(
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .debug_selector(|| id.to_owned())
         .role(Role::Button)
         .aria_label(label)
         .children(android_node(label, AndroidRole::Button))

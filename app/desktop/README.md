@@ -98,11 +98,18 @@ checks the pinned SSH connection and USB identity before offering the backup.
 A mismatch, missing record or rejected key stops setup. A factory Hub without
 existing owner access cannot proceed. Setup does not provision access.
 
-For the first hardware test, choose **Show in Finder**, verify both files are
-present and choose **Stop here**. One Intel iMac verified USB discovery and owner authentication with build 8.
-The temporary BusyBox export, installation, reconnect, upgrades and Apple
-silicon USB discovery still need physical validation. Keep your working Hub
-and touchscreen on their current software until tested on a spare.
+Choose **Show in Finder**, verify both files are present and choose **Stop here**.
+[Build 9 completed a temporary backup on a physical Intel Mac](../../APPLE-INSTALL.md#intel-mac-backup-check).
+Repeat this test on each new candidate. Keep your working Hub and touchscreen
+on their current software until tested on a spare.
+
+On macOS, test Command-Q, **Quit Harmony-NG Setup** and window close at the
+verified checkpoint and after **Stop here** returns to Home. Each should quit
+when idle. Test blocked exits only in the simulated workflow. The GPUI tests
+cover active transfers, cancellation, helper cleanup, firmware work and Wi-Fi
+changes. A blocked request must never run later when the operation finishes.
+Physical installation, restore, reconnect, upgrades and Apple silicon USB and
+temporary backup still need validation.
 
 For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
 for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.

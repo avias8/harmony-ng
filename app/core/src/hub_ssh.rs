@@ -1,4 +1,4 @@
-﻿//! SSH to a Hub: one session, commands over `exec` channels, input to them and their output
+//! SSH to a Hub: one session, commands over `exec` channels, input to them and their output
 //! streamed to a file (`docs/APP_TOOLS_DESIGN.md` 6).
 //!
 //! Port of the SSH side of the Python tools (`tools/ssh_hostkeys.py`): the same key and the same
@@ -565,15 +565,12 @@ pub fn remove_known_host(host: &str, path: &Path) -> std::io::Result<()> {
         let drop_line = !trimmed.is_empty()
             && !trimmed.starts_with('#')
             && !trimmed.starts_with('@')
-            && line
-                .split_whitespace()
-                .next()
-                .is_some_and(|hosts| {
-                    hosts.split(',').any(|entry| {
-                        let lower = entry.trim().to_ascii_lowercase();
-                        lower == target || lower == bracketed
-                    })
-                });
+            && line.split_whitespace().next().is_some_and(|hosts| {
+                hosts.split(',').any(|entry| {
+                    let lower = entry.trim().to_ascii_lowercase();
+                    lower == target || lower == bracketed
+                })
+            });
         if !drop_line {
             kept.push_str(line);
             kept.push('\n');
@@ -908,11 +905,15 @@ pub(crate) mod tests {
         let private = files.dir.join("From Windows");
         let hosts = files.known_hosts();
         let secret = client.to_openssh(LineEnding::CRLF).unwrap();
-        let pin = format!("[127.0.0.1]:{port} {}\r\n", server.public_key().to_openssh().unwrap());
+        let pin = format!(
+            "[127.0.0.1]:{port} {}\r\n",
+            server.public_key().to_openssh().unwrap()
+        );
         std::fs::write(&private, secret.as_bytes()).unwrap();
         std::fs::write(&hosts, &pin).unwrap();
-        let session = Session::connect_with_trust(&localhost(), port, &private, &hosts, Trust::Existing)
-            .expect("trusted synthetic Windows owner pair");
+        let session =
+            Session::connect_with_trust(&localhost(), port, &private, &hosts, Trust::Existing)
+                .expect("trusted synthetic Windows owner pair");
         drop(session);
         assert_eq!(std::fs::read_to_string(&hosts).unwrap(), pin);
         assert!(std::fs::read(&private).unwrap() == secret.as_bytes());

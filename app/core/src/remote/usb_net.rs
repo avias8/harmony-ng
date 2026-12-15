@@ -478,7 +478,8 @@ mod tests {
         add("usb0", "0525", "a4a2");
         assert_eq!(linux_gadget_interfaces_at(net), vec!["usb0".to_owned()]);
 
-        let hdr = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n";
+        let hdr =
+            "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n";
         // No route
         assert!(!linux_direct_route(hdr, REMOTE_IP, "usb0"));
         // Default route on eth0

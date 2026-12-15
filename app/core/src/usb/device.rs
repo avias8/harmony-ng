@@ -203,13 +203,15 @@ mod platform {
         if found.len() != 1 {
             return Err(RemoteUsbError::Multiple);
         }
-        let device = info.open_device(&api).map_err(|error| RemoteUsbError::Busy {
-            detail: format!(
-                "the {} is on USB but could not be opened ({error}); close any other program \
+        let device = info
+            .open_device(&api)
+            .map_err(|error| RemoteUsbError::Busy {
+                detail: format!(
+                    "the {} is on USB but could not be opened ({error}); close any other program \
                  that uses it, such as the Logitech Harmony software",
-                model.name()
-            ),
-        })?;
+                    model.name()
+                ),
+            })?;
         Ok(OpenedRemote {
             model,
             transport: Box::new(Hid(device)),

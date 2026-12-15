@@ -305,9 +305,8 @@ pub fn run_backup<R: Remote>(
     let partial = dest_dir.join(format!("remote_backup_{secs}_{hex}.tar.partial"));
     let final_path = dest_dir.join(format!("remote_backup_{secs}_{hex}.tar"));
 
-    let stage_cmd = format!(
-        "mkdir -m 700 {scratch} && cat > {busybox_remote} && chmod 755 {busybox_remote}"
-    );
+    let stage_cmd =
+        format!("mkdir -m 700 {scratch} && cat > {busybox_remote} && chmod 755 {busybox_remote}");
     let stage = ssh.exec(&stage_cmd, busybox_bytes, BUSYBOX_STAGE_TIMEOUT);
     let Ok(stage_out) = stage else {
         let _ = ssh.exec(&format!("rm -rf {scratch}"), b"", CLEANUP_TIMEOUT);
@@ -373,7 +372,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let archive = tmp.path().join("backup.tar");
 
-        fs::write(&archive, build_tar(&[("etc/conf", b"test"), ("data/file", b"test")])).unwrap();
+        fs::write(
+            &archive,
+            build_tar(&[("etc/conf", b"test"), ("data/file", b"test")]),
+        )
+        .unwrap();
         assert_eq!(verify_backup(&archive), Err("backup"));
 
         let good = build_tar(&[
@@ -422,9 +425,15 @@ mod tests {
         std::env::set_var("XDG_STATE_HOME", tmp.path());
         let token = "a".repeat(64);
         let dir = backup_folder(tmp.path(), &token).unwrap();
-        assert_eq!(dir, tmp.path().join("harmony-ng/backups/remotes").join(&token));
+        assert_eq!(
+            dir,
+            tmp.path().join("harmony-ng/backups/remotes").join(&token)
+        );
         let base = tmp.path().join("harmony-ng/backups");
-        assert_eq!(fs::metadata(&base).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(&base).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(backup_folder(tmp.path(), &token), Err("backup"));
         match prev {
@@ -441,7 +450,12 @@ mod tests {
     }
 
     impl Remote for FakeBackupRemote {
-        fn exec(&mut self, command: &str, input: &[u8], _timeout: Duration) -> Result<Output, SshError> {
+        fn exec(
+            &mut self,
+            command: &str,
+            input: &[u8],
+            _timeout: Duration,
+        ) -> Result<Output, SshError> {
             if command.contains("cat >") {
                 if self.fail_stage {
                     return Ok(Output {
@@ -510,7 +524,10 @@ mod tests {
 
         // Empty tar stream must fail and leave only the previous saved archive
         ssh.empty_tar = true;
-        assert_eq!(run_backup(&mut ssh, b"busybox-bytes", tmp.path()), Err("backup"));
+        assert_eq!(
+            run_backup(&mut ssh, b"busybox-bytes", tmp.path()),
+            Err("backup")
+        );
         let files: Vec<_> = fs::read_dir(tmp.path())
             .unwrap()
             .flatten()
@@ -520,7 +537,10 @@ mod tests {
 
         // Stage failure must clean up and leave no partial archives
         ssh.fail_stage = true;
-        assert_eq!(run_backup(&mut ssh, b"busybox-bytes", tmp.path()), Err("backup"));
+        assert_eq!(
+            run_backup(&mut ssh, b"busybox-bytes", tmp.path()),
+            Err("backup")
+        );
         let files: Vec<_> = fs::read_dir(tmp.path())
             .unwrap()
             .flatten()

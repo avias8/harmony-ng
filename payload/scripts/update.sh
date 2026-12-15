@@ -551,9 +551,8 @@ prune_www() {
 drop_icons() {
   _di=$(icons_dest)
   [ -n "$_di" ] && [ -f "$_di" ] && [ ! -L "$_di" ] || return 1
-  for _di_kb in "$1" "$2"; do
-    case "$_di_kb" in ''|*[!0-9]*) return 1 ;; esac
-  done
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  case "$2" in ''|*[!0-9]*) return 1 ;; esac
   flash_bytes "$_di" || return 1
   [ $(( $1 + _fb_bytes / 1024 )) -ge "$2" ] || return 1
   rm -f "$_di" 2>/dev/null || return 1
@@ -568,35 +567,56 @@ drop_icons() {
 # count as freed when the package does not bring them back. So an unchanged web UI adds 0 (du
 # compared 4 KB pages in /tmp with 512-byte blocks on JFFS2: 24 KB of growth for the same files).
 # "over": unpacked over the installed files with nothing removed first (the modular fallback's
-# www.tar.gz).
+# www.tar.gz). A failed size check returns status 1 with no output. Never count space
+# reclaimed from installed files unless the entire measurement succeeds.
 www_room_bytes() {
   {
     (cd "$1" && find . -type f) | while read -r _wf; do
       _wf=${_wf#./}
       _wo=0
-      [ -f "/cache/www/$_wf" ] && _wo=$(wc -c < "/cache/www/$_wf")
-      echo $(( $(wc -c < "$1/$_wf") - _wo ))
+      if [ -f "/cache/www/$_wf" ]; then
+        _wo=$(wc -c < "/cache/www/$_wf") || { echo x; continue; }
+        _wo=${_wo##* }
+        case "$_wo" in ''|*[!0-9]*) echo x; continue ;; esac
+      fi
+      _wn=$(wc -c < "$1/$_wf") || { echo x; continue; }
+      _wn=${_wn##* }
+      case "$_wn" in ''|*[!0-9]*) echo x; continue ;; esac
+      echo $(( _wn - _wo ))
     done
     if [ "$2" != over ]; then
       for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css*; do
-        [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] && echo $(( 0 - $(wc -c < "$_wf") ))
+        [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] || continue
+        _ws=$(wc -c < "$_wf") || { echo x; continue; }
+        _ws=${_ws##* }
+        case "$_ws" in ''|*[!0-9]*) echo x; continue ;; esac
+        echo $(( 0 - _ws ))
       done
       [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
         _wf=${_wf#./}
-        [ -e "$1/assets/icons/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/assets/icons/$_wf") ))
+        [ -e "$1/assets/icons/$_wf" ] && continue
+        _ws=$(wc -c < "/cache/www/assets/icons/$_wf") || { echo x; continue; }
+        _ws=${_ws##* }
+        case "$_ws" in ''|*[!0-9]*) echo x; continue ;; esac
+        echo $(( 0 - _ws ))
       done
       [ -d /cache/www/app ] && (cd /cache/www/app && find . -type f) | while read -r _wf; do
         _wf=${_wf#./}
-        [ -e "$1/app/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/app/$_wf") ))
+        [ -e "$1/app/$_wf" ] && continue
+        _ws=$(wc -c < "/cache/www/app/$_wf") || { echo x; continue; }
+        _ws=${_ws##* }
+        case "$_ws" in ''|*[!0-9]*) echo x; continue ;; esac
+        echo $(( 0 - _ws ))
       done
     fi
-  } | awk '{ s += $1 } END { print s + 0 }'
+  } | awk '$1 !~ /^-?[0-9]+$/ { bad = 1 } { s += $1 } END { if (bad) exit 1; print s + 0 }'
 }
 
 # flash_bytes FILE sets _fb_bytes to what FILE takes on JFFS2, which compresses each 4 KB block with zlib: its
 # gzip size and a quarter (the 4 KB blocks compress worse than the whole file: measured on a Hub,
 # the programs took 1.0 to 1.21 times their gzip size), plus 128 bytes of node headers, at most
 # its size (a file that does not compress, such as the icon archive). Its size when gzip fails.
+# Returns 1 when a size cannot be read.
 flash_bytes() {
   _fb_raw=$(wc -c < "$1") || return 1
   _fb_bytes=${_fb_raw##* }
@@ -621,7 +641,9 @@ flash_bytes() {
 # of icons. A file that shrinks is not counted back. PART (data or cache) counts only the
 # files that go to that partition (/cache: BusyBox, the icon archive, the web UI; /data: the
 # rest); without it, all of them (one partition: the Linux 6.18 layout). MODE "over": the web UI
-# is unpacked over the old one (www_room_bytes). install_room_check uses it.
+# is unpacked over the old one (www_room_bytes). install_room_check uses it. Returns 1 when a
+# size cannot be read. Run it in a subshell (room_need_kb is): it sets the walk's variables in
+# the caller's shell.
 install_room_kb() {
   _irk_pkg="$1"
   _irk_part="$2"
@@ -713,9 +735,9 @@ room_need_kb() {
   _rn=$_irk_kb
   [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0} + ${KPKG_KB:-0}))
   if [ "$_rn" -gt 0 ]; then
-    _rn_reserve=$(flash_reserve_kb) || return 1
-    case "$_rn_reserve" in ''|*[!0-9]*) return 1 ;; esac
-    _rn=$((_rn + _rn_reserve))
+    _fr=$(flash_reserve_kb) || return 1
+    case "$_fr" in ''|*[!0-9]*) return 1 ;; esac
+    _rn=$((_rn + _fr))
   fi
   echo "$_rn"
 }
@@ -735,19 +757,20 @@ install_room_check() {
     shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
     _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
-    case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed."; return 1 ;; esac
+    case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed: restart the Hub and run the update again."; return 1 ;; esac
     [ "$_rc_free" -ge "$_rc_need" ] && continue
     # the icon archive is the last thing that goes (on /cache: the one partition, or cache), and
     # only when the update then fits (drop_icons: free plus the archive against the estimate
     # without it)
-    if [ "$_rc_part" != data ] && [ -f /cache/icons.tar.gz ] && [ ! -L /cache/icons.tar.gz ]; then
+    _rc_di=$(icons_dest)
+    if [ "$_rc_part" != data ] && [ -n "$_rc_di" ] && [ -f "$_rc_di" ] && [ ! -L "$_rc_di" ]; then
       _rc_without=$(ICONS_GONE=1 room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
-      case "$_rc_without" in ''|*[!0-9]*) echo "[-] Could not measure space without icons. Keeping the archive."; return 1 ;; esac
+      case "$_rc_without" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed: restart the Hub and run the update again."; return 1 ;; esac
       if drop_icons "$_rc_free" "$_rc_without"; then
         _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
         _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
-        case "$_rc_free" in ''|*[!0-9]*) echo "[-] Cannot confirm free space after removing icons."; return 1 ;; esac
-        case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. The icon archive was removed."; return 1 ;; esac
+        case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
+        case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. The icon archive was removed (see above); nothing else was changed. Restart the Hub and run the update again."; return 1 ;; esac
         [ "$_rc_free" -ge "$_rc_need" ] && continue
       fi
     fi
