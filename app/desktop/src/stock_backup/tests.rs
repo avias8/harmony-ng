@@ -550,3 +550,83 @@ fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
         backup_problem(export::Error::Digest).diagnostic
     );
 }
+
+#[cfg(all(debug_assertions, target_os = "macos"))]
+#[test]
+fn consent_and_install_stay_separate_across_window_and_display_changes() {
+    use gpui::VisualTestContext;
+    let mut app = TestAppContext::single();
+    let win = app.open_window(size(px(904.), px(768.)), |w, cx| {
+        Setup::with_backend(Backend::Simulated, w, cx)
+    });
+    let mut screen = VisualTestContext::from_window(win.into(), &app);
+    for (width, height, scale) in [
+        (904., 768., 1.),
+        (560., 520., 1.),
+        (800., 620., 2.),
+        (1280., 800., 2.),
+    ] {
+        screen.simulate_resize(size(px(width), px(height)));
+        screen.simulate_scale_factor_change(scale);
+        win.update(&mut app, |v, w, cx| {
+            v.open_on("install-backup-no-metadata", w, cx);
+            cx.notify();
+        })
+        .unwrap();
+        settle(&mut app);
+        let start = screen.debug_bounds("start").unwrap();
+        win.update(&mut app, |v, w, cx| {
+            assert_eq!(w.viewport_size(), size(px(width), px(height)));
+            assert_eq!(w.scale_factor(), scale);
+            v.begin_settings_backup(cx);
+        })
+        .unwrap();
+        settle(&mut app);
+        let allow = screen.debug_bounds("allow-once").unwrap();
+        let retry = screen.debug_bounds("retry-read-only").unwrap();
+        let stop = screen.debug_bounds("backup-stop").unwrap();
+        let inside = |b: Bounds<gpui::Pixels>| {
+            assert!(
+                b.left() >= px(0.) && b.right() <= px(width),
+                "{width} {b:?}"
+            );
+            assert!(b.size.width > px(0.) && b.size.height > px(0.));
+        };
+        for b in [allow, retry, stop] {
+            inside(b);
+        }
+        assert!(!allow.intersects(&start) && !allow.intersects(&retry));
+        assert!(stop.bottom() <= px(height));
+        screen.simulate_keystrokes("enter enter");
+        win.update(&mut app, |v, w, cx| {
+            v.on_submit(&Submit, w, cx);
+            idle(v);
+            let Some(Page::Limited(compat::Stage::Offer(r))) = &v.stock_backup else {
+                panic!("Submission advanced consent");
+            };
+            let id = r.id.clone();
+            v.allow_once(&id, cx);
+            v.allow_once(&id, cx);
+        })
+        .unwrap();
+        settle(&mut app);
+        let install = screen.debug_bounds("backup-continue").unwrap();
+        let stop = screen.debug_bounds("backup-stop").unwrap();
+        for b in [install, stop, screen.debug_bounds("backup-reveal").unwrap()] {
+            inside(b);
+        }
+        assert!(install.bottom() <= px(height) && stop.bottom() <= px(height));
+        assert!(!install.intersects(&stop) && !install.intersects(&start));
+        assert!(!install.intersects(&allow));
+        screen.simulate_keystrokes("enter enter");
+        win.update(&mut app, |v, w, cx| {
+            v.on_submit(&Submit, w, cx);
+            idle(v);
+            let receipt = sample(v);
+            v.go_start(cx);
+            discard_sample(&receipt);
+        })
+        .unwrap();
+        settle(&mut app);
+    }
+}

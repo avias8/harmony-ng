@@ -2792,6 +2792,7 @@ fn primary_button(
 ) -> impl IntoElement {
     let button = div()
         .id(id)
+        .debug_selector(|| id.to_owned())
         .role(Role::Button)
         .aria_label(label)
         .px(px(28.0))
@@ -2824,6 +2825,7 @@ fn secondary_button(
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .debug_selector(|| id.to_owned())
         .role(Role::Button)
         .aria_label(label)
         .focusable()
