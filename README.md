@@ -304,9 +304,11 @@ Use **Setup** for firmware and backups. For everyday control, use [Companion](#c
 
 **Mac first install** requires a standard Hub on Logitech 4.15.600 (skin 97 or 106). Connect one Hub by USB and keep it on its existing network. Choose the matching unencrypted OpenSSH private key and verified `known_hosts` file, including files from Windows. [Mac owner access and USB troubleshooting](app/desktop/README.md) explains what to check if detection or authentication fails.
 
-Use **Back up settings** with your existing owner key and verified host record. On Mac, Setup first tries the Hub’s archive tools and then tries building the archive locally. If those tools or file details are unavailable, **Allow once** lets Setup run temporary BusyBox in Hub RAM for one backup. **Retry read-only** repeats the automatic checks without uploading anything.
+**Settings backups in the Windows and Mac candidates.** The [shared Setup wizard](app/desktop/README.md#save-a-logitech-settings-copy-in-setup) uses existing owner access. The downloads above remain earlier previews. Mac build 9 already includes the temporary backup option.
 
-Keep USB and Wi-Fi connected. If Setup cannot confirm removal of the temporary tool, installation stays blocked. For the first test, use **Show in Finder** to locate the verified TAR and checksum, then choose **Stop here**.
+Choose **Back up settings**. Setup tries the Hub’s own archive tools first, then tries to build the archive on your computer. If the Hub lacks a required tool, **Allow once** lets Setup use a verified utility in Hub memory for one backup. **Retry read-only** repeats the automatic checks without uploading anything. Keep USB and Wi-Fi connected until Setup confirms removal.
+
+Use **Show in Finder** or **Show in File Explorer** to locate the settings archive and checksum. Keep both private. Choose **Stop here** to finish without installing firmware. If removal is uncertain, keep any verified archive and stop. Setup blocks installation. For help, use **Copy diagnostic details** where available.
 
 Check the ZIP against the release checksum, extract it to a private folder outside cloud sync and open **Harmony-NG Setup.app** on Mac or **Harmony-NG Setup.exe** on Windows. Choose **Set up Hub** for an authorized Logitech Hub, **Upgrade Harmony-NG** for a compatible v4 installation or **Manage a Hub** to leave firmware unchanged. The separate runtime archive is for developers.
 
