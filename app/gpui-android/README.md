@@ -49,10 +49,18 @@ $serial = "REPLACE_WITH_AUTHORIZED_DEVICE"
 
 ## Evidence and boundaries
 
-Android 16 (API 36) emulator with SwiftShader rendered the input probe. Two ADB taps incremented its counter. Both x86_64 and the ARM64 Companion APK using Android's native translation rendered the Hub picker, demo activity details and a live HTTP 401 from an access-controlled Hub. The x86_64 app also retained selection through background, resume and landscape-to-portrait resize. Five host tests cover input addresses, wire decoding, sorting, error handling and a loopback HTTP 200. Emulator taps do not validate tracked controllers. Physical Quest panel placement, controller and hand input, Adreno, sleep/wake and long-session stability remain open. The iOS target was not rebuilt on Windows.
+Android 16 (API 36) emulator with SwiftShader rendered the input probe. Two ADB taps incremented its counter. Both x86_64 and the ARM64 Companion APK using Android's native translation rendered the Hub picker, demo activity details and a live HTTP 401 from an access-controlled Hub. The x86_64 app also retained selection through background, resume and landscape-to-portrait resize. Five host tests cover input addresses, wire decoding, sorting, error handling and a loopback HTTP 200. Tracked controller and hand input, sleep/wake recovery and long-session stability remain open. The iOS target was not rebuilt on Windows.
 
 The shared iOS activity model and ordering live in `../gpui-ios/src/hub/activities.rs`. Android uses the existing hng-plugins request and response helpers and a desktop reconnect fixture for the clearly marked demo. The UI is a new, limited GPUI view. It cannot start activities, change settings, authenticate or replace the full desktop app. The shared types can move to a neutral Harmony crate upstream. The Android shell can stay isolated until GPUI ships a supported backend. Carrying the PR pin currently means owning backend compatibility, accessibility, text entry and GPU testing.
 
+
+## Meta Quest 3 on Android 14 (API 34)
+
+The locally configured ARM64 Companion APK launched as a 500 × 800 multi-window panel on a physical Quest 3. Android test taps opened **Demo room → Movie night**. A separate tap on **Living Room** made a read-only request to a real Hub. It returned HTTP 401 and the app showed **Sign-in required**. Returning to the picker produced a pixel-identical capture. The activity names below are sample data. No authenticated activities were fetched.
+
+[Hub picker](evidence/quest3/picker.png) · [Sample activities](evidence/quest3/activities.png) · [Movie night](evidence/quest3/detail.png) · [Real Hub response](evidence/quest3/living-room.png)
+
+Android instrumentation needed a DEX file, so the capture build added an empty Java class. PixelCopy captured the app surface alone, excluding headset passthrough. The native GPUI library was byte-identical in both builds (SHA-256 `5ea6c1e72e119b9501a8d88d4b96a7b809bb8e99a7ec6a623b371d0dfd2e911a`). After removing the test helper, we reinstalled and cold-launched the original APK and verified its on-device SHA-256 (`d01dbdd503f65c8d9fe462dcb5a519baa9e68f1ac6a80525275204c8485ad6e9`). The public demo omits local Hub addresses.
 
 ## Emulator captures
 
