@@ -10,6 +10,9 @@ on:
       - 'app/Cargo.lock'
       - 'app/core/**'
       - 'app/cli/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/hub-account/**'
       - '.github/workflows/app-rust.yml'
   pull_request:
     branches: [ main ]
@@ -18,6 +21,9 @@ on:
       - 'app/Cargo.lock'
       - 'app/core/**'
       - 'app/cli/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/hub-account/**'
       - '.github/workflows/app-rust.yml'
 
 jobs:

@@ -5,7 +5,7 @@ use super::{manual_code, qr, Qr};
 
 fn valid_pin(pin: u32) -> bool {
     (1..=99_999_998).contains(&pin)
-        && pin % 11_111_111 != 0
+        && !pin.is_multiple_of(11_111_111)
         && !matches!(pin, 12_345_678 | 87_654_321)
 }
 
