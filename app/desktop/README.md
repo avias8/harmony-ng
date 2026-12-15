@@ -20,7 +20,16 @@ changed key is a stop condition. Setup does not add, replace or remove trust
 records during this step. If the Hub lacks TAR, Setup tries to construct a TAR
 on this computer from two matching inventories and exact-length reads. The
 fallback requires file metadata and `cat`. It can use the existing shell to list
-folders if `find -print0` is missing. No backup helper is uploaded.
+folders if `find -print0` is missing. These checks never upload a tool.
+
+On Mac owner builds from build 9, if both automatic methods fail because of
+missing tools or metadata, **Allow once** runs the pinned BusyBox from
+`Hub files` in Hub RAM over the same trusted SSH session. **Retry read-only**
+restarts the automatic checks without staging a tool. **Stop here** declines.
+Allowing a backup gives no permission to install firmware. Keep USB and Wi-Fi
+connected while Setup verifies the copy and checks removal. If removal is
+unconfirmed, keep any verified archive via Finder and stop. Setup blocks
+installation. A new attempt requires fresh consent.
 
 Setup verifies the archive and a SHA-256 file before displaying the saved path.
 Both folders are required. A cache with no files is accepted only if the Hub
@@ -65,7 +74,7 @@ require a remote that already runs Harmony-NG. If you rely on a Logitech
 touchscreen, keep it and the Hub together on Logitech software.
 
 **Mac Setup is experimental.** The original upgrade-only Apple Preview
-does not poll USB. [Universal build 8](../../README.md#windows--mac-setup) enables USB discovery and
+does not poll USB. [Universal build 9](../../README.md#windows--mac-setup) enables USB discovery and
 first installation for standard Hubs on Logitech 4.15.600 (skins 97 and 106).
 System Report can show a Hub even when another program has its HID interface
 open. Close other Harmony tools and use one direct USB data cable.
@@ -81,8 +90,9 @@ A mismatch, missing record or rejected key stops setup. A factory Hub without
 existing owner access cannot proceed. Setup does not provision access.
 
 For the first hardware test, choose **Show in Finder**, verify both files are
-present and choose **Stop here**. USB, the stock BusyBox export, installation,
-reconnect and upgrades still need physical validation. Keep your working Hub
+present and choose **Stop here**. One Intel iMac verified USB discovery and owner authentication with build 8.
+The temporary BusyBox export, installation, reconnect, upgrades and Apple
+silicon USB discovery still need physical validation. Keep your working Hub
 and touchscreen on their current software until tested on a spare.
 
 For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)

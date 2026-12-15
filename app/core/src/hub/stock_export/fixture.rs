@@ -40,16 +40,14 @@ pub fn unit() -> UnitId {
     UnitId::from_serial("00000000000000-000001").unwrap()
 }
 pub fn capture(case: Case, dir: &Path, notify: &mut dyn FnMut(Progress)) -> Result<Receipt, Error> {
-    export(
-        &mut Synthetic {
-            case,
-            identified: false,
-            reads: 0,
-        },
-        unit(),
-        dir,
-        notify,
-    )
+    export(&mut session(case), unit(), dir, notify)
+}
+pub(super) fn session(case: Case) -> impl Remote {
+    Synthetic {
+        case,
+        identified: false,
+        reads: 0,
+    }
 }
 struct Synthetic {
     case: Case,

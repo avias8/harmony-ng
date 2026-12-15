@@ -135,8 +135,17 @@ def owner_guide(mac=False, target=None):
     else:
         platform_label = "Windows x64 | Unsigned preview"
     show = "Show in Finder" if mac else "Show in File Explorer"
+    backup_help = (
+        "Setup never uploads a tool during its automatic read-only checks.\n"
+        "     If the Hub lacks tools or file metadata, Allow once lets Setup copy\n"
+        "     and run the bundled BusyBox in Hub RAM for this backup only.\n"
+        "     Keep USB and Wi-Fi connected until removal is confirmed. If removal\n"
+        "     is uncertain, stop. A verified copy can still be kept via Finder."
+        if mac else "Setup never uploads a tool to make this settings backup."
+    )
     platform_help = (
-        "Mac USB detection is unconfirmed. Installation also needs hardware testing.\n"
+        "USB and owner access were tested on one Intel Mac with build 8.\n"
+        "  The new backup method and installation need hardware testing.\n"
         "  Use a standard Hub (skin 97 or 106) with Logitech firmware 4.15.600.\n"
         "  Choose the existing OpenSSH private key (without .pub) and trusted\n"
         "  hosts file. You can use the original pair from Windows. Setup reads\n"
@@ -170,7 +179,7 @@ Save the Logitech settings first
   2. Select Back up settings (or Back up Hub settings). If prompted, choose
      the existing trusted-hosts file for this Hub. Stop on a key mismatch.
      If the Hub lacks TAR, Setup tries to build one locally using read-only
-     file access. Setup never uploads a tool to make this settings backup.
+     file access. {backup_help}
   3. Wait for the verified archive screen. Select {show}.
      Keep the dated TAR and its .sha256 file together in a private second
      location. This copy covers /cache and /data. It is not a full firmware

@@ -1,6 +1,6 @@
 //! Logitech settings export for a USB-identified Hub over a single, already
-//! trusted owner session. Nothing is staged on the Hub. No recovery image,
-//! account material, or firmware command is part of this protocol.
+//! trusted owner session. The default export never stages a file. A separate
+//! opt-in backup for limited stock systems can use a pinned helper in RAM.
 use super::{backup, unit_id::UnitId};
 use crate::hub_ssh::{Remote, SshError};
 use sha2::{Digest, Sha256};
@@ -15,6 +15,7 @@ use std::{
 pub mod fixture;
 mod local_tar;
 mod readback;
+pub mod temporary;
 #[cfg(test)]
 mod tests;
 
@@ -486,6 +487,18 @@ pub fn export(
     verify_selected(remote, unit)?;
     let before = cache_empty(remote)?;
     let tar = native_tar(remote)?;
+    capture_settings(remote, unit, dir, notify, before, tar)
+}
+
+// Every acquisition method must pass the same identity, archive and digest checks.
+fn capture_settings(
+    remote: &mut dyn Remote,
+    unit: UnitId,
+    dir: &Path,
+    notify: &mut dyn FnMut(Progress),
+    before: Option<bool>,
+    tar: Option<&str>,
+) -> Result<Receipt, Error> {
     let (partial, mut file) = Partial::begin(dir, unit)?;
     let mut writer = Capture {
         writer: Limited::new(&mut file, MAX_BYTES),
