@@ -247,8 +247,8 @@ The Companion test talks to a local HTTP and WebSocket fixture. Screenshots stay
 
 ## Offline remote artwork
 
-For a local build, set `HNG_REMOTE_PHOTOS` to the absolute path of the iOS
-`app/gpui-ios/assets/products` directory from `spike/gpui-ios` at `69616092`.
+For a local build, set `HNG_REMOTE_PHOTOS` to the absolute path of
+`app/gpui-ios/assets/products` (matching the pinned snapshot at commit `69616092` in `main`).
 Run `cargo test --locked` in this directory to check the photo dimensions and key
 positions, then run `cargo run --locked -- --preview` with `HNG_DEMO=remotes-lit`.
 The eight remote PNGs are embedded at compile time and require no network access.

@@ -56,7 +56,7 @@ For 4.0.2 the expected asset is `setup-runtime-v4.0.2.zip` under `setup-runtime-
 
 ## Local rehearsal
 
-Use Windows x64, the Windows SDK, stable Rust with Clippy, and Python 3.14. Use a full clone with the fork’s `spike/gpui-ios` history available, including `69616092`. Run from the repository root with the approved runtime in `$dest` and a private, empty output directory in `$download`. Stop on any nonzero exit. These checks use no physical equipment.
+Use Windows x64, the Windows SDK, stable Rust with Clippy, and Python 3.14. Use a full clone of `main` with full git history available (including commit `69616092`). Run from the repository root with the approved runtime in `$dest` and a private, empty output directory in `$download`. Stop on any nonzero exit. These checks use no physical equipment.
 
 ```powershell
 python -B app/desktop/scripts/test_windows_release.py
