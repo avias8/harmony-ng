@@ -7,6 +7,7 @@ pub enum Page {
     Connect,
     Checking,
     Ready(Handset),
+    #[cfg_attr(target_os = "android", allow(dead_code))] // No stock conversion on Android.
     Converting(String),
     Installing(String),
     Done(Handset),
@@ -48,7 +49,7 @@ impl Review {
     pub fn card(&self) -> impl IntoElement {
         let (title, detail) = match self {
             Self::Unchecked if cfg!(target_os = "android") => ("Using a touchscreen remote?".to_owned(),
-                "It needs Harmony-NG software. Check it in desktop Setup first. Keep both on Logitech if you rely on a stock touchscreen."),
+                "Check the remote over USB first. Setup only updates Harmony-NG touchscreens. Keep both on Logitech if you rely on a stock touchscreen."),
             Self::Unchecked if updates_only() => ("Do you rely on a touchscreen remote?".to_owned(),
                 "Setup can only update touchscreens already on Harmony-NG. If yours still runs Logitech software, keep both the remote and Hub on Logitech."),
             Self::Unchecked => ("Does your remote have a touchscreen?".to_owned(),
@@ -113,6 +114,7 @@ pub(crate) fn updates_only() -> bool {
         || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1")
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, String> {
     if updates_only() && !matches!(action, "bundle" | "check" | "install") {
         return Err("upgrade_only".to_owned());
@@ -129,6 +131,16 @@ pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, 
 
 pub(crate) fn help(code: &str) -> &'static str {
     match code {
+        "usb" if cfg!(target_os = "android") => "Connect one charged Harmony-NG touchscreen by USB data cable. Check that this Android device supports USB host mode and USB Ethernet.",
+        "driver" | "tools" if cfg!(target_os = "android") => "Android needs to show the remote as a USB Ethernet connection. Reconnect it directly with a data cable. Some devices do not support this adapter.",
+        "owner" if cfg!(target_os = "android") => "Setup needs the existing owner key for this remote. Import it from the Setup home screen, then check the USB connection again.",
+        "space" if cfg!(target_os = "android") => "Free at least 512 MB of storage on this Android device for a verified backup.",
+        "bundle" if cfg!(target_os = "android") => "The touchscreen files failed verification. Reinstall Harmony-NG from a verified APK.",
+        "newer" => "The remote is running newer software. Setup won’t downgrade it. Use a newer version of Setup.",
+        "version" => "Setup couldn’t verify the installed version. No update was started.",
+        "remote_space" => "The touchscreen has too little free storage for a safe update.",
+        "staging" => "The transfer or file check failed before activation. Leave the remote powered and check its USB connection.",
+        "preflight" if cfg!(target_os = "android") => "Setup couldn’t confirm a supported Harmony-NG installation. If an update was interrupted, keep the remote powered and retain your backup.",
         "stock" if updates_only() => "This preview only updates touchscreens already on Harmony-NG. If you rely on this remote, keep it and its Hub on Logitech software.",
         "multiple" => "Disconnect other touchscreen remotes or USB network gadgets. Setup needs one remote at a time.",
         "access" => "Close other Harmony tools. Check that the Harmony-NG USB rule is installed, reconnect the data cable and run Setup as your regular desktop user.",
@@ -236,9 +248,16 @@ impl Setup {
                             State::FirstInstall
                         }));
                     }
-                    let folder =
-                        hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
-                    run(&folder, action, &token)
+                    #[cfg(target_os = "android")]
+                    {
+                        hng_android_platform::handset::run(action, &token)
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        let folder =
+                            hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
+                        run(&folder, action, &token)
+                    }
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -273,6 +292,7 @@ impl Setup {
     /// Stock page the owner has just confirmed, and never installs or backs up: on success the
     /// remote re-identifies as the same unit in first-install state and the normal install path
     /// (with its mandatory, verified backup) takes over.
+    #[cfg(not(target_os = "android"))]
     fn root_handset(&mut self, cx: &mut Context<Self>) {
         if updates_only() {
             return;
@@ -318,10 +338,6 @@ impl Setup {
     }
 
     pub fn handset_view(&self, cx: &mut Context<Self>) -> AnyElement {
-        #[cfg(target_os = "android")]
-        if self.backend == Backend::Usb {
-            return self.handset_help(cx);
-        }
         let page = self.handset.as_ref().expect("visible handset page");
         let busy = matches!(
             page,
@@ -339,6 +355,8 @@ impl Setup {
         let stock = !updates_only() && matches!(page, Page::Ready(h) if h.state == State::Stock);
         let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
+            Page::Connect if cfg!(target_os = "android") => ("Update your touchscreen".to_owned(),
+                "Connect one charged Harmony-NG touchscreen by USB data cable. Android needs USB Ethernet and the remote’s existing owner key. Checking won’t install anything.", "Check remote"),
             Page::Connect if self.upgrade.is_some() || updates_only() => ("Update your touchscreen remote".to_owned(),
                 "Connect one charged Harmony-NG remote directly to your computer with a USB data cable. Use its USB network connection and the computer with its owner key. Checking won’t change it.", "Check remote"),
             Page::Connect if review => ("Check your touchscreen remote".to_owned(),
@@ -354,10 +372,14 @@ impl Setup {
                 "Converting the remote and waiting for it to restart once. Leave Setup open, keep the cable connected and keep your computer awake.", "Converting…"),
             Page::Ready(h) if !updates_only() && h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
                 "This replaces the Logitech interface on the remote. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
+            Page::Ready(_) if cfg!(target_os = "android") => (format!("Update your Harmony {model}?"),
+                "Setup will verify a private backup on this device, install the matching software and restart the remote. Leave it connected until verification finishes.", "Back up and update"),
             Page::Ready(_) if self.upgrade.is_some() || updates_only() => (format!("Update your Harmony {model}?"),
                 "Install the matching avias8 software. Setup saves and verifies a backup first, then restarts the remote and checks both files. Keep the USB cable connected.", "Back up and update"),
             Page::Ready(_) => (format!("Update your Harmony {model}?"),
                 "Setup will back up this remote on your computer, install the matching software and restart it. Keep it connected until verification finishes.", "Install on remote"),
+            Page::Installing(_) if cfg!(target_os = "android") => ("Installing remote software".to_owned(),
+                "Backing up, installing and verifying. Keep Setup open and the remote connected until this finishes.", "Installing…"),
             Page::Installing(_) => ("Installing remote software".to_owned(),
                 "Backing up, installing and verifying. Leave Setup open, keep the cable connected and keep your computer awake.", "Installing…"),
             Page::Done(_) if self.upgrade.is_some() => (format!("Harmony {model} updated"),
@@ -398,6 +420,7 @@ impl Setup {
                     }
                     cx.notify();
                 } else if stock {
+                    #[cfg(not(target_os = "android"))]
                     this.root_handset(cx);
                 } else {
                     this.run_handset(cx);
@@ -449,8 +472,9 @@ impl Setup {
                     })))
                 })
                 .when(done && self.backend != Backend::Simulated, |v| {
-                    v.child(notice_card(theme::live(),"Backup saved on this computer",
-                        if cfg!(windows) {r"Keep the folder %LOCALAPPDATA%\Harmony-NG\Backups\Remotes private."}
+                    v.child(notice_card(theme::live(),if cfg!(target_os = "android") { "Running software verified" } else { "Backup saved on this computer" },
+                        if cfg!(target_os = "android") {"A matching installation needs no changes. Backups from updates are private to this app and are removed if you uninstall it."}
+                        else if cfg!(windows) {r"Keep the folder %LOCALAPPDATA%\Harmony-NG\Backups\Remotes private."}
                         else if cfg!(target_os = "linux") {"Keep the remotes folder in your private Harmony-NG backups. The default is ~/.local/state/harmony-ng/backups/remotes."}
                         else {"Keep the folder ~/Library/Application Support/Harmony-NG/Backups/Remotes private."}))
                 }),

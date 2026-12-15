@@ -8,7 +8,13 @@ publish = false
 [lib]
 path = "src/lib.rs"
 
+[features]
+lab = []
+
 [dependencies]
+hng-handset = { path = "../handset" }
+socket2 = "0.6"
+tempfile = "3"
 hng-core.workspace = true
 gpui.workspace = true
 serde_json = "1"

@@ -1,0 +1,221 @@
+use super::Result;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    io::{Cursor, Read},
+};
+
+pub const RELEASE: &str = "4.0.2";
+// app/desktop/scripts/build_remote_helper.py. Changes require review of the
+// complete file inventory and device compatibility, not just a version bump.
+const PIN: &str = "e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb";
+pub(crate) const BINARIES: [&str; 6] = [
+    "busybox",
+    "dropbear",
+    "dropbearkey",
+    "scp",
+    "remote_sync",
+    "remote_ui",
+];
+pub(crate) const SCRIPTS: [&str; 4] = [
+    "init.sh",
+    "remote_watchdog.sh",
+    "safe_reboot.sh",
+    "factory_reset.sh",
+];
+pub(crate) const THEMES: [&str; 3] = ["colourful", "dark", "light"];
+
+pub(crate) fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+pub struct Package {
+    pub(crate) archive: Vec<u8>,
+    pub(crate) staged: String,
+    pub(crate) installed: String,
+    pub(crate) ui: String,
+    pub(crate) sync: String,
+}
+
+fn file_path(path: &str) -> Option<String> {
+    if path.len() > 98
+        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+        || !path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+    {
+        return None;
+    }
+    if path == "rcS.local" || SCRIPTS.contains(&path) {
+        return Some(path.to_owned());
+    }
+    let target = path.strip_prefix("bin/")?;
+    if BINARIES.contains(&target)
+        || THEMES
+            .iter()
+            .any(|theme| target.starts_with(&format!("themes/{theme}/")))
+    {
+        return Some(target.to_owned());
+    }
+    None
+}
+
+pub(crate) fn arm(image: &[u8]) -> bool {
+    image.len() >= 52 && image.starts_with(b"\x7fELF\x01\x01") && image[18..20] == [40, 0]
+}
+
+impl Package {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        if digest(bytes) != PIN {
+            return Err("bundle");
+        }
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "bundle")?;
+        let mut files = BTreeMap::new();
+        let mut version = false;
+        let mut platform = false;
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index).map_err(|_| "bundle")?;
+            if entry.size() == 0 || entry.size() > 2_000_000 || !entry.is_file() {
+                return Err("bundle");
+            }
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).map_err(|_| "bundle")?;
+            match entry.name().map_err(|_| "bundle")?.as_ref() {
+                "VERSION" => version = data == format!("{RELEASE}\n").as_bytes(),
+                "bin/platform" => platform = data == b"v4\n",
+                name => {
+                    let target = file_path(name).ok_or("bundle")?;
+                    if BINARIES.contains(&target.as_str()) && !arm(&data) {
+                        return Err("bundle");
+                    }
+                    if files.insert(target, data).is_some() {
+                        return Err("bundle");
+                    }
+                }
+            }
+        }
+        if !version
+            || !platform
+            || !BINARIES
+                .iter()
+                .chain(&SCRIPTS)
+                .chain(&["rcS.local"])
+                .all(|n| files.contains_key(*n))
+            || !THEMES
+                .iter()
+                .all(|t| files.keys().any(|n| n.starts_with(&format!("themes/{t}/"))))
+        {
+            return Err("bundle");
+        }
+        Self::pack(files)
+    }
+
+    pub(crate) fn pack(files: BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        let ui = digest(files.get("remote_ui").ok_or("bundle")?);
+        let sync = digest(files.get("remote_sync").ok_or("bundle")?);
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut staged = String::new();
+        let mut installed = String::new();
+        for (name, data) in files {
+            let mut header = tar::Header::new_ustar();
+            header.set_size(data.len() as u64);
+            header.set_mode(if name.starts_with("themes/") {
+                0o644
+            } else {
+                0o755
+            });
+            header.set_uid(0);
+            header.set_gid(0);
+            header.set_mtime(0);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, &name, data.as_slice())
+                .map_err(|_| "bundle")?;
+            let sha = digest(&data);
+            let root = if name == "rcS.local" {
+                "/etc/init.d"
+            } else {
+                "/data"
+            };
+            staged.push_str(&format!("{sha}  {name}\n"));
+            installed.push_str(&format!("{sha}  {root}/{name}\n"));
+        }
+        let archive = builder.into_inner().map_err(|_| "bundle")?;
+        Ok(Self {
+            archive,
+            staged,
+            installed,
+            ui,
+            sync,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_extra_or_unsafe_archive_paths() {
+        for path in [
+            "bin/../etc",
+            "/data/remote_ui",
+            "bin/themes/test/file",
+            "bin//busybox",
+            "bin/themes/dark/../escape",
+            "bin/themes/light/$var",
+            "bin/themes/dark/a\nb",
+            "boot.sh",
+        ] {
+            assert_eq!(file_path(path), None, "{path:?}");
+        }
+        assert!(Package::parse(b"an unreviewed release").is_err());
+    }
+
+    #[test]
+    fn pins_match_the_desktop_release() {
+        assert!(include_str!("../../../desktop/scripts/build_remote_helper.py").contains(PIN));
+        assert_eq!(
+            include_str!("../../../desktop/assets/hub-version.txt").trim(),
+            RELEASE
+        );
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Setup runtime downloaded by suite.ps1"]
+    fn verify_shipping_archive() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/setup-runtime-v4.0.2.zip");
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut remote = Vec::new();
+        archive
+            .by_name("remote.zip")
+            .unwrap()
+            .read_to_end(&mut remote)
+            .unwrap();
+        let package = Package::parse(&remote).unwrap();
+        assert_eq!(package.staged.lines().count(), 251);
+        assert_eq!(package.installed.lines().count(), 251);
+        assert!(package.installed.contains("  /etc/init.d/rcS.local\n"));
+        let mut count = 0;
+        for entry in tar::Archive::new(package.archive.as_slice())
+            .entries()
+            .unwrap()
+        {
+            let mut entry = entry.unwrap();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            let path = entry.path().unwrap().to_string_lossy().replace('\\', "/");
+            assert!(package
+                .staged
+                .contains(&format!("{}  {path}\n", digest(&data))));
+            if path == "remote_ui" {
+                assert_eq!(crate::update::version(&data).unwrap(), [4, 0, 2]);
+            }
+            count += 1;
+        }
+        assert_eq!(count, 251);
+        remote[7] ^= 1;
+        assert!(Package::parse(&remote).is_err());
+    }
+}

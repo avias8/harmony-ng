@@ -1,7 +1,7 @@
 //! Android services shared by Setup and Companion.
 use jni::{
-    JNIEnv, JavaVM, NativeMethod,
     objects::{GlobalRef, JByteArray, JObject, JValue},
+    JNIEnv, JavaVM, NativeMethod,
 };
 use std::{
     path::PathBuf,
@@ -10,6 +10,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+pub mod handset;
 pub mod owner;
 pub mod semantics;
 pub mod usb;
@@ -167,6 +168,13 @@ pub fn back_events() -> async_channel::Receiver<()> {
     *BACK.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
     let _ = with_host(|env, host| env.call_method(host, "listenForBack", "()V", &[])?.v());
     rx
+}
+
+pub fn keep_awake(enabled: bool) {
+    let _ = with_host(|env, host| {
+        env.call_method(host, "keepAwake", "(Z)V", &[JValue::Bool(enabled.into())])?
+            .v()
+    });
 }
 
 pub fn minimize() {

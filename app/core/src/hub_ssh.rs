@@ -194,6 +194,38 @@ impl Session {
         known_hosts: &Path,
         trust: Trust,
     ) -> Result<Self, SshError> {
+        Self::open(host, port, private_key, known_hosts, trust, None)
+    }
+
+    /// The Android USB Ethernet route must be bound before TCP connects. Never
+    /// reopen this connection through the default network, including on retry.
+    #[cfg(any(target_os = "android", test))]
+    pub fn connect_bound(
+        host: &Host,
+        socket: std::net::TcpStream,
+        private_key: &Path,
+        known_hosts: &Path,
+        existing: bool,
+    ) -> Result<Self, SshError> {
+        let peer = socket.peer_addr().map_err(SshError::Local)?;
+        if peer.ip().to_string() != host.as_str() {
+            return Err(SshError::Connect {
+                host: host.as_str().to_owned(),
+                reason: "unexpected USB peer".into(),
+            });
+        }
+        let trust = if existing { Trust::Existing } else { Trust::RecordFirst };
+        Self::open(host, peer.port(), private_key, known_hosts, trust, Some(socket))
+    }
+
+    fn open(
+        host: &Host,
+        port: u16,
+        private_key: &Path,
+        known_hosts: &Path,
+        trust: Trust,
+        socket: Option<std::net::TcpStream>,
+    ) -> Result<Self, SshError> {
         let name = host.as_str().to_ascii_lowercase();
         match trust {
             Trust::RecordFirst => writable(known_hosts)?,
@@ -247,11 +279,13 @@ impl Session {
             reason,
         };
         let handle = runtime.block_on(async {
-            let connected = tokio::time::timeout(
-                CONNECT_TIMEOUT,
-                client::connect(config, (host.as_str(), port), check),
-            )
-            .await;
+            let connected = if let Some(socket) = socket {
+                socket.set_nonblocking(true).map_err(SshError::Local)?;
+                let stream = tokio::net::TcpStream::from_std(socket).map_err(SshError::Local)?;
+                tokio::time::timeout(CONNECT_TIMEOUT, client::connect_stream(config, stream, check)).await
+            } else {
+                tokio::time::timeout(CONNECT_TIMEOUT, client::connect(config, (host.as_str(), port), check)).await
+            };
             let mut handle = match connected {
                 Err(_) => return Err(broken("no answer within 10 s".to_owned())),
                 Ok(Err(e)) => {
@@ -787,6 +821,31 @@ pub(crate) mod tests {
         let session = connect().expect("trusted synthetic host");
         drop(session);
         assert_eq!(std::fs::read_to_string(&hosts).unwrap(), expected);
+    }
+
+    #[test]
+    fn usb_bound_stream_rejects_another_peer_and_rechecks_the_host_key() {
+        let files = Files::new("bound");
+        let user = key(9);
+        let (port, _) = start(key(10), &user);
+        let id = files.client_key(&user);
+        let hosts = files.dir.join("remote");
+        let socket = || std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let wrong = Host::parse("192.0.2.20").unwrap();
+        assert!(Session::connect_bound(&wrong, socket(), &id, &hosts, false).is_err());
+        assert!(!hosts.exists());
+        assert!(Session::connect_bound(&localhost(), socket(), &id, &hosts, true).is_err());
+        let initial = Session::connect_bound(&localhost(), socket(), &id, &hosts, false).unwrap();
+        drop(initial);
+        let pinned = std::fs::read(&hosts).unwrap();
+        let again = Session::connect_bound(&localhost(), socket(), &id, &hosts, true).unwrap();
+        drop(again);
+        assert_eq!(std::fs::read(&hosts).unwrap(), pinned);
+        std::fs::write(&hosts, format!("[127.0.0.1]:{port} {}\n", key(11).public_key().to_openssh().unwrap())).unwrap();
+        assert!(matches!(
+            Session::connect_bound(&localhost(), socket(), &id, &hosts, true),
+            Err(SshError::HostKeyChanged { .. })
+        ));
     }
 
     #[test]

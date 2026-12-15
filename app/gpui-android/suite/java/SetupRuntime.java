@@ -31,6 +31,16 @@ final class SetupRuntime {
         return result.toByteArray();
     }
 
+    static byte[] handset(Context app) throws IOException {
+        try (ZipInputStream zip = new ZipInputStream(app.getAssets().open("hub.zip"))) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if ("remote.zip".equals(entry.getName())) return bounded(zip, 4 * 1024 * 1024);
+            }
+        }
+        throw new IOException("Missing touchscreen package");
+    }
+
     static synchronized int prepare(Context app) throws Exception {
         File root = new File(app.getFilesDir(), "Hub files");
         JSONObject pins;

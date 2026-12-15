@@ -79,6 +79,14 @@ public final class HarmonyActivity extends NativeActivity {
         runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
     }
 
+    public void keepAwake(boolean enabled) {
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (enabled) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
     public void minimizePanel() {
         runOnUiThread(() -> moveTaskToBack(true));
     }
@@ -128,6 +136,19 @@ public final class HarmonyActivity extends NativeActivity {
 
     public int prepareRuntime() throws Exception {
         return SetupRuntime.prepare(this);
+    }
+
+    public byte[] remoteRuntime() throws Exception {
+        return SetupRuntime.handset(this);
+    }
+
+    public String remoteNetwork() {
+        if (getPackageName().endsWith(".lab")) return "usb";
+        return RemoteNetwork.inspect(this);
+    }
+
+    public long backupSpace() {
+        return getFilesDir().getUsableSpace();
     }
 
     public HubUsb openHub(boolean prompt) {

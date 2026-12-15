@@ -1,5 +1,5 @@
 [workspace]
-members = ["companion", "desktop", "setup", "platform"]
+members = ["companion", "desktop", "setup", "platform", "handset"]
 default-members = ["."]
 resolver = "3"
 
@@ -22,7 +22,7 @@ crate-type = ["cdylib"]
 
 [features]
 smoke = []
-lab = ["suite", "hng-setup/lab", "hng-companion/lab"]
+lab = ["suite", "hng-setup/lab", "hng-companion/lab", "hng-android-platform/lab"]
 suite = ["dep:hng-android-platform", "dep:hng-setup", "dep:hng-companion"]
 
 [dependencies]

@@ -42,6 +42,12 @@ try {
     $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Runtime))
     try {
         $pins = Get-Content ../desktop/assets/hub-files.json -Raw | ConvertFrom-Json -AsHashtable
+        $stream = $archive.GetEntry("remote.zip").Open()
+        try { $remotePin = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+        finally { $stream.Dispose() }
+        if ($remotePin -ne 'e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb') {
+            throw 'Unexpected touchscreen archive. Refusing to package it.'
+        }
         $verified = [ordered]@{}
         foreach ($name in $pins.Keys) {
             if ($name.EndsWith('.py')) { continue }

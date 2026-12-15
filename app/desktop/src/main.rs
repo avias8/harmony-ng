@@ -826,6 +826,8 @@ impl Setup {
 }
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "android")]
+        self.refresh_awake();
         self.narrow = window.viewport_size().width < px(NARROW_BELOW);
         self.check_expiry(cx);
         // The Hub picker focuses its address field. Once that field leaves

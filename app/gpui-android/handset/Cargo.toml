@@ -1,0 +1,12 @@
+[package]
+name = "hng-handset"
+version = "0.60.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[dependencies]
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+zip = { version = "9.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }

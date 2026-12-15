@@ -505,6 +505,17 @@ impl Setup {
                         this.plugins.matter_direct = true;
                     },
                 ))
+                .when(cfg!(target_os = "android"), |body| body
+                    .child(action_row(
+                        "android-plugins", "More plugins",
+                        "Browse the full library, configure plugins or remove them.",
+                        cx, |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                    ))
+                    .child(action_row(
+                        "android-handset", "Update touchscreen",
+                        "Check a Harmony-NG touchscreen over USB and back it up before updating.",
+                        cx, |this, _, cx| this.open_handset(cx),
+                    )))
                 .child(row(
                     start_tile(
                         "start-plugins",

@@ -6,26 +6,41 @@ use hng_android_platform::{interact, owner, usb, Switch};
 pub(super) struct State {
     runtime: Option<Result<usize, &'static str>>,
     key: bool,
+    awake: bool,
+    touchscreen: Option<bool>,
     pub(super) busy: bool,
     notice: Option<String>,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        if self.awake {
+            hng_android_platform::keep_awake(false);
+        }
+    }
 }
 
 impl State {
     pub(super) fn load(cx: &mut Context<Setup>) -> Self {
         cx.spawn(async move |view, cx| {
-            let (runtime, key) = cx
+            let (runtime, key, touchscreen) = cx
                 .background_spawn(async {
                     let runtime = owner::stage_runtime().and_then(|count| {
                         install::verify_update_bundle()
                             .map_err(|_| "Hub files failed verification. Reinstall Harmony-NG.")?;
                         Ok(count)
                     });
-                    (runtime, install::has_owner_key())
+                    (
+                        runtime,
+                        install::has_owner_key(),
+                        hng_android_platform::handset::run("bundle", "").is_ok(),
+                    )
                 })
                 .await;
             let _ = view.update(cx, |this, cx| {
                 this.mobile.runtime = Some(runtime);
                 this.mobile.key = key;
+                this.mobile.touchscreen = Some(touchscreen);
                 cx.notify();
             });
         })
@@ -35,6 +50,22 @@ impl State {
 }
 
 impl Setup {
+    pub(super) fn refresh_awake(&mut self) {
+        let awake = self.mobile.busy
+            || self.install.running
+            || self.maintain.run.running
+            || matches!(self.wifi.attempt, Attempt::Running { .. })
+            || self.copying_stock()
+            || matches!(
+                self.handset,
+                Some(handset::Page::Checking | handset::Page::Installing(_))
+            );
+        if awake != self.mobile.awake {
+            self.mobile.awake = awake;
+            hng_android_platform::keep_awake(awake);
+        }
+    }
+
     pub(super) fn mobile_home(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let lab = self.backend == Backend::Simulated;
         let state = &self.mobile;
@@ -73,9 +104,20 @@ impl Setup {
         }
         if !lab && !state.key {
             content = content.child(flows::action_row("owner", "Use an existing owner key",
-                "For backup and upgrades, choose the Ed25519 key already authorized on your Hub. Android Keystore protects it on this device.", cx,
+                "For backup and upgrades, choose the Ed25519 key already authorized on your Hub or touchscreen. Android Keystore protects it on this device.", cx,
                 |this, _, cx| this.import_key(cx)));
         }
+        content = content.child(flows::action_row(
+            "home-handset",
+            "Update touchscreen",
+            match state.touchscreen {
+                Some(true) => "Connect a Harmony-NG remote by USB. Touchscreen files verified.",
+                Some(false) => "Touchscreen files failed verification. Reinstall Harmony-NG.",
+                None => "Checking touchscreen files…",
+            },
+            cx,
+            |this, _, cx| this.open_handset(cx),
+        ));
         if let Some(notice) = &state.notice {
             content = content.child(
                 div()
@@ -165,27 +207,16 @@ impl Setup {
 }
 
 impl Setup {
-    pub(super) fn handset_help(&self, cx: &mut Context<Self>) -> AnyElement {
-        step_layout(
-            true,
-            div(),
-            "Touchscreen software",
-            "Check or update touchscreen firmware in desktop Setup. It needs the USB network connection and the computer with the remote’s existing owner key.",
-            div().flex().flex_col().gap_3()
-                .child(notice_card(theme::warning(), "Before switching your Hub",
-                    "A remote still on Logitech software won’t control a converted Hub. Keep both on Logitech if you rely on that touchscreen."))
-                .child("For a touchscreen already on Harmony-NG, connect its USB data cable to the computer. Choose Update a remote and follow the backup and verification steps.")
-                .child("Return here to test buttons or change assignments. Companion and Smart Control do not need touchscreen software."),
-            secondary_button("return-handset", "Back", cx, |this, _, cx| {
-                this.handset = None;
-                cx.notify();
-            }),
-        ).into_any_element()
-    }
-
     pub fn android_back(&mut self, cx: &mut Context<Self>) {
         if self.handset.is_some() {
-            if !matches!(self.handset, Some(handset::Page::Checking | handset::Page::Converting(_) | handset::Page::Installing(_))) {
+            if !matches!(
+                self.handset,
+                Some(
+                    handset::Page::Checking
+                        | handset::Page::Converting(_)
+                        | handset::Page::Installing(_)
+                )
+            ) {
                 self.handset = None;
                 cx.notify();
             }

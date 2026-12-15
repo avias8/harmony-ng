@@ -349,7 +349,7 @@ impl Setup {
                     body.when(updated,|b|b.child(status_chip(theme::live(),&g.remote_label(),false)))
                         .child(flows::action_row("upgrade-usb","Touchscreen with Harmony-NG",
                             if cfg!(target_os = "android") {
-                                "Use desktop Setup for the separate touchscreen software update.".to_owned()
+                                format!("Back up and install avias8 {version} over USB Ethernet with your existing owner key.")
                             } else {
                                 format!("Back up and install avias8 {version} over USB. Use the computer with the remote’s owner key.")
                             },cx,
