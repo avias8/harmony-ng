@@ -74,7 +74,7 @@ require a remote that already runs Harmony-NG. If you rely on a Logitech
 touchscreen, keep it and the Hub together on Logitech software.
 
 **Mac Setup is experimental.** The original upgrade-only Apple Preview
-does not poll USB. [Universal build 8](../../README.md#windows--mac-setup) enables USB discovery and
+does not poll USB. [Universal build 9](../../README.md#windows--mac-setup) enables USB discovery and
 first installation for standard Hubs on Logitech 4.15.600 (skins 97 and 106).
 System Report can show a Hub even when another program has its HID interface
 open. Close other Harmony tools and use one direct USB data cable.
