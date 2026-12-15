@@ -28,6 +28,11 @@ on:
       - 'app/desktop/linux/**'
       - 'LICENSE'
   workflow_dispatch:
+    inputs:
+      unified_preview:
+        description: Build 0.60.0 Preview 2 revision 1 without publishing
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
     paths:
@@ -106,13 +111,19 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_TARGET_DIR: ${{ github.workspace }}/app/desktop/target
       HNG_GIT_DESCRIBE_OVERRIDE: ${{ github.sha }}
-      HNG_COMPANION_PREVIEW: ${{ needs.plan.outputs.preview }}
+      HNG_COMPANION_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.unified_preview && '2' || needs.plan.outputs.preview }}
+      HNG_UNIFIED_REVISION: ${{ github.event_name == 'workflow_dispatch' && inputs.unified_preview && '1' || '' }}
       RUSTUP_TOOLCHAIN: 1.100.1
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Stage the eight pinned remote photos
+        run: |
+          python3 -B scripts/windows_release.py photos --folder target/remote-photos
+          echo "HNG_REMOTE_PHOTOS=$PWD/target/remote-photos" >> "$GITHUB_ENV"
       - name: Install build, display and packaging dependencies
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
@@ -155,8 +166,9 @@ jobs:
     name: Checksum and attest the four Companion downloads
     needs: [plan, companion]
     if: >-
-      github.repository == 'avias8/harmony-ng' && github.event_name == 'push' &&
-      (github.ref == 'refs/heads/main' || needs.plan.outputs.preview != '')
+      github.repository == 'avias8/harmony-ng' &&
+      ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || needs.plan.outputs.preview != '')) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.unified_preview))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:

@@ -1,8 +1,9 @@
-"""Drive both first-install paths from the packaged, simulated Linux UI.
+"""Drive owner Setup, recovery and backup cases from the packaged, simulated Linux UI.
 
 Use a dedicated Xvfb display. Require the preview banner on every screen
 before advancing, and check that no owner keys or backups were created.
 """
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -20,11 +21,13 @@ def words(text):
     return re.sub("[^a-z0-9]", "", text.lower())
 
 
-def walkthrough(binary, output):
+def walkthrough(binary, output, case=None):
     with tempfile.TemporaryDirectory() as home:
         env = {**os.environ, "HOME": home, "XDG_STATE_HOME": home, "XDG_CONFIG_HOME": home,
-               "HNG_SIMULATE": "1"}
+               "HNG_SIMULATE": "1", "TMPDIR": home}
         env.pop("HNG_DEMO", None)
+        if case:
+            env["HNG_DEMO"] = "install-backup-" + case
         app = subprocess.Popen([binary, "--preview"], env=env)
         try:
             win = x("search", "--sync", "--onlyvisible", "--pid", app.pid, "--name", "Harmony-NG").splitlines()[0]
@@ -47,7 +50,7 @@ def walkthrough(binary, output):
                         stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
                     found = words(page)
                     if "simulatedhub" in found and all(words(text) in found for text in needles):
-                        return
+                        return found
                     assert time.monotonic() < until, f"Missing preview or text on {name}: {needles}\n{page}"
 
             def click_text(name, word):
@@ -64,19 +67,90 @@ def walkthrough(binary, output):
                         return
                 raise AssertionError(f"Word {word!r} not found in {name}.png\n{tsv}")
 
+            def primary_label(screen, label, x_pos, y_pos):
+                # Mixed light and dark controls can be invisible to a whole-page
+                # OCR pass. Read the bright button separately before clicking it.
+                data = subprocess.check_output(
+                    ["convert", output / (screen + ".png"), "-crop",
+                     f"104x28+{x_pos - 52}+{y_pos - 14}", "+repage", "-resize", "250%", "png:-"], timeout=10)
+                text = subprocess.check_output(["tesseract", "-", "stdout", "--psm", "7"], input=data,
+                                               stderr=subprocess.DEVNULL, timeout=12)
+                assert words(label) == words(text.decode()), (screen, label, text)
+
+            def diagnostic(screen, code):
+                click_text(screen, "diagnostic")
+                time.sleep(.25)
+                report = subprocess.check_output(
+                    ["xclip", "-selection", "clipboard", "-o"], timeout=6, text=True)
+                # Never print the clipboard or copy it out of this private display.
+                assert re.fullmatch(r"Harmony-NG Setup [0-9.]+ / linux (x86_64|aarch64) / stock backup / "
+                                    + re.escape(code), report), "Unexpected diagnostic category or data"
+
+            if case:
+                expect("selected-" + case, "Save settings from", "Start fresh")
+                click(800, 718)
+                if case in ("no-metadata", "no-tools", "no-cleanup"):
+                    offer = "support-" + case
+                    content = expect(offer, "Additional backup support", "Retry read", "Copy diagnostic")
+                    primary_label(offer, "Allow once", 408, 483)
+                    primary_label(offer, "Stop here", 810, 717)
+                    assert "continueinstallation" not in content
+                    x("key", "Return")
+                    expect(offer, "Additional backup support", "Retry read")
+                    diagnostic(offer, "Export(Metadata)" if case == "no-metadata" else "Export(Tools)")
+                    if case == "no-tools":
+                        click(810, 717)
+                        expect("declined", "Hub or remote")
+                        assert not list(Path(home).rglob("*.tar"))
+                    else:
+                        click_text(offer, "Retry")
+                        expect(offer, "Additional backup support", "Copy diagnostic")
+                        primary_label(offer, "Allow once", 408, 483)
+                        click(408, 483)
+                        if case == "no-cleanup":
+                            content = expect("unconfirmed", "Installation blocked", "removal unconfirmed",
+                                             "Show in folder")
+                            assert "continueinstallation" not in content
+                            diagnostic("unconfirmed", "VerifiedCleanupUnconfirmed")
+                        else:
+                            expect("helper-saved", "Preview backup verified", "removal verified",
+                                   "entries", "Continue installation")
+                            x("key", "Return")
+                            expect("helper-saved", "Preview backup verified", "Continue installation")
+                            click(805, 718)
+                            expect("back-after-save", "Hub or remote")
+                        archives = list(Path(home).rglob("*.tar"))
+                        assert len(archives) == 1
+                        archive = archives[0]
+                        assert hashlib.sha256(archive.read_bytes()).hexdigest() in archive.with_suffix(".tar.sha256").read_text()
+                elif case in ("truncated", "interrupted"):
+                    content = expect(case, "Installation paused", "Copy diagnostic", "Stop here")
+                    assert "allowonce" not in content and "continueinstallation" not in content
+                    click(795, 716)
+                    content = expect(case, "Installation paused")
+                    assert "allowonce" not in content and "continueinstallation" not in content
+                elif case == "cancel":
+                    click(85, 716)
+                    expect("cancelled", "Hub or remote", timeout=18)
+                else:
+                    method = {"builtin": "BusyBox on the Hub", "no-tar": "TAR built on this device"}[case]
+                    expect(case, "Preview backup verified", method, "entries", "Show in folder")
+                assert not (Path(home) / ".ssh").exists()
+                assert not (Path(home) / "harmony-ng/backups").exists()
+                print(f"Passed offline package case {case}", flush=True)
+                return
+
             expect("start", "Hub or remote", "Check USB connection")
             click(610, 390)
-            expect("touchscreen", "Set up a touchscreen")
+            expect("touchscreen", "Update your touchscreen remote", "owner key")
             click(797, 718)
-            expect("conversion", "Convert your Harmony Ultimate", "before backup")
-            click(797, 718)
-            expect("install", "Install Harmony-NG on your Ultimate", "verify a backup")
+            expect("update", "Update your Harmony Ultimate", "backup first")
             click(797, 718)
             expect("complete", "Harmony Ultimate is ready")
             click(94, 719)
             expect("back", "Hub or remote")
             click(424, 390)
-            expect("connected", "right Hub", "Logitech firmware")
+            expect("connected", "right Hub", "Logitech firmware", "Private key", "Trusted hosts")
             click(800, 718)
             expect("wifi", "Your Hub is on")
             click(800, 718)
@@ -109,4 +183,9 @@ if __name__ == "__main__":
     assert os.environ.get("HNG_ISOLATED_DISPLAY") == "1", "Use a dedicated test display"
     target = Path(sys.argv[2])
     target.mkdir(parents=True, exist_ok=True)
-    walkthrough(Path(sys.argv[1]).resolve(), target)
+    binary = Path(sys.argv[1]).resolve()
+    if not sys.argv[3:]:
+        walkthrough(binary, target)
+    for case in sys.argv[3:] or ("no-metadata", "no-tools", "no-cleanup", "builtin", "no-tar",
+                                "truncated", "interrupted", "cancel"):
+        walkthrough(binary, target, case)

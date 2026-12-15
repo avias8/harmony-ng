@@ -25,8 +25,12 @@ RUNTIME_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 BRANCH = "beta"
 
 
-def versions(preview):
+def versions(preview, revision=None):
     """A candidate must never replace an installed preview of the same version."""
+    if revision:
+        if (VERSION, preview, revision) != ("0.60.0", "2", "1"):
+            raise ValueError("Unexpected unified Preview 2 revision")
+        return VERSION + "-preview.2", VERSION + "~preview2-1"
     if not preview:
         return VERSION, VERSION + "~dev"
     if not re.fullmatch(r"[1-9][0-9]*", preview):
@@ -134,7 +138,7 @@ def package(binary, output):
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         files = tmp / "prefix"
-        version, deb_version = versions(os.getenv("HNG_COMPANION_PREVIEW"))
+        version, deb_version = versions(os.getenv("HNG_COMPANION_PREVIEW"), os.getenv("HNG_UNIFIED_REVISION"))
         stage(binary, files, version)
         debian(files, tmp, output, deb_version)
         flatpak(files, tmp, output)

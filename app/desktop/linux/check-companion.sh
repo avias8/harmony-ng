@@ -12,9 +12,13 @@ bundle="$out/Harmony-NG-Companion-$arch.flatpak"
 test "$(dpkg-deb --field "$deb" Architecture)" = "$(dpkg --print-architecture)"
 test "$(dpkg-deb --field "$deb" Package)" = harmony-ng-companion
 versions=$(cd "$src" && python3 -B -c 'import os, package_companion as c
-print(*c.versions(os.getenv("HNG_COMPANION_PREVIEW")))')
+print(*c.versions(os.getenv("HNG_COMPANION_PREVIEW"), os.getenv("HNG_UNIFIED_REVISION")))')
 read -r version deb_version <<<"$versions"
 test "$(dpkg-deb --field "$deb" Version)" = "$deb_version"
+if [[ -n ${HNG_UNIFIED_REVISION:-} ]]; then
+    dpkg --compare-versions "$deb_version" gt '0.60.0~preview2'
+    dpkg --compare-versions "$deb_version" lt '0.60.0~preview3'
+fi
 if [[ -n ${HNG_COMPANION_PREVIEW:-} ]]; then
     dpkg --compare-versions "$deb_version" gt "${deb_version%~*}~preview$((HNG_COMPANION_PREVIEW - 1))"
     dpkg --compare-versions "$deb_version" lt "${deb_version%~*}"
