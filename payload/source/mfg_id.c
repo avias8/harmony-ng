@@ -140,13 +140,21 @@ int mfg_read_skin(const char *override_path, uint8_t *skin) {
     return rc;
 }
 
-int mfg_read_unitid(const char *override_path, char *out, size_t out_len) {
+static int read_record(const char *override_path, const char *key, char *out, size_t out_len) {
     if (!out || out_len == 0) return -1;
     out[0] = '\0';
     size_t n = 0;
     uint8_t *buf = read_partition(override_path, &n);
     if (!buf) return -1;
-    int rc = mfg_parse_unitid(buf, n, out, out_len);
+    int rc = mfg_parse_record(buf, n, key, out, out_len);
     free(buf);
     return rc;
+}
+
+int mfg_read_unitid(const char *override_path, char *out, size_t out_len) {
+    return read_record(override_path, "unitid", out, out_len);
+}
+
+int mfg_read_hw_ver(const char *override_path, char *out, size_t out_len) {
+    return read_record(override_path, "hw_ver", out, out_len);
 }

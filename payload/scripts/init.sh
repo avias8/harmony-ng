@@ -10,6 +10,84 @@ if [ -n "$HARMONY_PLUGIN_ID$HARMONY_SOCKET$HARMONY_PLUGIN_DATA" ]; then
 fi
 LOG=/tmp/harmony-init.log
 
+# Bluetooth attach: shared by rcS.local and recovery. Keep the chip's factory
+# patches and address together. Never reuse a partial file from an earlier boot attempt.
+bt_available() {
+  [ ! -f /tmp/hub_btstack.lock ] && [ ! -f /data/harmony/bt_disabled.conf ] && [ ! -f /tmp/harmony_stop ]
+}
+
+bt_attach() {
+  bt_available || return 1
+  # Cold chips answer at 38400. A warm CSR8811 can already be at 115200.
+  # Probe both even if the first bccmd exits zero but returns no usable name.
+  _pskeys=
+  for _baud in 38400 115200; do
+    bt_available || return 1
+    _bcsp="-t bcsp"
+    [ "$_baud" = 115200 ] && _bcsp="-t bcsp -b 115200"
+    _bname=$(bccmd $_bcsp buildname) || _bname=
+    case "$_bname" in
+      *A06*) _pskeys=csr8811-a06.psr ;;
+      *A08*)
+        # The mfg partition is length-prefixed binary, not a line-oriented file.
+        _hw_ver=$(hub_util mfg hw_ver) || echo "Bluetooth: hardware revision unavailable, using standard A08"
+        case "$_hw_ver" in
+          00.40) _pskeys=csr8811-a08-pb1.psr ;;
+          *)     _pskeys=csr8811-a08.psr ;;
+        esac ;;
+      *) echo "Bluetooth: no supported CSR8811 build at $_baud"; continue ;;
+    esac
+    break
+  done
+  [ -n "$_pskeys" ] || return 1
+  echo "Bluetooth: CSR8811 at $_baud, loading $_pskeys"
+  [ -s "/lib/firmware/$_pskeys" ] || { echo "Bluetooth: missing /lib/firmware/$_pskeys"; return 1; }
+  for _i in 1 2 3 4 5; do
+    _addr=$(cat /sys/class/net/ath0/address 2>/dev/null)
+    _key=$(echo "$_addr" | sed -n 's/^\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\)$/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/p')
+    [ -n "$_key" ] && [ "$_addr" != 00:00:00:00:00:00 ] && break
+    _key=
+    sleep 1
+  done
+  [ -n "$_key" ] || { echo "Bluetooth: waiting for a valid ath0 address"; return 1; }
+  cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new &&
+    printf '\n%s\n' "$_key" >> /tmp/pskeys.psr.new &&
+    mv /tmp/pskeys.psr.new /tmp/pskeys.psr || { echo "Bluetooth: cannot prepare PSKEYs"; return 1; }
+  bt_available || return 1
+  # BlueZ can print a failed individual write yet exit zero. Keep those
+  # diagnostics without flooding the daemon log with successful writes.
+  _load=$(bccmd $_bcsp psload -r /tmp/pskeys.psr) || {
+    echo "Bluetooth: PSKEY load failed at $_baud"
+    return 1
+  }
+  echo "$_load" | grep 'failed' || true
+  _load=
+  sleep 1
+  bt_available || return 1
+  hciconfig hci0 >/dev/null 2>&1 || hciattach ttyS0 bcsp || {
+    echo "Bluetooth: hciattach ttyS0 bcsp failed"
+    return 1
+  }
+  # hciattach forks before hci0 is necessarily visible to hciconfig.
+  for _i in 1 2 3 4 5; do
+    bt_available || return 1
+    hciconfig hci0 >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  echo "Bluetooth: hciattach returned but hci0 did not appear"
+  return 1
+}
+
+if [ "$1" = bt-attach ]; then
+  # A repeated boot hook must leave a live radio or another setup alone.
+  if pidof hub_btstack >/dev/null 2>&1 || pidof bccmd >/dev/null 2>&1 ||
+     pidof hciattach >/dev/null 2>&1 || hciconfig hci0 >/dev/null 2>&1; then
+    exit 0
+  fi
+  bt_attach >> "$LOG" 2>&1
+  exit $?
+fi
+
 sync_fs() {
   sync 2>/dev/null || true
 }
@@ -568,51 +646,17 @@ cap_log() {
               killall -9 hciattach 2>/dev/null || true
               sleep 1
 
-              _bcsp="-t bcsp -b 115200"
-              if [ ! -f /tmp/pskeys.psr ]; then
-                _mfg=/dev/$(grep mfg /proc/mtd 2>/dev/null | cut -d: -f1)
-                _hw_ver=$(sed -n '/hw_ver/{N N N N s/^[^0-9]*\([0-9][0-9]\)/\1/p}' "$_mfg" 2>/dev/null)
-                _bcsp="-t bcsp"
-                _bname=$(bccmd $_bcsp buildname 2>/dev/null) || {
-                  _bcsp="-t bcsp -b 115200"
-                  _bname=$(bccmd $_bcsp buildname 2>/dev/null)
-                }
-                case "$_bname" in
-                  *A06*) _pskeys=csr8811-a06.psr ;;
-                  *A08*) case "$_hw_ver" in
-                    00.40) _pskeys=csr8811-a08-pb1.psr ;;
-                    *)     _pskeys=csr8811-a08.psr ;;
-                  esac ;;
-                  *) _pskeys="" ;;
-                esac
-                if [ -n "$_pskeys" ] && [ -f "/lib/firmware/$_pskeys" ]; then
-                  cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new
-                  for _i in 1 2 3 4 5; do
-                    [ -f /sys/class/net/ath0/address ] && break
-                    sleep 1
-                  done
-                  cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> /tmp/pskeys.psr.new
-                  mv /tmp/pskeys.psr.new /tmp/pskeys.psr
-                fi
-              fi
-              if [ -f /tmp/pskeys.psr ] && [ ! -f /tmp/hub_btstack.lock ]; then
-                bccmd $_bcsp psload -r /tmp/pskeys.psr 2>/dev/null || \
-                  { [ "$_bcsp" != "-t bcsp" ] && bccmd -t bcsp psload -r /tmp/pskeys.psr 2>/dev/null; } || true
-                sleep 1
-              fi
-
-              [ -f /tmp/hub_btstack.lock ] || hciconfig hci0 >/dev/null 2>&1 || hciattach ttyS0 bcsp 2>/dev/null || true
-              sleep 1
+              bt_attach >> "$LOG" 2>&1
             fi
 
-            if [ ! -f /tmp/hub_btstack.lock ]; then
-              if ! hciconfig hci0 2>/dev/null | grep -q 'UP'; then
-                hciconfig hci0 up 2>/dev/null || true
+            if bt_available; then
+              if hciconfig hci0 >/dev/null 2>&1 && ! hciconfig hci0 2>/dev/null | grep -q 'UP'; then
+                hciconfig hci0 up 2>> "$LOG" || echo "$(date) Bluetooth hci0 up failed" >> "$LOG"
                 hciconfig hci0 sspmode 1 2>/dev/null || true
                 sleep 1
               fi
 
-              if hciconfig hci0 >/dev/null 2>&1; then
+              if bt_available && hciconfig hci0 >/dev/null 2>&1; then
                 echo "$(date) Starting BTstack backend..." >> "$LOG"
                 _started_btstack=$_now
                 _delay_btstack=0

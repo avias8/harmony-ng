@@ -131,38 +131,9 @@ load_modules /etc/modules.wlan 2>/dev/null || true
 # Kernel overcommit
 echo 1 > /proc/sys/vm/overcommit_memory
 
-# Hardware version & Bluetooth (skip if Bluetooth disabled)
-BT_DIS="/data/harmony/bt_disabled.conf"
-if [ ! -f "$BT_DIS" ]; then
-(
-	MFG_DATA=/dev/$(grep mfg /proc/mtd | cut -d: -f1)
-	HW_VERSION=$(sed -n '/hw_ver/{N N N N s/^[^0-9]*\([0-9][0-9]\)/\1/p}' $MFG_DATA 2>/dev/null)
-
-	BUILDNAME=$(/usr/sbin/bccmd -t bcsp buildname 2>/dev/null)
-	case "$BUILDNAME" in
-		*A06*) PSKEYS=csr8811-a06.psr ;;
-		*A08*) case "$HW_VERSION" in
-			00.40) PSKEYS=csr8811-a08-pb1.psr ;;
-			*)     PSKEYS=csr8811-a08.psr ;;
-		       esac ;;
-		*) exit 0 ;;
-	esac
-
-	[ -f "/lib/firmware/$PSKEYS" ] || exit 0
-	cat /lib/firmware/$PSKEYS > /tmp/pskeys.psr
-
-	for i in 1 2 3 4 5; do
-		if [ -f /sys/class/net/ath0/address ]; then break; fi
-		sleep 1
-	done
-
-	cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> /tmp/pskeys.psr
-
-	/usr/sbin/bccmd -t bcsp psload -r /tmp/pskeys.psr 2>/dev/null
-	/usr/sbin/hciattach ttyS0 bcsp 2>/dev/null
-	/usr/sbin/hciconfig hci0 up 2>/dev/null
-	/usr/sbin/hciconfig hci0 sspmode 1 2>/dev/null
-) &
-else
-	echo "$(date) Bluetooth disabled in config, skipping hardware init" >> /tmp/harmony-boot.log
+# Start the same radio setup used for recovery, off the boot path. Never
+# invoke an older init.sh with an unknown argument (it starts a supervisor).
+if [ ! -f /data/harmony/bt_disabled.conf ] && [ -x /data/harmony/init.sh ] &&
+	grep -q 'bt-attach' /data/harmony/init.sh; then
+	/data/harmony/init.sh bt-attach &
 fi

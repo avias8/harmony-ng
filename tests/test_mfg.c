@@ -114,6 +114,7 @@ int main(void) {
         fwrite(blob, 1, len, f);
         fclose(f);
         CHECK(mfg_read_unitid(path, out, sizeof(out)) == 0 && strcmp(out, id) == 0, "read from a file");
+        CHECK(mfg_read_hw_ver(path, out, sizeof(out)) == 0 && strcmp(out, "01.00") == 0, "binary hardware revision");
         unlink(path);
     }
     CHECK(mfg_read_unitid("/nonexistent/mfg.bin", out, sizeof(out)) == -1, "missing file");

@@ -555,11 +555,17 @@ static int update_root_passwd(const char *new_hash) {
     return 0;
 }
 
-/* hub_util mfg <skin|unitid|set-root-pw|clear-root-pw> */
+/* hub_util mfg <skin|unitid|hw_ver|set-root-pw|clear-root-pw> */
 static int run_mfg(int argc, char **argv) {
     if (argc != 2) {
-        fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw|clear-root-pw>\n");
+        fprintf(stderr, "usage: hub_util mfg <skin|unitid|hw_ver|set-root-pw|clear-root-pw>\n");
         return 2;
+    }
+    if (strcmp(argv[1], "hw_ver") == 0) {
+        char version[32];
+        if (mfg_read_hw_ver(NULL, version, sizeof(version)) != 0) return 1;
+        puts(version);
+        return 0;
     }
     if (strcmp(argv[1], "skin") == 0) {
         uint8_t skin;
@@ -595,7 +601,7 @@ static int run_mfg(int argc, char **argv) {
     if (strcmp(argv[1], "clear-root-pw") == 0) {
         return update_root_passwd("");
     }
-    fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw|clear-root-pw>\n");
+    fprintf(stderr, "usage: hub_util mfg <skin|unitid|hw_ver|set-root-pw|clear-root-pw>\n");
     return 2;
 }
 
@@ -655,6 +661,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "  ota-channel   Print the update channel (and a development build's folder)\n");
     fprintf(stderr, "  flash-image   Write a kernel uImage to the kernel partitions\n");
     fprintf(stderr, "  restore       Write the stock system back from a migration backup (Linux 6.18)\n");
+    fprintf(stderr, "  mfg hw_ver    Print the factory hardware revision for Bluetooth setup\n");
     fprintf(stderr, "  mfg skin      Print the factory skin number (115 = Hub Pro 2400)\n");
     fprintf(stderr, "  usbhid        Relay the USB HID gadget to hub_util usbwifi (Linux 6.18)\n");
     fprintf(stderr, "  usbwifi       USB Wi-Fi setup: answers the stock usbhid on 127.0.0.1:16716\n");

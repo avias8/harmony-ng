@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for payload/scripts/init.sh section 7 (BTstack supervisor & Bluetooth re-attach).
+"""Tests for payload/scripts/init.sh section 6.3 (BTstack supervisor & Bluetooth re-attach).
 
 Verifies that if hciattach dies or hci0 is missing, the supervisor automatically
 terminates any stale hub_btstack process, reloads PSKeys, and re-attaches the radio.
@@ -25,6 +25,7 @@ def bt_block() -> str:
     end = text.index("# 6.4 CC2544 RF Daemon", start)
     inner = text[start:end]
     return (
+        text[text.index("bt_available()"):text.index('if [ "$1" = bt-attach ]')] +
         "_started_btstack=0; _delay_btstack=0; _backoff_btstack=5\n"
         "while true; do\n"
         "  [ -f /tmp/harmony_stop ] && exit 0\n"
@@ -64,6 +65,7 @@ class TestInitBtReattach(unittest.TestCase):
         )
         hub_btstack.chmod(0o755)
 
+        self.make_stub("hub_util", 'echo 01.00')
         for name in ("killall", "sleep"):
             self.make_recorder(name)
 
@@ -94,7 +96,7 @@ class TestInitBtReattach(unittest.TestCase):
         (self.root / "tmp" / "pskeys.psr").write_text("PSKEYS_EXIST\n")
         self.make_stub("pidof", 'if [ "$1" = "hciattach" ]; then exit 0; fi; exit 1')
         self.make_stub("hciconfig", 'echo "hci0: UP RUNNING RAW"; exit 0')
-        self.make_recorder("bccmd")
+        self.make_recorder("bccmd", 'case "$*" in *115200*buildname*) echo "CSR8811 A08";; esac')
         self.make_recorder("hciattach")
 
         res = self.run_supervisor()
@@ -116,7 +118,7 @@ class TestInitBtReattach(unittest.TestCase):
             f'echo "hciconfig $*" >> "{self.calls.as_posix()}"\n'
             f'if [ -f "{self.root.as_posix()}/tmp/attached" ]; then echo "hci0: DOWN"; exit 0; fi; exit 1'
         )
-        self.make_recorder("bccmd")
+        self.make_recorder("bccmd", 'case "$*" in *115200*buildname*) echo "CSR8811 A08";; esac')
         self.make_recorder("hciattach", f'touch "{self.root.as_posix()}/tmp/attached"')
 
         res = self.run_supervisor()
@@ -125,7 +127,7 @@ class TestInitBtReattach(unittest.TestCase):
         calls = self.calls.read_text() if self.calls.exists() else ""
         self.assertIn("killall -9 hub_btstack", calls)
         self.assertIn("killall -9 hciattach", calls)
-        # The key file exists, so the boot set-up ran and the chip talks at 115200
+        # A stale key file cannot tell us the current baud. The second probe answered.
         self.assertIn("bccmd -t bcsp -b 115200 psload -r", calls)
         self.assertIn("hciconfig hci0 sspmode 1", calls)
         self.assertIn("hciattach ttyS0 bcsp", calls)
@@ -166,7 +168,7 @@ class TestInitBtReattach(unittest.TestCase):
             f'echo "hciconfig $*" >> "{self.calls.as_posix()}"\n'
             f'if [ -f "{self.root.as_posix()}/tmp/attached" ]; then echo "hci0: UP RUNNING"; exit 0; fi; exit 1'
         )
-        self.make_recorder("bccmd")
+        self.make_recorder("bccmd", 'case "$*" in *115200*buildname*) echo "CSR8811 A08";; esac')
         self.make_recorder("hciattach", f'touch "{self.root.as_posix()}/tmp/attached"')
 
         res = self.run_supervisor()
@@ -185,7 +187,7 @@ class TestInitBtReattach(unittest.TestCase):
                 ok = "bccmd" if bccmd_running else "none"
                 self.make_stub("pidof", f'[ "$1" = "{ok}" ] && exit 0; exit 1')
                 self.make_stub("hciconfig", 'echo "hci0: UP RUNNING RAW"; exit 0')
-                self.make_recorder("bccmd")
+                self.make_recorder("bccmd", 'case "$*" in *115200*buildname*) echo "CSR8811 A08";; esac')
                 self.make_recorder("hciattach")
 
                 res = self.run_supervisor()
@@ -195,12 +197,71 @@ class TestInitBtReattach(unittest.TestCase):
                 self.assertNotIn("bccmd", calls)
                 self.assertIn("hub_btstack", calls)
 
+    def test_boot_and_retry_use_same_hardware_revision(self):
+        boot = (INIT.parent / "rcS.local").read_text()
+        self.assertIn("/data/harmony/init.sh bt-attach &", boot)
+        self.make_stub("pidof", "exit 1")
+        self.make_stub("hub_util", '[ "$*" = "mfg hw_ver" ] && echo 00.40')
+        (self.root / "lib/firmware/csr8811-a08-pb1.psr").write_text("PB1\n")
+        self.make_recorder("bccmd", 'case "$*" in *buildname*) echo "CSR8811 A08";; esac')
+        self.make_stub("hciconfig", f'test -f "{self.root}/tmp/attached"')
+        self.make_recorder("hciattach", f'touch "{self.root}/tmp/attached"')
+        text = INIT.read_text()
+        boot_fn = text[text.index("bt_available()"):text.index("sync_fs()")]
+        r = self.run_supervisor('set -- bt-attach\n' + boot_fn)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.root / "tmp/pskeys.psr").read_text().startswith("PB1"))
+        self.assertEqual(self.run_supervisor('set -- bt-attach\n' + boot_fn).returncode, 0)
+        self.assertEqual(self.calls.read_text().count("hciattach ttyS0"), 1)
+
+    def test_failure_stage_and_lock(self):
+        for stage, reason in [("probe", "no supported CSR8811 build at 115200"),
+                              ("firmware", f"missing {self.root}/lib/firmware/csr8811-a06.psr"),
+                              ("address", "waiting for a valid ath0 address"),
+                              ("load", "PSKEY load failed at 38400"),
+                              ("lock", None)]:
+            with self.subTest(stage=stage):
+                self.calls.unlink(missing_ok=True)
+                for file in ("harmony_stop", "harmony-init.log", "hub_btstack.lock", "pskeys.psr"):
+                    (self.root / "tmp" / file).unlink(missing_ok=True)
+                (self.root / "sys/class/net/ath0/address").write_text(
+                    "00:00:00:00:00:00" if stage == "address" else "00:11:22:33:44:55")
+                self.make_stub("pidof", "exit 1")
+                self.make_stub("hciconfig", "exit 1")
+                self.make_recorder("hciattach")
+                self.make_recorder("sleep", f'[ "$1" = "5" ] && touch "{self.root}/tmp/harmony_stop"')
+                build = "A06" if stage == "firmware" else "A08"
+                self.make_recorder("bccmd", "exit 1" if stage == "probe" else
+                                   f'case "$*" in *buildname*) echo {build};; *psload*) ' +
+                                   (f'touch "{self.root}/tmp/hub_btstack.lock"' if stage == "lock" else "exit 1") + ";; esac")
+                self.assertEqual(self.run_supervisor().returncode, 0)
+                calls = self.calls.read_text()
+                self.assertNotIn("hciattach ttyS0", calls)
+                self.assertNotIn("\nhub_btstack\n", calls)
+                if reason:
+                    self.assertIn(reason, (self.root / "tmp/harmony-init.log").read_text())
+                if stage == "address":
+                    self.assertFalse((self.root / "tmp/pskeys.psr").exists())
+
+    def test_delayed_hci_registration(self):
+        """hciattach can exit successfully before the kernel publishes hci0."""
+        self.make_stub("pidof", "exit 1")
+        self.make_recorder("bccmd", 'case "$*" in *buildname*) echo "CSR8811 A08";; esac')
+        self.make_recorder("hciattach", f'touch "{self.root}/tmp/attached"')
+        self.make_recorder("sleep", f'[ -f "{self.root}/tmp/attached" ] && touch "{self.root}/tmp/ready"')
+        self.make_stub("hciconfig", f'test -f "{self.root}/tmp/ready" && echo "hci0: UP RUNNING"')
+        self.assertEqual(self.run_supervisor().returncode, 0)
+        calls = self.calls.read_text()
+        self.assertEqual(calls.count("hciattach ttyS0"), 1)
+        self.assertIn("\nhub_btstack\n", calls)
+        self.assertNotIn("did not attach", (self.root / "tmp/harmony-init.log").read_text())
+
     def test_failed_attach_backs_off(self):
         """hciattach does not bring hci0: no hub_btstack start, back-off, retry."""
         (self.root / "tmp" / "pskeys.psr").write_text("PSKEYS_EXIST\n")
         self.make_stub("pidof", "exit 1")
         self.make_stub("hciconfig", "exit 1")
-        self.make_recorder("bccmd")
+        self.make_recorder("bccmd", 'case "$*" in *115200*buildname*) echo "CSR8811 A08";; esac')
         self.make_recorder("hciattach", exit_code=1)
         # The back-off sleep ends the loop
         self.make_recorder("sleep", f'[ "$1" = "5" ] && touch "{self.root.as_posix()}/tmp/harmony_stop"')
@@ -210,6 +271,7 @@ class TestInitBtReattach(unittest.TestCase):
         calls = self.calls.read_text()
         self.assertIn("hciattach ttyS0 bcsp", calls)
         self.assertNotIn("\nhub_btstack\n", calls)
+        self.assertIn("hciattach ttyS0 bcsp failed", (self.root / "tmp/harmony-init.log").read_text())
         self.assertIn("did not attach, retry in 5s", (self.root / "tmp" / "harmony-init.log").read_text())
 
 
