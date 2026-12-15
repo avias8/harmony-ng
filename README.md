@@ -23,7 +23,7 @@ Use **Setup** for backups and installation. Use **Companion** for everyday contr
 
 **Android testers** can run the GPUI panel on a Quest 3 or a compatible Android device. These locally signed test APKs include the [4.0.3 test runtime](app/gpui-android/firmware/README.md). Physical Hub boot, installation and recovery remain unverified. The [original sample-only APKs](app/gpui-android/README.md) remain available separately.
 
-Read the [Setup requirements and USB warnings](#desktop-setup) and [end-to-end walkthrough](docs/DESKTOP_SETUP_GUIDE.md) before installing. Windows Setup **0.60.0** and Mac Setup **0.60.0 build 12** are pure-Rust unified end-to-end builds supporting stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup with checkpoint pause, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. Mac Setup and both Mac Companion 0.60.0 previews are universal, Developer ID signed and **unnotarized**. The earlier Apple silicon previews (Setup 0.2.0 and SwiftUI Companion 1.0) remain notarized.
+Read the [Setup requirements and USB warnings](#desktop-setup) and [end-to-end walkthrough](docs/DESKTOP_SETUP_GUIDE.md) before installing. Windows Setup **0.60.0**, Mac Setup **0.60.0 build 12**, and Linux Setup **0.60.0~preview2-2** (`x86_64` & `ARM64`) are pure-Rust unified end-to-end builds supporting stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup with checkpoint pause, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. Mac Setup and both Mac Companion 0.60.0 previews are universal, Developer ID signed and **unnotarized**. The earlier Apple silicon previews (Setup 0.2.0 and SwiftUI Companion 1.0) remain notarized.
 
 [Upstream convergence tracker](#upstream-convergence-tracker-iranlharmony-ngmain) · [Mac and Apple release checklist](to-do.md)
 
@@ -41,7 +41,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 > [!NOTE]
 > **Upstream snapshot · 15 December 2026**
 >
-> Fork main includes [`iranl/harmony-ng` through `a3453ba7`](https://github.com/iranl/harmony-ng/commit/a3453ba729606e3655f537efda04d53514268455), including the device command editor ([#545](https://github.com/iranl/harmony-ng/pull/545)), complete activity previews ([#591](https://github.com/iranl/harmony-ng/pull/591)), and roadmap 0.63 recording [#594](https://github.com/iranl/harmony-ng/pull/594). The [upstream roadmap](docs/ROADMAP.md) is at 0.63. The downloadable fork builds are still **0.60.0 Preview 2**.
+> Fork main includes [`iranl/harmony-ng` through `393d587b`](https://github.com/iranl/harmony-ng/commit/393d587b71b5886ce6fc5bc14fcc6b2e423fbf95) (roadmap 0.65, recording [#601](https://github.com/iranl/harmony-ng/pull/601) and new 2.2/5.17 PRs), plus upstream PR [#592](https://github.com/iranl/harmony-ng/pull/592) (`add2720fe`, physical-Hub verified). The [upstream roadmap](docs/ROADMAP.md) is at 0.65. The downloadable fork builds are **0.60.0 Preview 2**.
 >
 > [Compare the current branches](https://github.com/iranl/harmony-ng/compare/main...avias8:main) to check for newer commits.
 >
