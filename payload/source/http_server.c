@@ -118,6 +118,35 @@ static void static_cache_drop(struct static_cache_entry *e) {
     e->size = 0;
 }
 
+/* Remember the last seen stats for /index.html and /app/index.html outside g_static_cache so a
+ * page that is streamed (too large for the small-Hub limit, or crowded out of the 256 KB cap)
+ * still drops stale bundle entries when replaced. Indexed by [page][is_gzip]. */
+struct static_page_stamp {
+    int valid;
+    char src_path[520];
+    time_t src_mtime;
+    off_t src_size;
+};
+static struct static_page_stamp g_page_stamps[2][2];
+
+static void static_cache_note_page(const char *rel_path, int is_gzip, const char *src_path, const struct stat *src) {
+    if (!rel_path || !src_path || !src) return;
+    int idx = (strcmp(rel_path, "/index.html") == 0) ? 0 : ((strcmp(rel_path, APP_PAGE) == 0) ? 1 : -1);
+    if (idx < 0) return;
+    pthread_mutex_lock(&g_static_cache_mutex);
+    struct static_page_stamp *p = &g_page_stamps[idx][is_gzip ? 1 : 0];
+    if (p->valid && (strcmp(p->src_path, src_path) != 0 || p->src_mtime != src->st_mtime || p->src_size != src->st_size)) {
+        for (int j = 0; j < g_static_cache_count; j++) {
+            if (g_static_cache[j].data) static_cache_drop(&g_static_cache[j]);
+        }
+    }
+    p->valid = 1;
+    snprintf(p->src_path, sizeof(p->src_path), "%s", src_path);
+    p->src_mtime = src->st_mtime;
+    p->src_size = src->st_size;
+    pthread_mutex_unlock(&g_static_cache_mutex);
+}
+
 void static_cache_flush(void) {
     pthread_mutex_lock(&g_static_cache_mutex);
     for (int i = 0; i < g_static_cache_count; i++) {
@@ -501,14 +530,17 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
         return 1; /* the client is gone */
     }
 
+    struct stat src;
+    int has_src = strncmp(file_path, "/tmp/", 5) != 0 && fstat(fileno(f), &src) == 0;
+    if (has_src) static_cache_note_page(rel_path, is_gzip, src_path, &src);
+
     if (fsize > 0 && static_cache_fits((size_t)fsize)) {
         char *file_buf = (char *)malloc((size_t)fsize);
         if (file_buf) {
             size_t nr = fread(file_buf, 1, (size_t)fsize, f);
             if (nr > 0) {
                 if (strncmp(req, "HEAD ", 5) != 0) http_send_all(client_fd, file_buf, nr);
-                struct stat src;
-                if (strncmp(file_path, "/tmp/", 5) != 0 && fstat(fileno(f), &src) == 0) {
+                if (has_src) {
                     static_cache_insert(rel_path, is_gzip, mime, file_buf, nr, src_path, &src);
                 }
             }
