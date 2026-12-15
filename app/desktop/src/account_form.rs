@@ -24,7 +24,7 @@ pub fn accounts(app: App) -> account::Accounts<'static> {
     if supports_saved(app) {
         return account::Accounts {
             vault: &crate::android_vault::AndroidVault,
-            app,
+            ..account::desktop(app)
         };
     }
     #[cfg(target_os = "macos")]

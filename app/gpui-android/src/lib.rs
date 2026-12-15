@@ -1,20 +1,20 @@
-#[cfg(not(any(feature = "smoke", feature = "suite")))]
+#[cfg(not(any(feature = "smoke", feature = "suite", feature = "companion-only")))]
 #[allow(dead_code)]
 #[path = "../../gpui-ios/src/hub/activities.rs"]
 mod activities;
-#[cfg(not(any(feature = "smoke", feature = "suite")))]
+#[cfg(not(any(feature = "smoke", feature = "suite", feature = "companion-only")))]
 mod client;
 
 #[cfg(all(target_os = "android", feature = "smoke"))]
 #[path = "smoke.rs"]
 mod ui;
-#[cfg(all(target_os = "android", not(any(feature = "smoke", feature = "suite"))))]
+#[cfg(all(target_os = "android", not(any(feature = "smoke", feature = "suite", feature = "companion-only"))))]
 mod ui;
 
-#[cfg(all(target_os = "android", not(feature = "suite")))]
+#[cfg(all(target_os = "android", not(any(feature = "suite", feature = "companion-only"))))]
 use gpui::{WindowOptions, prelude::*};
 
-#[cfg(all(target_os = "android", not(feature = "suite")))]
+#[cfg(all(target_os = "android", not(any(feature = "suite", feature = "companion-only"))))]
 #[unsafe(no_mangle)]
 pub fn android_main(app: gpui_platform_android::AndroidApp) {
     gpui_platform_android::run_android_app(app, || {
@@ -28,5 +28,5 @@ pub fn android_main(app: gpui_platform_android::AndroidApp) {
     });
 }
 
-#[cfg(all(target_os = "android", feature = "suite"))]
+#[cfg(all(target_os = "android", any(feature = "suite", feature = "companion-only")))]
 mod suite;

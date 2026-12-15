@@ -25,6 +25,7 @@ smoke = []
 runtime-403 = ["suite", "hng-android-platform/runtime-403"]
 lab = ["suite", "hng-setup/lab", "hng-companion/lab", "hng-android-platform/lab"]
 suite = ["dep:hng-android-platform", "dep:hng-setup", "dep:hng-companion"]
+companion-only = ["dep:hng-android-platform", "dep:hng-companion", "hng-companion/companion-only"]
 
 [dependencies]
 hng-plugins = { path = "../plugins" }

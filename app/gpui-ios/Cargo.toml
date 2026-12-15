@@ -21,6 +21,8 @@ path = "src/main.rs"
 [features]
 # Test builds can discover Hubs without contacting saved addresses on launch.
 manual-hub-selection = []
+# Android Companion-only builds omit the in-app Setup switcher.
+companion-only = []
 
 [dependencies]
 hng-input-editor = { path = "../input-editor" }

@@ -63,32 +63,54 @@ impl HngApp {
                 "Android {} · GPUI",
                 env!("CARGO_PKG_VERSION")
             )));
-            for (title, help) in [
-                (
-                    "Find a Hub",
-                    "Join the same local network as your Hub. Choose Search again or Enter address. Guest networks can prevent devices from finding one another.",
-                ),
-                (
-                    "Use Companion",
-                    "Choose a Hub, then an activity or a device. Use Hub details for Matter, plugins, remotes and account access. To leave the current activity running, use Back.",
-                ),
-                (
-                    "Use Setup",
-                    "Choose Open Harmony-NG Setup on the Hubs screen. Manage a Hub works over Wi-Fi. An installation also needs USB host support, an existing owner key and a trusted record for that Hub.",
-                ),
-                (
-                    "Connect a cable",
-                    "Use a USB data cable and a host adapter. Connect only one Hub or touchscreen. Select Allow USB when asked. Touchscreen updates require Android to provide a USB Ethernet connection.",
-                ),
-                (
-                    "Keep a backup",
-                    "Save the verified ZIP somewhere private before clearing app data or uninstalling. Check that the selected document provider allows the saved file to be reopened. Keep the original owner key separately.",
-                ),
-                (
-                    "Report a problem",
-                    "Include the app version, Android version and the step that failed. Remove addresses, names, pairing codes and account details. Never send a backup or private key.",
-                ),
-            ] {
+            let items: &[(&str, &str)] = if cfg!(feature = "companion-only") {
+                &[
+                    (
+                        "Find a Hub",
+                        "Join the same local network as your Hub. Choose Search again or Enter address. Guest networks can prevent devices from finding one another.",
+                    ),
+                    (
+                        "Use Companion",
+                        "Choose a Hub, then an activity or a device. Use Hub details for Matter, plugins, remotes and account access. To leave the current activity running, use Back.",
+                    ),
+                    (
+                        "Setup and backups",
+                        "USB Hub setup, verified stock backups and recovery are handled by the Harmony-NG Setup app on desktop or the Android Setup + Companion suite.",
+                    ),
+                    (
+                        "Report a problem",
+                        "Include the app version, Android version and the step that failed. Remove addresses, names, pairing codes and account details. Never send a backup or private key.",
+                    ),
+                ]
+            } else {
+                &[
+                    (
+                        "Find a Hub",
+                        "Join the same local network as your Hub. Choose Search again or Enter address. Guest networks can prevent devices from finding one another.",
+                    ),
+                    (
+                        "Use Companion",
+                        "Choose a Hub, then an activity or a device. Use Hub details for Matter, plugins, remotes and account access. To leave the current activity running, use Back.",
+                    ),
+                    (
+                        "Use Setup",
+                        "Choose Open Harmony-NG Setup on the Hubs screen. Manage a Hub works over Wi-Fi. An installation also needs USB host support, an existing owner key and a trusted record for that Hub.",
+                    ),
+                    (
+                        "Connect a cable",
+                        "Use a USB data cable and a host adapter. Connect only one Hub or touchscreen. Select Allow USB when asked. Touchscreen updates require Android to provide a USB Ethernet connection.",
+                    ),
+                    (
+                        "Keep a backup",
+                        "Save the verified ZIP somewhere private before clearing app data or uninstalling. Check that the selected document provider allows the saved file to be reopened. Keep the original owner key separately.",
+                    ),
+                    (
+                        "Report a problem",
+                        "Include the app version, Android version and the step that failed. Remove addresses, names, pairing codes and account details. Never send a backup or private key.",
+                    ),
+                ]
+            };
+            for &(title, help) in items {
                 body = body
                     .child(ui::section_label(title))
                     .child(ui::subtitle(help));

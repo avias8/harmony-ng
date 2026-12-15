@@ -1,8 +1,10 @@
 # Harmony-NG Setup and Companion for Android · 0.60.0
 
-[ARM64 test APK](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-arm64-v8a.apk) · [x86_64 test APK](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-x86_64.apk) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Android-Suite-SHA256SUMS.txt) · [Privacy](PRIVACY.md)
+[Companion ARM64 APK](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-arm64-v8a.apk) · [Companion x86_64 APK](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-x86_64.apk) · [Companion SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Android-Companion-SHA256SUMS.txt)
 
-Use ARM64 for Meta Quest 3 and most phones. The x86_64 build targets emulators and compatible devices. The minimum is Android 10 (API 29). Both are optimized, locally debug-signed test builds. They share the application ID `io.github.avias8.harmonyng.android` and can coexist with the [read-only demo](README.md).
+[Setup + Companion ARM64 test APK](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-arm64-v8a.apk) · [x86_64 test APK](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-x86_64.apk) · [Suite SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Android-Suite-SHA256SUMS.txt) · [Privacy](PRIVACY.md)
+
+Use ARM64 for Meta Quest 3 and most phones. The x86_64 build targets emulators and compatible devices. The minimum is Android 10 (API 29). The standalone **Companion** APKs (`io.github.avias8.harmonyng.companion`, label **Harmony-NG Companion**) omit Setup, USB host features and bundled Hub firmware for everyday control. The **Setup + Companion** test APKs (`io.github.avias8.harmonyng.android`) include the Setup wizard. All three variants (Companion, Suite and the [read-only demo](README.md)) use distinct application IDs and can coexist.
 
 **This app can operate equipment and change settings.** Use a trusted network. The [4.0.3 runtime](firmware/README.md) passed packaging and emulation checks. Booting it on a physical Hub, USB installation, recovery and remote updates are unverified. Keep verified backups off the device. Do not use this preview to update equipment you rely on.
 
@@ -37,6 +39,8 @@ Use PowerShell 7, Rust MSVC, Java 17, Android platform 35, build-tools 35.0.1, p
 ```powershell
 rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
+./suite.ps1 -Release -CompanionOnly -Abi arm64-v8a
+./suite.ps1 -Release -CompanionOnly -Abi x86_64
 ./suite.ps1 -Release -Abi arm64-v8a
 ./suite.ps1 -Release -Abi x86_64
 python tests/check_apk.py target/suite-arm64-v8a-release/Harmony-NG-0.60.0-arm64-v8a.apk

@@ -1,11 +1,14 @@
 //! One window. Switch only from a home screen so in-flight workflows keep their owner.
 use gpui::{App, Context, Entity, Window, WindowOptions, prelude::*};
+#[cfg(feature = "suite")]
 use hng_android_platform::Switch;
 use hng_companion::HngApp;
+#[cfg(feature = "suite")]
 use hng_setup::Setup;
 
 enum Suite {
     Companion(Entity<HngApp>),
+    #[cfg(feature = "suite")]
     Setup(Entity<Setup>),
 }
 
@@ -18,6 +21,7 @@ impl Suite {
                 if this
                     .update(cx, |suite, cx| match suite {
                         Suite::Companion(view) => view.update(cx, |v, cx| v.android_back(cx)),
+                        #[cfg(feature = "suite")]
                         Suite::Setup(view) => view.update(cx, |v, cx| v.android_back(cx)),
                     })
                     .is_err()
@@ -29,10 +33,10 @@ impl Suite {
         .detach();
         let root = cx.weak_entity();
         cx.on_app_lifecycle(move |phase, cx| {
-            let _ = root.update(cx, |suite, cx| {
-                if let Suite::Companion(view) = suite {
-                    view.update(cx, |v, cx| v.android_lifecycle(phase, cx));
-                }
+            let _ = root.update(cx, |suite, cx| match suite {
+                Suite::Companion(view) => view.update(cx, |v, cx| v.android_lifecycle(phase, cx)),
+                #[cfg(feature = "suite")]
+                Suite::Setup(_) => {}
             });
         })
         .detach();
@@ -41,6 +45,7 @@ impl Suite {
 
     fn companion(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = cx.new(|cx| HngApp::new(window, cx));
+        #[cfg(feature = "suite")]
         cx.subscribe_in(&view, window, |this, _, _: &Switch, window, cx| {
             *this = Self::setup(window, cx);
             cx.notify();
@@ -49,6 +54,7 @@ impl Suite {
         Self::Companion(view)
     }
 
+    #[cfg(feature = "suite")]
     fn setup(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = cx.new(|cx| Setup::new(window, cx));
         cx.subscribe_in(&view, window, |this, _, _: &Switch, window, cx| {
@@ -64,6 +70,7 @@ impl Render for Suite {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         hng_android_platform::semantics::root(match self {
             Self::Companion(view) => view.clone().into_any_element(),
+            #[cfg(feature = "suite")]
             Self::Setup(view) => view.clone().into_any_element(),
         })
     }
@@ -79,13 +86,17 @@ pub fn android_main(app: gpui_platform_android::AndroidApp) {
             app.activity_as_ptr(),
         )
     };
-    hng_android_platform::usb::register();
-    hng_android_platform::owner::register();
+    #[cfg(feature = "suite")]
+    {
+        hng_android_platform::usb::register();
+        hng_android_platform::owner::register();
+    }
     gpui_platform_android::run_android_app(app, || {
         gpui_platform::application()
             .with_assets(hng_companion::Assets)
             .run(|cx: &mut App| {
                 hng_companion::bind_keys(cx);
+                #[cfg(feature = "suite")]
                 hng_setup::bind_keys(cx);
                 // An Android document picker or keyboard can briefly take focus.
                 // GPUI's demand-driven Android backend has no schedule_frame()

@@ -7,7 +7,8 @@ param(
     [switch]$Lab,
     [switch]$DesktopRuntime,
     [string]$Runtime,
-    [switch]$Probe
+    [switch]$Probe,
+    [switch]$CompanionOnly
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Tool($Tool, [string[]]$Arguments) {
@@ -58,8 +59,11 @@ try {
     if ($Distribution -and (!$Release -or $Lab -or $Probe -or $Install)) {
         throw 'Distribution signing requires -Release and excludes Lab, instrumentation and sideloading.'
     }
-    if ($Distribution -and !$DesktopRuntime) {
+    if ($Distribution -and !$DesktopRuntime -and !$CompanionOnly) {
         throw 'The 4.0.3 integration build is for testing. Distribution signing requires the published -DesktopRuntime.'
+    }
+    if ($CompanionOnly -and ($Lab -or $DesktopRuntime -or $Runtime -or $Probe)) {
+        throw '-CompanionOnly builds the standalone Companion APK and cannot be combined with -Lab, -DesktopRuntime, -Runtime, or -Probe.'
     }
     if ($Install -and !$Serial) { throw 'Specify an authorized device with -Serial.' }
     if (!$env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA/Android/Sdk" }
@@ -102,14 +106,18 @@ try {
     if ($Lab) { $variant += "-lab" }
     if ($DesktopRuntime) { $variant += "-desktop" }
     if ($Distribution) { $variant += "-distribution" }
-    $dest = "target/suite-$Abi-$variant"
+    $dest = if ($CompanionOnly) { "target/companion-$Abi-$variant" } else { "target/suite-$Abi-$variant" }
     $package = "io.github.avias8.harmonyng.android"
+    $companionPackage = "io.github.avias8.harmonyng.companion"
     $appVersion = ([xml](Get-Content suite/AndroidManifest.xml -Raw)).manifest.versionName
     foreach ($cargo in 'Cargo.toml','companion/Cargo.toml','setup/Cargo.toml','../desktop/Cargo.toml') {
         if (!$appVersion -or !(Select-String -LiteralPath $cargo -Pattern ('^version = "' + [regex]::Escape($appVersion) + '"$') -Quiet)) {
             throw "Android and Setup versions differ in $cargo"
         }
     }
+    $assets = "$dest/assets"
+    New-Item -ItemType Directory -Path $assets -Force | Out-Null
+    if (!$CompanionOnly) {
     if ($DesktopRuntime) {
         $pins = '../desktop/assets'
         $version = (Get-Content "$pins/hub-version.txt" -Raw).Trim()
@@ -177,9 +185,14 @@ try {
         @(Get-ChildItem -LiteralPath $assets -Force).Count -ne 2) {
         throw 'Unexpected or changed APK assets'
     }
+    }
     $flags = @('ndk','-t',$Abi,'--platform','29','-o',"$dest/lib",'build','--locked','--features','suite')
-    if ($Lab) { $flags[-1] = 'lab' }
-    if (!$DesktopRuntime) { $flags[-1] += ',runtime-403' }
+    if ($CompanionOnly) {
+        $flags[-1] = 'companion-only'
+    } else {
+        if ($Lab) { $flags[-1] = 'lab' }
+        if (!$DesktopRuntime) { $flags[-1] += ',runtime-403' }
+    }
     if ($Release) { $flags += '--release' }
     Invoke-Tool cargo $flags
     Test-HngNativeLibrary "$dest/lib/$Abi/libhng_quest.so"
@@ -204,7 +217,14 @@ try {
             }
         }
         $manifest = "$Source/AndroidManifest.xml"
-        if ($Lab) {
+        if ($CompanionOnly) {
+            $xml = (Get-Content -LiteralPath $manifest -Raw).Replace($package, $companionPackage)
+            $xml = $xml.Replace('android:name=".HarmonyActivity"', "android:name=`"$package.HarmonyActivity`"")
+            $xml = $xml.Replace('android:label="Harmony-NG"', 'android:label="Harmony-NG Companion"')
+            $xml = $xml -replace '\s*<uses-feature android:name="android\.hardware\.usb\.host" android:required="false"\s*/>', ''
+            $manifest = "$Output/AndroidManifest.xml"
+            Set-Content -LiteralPath $manifest -Value $xml -Encoding utf8
+        } elseif ($Lab) {
             $xml = (Get-Content -LiteralPath $manifest -Raw).Replace($package, "$package.lab")
             $xml = $xml.Replace('android:name=".HarmonyActivity"', "android:name=`"$package.HarmonyActivity`"")
             $xml = $xml.Replace('android:label="Harmony-NG"', 'android:label="Harmony-NG Lab"')
@@ -212,7 +232,10 @@ try {
             Set-Content -LiteralPath $manifest -Value $xml -Encoding utf8
         }
         $link = @('link','-I',$platform,'--manifest',$manifest,'-o',"$Output/raw.apk")
-        if ($App) { $link += @('-A',$assets,"$dest/resources.zip") }
+        if ($App) {
+            if (!$CompanionOnly) { $link += @('-A',$assets) }
+            $link += "$dest/resources.zip"
+        }
         Invoke-Tool "$tools/aapt2.exe" $link
         Invoke-Tool jar @('uf',"$Output/raw.apk",'-C',$Output,'classes.dex')
         if ($App) {
@@ -239,10 +262,11 @@ try {
     }
     $suffix = if ($Lab) { '-lab' } else { '' }
     if ($DesktopRuntime) { $suffix += '-desktop' }
-    New-Package 'suite' $dest "Harmony-NG-$appVersion-$Abi$suffix" $true
+    $apkBase = if ($CompanionOnly) { "Harmony-NG-Companion-$appVersion-$Abi" } else { "Harmony-NG-$appVersion-$Abi$suffix" }
+    New-Package 'suite' $dest $apkBase $true
     if ($Probe) { New-Package 'tests/panel' "$dest/test" 'panel-test' $false }
     if ($Install -and !$Probe) {
-        $id = if ($Lab) { "$package.lab" } else { $package }
+        $id = if ($CompanionOnly) { $companionPackage } elseif ($Lab) { "$package.lab" } else { $package }
         Invoke-Tool $adb @('-s',$Serial,'shell','am','start','-W','-n',"$id/$package.HarmonyActivity")
     }
 } finally {

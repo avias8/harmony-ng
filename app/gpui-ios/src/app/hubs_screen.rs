@@ -426,7 +426,7 @@ impl HngApp {
                     )),
                 )
                 .child(ui::subtitle(
-                    if cfg!(target_os = "android") {
+                    if cfg!(all(target_os = "android", not(feature = "companion-only"))) {
                         "For USB setup or recovery, go back and open Harmony-NG Setup."
                     } else {
                         "USB installation and recovery are available in the desktop app."
@@ -541,7 +541,7 @@ impl HngApp {
         if self.connect_error.is_some() {
             body = body.when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)));
         }
-        #[cfg(target_os = "android")]
+        #[cfg(all(target_os = "android", not(feature = "companion-only")))]
         let body = body.child(
             ui::button("open-setup", "Open Harmony-NG Setup", Tone::Filled)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(hng_android_platform::Switch))),

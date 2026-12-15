@@ -806,7 +806,7 @@ impl HngApp {
             body = body.child(list);
         }
         let body = body.when(editable, |d| {
-            #[cfg(target_os = "android")]
+            #[cfg(all(target_os = "android", not(feature = "companion-only")))]
             let d = d.child(ui::button("android-setup", "Open Harmony-NG Setup", Tone::Tonal)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.leave_remote();
