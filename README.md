@@ -2,7 +2,7 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Hub firmware 4.0.4](https://www.avivarma.ca/harmony-ng/firmware/) · [0.60.0 Release page](https://www.avivarma.ca/harmony-ng/release-0.60/) · [Downloads](#downloads) · [Companion apps](#companion-apps) · [Desktop Setup walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Setup downloads](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Hub firmware 4.0.5](https://www.avivarma.ca/harmony-ng/firmware/) · [0.60.0 Release page](https://www.avivarma.ca/harmony-ng/release-0.60/) · [Downloads](#downloads) · [Companion apps](#companion-apps) · [Desktop Setup walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Setup downloads](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
 ## Downloads
 
@@ -189,7 +189,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 | Area | Upstream (`iranl/harmony-ng:main`) | Fork (`avias8/harmony-ng:main`) | Files |
 | --- | --- | --- | --- |
-| **Firmware Version** | `4.0.0` | `4.0.4` (desktop Setup bundles pinned `4.0.2` runtime) | [`VERSION`](VERSION), [`harmony_version.h`](payload/source/harmony_version.h), [`hub-version.txt`](app/desktop/assets/hub-version.txt) |
+| **Firmware Version** | `4.0.0` | `4.0.5` (desktop Setup bundles pinned `4.0.2` runtime) | [`VERSION`](VERSION), [`harmony_version.h`](payload/source/harmony_version.h), [`hub-version.txt`](app/desktop/assets/hub-version.txt) |
 | **OTA Update URLs** | `iranl/harmony-ng/{ota4,ota-beta,ota4-time64,ota-beta-time64,ota-dev}` | `avias8/harmony-ng/*` **plus active rewrite**: `ota_source_normalize()`, `update.sh`, and web `update_source.js` rewrite any `iranl/harmony-ng/ota*` URL back to `avias8` | [`ota_source.h`](payload/source/ota_source.h), [`update.sh`](payload/scripts/update.sh), [`http_api_ota.c`](payload/source/http_api_ota.c), [`update_source.js`](frontend/src/utils/update_source.js) |
 | **OTA Signing Keys** | 2 upstream release Ed25519 keys + 1 dev key | **Single `avias8` release Ed25519 key** (`0x0d, 0xc6, ...`); `OTA_DEV_PUBKEYS` disabled | [`ota_keys.h`](payload/source/ota_keys.h), [`fork-ota.pub`](app/core/src/fork-ota.pub) |
 | **Release Tag Scheme** | `v<ver>` | `hub-v<ver>` (Hub OTA notices), `desktop-setup-<ver>` / `setup-v<ver>-rc.N` (Setup) | [`http_api_ota.c`](payload/source/http_api_ota.c), [`package_setup.py`](app/desktop/scripts/package_setup.py), [`upgrade_runtime.py`](app/desktop/scripts/upgrade_runtime.py) |

@@ -27,36 +27,45 @@
     <h1>Hub firmware</h1>
     <p>Release history for the avias8 fork. Your Hub runs its own software and updates separately from Setup and Companion.</p>
   </div>
-  <article id="v4-0-4" class="current">
+  <article id="v4-0-5" class="current">
     <div class="notes">
       <div class="meta"><span class="stable">Stable OTA</span><time datetime="2026-12-15">December 15, 2026</time></div>
-      <h2>4.0.4</h2>
-      <h3>Bluetooth discovery and pairing</h3>
-      <p>The Hub reads the radio hardware revision at startup and retries controller setup after a failure. This addresses reports of Harmony Keyboard missing from device lists on NVIDIA Shield and Apple TV.</p>
-      <p>The Hub now waits for the controller to confirm discovery mode. If it times out, the pairing indicator clears. Complete pairing on the TV or streaming device.</p>
-      <h3>Input switching by activity</h3>
-      <p>Choose the input each activity needs on your TV or receiver. Use a direct command, cycle with one button or navigate a menu. If you change inputs by hand, you can sync the current position in the Hub editor.</p>
+      <h2>4.0.5</h2>
+      <h3>Stay connected during updates</h3>
+      <p>The Hub keeps its current network address when a name change takes effect at startup. It waits until the DHCP client next starts to advertise the new name.</p>
+      <h3>Cleaner update checks</h3>
+      <p>New firmware checks the v4 files directly. The stable feed also answers older Hubs’ requests for version information, avoiding the repeated 404 errors some people saw before an update.</p>
+      <h3>Confirm the restart</h3>
+      <p>The Hub checks that its web service is running the expected version and saves the result. If the page stays offline, check the Hub’s address in Setup or your router. Open <code>/health</code> at that address on port 8089 before trying another install.</p>
       <div class="links">
-        <a href="https://github.com/avias8/harmony-ng/releases/tag/hub-v4.0.4">Release &amp; downloads ↗</a>
-        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.0.4/manifest.json">Manifest ↓</a>
-        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.0.4/manifest.json.sig">Signature ↓</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/tag/hub-v4.0.5">Release &amp; downloads ↗</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.0.5/manifest.json">Manifest ↓</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.0.5/manifest.json.sig">Signature ↓</a>
       </div>
     </div>
     <aside id="update">
       <h2>How to update</h2>
-      <p>For Hubs already on avias8 v4, including 4.0.2 and 4.0.3.</p>
+      <p>For Hubs already on avias8 v4, including 4.0.2, 4.0.3 and 4.0.4.</p>
       <ol>
         <li>Back up your configuration and open <strong>Software Update</strong> in the Hub web interface.</li>
         <li>Select <strong>Stable releases</strong> and choose <strong>Check for Updates</strong>.</li>
-        <li>Confirm version <strong>4.0.4</strong>. Keep the Hub powered until it restarts, then check the version again.</li>
+        <li>Confirm version <strong>4.0.5</strong>. Keep the Hub powered until it restarts, then check the version again.</li>
       </ol>
       <p>The touchscreen remote has a separate update. This release keeps the Hub’s kernel and root filesystem in place.</p>
       <p>On stock Logitech or upstream firmware? Check the <a href="../release-0.60/#setup">Setup guide</a> first. Installing Companion alone won’t switch your Hub to this fork. This update excludes v4-time64.</p>
     </aside>
-    <p class="check"><strong>Testing</strong> · Both earlier versions verified the signed packages in emulation. Physical installation, recovery and <a href="https://github.com/iranl/harmony-ng/issues/602">Shield pairing</a> still need hardware confirmation.</p>
+    <p class="check"><strong>Tested on hardware</strong> · A 4.0.4 Hub kept its IP address throughout the 4.0.5 update. The web service returned in seven seconds. The Hub confirmed the version after nine seconds. Timing can vary by device.</p>
   </article>
   <div class="history">
     <h2>Earlier releases</h2>
+    <article id="v4-0-4">
+      <div><h3>4.0.4</h3><time datetime="2026-12-15">December 15, 2026</time></div>
+      <div><h4>Bluetooth discovery and activity inputs</h4>
+        <p>Improved Bluetooth controller startup and pairing feedback for <a href="https://github.com/iranl/harmony-ng/issues/602">Shield and Apple TV</a>. Added per-activity input selection, cycling and manual sync.</p>
+        <p><strong>Superseded by 4.0.5.</strong> Choose the current stable release to keep these features and avoid a possible interruption to your network connection during startup.</p>
+        <a href="https://github.com/avias8/harmony-ng/releases/tag/hub-v4.0.4">4.0.4 release notes ↗</a>
+      </div>
+    </article>
     <article id="v4-0-3">
       <div><h3>4.0.3</h3><time datetime="2026-12-15">December 15, 2026</time></div>
       <div><h4>Android Setup test build</h4>
