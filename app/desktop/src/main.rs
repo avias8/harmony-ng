@@ -929,7 +929,13 @@ impl Render for Setup {
                     self.upgrade
                         .as_ref()
                         .map_or(self.step, |g| g.stage as usize),
-                    self.backend,
+                    (self.backend == Backend::Simulated).then_some(if cfg!(target_os = "android") {
+                        "Lab"
+                    } else if self.narrow {
+                        "Simulated Hub"
+                    } else {
+                        "Preview · Simulated Hub"
+                    }),
                     self.plugins.after_install,
                     self.accounts.open(),
                     self.plugins.matter_direct || self.plugins.matter.is_some(),
@@ -1025,7 +1031,7 @@ fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoEleme
 fn top_bar(
     flow: Option<Flow>,
     step: usize,
-    backend: Backend,
+    preview: Option<&'static str>,
     after_install: bool,
     accounts: bool,
     matter: bool,
@@ -1081,13 +1087,13 @@ fn top_bar(
                                 .child(title),
                         ),
                 )
-                .when(backend == Backend::Simulated && (!cfg!(target_os = "android") || steps.is_empty()), |row| {
+                .when_some(preview.filter(|_| !cfg!(target_os = "android") || steps.is_empty()), |row, label| {
                     row.child(
                         div()
                             .text_color(theme::warning())
                             .text_size(px(13.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .child(if cfg!(target_os = "android") { "Lab" } else { "Preview · Simulated Hub" }),
+                            .child(label),
                     )
                 })
                 .when(!steps.is_empty(), |row| {
