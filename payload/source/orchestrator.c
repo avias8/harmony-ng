@@ -415,6 +415,14 @@ orch_state_t orch_get_state(void) {
 
 static void cancel_locked(void);
 
+int orch_input_position(const char *id, const char *set, char current[64]) {
+    queue_lock();
+    int status = set && (g_queue_len || orch_is_sending()) ? 409 :
+                 config_sync_input(id, set, current) ? 200 : 400;
+    queue_unlock();
+    return status;
+}
+
 void orch_cancel(void) {
     queue_lock();
     cancel_locked();
@@ -653,13 +661,13 @@ static int execute_step(const orch_step_t *step) {
         if (step->device_id[0] && (step->command_id[0] || step->command_name[0]) && step->hold_ms > 0) {
             rc = hold_press(step); /* hold_service() releases it */
         } else if (step->device_id[0] && (step->command_id[0] || step->command_name[0])) {
-            rc = hw_device_command_send_ref(step->device_id, 0,
+            rc = hw_device_command_send_ref(step->device_id, step->input_revision ? 1 : 0,
                                             step->command_id[0] ? step->command_id : NULL,
                                             step->command_name[0] ? step->command_name : NULL,
                                             step->transport[0] ? step->transport : NULL,
                                             step->plugin[0] ? step->plugin : NULL,
                                             HW_BTN_ACTION_TAP, HW_VALUE_NONE);
-            if (rc != 0 && (strncmp(step->command_name, "0000 ", 5) == 0 ||
+            if (rc != 0 && !step->input_revision && (strncmp(step->command_name, "0000 ", 5) == 0 ||
                             step->command_name[0] == 'F' || step->command_name[0] == 'f')) {
                 rc = hw_ir_send_harmony_keycode(step->command_name, IR_PORT_ALL, 3);
             }
@@ -848,7 +856,21 @@ static int orch_tick_locked(void) {
             ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
                    g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
         }
-        int step_rc = execute_step(step);
+        /* A partial menu operation (including cancel) has no known destination.
+         * A rejected arrow must never be followed by a blind OK press. */
+        int step_rc;
+        if (step->type == STEP_ACT_INPUT_UNAVAILABLE) {
+            step_rc = -1;
+        } else if (step->input_revision && !g_dry_run) {
+            step_rc = config_input_position(step->device_id, step->input_revision, -1) &&
+                      !hw_device_command_transport_off_ref(step->device_id, 1, NULL, step->command_name, NULL, NULL)
+                      ? execute_step(step) : -1;
+            if (!step_rc && step->input_end &&
+                !config_input_position(step->device_id, step->input_revision, step->input_end - 1))
+                step_rc = -1;
+        } else {
+            step_rc = execute_step(step);
+        }
         if (step_rc != 0) g_failed_steps++;
 
         /* The delay runs from the end of the step: a send blocks for the length of its signal,
@@ -863,6 +885,11 @@ static int orch_tick_locked(void) {
         if (g_progress_cb) {
             g_progress_cb(g_target_act, g_state, (int)g_current_step + 1,
                           (int)g_queue_len, step->description, step_rc, -1, g_cb_user_data);
+        }
+        if (step_rc && step->input_revision) {
+            while (!g_queue[g_current_step].input_end && g_current_step + 1 < g_queue_len &&
+                   g_queue[g_current_step + 1].input_revision == step->input_revision)
+                g_current_step++;
         }
         g_current_step++;
         return 1;
@@ -972,7 +999,9 @@ static void orch_format_preview_json(const char *target_id,
         if (steps[i].device_id[0]) cJSON_AddStringToObject(st, "deviceId", steps[i].device_id);
         if (steps[i].command_name[0]) cJSON_AddStringToObject(st, "command", steps[i].command_name);
         /* a combined device's command whose transport is off its list: the run skips it */
-        if (step_transport_off(&steps[i]))
+        if (steps[i].type == STEP_ACT_INPUT_UNAVAILABLE)
+            cJSON_AddStringToObject(st, "notSent", steps[i].description);
+        else if (step_transport_off(&steps[i]))
             cJSON_AddStringToObject(st, "notSent", "transport off");
         cJSON_AddNumberToObject(st, "delayMs", steps[i].delay_ms);
         /* the key held before the delay runs; trueEndMs counts it */
