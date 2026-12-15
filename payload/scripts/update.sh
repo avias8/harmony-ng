@@ -995,6 +995,19 @@ dev_channel_url() {
 # matches no 2.x or newer Hub.
 source_version() {
   _sv=""
+  # Current official v4 feeds have root metadata. A custom mirror or a
+  # pre-v4 installation can still require the legacy ordering below.
+  case "$1:$(get_local_version)" in
+    "$OTA_STABLE":4.*|"$OTA_BETA":4.*)
+      _tries=3
+      [ "$2" = quick ] && _tries=1
+      [ "$2" = follow ] && _tries=2
+      if download_retry "$1/VERSION?_=$TIMESTAMP" /tmp/ota_ver.$$ 8 "$_tries"; then
+        tr -d '\r\n v' < /tmp/ota_ver.$$
+      fi
+      rm -f /tmp/ota_ver.$$ 2>/dev/null
+      return 0 ;;
+  esac
   if [ "$2" = quick ] || [ "$2" = follow ]; then
     _tries=1
     [ "$2" = follow ] && _tries=2
@@ -1139,7 +1152,11 @@ do_check() {
   INSTALLABLE=1
   RELEASE_URL="https://github.com/avias8/harmony-ng/releases/tag/hub-v${REMOTE_VER}"
   [ "$DEV_CHANNEL" = 1 ] && RELEASE_URL=$(dev_channel_url)
-  if download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
+  _legacy_notice=1
+  case "$REPO:$LOCAL_VER" in
+    "$OTA_STABLE":4.*|"$OTA_BETA":4.*|"$OTA_T64_STABLE":4.*|"$OTA_T64_BETA":4.*) _legacy_notice=0 ;;
+  esac
+  if [ "$_legacy_notice" = 1 ] && download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
      download_retry "${REPO}/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1; then
     if grep -q "\"version\": *\"v*${REMOTE_VER}\"" /tmp/ota_rel.$$ && \
        grep -q '"ota_installable": *false' /tmp/ota_rel.$$; then
@@ -1168,7 +1185,7 @@ do_check() {
   NEXT_MAJOR=""
   _v4src="$REPO"
   [ "$REPO" = "$OTA_BETA" ] && _v4src="$OTA_STABLE"
-  if [ "$DEV_CHANNEL" != 1 ] && download_retry "${_v4src}/VERSION_V4?_=${TIMESTAMP}" /tmp/ota_v4.$$ 8 1; then
+  if [ "$LOCAL_MAJOR" != 4 ] && [ "$DEV_CHANNEL" != 1 ] && download_retry "${_v4src}/VERSION_V4?_=${TIMESTAMP}" /tmp/ota_v4.$$ 8 1; then
     _v4=$(tr -d '\r\n v' < /tmp/ota_v4.$$)
     case "$_v4" in
       ""|*[!0-9.]*) ;;

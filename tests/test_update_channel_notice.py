@@ -172,6 +172,24 @@ pick_official_branch
         self.assertTrue(st["ota_installable"])
         self.assertEqual(st["channel"], "stable")
 
+    def test_v4_uses_root_even_when_legacy_metadata_is_stale(self):
+        (self.root / "data/harmony/VERSION").write_text("4.0.4\n")
+        self.publish(STABLE, "3.1.0", installable=True)
+        d = self.serve[STABLE]
+        (d / "VERSION").write_text("4.0.5\n")
+        (d / "release.json").write_text('{"version":"4.0.5","ota_installable":false}\n')
+        st = self.check()
+        self.assertEqual(st["remote_version"], "4.0.5")
+        self.assertFalse(st["ota_installable"])
+
+    def test_v4_notice_for_existing_updaters(self):
+        d = self.serve[STABLE]
+        for version, channel in [("4.0.4", "beta"), ("4.0.5", "stable")]:
+            publish_ota.write_release_info(d, version, True, channel)
+            self.assertEqual((d / "v2/VERSION").read_text().strip(), version)
+            self.assertEqual((d / "VERSION_V4").read_text().strip(), version)
+            self.assertEqual((d / "release.json").read_bytes(), (d / "v2/release.json").read_bytes())
+
     def test_new_major_is_bundle_only(self):
         self.publish(STABLE, "4.0.0")
         st = self.check()
