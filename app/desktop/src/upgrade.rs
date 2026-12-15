@@ -158,11 +158,13 @@ impl Setup {
             Mode::OldLayout=>Some("This Hub uses the older partition layout. This guided upgrade cannot migrate it."),
             Mode::Current=>info.upgrade_issue(self.backend,self.maintain.release.as_deref()),
         };
-        let mut body = div().flex().flex_col().gap_2().child(status_chip(
-            theme::primary(),
-            &format!("{}  ·  {}  →  avias8 {}", info.address, current, version),
-            false,
-        ));
+        let versions = if issue.is_some() || cfg!(target_os = "android") {
+            format!("Hub {current}  ·  Setup includes {version}")
+        } else {
+            format!("{}  ·  {}  →  avias8 {}", info.address, current, version)
+        };
+        let mut body = div().flex().flex_col().gap_2()
+            .child(status_chip(theme::primary(), &versions, false));
         if let Some(reason) = issue {
             body = body.child(notice_card(theme::warning(), "Upgrade unavailable", reason));
         } else {
@@ -170,7 +172,7 @@ impl Setup {
                 .child(item(
                     "1",
                     "Back up and upgrade",
-                    "Save settings on this computer. Keep your devices and activities.",
+                    "Save settings on this device. Keep your devices and activities.",
                 ))
                 .child(item(
                     "2",
@@ -186,8 +188,12 @@ impl Setup {
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Idle),
-            "Upgrade to Harmony-NG by avias8",
-            "Setup verifies the avias8 files even if the versions match.",
+            if issue.is_some() { "Check Hub compatibility" } else { "Upgrade to Harmony-NG by avias8" },
+            if issue.is_some() || cfg!(target_os = "android") {
+                format!("Selected Hub · {}", info.address)
+            } else {
+                "Setup verifies the avias8 files even if the versions match.".to_owned()
+            },
             body,
             div()
                 .flex_none()
@@ -197,7 +203,7 @@ impl Setup {
                 .when(issue.is_none(), |v| {
                     v.child(
                         div().text_color(theme::warning()).text_size(px(13.)).child(
-                            "Keep the Hub powered and this computer awake during the restart.",
+                            "Keep the Hub powered and this device awake during the restart.",
                         ),
                     )
                 })

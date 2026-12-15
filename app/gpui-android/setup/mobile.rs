@@ -129,10 +129,17 @@ impl Setup {
             );
         }
         let runtime = match &state.runtime {
-            Some(Ok(count)) => format!(
-                "Hub {} · {count} files verified",
-                install::preview_version()
-            ),
+            Some(Ok(count)) => {
+                let bundled = install::preview_version();
+                let source = include_str!("../../../VERSION").trim();
+                let mut label = format!("Bundled firmware {bundled} · {count} files verified");
+                if hng_core::hub::plugins::compare_versions(source, bundled).is_gt() {
+                    label.push_str(&format!(
+                        "\nFirmware {source} isn’t included. Setup leaves newer Hubs on their current version."
+                    ));
+                }
+                label
+            }
             Some(Err(error)) => error.to_string(),
             None => "Checking bundled Hub files…".into(),
         };
@@ -152,6 +159,7 @@ impl Setup {
                     div()
                         .text_size(px(13.))
                         .text_color(theme::text_variant())
+                        .children(android_node(&runtime, AndroidRole::Text))
                         .child(runtime),
                 ),
         );

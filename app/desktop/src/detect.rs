@@ -223,7 +223,7 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
 
 fn look_usb() -> Detection {
     match status::over_usb() {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         Ok(found) if matches!(found.system, System::Stock { .. }) && !found.standard_stock_hub() => Detection::Problem {
             title: "Couldn’t confirm a standard Logitech Hub",
             detail: "Setup needs a standard Hub with a readable factory ID. Connect one Hub directly, wait for it to start and try again. The Pro 2400 uses Ethernet.".to_owned(),

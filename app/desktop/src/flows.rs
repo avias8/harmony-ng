@@ -1492,6 +1492,11 @@ impl Setup {
             .update(cx, |field, cx| field.set_text("192.168.1.50", cx));
         self.hub_found(found, cx);
         match state {
+            "update-newer" if backend == Backend::Simulated => {
+                if let Some(info) = self.maintain.info.as_mut() {
+                    info.version = Some(include_str!("../../../VERSION").trim().to_owned());
+                }
+            }
             "update-run" if self.backend == Backend::Simulated => self.start_job(cx),
             "recover-firmware" => self.maintain.recovery = Some(Recovery::LogitechFirmware),
             "update-running" | "update-restarting" | "update-stopped" | "recover-running" => {

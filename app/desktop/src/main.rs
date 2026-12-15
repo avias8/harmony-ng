@@ -28,6 +28,11 @@ mod mobile;
 mod linux;
 #[cfg(all(target_os = "macos", feature = "owner-setup"))]
 mod mac_owner;
+#[cfg(any(
+    all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"),
+    all(test, unix)
+))]
+mod owner_files;
 #[cfg(target_os = "macos")]
 mod macos;
 mod maintain;

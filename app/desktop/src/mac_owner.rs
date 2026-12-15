@@ -2,10 +2,8 @@
 //! trust record or silently switch back to ~/.ssh after the backup checkpoint.
 use super::*;
 use hng_core::{hub_ssh, owner_key};
-use std::{
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
+use super::owner_files::{inspect, Files};
 
 pub(super) fn supported(hub: &HubStatus) -> bool {
     hub.standard_stock_hub()
@@ -46,51 +44,6 @@ impl Choices {
     fn problem(&self) -> Option<&'static str> {
         inspect(self.key.as_deref(), self.hosts.as_deref()).err()
     }
-}
-
-// File identity and revision only. The SSH adapter is the only reader of secret bytes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Revision {
-    device: u64,
-    inode: u64,
-    changed: (i64, i64),
-    modified: (i64, i64),
-    length: u64,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Files(Revision, Revision);
-
-fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static str> {
-    fn revision(path: &Path) -> Option<Revision> {
-        let m = path.symlink_metadata().ok()?;
-        (m.is_file() && m.len() > 0).then(|| Revision {
-            device: m.dev(),
-            inode: m.ino(),
-            changed: (m.ctime(), m.ctime_nsec()),
-            modified: (m.mtime(), m.mtime_nsec()),
-            length: m.len(),
-        })
-    }
-    let key = key.ok_or("Choose the private owner key already accepted by this Hub.")?;
-    if key
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("pub"))
-    {
-        return Err("Choose the private key without the .pub extension.");
-    }
-    let a = revision(key)
-        .ok_or("Choose a readable, nonempty private key file, without a symbolic link.")?;
-    let b = hosts
-        .and_then(revision)
-        .ok_or("Choose the existing known_hosts file containing this Hub’s trusted record.")?;
-    if (a.device, a.inode) == (b.device, b.inode) {
-        return Err("Choose two different files for the private key and trusted hosts.");
-    }
-    Ok(Files(a, b))
-}
-
-pub(super) fn files(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, install::Stop> {
-    inspect(key, hosts).map_err(|reason| install::Stop::new("Check your owner files", reason))
 }
 
 impl Setup {

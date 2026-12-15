@@ -44,7 +44,7 @@ public final class Probe extends Instrumentation {
                 switch (parts[0]) {
                     case "wait": Thread.sleep(Integer.parseInt(parts[1])); break;
                     case "shot": capture(a, parts[1]); break;
-                    case "see": case "press": case "scroll": case "up":
+                    case "see": case "press": case "scroll": case "up": case "disabled":
                         accessible(a, parts[0], step.substring(parts[0].length() + 1)
                             .replace('_', ' ')); break;
                     case "tab": sendKeyDownUpSync(KeyEvent.KEYCODE_TAB); Thread.sleep(380); break;
@@ -273,6 +273,7 @@ public final class Probe extends Instrumentation {
                 android.view.accessibility.AccessibilityNodeInfo info = target.createAccessibilityNodeInfo();
                 if (!info.isVisibleToUser()) return;
                 if (mode.equals("see")) ok[0] = true;
+                else if (mode.equals("disabled")) ok[0] = !info.isEnabled() && !info.isClickable();
                 else if (mode.equals("press")) {
                     if (info.isClickable() && info.isEnabled())
                         ok[0] = target.performAccessibilityAction(16, null);

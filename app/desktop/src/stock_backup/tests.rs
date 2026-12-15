@@ -299,7 +299,7 @@ fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
             key: Some(key.clone()),
             hosts: Some(hosts.clone()),
             rehearsal: None,
-            revision: Some(mac_owner::files(Some(&key), Some(&hosts)).unwrap()),
+            revision: Some(owner_files::files(Some(&key), Some(&hosts)).unwrap()),
         };
         let receipt = fixture::capture(fixture::Case::Good, &fixture_dir(), &mut |_| {}).unwrap();
         let approval = Approval(Saved { selected, receipt });

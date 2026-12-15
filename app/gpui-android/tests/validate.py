@@ -331,6 +331,7 @@ class Lab:
                       "see-Choose_a_Hub,wait-520,shot-checked", example="handset-connect")
         for title, example, checks in (
                 ("upgrade", "update-summary", "see-Your_Hub_is_upgraded,see-Finish"),
+                ("newer", "update-newer", "see-Check_Hub_compatibility,see-Upgrade_unavailable,disabled-Back_up_and_upgrade"),
                 ("recovery", "recover-setup", "see-Recover_this_Hub,see-Put_it_back"),
                 ("resources", "plugins-crowded", "press-Hub_and_plugin_details,see-Hide_details,see-Storage,see-RAM._Unknown"),
                 ("ram32", "plugins-ram32", "press-Hub_and_plugin_details,see-RAM._28.0_MB_of_32.0_MB"),

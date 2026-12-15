@@ -25,17 +25,17 @@ pub(super) enum Rehearsal {
 struct Selection {
     target: install::Target,
     backend: Backend,
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
     key: Option<PathBuf>,
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-    revision: Option<mac_owner::Files>,
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
+    revision: Option<owner_files::Files>,
     hosts: Option<PathBuf>,
     rehearsal: Option<Rehearsal>,
 }
 impl Selection {
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
     fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
-        let current = mac_owner::files(self.key.as_deref(), self.hosts.as_deref())?;
+        let current = owner_files::files(self.key.as_deref(), self.hosts.as_deref())?;
         if self.revision != Some(current) || self.backend != Backend::Usb {
             return Err(Stop::new(
                 "Owner files changed",
@@ -72,7 +72,7 @@ pub(super) struct Saved {
 #[derive(Clone)]
 pub(super) struct Approval(Saved);
 impl Approval {
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
     pub(super) fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
         self.0.selected.owner_paths()
     }
@@ -183,9 +183,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         .target
         .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     let host = install::host_at(&selection.target.address)?;
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
     let (private, hosts) = selection.owner_paths()?;
-    #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+    #[cfg(not(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup")))]
     let (private, hosts) = {
         let key = hng_core::owner_key::ssh_dir()
             .ok()
@@ -206,7 +206,7 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     };
     let session =
         ssh::Session::connect_trusted(&host, &private, &hosts).map_err(|e| access_problem(&e))?;
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
     selection.owner_paths()?;
     Ok(session)
 }
@@ -216,8 +216,8 @@ pub(super) fn check_owner(
     target: install::Target,
     key: Option<PathBuf>,
     hosts: Option<PathBuf>,
-) -> Result<mac_owner::Files, Stop> {
-    let revision = mac_owner::files(key.as_deref(), hosts.as_deref())?;
+) -> Result<owner_files::Files, Stop> {
+    let revision = owner_files::files(key.as_deref(), hosts.as_deref())?;
     let selection = Selection {
         target,
         backend: Backend::Usb,
@@ -250,6 +250,28 @@ pub(super) fn demo_case(state: &str) -> Rehearsal {
 }
 fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Stop> {
     let unit = selected.unit()?;
+    // Run this on the copy worker, never in the render or USB polling path.
+    // Imported known_hosts selections remain read-only across every reconnect.
+    #[cfg(all(target_os = "android", feature = "owner-setup"))]
+    let selected = if selected.backend == Backend::Usb {
+        let mut selection = selected;
+        let key = hng_core::owner_key::ssh_dir()
+            .ok()
+            .and_then(|dir| hng_core::owner_key::find(&dir).ok().flatten())
+            .ok_or_else(|| Stop::new(
+                "Existing owner key needed",
+                "Choose the authorized owner key in Setup and try again.",
+            ))?;
+        selection.key = Some(key.private_path);
+        selection.revision = Some(
+            owner_files::files(selection.key.as_deref(), selection.hosts.as_deref())
+                .map_err(|_| Stop::new(TRUST_MISSING,
+                    "Choose the existing known_hosts file for this Hub. Setup won’t add or replace a key."))?,
+        );
+        selection
+    } else {
+        selected
+    };
     let mut last = None;
     let mut notify = |stage| {
         use export::{Method, Progress::*};
@@ -348,7 +370,7 @@ impl Setup {
             return None;
         }
         if self.backend == Backend::Usb
-            && (target.unit.is_none() || (cfg!(target_os = "linux") && !hub.standard_stock_hub()))
+            && (target.unit.is_none() || (cfg!(any(target_os = "linux", target_os = "android")) && !hub.standard_stock_hub()))
         {
             return None;
         }
@@ -387,6 +409,10 @@ impl Setup {
                 backend: self.backend,
                 #[cfg(all(target_os = "macos", feature = "owner-setup"))]
                 key: self.owner.key.clone(),
+                #[cfg(all(target_os = "android", feature = "owner-setup"))]
+                key: None,
+                #[cfg(all(target_os = "android", feature = "owner-setup"))]
+                revision: None,
                 #[cfg(all(target_os = "macos", feature = "owner-setup"))]
                 revision: self.owner.verified(),
                 hosts,

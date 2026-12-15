@@ -279,7 +279,7 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
 
 /// First installation is tied to the files used to authenticate the backup.
 /// Upgrade and recovery continue to use their existing access settings.
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
 fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     let (key, known_hosts) = receipt.owner_paths()?;
     let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
@@ -290,7 +290,7 @@ fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop
     })
 }
 
-#[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+#[cfg(not(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup")))]
 fn install_ssh(_: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     ssh_setup()
 }
@@ -301,7 +301,7 @@ impl SshSetup {
         host: &Host,
         _receipt: &crate::stock_backup::Approval,
     ) -> Result<ssh::Session, SshError> {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
         {
             // Especially important for wait_back, which can span a reboot.
             let unchanged = || {
@@ -317,7 +317,7 @@ impl SshSetup {
             unchanged()?;
             Ok(session)
         }
-        #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+        #[cfg(not(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup")))]
         ssh::Session::connect(host, &self.key, &self.known_hosts)
     }
 }
@@ -417,7 +417,7 @@ impl Target {
         let wifi = current.wifi.as_ref().filter(|w| w.is_connected());
         if current.unit != Some(self.unit()?)
             || !matches!(current.system, System::Stock { .. })
-            || (cfg!(target_os = "linux") && !current.standard_stock_hub())
+            || (cfg!(any(target_os = "linux", target_os = "android")) && !current.standard_stock_hub())
             || wifi.and_then(|w| w.address.as_ref()) != Some(&self.address)
         {
             return Err(identity_stop());
@@ -749,7 +749,7 @@ fn deploy_harmony(
         // the switch wrote these images: nothing to compare
         kernel_check: false,
         // A user-selected Windows trust file is read-only.
-        known_hosts: (!cfg!(all(target_os = "macos", feature = "owner-setup")))
+        known_hosts: (!cfg!(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup")))
             .then(|| setup.known_hosts.clone()),
     };
 
