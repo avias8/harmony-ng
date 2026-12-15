@@ -16,7 +16,7 @@ fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     // Full builds with platform support for selecting and tracking both SSH files.
     println!("cargo:rustc-check-cfg=cfg(desktop_owner)");
-    if matches!(os.as_str(), "windows" | "macos")
+    if matches!(os.as_str(), "windows" | "macos" | "linux")
         && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_some()
         && std::env::var_os("CARGO_FEATURE_UPGRADE_ONLY").is_none()
     {

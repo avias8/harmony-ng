@@ -552,16 +552,20 @@ impl Setup {
         }
     }
 
-    /// The first step of the install looks for the Hub on USB; nothing else does.
-    /// The start screen and the install's first step watch USB; elsewhere a look would get in
-    /// the way of the Hub's work (the Wi-Fi write) or of nothing at all.
+    /// Poll only when idle on the start or USB selection page. The manual Linux
+    /// diagnostics, remote checks, Wi-Fi and backup work each own their USB handle.
     fn looks_on_usb(&self) -> bool {
         if self.stock_backup.is_some() {
             return false;
         }
+        #[cfg(target_os = "linux")]
+        if !matches!(self.usb_page, linux::UsbPage::Closed) {
+            return false;
+        }
         !cfg!(feature = "upgrade-only")
             && self.handset.is_none()
-            && ((!cfg!(target_os = "linux") && self.flow.is_none())
+            && ((self.flow.is_none() && !self.managing
+                && (!cfg!(target_os = "linux") || cfg!(desktop_owner)))
                 || (self.flow == Some(Flow::Install) && self.step == CONNECT))
     }
 

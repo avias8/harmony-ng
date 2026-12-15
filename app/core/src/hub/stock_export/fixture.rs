@@ -7,7 +7,6 @@ use crate::hub_ssh::Output;
 pub enum Case {
     #[default]
     Good,
-    #[cfg(test)]
     SystemBusyBox,
     #[cfg(test)]
     ReadDenied,
@@ -194,7 +193,6 @@ impl Remote for Synthetic {
         assert!(self.identified);
         let mut bytes = vec![];
         if TAR.iter().any(|tool| cmd == tar_probe(tool)) {
-            #[cfg(test)]
             if self.case == Case::SystemBusyBox && !cmd.contains("/bin/busybox tar") {
                 return Ok((Some(127), vec![]));
             }

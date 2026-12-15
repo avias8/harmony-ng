@@ -416,10 +416,16 @@ impl Setup {
                 ));
             return step_layout(
                 self.narrow,
-                hub_illustration(HubLook::Idle),
+                illustration,
                 if install { "Set up a Hub or remote" } else { "Manage your Harmony-NG Hub" },
                 if install && cfg!(feature = "owner-setup") {
-                    "Back up or install on a Logitech Hub with existing owner access. Manage Harmony-NG on your network."
+                    match &self.detection {
+                        Detection::Found(status) if matches!(status.system, System::Stock { .. }) =>
+                            "Logitech Hub detected. To back up or install, choose the owner key and trusted hosts already in use for this Hub.",
+                        Detection::Problem { detail, .. } => detail.as_str(),
+                        Detection::Found(_) => help,
+                        Detection::Looking => "Connect a Logitech Hub with existing owner access by USB, or manage Harmony-NG over Wi-Fi.",
+                    }
                 } else if install {
                     "Install Harmony-NG on a standard Logitech Hub or touchscreen remote. Manage existing Hubs on your local network."
                 } else {

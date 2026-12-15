@@ -11,7 +11,7 @@ fn bundled_archiver() -> Option<PathBuf> {
     hng_core::hub::backup::harmony_folder().map(|dir| dir.join("tools/bin/busybox"))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn bundled_archiver() -> Option<PathBuf> {
     // Use only the packaged payload beside Setup. The core verifies its size and hash.
     let exe = std::env::current_exe().ok()?;
@@ -99,8 +99,6 @@ fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 .join("Simulated Hub");
             let captured = fixture::capture(fixture::Case::Good, &dir, &mut notify)
                 .map_err(|e| ToolFailure::Failed(Problem::Backup(e)));
-            #[cfg(target_os = "android")]
-            #[cfg(feature = "lab")]
             let captured = captured.and_then(|receipt| {
                 if selected.rehearsal == Some(Rehearsal::MissingCleanup) {
                     Err(ToolFailure::SavedWithoutCleanup { path: receipt.path().to_owned() })

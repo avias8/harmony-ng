@@ -21,10 +21,9 @@ const TRUST_SELECTED: &str = "Trusted-hosts file selected";
 pub(super) enum Rehearsal {
     Files(fixture::Case),
     ChooseTrust,
-    #[cfg(target_os = "android")]
+    #[cfg(any(desktop_owner, target_os = "android"))]
     SlowRead,
-    #[cfg(target_os = "android")]
-    #[cfg(feature = "lab")]
+    #[cfg(desktop_owner)]
     MissingCleanup,
 }
 #[derive(Clone)]
@@ -136,9 +135,58 @@ pub(crate) enum Diagnostic {
 }
 
 impl Diagnostic {
+    // Only fixed labels may leave the app. A new failure variant must be
+    // reviewed here before it can enter a support report, even if it carries data.
     fn report(self) -> String {
+        fn export_code(error: export::Error) -> &'static str {
+            use export::Error::*;
+            match error {
+                Connection => "Connection",
+                Identity => "Identity",
+                Folders => "Folders",
+                Tools => "Tools",
+                Metadata => "Metadata",
+                Unsupported => "Unsupported",
+                Read => "Read",
+                Changed => "Changed",
+                Archive => "Archive",
+                Digest => "Digest",
+                Local => "Local",
+            }
+        }
+        #[cfg(desktop_owner)]
+        fn helper_code(problem: export::temporary::Problem) -> String {
+            use export::temporary::Problem::*;
+            match problem {
+                Bundle => "Bundle".into(),
+                Storage => "Storage".into(),
+                Reservation => "Reservation".into(),
+                Transfer => "Transfer".into(),
+                Readback => "Readback".into(),
+                Permissions => "Permissions".into(),
+                Probe => "Probe".into(),
+                Backup(error) => format!("Backup({})", export_code(error)),
+            }
+        }
+        let code: String = match self {
+            Self::Preflight => "Preflight".into(),
+            Self::TrustMissing => "TrustMissing".into(),
+            Self::TrustChanged => "TrustChanged".into(),
+            Self::OwnerKey => "OwnerKey".into(),
+            Self::OwnerRejected => "OwnerRejected".into(),
+            Self::Connection => "Connection".into(),
+            Self::Export(error) => format!("Export({})", export_code(error)),
+            #[cfg(any(desktop_owner, all(test, unix)))]
+            Self::OwnerFiles => "OwnerFiles".into(),
+            #[cfg(desktop_owner)]
+            Self::Temporary(problem) => format!("Temporary({})", helper_code(problem)),
+            #[cfg(desktop_owner)]
+            Self::CleanupUnconfirmed(problem) => format!("CleanupUnconfirmed({})", helper_code(problem)),
+            #[cfg(desktop_owner)]
+            Self::VerifiedCleanupUnconfirmed => "VerifiedCleanupUnconfirmed".into(),
+        };
         format!(
-            "Harmony-NG Setup {} / {} {} / stock backup / {self:?}",
+            "Harmony-NG Setup {} / {} {} / stock backup / {code}",
             env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH,
         )
     }
@@ -265,6 +313,8 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     let host = install::host_at(&selection.target.address)?;
     #[cfg(desktop_owner)]
     let (private, hosts) = selection.owner_paths()?;
+    #[cfg(desktop_owner)]
+    let hosts = hosts.as_path();
     #[cfg(not(desktop_owner))]
     let (private, hosts) = {
         let key = hng_core::owner_key::ssh_dir()
@@ -285,7 +335,7 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         (key.private_path, hosts)
     };
     let session =
-        ssh::Session::connect_trusted(&host, &private, &hosts).map_err(|e| access_problem(&e))?;
+        ssh::Session::connect_trusted(&host, &private, hosts).map_err(|e| access_problem(&e))?;
     #[cfg(desktop_owner)]
     selection.owner_paths()?;
     Ok(session)
@@ -314,13 +364,13 @@ pub(super) fn check_owner(
 pub(super) fn demo_case(state: &str) -> Rehearsal {
     use fixture::Case::*;
     Rehearsal::Files(match state {
-        #[cfg(target_os = "android")]
+        #[cfg(any(desktop_owner, target_os = "android"))]
         "install-backup-cancel" => return Rehearsal::SlowRead,
-        #[cfg(target_os = "android")]
-        #[cfg(feature = "lab")]
+        #[cfg(desktop_owner)]
         "install-backup-no-cleanup" => return Rehearsal::MissingCleanup,
         "install-backup-trust" => return Rehearsal::ChooseTrust,
         "install-backup-no-metadata" => NoMetadata,
+        "install-backup-builtin" => SystemBusyBox,
         "install-backup-no-tar" => NoTar,
         "install-backup-no-find" => NoFind,
         "install-backup-no-tools" => NoTools,
@@ -409,10 +459,9 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
                     "Choose the existing known_hosts file you used to connect to this Hub. Setup won’t add or replace a key.")),
                 Some(Rehearsal::ChooseTrust)=>fixture::Case::NoTar,
-                #[cfg(target_os = "android")]
-                #[cfg(feature = "lab")]
+                #[cfg(desktop_owner)]
                 Some(Rehearsal::MissingCleanup) => fixture::Case::NoTools,
-                #[cfg(target_os = "android")]
+                #[cfg(any(desktop_owner, target_os = "android"))]
                 Some(Rehearsal::SlowRead) => {
                     // A cancellable simulated transfer on the background worker.
                     std::thread::sleep(Duration::from_millis(2400));
