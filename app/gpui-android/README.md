@@ -2,6 +2,14 @@
 
 A read-only Companion experiment for [discussion 314](https://github.com/iranl/harmony-ng/discussions/314). A Rust cdylib renders the panel in GPUI through Android's NativeActivity and wgpu. No WebView, Java UI or Unity runtime is involved. The APK has a separate application ID and uses the local Android debug signing key.
 
+## Try the public APK
+
+[ARM64](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-Android-GPUI-demo-arm64-v8a.apk) · [x86_64](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-Android-GPUI-demo-x86_64.apk) · [Android SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Android-GPUI-SHA256SUMS.txt)
+
+Choose **Demo room** and tap **Movie night**. The public APKs have no Hub addresses and use sample data. The network capture below is from a local build with explicitly configured targets. Both variants share the app ID. Install only one at a time.
+
+![Android emulator running the ARM64 public demo](evidence/public-arm-detail.png)
+
 ## Backend choice
 
 On 14 December 2026, [GPUI main](https://github.com/zed-industries/gpui/tree/bcf01c850af39599443207298e9d4623d6863056/crates) had no Android platform crate. [Zed issue 43207](https://github.com/zed-industries/zed/issues/43207) points to a [separate Android tracker](https://github.com/mikayla-maki/gpui-projects/issues/12). [PR 398](https://github.com/zed-industries/gpui/pull/398) landed portable queue support. [PR 330](https://github.com/zed-industries/gpui/pull/330) for the Android backend was still open.
@@ -19,6 +27,7 @@ rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
 cargo test --locked --lib
 ./build.ps1 -Smoke
+./build.ps1 -PublicDemo  # No local addresses, remapped compiler paths
 # Optional. Omit for demo only. The two configured slots are Living Room and Theatre.
 $env:HNG_ANDROID_HUBS = "192.168.1.20,192.168.1.21"
 ./build.ps1
