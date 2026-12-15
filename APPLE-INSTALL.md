@@ -29,7 +29,15 @@ The [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/release
 
 ### Back up a Logitech Hub with Mac Setup
 
-Use a spare standard Hub on Logitech 4.15.600 (skin 97 or 106) with existing owner SSH access. Setup cannot grant access. Build 8 verified USB discovery and owner authentication on one Intel iMac. Apple silicon USB discovery, the temporary backup method, installation and restore still need physical testing.
+Use a spare standard Hub on Logitech 4.15.600 (skin 97 or 106) with existing owner SSH access. Setup cannot grant access. Test the current build on spare hardware and stop at the backup checkpoint before considering installation.
+
+#### Intel Mac backup check
+
+On a physical Intel Mac, Setup 0.60.0 build 9 detected the Hub over USB and authenticated with the existing owner files. After **Allow once**, Setup checked `/data`, confirmed that `/cache` was empty and reported successful removal of the temporary utility. The settings TAR was 321 KiB with 12 entries. An independent SHA-256 check matched the saved sidecar.
+
+Build 9 also had a reported Quit failure. The newer Quit handling needs a physical retest. Installation, restoration and use of the temporary helper on Apple silicon and Windows still need hardware validation.
+
+#### Verify a Mac backup
 
 1. Check the ZIP against the separate **Build 11 SHA-256** above. Extract the whole ZIP into a private, writable folder outside cloud sync. Keep `Harmony-NG Setup.app`, `Hub files` and `Remote files` together. The backup utility comes from `Hub files`. Leave macOS security settings enabled.
 2. Connect one Hub by USB data cable. In **Set up Hub**, check the Hub and network. Choose **Private key** and **Trusted hosts** to select your [existing OpenSSH files](app/desktop/README.md#save-a-logitech-settings-copy-in-setup-050). Files from Windows work too. Select the private key without the `.pub` suffix. Choose **Verify owner access**.

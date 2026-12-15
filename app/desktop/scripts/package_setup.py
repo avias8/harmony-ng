@@ -151,8 +151,9 @@ def owner_guide(mac=False, target=None):
         "     Retry read-only checks again without uploading. Stop here declines."
     )
     platform_help = (
-        "USB and owner access were tested on one Intel Mac with build 8.\n"
-        "  The new backup method and installation need hardware testing.\n"
+        "Build 9 completed a verified temporary backup on an Intel Mac.\n"
+        "  Recheck this build on a spare Hub. Installation, restore and the\n"
+        "  Apple silicon fallback still need hardware testing.\n"
         "  Use a standard Hub (skin 97 or 106) with Logitech firmware 4.15.600.\n"
         "  Choose the existing OpenSSH private key (without .pub) and trusted\n"
         "  hosts file. You can use the original pair from Windows. Setup reads\n"
