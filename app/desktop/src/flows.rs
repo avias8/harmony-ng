@@ -286,6 +286,26 @@ impl Setup {
         cx.notify();
     }
 
+    fn standalone_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        secondary_button(
+            "standalone-ir",
+            "Harmony 350 / 650 · IR setup",
+            cx,
+            |this, _, cx| {
+                use hng_desktop::equipment::{CloseStandalone, Standalone};
+                let demo = this.backend == Backend::Simulated;
+                let panel = cx.new(|cx| Standalone::new(demo, cx));
+                cx.subscribe(&panel, |this, _, _: &CloseStandalone, cx| {
+                    this.standalone = None;
+                    cx.notify();
+                })
+                .detach();
+                this.standalone = Some(panel);
+                cx.notify();
+            },
+        )
+    }
+
     pub fn start_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // the start screen watches USB too (`looks_on_usb`): installing needs a Hub plugged in
         let look = match &self.detection {
@@ -388,6 +408,7 @@ impl Setup {
                             |this, window, cx| this.begin(Flow::Update, window, cx),
                         )),
                 )
+                .child(self.standalone_button(cx))
                 .child(action_row(
                     "usb",
                     "Check USB connection",
@@ -421,6 +442,7 @@ impl Setup {
                 "Use the computer with your owner key on the same Wi-Fi network as your Hub. Keep your devices and activities.",
                 div().flex().flex_col().gap_4()
                     .child(div().text_color(theme::text_variant()).child("For Hubs and remotes already running Harmony-NG. This preview cannot convert Logitech devices."))
+                    .child(self.standalone_button(cx))
                     .child(div().flex().child(primary_button("upgrade", "Upgrade Harmony-NG", true, cx,
                         |this, window, cx| this.begin(Flow::Update, window, cx))))
                     .child(div().flex().flex_wrap().gap_2()
@@ -460,6 +482,7 @@ impl Setup {
                         .gap_2()
                         .items_center()
                         .child(button)
+                        .child(self.standalone_button(cx))
                         .child(secondary_button(
                             "setup-remote",
                             if cfg!(feature = "owner-setup") {

@@ -1,6 +1,8 @@
 use super::*;
 #[path = "map_view.rs"]
 mod map_view;
+#[path = "standalone.rs"]
+pub(super) mod standalone;
 use crate::{
     icons::{device_icon, glyph, BLUE, LIGHT},
     remote_art, theme,

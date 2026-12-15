@@ -6,6 +6,7 @@ mod input;
 mod io;
 mod network;
 mod view;
+pub use view::standalone::{CloseStandalone, Standalone};
 use crate::text_field::TextField;
 use archive::{Item, Profile};
 use gpui::{prelude::*, Context, Entity, EventEmitter, Window};

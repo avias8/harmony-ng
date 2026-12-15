@@ -120,7 +120,7 @@ pub fn browse(brand: Option<&Item>, demo: bool) -> Result<Vec<Item>> {
     }
 }
 
-fn pronto(raw: &str) -> Option<String> {
+pub(super) fn pronto(raw: &str) -> Option<String> {
     if raw.len() >= 16384 {
         return None;
     }

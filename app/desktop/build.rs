@@ -58,6 +58,17 @@ fn windows_version() {
     embed_resource::compile_for(path, ["harmony-ng-setup"], embed_resource::NONE)
         .manifest_required()
         .expect("compile Setup version resource");
+    let ir = include_str!("windows/version.rc")
+        .replace("@ICON@", &icon.to_string_lossy().replace('\\', "/"))
+        .replace("@NUMERIC@", "0,1,0,0")
+        .replace("@VERSION@", "0.1.0.0")
+        .replace("Harmony-NG Setup", "Harmony-NG IR Editor")
+        .replace("harmony-ng-setup", "harmony-ng-ir");
+    let path = out.join("ir-editor.rc");
+    std::fs::write(&path, ir).expect("write IR editor version resource");
+    embed_resource::compile_for(path, ["harmony-ng-ir"], embed_resource::NONE)
+        .manifest_required()
+        .expect("compile IR editor version resource");
 }
 
 // ICO accepts PNG frames directly. Reuse the project's existing launcher artwork,

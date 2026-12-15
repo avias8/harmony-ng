@@ -79,6 +79,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 const LOOK_HELP_AFTER: Duration = Duration::from_secs(25);
 
 struct Setup {
+    standalone: Option<Entity<hng_desktop::equipment::Standalone>>,
     gear: Option<Entity<hng_desktop::equipment::Panel>>,
     gear_demo: Option<hng_desktop::equipment::Link>,
     gear_start: bool,
@@ -250,6 +251,7 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
+            standalone: None,
             gear: None,
             gear_demo: None,
             gear_start: false,
@@ -638,7 +640,11 @@ impl Setup {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        if self.gear.is_some() || self.stock_backup.is_some() || self.plugins.pebble.is_some() {
+        if self.standalone.is_some()
+            || self.gear.is_some()
+            || self.stock_backup.is_some()
+            || self.plugins.pebble.is_some()
+        {
             return;
         }
         if self.handset.is_some() {
@@ -857,6 +863,7 @@ impl Render for Setup {
             self.show_gear(cx)
         }
         let body = match (self.flow, self.step) {
+            _ if self.standalone.is_some() => self.standalone.clone().unwrap().into_any_element(),
             _ if self.stock_backup.is_some() => self.stock_backup_view(cx),
             _ if self.gear.is_some() => self.gear.clone().unwrap().into_any_element(),
             #[cfg(target_os = "linux")]
@@ -895,7 +902,7 @@ impl Render for Setup {
             .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(15.0))
-            .when(self.gear.is_none(), |v| {
+            .when(self.gear.is_none() && self.standalone.is_none(), |v| {
                 v.child(top_bar(
                     self.upgrade
                         .as_ref()
