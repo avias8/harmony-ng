@@ -335,10 +335,15 @@ build_remote() {
     cp -f "$OUT/remote/platform" "$REPO_ROOT/remote/bin/platform"
 
     mkdir -p "$REPO_ROOT/remote/bin" "$REPO_ROOT/build/output/remote"
-    if [ ! -f "$REPO_ROOT/remote/bin/busybox" ]; then
+    # A build of the new root filesystem can share this tree with a
+    # stock-compatible USB build. Never let its BusyBox satisfy the latter.
+    ARM_BUSYBOX=busybox
+    if [ "$ARM_TC_VER" = "2017.05" ]; then ARM_BUSYBOX=busybox_stock; fi
+    if [ ! -s "$REPO_ROOT/remote/bin/$ARM_BUSYBOX" ]; then
         echo "[-] Building ARM BusyBox for remote deployment..."
         bash "$SCRIPT_DIR/build_busybox.sh" arm
     fi
+    test -s "$REPO_ROOT/remote/bin/$ARM_BUSYBOX" || exit 1
     echo "[-] Building USB-only text support (excluded from OTA)..."
     "$ARM_CC" -static $NOPIE -Os -s -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source payload/source/remote_text_support/remote_bidi_v1.c -o "$REPO_ROOT/remote/bin/remote_bidi_v1"
     ${HOSTCC:-cc} -Os -Ipayload/source tools/hebrew/export_font.c -o "$OUT/remote/export_font"

@@ -23,6 +23,11 @@ test ! -L /etc/init.d/.hng-rcS.old
 "$bb" mkdir -m 700 "$old"
 "$bb" mkdir -m 700 "$old/themes"
 files="remote_watchdog.sh safe_reboot.sh factory_reset.sh init.sh dropbear dropbearkey scp remote_sync remote_ui busybox"
+# The reviewed 4.0.2 ZIP has neither file. Newer builds need both before
+# the UI can start. Include both in the same rollback as the other files.
+if [ -e remote_bidi_v1 ] || [ -e remote_fonts_v1.bin ]; then
+    files="remote_fonts_v1.bin remote_bidi_v1 $files"
+fi
 themes="themes/colourful themes/dark themes/light"
 rollback() {
     trap - EXIT
@@ -68,7 +73,11 @@ for name in $files; do
         test -f "/data/$name"
         "$bb" ln "/data/$name" "$old/$name"
     fi
-    "$bb" chmod 755 "$name"
+    if [ "$name" = remote_fonts_v1.bin ]; then
+        "$bb" chmod 644 "$name"
+    else
+        "$bb" chmod 755 "$name"
+    fi
 done
 for name in $themes; do
     test -d "$name"

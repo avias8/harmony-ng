@@ -7,7 +7,8 @@ from pathlib import Path
 import subprocess
 
 SOURCE = (Path(__file__).resolve().parents[1] / "handset/src/activate.sh").read_text()
-CASES = ("success", "no-link", "symlink", "theme", "binary", "launcher", "digest", "syntax", "sync")
+CASES = ("success", "no-link", "symlink", "theme", "binary", "launcher", "digest", "syntax", "sync",
+         "text", "text-missing", "text-partial", "text-rollback")
 SCRIPT = r"""
 set -eu
 test "$IN_FIXTURE" = yes
@@ -31,6 +32,13 @@ for name in remote_watchdog.sh safe_reboot.sh factory_reset.sh init.sh dropbear 
 done
 cp /bin/busybox /data/busybox
 cp /bin/busybox "$dest/busybox"
+case "$1" in
+    text*)
+        echo old-font > /data/remote_fonts_v1.bin
+        echo new-font > "$dest/remote_fonts_v1.bin"
+        if [ "$1" != text-missing ]; then echo new-tool > "$dest/remote_bidi_v1"; fi
+        ;;
+esac
 echo '# old' > /etc/init.d/rcS.local
 echo '# new' > "$dest/rcS.local"
 if [ "$1" = "syntax" ]; then echo 'if [' > "$dest/rcS.local"; fi
@@ -44,6 +52,7 @@ cd "$dest"
 sha256sum remote_ui remote_sync safe_reboot.sh themes/*/icon | sed 's!  !  /data/!' > hashes
 sha256sum rcS.local | sed 's!  !  /etc/init.d/!' >> hashes
 if [ "$1" = "digest" ]; then echo wrong > "$dest/remote_sync"; fi
+if [ "$1" = "text-rollback" ]; then echo 'bad' > "$dest/remote_ui"; fi
 cat > activate <<'ACTIVATION'
 __BODY__
 ACTIVATION
@@ -51,7 +60,7 @@ set +e
 /bin/sh activate <hashes >messages 2>&1
 rc=$?
 set -e
-if [ "$1" = "success" ]; then
+if [ "$1" = "success" ] || [ "$1" = "text" ]; then
     if [ "$rc" != 0 ]; then cat messages; exit 1; fi
     test -f committed
     sha256sum -c hashes >/dev/null
@@ -60,6 +69,12 @@ if [ "$1" = "success" ]; then
     test "$(cat /etc/init.d/rcS.local)" = "# new"
     test ! -e /etc/init.d/.hng-rcS.old
     test -x /data/safe_reboot.sh
+    if [ "$1" = text ]; then
+        test "$(cat /data/remote_fonts_v1.bin)" = new-font
+        test "$(stat -c %a /data/remote_fonts_v1.bin)" = 644
+        test -x /data/remote_bidi_v1
+        test "$(cat previous/remote_fonts_v1.bin)" = old-font
+    fi
 else
     test "$rc" != 0
     test ! -e committed
@@ -80,6 +95,7 @@ def run(case):
         "theme": ('    "$bb" mv "$name" "/data/$name"\ndone',
                   '    if [ "$name" = themes/dark ]; then exit 85; fi\n    "$bb" mv "$name" "/data/$name"\ndone'),
         "binary": ('for name in $files; do "$bb" mv -f', 'for name in $files; do if [ "$name" = scp ]; then exit 86; fi; "$bb" mv -f'),
+        "text-partial": ('for name in $files; do "$bb" mv -f', 'for name in $files; do if [ "$name" = remote_bidi_v1 ]; then exit 89; fi; "$bb" mv -f'),
         "launcher": ('"$bb" mv -f /etc/init.d/.hng-rcS.new', 'exit 87\n"$bb" mv -f /etc/init.d/.hng-rcS.new'),
         "sync": ('"$bb" touch committed', 'exit 88\n"$bb" touch committed'),
     }

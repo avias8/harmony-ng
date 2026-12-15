@@ -77,7 +77,7 @@ set -- $(/data/busybox pidof remote_ui)
 [ "$#" = 1 ]
 /data/busybox sha256sum /proc/"$1"/exe /data/remote_ui /data/remote_sync"#;
 
-fn numbers(s: &str) -> Option<[u32; 3]> {
+pub(crate) fn numbers(s: &str) -> Option<[u32; 3]> {
     let mut values = s.split('.');
     let mut next = || {
         let d = values.next()?;
@@ -92,7 +92,7 @@ fn numbers(s: &str) -> Option<[u32; 3]> {
 
 /// Remote UI carries HARMONY_REMOTE_VERSION as a NUL-terminated C string.
 /// Refuse ambiguous versions, unrecognised images and other platforms.
-pub(crate) fn version(bytes: &[u8]) -> Result<[u32; 3]> {
+pub(crate) fn image_version(bytes: &[u8]) -> Result<[u32; 3]> {
     if bytes.len() > 2_000_000 || !arm(bytes) {
         return Err("upgrade_only");
     }
@@ -116,7 +116,11 @@ pub(crate) fn version(bytes: &[u8]) -> Result<[u32; 3]> {
         }
         result = Some(number);
     }
-    let found = result.ok_or("version")?;
+    result.ok_or("version")
+}
+
+pub(crate) fn version(bytes: &[u8]) -> Result<[u32; 3]> {
+    let found = image_version(bytes)?;
     if found > numbers(RELEASE).ok_or("bundle")? {
         return Err("newer");
     }

@@ -24,6 +24,8 @@ pub(crate) const SCRIPTS: [&str; 4] = [
     "factory_reset.sh",
 ];
 pub(crate) const THEMES: [&str; 3] = ["colourful", "dark", "light"];
+const BIDI: &str = "remote_bidi_v1";
+const FONT: &str = "remote_fonts_v1.bin";
 
 pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -51,6 +53,7 @@ fn file_path(path: &str) -> Option<String> {
     }
     let target = path.strip_prefix("bin/")?;
     if BINARIES.contains(&target)
+        || matches!(target, BIDI | FONT)
         || THEMES
             .iter()
             .any(|theme| target.starts_with(&format!("themes/{theme}/")))
@@ -69,6 +72,12 @@ impl Package {
         if digest(bytes) != PIN {
             return Err("bundle");
         }
+        Self::read_archive(bytes, RELEASE)
+    }
+
+    // Production calls this only after authenticating the complete ZIP.
+    fn read_archive(bytes: &[u8], release: &str) -> Result<Self> {
+        let expected = crate::update::numbers(release).ok_or("bundle")?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "bundle")?;
         let mut files = BTreeMap::new();
         let mut version = false;
@@ -81,11 +90,22 @@ impl Package {
             let mut data = Vec::new();
             entry.read_to_end(&mut data).map_err(|_| "bundle")?;
             match entry.name().map_err(|_| "bundle")?.as_ref() {
-                "VERSION" => version = data == format!("{RELEASE}\n").as_bytes(),
-                "bin/platform" => platform = data == b"v4\n",
+                "VERSION" if !version && data == format!("{release}\n").as_bytes() => {
+                    version = true
+                }
+                "bin/platform" if !platform && data == b"v4\n" => platform = true,
                 name => {
                     let target = file_path(name).ok_or("bundle")?;
-                    if BINARIES.contains(&target.as_str()) && !arm(&data) {
+                    if (BINARIES.contains(&target.as_str()) || target == BIDI) && !arm(&data) {
+                        return Err("bundle");
+                    }
+                    if target == FONT
+                        && (data.len() <= 16 || !data.starts_with(b"HNGFNT1\0\x06\0\0\0"))
+                    {
+                        return Err("bundle");
+                    }
+                    if target == "remote_ui" && crate::update::image_version(&data) != Ok(expected)
+                    {
                         return Err("bundle");
                     }
                     if files.insert(target, data).is_some() {
@@ -96,6 +116,9 @@ impl Package {
         }
         if !version
             || !platform
+            || expected[0] != 4
+            || files.contains_key(BIDI) != (release != "4.0.2")
+            || files.contains_key(FONT) != (release != "4.0.2")
             || !BINARIES
                 .iter()
                 .chain(&SCRIPTS)
@@ -119,7 +142,7 @@ impl Package {
         for (name, data) in files {
             let mut header = tar::Header::new_ustar();
             header.set_size(data.len() as u64);
-            header.set_mode(if name.starts_with("themes/") {
+            header.set_mode(if name.starts_with("themes/") || name == FONT {
                 0o644
             } else {
                 0o755
@@ -217,5 +240,28 @@ mod tests {
         assert_eq!(count, 251);
         remote[7] ^= 1;
         assert!(Package::parse(&remote).is_err());
+    }
+
+    #[test]
+    #[ignore = "set HNG_REVIEW_REMOTE to the offline 4.0.3 candidate path"]
+    fn check_next_archive_offline() {
+        // Never let an experiment validate through the public install path.
+        let path = std::env::var_os("HNG_REVIEW_REMOTE").expect("supply the local review ZIP");
+        let bytes = std::fs::read(path).unwrap();
+        if RELEASE == "4.0.2" {
+            assert!(Package::parse(&bytes).is_err());
+        }
+        let package = Package::read_archive(&bytes, "4.0.3").unwrap();
+        assert_eq!(package.staged.lines().count(), 253);
+        for name in [BIDI, FONT] {
+            assert!(package.installed.contains(&format!("  /data/{name}\n")));
+        }
+        assert!(Package::read_archive(&bytes, "4.0.2").is_err());
+        let root = tempfile::tempdir().unwrap();
+        zip::ZipArchive::new(Cursor::new(bytes))
+            .unwrap()
+            .extract(root.path())
+            .unwrap();
+        hng_core::remote::deploy::check_bundle(root.path(), "4.0.3", None).unwrap();
     }
 }
