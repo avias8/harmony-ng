@@ -11,7 +11,7 @@
 | Touchscreen already on Harmony-NG | **Update a remote** with the remote’s owner key, USB networking and OpenSSH Client. Hub installation never updates a remote. |
 | Companion or Smart Control | Pair and test buttons directly in **Remotes**. No touchscreen update is required. |
 
-See the [Setup backup checkpoint](README.md#save-a-logitech-settings-copy-in-setup-050) or use the [standalone script](../../tools/STOCK_BACKUP_NATIVE.md). The following instructions cover the Windows owner build from this branch. Older downloads may stop at the metadata check.
+See the [Setup backup checkpoint](README.md#save-a-logitech-settings-copy-in-setup-050) or use the [standalone script](../../tools/STOCK_BACKUP_NATIVE.md). These steps apply to the updated Windows Setup 0.60.0 download in Preview 2. Older downloads may stop at the metadata check.
 
 ### Back up a stock Hub
 
@@ -29,7 +29,7 @@ To test the packaged bytes without hardware, set `HNG_TEST_STOCK_HELPER` to the 
 
 Keep the ZIP contents together in a private writable folder outside cloud sync. Keep the old `Hub files/backups` directory when replacing a download. Start with a spare Hub on a trusted network. Never share keys, backups or pairing codes. Run `"Harmony-NG Setup.exe" --preview` in Command Prompt to explore with simulated hardware.
 
-The archive includes an update-only remote helper, the checked payload, documentation and license. The helper hash is pinned into Setup. The Windows release job excludes host Python tools, test signatures, MCP and OTA. Eight handset images are read from the fork’s pinned iOS snapshot. See `Start Here.txt` for third-party credits. The software license does not establish image redistribution rights.
+Setup includes the touchscreen updater. Keep the verified Remote files and Hub files folders beside the executable. The archive also includes instructions and the license. The Windows release job excludes host Python tools, test signatures, MCP and OTA. Eight handset images are read from the fork’s pinned iOS snapshot. See `Start Here.txt` for third-party credits. The software license does not establish image redistribution rights.
 
 ## What triggers a build
 
