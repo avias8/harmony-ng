@@ -344,7 +344,7 @@ fn native_tar(remote: &mut dyn Remote) -> Result<Option<&'static str>, Error> {
         }
         let (code, err) = result?;
         let size = 64 * 1024 - sink.left;
-        if status(code)? && err.is_empty() && size >= 1536 && size % 512 == 0 {
+        if status(code)? && err.is_empty() && size >= 1536 && size.is_multiple_of(512) {
             return Ok(Some(tool));
         }
     }

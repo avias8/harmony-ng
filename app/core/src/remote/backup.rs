@@ -68,7 +68,7 @@ fn resolve_backup_dir(hub_folder: &Path, token: &str) -> Result<PathBuf, &'stati
     Ok(unit_dir)
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn create_private_dir(path: &Path) -> Result<(), &'static str> {
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     fs::DirBuilder::new()
