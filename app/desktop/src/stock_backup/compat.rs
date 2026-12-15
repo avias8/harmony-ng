@@ -1,4 +1,4 @@
-//! Mac backup fallback. The offer owns the original SSH connection. Consuming
+//! The offer owns the original SSH connection. Consuming
 //! it cannot reconnect, change credentials or authorize a subsequent attempt.
 use super::*;
 use export::temporary::{self, Failure as ToolFailure, Problem};
@@ -34,7 +34,7 @@ fn stopped(stop: Stop, saved: Option<PathBuf>) -> Page {
 }
 
 // Even a valid archive is never returned as a continuation receipt when
-// cleanup failed. Retain only a Finder link in that case.
+// cleanup failed. Retain the saved path for manual recovery.
 pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>) -> Page {
     match result {
         Ok(receipt) => Page::Saved(Box::new(Saved { selected, receipt, temporary: true })),
@@ -60,7 +60,12 @@ fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 .target
                 .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
             let dir = unit.backup_dir(&private_root()?);
-            match macos::bundled_archiver() {
+            #[cfg(target_os = "macos")]
+            let tool = macos::bundled_archiver();
+            #[cfg(target_os = "android")]
+            let tool = hng_core::hub::backup::harmony_folder()
+                .map(|dir| dir.join("tools/bin/busybox"));
+            match tool {
                 Some(tool) => {
                     temporary::export_with_consent(session, unit, &dir, &tool, &mut notify)
                 }
@@ -72,26 +77,50 @@ fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             // removal protocol with an in-memory Remote.
             #[cfg(test)]
             let dir = fixture_dir();
-            #[cfg(not(test))]
+            #[cfg(all(not(test), target_os = "android"))]
+            let dir = private_root()?.join("Preview");
+            #[cfg(all(not(test), not(target_os = "android")))]
             let dir = std::env::temp_dir()
                 .join("Harmony-NG Preview")
                 .join("Simulated Hub");
-            fixture::capture(fixture::Case::Good, &dir, &mut notify)
-                .map_err(|e| ToolFailure::Failed(Problem::Backup(e)))
+            let captured = fixture::capture(fixture::Case::Good, &dir, &mut notify)
+                .map_err(|e| ToolFailure::Failed(Problem::Backup(e)));
+            #[cfg(all(target_os = "android", feature = "lab"))]
+            let captured = captured.and_then(|receipt| {
+                if selected.rehearsal == Some(Rehearsal::MissingCleanup) {
+                    Err(ToolFailure::SavedWithoutCleanup { path: receipt.path().to_owned() })
+                } else {
+                    Ok(receipt)
+                }
+            });
+            captured
         }
         _ => return Err(install::identity_stop()),
     };
+    #[cfg(target_os = "android")]
+    if selected.backend == Backend::Usb && result.is_ok() {
+        selected.owner_paths()?;
+    }
     Ok(outcome(selected, result))
 }
 
 impl Setup {
     fn same_selection(&self, selected: &Selection) -> bool {
-        self.backup_target()
-            .is_some_and(|t| selected.matches(&t, self.backend))
-            && (self.backend == Backend::Simulated
-                || (selected.key == self.owner.key
-                    && selected.hosts == self.owner.hosts
-                    && selected.revision == self.owner.verified()))
+        if !self.backup_target().is_some_and(|t| selected.matches(&t, self.backend)) {
+            return false;
+        }
+        if self.backend == Backend::Simulated { return true; }
+        #[cfg(target_os = "macos")]
+        {
+            selected.key == self.owner.key && selected.hosts == self.owner.hosts
+                && selected.revision == self.owner.verified()
+        }
+        #[cfg(target_os = "android")]
+        {
+            // No keyring or file access on the UI thread. The worker checks
+            // the exact selected revisions before using the open session.
+            self.mobile.key && selected.revision.is_some()
+        }
     }
 
     pub(super) fn allow_once(&mut self, id: &Arc<()>, cx: &mut Context<Self>) {
@@ -156,12 +185,12 @@ impl Setup {
                 let id = request.id.clone();
                 let address = &request.selected.target.address;
                 let reason = if request.reason == export::Error::Metadata {
-                    "The Hub has no working TAR and can’t supply the file details your Mac needs to build one."
+                    "The Hub has no working TAR and can’t supply the file details Setup needs to build one."
                 } else {
-                    "The Hub has no working TAR and can’t list all the files your Mac needs for a complete backup."
+                    "The Hub has no working TAR and can’t list all the files Setup needs for a complete backup."
                 };
                 let text = if request.selected.backend == Backend::Simulated {
-                    "This preview simulates BusyBox and creates a sample backup on your Mac. It won’t contact a Hub.".into()
+                    "This preview simulates BusyBox and creates a sample backup on this device. It won’t contact a Hub.".into()
                 } else {
                     format!("Allow Setup to copy and run BusyBox (1.1 MiB) in RAM on {address} once? It will archive /cache and /data, then remove the tool and check that it’s gone. A disconnect could leave it in RAM. This won’t install firmware.")
                 };
@@ -182,8 +211,21 @@ impl Setup {
                 let mut body = div().flex().flex_col().gap_3()
                     .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()));
                 if let Some(path) = path {
+                    #[cfg(target_os = "android")]
+                    {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        let detail = if self.backend == Backend::Simulated {
+                            format!("The preview retained the sample {name}. No Hub was contacted.")
+                        } else {
+                            format!("Keep the app installed. Reconnect the same Hub in Recovery to find {name}.")
+                        };
+                        body = body.child(notice_card(theme::text(), "Saved privately in this app", detail));
+                    }
+                    #[cfg(target_os = "macos")]
+                    {
                     let path = path.clone();
                     body = body.child(div().flex().child(secondary_button("backup-reveal", "Show in Finder", cx, move |_, _, cx| cx.reveal_path(&path))));
+                    }
                 }
                 step_layout(narrow, hub_illustration(HubLook::Stopped), "Installation blocked",
                     "No firmware was installed.", body, footer(None, stop(cx))).into_any_element()

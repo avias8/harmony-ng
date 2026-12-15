@@ -56,11 +56,22 @@ public final class Probe extends Instrumentation {
                     case "absent":
                         if (!pkg.endsWith(".lab")) throw new IOException("Lab controls only");
                         Thread.sleep(500);
-                        boolean[] missing = {false};
-                        runOnMainSync(() -> missing[0] = a.hasWindowFocus()
-                            && labeled(a.getWindow().getDecorView(), parts[1].replace('_', ' '), true) == null);
-                        if (!missing[0]) throw new IOException(a.hasWindowFocus()
-                            ? "Unexpected control " + parts[1] : "Lost window focus checking " + parts[1]);
+                        // Horizon may briefly suspend the panel between wake events.
+                        // Only inspect a focused, populated screen. A forbidden
+                        // control in the first valid frame is an immediate failure.
+                        String forbidden = step.substring("absent-".length()).replace('_', ' ');
+                        boolean[] checked = {false}, present = {false};
+                        for (int i=0; i<50 && !checked[0]; i++) {
+                            runOnMainSync(() -> {
+                                View decor = a.getWindow().getDecorView();
+                                if (!a.hasWindowFocus() || labeled(decor, "", false) == null) return;
+                                present[0] = labeled(decor, forbidden, true) != null;
+                                checked[0] = true;
+                            });
+                            if (!checked[0]) Thread.sleep(120);
+                        }
+                        if (!checked[0]) throw new IOException("Lost window focus checking " + forbidden);
+                        if (present[0]) throw new IOException("Unexpected control " + forbidden);
                         break;
                     case "hotspots": verifyPhoto(a, parts.length > 1 && parts[1].equals("touch")); break;
                     case "document": document(a, parts[1]); break;

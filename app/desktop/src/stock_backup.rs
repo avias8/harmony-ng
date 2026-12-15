@@ -1,4 +1,4 @@
-//! Read-only first, with a separate one-time Mac consent for limited Hubs.
+//! Start read-only. A limited Hub can require separate, single-use consent.
 //! A verified backup never starts an installation on its own.
 use super::*;
 use hng_core::{
@@ -12,7 +12,7 @@ use hng_core::{
 use install::Stop;
 use std::path::{Path, PathBuf};
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
 mod compat;
 
 const TRUST_MISSING: &str = "No trusted Hub record";
@@ -23,6 +23,8 @@ pub(super) enum Rehearsal {
     ChooseTrust,
     #[cfg(target_os = "android")]
     SlowRead,
+    #[cfg(all(target_os = "android", feature = "lab"))]
+    MissingCleanup,
 }
 #[derive(Clone)]
 struct Selection {
@@ -103,7 +105,7 @@ pub(super) enum Page {
     Busy(Arc<Mutex<String>>),
     Cancelling(Arc<Mutex<String>>),
     Failed(Arc<Failure>),
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
     Limited(compat::Stage),
     Saved(Box<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
@@ -242,6 +244,8 @@ pub(super) fn demo_case(state: &str) -> Rehearsal {
     Rehearsal::Files(match state {
         #[cfg(target_os = "android")]
         "install-backup-cancel" => return Rehearsal::SlowRead,
+        #[cfg(all(target_os = "android", feature = "lab"))]
+        "install-backup-no-cleanup" => return Rehearsal::MissingCleanup,
         "install-backup-trust" => return Rehearsal::ChooseTrust,
         "install-backup-no-metadata" => NoMetadata,
         "install-backup-no-tar" => NoTar,
@@ -328,6 +332,8 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
                     "Choose the existing known_hosts file you used to connect to this Hub. Setup won’t add or replace a key.")),
                 Some(Rehearsal::ChooseTrust)=>fixture::Case::NoTar,
+                #[cfg(all(target_os = "android", feature = "lab"))]
+                Some(Rehearsal::MissingCleanup) => fixture::Case::NoTools,
                 #[cfg(target_os = "android")]
                 Some(Rehearsal::SlowRead) => {
                     // A cancellable simulated transfer on the background worker.
@@ -339,7 +345,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             (fixture::capture(case, &dir, &mut notify), None)
         }
     };
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
     if let Err(reason @ (export::Error::Metadata | export::Error::Tools)) = result {
         return Ok(compat::offer(selected, reason, session));
     }
@@ -373,7 +379,7 @@ fn approve(
 
 impl Setup {
     pub(super) fn copying_stock(&self) -> bool {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
         if matches!(
             self.stock_backup,
             Some(Page::Limited(compat::Stage::Working(_)))
@@ -534,14 +540,14 @@ impl Setup {
     }
 
     fn backup_running(&self, id: &Arc<Mutex<String>>) -> bool {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
         if let Some(Page::Limited(compat::Stage::Working(p))) = &self.stock_backup {
             return Arc::ptr_eq(p, id);
         }
         matches!(&self.stock_backup,Some(Page::Busy(p)) if Arc::ptr_eq(p,id))
     }
     fn retry_backup(&mut self, cx: &mut Context<Self>) {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
         if let Some(Page::Limited(compat::Stage::Offer(request))) = &self.stock_backup {
             return self.collect_settings(request.selected.clone(), cx);
         }
@@ -710,7 +716,7 @@ impl Setup {
         };
         let narrow = self.narrow || self.remotes.viewport_h < 665.;
         match self.stock_backup.as_ref().expect("checkpoint page"){
-            #[cfg(all(target_os="macos",feature="owner-setup"))]
+            #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "owner-setup"))]
             Page::Limited(stage)=>self.compat_view(stage, narrow, cx),
             Page::Busy(progress)=>step_layout(
                 narrow,hub_illustration(HubLook::Working),"Checking your backup",

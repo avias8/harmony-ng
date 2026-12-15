@@ -330,6 +330,17 @@ class Lab:
                           "see-Installation_paused", example="install-backup-" + error)
         self.scenario("cancel", BACKUP + ",see-Cancel_installation,press-Cancel_installation,"
                       "see-Installation_cancelled,shot-cancelled,see-Manage_a_Hub", example="install-backup-cancel")
+        for name, case, action in (
+                ("declineTool", "no-tools", "shot-archiveDecline"),
+                ("allowTool", "no-metadata", "shot-archiveOffer,press-Retry_read,see-Use_temporary_BusyBox,"
+                 "wait-580,press-Allow_once,see-Preview_backup_verified,see-Archive_and_SHA,"
+                 "wait-480,shot-archiveReady"),
+                ("cleanupFailed", "no-cleanup", "press-Allow_once,see-Installation_blocked,"
+                 "see-Saved_privately,absent-Continue_installation,wait-500,shot-archiveCleanup")):
+            s = self.scenario(name, BACKUP + ",see-Use_temporary_BusyBox,wait-560,"
+                              "absent-Continue_installation," + action + ",press-Stop_here,see-Manage_a_Hub",
+                              example="install-backup-" + case)
+            require(not s["commands"] and not s["connections"], "Temporary tool preview reached a Hub")
         for other in (False, True):
             case = "wrongUnit" if other else "roundTrip"
             steps = (BACKUP + ",see-Preview_backup_verified,wait-550,shot-" + case + "Backup,"
