@@ -82,13 +82,21 @@ impl Member {
         );
         let out = remote.exec(&cmd, b"", WAIT)?;
         if !status(out.status)? || !out.stderr.is_empty() {
-            return Err(if matches!(out.status, Some(126 | 127)) {
+            return Err(if out.status == Some(127) && out.stdout.is_empty() {
                 Error::Metadata
             } else {
                 Error::Read
             });
         }
-        let m = Metadata::parse(&out.stdout).ok_or(Error::Metadata)?;
+        // Some stock stat versions echo unsupported format directives.
+        // Empty or partial replies cannot establish a capability gap.
+        let m = Metadata::parse(&out.stdout).ok_or_else(|| {
+            if out.stdout.contains(&b'%') || out.stdout.contains(&b'?') {
+                Error::Metadata
+            } else {
+                Error::Read
+            }
+        })?;
         if !m.directory() && (m.mode & 0o170000 != 0o100000 || m.links != 1 || m.size > MAX_BYTES) {
             return Err(Error::Unsupported);
         }
@@ -116,12 +124,13 @@ fn children(remote: &mut dyn Remote, dir: &Member) -> Result<Vec<Member>, Error>
     }
     let (code, err) = result?;
     if !status(code)? || !err.is_empty() {
-        return Err(if matches!(code, Some(126 | 127)) && sink.inner.is_empty() {
+        return Err(if code == Some(127) && sink.inner.is_empty() {
             Error::Tools
         } else {
             Error::Read
         });
     }
+    // An incomplete response is not proof of a missing tool.
     let listing = sink.inner.strip_suffix(&[0]).ok_or(Error::Read)?;
     if listing.is_empty() {
         return Ok(vec![]);
@@ -175,7 +184,13 @@ fn checked_metadata(
     } else {
         None
     };
-    let info = name.metadata(remote)?;
+    let info = name.metadata(remote).map_err(|error| {
+        if error == Error::Metadata && !inventory.is_empty() {
+            Error::Read
+        } else {
+            error
+        }
+    })?;
     if parent.map_or(!info.directory(), |p| p.device != info.device) {
         return Err(Error::Unsupported);
     }
@@ -220,11 +235,14 @@ pub(super) fn build(
     notify: &mut dyn FnMut(Progress),
 ) -> Result<readback::Contents, Error> {
     let inventory_before = inventory(remote)?;
-    // A complete inventory already proved tool support. Losing it during
-    // copying or verification must never authorize a temporary-tool offer.
-    let during_copy = |error| match error {
-        Error::Tools | Error::Metadata => Error::Changed,
-        other => other,
+    // Once inventory succeeded the tools are known to work. A subsequent
+    // disappearance or broken response must stop the backup without an offer.
+    let recheck = |error: Error| {
+        if error.can_offer_temporary() {
+            Error::Changed
+        } else {
+            error
+        }
     };
     let mut copied = 0;
     let method = Method::ComputerArchive;
@@ -247,7 +265,7 @@ pub(super) fn build(
         if entry.directory() {
             continue;
         }
-        if name.metadata(remote).map_err(during_copy)? != *entry {
+        if name.metadata(remote).map_err(recheck)? != *entry {
             return Err(Error::Changed);
         }
         let cmd = format!(
@@ -272,7 +290,7 @@ pub(super) fn build(
         copied += entry.size;
     }
     notify(Progress::CheckingFiles);
-    if inventory(remote).map_err(during_copy)? != inventory_before {
+    if inventory(remote).map_err(recheck)? != inventory_before {
         return Err(Error::Changed);
     }
     out.write_all(&[0; 1024])?;

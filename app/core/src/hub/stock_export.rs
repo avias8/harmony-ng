@@ -37,15 +37,17 @@ const TAR: [&str; 4] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     HubArchive,
+    BusyBoxArchive,
     ComputerArchive,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
     Checking,
+    CheckingTools,
+    Temporary(temporary::Step),
     Copying(Method, u64),
     CheckingFiles,
-    Temporary(temporary::Step),
     Verifying,
     Checksum,
 }
@@ -75,6 +77,13 @@ pub enum Error {
     Digest,
     #[error("The private backup folder could not save the archive. Check space and permissions.")]
     Local,
+}
+
+impl Error {
+    /// Only a missing capability may lead to the one-time consent screen.
+    pub fn can_offer_temporary(self) -> bool {
+        matches!(self, Self::Tools | Self::Metadata)
+    }
 }
 
 impl From<io::Error> for Error {
@@ -439,6 +448,7 @@ pub fn export(
     notify(Progress::Checking);
     verify_selected(remote, unit)?;
     let before = cache_empty(remote)?;
+    notify(Progress::CheckingTools);
     let tar = native_tar(remote)?;
     capture_settings(remote, unit, dir, notify, before, tar)
 }
@@ -458,7 +468,11 @@ fn capture_settings(
         hash: Sha256::new(),
     };
     let (method, expected) = if let Some(tool) = tar {
-        let method = Method::HubArchive;
+        let method = if TAR.contains(&tool) && tool.ends_with("busybox tar") {
+            Method::BusyBoxArchive
+        } else {
+            Method::HubArchive
+        };
         notify(Progress::Copying(method, 0));
         let result = remote.exec_to(
             &format!("cd / && {tool} -cf - cache data"),

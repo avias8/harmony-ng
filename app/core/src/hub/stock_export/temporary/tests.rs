@@ -86,6 +86,12 @@ impl Remote for Hub {
         };
         assert!(!self.path.is_empty() && cmd.contains(&self.path));
         self.log.push(step);
+        if step == "upload" && self.fail == "disconnect" {
+            return Ok(Output {
+                status: None,
+                ..Default::default()
+            });
+        }
         let fail = step == self.fail || (step == "cleanup" && self.cleanup_fails);
         Ok(Output {
             status: Some(u32::from(fail)),
@@ -168,7 +174,7 @@ fn limited_hub_uses_one_verified_file_and_normal_archive_checks() {
 fn failed_reservation_is_never_removed_and_bad_bytes_never_execute() {
     let tmp = tempfile::tempdir().unwrap();
     for step in [
-        "reserve", "upload", "short", "corrupt", "extra", "chmod", "probe",
+        "reserve", "upload", "disconnect", "short", "corrupt", "extra", "chmod", "probe",
     ] {
         let mut hub = Hub::new(Case::Good);
         hub.fail = step;
@@ -176,6 +182,7 @@ fn failed_reservation_is_never_removed_and_bad_bytes_never_execute() {
         match step {
             "reserve" => assert!(matches!(error, Failure::CleanupUnconfirmed(Problem::Reservation))),
             "upload" => assert!(matches!(error, Failure::Failed(Problem::Transfer))),
+            "disconnect" => assert!(matches!(error, Failure::Failed(Problem::Backup(Error::Connection)))),
             "chmod" => assert!(matches!(error, Failure::Failed(Problem::Permissions))),
             "probe" => assert!(matches!(error, Failure::Failed(Problem::Probe))),
             _ => assert!(matches!(error, Failure::Failed(Problem::Readback))),

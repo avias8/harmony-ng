@@ -170,22 +170,23 @@ impl Setup {
                 let id = request.id.clone();
                 let address = &request.selected.target.address;
                 let reason = if request.reason == export::Error::Metadata {
-                    "The Hub has no working TAR and can’t supply the file details this computer needs to build one."
+                    "Your Hub’s original software can’t provide the file details needed for a complete backup."
                 } else {
-                    "The Hub has no working TAR and can’t list all the files this computer needs for a complete backup."
+                    "Your Hub’s original software lacks the tools needed for a complete backup."
                 };
                 let text = if request.selected.backend == Backend::Simulated {
                     "This preview simulates BusyBox and creates a sample backup on this computer. It won’t contact a Hub.".into()
                 } else {
-                    format!("Allow Setup to copy and run BusyBox (1.1 MiB) in RAM on {address} once? It will archive /cache and /data, then remove the tool and check that it’s gone. A disconnect could leave it in RAM. This won’t install firmware.")
+                    format!("Setup can run a verified backup utility (BusyBox) once in the memory of the Hub at {address}. It will save your settings, remove the utility and check that it’s gone. An interruption could leave the utility in memory. This won’t install firmware or change your configuration.")
                 };
                 let body = div().flex().flex_col().gap_3()
                     .child(notice_card(theme::warning(), "Temporary tool • one backup", text))
                     // Keep consent away from both Back up and Continue in the footer.
                     .child(div().flex().flex_wrap().gap_2()
                         .child(primary_button("allow-once", "Allow once", true, cx, move |v, _, cx| v.allow_once(&id, cx)))
-                        .child(secondary_button("retry-read-only", "Retry read-only", cx, |v, _, cx| v.retry_backup(cx))));
-                step_layout(narrow, hub_illustration(HubLook::Idle), "Use temporary BusyBox?", reason, body,
+                        .child(secondary_button("retry-read-only", "Retry read-only", cx, |v, _, cx| v.retry_backup(cx))))
+                    .child(div().flex().child(Diagnostic::Export(request.reason).button(cx)));
+                step_layout(narrow, hub_illustration(HubLook::Idle), "Additional backup support required", reason, body,
                     footer(None, stop(cx))).into_any_element()
             }
             Stage::Working(progress) => step_layout(narrow, hub_illustration(HubLook::Working),

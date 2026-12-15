@@ -192,7 +192,7 @@ fn backup_problem(error: export::Error) -> Stop {
 }
 
 #[cfg(windows)]
-fn fixed_drive(path: &Path) -> bool {
+pub(super) fn fixed_drive(path: &Path) -> bool {
     use std::path::{Component, Prefix};
     use windows_sys::Win32::{Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED};
     let Some(Component::Prefix(prefix)) = path.components().next() else {
@@ -341,7 +341,8 @@ fn progress_text(
                     Step::Cleanup => "Removing BusyBox and confirming removal",
                 }.into()
             }
-            Checking => "Checking for a working TAR on the Hub".into(),
+            Checking => "Checking Hub identity and settings folders".into(),
+            CheckingTools => "Checking available backup tools".into(),
             CheckingFiles => "Checking files for a local archive".into(),
             Copying(method, bytes) => {
                 let tenth = bytes * 10 / 1_048_576;
@@ -391,8 +392,10 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
         }
     };
     #[cfg(desktop_owner)]
-    if let Err(reason @ (export::Error::Metadata | export::Error::Tools)) = result {
-        return Ok(compat::offer(selected, reason, session));
+    if let Err(reason) = result {
+        if reason.can_offer_temporary() {
+            return Ok(compat::offer(selected, reason, session));
+        }
     }
     drop(session);
     let receipt = result.map_err(backup_problem)?;
@@ -767,8 +770,9 @@ impl Setup {
                 let path=r.path().to_path_buf();
                 let demo=saved.selected.backend==Backend::Simulated;
                 let method=match r.method(){
-                    export::Method::HubArchive if saved.temporary=>"Temporary BusyBox removed",
+                    export::Method::HubArchive if saved.temporary=>"Temporary backup utility · removal verified",
                     export::Method::HubArchive=>"TAR from the Hub",
+                    export::Method::BusyBoxArchive=>"Built-in BusyBox on the Hub",
                     export::Method::ComputerArchive=>"TAR built on this computer",
                 };
                 let dirs=if r.empty_cache(){"/data checked · /cache confirmed empty"}else{"/cache and /data checked"};
@@ -792,7 +796,7 @@ impl Setup {
                 let next=ready.then(||secondary_button("backup-continue","Continue installation",cx,|view,_,cx|view.continue_from_backup(cx)).into_any_element());
                 let address=&saved.selected.target.address;
                 step_layout(narrow,hub_illustration(HubLook::Live),
-                    if demo{"Preview backup verified"}else{"Your backup is ready"},
+                    if demo{"Preview backup verified"}else{"Backup complete"},
                     if demo{format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")}else{format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")},
                     body,footer(next,primary_button("backup-stop","Stop here",true,cx,|view,_,cx|view.go_start(cx))),
                 ).into_any_element()
