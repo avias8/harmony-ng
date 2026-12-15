@@ -138,7 +138,7 @@ pub struct Activity {
 }
 
 impl Activity {
-    fn from_row(raw: Value) -> Option<Self> {
+    pub fn from_row(raw: Value) -> Option<Self> {
         let key = id(&raw["id"]).filter(|key| key != "-1")?;
         let members = raw["deviceIds"]
             .as_array()
@@ -215,6 +215,7 @@ pub struct Hub {
     pub unit: Option<String>,
     pub measured_unit: Option<String>,
     pub admin: bool,
+    pub input_switching: bool,
     pub activities: Vec<Activity>,
     pub devices: Vec<Device>,
     pub state: State,
@@ -257,12 +258,21 @@ impl Hub {
             unit: crate::mapper::Source::unit_id(&status).map(str::to_owned),
             measured_unit: None,
             admin: status["role"] == "admin" || status["auth_enabled"] == false,
+            input_switching: status["capabilities"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|c| c == "input_switching")),
             activities,
             devices: rows(inventory, Device::from_row)?,
             state: State::read(&activity)?,
             mapping: Value::Null,
             remotes: Remotes::default(),
         })
+    }
+
+    pub fn set_activities(&mut self, rows: Vec<Value>) {
+        self.activities = rows.into_iter().filter_map(Activity::from_row).collect();
+        self.activities
+            .sort_by_key(|a| number(&a.raw["order"]).unwrap_or(100));
     }
 
     pub fn activity(&self, key: &str) -> Option<&Activity> {

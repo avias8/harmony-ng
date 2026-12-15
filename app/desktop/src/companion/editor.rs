@@ -9,6 +9,7 @@ use crate::{
         Style,
     },
 };
+use hng_desktop::inputs;
 use serde_json::json;
 
 pub struct Editor {
@@ -20,6 +21,8 @@ pub struct Editor {
     delays: [Entity<TextField>; 4],
     seq: &'static str,
     device: Option<String>,
+    /// The included device whose inputs are listed.
+    input: Option<String>,
     timing: Option<usize>,
     delay: Entity<TextField>,
     hold: Entity<TextField>,
@@ -69,6 +72,7 @@ impl Editor {
             delays,
             seq: START,
             device: None,
+            input: None,
             timing: None,
             delay: input("Delay in milliseconds", "1000", cx),
             hold: input("Hold in milliseconds", "0", cx),
@@ -327,10 +331,14 @@ impl Companion {
                             if e.device.as_ref() == Some(&key) {
                                 e.clear_step(cx);
                             }
+                            e.input = None;
                             Ok(())
                         });
                     },
                 ));
+                if editor.draft.includes(&d.id) {
+                    members = members.children(self.input_row(hub, d, i, editor, cx));
+                }
             }
             if hub.devices.is_empty() {
                 members = members.child(small("Add devices in Harmony-NG Setup first."));
@@ -394,6 +402,85 @@ impl Companion {
                     .child(line().justify_center().child(layout)),
             )
             .into_any_element()
+    }
+    /// Which input this activity needs on one included device.
+    fn input_row(
+        &self,
+        hub: &Hub,
+        d: &model::Device,
+        i: usize,
+        editor: &Editor,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let names = inputs::names(&d.raw);
+        let chosen = editor.draft.input(&d.id);
+        if !hub.input_switching || (names.is_empty() && chosen.is_none()) {
+            return None;
+        }
+        let open = editor.input.as_ref() == Some(&d.id);
+        let key = d.id.clone();
+        let label = format!("Input · {}", chosen.unwrap_or("Leave unchanged"));
+        let head = line()
+            .px_2()
+            .py_2()
+            .gap_2()
+            .rounded(px(9.))
+            .bg(theme::nav())
+            .hover(|s| s.bg(theme::key()))
+            .child(div().flex_1().truncate().child(small(label.clone()).when(
+                chosen.is_some(),
+                |v| v.text_color(theme::live()),
+            )))
+            .child(icons::glyph(
+                if open { "DirectionUp" } else { "DirectionDown" },
+                icons::MUTED,
+                14.,
+            ));
+        let mut out = stack().gap_2().pl_4().child(
+            control(
+                head,
+                format!("input-pick{i}"),
+                format!("{label}, {}", d.name),
+                true,
+                cx,
+                move |this, _, cx| {
+                    this.change(cx, |e, _| {
+                        e.input = (!open).then(|| key.clone());
+                        Ok(())
+                    })
+                },
+            )
+            .aria_expanded(open),
+        );
+        if open {
+            let mut options = line().flex_wrap().gap_2();
+            let list = std::iter::once(None).chain(names.iter().copied().map(Some));
+            for (n, option) in list.enumerate() {
+                let key = d.id.clone();
+                let value = option.map(str::to_owned);
+                options = options.child(button(
+                    format!("input-{i}-{n}"),
+                    option.unwrap_or("Leave unchanged").to_owned(),
+                    if option == chosen {
+                        Style::Selected
+                    } else {
+                        Style::Normal
+                    },
+                    true,
+                    cx,
+                    move |this, _, cx| {
+                        this.change(cx, |e, _| {
+                            e.draft.set_input(&key, value.as_deref())?;
+                            e.input = None;
+                            Ok(())
+                        })
+                    },
+                ));
+            }
+            out = out.child(options);
+        }
+        out = out.children(input_warning(&editor.draft.value, d).map(|m| warning(&m)));
+        Some(out)
     }
     fn device_view(&self, editor: &Editor, cx: &mut Context<Self>) -> Div {
         let mut delays = card().child(caption("DELAYS IN MILLISECONDS"));
@@ -684,6 +771,19 @@ impl Companion {
         }
         body
     }
+}
+
+/// A chosen input that can't work as saved, or start steps that repeat it.
+pub fn input_warning(activity: &serde_json::Value, d: &model::Device) -> Option<String> {
+    let target = inputs::target(activity, &d.id)?;
+    if !inputs::names(&d.raw).contains(&target) {
+        return Some(format!("“{target}” isn’t one of the inputs set up for {}. Choose another input, or add it in Input switching.", d.name));
+    }
+    inputs::conflict_text(&inputs::conflicts(
+        activity,
+        &d.id,
+        inputs::profile(&d.raw),
+    ))
 }
 
 fn toggle_row(

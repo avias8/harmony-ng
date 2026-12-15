@@ -1,6 +1,7 @@
 //! Configuration drafts. Preserve unedited firmware fields. Re-read before
 //! saving since another controller can edit the same Hub at any time.
 use crate::model::{id, number, text, Activity, Device};
+use hng_desktop::inputs;
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,8 +98,49 @@ impl Draft {
         let members = self.value["deviceIds"].as_array_mut().ok_or(INVALID)?;
         if included {
             members.retain(|v| id(v).as_deref() != Some(key));
+            inputs::set_target(&mut self.value, key, None)?;
         } else {
             members.push(json!(key));
+        }
+        Ok(())
+    }
+    /// Ask for an input on an included device, or leave it alone with `None`.
+    pub fn set_input(&mut self, device: &str, input: Option<&str>) -> Check<()> {
+        if !self.includes(device) {
+            return Err("Include this device before choosing its input.");
+        }
+        inputs::set_target(&mut self.value, device, input)
+    }
+    pub fn input(&self, device: &str) -> Option<&str> {
+        inputs::target(&self.value, device)
+    }
+    pub fn inputs_changed(&self) -> bool {
+        self.kind == Kind::Activity
+            && !inputs::same_targets(self.original.as_ref().unwrap_or(&Value::Null), &self.value)
+    }
+    /// The inputs this draft adds or changes, by device.
+    pub fn new_inputs(&self) -> Vec<(&str, &str)> {
+        let before = self.original.as_ref().unwrap_or(&Value::Null);
+        self.value["inputTargets"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(device, name)| Some((device.as_str(), name.as_str()?)))
+            .filter(|(device, name)| inputs::target(before, device) != Some(*name))
+            .collect()
+    }
+    /// The device owns its list of inputs, and another app can change it
+    /// while this draft is open.
+    pub fn check_inputs(&self, inventory: &Value) -> Check<()> {
+        let rows = inventory.as_array().ok_or(INVALID)?;
+        for (device, name) in self.new_inputs() {
+            let known = rows
+                .iter()
+                .find(|row| id(&row["id"]).as_deref() == Some(device))
+                .is_some_and(|row| inputs::names(row).contains(&name));
+            if !known {
+                return Err("The inputs of a device changed on the Hub. Discard the draft and refresh before choosing an input.");
+            }
         }
         Ok(())
     }
@@ -173,7 +215,11 @@ impl Draft {
             if !number(&self.value["order"]).is_some_and(|v| (1..=99).contains(&v)) {
                 return Err("Choose an order from 1 to 99.");
             }
-            return Ok(Some(self.value.clone()));
+            let mut body = self.value.clone();
+            if inputs::same_targets(&body, &Value::Null) {
+                body.as_object_mut().ok_or(INVALID)?.remove("inputTargets");
+            }
+            return Ok(Some(body));
         };
         let key = id(&original["id"]).filter(|s| s != "-1").ok_or(INVALID)?;
         let mut same = list.iter().filter(|r| id(&r["id"]).as_ref() == Some(&key));
@@ -185,6 +231,7 @@ impl Draft {
             if ["name", "order", "deviceIds", START, STOP]
                 .iter()
                 .any(|k| current[k] != original[k])
+                || !inputs::same_targets(current, original)
             {
                 return Err(STALE);
             }
@@ -198,6 +245,12 @@ impl Draft {
                 if original[field] != self.value[field] {
                     row[field] = self.value[field].clone();
                 }
+            }
+            if self.inputs_changed() {
+                row["inputTargets"] = match &self.value["inputTargets"] {
+                    Value::Null => json!({}),
+                    map => map.clone(),
+                };
             }
             return Ok((row != *current).then_some(row));
         }
@@ -291,5 +344,68 @@ mod tests {
         );
         draft.value["controlPort"] = json!(2);
         assert_eq!(draft.validate(&latest), Err(STALE));
+    }
+    fn watch(targets: Value) -> Draft {
+        Draft::activity(
+            &Activity::from_row(json!({"id":"2","name":"Watch","type":"Custom","icon":"Default","deviceIds":["1","2"],
+                "startSequence":[{"type":"Command","deviceId":"1","command":"PowerOn"}],"stopSequence":[],"inputTargets":targets}))
+            .unwrap(),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn inputs_are_separate_for_each_device_and_leave_with_it() {
+        let mut draft = watch(json!({"1":"TV"}));
+        let row = draft.value.clone();
+        assert!(draft.set_input("3", Some("TV")).is_err());
+        draft.set_input("2", Some("Game")).unwrap();
+        assert_eq!(draft.new_inputs(), [("2", "Game")]);
+        let mut latest = json!([row]);
+        latest[0]["binding"] = json!("new");
+        let body = draft.validate(&latest).unwrap().unwrap();
+        assert_eq!(body["inputTargets"], json!({"1":"TV","2":"Game"}));
+        assert_eq!(
+            (&body["binding"], &body[START]),
+            (&json!("new"), &row[START])
+        );
+        // "Leave unchanged" sends an empty map. Leaving it out would keep the
+        // old input on the Hub.
+        draft.set_input("2", None).unwrap();
+        draft.set_input("1", None).unwrap();
+        let body = draft.validate(&latest).unwrap().unwrap();
+        assert_eq!(body["inputTargets"], json!({}));
+        let mut draft = watch(json!({"2":"Game"}));
+        draft.toggle("2").unwrap();
+        assert_eq!(draft.input("2"), None);
+        latest[0]["inputTargets"] = json!({"1":"HDMI 1"});
+        assert_eq!(draft.validate(&latest), Err(STALE));
+    }
+    #[test]
+    fn untouched_and_empty_inputs_never_look_like_an_edit() {
+        let mut draft = watch(json!({}));
+        let mut latest = json!([draft.value.clone()]);
+        latest[0].as_object_mut().unwrap().remove("inputTargets");
+        assert_eq!(draft.validate(&latest), Ok(None));
+        draft.set_input("1", Some("TV")).unwrap();
+        draft.set_input("1", None).unwrap();
+        assert!(!draft.inputs_changed());
+        let mut new = Draft::new(1);
+        new.value["name"] = json!("Listen");
+        new.toggle("1").unwrap();
+        new.set_input("1", Some("TV")).unwrap();
+        assert!(new.inputs_changed());
+        new.set_input("1", None).unwrap();
+        let body = new.validate(&json!([])).unwrap().unwrap();
+        assert!(body.get("inputTargets").is_none());
+    }
+    #[test]
+    fn a_new_input_has_to_exist_on_the_device() {
+        let row = |inputs: Value| json!([{"id":"1","name":"TV","inputSwitching":{"mode":"direct","inputs":inputs}}]);
+        let mut draft = watch(json!({"2":"Old name"}));
+        assert!(draft.check_inputs(&row(json!(["HDMI1"]))).is_ok());
+        draft.set_input("1", Some("HDMI1")).unwrap();
+        assert!(draft.check_inputs(&row(json!(["HDMI1"]))).is_ok());
+        assert!(draft.check_inputs(&row(json!(["HDMI2"]))).is_err());
+        assert!(draft.check_inputs(&json!([])).is_err());
     }
 }

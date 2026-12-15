@@ -843,6 +843,17 @@ impl Companion {
                 .child(title(name.clone()).truncate()),
         );
         if hub.admin {
+            if let Some(d) = device.filter(|d| hng_desktop::inputs::listed(&d.raw)) {
+                let key = d.id.clone();
+                head = head.child(button(
+                    "input-switching",
+                    "Input switching",
+                    Style::Normal,
+                    self.may_operate(),
+                    cx,
+                    move |this, _, cx| this.open_inputs(key.clone(), cx),
+                ));
+            }
             head = head.child(icon_button(
                 "edit",
                 "edit",
@@ -1170,6 +1181,7 @@ impl Companion {
     }
     fn details(&self, hub: &Hub, a: &Activity, cx: &mut Context<Self>) -> AnyElement {
         let mut devices = card().child(caption("DEVICES IN THIS ACTIVITY"));
+        let mut warnings = stack().gap_2();
         for (i, k) in a.members.iter().enumerate() {
             let Some(d) = hub.device(k) else { continue };
             let layout = line()
@@ -1190,9 +1202,24 @@ impl Companion {
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(d.name.clone()),
                         )
-                        .child(small(d.detail()).text_size(px(12.)).truncate()),
+                        .child(small(d.detail()).text_size(px(12.)).truncate())
+                        .when_some(
+                            hng_desktop::inputs::target(&a.raw, k)
+                                .filter(|_| !hng_desktop::inputs::names(&d.raw).is_empty()),
+                            |v, input| {
+                                v.child(
+                                    small(format!("Input · {input}"))
+                                        .text_size(px(12.))
+                                        .text_color(theme::live())
+                                        .truncate(),
+                                )
+                            },
+                        ),
                 )
                 .child(glyph("DirectionRight", MUTED, 15.));
+            if let Some(message) = editor::input_warning(&a.raw, d).filter(|_| hub.admin) {
+                warnings = warnings.child(warning(&format!("{}: {message}", d.name)));
+            }
             let key = k.clone();
             devices = devices.child(control(
                 layout,
@@ -1244,7 +1271,8 @@ impl Companion {
         }
         stack()
             .gap_4()
-            .child(devices)
+            .children(self.help_card(hub, a, cx))
+            .child(devices.child(warnings))
             .child(steps)
             .into_any_element()
     }

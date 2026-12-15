@@ -6,6 +6,7 @@ mod api;
 mod demo;
 mod edit;
 mod editor;
+mod help;
 use hng_desktop::icons;
 mod map_view;
 use hng_desktop::{mapper, model};
@@ -168,6 +169,7 @@ struct Companion {
     library: Option<Entity<Panel>>,
     plugins: Option<plugins::Plugins>,
     demo_link: Option<Link>,
+    help: Option<help::Help>,
     mapper: Option<mapper::Draft>,
     demo_maps: std::collections::HashMap<String, Value>,
     pending: Option<&'static str>,
@@ -315,6 +317,7 @@ impl Companion {
             library: None,
             plugins: None,
             demo_link: None,
+            help: None,
             mapper: None,
             demo_maps: Default::default(),
             pending: None,
@@ -353,29 +356,56 @@ impl Companion {
         remote: Option<remotes::Remote>,
         cx: &mut Context<Self>,
     ) {
+        self.show_panel(cx, |link, hub, cx| {
+            Panel::open(link, area, false, hub, remote, cx)
+        })
+    }
+    /// The input settings of one device, also where its current input is set.
+    fn open_inputs(&mut self, device: String, cx: &mut Context<Self>) {
+        self.show_panel(cx, |link, hub, cx| {
+            Panel::inputs(link, false, hub, device, cx)
+        })
+    }
+    /// The demo's Hub, up to date with edits made outside the equipment screens.
+    fn simulated_hub(&mut self) -> Option<Link> {
+        let hub = self.hub.as_ref().filter(|_| self.client.is_none())?;
+        let devices: Vec<_> = hub.devices.iter().map(|d| d.raw.clone()).collect();
+        let activities: Vec<_> = hub.activities.iter().map(|a| a.raw.clone()).collect();
+        let link = self.demo_link.get_or_insert_with(|| {
+            Link::preview(
+                devices.clone(),
+                vec![
+                    "apple-tv".into(),
+                    hng_core::hub::plugins::PS3_BD_REMOTE_ID.into(),
+                ],
+            )
+            .with_activities(activities.clone(), hng_desktop::demo_home::ON_SCREEN)
+        });
+        link.demo_load(devices, activities);
+        Some(link.clone())
+    }
+    fn show_panel(
+        &mut self,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(Link, String, &mut Context<Panel>) -> Panel,
+    ) {
         if !self.may_operate() {
             return;
         }
         let Some(hub) = self.hub.as_ref().filter(|h| h.admin) else {
             return;
         };
+        let (name, unit) = (hub.name.clone(), hub.unit.clone());
         let source = if let Some(client) = self.client.clone() {
-            Link::live(move |call| client.equipment(call)).bound_to(hub.unit.as_deref())
+            Link::live(move |call| client.equipment(call)).bound_to(unit.as_deref())
         } else {
-            self.demo_link
-                .get_or_insert_with(|| {
-                    Link::preview(
-                        hub.devices.iter().map(|d| d.raw.clone()).collect(),
-                        vec![
-                            "apple-tv".into(),
-                            hng_core::hub::plugins::PS3_BD_REMOTE_ID.into(),
-                        ],
-                    )
-                })
-                .clone()
+            let Some(link) = self.simulated_hub() else {
+                return;
+            };
+            link
         };
         let session = self.session;
-        let panel = cx.new(|cx| Panel::open(source, area, false, hub.name.clone(), remote, cx));
+        let panel = cx.new(|cx| build(source, name, cx));
         cx.subscribe(&panel, move |this, entity, ev: &equipment::Event, cx| {
             if this.session != session || this.library.as_ref() != Some(&entity) {
                 return;
@@ -388,6 +418,9 @@ impl Companion {
                         .into_iter()
                         .filter_map(model::Device::from_row)
                         .collect()
+                }
+                if let Some(rows) = panel.demo_activities() {
+                    h.set_activities(rows)
                 }
                 if let Some(hands) = panel.demo_remotes() {
                     h.remotes = hands
@@ -691,6 +724,7 @@ impl Companion {
         self.library = None;
         self.plugins = None;
         self.demo_link = None;
+        self.help = None;
         self.demo_maps.clear();
         self.hub = None;
         self.online = false;
@@ -788,6 +822,7 @@ impl Companion {
         }
         self.follow = self.hub.as_ref().is_some_and(|h| page == h.selected());
         self.page = page;
+        self.help = None;
         self.tab = Tab::Pad;
         self.sidebar = false;
         self.feedback = None;
@@ -865,6 +900,16 @@ impl Companion {
     fn apply_state(&mut self, state: State) {
         let Some(hub) = &mut self.hub else { return };
         hub.state = state;
+        if self
+            .help
+            .as_ref()
+            // Sending the commands again puts the Hub back in its starting phase.
+            .is_some_and(|h| {
+                hub.state.activity != h.activity || !matches!(hub.state.phase, 1 | 2)
+            })
+        {
+            self.help = None;
+        }
         if self.follow
             && self.editor.is_none()
             && self.mapper.is_none()
@@ -1086,7 +1131,9 @@ impl Companion {
                 activity: key.unwrap_or_else(|| "-1".into()),
                 ..Default::default()
             };
+            let notes = self.simulate(&state.activity);
             self.apply_state(state);
+            self.problem = notes.into_iter().next();
             cx.notify();
             return;
         };

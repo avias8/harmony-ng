@@ -234,6 +234,7 @@ impl Client {
             return Ok(json!({"plugins":[],"unsupported":true}));
         }
         reply.map_err(|e|match e{
+            Error::Http(409) if path=="input-position"=>hng_desktop::equipment::SWITCHING.into(),
             Error::Http(409)=>"This item is busy or in use. Check devices, activity steps and button bindings first.".to_string(),
             other=>other.message(),
         })
@@ -541,6 +542,17 @@ impl Client {
         let (route, field, save) = draft.routes();
         let fresh = self.request(route, None)?;
         if let Some(body) = draft.validate(&fresh[field]).map_err(Error::Validation)? {
+            let inputs = draft.inputs_changed();
+            if !draft.new_inputs().is_empty() {
+                // Older firmware ignores inputs without an error.
+                if !hng_desktop::inputs::supported(&self.request("status", None)?) {
+                    return Err(Error::Validation(hng_desktop::inputs::UNSUPPORTED));
+                }
+                draft
+                    .check_inputs(&self.request("inventory", None)?["devices"])
+                    .map_err(Error::Validation)?;
+            }
+            let sent = inputs.then(|| body.clone());
             // A new activity has no ID. Retrying after a lost reply could
             // create a second activity. Only the write can be uncertain.
             self.check_admin(unit)?;
@@ -553,8 +565,45 @@ impl Client {
                 }
                 Err(e) => return Err(e),
             }
+            if let Some(sent) = sent {
+                self.verify_inputs(&sent)
+                    .map_err(|_| Error::SaveUnconfirmed)?;
+            }
         }
         Ok(())
+    }
+    /// Read back the activity whose inputs were just saved. The reply to a
+    /// new activity has no ID, so that one is found by its contents.
+    fn verify_inputs(&self, sent: &Value) -> Result<()> {
+        // The Hub leaves these characters out of the names it stores.
+        let name = |row: &Value| crate::model::text(row, "name").replace(['<', '>'], "");
+        let rows = self.request("activities", None)?["activities"].take();
+        let stored = rows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| {
+                if sent.get("id").is_some() {
+                    crate::model::id(&row["id"]) == crate::model::id(&sent["id"])
+                } else {
+                    name(row) == name(sent) && row["deviceIds"] == sent["deviceIds"]
+                }
+            })
+            .any(|row| hng_desktop::inputs::same_targets(row, sent));
+        stored.then_some(()).ok_or(Error::Invalid)
+    }
+    /// Send the running activity's commands again. Returns the devices that
+    /// only have a power toggle, which the user has to check.
+    pub fn help(&self, activity: &str) -> Result<Vec<crate::help::Question>> {
+        self.request("activity/help", Some(json!({"activity":activity})))
+            .map(|reply| crate::help::questions(&reply))
+    }
+    pub fn help_answer(&self, device: &str, on: bool) -> Result<()> {
+        self.request(
+            "activity/help/answer",
+            Some(json!({"device":device,"on":on})),
+        )
+        .map(|_| ())
     }
 }
 
@@ -856,6 +905,56 @@ pub(crate) mod tests {
             calls
         });
         (Client::new(origin), worker)
+    }
+
+    #[test]
+    fn saving_inputs_checks_the_hub_first_and_reads_the_activity_back() {
+        const OLD: &str = r#"{"activities":[{"id":"2","name":"Watch","deviceIds":["1"],"startSequence":[],"stopSequence":[]}]}"#;
+        const NEW: &str = r#"{"activities":[{"id":"2","name":"Watch","deviceIds":["1"],"startSequence":[],"stopSequence":[],"inputTargets":{"1":"HDMI1"}}]}"#;
+        const CAN: &str = r#"{"hub_id":"desk","role":"admin","capabilities":["input_switching"]}"#;
+        const CANNOT: &str = r#"{"hub_id":"desk","role":"admin"}"#;
+        const USER: &str = r#"{"hub_id":"desk","role":"user","capabilities":["input_switching"]}"#;
+        const TV: &str = r#"{"devices":[{"id":"1","name":"TV","inputSwitching":{"mode":"direct","inputs":["HDMI1"]}}]}"#;
+        const PLAIN: &str = r#"{"devices":[{"id":"1","name":"TV"}]}"#;
+        const ACK: &str = r#"{"ok":true}"#;
+        let unsupported = Err(Error::Validation(hng_desktop::inputs::UNSUPPORTED));
+        for (replies, posts, expected) in [
+            (vec![OLD, CAN, TV, CAN, ACK, CAN, NEW], 1, Some(Ok(()))),
+            (vec![OLD, CAN, TV, CAN, ACK, CAN, OLD], 1, Some(Err(Error::SaveUnconfirmed))),
+            (vec![OLD, CANNOT], 0, Some(unsupported)),
+            (vec![OLD, CAN, PLAIN], 0, None),
+            (vec![OLD, CAN, TV, USER], 0, Some(Err(Error::Rejected))),
+        ] {
+            let rows: Value = serde_json::from_str(OLD).unwrap();
+            let activity = crate::model::Activity::from_row(rows["activities"][0].clone()).unwrap();
+            let mut draft = crate::edit::Draft::activity(&activity).unwrap();
+            draft.set_input("1", Some("HDMI1")).unwrap();
+            let count = replies.len();
+            let (client, worker) = plugin_fixture(replies);
+            let result = client.save(&draft, Some("desk"));
+            match expected {
+                Some(want) => assert_eq!(result, want),
+                None => assert!(matches!(result, Err(Error::Validation(_)))),
+            }
+            let calls = worker.join().unwrap();
+            assert_eq!(calls.len(), count);
+            let sent = calls.iter().filter(|(line, _)| line.starts_with("POST"));
+            assert_eq!(sent.count(), posts);
+        }
+    }
+    #[test]
+    fn help_lists_the_devices_to_check() {
+        let (client, worker) = plugin_fixture(vec![
+            r#"{"ok":true,"toggleDevices":[{"id":"1","name":"TV"},{"id":7},{"name":"x"}]}"#,
+            r#"{"ok":true}"#,
+        ]);
+        let list = client.help("2").unwrap();
+        let names: Vec<_> = list.iter().map(|q| q.name.as_str()).collect();
+        assert_eq!(names, ["TV", "7"]);
+        client.help_answer("1", false).unwrap();
+        let calls = worker.join().unwrap();
+        assert!(calls[0].0.starts_with("POST /api/activity/help "));
+        assert!(calls[1].0.starts_with("POST /api/activity/help/answer "));
     }
 
     #[test]
