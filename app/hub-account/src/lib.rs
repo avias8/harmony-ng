@@ -8,7 +8,7 @@ use zeroize::{Zeroize, Zeroizing};
 pub mod mdns;
 pub mod ram;
 mod vault;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
 pub use vault::Entry as VaultEntry;
 pub use vault::{Profile, SystemVault, Vault};
 
@@ -107,7 +107,7 @@ impl Error {
             Self::Storage => "Windows could not update saved access. Check Credential Manager on this PC.",
             Self::Revoked => "Your Hub session expired or was revoked. Sign in again.",
             Self::Conflict => "This account already has saved access. Use it or forget it before remembering again.",
-            Self::Unconfirmed => "Access was removed from this PC. The Hub could not confirm revocation. Remove the app’s token on the Hub.",
+            Self::Unconfirmed => "Access was removed from this computer. The Hub could not confirm revocation. Remove the app’s token on the Hub.",
             Self::CheckAccount => "Account setup was interrupted. Select the Hub again and check whether sign-in is on before retrying.",
             Self::Cancelled => "Sign-in cancelled. Choose the Hub and try again.",
         }
@@ -425,7 +425,10 @@ pub const STORAGE_ONCE: &str =
 #[cfg(target_os = "android")]
 pub const STORAGE_ONCE: &str =
     "Signed in once. Android could not protect the saved sign-in on this device.";
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(target_os = "macos")]
+pub const STORAGE_ONCE: &str =
+    "Signed in once. Check Keychain access before trying to remember this Hub again.";
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "android")))]
 pub const STORAGE_ONCE: &str =
     "Signed in once. Windows could not save access. Check Credential Manager before trying again.";
 pub const CLEANUP_REQUIRED: &str =

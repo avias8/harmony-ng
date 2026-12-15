@@ -81,9 +81,12 @@ private final class LibrarySession: @unchecked Sendable {
     sheet.titleVisibility = .hidden
     sheet.titlebarAppearsTransparent = true
     let close = { [weak parent,weak sheet] in if let sheet { parent?.endSheet(sheet) } }
-    let content = slot < 0
-      ? AnyView(DeviceLibraryView(request:session.request,close:close))
-      : AnyView(InputMapper(slot:Int(slot),request:session.request,close:close))
+    let content: AnyView
+    switch slot {
+    case -2: content = AnyView(MatterGuide(request: session.request, close: close))
+    case -1: content = AnyView(DeviceLibraryView(request: session.request, close: close))
+    default: content = AnyView(InputMapper(slot: Int(slot), request: session.request, close: close))
+    }
     sheet.contentView = NSHostingView(rootView:content.frame(width:slot < 0 ? 560:850,height:slot < 0 ? 590:680))
     parent.beginSheet(sheet)
   #endif

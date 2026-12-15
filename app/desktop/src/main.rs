@@ -2989,6 +2989,13 @@ fn main() {
                 )
                 .map_err(|error| error.to_string())?;
                 let full = std::env::args_os().any(|arg| arg == "--require-stock-remote");
+                if cfg!(feature = "existing-hub") {
+                    return if full {
+                        Err("Remote software installation is disabled".into())
+                    } else {
+                        Ok(())
+                    };
+                }
                 if full && handset::updates_only() {
                     return Err("Stock remote installation is disabled".into());
                 }

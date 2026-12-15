@@ -22,6 +22,8 @@ required-features = ["companion"]
 [features]
 companion = ["dep:tungstenite"]
 upgrade-only = ["hng-core/remote-update-only"]
+# Existing Hub management and owner-authorized updates only, without a USB handset updater.
+existing-hub = ["upgrade-only"]
 # Windows, macOS and Linux USB setup for stock firmware with existing owner access, plus upgrades.
 owner-setup = ["hng-core/remote-update-only"]
 
@@ -61,6 +63,7 @@ windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi", "W
 hng-input-editor = { path = "../input-editor" }
 hng-apple-passwords = { path = "../apple-passwords" }
 core-foundation = "0.10"
+security-framework = "3.7"
 gpui_platform = { version = "0.3", features = ["font-kit"] }
 
 # Both Linux window systems are opt-in in GPUI 0.3. Without them it starts headless.

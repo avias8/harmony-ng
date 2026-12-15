@@ -15,7 +15,8 @@ use zeroize::Zeroizing;
 pub fn supports_saved(app: App) -> bool {
     cfg!(windows)
         || (cfg!(target_os = "android") && matches!(app, App::Setup))
-        || (cfg!(target_os = "linux") && matches!(app, App::Setup | App::Companion))
+        || (cfg!(any(target_os = "macos", target_os = "linux"))
+            && matches!(app, App::Setup | App::Companion))
 }
 
 pub fn accounts(app: App) -> account::Accounts<'static> {
@@ -23,6 +24,13 @@ pub fn accounts(app: App) -> account::Accounts<'static> {
     if supports_saved(app) {
         return account::Accounts {
             vault: &crate::android_vault::AndroidVault,
+            app,
+        };
+    }
+    #[cfg(target_os = "macos")]
+    if supports_saved(app) {
+        return account::Accounts {
+            vault: &crate::mac_vault::MacVault,
             ..account::desktop(app)
         };
     }
@@ -343,6 +351,8 @@ impl Form {
             content = content.child(info(
                 if cfg!(target_os = "android") {
                     "On a trusted device, Android Keystore can protect a revocable Setup token. Companion signs in separately."
+                } else if cfg!(target_os = "macos") {
+                    "Remember this Hub on a trusted Mac. Keychain saves a revocable app token. Your password stays out of the app’s saved data."
                 } else if cfg!(target_os = "linux") {
                     "On a trusted computer, this app can save a revocable token in your desktop keyring."
                 } else {

@@ -22,7 +22,7 @@ pub(super) struct AccountsPage {
     /// Session carried during this journey only. Never match merely by address.
     active: Option<Session>,
     saved: Vec<Profile>,
-    vault_task: Option<gpui::Task<()>>,
+    vault_task: Option<Task<()>>,
     forget: Option<Profile>,
     others: Vec<DeviceGrant>,
     revoke: Option<DeviceGrant>,
@@ -351,6 +351,7 @@ impl Setup {
         self.accounts.active = grant
     }
     pub fn leave_form(&mut self, cx: &mut Context<Self>) {
+        self.accounts.vault_task = None;
         self.login.reset(cx);
         for field in [&self.plugins.password, &self.plugins.confirm] {
             field.update(cx, |f, cx| f.set_text("", cx));
@@ -386,36 +387,6 @@ impl Setup {
         }
         cx.notify();
     }
-    // Dropping the page cancels delivery of stale keyring results.
-    fn load_saved(&mut self, forget: Option<Profile>, cx: &mut Context<Self>) {
-        let removing = forget.is_some();
-        self.accounts.status = Some(if removing {
-            "Removing saved account..."
-        } else {
-            "Checking saved accounts..."
-        });
-        self.accounts.vault_task = Some(cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move {
-                let api = ui::accounts(CLIENT);
-                if let Some(profile) = forget {
-                    api.forget(&profile)?;
-                }
-                api.profiles()
-            }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.accounts.vault_task = None;
-                match result {
-                    Ok(saved) => {
-                        this.accounts.saved = saved;
-                        this.accounts.status = removing.then_some("Removed from Setup on this computer. The Hub token was left unchanged.");
-                    }
-                    Err(e) => this.accounts.status = Some(e.message()),
-                }
-                cx.notify();
-            });
-        }));
-    }
-
     pub fn account_after_install(&mut self, cx: &mut Context<Self>) {
         let Some(address) = self.install.installed.as_ref().map(|i| i.address.clone()) else {
             return;
@@ -761,6 +732,47 @@ impl Setup {
         }
         cx.notify()
     }
+    // A credential store prompt must never stall discovery or the GPUI event loop.
+    // A new Hub selection resets the form and invalidates this request.
+    fn load_saved(&mut self, remove: Option<Profile>, cx: &mut Context<Self>) {
+        let attempt = self.login.attempt.clone();
+        let removing = remove.is_some();
+        self.accounts.status = Some(if removing {
+            "Removing saved account…"
+        } else {
+            "Checking saved accounts…"
+        });
+        self.accounts.vault_task = Some(cx.spawn(async move |this, cx| {
+            let fence = attempt.clone();
+            let result = cx.background_executor().spawn(async move {
+                let api = ui::accounts(CLIENT);
+                if !fence.active() {
+                    return Err(account::Error::Cancelled);
+                }
+                if let Some(profile) = remove {
+                    api.forget(&profile)?;
+                }
+                api.profiles()
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                if !this.accounts.manage || !this.login.attempt.current(&attempt) {
+                    return;
+                }
+                this.accounts.vault_task = None;
+                this.accounts.status = match result {
+                    Ok(saved) => {
+                        this.accounts.saved = saved;
+                        removing.then_some("Removed from Setup on this computer. The Hub token was left unchanged.")
+                    }
+                    Err(e) => {
+                        this.accounts.saved.clear();
+                        Some(e.message())
+                    }
+                };
+                cx.notify();
+            });
+        }));
+    }
     fn remove_device_access(&mut self, device: DeviceGrant, cx: &mut Context<Self>) {
         if self.is_account_busy()
             || !self.accounts.open()
@@ -852,7 +864,7 @@ impl Setup {
         if self.accounts.saved.is_empty() {
             return section;
         }
-        section=section.child(ui::label("Remembered by Setup on this PC"))
+        section=section.child(ui::label("Remembered by Setup on this computer"))
             .child(ui::info("Forget works offline. To revoke the token on the Hub too, connect and choose Sign out."));
         for (i, p) in self.accounts.saved.iter().cloned().enumerate() {
             let confirm = self.accounts.forget.as_ref() == Some(&p);
@@ -894,7 +906,7 @@ impl Setup {
             return row;
         };
         let subtitle = if a.profile().is_some() {
-            "Remembered on this PC"
+            "Remembered on this computer"
         } else {
             "Signed in once"
         };
@@ -959,7 +971,7 @@ impl Setup {
                 .child(ui::label("Confirm new Hub password"))
                 .child(p.confirm.clone());
             if self.may_remember_new() {
-                body=body.child(ui::info("Only remember on a trusted PC. Setup saves a revocable token. Keep the password in your password manager for your other devices."))
+                body=body.child(ui::info("Only remember on a trusted computer. Setup saves a revocable token. Keep the password in your password manager for your other devices."))
                     .child(div().flex().child(ui::action("create-remember","Create account and remember",cx,|this,cx|this.create_first_account(Mode::Remember,cx))));
             } else {
                 body=body.child(ui::info("Save this password in your password manager to sign in on other devices. Setup will sign in once."));

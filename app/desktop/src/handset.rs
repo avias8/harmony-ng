@@ -116,6 +116,9 @@ pub(crate) fn updates_only() -> bool {
 
 #[cfg(not(target_os = "android"))]
 pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, String> {
+    if cfg!(feature = "existing-hub") {
+        return Err("upgrade_only".to_owned());
+    }
     if updates_only() && !matches!(action, "bundle" | "check" | "install") {
         return Err("upgrade_only".to_owned());
     }
@@ -173,6 +176,9 @@ pub(crate) fn help(code: &str) -> &'static str {
 
 impl Setup {
     pub fn open_handset(&mut self, cx: &mut Context<Self>) {
+        if cfg!(feature = "existing-hub") {
+            return;
+        }
         if let Some(g) = self.upgrade.as_mut() {
             g.attempted = true;
         }
