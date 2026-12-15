@@ -178,7 +178,7 @@ fn stale_selection_or_changed_file_blocks_consent_and_retry_preserves_old_copy()
                     "choice" => this.old_setup = Some(OldSetup::StartFresh),
                     "address" => {
                         if let Some(Page::Saved(s)) = &mut this.stock_backup {
-                            s.selected.target.address = "192.0.2.7".into()
+                            Arc::make_mut(s).selected.target.address = "192.0.2.7".into()
                         }
                     }
                     _ => this.detection = Detection::Found(detect::simulated_hub(None)),
@@ -515,7 +515,12 @@ mod limited_hubs {
 #[cfg(windows)]
 #[test]
 fn windows_backup_stays_on_a_local_drive_and_handles_unicode() {
-    for path in [r"\\Mac\Home\Backup", r"\\server\share", "relative", r"C:\OneDrive - Example"] {
+    for path in [
+        r"\\Mac\Home\Backup",
+        r"\\server\share",
+        "relative",
+        r"C:\OneDrive - Example",
+    ] {
         assert!(backup_root(Some(path.into())).is_err());
     }
     let local = tempfile::tempdir().unwrap();
@@ -527,7 +532,10 @@ fn windows_backup_stays_on_a_local_drive_and_handles_unicode() {
     let blocked = base.join("file in the way");
     std::fs::write(&blocked, "untouched").unwrap();
     let path = backup_root(Some(blocked.clone())).unwrap();
-    assert_eq!(fixture::capture(fixture::Case::NoMetadata, &path, &mut |_| {}).unwrap_err(), export::Error::Local);
+    assert_eq!(
+        fixture::capture(fixture::Case::NoMetadata, &path, &mut |_| {}).unwrap_err(),
+        export::Error::Local
+    );
     assert_eq!(std::fs::read(blocked).unwrap(), b"untouched");
     receipt.verify(fixture::unit()).unwrap();
 }
@@ -629,4 +637,39 @@ fn consent_and_install_stay_separate_across_window_and_display_changes() {
         .unwrap();
         settle(&mut app);
     }
+}
+
+#[test]
+fn queued_continue_cannot_approve_a_reopened_checkpoint() {
+    let mut app = TestAppContext::single();
+    let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+    win.update(&mut app, |v, w, cx| {
+        v.open_on("install-backup-good", w, cx);
+        v.begin_settings_backup(cx);
+    })
+    .unwrap();
+    settle(&mut app);
+    let receipt = win
+        .update(&mut app, |v, _, cx| {
+            let Some(Page::Saved(stale)) = v.stock_backup.take() else {
+                panic!("expected saved preview");
+            };
+            let shown = Arc::new((*stale).clone());
+            v.stock_backup = Some(Page::Saved(shown.clone()));
+            v.continue_displayed(&stale, cx);
+            assert!(matches!(v.stock_backup, Some(Page::Saved(_))));
+            idle(v);
+            v.continue_displayed(&shown, cx);
+            v.continue_displayed(&shown, cx);
+            assert!(matches!(v.stock_backup, Some(Page::Busy(_))));
+            shown.receipt.clone()
+        })
+        .unwrap();
+    settle(&mut app);
+    win.update(&mut app, |v, _, _| {
+        idle(v);
+        assert!(matches!(v.stock_backup, Some(Page::PreviewComplete)));
+    })
+    .unwrap();
+    discard_sample(&receipt);
 }

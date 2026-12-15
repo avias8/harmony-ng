@@ -48,7 +48,7 @@ fn stopped(stop: Stop, saved: Option<PathBuf>) -> Page {
 // cleanup failed. Retain only a folder link in that case.
 pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>) -> Page {
     match result {
-        Ok(receipt) => Page::Saved(Box::new(Saved { selected, receipt, temporary: true })),
+        Ok(receipt) => Page::Saved(Arc::new(Saved { selected, receipt, temporary: true })),
         Err(ToolFailure::SavedWithoutCleanup { path }) => stopped(
             Stop::new("Backup verified • removal unconfirmed",
                 "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying.")

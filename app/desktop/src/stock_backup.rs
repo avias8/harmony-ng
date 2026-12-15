@@ -103,7 +103,7 @@ pub(super) enum Page {
     Failed(Arc<Failure>),
     #[cfg(desktop_owner)]
     Limited(compat::Stage),
-    Saved(Box<Saved>),
+    Saved(Arc<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
     PreviewComplete,
 }
@@ -402,7 +402,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
     }
     drop(session);
     let receipt = result.map_err(backup_problem)?;
-    Ok(Page::Saved(Box::new(Saved {
+    Ok(Page::Saved(Arc::new(Saved {
         selected,
         receipt,
         temporary: false,
@@ -479,7 +479,7 @@ impl Setup {
             .filter(|_| self.install.stop.is_some())
         {
             if approval.matches(&target, self.backend) {
-                self.stock_backup = Some(Page::Saved(Box::new(approval.0.clone())));
+                self.stock_backup = Some(Page::Saved(Arc::new(approval.0.clone())));
                 cx.notify();
             }
             return;
@@ -661,6 +661,14 @@ impl Setup {
         .detach();
     }
 
+    // A queued click must belong to this exact checkpoint, even when a
+    // retry reopens a backup at the same path for the same Hub.
+    fn continue_displayed(&mut self, shown: &Arc<Saved>, cx: &mut Context<Self>) {
+        if matches!(&self.stock_backup, Some(Page::Saved(now)) if Arc::ptr_eq(now, shown)) {
+            self.continue_from_backup(cx);
+        }
+    }
+
     fn continue_from_backup(&mut self, cx: &mut Context<Self>) {
         let Some(Page::Saved(saved)) = &self.stock_backup else {
             return;
@@ -796,7 +804,11 @@ impl Setup {
                 let ready=self.backup_target().is_some_and(|t|saved.selected.matches(&t,self.backend));
                 // A second click in the location of Back up settings can only
                 // stop the wizard. Never put install consent under that pointer.
-                let next=ready.then(||secondary_button("backup-continue","Continue installation",cx,|view,_,cx|view.continue_from_backup(cx)).into_any_element());
+                let shown = saved.clone();
+                let next = ready.then(|| secondary_button(
+                    "backup-continue", "Continue installation", cx,
+                    move |view, _, cx| view.continue_displayed(&shown, cx),
+                ).into_any_element());
                 let address=&saved.selected.target.address;
                 step_layout(narrow,hub_illustration(HubLook::Live),
                     if demo{"Preview backup verified"}else{"Backup complete"},
