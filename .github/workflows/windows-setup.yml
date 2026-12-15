@@ -3,7 +3,7 @@ name: Windows Setup preview
 on:
   push:
     tags: ['setup-v*']
-    branches: ['integration/fork-setup-v4']
+    branches: ['main']
     paths:
       - 'app/desktop/**'
       - 'android-app/android/app/src/main/res/mipmap-*/ic_launcher.png'
@@ -57,7 +57,7 @@ jobs:
         id: plan
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            git merge-base --is-ancestor HEAD origin/integration/fork-setup-v4
+            git merge-base --is-ancestor HEAD origin/main
             if ($LASTEXITCODE) { throw 'Tag must point to the integration history' }
           }
           python -B app/desktop/scripts/windows_release.py plan

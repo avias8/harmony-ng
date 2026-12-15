@@ -15,7 +15,7 @@ class ReleaseTests(unittest.TestCase):
     def test_tag_must_match_app(self):
         ref = f"refs/tags/setup-v{release.setup.VERSION}-rc.1"
         self.assertIn("firmware", release.plan(ref))
-        self.assertIn("firmware", release.plan("refs/heads/integration/fork-setup-v4"))
+        self.assertIn("firmware", release.plan("refs/heads/main"))
         for invalid in ("refs/tags/v4.0.2", "refs/tags/setup-v900.0.0-rc.1",
                         ref[:-1] + "0", ref + "/bad", ref + "\n", ref.split("-rc")[0]):
             with self.subTest(ref=invalid), self.assertRaises(ValueError):

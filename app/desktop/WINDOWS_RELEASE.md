@@ -35,7 +35,7 @@ Setup includes the touchscreen updater. Keep the verified Remote files and Hub f
 
 | Event in avias8/harmony-ng | Result |
 | --- | --- |
-| Relevant push to `integration/fork-setup-v4` *(consolidated development now lives on `main`)* | Windows checks and a candidate ZIP with SHA-256 in Actions for 14 days |
+| Relevant push to `main` | Windows checks and a candidate ZIP with SHA-256 in Actions for 14 days |
 | Manual run, once the workflow is on the default branch | Same candidate, never publishes |
 | New `setup-vX.Y.Z-rc.N` tag on integration history | Rebuild, test, then publish a GitHub **prerelease** with that tag |
 | Tag update, branch push, pull request, or failed check | No publication |
