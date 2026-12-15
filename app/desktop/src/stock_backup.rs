@@ -250,7 +250,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     let host = install::host_at(&selection.target.address)?;
     #[cfg(desktop_owner)]
-    let (private, hosts) = selection.owner_paths()?;
+    let (private, trusted_file) = selection.owner_paths()?;
+    #[cfg(desktop_owner)]
+    let hosts = trusted_file.as_path();
     #[cfg(not(desktop_owner))]
     let (private, hosts) = {
         let key = hng_core::owner_key::ssh_dir()
@@ -271,7 +273,7 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         (key.private_path, hosts)
     };
     let session =
-        ssh::Session::connect_trusted(&host, &private, &hosts).map_err(|e| access_problem(&e))?;
+        ssh::Session::connect_trusted(&host, &private, hosts).map_err(|e| access_problem(&e))?;
     #[cfg(desktop_owner)]
     selection.owner_paths()?;
     Ok(session)
