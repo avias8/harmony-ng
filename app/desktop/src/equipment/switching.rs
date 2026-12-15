@@ -739,6 +739,7 @@ pub enum Exit {
 /// One open list at a time keeps long command sets out of the way.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Picker {
+    Method,
     Command(Slot),
     Direct,
     Activity(String),

@@ -28,6 +28,14 @@ fn inner() -> Div {
         .bg(theme::nav())
 }
 
+const ICON: f32 = if cfg!(target_os = "android") { 48. } else { 32. };
+struct Tip(&'static str);
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        card().p_2().text_color(theme::text()).child(self.0)
+    }
+}
+
 impl Panel {
     fn switch_button(
         &self,
@@ -41,6 +49,48 @@ impl Panel {
         self.button_for(key, label, subject, style, cx, move |s, cx| {
             s.switching_edit(cx, |e, cx| edit(e, cx))
         })
+    }
+    /// A small icon button, so a long list of inputs stays easy to scan.
+    fn entry_button(
+        &self,
+        key: String,
+        art: &'static str,
+        label: &'static str,
+        input: &str,
+        cx: &mut Context<Self>,
+        edit: impl Fn(&mut Editor, &mut Context<Self>) -> Edit + 'static,
+    ) -> AnyElement {
+        let spoken: SharedString = format!("{label} {input}").into();
+        let idle = self.busy.is_none();
+        let role = if idle {
+            AndroidRole::Button
+        } else {
+            AndroidRole::Disabled
+        };
+        line()
+            .id(ElementId::Name(key.into()))
+            .role(Role::Button)
+            .aria_label(spoken.clone())
+            .children(android_node(&spoken, role))
+            .flex_none()
+            .justify_center()
+            .size(px(ICON))
+            .rounded(px(9.))
+            .bg(theme::key())
+            .border_1()
+            .border_color(theme::key())
+            .when(idle, |v| {
+                v.focusable()
+                    .tab_stop(true)
+                    .cursor_pointer()
+                    .focus(|s| s.border_color(rgb(LIGHT)))
+                    .hover(|s| s.border_color(theme::primary()))
+                    .on_click(cx.listener(move |s, _, _, cx| s.switching_edit(cx, &edit)))
+            })
+            .when(!idle, |v| v.opacity(0.5))
+            .tooltip(move |_, cx| cx.new(|_| Tip(label)).into())
+            .child(glyph(art, LIGHT, 15.))
+            .into_any_element()
     }
     fn toggle_picker(&mut self, picker: Picker, cx: &mut Context<Self>) {
         self.query.update(cx, |f, cx| f.set_text("", cx));
@@ -101,6 +151,7 @@ impl Panel {
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.switching_edit(cx, |e, cx| {
                             e.use_method(method, cx);
+                            e.picker = None;
                             Ok(())
                         })
                     }))
@@ -214,31 +265,39 @@ impl Panel {
             .child(format!("{}. {}", i + 1, entry.name));
         let mut actions = row();
         if edit {
-            for (by, label, show) in [
-                (-1, "Move up", i > 0),
-                (1, "Move down", i + 1 < e.form.entries().len()),
+            for (by, art, label, show) in [
+                (-1, "DirectionUp", "Move up", i > 0),
+                (
+                    1,
+                    "DirectionDown",
+                    "Move down",
+                    i + 1 < e.form.entries().len(),
+                ),
             ] {
                 if show {
-                    actions = actions.child(self.switch_button(
+                    actions = actions.child(self.entry_button(
                         format!("shift{key}-{by}"),
+                        art,
                         label,
-                        Some(&entry.name),
-                        Style::Plain,
+                        &entry.name,
                         cx,
                         move |e, _| {
                             e.form.shift(key, by);
                             Ok(())
                         },
                     ));
+                } else {
+                    // Keeps the buttons of every row in the same columns.
+                    actions = actions.child(div().flex_none().size(px(ICON)))
                 }
             }
             if !direct {
                 let name = entry.name.clone();
-                actions = actions.child(self.switch_button(
+                actions = actions.child(self.entry_button(
                     format!("rename{key}"),
+                    "edit",
                     "Rename",
-                    Some(&entry.name),
-                    Style::Plain,
+                    &entry.name,
                     cx,
                     move |e, cx| {
                         e.rename.update(cx, |f, cx| f.set_text(&name, cx));
@@ -247,11 +306,11 @@ impl Panel {
                     },
                 ));
             }
-            actions = actions.child(self.switch_button(
+            actions = actions.child(self.entry_button(
                 format!("drop{key}"),
+                "close",
                 "Remove",
-                Some(&entry.name),
-                Style::Plain,
+                &entry.name,
                 cx,
                 move |e, _| {
                     e.form.remove(key);
@@ -259,11 +318,7 @@ impl Panel {
                 },
             ));
         }
-        if self.wide {
-            inner().child(line().child(label).child(actions))
-        } else {
-            inner().child(label).child(actions)
-        }
+        inner().child(line().child(label).child(actions))
     }
     fn inputs_card(&self, e: &Editor, method: Method, edit: bool, cx: &mut Context<Self>) -> Div {
         let direct = method == Method::Direct;
@@ -287,7 +342,11 @@ impl Panel {
                     e.add.update(cx, |f, cx| f.set_text("", cx));
                     Ok(())
                 });
-            out = out.child(e.add.clone()).child(row().child(add));
+            out = out.child(
+                line()
+                    .child(div().flex_1().min_w_0().child(e.add.clone()))
+                    .child(add),
+            );
         }
         let suggested = e.form.suggestions();
         if !suggested.is_empty() {
@@ -681,8 +740,25 @@ impl Panel {
         let mut methods = card()
             .gap_2()
             .child(heading("How does this device change inputs?"));
+        // Once chosen, the method is only one line until someone changes it.
+        let choosing = form.method.is_none() || e.picker == Some(Picker::Method);
         for method in std::iter::once(None).chain(Method::ALL.map(Some)) {
-            methods = methods.child(self.method_row(method, e, edit, cx));
+            if choosing || method == form.method {
+                methods = methods.child(self.method_row(method, e, edit, cx));
+            }
+        }
+        if edit && form.method.is_some() {
+            methods = methods.child(row().child(self.button(
+                "change-method",
+                if choosing {
+                    "Keep this method"
+                } else {
+                    "Change method or turn off"
+                },
+                Style::Plain,
+                cx,
+                |s, cx| s.toggle_picker(Picker::Method, cx),
+            )));
         }
         out = out.child(methods);
         let dropped = form.dropped().join(", ");

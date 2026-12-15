@@ -143,8 +143,11 @@ it needs in each activity. The Hub works out the key presses and sends them afte
 the activity's start steps. This needs Hub firmware that reports
 `input_switching`. On older firmware the apps ask you to update and change nothing.
 
-1. Select **Input switching** beside a device. In Companion it is also on the
-   device's own page.
+1. Open **Devices** and select **Input switching** beside the device. In
+   Companion it is also under **Edit configuration** on the device's page. It
+   appears for devices that look like a TV, receiver, projector, switch or
+   soundbar, going by the name, type and commands. If yours is missing, add a
+   word like "TV" or "receiver" to its name.
 2. Choose how the device changes inputs.
 
    | Method | Use it when |

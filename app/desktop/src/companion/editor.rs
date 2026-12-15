@@ -13,7 +13,7 @@ use hng_desktop::inputs;
 use serde_json::json;
 
 pub struct Editor {
-    draft: Draft,
+    pub(super) draft: Draft,
     unconfirmed: bool,
     unit: Option<String>,
     name: Entity<TextField>,
@@ -102,6 +102,10 @@ impl Editor {
             }
         }
         Ok(draft)
+    }
+    fn unchanged(&self, cx: &App) -> bool {
+        self.prepared(cx)
+            .is_ok_and(|d| d.original.as_ref() == Some(&d.value))
     }
     fn clear_step(&mut self, cx: &mut Context<Companion>) {
         self.device = None;
@@ -482,6 +486,16 @@ impl Companion {
         out = out.children(input_warning(&editor.draft.value, d).map(|m| warning(&m)));
         Some(out)
     }
+    /// Leave the device editor for its input settings. They save on their own,
+    /// so an unsaved draft here would go stale.
+    pub(super) fn edit_inputs(&mut self, device: String, cx: &mut Context<Self>) {
+        if self.editor.as_ref().is_some_and(|e| !e.unchanged(cx)) {
+            return;
+        }
+        self.editor = None;
+        self.problem = None;
+        self.open_inputs(device, cx)
+    }
     fn device_view(&self, editor: &Editor, cx: &mut Context<Self>) -> Div {
         let mut delays = card().child(caption("DELAYS IN MILLISECONDS"));
         for (field, (_, label, _, max)) in editor.delays.iter().zip(DELAYS) {
@@ -520,6 +534,40 @@ impl Companion {
                 ));
             }
             section = section.child(emitters);
+        }
+        if let Some(original) = editor.draft.original.as_ref().filter(|d| inputs::listed(d)) {
+            let key = text(original, "id").to_owned();
+            let names = inputs::names(original);
+            let clean = editor.unchanged(cx);
+            let free = self.online
+                && self.pending.is_none()
+                && !self.need_sync
+                && !editor.unconfirmed
+                && self.hub.as_ref().is_some_and(|h| !h.state.busy);
+            let about = if !clean {
+                "Save or cancel your changes here first.".to_owned()
+            } else if names.is_empty() {
+                "Let activities switch this device to the right input.".to_owned()
+            } else {
+                names.join("  ·  ")
+            };
+            section = section.child(
+                card()
+                    .child(caption("INPUT SWITCHING"))
+                    .child(small(about))
+                    .child(line().child(button(
+                        "input-switching",
+                        if names.is_empty() {
+                            "Set up inputs"
+                        } else {
+                            "Change inputs"
+                        },
+                        Style::Normal,
+                        clean && free,
+                        cx,
+                        move |this, _, cx| this.edit_inputs(key.clone(), cx),
+                    ))),
+            );
         }
         section
     }

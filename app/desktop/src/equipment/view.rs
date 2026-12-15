@@ -1038,8 +1038,13 @@ impl Panel {
             ))
         }
         if self.link.demo {
-            top = top.child(tag("Preview · Simulated Hub", false))
-        } else if self.wide || !cfg!(target_os = "android") {
+            let label = if self.wide {
+                "Preview · Simulated Hub"
+            } else {
+                "Preview"
+            };
+            top = top.child(tag(label, false))
+        } else if self.wide {
             top = top.child(note(self.hub.clone()).truncate())
         }
         top = top.child(div().flex_1());
@@ -1096,7 +1101,7 @@ impl Panel {
             .p_4()
             .gap_3()
             .child(top)
-            .when(cfg!(target_os = "android") && !self.wide && !self.link.demo, |v| {
+            .when(!self.wide && !self.link.demo, |v| {
                 v.child(note(self.hub.clone()).truncate())
             });
         if let Some(msg) = self.busy {

@@ -340,6 +340,23 @@ mod tests {
             .clone()
     }
     #[test]
+    fn input_setup_opens_from_the_device_editor_without_losing_a_draft() {
+        let mut cx = TestAppContext::single();
+        let win = app(&mut cx);
+        win.update(&mut cx, |app, w, cx| {
+            app.page = Page::Device("1".into());
+            app.open_editor(false, w, cx);
+            app.editor.as_mut().unwrap().draft.value["hideOnRemote"] = serde_json::json!(true);
+            app.edit_inputs("1".into(), cx);
+            assert!(app.editor.is_some() && app.library.is_none());
+            app.editor = None;
+            app.open_editor(false, w, cx);
+            app.edit_inputs("1".into(), cx);
+            assert!(app.editor.is_none() && app.library.is_some());
+        })
+        .unwrap();
+    }
+    #[test]
     fn the_demo_carries_inputs_between_both_editors_and_activities() {
         let mut cx = TestAppContext::single();
         let win = app(&mut cx);

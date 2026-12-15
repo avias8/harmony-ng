@@ -843,17 +843,6 @@ impl Companion {
                 .child(title(name.clone()).truncate()),
         );
         if hub.admin {
-            if let Some(d) = device.filter(|d| hng_desktop::inputs::listed(&d.raw)) {
-                let key = d.id.clone();
-                head = head.child(button(
-                    "input-switching",
-                    "Input switching",
-                    Style::Normal,
-                    self.may_operate(),
-                    cx,
-                    move |this, _, cx| this.open_inputs(key.clone(), cx),
-                ));
-            }
             head = head.child(icon_button(
                 "edit",
                 "edit",

@@ -69,11 +69,95 @@ pub fn supported(status: &Value) -> bool {
 pub fn offered(device: &Value) -> bool {
     device["type"] != "HomeAssistant"
 }
-/// Worth offering in a device list. Matter buttons stand for actions, not for
-/// equipment. A hidden device still counts: activities keep using it.
+/// What a name says about a device: equipment with inputs to choose between,
+/// something that only plays or controls, or nothing useful.
+fn described(words: &str) -> Option<bool> {
+    const WITHOUT: &[&str] = &[
+        "appletv", "firetv", "firestick", "googletvstreamer", "tvbox", "tvstick", "iptv",
+        "chromecast", "shield", "roku", "streamer", "streaming", "mediaplayer", "playstation",
+        "xbox", "nintendo", "wii", "console", "bluray", "dvd", "vcr", "cdplayer", "turntable",
+        "cablebox", "settop", "satellite", "satreceiver", "tivo", "dvr", "directv", "comcast",
+        "xfinity", "humax", "thermostat", "airco", "projectorscreen", "projectionscreen",
+        "harmonymatter", "matterbuttons", "homeassistant",
+    ];
+    const WITH: &[&str] = &[
+        "television", "fernseher", "receiver", "reciever", "amplifier", "soundbar", "projector",
+        "projektor", "beamer",
+    ];
+    // These win over the names above: a Roku TV is a television, and a home
+    // theater has inputs even when it also plays discs.
+    const SURE: &[&str] = &[
+        "rokutv", "hometheat", "homecinema", "hdmiswitch", "avswitch", "videoswitch",
+    ];
+    let whole = plain(words);
+    let has = |list: &[&str]| list.iter().any(|w| whole.contains(w));
+    let parts = || words.split(|c: char| !c.is_ascii_alphanumeric());
+    if has(SURE) {
+        return Some(true);
+    }
+    // Whole words only, because an Ambilight TV is still a TV.
+    let fixture = |w: &str| {
+        ["light", "lights", "lamp", "blind", "blinds", "fan"]
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(w))
+    };
+    if has(WITHOUT) || parts().any(fixture) {
+        return Some(false);
+    }
+    let word = |w: &str| {
+        let w = w.to_ascii_lowercase();
+        let w = w.trim_end_matches(|c: char| c.is_ascii_digit());
+        w.ends_with("tv") || ["avr", "amp", "preamp", "monitor"].contains(&w)
+    };
+    (has(WITH) || parts().any(word)).then_some(true)
+}
+/// Whether to offer input setup: televisions, receivers, projectors and other
+/// equipment with inputs of its own. Most devices are stored only as "IR", so
+/// the name comes first and the commands decide when nothing else does.
+/// A device that is already set up always qualifies. So does a hidden one,
+/// because activities keep using it.
 pub fn listed(device: &Value) -> bool {
-    let matter = device["plugin"] == "harmony-matter" || device["type"] == "plugin:harmony-matter";
-    offered(device) && !matter
+    if !offered(device) {
+        return false;
+    }
+    let own = device["plugin"].as_str().is_none_or(str::is_empty);
+    let hdmi = commands(device)
+        .filter(|c| looks_direct(c) && plain(c).contains("hdmi"))
+        .count();
+    if device["inputSwitching"].is_object() || (own && hdmi >= 2) {
+        return true;
+    }
+    let kind = text(device, "type");
+    // The Hub website's own type names don't match its archive, so only
+    // these say anything about the device.
+    let kind = match plain(kind).as_str() {
+        "audio" | "audioreceiver" => Some(true),
+        "amplifier" | "gameconsole" | "lighting" => None,
+        _ => described(kind),
+    };
+    let model = format!("{} {}", text(device, "manufacturer"), text(device, "model"));
+    described(text(device, "name"))
+        .or(kind)
+        .or_else(|| described(text(device, "plugin")))
+        .or_else(|| described(&model))
+        .unwrap_or_else(|| has_inputs(device))
+}
+/// Several inputs of its own, or an input button on something without disc or
+/// recorder buttons. Players can have an input button that isn't for this.
+fn has_inputs(device: &Value) -> bool {
+    let names: Vec<String> = commands(device).map(plain).collect();
+    let any = |words: &[&str]| names.iter().any(|n| words.contains(&n.as_str()));
+    let direct = commands(device).filter(|c| looks_direct(c)).count();
+    let plays = any(&[
+        "eject",
+        "openclose",
+        "discmenu",
+        "topmenu",
+        "popupmenu",
+        "dvr",
+        "mylist",
+    ]);
+    direct >= 2 || (!plays && (direct == 1 || commands(device).any(looks_like_opener)))
 }
 /// The Hub's rule for input and command names in a profile.
 pub fn valid_name(s: &str) -> bool {
@@ -597,5 +681,53 @@ mod tests {
         assert!(!offered(&json!({"type":"HomeAssistant"})));
         assert!(listed(&json!({"type":"TV","hideOnRemote":true})));
         assert!(!listed(&json!({"plugin":"harmony-matter"})));
+    }
+    #[test]
+    fn offers_setup_only_for_equipment_with_inputs() {
+        let ir = |name: &str, commands: &str| {
+            let commands: Vec<_> = commands.split_whitespace().collect();
+            json!({"type":"IR","name":name,"commands":commands})
+        };
+        for d in [
+            ir("TCL 65R646", "PowerToggle Input HDMI1 HDMI2 Home OK"),
+            ir("TCL 85S450G", "Guide Record Source VolumeUp Netflix"),
+            ir("Living Room TV", "PowerToggle"),
+            ir("Reciever", "VolumeUp"),
+            ir("BenQ projector", "PowerOn"),
+            ir("Den", "InputHdmi1 InputHdmi2 InputAux"),
+            ir("HDMI switch", "1 2 3"),
+            ir("Roku TV", "Home"),
+            ir("Philips Ambilight TV", "Home"),
+            ir("Sony DVD home theater", "Eject"),
+            ir("Roku 5207", "InputHdmi1 InputHdmi2 Home"),
+            json!({"type":"Television","name":"Bedroom"}),
+            json!({"type":"Audio","name":"Downstairs"}),
+            json!({"type":"IR","name":"Upstairs","manufacturer":"Epson","model":"Projector 5050"}),
+            json!({"type":"TV","hideOnRemote":true}),
+        ] {
+            assert!(listed(&d), "{d}");
+        }
+        for d in [
+            ir("Apple TV", "Menu Select Home"),
+            ir("Amazon Fire TV", "Home Input"),
+            ir("DirecTV HR44", "Guide Record Input"),
+            ir("PlayStation 5", "Home"),
+            ir("Sony Blu-ray", "Eject TopMenu Input"),
+            ir("Pioneer 320", "Eject Input"),
+            ir("Ceiling fan", "PowerToggle Speed1"),
+            ir("TV light", "PowerToggle"),
+            ir("AC unit", "PowerToggle Mode Timer"),
+            json!({"type":"plugin:apple-tv","name":"Upstairs","plugin":"apple-tv"}),
+            json!({"type":"IR","name":"Bedroom","plugin":"roku-ecp","commands":["InputHDMI1","InputHDMI2"]}),
+            json!({"type":"Console","name":"Games","commands":["Home"]}),
+            json!({"plugin":"harmony-matter","name":"Buttons"}),
+            json!({"type":"HomeAssistant","name":"Living Room TV"}),
+        ] {
+            assert!(!listed(&d), "{d}");
+        }
+        // Setup that exists must stay reachable, whatever the device is called.
+        let mut player = ir("Blu-ray", "Eject Source");
+        player["inputSwitching"] = json!({"mode":"direct","inputs":["Source"]});
+        assert!(listed(&player));
     }
 }
