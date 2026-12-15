@@ -1,6 +1,6 @@
 {
-  "version": "3.1.0",
+  "version": "4.0.4",
   "ota_installable": true,
   "channel": "stable",
-  "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v3.1.0"
+  "release_url": "https://github.com/avias8/harmony-ng/releases/tag/hub-v4.0.4"
 }
