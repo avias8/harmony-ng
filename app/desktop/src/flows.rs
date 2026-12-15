@@ -236,6 +236,13 @@ impl Setup {
         self.disconnect_accounts(cx);
         self.flow = Some(flow);
         self.step = 0;
+        #[cfg(desktop_owner)]
+        if matches!(flow, Flow::Update | Flow::Recover) {
+            self.reset_owner(cx);
+            self.maintain.info = None;
+            self.maintain.problem = None;
+            self.maintain.looking = false;
+        }
         if flow == Flow::Update {
             self.upgrade = None;
             self.managing = false;
@@ -742,6 +749,15 @@ impl Setup {
                 .child(field_label("Selected Hub"))
                 .child(typed.clone());
         }
+        #[cfg(desktop_owner)]
+        let needs_files =
+            matches!(flow, Flow::Update | Flow::Recover) && self.backend == Backend::Usb;
+        #[cfg(not(desktop_owner))]
+        let needs_files = false;
+        #[cfg(desktop_owner)]
+        if needs_files && !looking {
+            content = content.child(self.owner_controls(cx));
+        }
         if self.accounts.manage {
             content = content.child(self.saved_hubs(cx));
         }
@@ -815,7 +831,7 @@ impl Setup {
                 primary_button(
                     "continue",
                     "Continue",
-                    !typed.is_empty() && !looking,
+                    !typed.is_empty() && !looking && !(needs_files && self.missing_stock_key),
                     cx,
                     |this, _, cx| this.look_at_hub(cx),
                 ),
@@ -834,17 +850,38 @@ impl Setup {
             return;
         }
         let address = self.maintain.address.read(cx).text().trim().to_owned();
+        #[cfg(desktop_owner)]
+        if self.backend == Backend::Usb && self.missing_stock_key {
+            return;
+        }
         if address.is_empty() || self.maintain.looking {
             return;
         }
         self.maintain.looking = true;
         self.maintain.problem = None;
         let backend = self.backend;
+        let flow = self.flow;
+        let requested = address.clone();
+        #[cfg(desktop_owner)]
+        let owner = self.owner.key.clone().zip(self.owner.hosts.clone());
+        #[cfg(desktop_owner)]
+        let generation = self.owner.generation.clone();
         let task = cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
                 .spawn(async move {
-                    maintain::look(backend, &address).map(|info| {
+                    #[cfg(desktop_owner)]
+                    let access = owner
+                        .filter(|_| backend == Backend::Usb)
+                        .map(|(key, hosts)| install::selected_ssh(key, hosts))
+                        .transpose()?;
+                    maintain::look(
+                        backend,
+                        &address,
+                        #[cfg(desktop_owner)]
+                        access,
+                    )
+                    .map(|info| {
                         let lists = (
                             maintain::setup_backups(backend, &info),
                             maintain::switch_backups(backend, &info),
@@ -856,6 +893,18 @@ impl Setup {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                #[cfg(desktop_owner)]
+                if !Arc::ptr_eq(&generation, &this.owner.generation) {
+                    return;
+                }
+                if this.flow != flow || this.backend != backend || !this.maintain.looking {
+                    return;
+                }
+                if this.maintain.address.read(cx).text().trim() != requested {
+                    this.maintain.looking = false;
+                    cx.notify();
+                    return;
+                }
                 this.hub_found(found, cx);
             })
             .ok();
@@ -970,6 +1019,8 @@ impl Setup {
             other => other.clone(),
         });
         let target = maintain::Target {
+            #[cfg(desktop_owner)]
+            access: info.access,
             unit: info.unit,
             address: info.address,
             job,
@@ -1609,7 +1660,13 @@ impl Setup {
             return;
         }
         let backend = self.backend;
-        let found = maintain::look(backend, "192.168.1.50").map(|info| {
+        let found = maintain::look(
+            backend,
+            "192.168.1.50",
+            #[cfg(desktop_owner)]
+            None,
+        )
+        .map(|info| {
             let lists = (
                 maintain::setup_backups(backend, &info),
                 maintain::switch_backups(backend, &info),

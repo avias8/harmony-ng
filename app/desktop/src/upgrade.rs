@@ -60,6 +60,8 @@ impl Guide {
         Some(Self {
             stage: Stage::Matter,
             target: Target {
+                #[cfg(desktop_owner)]
+                access: info.access.clone(),
                 address: info.address.clone(),
                 unit: info.unit,
                 job: Job::Update,
@@ -389,6 +391,8 @@ mod tests {
     fn upgrade_guide_is_bound_to_the_hub_and_version() {
         let address = "192.168.1.50";
         let info = HubInfo {
+            #[cfg(desktop_owner)]
+            access: None,
             address: address.into(),
             unit: None,
             tag: String::new(),

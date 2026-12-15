@@ -130,7 +130,8 @@ fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static s
         return Err("Choose the private key without the .pub extension.");
     }
     #[cfg(windows)]
-    if !stock_backup::fixed_drive(key) || hosts.is_some_and(|path| !stock_backup::fixed_drive(path)) {
+    if !stock_backup::fixed_drive(key) || hosts.is_some_and(|path| !stock_backup::fixed_drive(path))
+    {
         return Err("Use local owner files on a fixed Windows drive. Network and Parallels shared folders are unsupported.");
     }
     let a = revision(key)
@@ -166,9 +167,9 @@ impl Setup {
         self.reset_mobile_owner();
         #[cfg(not(target_os = "android"))]
         {
-            self.owner = if self.flow == Some(Flow::Install)
-                && self.backend == Backend::Usb
-                && self.found().is_some_and(supported)
+            self.owner = if self.backend == Backend::Usb
+                && (matches!(self.flow, Some(Flow::Update | Flow::Recover))
+                    || (self.flow == Some(Flow::Install) && self.found().is_some_and(supported)))
             {
                 Choices::defaults()
             } else {
@@ -195,6 +196,12 @@ impl Setup {
             cx.notify();
             return;
         }
+        let flow = self.flow;
+        if !matches!(flow, Some(Flow::Install | Flow::Update | Flow::Recover))
+            || (flow != Some(Flow::Install) && self.maintain.looking)
+        {
+            return;
+        }
         let generation = self.owner.generation.clone();
         let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
@@ -218,7 +225,8 @@ impl Setup {
             };
             let _ = this.update(cx, |view, cx| {
                 if !Arc::ptr_eq(&generation, &view.owner.generation)
-                    || view.flow != Some(Flow::Install)
+                    || view.flow != flow
+                    || (flow != Some(Flow::Install) && view.maintain.looking)
                     || view.step != CONNECT
                     || view.backend != Backend::Usb
                 {
@@ -239,16 +247,18 @@ impl Setup {
 
     #[cfg(not(target_os = "android"))]
     pub(super) fn owner_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(hub) = self
-            .found()
-            .filter(|h| matches!(h.system, System::Stock { .. }))
-        else {
-            return div().into_any_element();
-        };
         let demo = self.backend == Backend::Simulated;
-        if let Some(reason) = issue(hub).filter(|_| !demo) {
-            return notice_card(theme::warning(), "Installation unavailable", reason)
-                .into_any_element();
+        if self.flow == Some(Flow::Install) {
+            let Some(hub) = self
+                .found()
+                .filter(|h| matches!(h.system, System::Stock { .. }))
+            else {
+                return div().into_any_element();
+            };
+            if let Some(reason) = issue(hub).filter(|_| !demo) {
+                return notice_card(theme::warning(), "Installation unavailable", reason)
+                    .into_any_element();
+            }
         }
         let mut rows = div().flex().flex_col().gap_2();
         for (id, label, key, path) in [
@@ -276,7 +286,11 @@ impl Setup {
         } else {
             self.owner
                 .problem()
-                .unwrap_or("Files selected. Access will be checked after Wi-Fi.")
+                .unwrap_or(if self.flow == Some(Flow::Install) {
+                    "Files selected. Access will be checked after Wi-Fi."
+                } else {
+                    "Setup checks the existing host record and leaves both files unchanged."
+                })
         };
         rows.child(
             div()

@@ -2948,6 +2948,7 @@ fn main() {
     if std::env::args_os().any(|arg| arg == "--check-bundle") {
         if std::env::args_os().any(|arg| arg == "--require-owner-setup")
             && !cfg!(all(
+                desktop_owner,
                 feature = "owner-setup",
                 not(feature = "upgrade-only"),
                 remote_photos

@@ -248,10 +248,20 @@ fn not_an_install_phase(phase: Phase) -> Stop {
 }
 
 /// What the SSH phases need: this computer's key, the host key file and the Harmony-NG folder.
+#[derive(Clone)]
 pub(crate) struct SshSetup {
+    #[cfg(desktop_owner)]
+    revision: crate::owner_files::Files,
     pub key: PathBuf,
     pub known_hosts: PathBuf,
     pub folder: PathBuf,
+}
+
+#[cfg(desktop_owner)]
+impl std::fmt::Debug for SshSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("verified owner files")
+    }
 }
 
 pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
@@ -278,6 +288,8 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
         )
     })?;
     Ok(SshSetup {
+        #[cfg(desktop_owner)]
+        revision: crate::owner_files::files(Some(&key.private_path), Some(&known_hosts))?,
         key: key.private_path,
         known_hosts,
         folder,
@@ -289,8 +301,16 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
 #[cfg(desktop_owner)]
 fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     let (key, known_hosts) = receipt.owner_paths()?;
+    selected_ssh(key, known_hosts)
+}
+
+/// Capture file identities on the worker that opens the SSH connection.
+#[cfg(desktop_owner)]
+pub(crate) fn selected_ssh(key: PathBuf, known_hosts: PathBuf) -> Result<SshSetup, Stop> {
+    let revision = crate::owner_files::files(Some(&key), Some(&known_hosts))?;
     let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
     Ok(SshSetup {
+        revision,
         key,
         known_hosts,
         folder,
@@ -302,7 +322,54 @@ fn install_ssh(_: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     ssh_setup()
 }
 
+#[cfg(all(test, desktop_owner))]
+#[test]
+fn reconnect_rejects_changed_owner_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("private");
+    let known_hosts = dir.path().join("known_hosts");
+    for path in [&key, &known_hosts] {
+        std::fs::write(path, "fixture").unwrap();
+    }
+    let setup = SshSetup {
+        revision: crate::owner_files::files(Some(&key), Some(&known_hosts)).unwrap(),
+        key,
+        known_hosts,
+        folder: dir.path().to_owned(),
+    };
+    setup.confirm_files().unwrap();
+    assert_eq!(format!("{setup:?}"), "verified owner files");
+    std::fs::write(&setup.known_hosts, "changed trust").unwrap();
+    assert!(setup.confirm_files().is_err());
+}
+
 impl SshSetup {
+    #[cfg(desktop_owner)]
+    fn confirm_files(&self) -> Result<(), SshError> {
+        let files = crate::owner_files::files(Some(&self.key), Some(&self.known_hosts));
+        if files.ok() == Some(self.revision) {
+            return Ok(());
+        }
+        Err(SshError::Local(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "The owner files changed. Select this Hub and verify the files again.",
+        )))
+    }
+
+    /// Upgrade, recovery and ancillary checks must never learn a new host
+    /// key in the public owner builds, including after a reboot.
+    pub(crate) fn connect_existing(&self, host: &Host) -> Result<ssh::Session, SshError> {
+        #[cfg(desktop_owner)]
+        {
+            self.confirm_files()?;
+            let session = ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?;
+            self.confirm_files()?;
+            Ok(session)
+        }
+        #[cfg(not(desktop_owner))]
+        ssh::Session::connect(host, &self.key, &self.known_hosts)
+    }
+
     fn connect_install(
         &self,
         host: &Host,
@@ -424,7 +491,8 @@ impl Target {
         let wifi = current.wifi.as_ref().filter(|w| w.is_connected());
         if current.unit != Some(self.unit()?)
             || !matches!(current.system, System::Stock { .. })
-            || (cfg!(any(target_os = "linux", target_os = "android")) && !current.standard_stock_hub())
+            || (cfg!(any(target_os = "linux", target_os = "android"))
+                && !current.standard_stock_hub())
             || wifi.and_then(|w| w.address.as_ref()) != Some(&self.address)
         {
             return Err(identity_stop());
@@ -762,9 +830,8 @@ fn deploy_harmony(
         },
         // the switch wrote these images: nothing to compare
         kernel_check: false,
-        // A user-selected Windows trust file is read-only.
-        known_hosts: (!cfg!(desktop_owner))
-            .then(|| setup.known_hosts.clone()),
+        // A user-selected trust file is read-only.
+        known_hosts: (!cfg!(desktop_owner)).then(|| setup.known_hosts.clone()),
     };
 
     progress("connecting over SSH".to_owned());
@@ -908,7 +975,14 @@ pub(crate) fn ssh_stop(error: &SshError) -> Stop {
                 "{error}. Use the computer and owner key already authorized for this Hub."
             ),
         ),
-        SshError::KnownHostsFile { .. } | SshError::Key { .. } | SshError::Local(_) => Stop::new(
+        #[cfg(desktop_owner)]
+        SshError::KnownHostsFile { .. } => Stop::new(
+            "No trusted Hub record",
+            "Choose the known_hosts file that already identifies this Hub at its current address. Setup cannot add a new record.",
+        ).with_diagnostic(crate::stock_backup::Diagnostic::TrustMissing),
+        #[cfg(not(desktop_owner))]
+        SshError::KnownHostsFile { .. } => Stop::new("Check the trusted hosts file", format!("{error}.")),
+        SshError::Key { .. } | SshError::Local(_) => Stop::new(
             "This computer's SSH files cannot be used",
             format!("{error}."),
         ),

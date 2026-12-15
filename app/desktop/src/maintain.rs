@@ -82,6 +82,8 @@ impl Job {
 /// The Hub and the job.
 #[derive(Debug, Clone)]
 pub struct Target {
+    #[cfg(desktop_owner)]
+    pub(crate) access: Option<install::SshSetup>,
     pub unit: Option<UnitId>,
     pub address: String,
     pub job: Job,
@@ -90,6 +92,8 @@ pub struct Target {
 /// A Hub on the network, as the app found it before the work.
 #[derive(Debug, Clone)]
 pub struct HubInfo {
+    #[cfg(desktop_owner)]
+    pub(crate) access: Option<install::SshSetup>,
     pub unit: Option<UnitId>,
     pub address: String,
     /// Its Wi-Fi MAC as 12 hex digits (the setup backups' names), else its address.
@@ -185,10 +189,16 @@ fn compatible_markers(markers: &str) -> bool {
 }
 
 /// Looks at the Hub over SSH: what it runs. Blocking.
-pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
+pub fn look(
+    backend: Backend,
+    address: &str,
+    #[cfg(desktop_owner)] access: Option<install::SshSetup>,
+) -> Result<HubInfo, Stop> {
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_millis(800));
         return Ok(HubInfo {
+            #[cfg(desktop_owner)]
+            access: None,
             unit: None,
             address: address.to_owned(),
             tag: "001122aabbcc".to_owned(),
@@ -198,10 +208,10 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
             version: Some("4.0.0".to_owned()),
         });
     }
-    let host = install::host_at(address)?;
-    let setup = install::ssh_setup()?;
-    let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
-        .map_err(|e| install::ssh_stop(&e))?;
+    #[cfg(desktop_owner)]
+    let (mut session, setup) = connect_selected(address, access.as_ref())?;
+    #[cfg(not(desktop_owner))]
+    let (mut session, _) = connect(address)?;
     let run = |session: &mut ssh::Session, command: &str| {
         session
             .exec(command, b"", Duration::from_secs(30))
@@ -236,6 +246,8 @@ pub fn look(backend: Backend, address: &str) -> Result<HubInfo, Stop> {
     let tag = config_backup::hub_tag(&mut session)
         .map_err(|e| Stop::new("The Hub did not answer", format!("{e}.")))?;
     Ok(HubInfo {
+        #[cfg(desktop_owner)]
+        access: Some(setup),
         unit: UnitId::from_session(&mut session).map_err(|e| install::ssh_stop(&e))?,
         address: address.to_owned(),
         tag,
@@ -469,19 +481,40 @@ pub fn run(
     }
 }
 
+#[cfg(desktop_owner)]
+fn connect_selected(
+    address: &str,
+    selected: Option<&install::SshSetup>,
+) -> Result<(ssh::Session, install::SshSetup), Stop> {
+    let access = selected.ok_or_else(install::identity_stop)?;
+    let host = install::host_at(address)?;
+    let session = access
+        .connect_existing(&host)
+        .map_err(|e| install::ssh_stop(&e))?;
+    Ok((session, access.clone()))
+}
+
+impl Target {
+    fn connect(&self) -> Result<(ssh::Session, install::SshSetup), Stop> {
+        #[cfg(desktop_owner)]
+        return connect_selected(&self.address, self.access.as_ref());
+        #[cfg(not(desktop_owner))]
+        connect(&self.address)
+    }
+}
+
 pub(crate) fn connect(address: &str) -> Result<(ssh::Session, install::SshSetup), Stop> {
     let host = install::host_at(address)?;
     let setup = install::ssh_setup()?;
-    let session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+    let session = setup
+        .connect_existing(&host)
         .map_err(|e| install::ssh_stop(&e))?;
     Ok((session, setup))
 }
 
 /// A version string alone cannot distinguish a fork from an upstream release.
 fn fork_files_match(report: &str) -> bool {
-    let Ok(pins) =
-        serde_json::from_str::<serde_json::Value>(install::bundle_manifest())
-    else {
+    let Ok(pins) = serde_json::from_str::<serde_json::Value>(install::bundle_manifest()) else {
         return false;
     };
     let mut rows = report.lines();
@@ -504,7 +537,7 @@ fn fork_files_match(report: &str) -> bool {
 }
 
 pub(crate) fn verify_fork(target: &Target) -> Result<(), Stop> {
-    let (mut session, _) = connect(&target.address)?;
+    let (mut session, _) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
@@ -525,7 +558,12 @@ pub(crate) fn verify_fork(target: &Target) -> Result<(), Stop> {
 /// The Hub answers SSH and runs what the job needs: the 6.18 system (and Harmony-NG for the
 /// setup restore).
 fn reach(target: &Target) -> Result<Ran, Stop> {
-    let info = look(Backend::Usb, &target.address)?;
+    let info = look(
+        Backend::Usb,
+        &target.address,
+        #[cfg(desktop_owner)]
+        target.access.clone(),
+    )?;
     if info.unit.is_none() || info.unit != target.unit {
         return Err(install::identity_stop());
     }
@@ -577,7 +615,7 @@ fn reach(target: &Target) -> Result<Ran, Stop> {
 }
 
 fn back_up_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
-    let (mut session, setup) = connect(&target.address)?;
+    let (mut session, setup) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
@@ -602,7 +640,7 @@ fn back_up_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
 /// The kernel and root file system: written where they differ from this release's, then the
 /// restart and the wait for the Hub.
 fn update_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
-    let (mut session, setup) = connect(&target.address)?;
+    let (mut session, setup) = target.connect()?;
     let images = system::Files::in_folder(&setup.folder)
         .load()
         .map_err(|e| install::system_stop(&e))?;
@@ -641,7 +679,8 @@ fn update_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     let host = install::host_at(&target.address)?;
     let (mut back, kernel) = system::wait_back(
         &mut || {
-            ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+            setup
+                .connect_existing(&host)
                 .map(|s| Box::new(s) as Box<dyn Remote>)
         },
         &mut std::thread::sleep,
@@ -707,7 +746,7 @@ fn update_stop(error: &SystemError) -> Stop {
 
 /// Harmony-NG brought to this release: only the files that differ.
 fn update_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
-    let (mut session, setup) = connect(&target.address)?;
+    let (mut session, setup) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
@@ -718,7 +757,7 @@ fn update_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
         stock_setup: StockSetup::Keep,
         // the Hub's system must be this release's now: the deploy checks it
         kernel_check: true,
-        known_hosts: Some(setup.known_hosts.clone()),
+        known_hosts: (!cfg!(desktop_owner)).then(|| setup.known_hosts.clone()),
     };
     let mut last = None;
     let mut words = |stage: deploy::Stage| {
@@ -761,7 +800,7 @@ fn restore_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     else {
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
-    let (mut session, setup) = connect(&target.address)?;
+    let (mut session, setup) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
@@ -812,7 +851,7 @@ fn reset_login(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran,
     };
     reset_auth::validate(action).map_err(|e| Stop::new("Check the new account", e.to_string()))?;
     progress("updating Hub sign-in over SSH".to_owned());
-    let (mut session, _) = connect(&target.address)?;
+    let (mut session, _) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
@@ -834,7 +873,7 @@ fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, S
     let Job::Rollback { backup: dir } = &target.job else {
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
-    let (mut session, setup) = connect(&target.address)?;
+    let (mut session, setup) = target.connect()?;
     let unit = recovery_unit(&mut session)?;
     if Some(unit) != target.unit || UnitId::from_backup(dir) != Some(unit) {
         return Err(install::identity_stop());
@@ -845,7 +884,8 @@ fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, S
     let done = rollback::rollback(
         &mut session,
         &mut || {
-            ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+            setup
+                .connect_existing(&host)
                 .map(|s| Box::new(s) as Box<dyn Remote>)
         },
         &request,
@@ -907,7 +947,7 @@ fn restore_stock(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     let Job::RestoreStock { backup: path } = &target.job else {
         return Err(Stop::new("No backup was chosen", "Go back and choose one."));
     };
-    let (mut session, setup) = connect(&target.address)?;
+    let (mut session, setup) = target.connect()?;
     let unit = recovery_unit(&mut session)?;
     if Some(unit) != target.unit {
         return Err(install::identity_stop());
@@ -1045,8 +1085,7 @@ mod tests {
 
     #[test]
     fn equal_version_is_not_proof_of_fork() {
-        let pins: serde_json::Value =
-            serde_json::from_str(install::bundle_manifest()).unwrap();
+        let pins: serde_json::Value = serde_json::from_str(install::bundle_manifest()).unwrap();
         let lines = ["hub_daemon", "hub_rf"].map(|n| {
             format!(
                 "{}  /data/harmony/bin/{n}",
@@ -1060,9 +1099,17 @@ mod tests {
         assert!(!fork_files_match(&format!("x{report}")));
     }
 
+    #[cfg(desktop_owner)]
+    #[test]
+    fn management_never_falls_back_to_default_keys() {
+        assert!(connect_selected("192.0.2.1", None).is_err());
+    }
+
     #[test]
     fn upgrade_requires_compatible_platform_identity_and_version() {
         let mut hub = HubInfo {
+            #[cfg(desktop_owner)]
+            access: None,
             unit: None,
             address: String::new(),
             tag: String::new(),
@@ -1198,6 +1245,8 @@ mod walkthroughs {
     #[ignore = "runs real-time simulated progress delays"]
     fn simulated_existing_hub_upgrade() {
         let target = Target {
+            #[cfg(desktop_owner)]
+            access: None,
             unit: None,
             address: "192.0.2.2".into(),
             job: Job::Update,

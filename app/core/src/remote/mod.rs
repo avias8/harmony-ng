@@ -161,7 +161,11 @@ fn run_inner(
     let key = find_owner_private_key()?;
     let known_hosts = hub_ssh::known_hosts_file().ok_or("owner")?;
     let host = Host::parse(&REMOTE_IP.to_string()).map_err(|_| "route")?;
-    let mut session = Session::connect(&host, &key, &known_hosts).map_err(|_| "owner")?;
+    #[cfg(feature = "remote-update-only")]
+    let connect = Session::connect_trusted;
+    #[cfg(not(feature = "remote-update-only"))]
+    let connect = Session::connect;
+    let mut session = connect(&host, &key, &known_hosts).map_err(|_| "owner")?;
 
     let (model, token) = inspect_remote(&mut session)?;
     if (!target.is_empty() || current_action != "check") && target != token {
@@ -231,7 +235,7 @@ fn run_inner(
         if usb_net::verify_usb_ethernet().is_err() {
             continue;
         }
-        let Ok(mut check_sess) = Session::connect(&host, &key, &known_hosts) else {
+        let Ok(mut check_sess) = connect(&host, &key, &known_hosts) else {
             continue;
         };
         match inspect_remote(&mut check_sess) {

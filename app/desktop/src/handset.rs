@@ -154,6 +154,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
         "route" => "Another network is using the remote’s address. Disconnect the conflicting network and check again.",
+        "owner" if cfg!(feature = "owner-setup") => "Use the computer with your remote’s existing owner key and trusted USB host record. Check the USB network connection and try again.",
         "owner" => "Use the computer with your remote’s owner key. Make sure the remote’s USB network connection is active.",
         "root" => "Setup couldn’t switch the remote to USB network access. Keep it plugged in, wait for it to restart, then check again.",
         "identity" | "unsupported" => "Setup could not verify a supported touchscreen remote. Check the model and connect just one handset.",
@@ -351,9 +352,9 @@ impl Setup {
         let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
             Page::Connect if cfg!(target_os = "android") => ("Update your touchscreen".to_owned(),
-                "Connect one charged Harmony-NG touchscreen by USB data cable. Android needs USB Ethernet and the remote’s existing owner key. Checking won’t install anything.", "Check remote"),
+                "Connect one charged Harmony-NG touchscreen by USB data cable. Use USB Ethernet and the remote’s existing owner key. Check remote saves the remote’s verified identity on this device on first use.", "Check remote"),
             Page::Connect if self.upgrade.is_some() || updates_only() => ("Update your touchscreen remote".to_owned(),
-                "Connect one charged Harmony-NG remote directly to your computer with a USB data cable. Use its USB network connection and the computer with its owner key. Checking won’t change it.", "Check remote"),
+                "Connect one charged Harmony-NG remote directly to your computer with a USB data cable. Use its USB network connection and the computer with its owner key and trusted host record. Checking won’t change it.", "Check remote"),
             Page::Connect if review => ("Check your touchscreen remote".to_owned(),
                 "Keep the Hub plugged in. Use a second USB data cable to connect one charged remote directly to this computer. Checking won’t install anything.", "Check remote"),
             Page::Connect => ("Set up a touchscreen remote".to_owned(),

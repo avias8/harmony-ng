@@ -69,7 +69,10 @@ impl State {
                 this.mobile.refresh_key(key);
                 #[cfg(desktop_owner)]
                 if this.backend == Backend::Usb
-                    && this.flow == Some(Flow::Install)
+                    && matches!(
+                        this.flow,
+                        Some(Flow::Install | Flow::Update | Flow::Recover)
+                    )
                     && this.step == CONNECT
                 {
                     this.reset_mobile_owner();
@@ -263,9 +266,10 @@ impl Setup {
     pub(super) fn reset_mobile_owner(&mut self) {
         self.owner = owner_files::Choices::default();
         if self.backend == Backend::Usb
-            && self.flow == Some(Flow::Install)
             && self.mobile.has_key()
-            && self.found().is_some_and(owner_files::supported)
+            && (matches!(self.flow, Some(Flow::Update | Flow::Recover))
+                || (self.flow == Some(Flow::Install)
+                    && self.found().is_some_and(owner_files::supported)))
         {
             self.owner.key = owner::marker();
         }
@@ -275,15 +279,20 @@ impl Setup {
 
     #[cfg(desktop_owner)]
     pub(super) fn owner_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(hub) = self
-            .found()
-            .filter(|h| self.backend == Backend::Usb && matches!(h.system, System::Stock { .. }))
-        else {
+        if self.backend != Backend::Usb {
             return div().into_any_element();
-        };
-        if let Some(reason) = owner_files::issue(hub) {
-            return notice_card(theme::warning(), "Installation unavailable", reason)
-                .into_any_element();
+        }
+        if self.flow == Some(Flow::Install) {
+            let Some(hub) = self
+                .found()
+                .filter(|h| matches!(h.system, System::Stock { .. }))
+            else {
+                return div().into_any_element();
+            };
+            if let Some(reason) = owner_files::issue(hub) {
+                return notice_card(theme::warning(), "Installation unavailable", reason)
+                    .into_any_element();
+            }
         }
         let mut rows = div().flex().flex_col().gap_2();
         if self.mobile.has_copy() && !self.mobile.has_key() {
@@ -321,14 +330,19 @@ impl Setup {
     }
 
     #[cfg(desktop_owner)]
+    fn allows_owner_files(&self) -> bool {
+        self.backend == Backend::Usb
+            && self.step == CONNECT
+            && ((self.flow == Some(Flow::Install)
+                && self.found().is_some_and(owner_files::supported))
+                || (matches!(self.flow, Some(Flow::Update | Flow::Recover))
+                    && !self.maintain.looking))
+    }
+
+    #[cfg(desktop_owner)]
     fn choose_mobile_hosts(&mut self, cx: &mut Context<Self>) {
-        if self.backend != Backend::Usb
-            || self.flow != Some(Flow::Install)
-            || self.step != CONNECT
-            || !self.found().is_some_and(owner_files::supported)
-            || self.owner.key.is_none()
-            || self.mobile.busy
-        {
+        let flow = self.flow;
+        if !self.allows_owner_files() || self.owner.key.is_none() || self.mobile.busy {
             return;
         }
         self.invalidate_check();
@@ -350,10 +364,8 @@ impl Setup {
                 this.mobile.busy = false;
                 cx.notify();
                 if !Arc::ptr_eq(&id, &this.owner.generation)
-                    || this.backend != Backend::Usb
-                    || this.flow != Some(Flow::Install)
-                    || this.step != CONNECT
-                    || !this.found().is_some_and(owner_files::supported)
+                    || this.flow != flow
+                    || !this.allows_owner_files()
                 {
                     return;
                 }
@@ -362,7 +374,7 @@ impl Setup {
                     Ok(path) => {
                         this.owner.hosts = Some(path);
                         this.missing_stock_key = this.owner.key.is_none();
-                        "Trusted hosts selected. Access will be checked after Wi-Fi.".into()
+                        "Trusted hosts selected. Setup will verify the existing host record.".into()
                     }
                     Err(message) => message.to_owned(),
                 });
@@ -441,7 +453,11 @@ impl Setup {
                 this.mobile.notice = message.map(|r| r.unwrap_or_else(String::from));
                 this.mobile.refresh_key(key);
                 #[cfg(desktop_owner)]
-                if this.flow == Some(Flow::Install) && this.step == CONNECT {
+                if matches!(
+                    this.flow,
+                    Some(Flow::Install | Flow::Update | Flow::Recover)
+                ) && this.step == CONNECT
+                {
                     this.reset_mobile_owner();
                 }
                 cx.notify();
@@ -461,6 +477,8 @@ impl Setup {
         if self.backend == Backend::Simulated {
             let other = example().as_deref() == Some("install-backup-other");
             let info = maintain::HubInfo {
+                #[cfg(desktop_owner)]
+                access: None,
                 unit: if other {
                     UnitId::from_serial("00000000000000-000002")
                 } else {
