@@ -32,6 +32,12 @@ pub enum Case {
     #[cfg(test)]
     BadList,
     #[cfg(test)]
+    ListingDenied,
+    #[cfg(test)]
+    PartialList,
+    #[cfg(test)]
+    LateMetadataLoss,
+    #[cfg(test)]
     ShortFile,
     #[cfg(test)]
     NestedLink,
@@ -137,6 +143,13 @@ impl Remote for Synthetic {
                     ..Default::default()
                 });
             }
+            #[cfg(test)]
+            if self.case == Case::LateMetadataLoss && self.reads == 2 {
+                return Ok(Output {
+                    status: Some(127),
+                    ..Default::default()
+                });
+            }
             let mut info = "41ed 0 0 0 1 1 1 2 0";
             if cmd.ends_with(" 'cache/icon'") {
                 info = "81a4 0 0 7 1 2 1 1 1";
@@ -192,6 +205,7 @@ impl Remote for Synthetic {
             if matches!(
                 self.case,
                 Case::BadList | Case::ShortFile | Case::Changed | Case::NestedLink
+                    | Case::ListingDenied | Case::PartialList | Case::LateMetadataLoss
             ) {
                 return Ok((Some(127), vec![]));
             }
@@ -208,6 +222,15 @@ impl Remote for Synthetic {
                 return Ok((Some(0), b"could not read".to_vec()));
             }
         } else if cmd == local_tar::LIST {
+            #[cfg(test)]
+            if self.case == Case::ListingDenied {
+                return Ok((Some(127), vec![]));
+            }
+            #[cfg(test)]
+            if self.case == Case::PartialList {
+                out.write_all(b"cache\0data").map_err(SshError::Local)?;
+                return Ok((Some(0), vec![]));
+            }
             if matches!(self.case, Case::NoTools | Case::NoFind) {
                 return Ok((Some(127), vec![]));
             }
@@ -217,6 +240,10 @@ impl Remote for Synthetic {
                 bytes.extend_from_slice(b"data/../elsewhere\0");
             }
         } else if cmd.contains(" && for f in * .[!.]* ..?*;") {
+            #[cfg(test)]
+            if self.case == Case::ListingDenied {
+                return Ok((Some(1), b"denied".to_vec()));
+            }
             if self.case == Case::NoTools {
                 return Ok((Some(127), vec![]));
             }
