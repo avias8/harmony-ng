@@ -1,0 +1,193 @@
+//! Mac backup fallback. The offer owns the original SSH connection. Consuming
+//! it cannot reconnect, change credentials or authorize a subsequent attempt.
+use super::*;
+use export::temporary::{self, Failure as ToolFailure, Problem};
+
+pub(crate) struct Request {
+    pub(super) selected: Selection,
+    pub(super) reason: export::Error,
+    session: Option<ssh::Session>,
+    pub(super) id: Arc<()>,
+}
+
+pub(crate) enum Stage {
+    Offer(Box<Request>),
+    Working(Arc<Mutex<String>>),
+    Stopped(Stop, Option<PathBuf>),
+}
+
+pub(super) fn offer(
+    selected: Selection,
+    reason: export::Error,
+    session: Option<ssh::Session>,
+) -> Page {
+    Page::Limited(Stage::Offer(Box::new(Request {
+        selected,
+        reason,
+        session,
+        id: Arc::new(()),
+    })))
+}
+
+fn stopped(stop: Stop, saved: Option<PathBuf>) -> Page {
+    Page::Limited(Stage::Stopped(stop, saved))
+}
+
+// Even a valid archive is never returned as a continuation receipt when
+// cleanup failed. Retain only a Finder link in that case.
+pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>) -> Page {
+    match result {
+        Ok(receipt) => Page::Saved(Box::new(Saved { selected, receipt, temporary: true })),
+        Err(ToolFailure::SavedWithoutCleanup { path }) => stopped(
+            Stop::new("Backup verified • removal unconfirmed",
+                "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying."), Some(path)),
+        Err(ToolFailure::CleanupUnconfirmed(problem)) => stopped(
+            Stop::new("Tool removal unconfirmed",
+                format!("{problem} A temporary file may remain in Hub memory. Stop here and check the Hub before retrying.")), None),
+        Err(ToolFailure::Failed(problem)) => stopped(
+            Stop::new("Backup stopped", format!("{problem} Check the Hub and the extracted Setup folder before starting a new backup.")), None),
+    }
+}
+
+fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop> {
+    let selected = request.selected;
+    let unit = selected.unit()?;
+    let mut notify = progress_text(progress, true);
+    let result = match (selected.backend, request.session.as_mut()) {
+        (Backend::Usb, Some(session)) => {
+            selected.owner_paths()?;
+            selected
+                .target
+                .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
+            let dir = unit.backup_dir(&private_root()?);
+            match macos::bundled_archiver() {
+                Some(tool) => {
+                    temporary::export_with_consent(session, unit, &dir, &tool, &mut notify)
+                }
+                None => Err(Problem::Bundle.into()),
+            }
+        }
+        (Backend::Simulated, None) => {
+            // Synthetic archive only. The core tests exercise the transfer and
+            // removal protocol with an in-memory Remote.
+            #[cfg(test)]
+            let dir = fixture_dir();
+            #[cfg(not(test))]
+            let dir = std::env::temp_dir()
+                .join("Harmony-NG Preview")
+                .join("Simulated Hub");
+            fixture::capture(fixture::Case::Good, &dir, &mut notify)
+                .map_err(|e| ToolFailure::Failed(Problem::Backup(e)))
+        }
+        _ => return Err(install::identity_stop()),
+    };
+    Ok(outcome(selected, result))
+}
+
+impl Setup {
+    fn same_selection(&self, selected: &Selection) -> bool {
+        self.backup_target()
+            .is_some_and(|t| selected.matches(&t, self.backend))
+            && (self.backend == Backend::Simulated
+                || (selected.key == self.owner.key
+                    && selected.hosts == self.owner.hosts
+                    && selected.revision == self.owner.verified()))
+    }
+
+    pub(super) fn allow_once(&mut self, id: &Arc<()>, cx: &mut Context<Self>) {
+        let Some(Page::Limited(Stage::Offer(r))) = &self.stock_backup else {
+            return;
+        };
+        if !Arc::ptr_eq(&r.id, id) {
+            return;
+        }
+        if !self.same_selection(&r.selected) {
+            self.stock_backup = Some(stopped(install::identity_stop(), None));
+            cx.notify();
+            return;
+        }
+        let progress = Arc::new(Mutex::new("Rechecking USB and owner files".into()));
+        let Some(Page::Limited(Stage::Offer(request))) = self
+            .stock_backup
+            .replace(Page::Limited(Stage::Working(progress.clone())))
+        else {
+            unreachable!()
+        };
+        self.monitor_backup(progress.clone(), cx);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let shared = progress.clone();
+            let page =
+                cx.background_executor()
+                    .spawn(async move {
+                        run(*request, &shared).unwrap_or_else(|stop| stopped(stop, None))
+                    })
+                    .await;
+            let _ = this.update(cx, |view, cx| {
+                if !view.backup_running(&progress) {
+                    return;
+                }
+                view.stock_backup = Some(match page {
+                    Page::Saved(saved) if !view.same_selection(&saved.selected) => stopped(
+                        install::identity_stop(),
+                        Some(saved.receipt.path().to_owned()),
+                    ),
+                    other => other,
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn compat_view(
+        &self,
+        stage: &Stage,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let stop = |cx: &mut Context<Self>| {
+            primary_button("backup-stop", "Stop here", true, cx, |v, _, cx| {
+                v.go_start(cx)
+            })
+        };
+        match stage {
+            Stage::Offer(request) => {
+                let id = request.id.clone();
+                let address = &request.selected.target.address;
+                let reason = if request.reason == export::Error::Metadata {
+                    "The Hub has no working TAR and can’t supply the file details your Mac needs to build one."
+                } else {
+                    "The Hub has no working TAR and can’t list all the files your Mac needs for a complete backup."
+                };
+                let text = if request.selected.backend == Backend::Simulated {
+                    "This preview simulates BusyBox and creates a sample backup on your Mac. It won’t contact a Hub.".into()
+                } else {
+                    format!("Allow Setup to copy and run BusyBox (1.1 MiB) in RAM on {address} once? It will archive /cache and /data, then remove the tool and check that it’s gone. A disconnect could leave it in RAM. This won’t install firmware.")
+                };
+                let body = div().flex().flex_col().gap_3()
+                    .child(notice_card(theme::warning(), "Temporary tool • one backup", text))
+                    // Keep consent away from both Back up and Continue in the footer.
+                    .child(div().flex().flex_wrap().gap_2()
+                        .child(primary_button("allow-once", "Allow once", true, cx, move |v, _, cx| v.allow_once(&id, cx)))
+                        .child(secondary_button("retry-read-only", "Retry read-only", cx, |v, _, cx| v.retry_backup(cx))));
+                step_layout(narrow, hub_illustration(HubLook::Idle), "Use temporary BusyBox?", reason, body,
+                    footer(None, stop(cx))).into_any_element()
+            }
+            Stage::Working(progress) => step_layout(narrow, hub_illustration(HubLook::Working),
+                "Backing up settings", "Keep USB and Wi-Fi connected until Setup has checked the backup and removed the temporary tool.",
+                notice_card(theme::primary(), "Temporary BusyBox", progress.lock().unwrap_or_else(|e| e.into_inner()).clone()),
+                div()).into_any_element(),
+            Stage::Stopped(problem, path) => {
+                let mut body = div().flex().flex_col().gap_3()
+                    .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()));
+                if let Some(path) = path {
+                    let path = path.clone();
+                    body = body.child(div().flex().child(secondary_button("backup-reveal", "Show in Finder", cx, move |_, _, cx| cx.reveal_path(&path))));
+                }
+                step_layout(narrow, hub_illustration(HubLook::Stopped), "Installation blocked",
+                    "No firmware was installed.", body, footer(None, stop(cx))).into_any_element()
+            }
+        }
+    }
+}

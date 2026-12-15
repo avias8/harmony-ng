@@ -100,7 +100,10 @@ class ReleaseTests(unittest.TestCase):
                          "Continue installation", "never uploads", "trusted-hosts"):
                 self.assertIn(text, guide)
             self.assertLess(guide.index("Stop here"), guide.index("Continue installation"))
-        self.assertIn("Mac USB detection is unconfirmed", release.setup.owner_guide(mac=True))
+        mac_guide = release.setup.owner_guide(mac=True)
+        self.assertIn("Allow once", mac_guide)
+        self.assertIn("removal is confirmed", mac_guide)
+        self.assertNotIn("Allow once", release.setup.owner_guide(mac=False))
         self.assertNotIn(".exe", release.setup.owner_guide(mac=True))
         intel_guide = release.setup.owner_guide(mac=True, target="macos-x86_64")
         self.assertIn("Intel Mac (x86_64)", intel_guide)

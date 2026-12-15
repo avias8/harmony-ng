@@ -71,6 +71,15 @@ pub fn find_folder_when_translocated() {
     }
 }
 
+/// Resolve only the package beside this app, including Gatekeeper translocation.
+/// Never choose a helper from the working directory or an environment override.
+#[cfg(feature = "owner-setup")]
+pub(crate) fn bundled_archiver() -> Option<PathBuf> {
+    let bundle = bundle_of(&std::env::current_exe().ok()?)?;
+    let original = translocation::original_path(&bundle).unwrap_or(bundle);
+    Some(backup::packaged_folder(original.parent()?)?.join("tools/bin/busybox"))
+}
+
 /// The `.app` that holds `exe`.
 fn bundle_of(exe: &Path) -> Option<PathBuf> {
     exe.ancestors()

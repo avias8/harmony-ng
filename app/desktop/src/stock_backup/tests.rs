@@ -136,10 +136,12 @@ fn failures_cannot_continue_even_after_retry() {
             win.update(&mut app, |this, w, cx| {
                 this.on_submit(&Submit, w, cx);
                 this.continue_from_backup(cx);
-                let Some(Page::Failed(failure)) = &this.stock_backup else {
-                    panic!("{case} did not stop on the backup failure screen")
-                };
-                assert_eq!(failure.stop.title, title, "{case}, first attempt = {retry}");
+                match &this.stock_backup {
+                    Some(Page::Failed(f)) => assert_eq!(f.stop.title, title),
+                    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                    Some(Page::Limited(compat::Stage::Offer(r))) => assert_eq!(r.reason, why),
+                    _ => panic!("{case} did not pause on the backup failure screen"),
+                }
                 idle(this);
                 if retry {
                     this.retry_backup(cx);
@@ -302,7 +304,11 @@ fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
             revision: Some(mac_owner::files(Some(&key), Some(&hosts)).unwrap()),
         };
         let receipt = fixture::capture(fixture::Case::Good, &fixture_dir(), &mut |_| {}).unwrap();
-        let approval = Approval(Saved { selected, receipt });
+        let approval = Approval(Saved {
+            selected,
+            receipt,
+            temporary: false,
+        });
         assert_eq!(
             approval.owner_paths().unwrap(),
             (key.clone(), hosts.clone())
@@ -319,5 +325,180 @@ fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
         )
         .is_err());
         discard_sample(&approval.0.receipt);
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+mod limited_hubs {
+    use super::*;
+    use compat::Stage;
+    use export::temporary::{Failure as ToolError, Problem};
+
+    fn offer(view: &Setup) -> &compat::Request {
+        let Some(Page::Limited(Stage::Offer(r))) = &view.stock_backup else {
+            panic!("expected explicit consent")
+        };
+        r
+    }
+
+    #[test]
+    fn automatic_read_only_choice_never_prompts_or_installs() {
+        use export::Method::*;
+        for (case, expected) in [
+            ("good", HubArchive),
+            ("no-tar", ComputerArchive),
+            ("no-find", ComputerArchive),
+        ] {
+            let mut app = TestAppContext::single();
+            let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+            win.update(&mut app, |v, w, cx| {
+                v.open_on(&format!("install-backup-{case}"), w, cx);
+                v.begin_settings_backup(cx);
+            })
+            .unwrap();
+            settle(&mut app);
+            win.update(&mut app, |v, _, _| {
+                idle(v);
+                let r = sample(v);
+                assert_eq!(r.method(), expected);
+                assert!(matches!(&v.stock_backup, Some(Page::Saved(s)) if !s.temporary));
+                r.verify(fixture::unit()).unwrap();
+                discard_sample(&r);
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn consent_is_per_attempt_and_installation_needs_a_separate_decision() {
+        for case in ["no-tools", "no-metadata"] {
+            let mut app = TestAppContext::single();
+            let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+            win.update(&mut app, |v, w, cx| {
+                v.open_on(&format!("install-backup-{case}"), w, cx);
+                v.begin_settings_backup(cx);
+            })
+            .unwrap();
+            settle(&mut app);
+            let stale = win
+                .update(&mut app, |v, w, cx| {
+                    v.on_submit(&Submit, w, cx);
+                    v.continue_from_backup(cx);
+                    idle(v);
+                    let id = offer(v).id.clone();
+                    v.retry_backup(cx);
+                    id
+                })
+                .unwrap();
+            settle(&mut app);
+            win.update(&mut app, |v, _, cx| {
+                v.allow_once(&stale, cx);
+                let id = offer(v).id.clone();
+                assert!(!Arc::ptr_eq(&id, &stale));
+                v.allow_once(&id, cx);
+                v.allow_once(&id, cx);
+                v.continue_from_backup(cx);
+                v.cancel_backup(cx);
+                v.go_start(cx);
+                assert!(v.copying_stock());
+                assert!(matches!(
+                    v.stock_backup,
+                    Some(Page::Limited(Stage::Working(_)))
+                ));
+                idle(v);
+            })
+            .unwrap();
+            settle(&mut app);
+            let receipt = win
+                .update(&mut app, |v, w, cx| {
+                    v.on_submit(&Submit, w, cx);
+                    idle(v);
+                    assert!(matches!(&v.stock_backup, Some(Page::Saved(s)) if s.temporary));
+                    let r = sample(v);
+                    r.verify(fixture::unit()).unwrap();
+                    if case == "no-tools" {
+                        std::fs::write(r.path().with_extension("tar.sha256"), b"changed").unwrap();
+                    }
+                    v.continue_from_backup(cx);
+                    r
+                })
+                .unwrap();
+            settle(&mut app);
+            win.update(&mut app, |v, _, _| {
+                idle(v);
+                if case == "no-tools" {
+                    assert!(matches!(v.stock_backup, Some(Page::Failed(_))));
+                } else {
+                    assert!(matches!(v.stock_backup, Some(Page::PreviewComplete)));
+                }
+            })
+            .unwrap();
+            discard_sample(&receipt);
+        }
+    }
+
+    #[test]
+    fn decline_and_changed_selection_discard_the_offer() {
+        for declined in [true, false] {
+            let mut app = TestAppContext::single();
+            let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+            win.update(&mut app, |v, w, cx| {
+                v.open_on("install-backup-no-metadata", w, cx);
+                v.begin_settings_backup(cx);
+            })
+            .unwrap();
+            settle(&mut app);
+            win.update(&mut app, |v, _, cx| {
+                let id = offer(v).id.clone();
+                if declined {
+                    v.go_start(cx)
+                } else {
+                    v.old_setup = Some(OldSetup::StartFresh)
+                }
+                v.allow_once(&id, cx);
+                idle(v);
+                assert!(matches!(
+                    v.stock_backup,
+                    None | Some(Page::Limited(Stage::Stopped(_, None)))
+                ));
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn unconfirmed_removal_never_provides_install_approval() {
+        let mut app = TestAppContext::single();
+        let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+        win.update(&mut app, |v, w, cx| {
+            v.open_on("install-backup-no-tools", w, cx);
+            v.begin_settings_backup(cx);
+        })
+        .unwrap();
+        settle(&mut app);
+        win.update(&mut app, |v, _, cx| {
+            let selected = offer(v).selected.clone();
+            let r = fixture::capture(fixture::Case::Good, &fixture_dir(), &mut |_| {}).unwrap();
+            for error in [
+                ToolError::Failed(Problem::Readback),
+                ToolError::CleanupUnconfirmed(Problem::Transfer),
+                ToolError::SavedWithoutCleanup {
+                    path: r.path().to_owned(),
+                },
+            ] {
+                let saved = matches!(error, ToolError::SavedWithoutCleanup { .. });
+                v.stock_backup = Some(compat::outcome(selected.clone(), Err(error)));
+                v.continue_from_backup(cx);
+                v.retry_backup(cx);
+                idle(v);
+                let Some(Page::Limited(Stage::Stopped(_, path))) = &v.stock_backup else {
+                    panic!("expected hard stop")
+                };
+                assert_eq!(path.as_deref(), saved.then_some(r.path()));
+                r.verify(fixture::unit()).unwrap();
+            }
+            discard_sample(&r);
+        })
+        .unwrap();
     }
 }

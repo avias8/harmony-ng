@@ -1,5 +1,5 @@
-//! A required, read-only checkpoint inside Install. The saved page is a
-//! terminal state until the owner explicitly chooses to stop or continue.
+//! Read-only first, with a separate one-time Mac consent for limited Hubs.
+//! A verified backup never starts an installation on its own.
 use super::*;
 use hng_core::{
     hub::{
@@ -11,6 +11,9 @@ use hng_core::{
 };
 use install::Stop;
 use std::path::{Path, PathBuf};
+
+#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+mod compat;
 
 const TRUST_MISSING: &str = "No trusted Hub record";
 const TRUST_SELECTED: &str = "Trusted-hosts file selected";
@@ -64,6 +67,7 @@ impl Selection {
 pub(super) struct Saved {
     selected: Selection,
     receipt: Receipt,
+    temporary: bool,
 }
 
 /// Constructed only in response to the Continue button, never by saving a file.
@@ -97,6 +101,8 @@ pub(super) enum Page {
     Busy(Arc<Mutex<String>>),
     Cancelling(Arc<Mutex<String>>),
     Failed(Arc<Failure>),
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    Limited(compat::Stage),
     Saved(Box<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
     PreviewComplete,
@@ -242,14 +248,17 @@ pub(super) fn demo_case(state: &str) -> Rehearsal {
         _ => Good,
     })
 }
-fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Stop> {
-    let unit = selected.unit()?;
+fn progress_text(
+    progress: &Arc<Mutex<String>>,
+    temporary: bool,
+) -> impl FnMut(export::Progress) + '_ {
     let mut last = None;
-    let mut notify = |stage| {
+    move |stage| {
         use export::{Method, Progress::*};
         let msg = match stage {
-            Checking => "Checking the Hub and its built-in tools".to_owned(),
-            CheckingFiles => "Checking the file list on the Hub".into(),
+            Checking if temporary => "Checking the Hub, RAM and temporary tool".into(),
+            Checking => "Checking for a working TAR on the Hub".into(),
+            CheckingFiles => "Checking files for a local archive".into(),
             Copying(method, bytes) => {
                 let tenth = bytes * 10 / 1_048_576;
                 if last == Some(tenth) {
@@ -266,18 +275,26 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
             Verifying => "Reading the archive back and verifying SHA-256".into(),
         };
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
-    };
-    let receipt=match selected.backend {
-        Backend::Usb=>{
-            let mut remote=checked_session(&selected)?;
-            let dir=unit.backup_dir(&private_root()?);
-            export::export(&mut remote,unit,&dir,&mut notify)
+    }
+}
+
+fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop> {
+    let unit = selected.unit()?;
+    let mut notify = progress_text(progress, false);
+    let (result, session) = match selected.backend {
+        Backend::Usb => {
+            let mut remote = checked_session(&selected)?;
+            let dir = unit.backup_dir(&private_root()?);
+            let result = export::export(&mut remote, unit, &dir, &mut notify);
+            (result, Some(remote))
         }
-        Backend::Simulated=>{
+        Backend::Simulated => {
             #[cfg(not(test))]
-            let dir=std::env::temp_dir().join("Harmony-NG Preview").join("Simulated Hub");
+            let dir = std::env::temp_dir()
+                .join("Harmony-NG Preview")
+                .join("Simulated Hub");
             #[cfg(test)]
-            let dir=fixture_dir();
+            let dir = fixture_dir();
             let case=match selected.rehearsal {
                 Some(Rehearsal::Files(case))=>case,
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
@@ -285,10 +302,20 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
                 Some(Rehearsal::ChooseTrust)=>fixture::Case::NoTar,
                 None=>fixture::Case::Good,
             };
-            fixture::capture(case,&dir,&mut notify)
+            (fixture::capture(case, &dir, &mut notify), None)
         }
-    }.map_err(backup_problem)?;
-    Ok(Saved { selected, receipt })
+    };
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    if let Err(reason @ (export::Error::Metadata | export::Error::Tools)) = result {
+        return Ok(compat::offer(selected, reason, session));
+    }
+    drop(session);
+    let receipt = result.map_err(backup_problem)?;
+    Ok(Page::Saved(Box::new(Saved {
+        selected,
+        receipt,
+        temporary: false,
+    })))
 }
 
 fn approve(
@@ -312,6 +339,13 @@ fn approve(
 
 impl Setup {
     pub(super) fn copying_stock(&self) -> bool {
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        if matches!(
+            self.stock_backup,
+            Some(Page::Limited(compat::Stage::Working(_)))
+        ) {
+            return true;
+        }
         matches!(self.stock_backup, Some(Page::Busy(_) | Page::Cancelling(_)))
     }
 
@@ -382,20 +416,7 @@ impl Setup {
         );
     }
 
-    fn collect_settings(&mut self, selected: Selection, cx: &mut Context<Self>) {
-        if self.copying_stock()
-            || !self
-                .backup_target()
-                .is_some_and(|target| selected.matches(&target, self.backend))
-        {
-            return;
-        }
-        let progress = Arc::new(Mutex::new(
-            "Checking USB and existing owner access".to_owned(),
-        ));
-        self.stock_backup = Some(Page::Busy(progress.clone()));
-        cx.notify();
-        let current = progress.clone();
+    fn monitor_backup(&self, current: Arc<Mutex<String>>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor()
                 .timer(Duration::from_millis(275))
@@ -414,6 +435,22 @@ impl Setup {
             }
         })
         .detach();
+    }
+
+    fn collect_settings(&mut self, selected: Selection, cx: &mut Context<Self>) {
+        if self.copying_stock()
+            || !self
+                .backup_target()
+                .is_some_and(|target| selected.matches(&target, self.backend))
+        {
+            return;
+        }
+        let progress = Arc::new(Mutex::new(
+            "Checking USB and existing owner access".to_owned(),
+        ));
+        self.stock_backup = Some(Page::Busy(progress.clone()));
+        cx.notify();
+        self.monitor_backup(progress.clone(), cx);
         cx.spawn(async move |this, cx| {
             let selection = selected.clone();
             let shared = progress.clone();
@@ -429,7 +466,7 @@ impl Setup {
                     .backup_target()
                     .is_some_and(|t| selected.matches(&t, view.backend));
                 view.stock_backup = Some(match result {
-                    Ok(saved) if still_here => Page::Saved(Box::new(saved)),
+                    Ok(page) if still_here => page,
                     other => Page::Failed(Arc::new(Failure {
                         selected,
                         stop: other.err().unwrap_or_else(install::identity_stop),
@@ -459,9 +496,17 @@ impl Setup {
     }
 
     fn backup_running(&self, id: &Arc<Mutex<String>>) -> bool {
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        if let Some(Page::Limited(compat::Stage::Working(p))) = &self.stock_backup {
+            return Arc::ptr_eq(p, id);
+        }
         matches!(&self.stock_backup,Some(Page::Busy(p)) if Arc::ptr_eq(p,id))
     }
     fn retry_backup(&mut self, cx: &mut Context<Self>) {
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        if let Some(Page::Limited(compat::Stage::Offer(request))) = &self.stock_backup {
+            return self.collect_settings(request.selected.clone(), cx);
+        }
         let Some(Page::Failed(f)) = &self.stock_backup else {
             return;
         };
@@ -601,6 +646,8 @@ impl Setup {
         };
         let narrow = self.narrow || self.remotes.viewport_h < 665.;
         match self.stock_backup.as_ref().expect("checkpoint page"){
+            #[cfg(all(target_os="macos",feature="owner-setup"))]
+            Page::Limited(stage)=>self.compat_view(stage, narrow, cx),
             Page::Busy(progress)=>step_layout(
                 narrow,hub_illustration(HubLook::Working),"Checking your backup",
                 "Keep USB and Wi-Fi connected. Setup will pause before installation.",
@@ -632,6 +679,7 @@ impl Setup {
                 let path=r.path().to_path_buf();
                 let demo=saved.selected.backend==Backend::Simulated;
                 let method=match r.method(){
+                    export::Method::HubArchive if saved.temporary=>"Temporary BusyBox removed",
                     export::Method::HubArchive=>"TAR from the Hub",
                     export::Method::ComputerArchive=>"TAR built on this computer",
                 };
