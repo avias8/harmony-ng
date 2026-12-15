@@ -1675,6 +1675,18 @@ impl Setup {
                 p.on_hub = Some(on_hub);
                 p.entries = entries;
                 match state {
+                    "plugins-ram32" | "plugins-ram64" => {
+                        let (total, available) = if state == "plugins-ram32" {
+                            (32768, 4096)
+                        } else {
+                            (65536, 18432)
+                        };
+                        if let Some(hub) = p.on_hub.as_mut() {
+                            hub.resources.system(&serde_json::json!({
+                                "mem_total_kb": total, "mem_available_kb": available
+                            }));
+                        }
+                    }
                     "plugins-installing" => {
                         p.busy = Some(Busy::Installing("harmony-matter".into()))
                     }
@@ -2397,6 +2409,8 @@ pub(crate) fn row_button(
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
+        .children(android_node(&label, if enabled { AndroidRole::Button } else { AndroidRole::Disabled }))
+        .when(cfg!(target_os = "android"), |v| v.min_h(px(48.)).flex().items_center().justify_center())
         .px(px(18.0))
         .py(px(8.0))
         .rounded_full()

@@ -2160,6 +2160,7 @@ fn stop_card(stop: &install::Stop, cx: &mut Context<Setup>) -> impl IntoElement 
                     .id(("copy", i))
                     .role(Role::Button)
                     .aria_label("Copy the command")
+                    .children(android_node("Copy the command", AndroidRole::Button))
                     .focusable()
                     .tab_stop(true)
                     .flex_none()
@@ -2393,6 +2394,7 @@ fn shown_nearby(row: &wifi_scan::Network, index: usize, hub_on: Option<&str>) ->
 /// computer), whose name is typed.
 fn another_network_row(chosen: bool, cx: &mut Context<Setup>) -> impl IntoElement {
     list_row("another-network-row", "Another network", chosen)
+        .children(android_node("Another network", if chosen { AndroidRole::Selected } else { AndroidRole::Button }))
         .focusable()
         .tab_stop(true)
         .cursor_pointer()
@@ -2497,6 +2499,13 @@ fn network_row(
         None => row.signal().to_owned(),
     };
     list_row(("network", index), shown.clone(), chosen)
+        .children(android_node(&format!("{shown}. {right}"), if !joinable {
+            AndroidRole::Disabled
+        } else if chosen {
+            AndroidRole::Selected
+        } else {
+            AndroidRole::Button
+        }))
         .when(joinable, |row| {
             row.focusable().tab_stop(true).cursor_pointer()
         })
@@ -2615,6 +2624,7 @@ fn details_card(rows: Vec<(&'static str, String)>) -> impl IntoElement {
                 .enumerate()
                 .map(move |(i, (label, value))| {
                     let row = div()
+                        .children(android_node(&format!("{label}. {value}"), AndroidRole::Text))
                         .flex()
                         .justify_between()
                         .items_center()
@@ -2647,6 +2657,7 @@ fn details_card(rows: Vec<(&'static str, String)>) -> impl IntoElement {
 /// Something went wrong: a title and what to do.
 fn problem_card(title: String, detail: String) -> impl IntoElement {
     div()
+        .children(android_node(&format!("{title}. {detail}"), AndroidRole::Text))
         .flex()
         .flex_col()
         .gap_2()
@@ -2691,6 +2702,7 @@ fn status_chip(colour: Rgba, label: &str, pulsing: bool) -> impl IntoElement {
         dot.into_any_element()
     };
     div()
+        .children(android_node(label, AndroidRole::Text))
         .flex()
         .items_center()
         .gap_2()
@@ -2716,6 +2728,8 @@ fn switch(
         .id(id)
         .role(Role::Switch)
         .aria_label(label)
+        .children(android_node(label, if on { AndroidRole::SwitchOn } else { AndroidRole::SwitchOff }))
+        .when(cfg!(target_os = "android"), |v| v.min_h(px(48.)))
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .focusable()
         .tab_stop(true)

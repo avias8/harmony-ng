@@ -37,11 +37,13 @@ fn title(s: impl Into<SharedString>) -> Div {
         .child(s)
 }
 fn note(s: impl Into<SharedString>) -> Div {
+    let s = s.into();
     div()
+        .children(android_node(&s, AndroidRole::Text))
         .text_size(px(13.))
         .line_height(px(19.))
         .text_color(theme::text_variant())
-        .child(s.into())
+        .child(s)
 }
 fn tag(s: impl Into<SharedString>, ready: bool) -> Div {
     let s: SharedString = s.into();
@@ -90,7 +92,29 @@ impl Panel {
         cx: &mut Context<Self>,
         act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
+        self.button_for(key, label, None, style, cx, act)
+    }
+
+    fn button_for(
+        &self,
+        key: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        subject: Option<&str>,
+        style: Style,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
         let label = label.into();
+        let accessible: SharedString = match subject {
+            Some(subject) if label.as_ref() == "Map buttons" => format!("{label} for {subject}").into(),
+            Some(subject) => format!("{label} {subject}").into(),
+            None => label.clone(),
+        };
+        let role = match (self.busy.is_some(), style) {
+            (true, _) => AndroidRole::Disabled,
+            (_, Style::Selected) => AndroidRole::Selected,
+            _ => AndroidRole::Button,
+        };
         let (bg, fg) = match style {
             Style::Main => (theme::primary(), theme::on_primary()),
             Style::Selected => (theme::primary_container(), theme::on_primary_container()),
@@ -100,8 +124,8 @@ impl Panel {
         line()
             .id(ElementId::Name(key.into()))
             .role(Role::Button)
-            .aria_label(label.clone())
-            .children(android_node(&label, if matches!(style, Style::Selected) { AndroidRole::Selected } else { AndroidRole::Button }))
+            .aria_label(accessible.clone())
+            .children(android_node(&accessible, role))
             .min_h(px(if cfg!(target_os = "android") { 48. } else { 36. }))
             .flex_none()
             .justify_center()
@@ -314,9 +338,10 @@ impl Panel {
                             |s, cx| s.go(Screen::Plugins, cx),
                         ))
                     }
-                    actions = actions.child(self.button(
+                    actions = actions.child(self.button_for(
                         format!("remove{i}"),
                         "Remove",
+                        Some(&name),
                         Style::Plain,
                         cx,
                         move |s, cx| s.confirm(Action::Delete(device.clone()), cx),
@@ -327,6 +352,7 @@ impl Panel {
                             .gap_1()
                             .child(
                                 div()
+                                    .children(android_node(&name, AndroidRole::Heading))
                                     .truncate()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(name),
@@ -361,6 +387,7 @@ impl Panel {
                         .flex_1()
                         .child(
                             div()
+                                .children(android_node(&rmt.name, AndroidRole::Heading))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(rmt.name.clone()),
                         )
@@ -379,9 +406,11 @@ impl Panel {
                             && can_map(rmt))
                     {
                         let rmt = rmt.clone();
-                        actions = actions.child(self.button(
+                        let subject = rmt.name.clone();
+                        actions = actions.child(self.button_for(
                             format!("map{i}"),
                             "Map buttons",
+                            Some(&subject),
                             Style::Selected,
                             cx,
                             move |s, cx| {
@@ -403,9 +432,11 @@ impl Panel {
                     }
                     if let Some(identity) = hands.identity(rmt) {
                         let rmt = rmt.clone();
-                        actions = actions.child(self.button(
+                        let subject = rmt.name.clone();
+                        actions = actions.child(self.button_for(
                             format!("unpair{i}"),
                             "Unpair",
+                            Some(&subject),
                             Style::Plain,
                             cx,
                             move |s, cx| {

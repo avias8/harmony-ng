@@ -193,6 +193,19 @@ pub fn open(url: &str) {
     });
 }
 
+pub fn paste() -> Option<String> {
+    with_host(|env, host| {
+        let result = env
+            .call_method(host, "pasteText", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let string = jni::objects::JString::from(result);
+        let text: String = env.get_string(&string)?.into();
+        Ok(text)
+    })
+    .ok()
+    .filter(|text| !text.is_empty())
+}
+
 pub fn copy(text: &str) -> bool {
     with_host(|env, host| {
         let text = env.new_string(text)?;

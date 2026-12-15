@@ -100,6 +100,19 @@ public final class HarmonyActivity extends NativeActivity {
         runOnUiThread(() -> moveTaskToBack(true));
     }
 
+    // Called only from an explicit Paste action. Do not coerce a URI into
+    // content, follow a provider or touch the clipboard on focus changes.
+    public String pasteText() {
+        try {
+            ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return "";
+            CharSequence value = clip.getItemAt(0).getText();
+            return value == null || value.length() > 16384 ? "" : value.toString();
+        } catch (RuntimeException unavailable) {
+            return "";
+        }
+    }
+
     public boolean copyText(String value) {
         try {
             ClipData clip = ClipData.newPlainText("Harmony-NG", value);

@@ -150,6 +150,7 @@ impl Setup {
                             div()
                                 .id("copy-key")
                                 .aria_label("Copy the key")
+                                .children(android_node("Copy the key", AndroidRole::Button))
                                 .focusable()
                                 .tab_stop(true)
                                 .flex_none()

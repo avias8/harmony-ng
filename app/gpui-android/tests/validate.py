@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+import copy
 import json
 import os
 import re
@@ -29,6 +30,10 @@ DETAILS = HOME + ",press-Hub_details,wait-1150"
 MORE = DETAILS + ",scroll-Check_for,wait-445,scroll-Remotes,wait-705"
 MAP = HOME + ",press-Remotes,see-Map_buttons,wait-600,press-Map_buttons,see-Photo,wait-620"
 EDIT = MAP + ",press-Red,press-Apple_TV,scroll-Apple_TV,wait-670,press-Matter_buttons,wait-540,press-Button_4"
+RADIO = HOME + ",press-Remotes,see-Map_buttons,wait-480,scroll-Map_buttons,wait-670"
+ELITE = (RADIO + ",scroll-Map_buttons,wait-560,scroll-Map_buttons,wait-620,"
+         "press-Map_buttons_for_Harmony_Elite,see-Assign,press-Assign,wait-630,scroll-Default,"
+         "wait-550,press-Living_Room_TV,scroll-Living_Room_TV,wait-330,press-Filter_list,text-search,wait-540")
 SETUP = "press-Open_Harmony,wait-690"
 BACKUP = SETUP + ",see-Back_up_Hub_settings,press-Back_up_settings"
 
@@ -36,6 +41,11 @@ BACKUP = SETUP + ",see-Back_up_Hub_settings,press-Back_up_settings"
 def require(ok, reason):
     if not ok:
         raise AssertionError(reason)
+
+
+def one_save(observed, route):
+    require(observed["security"]["save_attempts"] == 1 and
+            [c["command"] for c in observed["commands"]] == [route], "Unexpected mapping save count")
 
 
 def control(*actions):
@@ -105,7 +115,7 @@ class Lab:
         args = ["shell", "am", "instrument", "-w"]
         if example:
             args += ["-e", "example", example]
-        require(re.fullmatch(r"[A-Za-z0-9_,\-]+", steps), "Invalid lab argument")
+        require(re.fullmatch(r"[A-Za-z0-9_,.\-]+", steps), "Invalid lab argument")
         args += ["-e", "steps", steps, PROBE]
         self.call("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         timeout = time.monotonic() + (210 if "hotspots" in steps else 80)
@@ -175,9 +185,20 @@ class Lab:
         control("issue")
         s = self.scenario("back-online", HOME + ",wait-340")
         require(not s["issued"] and not s["security"]["passwords"], "Offline state lost credentials")
+        s = self.scenario("signout", MORE + ",scroll-More_plugins,wait-550,shot-security,press-Sign_out,"
+                          "wait-1400,shot-signedOut")
+        require(s["security"]["revocations"] == 1 and not s["commands"], "Sign-out did not revoke access")
+        s = self.scenario("after-signout", "press-Living_Room,see-Username,shot-afterSignout")
+        require(not s["connections"] and not s["rejected"], "Reused a signed-out credential")
+        self.remember("relogin")
+        control("online")
+        s = self.scenario("expired", "press-Living_Room,see-Username,shot-expired")
+        require(s["rejected"] and not s["connections"] and not s["commands"], "Expired grant not rejected")
+        control("issue")
+        self.remember("renewed")
 
-    def remember(self):
-        s = self.scenario("remember", LOGIN + ",press-Sign_in_and_remember,see-Activities,wait-540,shot-remember")
+    def remember(self, name="remember"):
+        s = self.scenario(name, LOGIN + ",press-Sign_in_and_remember,see-Activities,wait-540,shot-" + name)
         require(s["issued"] == 1 and s["security"]["passwords"] == s["security"]["logouts"] == 1,
                 "Login promotion failed")
 
@@ -204,10 +225,47 @@ class Lab:
             finally:
                 control("admin", "original")
         control("lost")
+        expected = copy.deepcopy(hub.model.routes["remote-mapping"])
+        expected["activities"]["2"] = {
+            "ps3:red": dict(deviceId="smart", command="Button4", action="device_cmd", type="command")
+        }
         s = self.scenario("lost-reply", EDIT + ",press-Save_to_Hub,see-Check_Hub,wait-430,shot-interrupted,"
-                          "press-Check_Hub,wait-1230,absent-Save_to_Hub,absent-Check_Hub,shot-readback")
-        require(s["security"]["save_attempts"] == 1 and
-                [c["command"] for c in s["commands"]] == ["remote-mapping"], "Unexpected mapping save count")
+                          "press-Check_Hub,see-Saved,absent-Save_to_Hub,absent-Check_Hub,shot-readback")
+        one_save(s, "remote-mapping")
+        require(hub.model.routes["remote-mapping"] == expected,
+                "Activity-specific mapping changed unrelated keys or defaults")
+
+    def mappings(self):
+        ps3 = copy.deepcopy(hub.model.routes["remote-mapping"])
+        rf = "rf-mapping?slot=1"
+        elite = "rf-mapping?slot=2"
+        s = self.scenario("radio", RADIO + ",see-84,see-Light_1,shot-feedback,press-Map_buttons_for_Harmony_Companion,"
+                          "see-Buttons,wait-730,press-Buttons,press-Red,wait-440,scroll-Default,wait-470,"
+                          "press-Matter_buttons,press-Button_2,press-Save_to_Hub,see-Saved,wait-450,shot-radio")
+        one_save(s, rf)
+        button = dict(deviceId="smart", command="Button2", action="device_cmd", type="command")
+        expected = {"activities": {"-1": {"Red": button}}}
+        require(hub.model.routes[rf] == expected, "Default Matter assignment did not match")
+
+        # Open a new app process for restoration. It must rebuild the hidden
+        # command and retained hardware keys entirely from the last readback.
+        for restore in (False, True):
+            action = "restore" if restore else "hide"
+            steps = (",see-3_on_screen,press-Restore_to_screen" if restore else
+                     ",see-4_on_screen,shot-filtered,press-Hide_from_screen")
+            s = self.scenario(action, ELITE + steps + ",press-Save_to_Hub,see-Saved,wait-510,shot-" + action)
+            one_save(s, elite)
+            commands = ["PowerOn", "PowerOff", "InputHDMI1"]
+            def keys(names):
+                return [dict(deviceId="1", command=c, label=c) for c in names]
+            held = [c for c in hub.model.keys if c not in commands + ["Home"]]
+            tv = dict(screen_buttons=keys(commands + (["Home"] if restore else [])), mapper_held=keys(held))
+            if not restore:
+                tv["mapper_hidden"] = keys(["Home"])
+            require(hub.model.routes[elite] == {"activities": {"-1": {}}, "devices": {"1": tv}},
+                    "Unexpected touchscreen inventory after " + action)
+            require(hub.model.routes[rf] == expected and hub.model.routes["remote-mapping"] == ps3,
+                    "Changing the touchscreen modified another remote")
 
     def equipment(self):
         control("plugins-ready", "baseline")
@@ -237,7 +295,23 @@ class Lab:
                           "wait-550,press-Remove,wait-730,shot-confirm,press-Confirm_removal,wait-1310,shot-removed")
         require([(c["command"], c["plugin"]) for c in s["commands"]] ==
                 [("plugins/uninstall", "apple-tv")], "Unexpected plugin removal")
-        control("plugins-ready")
+        control("apple-ir", "plugins-full")
+        s = self.scenario("apple-tv", MORE + ",press-More_plugins,see-Plugin_library,wait-760,"
+                          "scroll-Matter_bridge,wait-710,press-Set_up,see-Hostname,wait-420,shot-appleForm,"
+                          "press-Hostname,text-player,press-Request_four,see-Pairing_code,wait-420,shot-applePin,"
+                          "press-Pairing_code,text-pin,wait-510,press-Pair,see-Combine_devices,shot-appleChoice,"
+                          "press-Combine_devices,wait-1470,shot-combined")
+        require([(c["command"], c.get("action")) for c in s["commands"]] ==
+                [("plugins/pair", "start"), ("plugins/pair", "pin"), ("device-save", None)],
+                "Unexpected Apple TV commands")
+        box = next(d for d in hub.model.devices if d["id"] == "ir-box")
+        keys = {c["id"]: c for c in box["commands"] if c.get("id")}
+        require(box["type"] == "Combined" and len(box["commands"]) == 43 and
+                keys["ok-original"]["irKeyCode"] == "0000 006D 0001 0000 0010 0020" and
+                keys["ok-original"]["raw"] == "PLUGIN:apple-tv:Select" and
+                keys["learned"]["raw"] == "0000 006D 0001 0000 0010 0030",
+                "Combined device lost IR fallback, key identity or learned code")
+        control("plugins-ready", "baseline")
 
     def setup(self):
         for error in ("interrupted", "truncated"):
@@ -258,7 +332,9 @@ class Lab:
         for title, example, checks in (
                 ("upgrade", "update-summary", "see-Your_Hub_is_upgraded,see-Finish"),
                 ("recovery", "recover-setup", "see-Recover_this_Hub,see-Put_it_back"),
-                ("resources", "plugins-crowded", "press-Hub_and_plugin_details,see-Hide_details"),
+                ("resources", "plugins-crowded", "press-Hub_and_plugin_details,see-Hide_details,see-Storage,see-RAM._Unknown"),
+                ("ram32", "plugins-ram32", "press-Hub_and_plugin_details,see-RAM._28.0_MB_of_32.0_MB"),
+                ("ram64", "plugins-ram64", "press-Hub_and_plugin_details,see-RAM._46.0_MB_of_64.0_MB"),
                 ("matterHome", "plugins-matter", "see-In_Apple_Home,see-Matter_settings"),
                 ("matterGoogle", "plugins-matter-google", "see-In_Google_Home,see-Matter_settings")):
             s = self.scenario(title, SETUP + "," + checks + ",wait-650,shot-" + title, example=example)
@@ -279,8 +355,8 @@ if __name__ == "__main__":
     parser.add_argument("--serial", required=True, help="Target listed by adb devices")
     parser.add_argument("--reuse-login", action="store_true", help="Use a previous synthetic Lab grant")
     parser.add_argument("--touch", action="store_true", help="Use touch injection for PS3 keys on an awake phone")
-    parser.add_argument("--groups", nargs="+", choices=("access", "companion", "equipment", "setup"),
-                        default=("companion", "equipment", "setup"),
+    parser.add_argument("--groups", nargs="+", choices=("access", "companion", "mappings", "equipment", "setup"),
+                        default=("companion", "mappings", "equipment", "setup"),
                         help="The sign-in checks run first to establish a synthetic login")
     args = parser.parse_args()
     parent = HERE.parent / "target" / "validation"

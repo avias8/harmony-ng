@@ -1075,6 +1075,7 @@ fn link_button(
         .id(id)
         .role(Role::Button)
         .aria_label(label)
+        .children(android_node(label, AndroidRole::Button))
         .focusable()
         .tab_stop(true)
         .self_start()

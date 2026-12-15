@@ -9,7 +9,7 @@
 use std::ops::Range;
 
 use gpui::{
-    actions, div, fill, point, prelude::*, px, relative, size, App, Bounds, ClipboardItem, Context,
+    actions, div, fill, point, prelude::*, px, relative, size, App, Bounds, Context,
     CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle,
     Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, TextRun,
@@ -212,7 +212,11 @@ impl TextField {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        #[cfg(target_os = "android")]
+        let text = hng_android_platform::paste();
+        #[cfg(not(target_os = "android"))]
+        let text = cx.read_from_clipboard().and_then(|item| item.text());
+        if let Some(text) = text {
             // one line: a pasted line break would end the field's line in the settings file
             let line = text.replace(['\r', '\n'], "");
             self.replace_text_in_range(None, &line, window, cx);
@@ -221,17 +225,14 @@ impl TextField {
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         if !self.sensitive && !self.selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
+            crate::platform_actions::copy(cx, self.content[self.selected_range.clone()].to_string());
         }
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.sensitive && !self.selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
+        if !self.sensitive && !self.selected_range.is_empty()
+            && crate::platform_actions::copy(cx, self.content[self.selected_range.clone()].to_string())
+        {
             self.replace_text_in_range(None, "", window, cx)
         }
     }

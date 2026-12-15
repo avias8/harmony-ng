@@ -45,7 +45,8 @@ public final class Probe extends Instrumentation {
                     case "wait": Thread.sleep(Integer.parseInt(parts[1])); break;
                     case "shot": capture(a, parts[1]); break;
                     case "see": case "press": case "scroll": case "up":
-                        accessible(a, parts[0], parts[1].replace('_', ' ')); break;
+                        accessible(a, parts[0], step.substring(parts[0].length() + 1)
+                            .replace('_', ' ')); break;
                     case "tab": sendKeyDownUpSync(KeyEvent.KEYCODE_TAB); Thread.sleep(380); break;
                     case "enter": sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER); Thread.sleep(380); break;
                     case "vault": verifyVault(a); break;
@@ -172,15 +173,20 @@ public final class Probe extends Instrumentation {
     }
 
     private static View labeled(View view, String label, boolean exact) {
+        return labeled(view, label, exact, false);
+    }
+
+    private static View labeled(View view, String label, boolean exact, boolean actionable) {
         CharSequence name = view.getContentDescription();
         if (view.isShown() && view.getWidth() > 0 && name != null
+                && (!actionable || view.isEnabled() && view.isClickable())
                 && (!exact || name.length() == label.length())
                 && name.toString().toLowerCase(java.util.Locale.ROOT)
                     .startsWith(label.toLowerCase(java.util.Locale.ROOT))) return view;
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i=0; i<group.getChildCount(); i++) {
-                View result = labeled(group.getChildAt(i), label, exact);
+                View result = labeled(group.getChildAt(i), label, exact, actionable);
                 if (result != null) return result;
             }
         }
@@ -260,8 +266,9 @@ public final class Probe extends Instrumentation {
         boolean[] ok = new boolean[1];
         for (int attempt=0; attempt<48; attempt++) {
             runOnMainSync(() -> {
-                View target = labeled(a.getWindow().getDecorView(), label, true);
-                if (target == null) target = labeled(a.getWindow().getDecorView(), label, false);
+                boolean actionable = mode.equals("press");
+                View target = labeled(a.getWindow().getDecorView(), label, true, actionable);
+                if (target == null) target = labeled(a.getWindow().getDecorView(), label, false, actionable);
                 if (target == null || !a.hasWindowFocus()) return;
                 android.view.accessibility.AccessibilityNodeInfo info = target.createAccessibilityNodeInfo();
                 if (!info.isVisibleToUser()) return;

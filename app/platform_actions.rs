@@ -34,6 +34,8 @@ pub enum Control {
     Field,
     Heading,
     Selected,
+    SwitchOff,
+    SwitchOn,
 }
 
 /// Occluding sheets must not expose the screen behind them to TalkBack.

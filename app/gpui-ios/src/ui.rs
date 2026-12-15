@@ -28,10 +28,12 @@ pub fn screen_title(text: impl Into<SharedString>) -> Div {
 }
 
 pub fn subtitle(text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into();
     div()
+        .children(control(&text, Control::Text))
         .text_size(px(size::BODY))
         .text_color(theme::muted())
-        .child(text.into())
+        .child(text)
 }
 
 /// 14 px, primary, above a group.

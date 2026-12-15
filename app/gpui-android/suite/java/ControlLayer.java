@@ -45,7 +45,7 @@ final class ControlLayer extends FrameLayout {
             this.title = title;
             this.role = role;
             this.index = index;
-            active = role == 1 || role == 3 || role == 5;
+            active = role == 1 || role == 3 || role == 5 || role == 6 || role == 7;
             setContentDescription(title);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             setScreenReaderFocusable(true);
@@ -65,12 +65,17 @@ final class ControlLayer extends FrameLayout {
 
         @Override public CharSequence getAccessibilityClassName() {
             if (role == 3) return "android.widget.EditText";
+            if (role == 6 || role == 7) return "android.widget.Switch";
             if (active || role == 2) return "android.widget.Button";
             return "android.widget.TextView";
         }
 
         @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
+            if (role == 6 || role == 7) {
+                info.setCheckable(true);
+                info.setChecked(role == 7);
+            }
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
         }

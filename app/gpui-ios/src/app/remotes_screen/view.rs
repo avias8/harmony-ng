@@ -361,7 +361,14 @@ impl HngApp {
                     div().flex().child(
                         div()
                             .id(("remote-unpair", i))
-                            .children(crate::platform_actions::control("Unpair", crate::platform_actions::Control::Button))
+                            .children(crate::platform_actions::control(
+                                &format!("Unpair {}", remote.name),
+                                if r.busy.is_some() || r.confirm.is_some() {
+                                    crate::platform_actions::Control::Disabled
+                                } else {
+                                    crate::platform_actions::Control::Button
+                                },
+                            ))
                             .flex()
                             .items_center()
                             .gap_2()
@@ -427,12 +434,22 @@ impl HngApp {
 impl RemotesScreen {
     fn key_feedback(&self, remote: &Remote, heard: bool) -> Div {
         let key = self.last_keys.get(&remote.id);
+        let feedback = match key {
+            Some(name) if heard => name.clone(),
+            Some(name) => format!("Last · {name}"),
+            None if heard => "Button received".into(),
+            None if self.link != Some(true) => "Live test offline".into(),
+            None => "Waiting for a key".into(),
+        };
         let color = if heard {
             theme::on_accent_container()
         } else {
             theme::muted()
         };
         div()
+            .children(crate::platform_actions::control(
+                &feedback, crate::platform_actions::Control::Text,
+            ))
             .flex()
             .items_center()
             .gap_2()
@@ -452,13 +469,7 @@ impl RemotesScreen {
                     .truncate()
                     .text_size(px(size::SECTION))
                     .text_color(color)
-                    .child(match key {
-                        Some(name) if heard => name.clone(),
-                        Some(name) => format!("Last · {name}"),
-                        None if heard => "Button received".into(),
-                        None if self.link != Some(true) => "Live test offline".into(),
-                        None => "Waiting for a key".into(),
-                    }),
+                    .child(feedback),
             )
     }
 }

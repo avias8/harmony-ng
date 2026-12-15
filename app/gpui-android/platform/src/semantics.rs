@@ -161,7 +161,7 @@ pub fn install(window: &Window, cx: &mut App) {
                         px((x + w / 2) as f32 / scale),
                         px((y + h / 2) as f32 / scale),
                     );
-                    if action == 0 && matches!(kind, 1 | 3 | 5) {
+                    if action == 0 && matches!(kind, 1 | 3 | 5 | 6 | 7) {
                         window.dispatch_event(
                             PlatformInput::MouseMove(MouseMoveEvent {
                                 position,

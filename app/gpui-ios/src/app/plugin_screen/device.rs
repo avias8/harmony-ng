@@ -71,7 +71,10 @@ impl Form {
                 } else {
                     field.placeholder.as_deref().unwrap_or(&field.label)
                 };
-                input(hint, field.secret(), cx)
+                let editor = input(hint, field.secret(), cx);
+                #[cfg(target_os = "android")]
+                editor.update(cx, |f, _| f.label_for_android(&field.label));
+                editor
             })
             .collect();
         Self {
