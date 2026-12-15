@@ -74,29 +74,21 @@ sign in, manage remembered devices or forget a local account. Read the
 [client integration notes](../../docs/MAC_HUB_ACCOUNT_HANDOFF.md). These additions
 are separate from the published preview.
 
-**The [Windows preview](WINDOWS_RELEASE.md) requires existing owner access.**
-A Hub on Logitech firmware must already accept this PC’s Harmony owner key
-over SSH. Connecting an untouched Hub with a USB data cable allows detection
-only. For an existing Harmony-NG v4 Hub, choose **Upgrade Harmony-NG** over
-Wi-Fi or **Manage a Hub** to leave its firmware unchanged. Touchscreen updates
-require a remote that already runs Harmony-NG. If you rely on a Logitech
-touchscreen, keep it and the Hub together on Logitech software.
+**Published `0.60.0` Windows & Mac Setup builds are unified end-to-end builds** (see the [Desktop Setup Walkthrough](../../docs/DESKTOP_SETUP_GUIDE.md)): they support factory/stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. CI [owner-setup builds](WINDOWS_RELEASE.md) (`--features owner-setup`) and Linux packages continue to require an existing owner key over SSH.
 
 **Mac Setup is experimental.** The original upgrade-only Apple Preview
-does not poll USB. [Universal build 11](../../README.md#windows--mac-setup) enables USB discovery and
-first installation for standard Hubs on Logitech 4.15.600 (skins 97 and 106).
+does not poll USB. [Universal build 12](../../README.md#windows--mac-setup) is the full unified end-to-end build for standard Hubs on Logitech firmware (skins 97 and 106), replacing the earlier owner-only build 11.
 System Report can show a Hub even when another program has its HID interface
 open. Close other Harmony tools and use one direct USB data cable.
 
-USB identifies Logitech firmware but cannot confirm whether SSH is available.
-In **Set up Hub**, choose **Private key** and **Trusted hosts**. Use the
-existing unencrypted OpenSSH private key (without the .pub suffix) and trusted
+In owner-only (`--features owner-setup`) builds, USB identifies Logitech firmware
+but does not enable SSH; in **Set up Hub**, choose **Private key** and **Trusted hosts**
+using the existing unencrypted OpenSSH private key (without the `.pub` suffix) and trusted
 hosts file for the address shown. Files from Windows work without a public
 key sidecar. In Finder’s file picker, Command-Shift-Period shows hidden folders.
 Keep the files private and available throughout setup. **Verify owner access**
 checks the pinned SSH connection and USB identity before offering the backup.
-A mismatch, missing record or rejected key stops setup. A factory Hub without
-existing owner access cannot proceed. Setup does not provision access.
+A mismatch, missing record or rejected key stops setup.
 
 Choose **Show in Finder**, verify both files are present and choose **Stop here**.
 [Build 9 completed a temporary backup on a physical Intel Mac](../../APPLE-INSTALL.md#intel-mac-backup-check).
