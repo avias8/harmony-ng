@@ -372,7 +372,10 @@ section.tight-top {
   transition: background 0.14s ease, color 0.14s ease;
 }
 .seg-btn:hover { color: var(--text); background: var(--surface-subtle); }
-.seg-btn[aria-selected="true"] {
+.seg-btn.is-active,
+.seg-btn.is-active:hover,
+.seg-btn[aria-selected="true"],
+.seg-btn[aria-selected="true"]:hover {
   background: var(--ink);
   color: #ffffff;
 }
@@ -607,7 +610,16 @@ section.tight-top {
 .pill.warn { background: var(--amber-bg); color: var(--amber-ink); border-color: var(--amber-border); }
 .pill.draft { background: var(--surface-subtle); color: var(--muted); border-color: var(--border); }
 
-.dl-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+.dl-groups { display: flex; flex-direction: column; gap: 14px; margin-top: auto; padding-top: 4px; }
+.dl-group-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+  color: var(--muted-light);
+  margin-bottom: 7px;
+}
+.dl-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .dl-btn {
   display: inline-flex;
   align-items: center;

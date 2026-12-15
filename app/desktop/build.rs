@@ -62,10 +62,25 @@ fn windows_version() {
         .replace("@NUMERIC@", &version.join(","))
         .replace("@VERSION@", &version.join("."));
     let path = out.join("setup.rc");
-    std::fs::write(&path, rc).expect("write Setup version resource");
+    std::fs::write(&path, &rc).expect("write Setup version resource");
     embed_resource::compile_for(path, ["harmony-ng-setup"], embed_resource::NONE)
         .manifest_required()
         .expect("compile Setup version resource");
+    if std::env::var_os("CARGO_FEATURE_COMPANION").is_some() {
+        let companion_rc = rc
+            .replace("\"Harmony-NG Setup\"", "\"Harmony-NG Companion\"")
+            .replace("\"harmony-ng-setup\"", "\"harmony-ng-companion\"")
+            .replace("\"Harmony-NG Setup.exe\"", "\"Harmony-NG Companion.exe\"");
+        let companion_path = out.join("companion.rc");
+        std::fs::write(&companion_path, companion_rc).expect("write Companion version resource");
+        embed_resource::compile_for(
+            companion_path,
+            ["harmony-ng-companion"],
+            embed_resource::NONE,
+        )
+        .manifest_required()
+        .expect("compile Companion version resource");
+    }
 }
 
 // ICO accepts PNG frames directly. Reuse the project's existing launcher artwork,

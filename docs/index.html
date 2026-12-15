@@ -107,18 +107,30 @@
       <!-- Windows -->
       <div class="platform-panel" role="tabpanel" data-panel="win">
         <div class="platform-info">
-          <span class="pill">Windows x64 · Unified Pure-Rust Setup</span>
-          <h3>Harmony-NG Setup 0.60.0</h3>
-          <p>Takes a stock Logitech Hub over USB all the way through 2.4 GHz Wi-Fi config, verified <code>/cache</code> &amp; <code>/data</code> backup, Linux 6.18, and Harmony-NG—with zero Python or external SSH tools.</p>
+          <span class="pill">Windows x64 · Setup &amp; Companion</span>
+          <h3>Windows Setup &amp; Companion 0.60.0</h3>
+          <p>Use <strong>Setup</strong> to take a stock Logitech Hub over USB all the way to Linux 6.18 and Harmony-NG with verified backups. Use standalone <strong>Companion</strong> for fast, everyday GPUI remote control over your LAN.</p>
           <ol class="platform-steps">
-            <li>Extract the ZIP to a private folder outside cloud sync and launch <strong>Harmony-NG Setup.exe</strong>.</li>
-            <li>Plug in your Hub over USB (or run <code>--preview</code> to explore without hardware).</li>
-            <li>Save your verified backup at the checkpoint, then open the Hub web console.</li>
+            <li>Extract either ZIP to a private folder outside cloud sync and launch <strong>Harmony-NG Setup.exe</strong> or <strong>Harmony-NG Companion.exe</strong>.</li>
+            <li>For first-time Hub installs, plug in over USB (or run <code>--preview</code> to explore Setup without hardware).</li>
+            <li>For everyday control, launch Companion (or pass <code>--demo</code> to try it without a Hub).</li>
           </ol>
-          <div class="dl-list">
-            <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip">Download Windows ZIP ↓</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip.sha256">SHA-256</a>
-            <a class="dl-btn" href="release-0.60/#setup">6-Step Guide</a>
+          <div class="dl-groups">
+            <div>
+              <div class="dl-group-label">Setup · Stock Hub USB Install &amp; Upgrades</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip">Setup x64 (.zip) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip.sha256">Setup SHA-256</a>
+                <a class="dl-btn" href="release-0.60/#setup">6-Step Guide</a>
+              </div>
+            </div>
+            <div>
+              <div class="dl-group-label">Companion · Everyday Remote Control (Standalone GPUI)</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-windows-x64.zip">Companion x64 (.zip) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-windows-x64.zip.sha256">Companion SHA-256</a>
+              </div>
+            </div>
           </div>
         </div>
         <div class="platform-shot">
@@ -130,17 +142,28 @@
       <div class="platform-panel" role="tabpanel" data-panel="mac" hidden>
         <div class="platform-info">
           <span class="pill warn">Universal arm64 + Intel · Unnotarized Preview</span>
-          <h3>Setup build 12 &amp; Mac Companion</h3>
-          <p>Unified pure-Rust Setup for Apple Silicon and Intel Macs, plus both native SwiftUI and GPUI Companion apps. Developer ID signed, unnotarized (<a href="https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-legacy-2026-12-14">notarized legacy builds</a>).</p>
+          <h3>macOS Setup &amp; Companion 0.60.0</h3>
+          <p>Unified pure-Rust <strong>Setup</strong> (build 12) for Apple Silicon and Intel Macs, plus native <strong>SwiftUI</strong> and <strong>GPUI</strong> Companion apps. Developer ID signed, unnotarized (<a href="https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-legacy-2026-12-14">notarized legacy builds</a>).</p>
           <ol class="platform-steps">
             <li>Unzip and move <strong>Harmony-NG Setup</strong> or <strong>Companion</strong> to Applications.</li>
             <li>Right-click → <strong>Open</strong> on first launch (macOS Gatekeeper for unnotarized previews).</li>
-            <li>Connect over USB for stock setup or pick your Hub over LAN for Companion.</li>
+            <li>Connect over USB for stock Setup, or pick your Hub over LAN in Companion.</li>
           </ol>
-          <div class="dl-list">
-            <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip">Setup build 12 ↓</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-Native-0.60.0-macOS-universal-unnotarized.zip">SwiftUI Companion</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-macOS-universal-unnotarized.zip">GPUI Companion</a>
+          <div class="dl-groups">
+            <div>
+              <div class="dl-group-label">Setup · Stock Hub USB Install &amp; Upgrades (Universal)</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip">Setup build 12 (.zip) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip.sha256">Setup SHA-256</a>
+              </div>
+            </div>
+            <div>
+              <div class="dl-group-label">Companion · Everyday Remote Control (Universal)</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-Native-0.60.0-macOS-universal-unnotarized.zip">Companion SwiftUI (.zip) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-macOS-universal-unnotarized.zip">Companion GPUI (.zip)</a>
+              </div>
+            </div>
           </div>
         </div>
         <div class="platform-shot">
@@ -151,18 +174,33 @@
       <!-- Linux -->
       <div class="platform-panel" role="tabpanel" data-panel="linux" hidden>
         <div class="platform-info">
-          <span class="pill">x86_64 &amp; ARM64 · 0.60.0~preview2-2</span>
-          <h3>Unified Setup &amp; Standalone Companion</h3>
-          <p>Pure-Rust Setup + Companion <code>.deb</code> packages with zero <code>openssh-client</code> or <code>iproute2</code> dependencies, plus standalone Companion <code>.deb</code> and <code>.flatpak</code> builds.</p>
+          <span class="pill">Intel/AMD x86_64 &amp; ARM64 · 0.60.0~preview2-2</span>
+          <h3>Linux Setup &amp; Standalone Companion</h3>
+          <p>Choose the <strong>Combined Setup + Companion</strong> bundle for USB Hub rooting, backups, and upgrades (includes both apps, zero <code>openssh-client</code>/<code>iproute2</code> deps), or <strong>Standalone Companion</strong> for lightweight everyday control on X11 &amp; Wayland.</p>
           <ol class="platform-steps">
-            <li>Install the Setup <code>.deb</code> for USB Hub rooting &amp; upgrades, or Companion for everyday control.</li>
-            <li>Supports X11 and Wayland on Ubuntu 24.04+ and compatible distros.</li>
-            <li>See the dedicated <a href="companion/">Linux Companion page</a> for Flatpak instructions.</li>
+            <li>Check your CPU with <code>uname -m</code> (<code>x86_64</code> = Intel/AMD, <code>aarch64</code> = ARM64).</li>
+            <li>Install <code>.deb</code> on Ubuntu 24.04+ / Debian, or <code>.flatpak</code> / <code>.tar.gz</code> on any distro.</li>
+            <li>See the <a href="companion/">Linux Companion page</a> for Flatpak setup notes and checksums.</li>
           </ol>
-          <div class="dl-list">
-            <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-amd64.deb">Setup amd64.deb ↓</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-arm64.deb">Setup arm64.deb</a>
-            <a class="dl-btn" href="companion/">Linux Companion →</a>
+          <div class="dl-groups">
+            <div>
+              <div class="dl-group-label">Setup + Companion Combined · USB Install, Upgrades &amp; Control</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-amd64.deb">Intel/AMD (.deb) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-arm64.deb">ARM64 (.deb)</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Linux-x86_64.tar.gz">Intel/AMD (.tar.gz)</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Linux-aarch64.tar.gz">ARM64 (.tar.gz)</a>
+              </div>
+            </div>
+            <div>
+              <div class="dl-group-label">Standalone Companion Only · Everyday Control (No Setup Tools)</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-companion-amd64.deb">Intel/AMD (.deb) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-x86_64.flatpak">Intel/AMD (.flatpak)</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-companion-arm64.deb">ARM64 (.deb)</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-aarch64.flatpak">ARM64 (.flatpak)</a>
+              </div>
+            </div>
           </div>
         </div>
         <div class="platform-shot">
@@ -175,16 +213,27 @@
         <div class="platform-info">
           <span class="pill merged">Public TestFlight Open</span>
           <h3>iPhone, iPad, Apple Watch &amp; Apple TV</h3>
-          <p>Native SwiftUI apps across iOS/iPadOS &amp; watchOS 10+ (<strong>build 19</strong>) and tvOS 17+ (<strong>build 6</strong>) with instant activity switching, live physical remote feedback, and plugin/Matter status.</p>
+          <p>Native SwiftUI <strong>Companion</strong> apps across iOS/iPadOS &amp; watchOS 10+ (<strong>build 19</strong>) and tvOS 17+ (<strong>build 6</strong>) with instant activity switching, live physical remote feedback, and plugin/Matter status.</p>
           <ol class="platform-steps">
             <li>Install Apple’s free TestFlight app and join the public beta link below.</li>
-            <li>Open Harmony-NG on your iPhone, iPad, Watch, or Apple TV on the same Wi-Fi as your Hub.</li>
-            <li>Prefer sideloading? Use our static AltStore source or 0.60 mobile source kit.</li>
+            <li>Open Harmony-NG Companion on iPhone, iPad, Watch, or Apple TV on the same Wi-Fi as your Hub.</li>
+            <li>Prefer sideloading? Use the unsigned IPA via AltStore or build from the 0.60 mobile source kit.</li>
           </ol>
-          <div class="dl-list">
-            <a class="dl-btn primary" href="https://testflight.apple.com/join/mATMudD7">Join Public TestFlight ↗</a>
-            <a class="dl-btn" href="https://www.avivarma.ca/harmony-ng-ios/altstore.json">AltStore Feed</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Apple-Mobile-0.60.0-source.zip">0.60 Source Kit</a>
+          <div class="dl-groups">
+            <div>
+              <div class="dl-group-label">Companion · Public Beta (Recommended)</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://testflight.apple.com/join/mATMudD7">Join Apple TestFlight (iOS · Watch · TV) ↗</a>
+              </div>
+            </div>
+            <div>
+              <div class="dl-group-label">Sideload &amp; Source</div>
+              <div class="dl-list">
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-iOS-1.0.0-8.ipa">Unsigned iOS IPA (b8)</a>
+                <a class="dl-btn" href="https://www.avivarma.ca/harmony-ng-ios/altstore.json">AltStore Feed</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Apple-Mobile-0.60.0-source.zip">0.60 Source Kit</a>
+              </div>
+            </div>
           </div>
         </div>
         <div class="platform-shot">
@@ -195,18 +244,29 @@
       <!-- Android / Quest 3 -->
       <div class="platform-panel" role="tabpanel" data-panel="android" hidden>
         <div class="platform-info">
-          <span class="pill">Standalone Companion + Test Suite</span>
+          <span class="pill">Standalone Companion &amp; Setup Suite</span>
           <h3>Android &amp; Meta Quest 3</h3>
-          <p>New standalone <strong>Harmony-NG Companion</strong> APKs (<code>io.github.avias8.harmonyng.companion</code>, ~13 MB, zero USB/firmware bloat) coexist cleanly with the Setup + Companion test suite.</p>
+          <p>Standalone <strong>Harmony-NG Companion</strong> APKs (<code>io.github.avias8.harmonyng.companion</code>, ~13 MB, zero USB/firmware bloat) coexist cleanly alongside the full Setup + Companion test suite.</p>
           <ol class="platform-steps">
-            <li>Choose <strong>ARM64</strong> for phones and Meta Quest 3, or <strong>x86_64</strong> for emulators.</li>
+            <li>Choose <strong>ARM64</strong> for phones, tablets, and Meta Quest 3, or <strong>x86_64</strong> for emulators.</li>
             <li>Sideload with <code>adb install -r</code> or your device’s APK installer.</li>
             <li>On Quest 3, launch from Unknown Sources as a resizable 2D panel.</li>
           </ol>
-          <div class="dl-list">
-            <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-arm64-v8a.apk">Companion ARM64 ↓</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-x86_64.apk">Companion x86_64</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-arm64-v8a.apk">Suite ARM64 (test)</a>
+          <div class="dl-groups">
+            <div>
+              <div class="dl-group-label">Standalone Companion · Everyday Control (~13 MB)</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-arm64-v8a.apk">Companion ARM64 (.apk) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-x86_64.apk">Companion x86_64 (.apk)</a>
+              </div>
+            </div>
+            <div>
+              <div class="dl-group-label">Setup + Companion Combined Suite · Test Preview (~28 MB)</div>
+              <div class="dl-list">
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-arm64-v8a.apk">Setup+Companion ARM64 (.apk)</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-x86_64.apk">Setup+Companion x86_64 (.apk)</a>
+              </div>
+            </div>
           </div>
         </div>
         <div class="platform-shot">
@@ -218,16 +278,21 @@
       <div class="platform-panel" role="tabpanel" data-panel="pebble" hidden>
         <div class="platform-info">
           <span class="pill">7 Watch Platforms</span>
-          <h3>Pebble Remote 1.0.0</h3>
-          <p>Lightweight LAN remote supporting Aplite, Basalt, Chalk, Diorite, Emery, Flint, and Gabbro watches with instant activity switching and volume buttons.</p>
+          <h3>Pebble Companion 1.0.0</h3>
+          <p>Lightweight LAN <strong>Companion</strong> watchapp supporting Aplite, Basalt, Chalk, Diorite, Emery, Flint, and Gabbro watches with instant activity switching and volume buttons.</p>
           <ol class="platform-steps">
             <li>Download <strong>Harmony-NG-1.0.0.pbw</strong> and open it with the Rebble / Pebble companion app.</li>
             <li>Enter your Hub’s private LAN IP address in watchapp settings.</li>
             <li>Start activities and adjust volume right from your wrist.</li>
           </ol>
-          <div class="dl-list">
-            <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-1.0.0.pbw">Download Remote 1.0.0 (.pbw) ↓</a>
-            <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Pebble-Install.md">Install Guide</a>
+          <div class="dl-groups">
+            <div>
+              <div class="dl-group-label">Companion Watchapp · 1.0.0</div>
+              <div class="dl-list">
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-1.0.0.pbw">Pebble Companion 1.0.0 (.pbw) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Pebble-Install.md">Install Guide</a>
+              </div>
+            </div>
           </div>
         </div>
         <div class="platform-shot">

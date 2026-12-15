@@ -60,7 +60,11 @@
     const panels = [...root.querySelectorAll('[role="tabpanel"]')];
     const select = (id) => {
       if (!tabs.some((t) => t.dataset.tab === id)) return;
-      tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === id)));
+      tabs.forEach((t) => {
+        const active = t.dataset.tab === id;
+        t.setAttribute('aria-selected', String(active));
+        t.classList.toggle('is-active', active);
+      });
       panels.forEach((p) => { p.hidden = p.dataset.panel !== id; });
     };
     tabs.forEach((t) => t.addEventListener('click', () => select(t.dataset.tab)));
