@@ -11,7 +11,7 @@
 #include "remote_state.h"
 #include "remote_rf.h"
 #include "remote_ui.h"
-#include "remote_input.h"
+#include "remote/remote_input.h"
 
 static int s_fail = 0;
 #define CHECK(cond, msg) do { \

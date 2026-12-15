@@ -704,7 +704,7 @@ a different `version` than the entry's top level reads the size from the matchin
 See [Resource and RAM planning](PLUGIN_RESOURCE_PLANNING.md) for the fork’s estimates.
 
 - **`ram_required_kb`** *(optional, integer KiB)*: Conservative additional RAM forecast for a measured release under representative load, bound to its exact `version` and `sha256`. Clients warn on constrained 32 MB Hubs when known, and leave suitability unknown when absent rather than guessing from archive size.
-- **Release pinning & source disambiguation**: When two catalogs list the same plugin ID, updates stay pinned to the repository that supplied the installed copy (matched by `homepage` repository / `author` and catalog provenance). Bundled remote input decoders (`ps3-bd-remote`) restore locally offline and are never replaced from a community feed.
+- **Release selection**. Updates use the repository that supplied the installed copy. If several entries share a download URL and SHA-256, the Hub matches the verified archive's manifest ID and version against that same catalog snapshot. It stops if the release still has multiple possible repositories or the download has conflicting checksums with no explicit digest selected. A browser upload with only a checksum requires an unambiguous match to recover its source. Bundled remote input decoders such as `ps3-bd-remote` restore locally offline and cannot be replaced from a community feed.
 
 **Releases for a newer Harmony-NG**: the top level of an entry is the release every Hub can run
 (Hubs on 3.0.0 and older read nothing else). A release that raises `min_harmony_version` goes

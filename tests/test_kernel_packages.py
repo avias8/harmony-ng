@@ -97,6 +97,10 @@ class KpkgCommands(unittest.TestCase):
             "sync": "exit 0",
             "sleep": "exit 0",
         }
+        # Expose just the two checksum tools from macOS /sbin to this restricted PATH.
+        if sys.platform == "darwin":
+            for tool in ("sha256sum", "md5sum"):
+                (r / "stub" / tool).symlink_to("/sbin/" + tool)
         for name, body in stubs.items():
             f = r / "stub" / name
             f.write_text(f"#!/bin/sh\n{body}\n")
@@ -104,8 +108,9 @@ class KpkgCommands(unittest.TestCase):
         text = SCRIPT.read_text()
         func = "".join(function_text(text, n) for n in FUNCS)
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|etc|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
-        # the lock's owner is a real process: these read the host's /proc
-        func += "".join(function_text(text, n) for n in ("apply_lock_owner_runs", "proc_start"))
+        # Use the real lock owner's /proc entry on Linux. macOS has no procfs.
+        lock_checks = "".join(function_text(text, n) for n in ("apply_lock_owner_runs", "proc_start"))
+        func += lock_checks.replace("/proc/", f"{r}/proc/") if sys.platform == "darwin" else lock_checks
         self.downloads = r / "downloads"
         harness = f"""
 {"".join(f"{k}=http://host.invalid/{v}" + chr(10) for k, v in OFFICIAL.items())}
@@ -283,7 +288,13 @@ verify_files() {{
         sleeper = subprocess.Popen(["sleep", "30"])
         try:
             (lock / "pid").write_text(f"{sleeper.pid}\n")
-            start = pathlib.Path(f"/proc/{sleeper.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+            if sys.platform == "darwin":
+                start = "123456"
+                proc = self.root / "proc" / str(sleeper.pid)
+                proc.mkdir()
+                (proc / "stat").write_text(f"{sleeper.pid} (sleep) S " + "0 " * 18 + start + "\n")
+            else:
+                start = pathlib.Path(f"/proc/{sleeper.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
             (lock / "start").write_text(start + "\n")
             res = self.run_it("do_kpkg_install", "usb-wifi")
             self.assertEqual(res.returncode, 1)
@@ -772,14 +783,20 @@ class WholeScript(unittest.TestCase):
         self.k.serve(BUILD, version="4.0.0", root=b"old")
         self.k.serve(NEW_BUILD, platform="v4-time64", source="ota4-time64", version="4.1.0", root=b"T" * 5000)
         bb = r / "cache/bin/busybox"
-        # wget: the branch folders of raw.githubusercontent.com are those of serve/
+        # Only the fork's release feed maps to the local branch fixtures.
+        # An unexpected source must fail even if the requested file exists.
         bb.write_text(f"""#!/bin/sh
 c=$1; shift
 [ "$c" = tar ] && exec tar "$@"
 [ "$c" = wget ] || exit 1
 for u; do [ "$p" = -O ] && o=$u; p=$u; done
 echo "$u" >> '{r}/urls'
-u="${{u%%\\?*}}"; u="${{u#https://raw.githubusercontent.com/iranl/harmony-ng/}}"
+u="${{u%%\\?*}}"
+feed=https://raw.githubusercontent.com/avias8/harmony-ng/
+case "$u" in
+  "$feed"*) u="${{u#"$feed"}}" ;;
+  *) exit 1 ;;
+esac
 case "$u" in */manifest.json.sig) echo sig > "$o"; exit 0 ;; esac
 exec cp "{r}/serve/${{u%%/*}}/${{u##*/}}" "$o" 2>/dev/null
 """)
@@ -802,6 +819,13 @@ sed -n 's/.*"version": "\\([^"]*\\)".*/\\1/p' "$m"
     def run_it(self, *args: str) -> subprocess.CompletedProcess:
         env = dict(os.environ, PATH=f"{self.root}/stub:/usr/bin:/bin")
         return subprocess.run(["sh", str(self.root / "update.sh"), *args], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_fixture_rejects_unexpected_source(self):
+        dest = self.root / "download"
+        res = subprocess.run([str(self.root / "cache/bin/busybox"), "wget", "-O", str(dest),
+                              "https://example.invalid/ota4/manifest.json.sig"], timeout=5)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertFalse(dest.exists())
 
     def test_sync_after_4_0_0_crossed(self):
         res = self.run_it("kpkg-sync")
