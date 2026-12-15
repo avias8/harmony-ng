@@ -1945,7 +1945,9 @@ Saves activity configuration with start and stop sequence steps.
 
 ### 4.6a Activity inputs
 
-Check for `input_switching` in the Hub capabilities. In the legacy Hub web UI, open the
+Check for `input_switching` in the Hub capabilities. The desktop Setup and Companion
+apps have [native screens](../app/desktop/README.md#input-switching) for these settings.
+In the legacy Hub web UI, open the
 device in Devices Studio, expand **Input switching** and save its settings. In the activity
 editor, pick an input beside each participating device. Remove any existing start steps
 that also switch that input. The Hub runs the selection after the foreground start steps

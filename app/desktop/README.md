@@ -136,11 +136,52 @@ remotes** on the Remotes page. Switch between the tabs without signing in again.
   erase settings and pairing data. Resolve any activity or mapping references
   first. Matter retains its own setup path.
 
+### Input switching
+
+Set up a TV, receiver, projector, switch or soundbar once, then choose the input
+it needs in each activity. The Hub works out the key presses and sends them after
+the activity's start steps. This needs Hub firmware that reports
+`input_switching`. On older firmware the apps ask you to update and change nothing.
+
+1. Select **Input switching** beside a device. In Companion it is also on the
+   device's own page.
+2. Choose how the device changes inputs.
+
+   | Method | Use it when |
+   | --- | --- |
+   | **Direct input commands** | Each input has its own command, like `HDMI1` |
+   | **Source menu, opens on the current input** | The menu highlights the current input and wraps around |
+   | **Source menu, always opens on the first item** | The menu starts in the same place every time |
+   | **One button that steps through inputs** | Each press moves to the next input without a menu |
+
+3. For direct commands, choose them from the list. Names such as `HDMI1` or
+   `InputHDMI2` are only suggestions, so test each one on the device. For the other
+   methods, list every input in the order the device moves through them,
+   including ones you don't use. Then choose the commands and delays.
+4. Choose an input for each activity on the same screen, or beside each device in
+   Companion's activity editor. **Leave unchanged** sends nothing for that device.
+5. Select **Save to Hub**. Saving never sends a command to your equipment.
+
+Menus that open on the current input, and single-button cycling, rely on what the
+Hub remembers. Under **Current input**, select what is on screen after first setup,
+after the Hub restarts, or when another remote, HDMI-CEC or a missed press changed
+the input. This only corrects the Hub's record. While it is **Unknown**, activities
+leave that device's input alone. To recover during an activity, set the current
+input, then use **Help** on the activity's page in Companion and select **Send
+again**, or start the activity again.
+
+If a start step already changes the same input, the apps show a warning with the
+step number and leave the step in place. Remove it yourself if the Hub now does that job.
+
 For an offline walkthrough, start Setup with `--preview` and
 `HNG_DEMO=plugins-equipment`, or use Companion's demo. The archive, devices,
 pairings and plugin operations in these previews are simulated in memory.
-The optional `equipment::tests::public_archive` test reads the public archive
-and writes only to the in-memory simulator.
+The demo TV uses a wrapping source menu and its activities need different inputs.
+**Play games** in Companion and **Stream a movie** in Setup keep an old manual
+input step to show the warning. The simulator models only the result of a switch. The key presses are planned by the Hub.
+The optional `equipment::tests::public_archive` and
+`equipment::tests::public_tcl_profile_offers_its_direct_inputs` tests read the public
+archive and write only to the in-memory simulator.
 
 ## Pebble smartwatch
 

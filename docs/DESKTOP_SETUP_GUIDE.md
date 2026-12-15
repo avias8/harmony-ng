@@ -112,6 +112,8 @@ Once all phases succeed, Setup guides you through optional **Matter** pairing an
 
 ![Step 6 — Harmony-NG setup complete](images/setup/06-done.png)
 
+To have the Hub select the right TV or receiver input in each activity, choose **Manage**, open **Devices** and select **Input switching** beside the device. See [Input switching](../app/desktop/README.md#input-switching).
+
 ---
 
 ## Pure-Rust CLI Alternative (`hng`)
