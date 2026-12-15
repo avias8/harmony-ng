@@ -1,4 +1,5 @@
 import { HarmonyClient } from '../api.js';
+import { renderInputSwitching } from './input_switching.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
 import {
@@ -276,6 +277,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     } else {
       dev = devs[0];
     }
+    renderInputSwitching(document.getElementById('deviceInputSwitching'), dev, this.client);
     if (!dev) {
       const nameEl = document.getElementById('curDevName');
       if (nameEl) nameEl.textContent = t('no_devices_found');

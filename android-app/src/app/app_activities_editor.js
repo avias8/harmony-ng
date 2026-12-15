@@ -1,4 +1,5 @@
 import { HarmonyClient } from '../api.js';
+import { activityInputPicker } from './input_switching.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
 import {
@@ -178,7 +179,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
         const row = document.createElement('div');
         row.className = 'queue-row act-dev-row';
         row.dataset.devId = String(did);
-        row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 8px;margin-bottom:4px;';
+        row.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 8px;margin-bottom:4px;';
         row.innerHTML = `
           <span class="muted mini act-dev-num" style="min-width:24px;">#</span>
           <span style="display:inline-flex;align-items:center;margin-right:2px;">${devIconSvg}</span>
@@ -189,6 +190,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
             <button type="button" class="btn btn-xs btn-danger btn-dev-del" title="${t('remove_device')}">✕</button>
           </div>
         `;
+        row.insertAdjacentHTML('beforeend', activityInputPicker(d, act?.inputTargets?.[did]));
         row.querySelector('.btn-dev-up').addEventListener('click', () => {
           if (row.previousElementSibling) {
             listWrap.insertBefore(row, row.previousElementSibling);
@@ -526,6 +528,8 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
       icon,
       order: order,
       deviceIds,
+      inputTargets: Object.fromEntries(Array.from(listWrap?.querySelectorAll('.act-input-target') || [])
+        .filter(select => select.value).map(select => [select.closest('.act-dev-row').dataset.devId, select.value])),
       startSequence: startSeq,
       stopSequence: stopSeq
     };

@@ -79,6 +79,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         // frames an IR press sends after the first; undefined when the device has none (the Hub uses 3)
         pressMinRepeats: dev.pressMinRepeats !== undefined && dev.pressMinRepeats !== null ? Number(dev.pressMinRepeats) : undefined,
         isPowerAlwaysOn: Boolean(dev.isPowerAlwaysOn),
+        inputSwitching: dev.inputSwitching,
         hideOnRemote: Boolean(dev.hideOnRemote),
         hideInDevicesTab: Boolean(dev.hideInDevicesTab),
         bdaddr: hostAddr,
