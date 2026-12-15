@@ -806,15 +806,20 @@ fn hub_firmware(command: &FirmwareCommand, json: bool) -> Result<(), Error> {
         }
         FirmwareCommand::Download { skin, out } => {
             let http = DefaultHttpClient::new();
-            let release = stock_fw::latest_firmware_for_hub(&http, *skin, stock_fw::DEFAULT_HUB_SKIN)
-                .map_err(|e| Error::Device {
-                    message: e.to_string(),
-                })?
-                .ok_or_else(|| Error::Device {
-                    message: format!("Logitech update service returned no firmware for skin {skin}"),
-                })?;
+            let release =
+                stock_fw::latest_firmware_for_hub(&http, *skin, stock_fw::DEFAULT_HUB_SKIN)
+                    .map_err(|e| Error::Device {
+                        message: e.to_string(),
+                    })?
+                    .ok_or_else(|| Error::Device {
+                        message: format!(
+                            "Logitech update service returned no firmware for skin {skin}"
+                        ),
+                    })?;
             let dest = match out {
-                Some(p) if p.is_dir() => p.join(format!("hub_{}_{}.hfw2", release.skin, release.id)),
+                Some(p) if p.is_dir() => {
+                    p.join(format!("hub_{}_{}.hfw2", release.skin, release.id))
+                }
                 Some(p) => p.clone(),
                 None => std::path::PathBuf::from("firmware")
                     .join(format!("hub_{}_{}.hfw2", release.skin, release.id)),
