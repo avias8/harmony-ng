@@ -51,12 +51,15 @@ pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>)
         Ok(receipt) => Page::Saved(Box::new(Saved { selected, receipt, temporary: true })),
         Err(ToolFailure::SavedWithoutCleanup { path }) => stopped(
             Stop::new("Backup verified • removal unconfirmed",
-                "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying."), Some(path)),
+                "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying.")
+                .with_diagnostic(Diagnostic::VerifiedCleanupUnconfirmed), Some(path)),
         Err(ToolFailure::CleanupUnconfirmed(problem)) => stopped(
             Stop::new("Tool removal unconfirmed",
-                format!("{problem} A temporary file may remain in Hub memory. Stop here and check the Hub before retrying.")), None),
+                format!("{problem} A temporary file may remain in Hub memory. Stop here and check the Hub before retrying."))
+                .with_diagnostic(Diagnostic::CleanupUnconfirmed(problem)), None),
         Err(ToolFailure::Failed(problem)) => stopped(
-            Stop::new("Backup stopped", format!("{problem} Check the Hub and the extracted Setup folder before starting a new backup.")), None),
+            Stop::new("Backup stopped", format!("{problem} Check the Hub and the extracted Setup folder before starting a new backup."))
+                .with_diagnostic(Diagnostic::Temporary(problem)), None),
     }
 }
 
@@ -191,7 +194,8 @@ impl Setup {
                 div()).into_any_element(),
             Stage::Stopped(problem, path) => {
                 let mut body = div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()));
+                    .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()))
+                    .child(div().flex().child(problem.diagnostic.button(cx)));
                 if let Some(path) = path {
                     let path = path.clone();
                     body = body.child(div().flex().child(secondary_button("backup-reveal", reveal_label(), cx, move |_, _, cx| cx.reveal_path(&path))));

@@ -169,15 +169,22 @@ pub struct Stop {
     pub commands: Vec<String>,
     /// The Hub must stay powered and the install be run again at once: a kernel half written.
     pub urgent: bool,
+    pub(crate) diagnostic: crate::stock_backup::Diagnostic,
 }
 
 impl Stop {
+    pub(crate) fn with_diagnostic(mut self, diagnostic: crate::stock_backup::Diagnostic) -> Self {
+        self.diagnostic = diagnostic;
+        self
+    }
+
     pub(crate) fn new(title: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
             title: title.into(),
             detail: detail.into(),
             commands: Vec::new(),
             urgent: false,
+            diagnostic: Default::default(),
         }
     }
 }
@@ -401,7 +408,7 @@ pub(crate) fn identity_stop() -> Stop {
     Stop::new(
         "Could not verify this Hub",
         "The factory ID or address is missing or does not match the selected Hub. Check the USB cable and Wi-Fi, then select the Hub again. Keep it powered during a retry.",
-    )
+    ).with_diagnostic(crate::stock_backup::Diagnostic::Export(hng_core::hub::stock_export::Error::Identity))
 }
 
 impl Target {

@@ -491,10 +491,19 @@ mod limited_hubs {
                 v.continue_from_backup(cx);
                 v.retry_backup(cx);
                 idle(v);
-                let Some(Page::Limited(Stage::Stopped(_, path))) = &v.stock_backup else {
+                let Some(Page::Limited(Stage::Stopped(stop, path))) = &v.stock_backup else {
                     panic!("expected hard stop")
                 };
                 assert_eq!(path.as_deref(), saved.then_some(r.path()));
+                let report = stop.diagnostic.report();
+                assert!(!report.contains("tar"));
+                assert!(report.ends_with(if saved {
+                    "VerifiedCleanupUnconfirmed"
+                } else if stop.diagnostic == Diagnostic::Temporary(Problem::Readback) {
+                    "Temporary(Readback)"
+                } else {
+                    "CleanupUnconfirmed(Transfer)"
+                }));
                 r.verify(fixture::unit()).unwrap();
             }
             discard_sample(&r);
@@ -521,4 +530,23 @@ fn windows_backup_stays_on_a_local_drive_and_handles_unicode() {
     assert_eq!(fixture::capture(fixture::Case::NoMetadata, &path, &mut |_| {}).unwrap_err(), export::Error::Local);
     assert_eq!(std::fs::read(blocked).unwrap(), b"untouched");
     receipt.verify(fixture::unit()).unwrap();
+}
+
+#[test]
+fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
+    let mut stop = access_problem(&SshError::KnownHostsFile {
+        path: "private-path".into(),
+        reason: "sensitive-host".into(),
+    });
+    stop.title = "device-id".into();
+    stop.detail = "ssh-output".into();
+    let report = stop.diagnostic.report();
+    assert!(report.ends_with("TrustMissing"));
+    for secret in ["private-path", "sensitive-host", "device-id", "ssh-output"] {
+        assert!(!report.contains(secret));
+    }
+    assert_ne!(
+        backup_problem(export::Error::Archive).diagnostic,
+        backup_problem(export::Error::Digest).diagnostic
+    );
 }

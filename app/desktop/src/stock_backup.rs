@@ -41,7 +41,7 @@ impl Selection {
             return Err(Stop::new(
                 "Owner files changed",
                 "Start over and verify the owner key and trusted hosts again.",
-            ));
+            ).with_diagnostic(Diagnostic::OwnerFiles));
         }
         Ok((
             self.key.clone().ok_or_else(install::identity_stop)?,
@@ -108,6 +108,43 @@ pub(super) enum Page {
     PreviewComplete,
 }
 
+// Only closed categories go on the clipboard. Never copy Stop strings, SSH
+// errors, file names, USB output or the saved path into a support report.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Diagnostic {
+    #[default]
+    Preflight,
+    TrustMissing,
+    TrustChanged,
+    OwnerKey,
+    OwnerRejected,
+    Connection,
+    Export(export::Error),
+    #[cfg(desktop_owner)]
+    OwnerFiles,
+    #[cfg(desktop_owner)]
+    Temporary(export::temporary::Problem),
+    #[cfg(desktop_owner)]
+    CleanupUnconfirmed(export::temporary::Problem),
+    #[cfg(desktop_owner)]
+    VerifiedCleanupUnconfirmed,
+}
+
+impl Diagnostic {
+    fn report(self) -> String {
+        format!(
+            "Harmony-NG Setup {} / {} {} / stock backup / {self:?}",
+            env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH,
+        )
+    }
+
+    pub(super) fn button(self, cx: &mut Context<Setup>) -> AnyElement {
+        secondary_button("copy-backup-diagnostic", "Copy diagnostic details", cx, move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(self.report()))
+        }).into_any_element()
+    }
+}
+
 fn access_problem(error: &SshError) -> Stop {
     match error {
         SshError::KnownHostsFile{..}=>Stop::new(TRUST_MISSING,
@@ -120,7 +157,13 @@ fn access_problem(error: &SshError) -> Stop {
             "Use the computer and existing owner key authorized for this Hub. Setup won’t change access."),
         _=>Stop::new("The SSH connection stopped",
             "Keep USB connected, check the Hub’s network and wait for it to finish starting. Then retry."),
-    }
+    }.with_diagnostic(match error {
+        SshError::KnownHostsFile { .. } => Diagnostic::TrustMissing,
+        SshError::HostKeyChanged { .. } => Diagnostic::TrustChanged,
+        SshError::Key { .. } => Diagnostic::OwnerKey,
+        SshError::NotAuthorized { .. } => Diagnostic::OwnerRejected,
+        _ => Diagnostic::Connection,
+    })
 }
 fn backup_problem(error: export::Error) -> Stop {
     use export::Error as E;
@@ -145,7 +188,7 @@ fn backup_problem(error: export::Error) -> Stop {
         E::Connection=>"Keep USB connected and check Wi-Fi. Wait for the Hub to finish starting, then retry.".to_owned(),
         _=>error.to_string()
     };
-    Stop::new(title, detail)
+    Stop::new(title, detail).with_diagnostic(Diagnostic::Export(error))
 }
 
 #[cfg(windows)]
@@ -706,6 +749,9 @@ impl Setup {
                 let again=self.backup_target().is_some_and(|t|problem.selected.matches(&t,self.backend));
                 let mut body=div().flex().flex_col().gap_3()
                     .child(notice_card(theme::warning(),problem.stop.title.clone(),problem.stop.detail.clone()));
+                if problem.stop.title != TRUST_SELECTED {
+                    body = body.child(div().flex().child(problem.stop.diagnostic.button(cx)));
+                }
                 if matches!(problem.stop.title.as_str(), TRUST_MISSING | TRUST_SELECTED)
                     && !(cfg!(desktop_owner) && self.backend==Backend::Usb) {
                     body=body.child(div().flex().child(secondary_button("backup-trust","Choose trusted-hosts file…",cx,|view,_,cx|view.choose_trust_file(cx))));

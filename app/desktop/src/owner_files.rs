@@ -133,7 +133,10 @@ fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static s
 }
 
 pub(super) fn files(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, install::Stop> {
-    inspect(key, hosts).map_err(|reason| install::Stop::new("Check your owner files", reason))
+    inspect(key, hosts).map_err(|reason| {
+        install::Stop::new("Check your owner files", reason)
+            .with_diagnostic(stock_backup::Diagnostic::OwnerFiles)
+    })
 }
 
 impl Setup {
@@ -345,7 +348,10 @@ impl Setup {
             Access::Failed(error) => (
                 "Owner access unconfirmed",
                 "A factory Hub without SSH access can’t continue. If this Hub already accepts your key, check the network and owner files.",
-                problem_card(error.title.clone(), error.detail.clone()).into_any_element(),
+                div().flex().flex_col().gap_2()
+                    .child(problem_card(error.title.clone(), error.detail.clone()))
+                    .child(div().flex().child(error.diagnostic.button(cx)))
+                    .into_any_element(),
             ),
             Access::Unchecked => (
                 "Reconnect your Hub",
