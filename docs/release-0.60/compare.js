@@ -1,6 +1,7 @@
 (() => {
   const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
+  // Cap-style hover/drag/touch/keyboard split-curtain image comparison
   document.querySelectorAll('[data-compare]').forEach((el) => {
     let pct = Number(el.dataset.initial || 50);
     let dragging = false;
@@ -26,10 +27,7 @@
     });
 
     el.addEventListener('pointermove', (e) => {
-      // Hover-to-compare on desktop mouse (like Cap's release slider), drag on touch/pen.
-      if (e.pointerType === 'mouse' || dragging) {
-        fromClientX(e.clientX);
-      }
+      if (e.pointerType === 'mouse' || dragging) fromClientX(e.clientX);
     });
 
     const stop = () => { dragging = false; };
@@ -45,15 +43,24 @@
     });
   });
 
+  // Interactive Platform Download Switcher
+  document.querySelectorAll('[data-tabs]').forEach((root) => {
+    const tabs = root.querySelectorAll('[role="tab"]');
+    const panels = root.querySelectorAll('[role="tabpanel"]');
+    const select = (id) => {
+      tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === id)));
+      panels.forEach((p) => { p.hidden = p.dataset.panel !== id; });
+    };
+    tabs.forEach((t) => t.addEventListener('click', () => select(t.dataset.tab)));
+  });
+
   // Interactive PR Convergence Tracker filter tabs
   document.querySelectorAll('[data-pr-tracker]').forEach((root) => {
     const buttons = root.querySelectorAll('[data-pr-filter]');
     const rows = root.querySelectorAll('[data-pr-status]');
     const apply = (filter) => {
       buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.prFilter === filter)));
-      rows.forEach((r) => {
-        r.hidden = filter !== 'all' && r.dataset.prStatus !== filter;
-      });
+      rows.forEach((r) => { r.hidden = filter !== 'all' && r.dataset.prStatus !== filter; });
     };
     buttons.forEach((b) => b.addEventListener('click', () => apply(b.dataset.prFilter)));
   });
