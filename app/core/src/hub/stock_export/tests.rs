@@ -127,11 +127,13 @@ fn interruptions_bad_metadata_unavailable_tools_and_identity_loss_never_publish(
         (Case::NoExit, Error::Connection),
         (Case::Truncated, Error::Archive),
         (Case::Changed, Error::Changed),
+        (Case::LostMetadata, Error::Changed),
+        (Case::ShortList, Error::Read),
+        (Case::ReadDenied, Error::Read),
+        (Case::EmptyArchive, Error::Archive),
+        (Case::CorruptHeader, Error::Archive),
         (Case::LateSwitch, Error::Identity),
         (Case::BadList, Error::Unsupported),
-        (Case::ListingDenied, Error::Read),
-        (Case::PartialList, Error::Read),
-        (Case::LateMetadataLoss, Error::Changed),
         (Case::NestedLink, Error::Unsupported),
         (Case::ShortFile, Error::Read),
         (Case::Stderr, Error::Read),
@@ -225,4 +227,50 @@ fn portable_settings_require_the_right_unit_and_never_replace_a_backup() {
     fs::remove_file(path).unwrap();
     fs::remove_file(sum).unwrap();
     fs::remove_dir(unit().backup_dir(&output.0)).unwrap();
+}
+
+#[test]
+fn existing_busybox_precedes_local_construction_and_uses_standard_checks() {
+    let dir = Scratch::new();
+    let mut events = Vec::new();
+    let receipt = capture(Case::SystemBusyBox, &dir.0, &mut |step| events.push(step)).unwrap();
+    assert_eq!(receipt.method(), Method::BusyBoxArchive);
+    receipt.verify(unit()).unwrap();
+    assert!(events.starts_with(&[
+        Progress::Checking,
+        Progress::CheckingTools,
+        Progress::Copying(Method::BusyBoxArchive, 0)
+    ]));
+    assert!(events.ends_with(&[Progress::Verifying, Progress::Checksum]));
+}
+
+#[test]
+fn only_missing_capabilities_can_request_temporary_support() {
+    use Error::*;
+    for error in [
+        Connection,
+        Identity,
+        Folders,
+        Unsupported,
+        Read,
+        Changed,
+        Archive,
+        Digest,
+        Local,
+    ] {
+        assert!(!error.can_offer_temporary());
+    }
+    assert!(Tools.can_offer_temporary() && Metadata.can_offer_temporary());
+}
+
+#[test]
+fn local_path_failure_preserves_files_and_never_offers_a_tool() {
+    let temp = tempfile::tempdir().unwrap();
+    let blocked = temp.path().join("Existing file — déjà vu");
+    fs::write(&blocked, b"keep").unwrap();
+    let error = capture(Case::NoMetadata, &blocked, &mut |_| {}).unwrap_err();
+    assert_eq!(error, Error::Local);
+    assert_eq!(fs::read(blocked).unwrap(), b"keep");
+    let r = capture(Case::Good, &temp.path().join("Bäckup 日本語"), &mut |_| {}).unwrap();
+    r.verify(unit()).unwrap();
 }

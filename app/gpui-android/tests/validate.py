@@ -332,12 +332,12 @@ class Lab:
                       "see-Installation_cancelled,shot-cancelled,see-Manage_a_Hub", example="install-backup-cancel")
         for name, case, action in (
                 ("declineTool", "no-tools", "shot-archiveDecline"),
-                ("allowTool", "no-metadata", "shot-archiveOffer,press-Retry_read,see-Use_temporary_BusyBox,"
+                ("allowTool", "no-metadata", "shot-archiveOffer,press-Retry_read,see-Additional_backup_support_required,"
                  "wait-580,press-Allow_once,see-Preview_backup_verified,see-Archive_and_SHA,"
                  "wait-480,shot-archiveReady"),
                 ("cleanupFailed", "no-cleanup", "press-Allow_once,see-Installation_blocked,"
                  "see-Saved_privately,absent-Continue_installation,wait-500,shot-archiveCleanup")):
-            s = self.scenario(name, BACKUP + ",see-Use_temporary_BusyBox,wait-560,"
+            s = self.scenario(name, BACKUP + ",see-Additional_backup_support_required,wait-560,"
                               "absent-Continue_installation," + action + ",press-Stop_here,see-Manage_a_Hub",
                               example="install-backup-" + case)
             require(not s["commands"] and not s["connections"], "Temporary tool preview reached a Hub")

@@ -129,6 +129,10 @@ fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static s
     {
         return Err("Choose the private key without the .pub extension.");
     }
+    #[cfg(windows)]
+    if !stock_backup::fixed_drive(key) || hosts.is_some_and(|path| !stock_backup::fixed_drive(path)) {
+        return Err("Use local owner files on a fixed Windows drive. Network and Parallels shared folders are unsupported.");
+    }
     let a = revision(key)
         .ok_or("Choose a readable, nonempty private key file, without a symbolic link.")?;
     let b = hosts
@@ -452,10 +456,25 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn shared_folders_and_relative_paths_are_rejected_before_open() {
+        for raw in [
+            r"\\Mac\Home\key",
+            r"\\?\UNC\server\share\key",
+            r"C:relative",
+            "key",
+        ] {
+            let p = Path::new(raw);
+            assert!(!stock_backup::fixed_drive(p));
+            assert!(inspect(Some(p), Some(p)).is_err());
+        }
+    }
+
     #[test]
     fn separate_owner_files_required_without_link_or_public_key_substitution() {
         let dir = tempfile::tempdir().unwrap();
-        let key = dir.path().join("Windows key");
+        let key = dir.path().join("Windows clé 私");
         let hosts = dir.path().join("known_hosts");
         let valid = || inspect(Some(&key), Some(&hosts)).is_ok();
         assert!(!valid());

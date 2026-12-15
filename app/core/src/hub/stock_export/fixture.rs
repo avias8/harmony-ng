@@ -7,6 +7,18 @@ use crate::hub_ssh::Output;
 pub enum Case {
     #[default]
     Good,
+    #[cfg(test)]
+    SystemBusyBox,
+    #[cfg(test)]
+    ReadDenied,
+    #[cfg(test)]
+    ShortList,
+    #[cfg(test)]
+    LostMetadata,
+    #[cfg(test)]
+    EmptyArchive,
+    #[cfg(test)]
+    CorruptHeader,
     NoTar,
     NoFind,
     NoMetadata,
@@ -31,12 +43,6 @@ pub enum Case {
     Stderr,
     #[cfg(test)]
     BadList,
-    #[cfg(test)]
-    ListingDenied,
-    #[cfg(test)]
-    PartialList,
-    #[cfg(test)]
-    LateMetadataLoss,
     #[cfg(test)]
     ShortFile,
     #[cfg(test)]
@@ -97,6 +103,12 @@ fn archive(case: Case) -> Vec<u8> {
         builder.append_data(&mut header, name, bytes).unwrap();
     }
     let mut stream = builder.into_inner().unwrap();
+    #[cfg(test)]
+    match case {
+        Case::EmptyArchive => stream.clear(),
+        Case::CorruptHeader => stream[0] ^= 1,
+        _ => {}
+    }
     if case == Case::Truncated {
         stream.truncate(stream.len() - 512);
     }
@@ -137,14 +149,14 @@ impl Remote for Synthetic {
             }));
         }
         if cmd.contains(" && stat -c ") {
-            if self.case == Case::NoMetadata {
+            #[cfg(test)]
+            if self.case == Case::LostMetadata && self.reads > 0 {
                 return Ok(Output {
                     status: Some(127),
                     ..Default::default()
                 });
             }
-            #[cfg(test)]
-            if self.case == Case::LateMetadataLoss && self.reads == 2 {
+            if self.case == Case::NoMetadata {
                 return Ok(Output {
                     status: Some(127),
                     ..Default::default()
@@ -183,6 +195,10 @@ impl Remote for Synthetic {
         let mut bytes = vec![];
         if TAR.iter().any(|tool| cmd == tar_probe(tool)) {
             #[cfg(test)]
+            if self.case == Case::SystemBusyBox && !cmd.contains("/bin/busybox tar") {
+                return Ok((Some(127), vec![]));
+            }
+            #[cfg(test)]
             if matches!(self.case, Case::ProbeWarning | Case::EmptyProbe) {
                 if self.case == Case::ProbeWarning {
                     out.write_all(&[0; 1536]).map_err(SshError::Local)?;
@@ -204,13 +220,20 @@ impl Remote for Synthetic {
             #[cfg(test)]
             if matches!(
                 self.case,
-                Case::BadList | Case::ShortFile | Case::Changed | Case::NestedLink
-                    | Case::ListingDenied | Case::PartialList | Case::LateMetadataLoss
+                Case::ReadDenied
+                    | Case::ShortList
+                    | Case::LostMetadata
+                    | Case::BadList
+                    | Case::ShortFile
+                    | Case::Changed
+                    | Case::NestedLink
             ) {
                 return Ok((Some(127), vec![]));
             }
             bytes.resize(1536, 0);
-        } else if cmd == "cd / && /bin/tar -cf - cache data" {
+        } else if cmd == "cd / && /bin/tar -cf - cache data"
+            || cmd == "cd / && /bin/busybox tar -cf - cache data"
+        {
             bytes = archive(self.case);
             if self.case == Case::Interrupted {
                 out.write_all(&bytes[..512]).map_err(SshError::Local)?;
@@ -223,12 +246,12 @@ impl Remote for Synthetic {
             }
         } else if cmd == local_tar::LIST {
             #[cfg(test)]
-            if self.case == Case::ListingDenied {
+            if self.case == Case::ReadDenied {
                 return Ok((Some(127), vec![]));
             }
             #[cfg(test)]
-            if self.case == Case::PartialList {
-                out.write_all(b"cache\0data").map_err(SshError::Local)?;
+            if self.case == Case::ShortList {
+                out.write_all(b"cache").map_err(SshError::Local)?;
                 return Ok((Some(0), vec![]));
             }
             if matches!(self.case, Case::NoTools | Case::NoFind) {
@@ -241,8 +264,8 @@ impl Remote for Synthetic {
             }
         } else if cmd.contains(" && for f in * .[!.]* ..?*;") {
             #[cfg(test)]
-            if self.case == Case::ListingDenied {
-                return Ok((Some(1), b"denied".to_vec()));
+            if self.case == Case::ReadDenied {
+                return Ok((Some(1), b"permission denied".to_vec()));
             }
             if self.case == Case::NoTools {
                 return Ok((Some(127), vec![]));

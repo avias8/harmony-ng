@@ -700,7 +700,7 @@ mod tests {
 #[test]
 fn mac_autofill_preserves_password_until_form_reset() {
     let mut app = gpui::TestAppContext::single();
-    let form = app.new(|cx| Form::new(cx));
+    let form = app.new(Form::new);
     form.update(&mut app, |form, cx| {
         let selection = Selection::once("Demo".into(), "https://fixture.invalid".into(), true);
         form.set(selection, cx);

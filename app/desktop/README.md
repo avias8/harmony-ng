@@ -6,10 +6,15 @@ It is written in Rust with [GPUI](https://gpui.rs/).
 > [!NOTE]
 > **Unified `0.60.0` Setup & Companion:** Windows, macOS, and Linux builds now share `hub_login` (`1–63` `[A-Za-z0-9_.@+-]` usernames including email addresses, Password Manager AutoFill URLs, and **Recover your Hub → Reset Hub web UI sign-in over SSH**). See [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) for the universal macOS (`arm64` + `x86_64`) Setup `0.60.0` and GPUI Companion `0.60.0` preview.
 
-## Save a Logitech settings copy in Setup 0.50
+<a id="save-a-logitech-settings-copy-in-setup-050"></a>
+
+## Save a Logitech settings copy in Setup
 
 Use a spare Logitech Hub that already accepts your owner key over an existing
-trusted SSH connection. Keep the Hub on the same local network. Open **Set up
+trusted SSH connection. Keep the Hub on the same local network. In current
+Windows and Mac owner builds, select your private OpenSSH key and existing
+trusted-hosts file on a private local drive. Use a standard Hub with Logitech
+firmware 4.15.600 and skin 97 or 106. Keep both files unchanged. Open **Set up
 Hub** with one USB data cable attached, check the address, keep Wi-Fi and choose
 whether to bring your equipment over. On the **Install** step, choose **Back up
 settings** (or **Back up Hub settings**). This step saves settings only.
@@ -17,22 +22,23 @@ settings** (or **Back up Hub settings**). This step saves settings only.
 Setup checks the USB identity against the authenticated session before and after
 the export. If asked, select the existing trusted-hosts file for that Hub. A
 changed key is a stop condition. Setup does not add, replace or remove trust
-records during this step. If the Hub lacks TAR, Setup tries to construct a TAR
+records during this step. Setup first tries native TAR, then the Hub’s own
+BusyBox TAR. If neither works, Setup tries to construct a TAR
 on this computer from two matching inventories and exact-length reads. The
 fallback requires file metadata and `cat`. It can use the existing shell to list
 folders if `find -print0` is missing. These checks never upload a tool.
 
-Current Windows owner builds and Mac owner builds from build 9 support a
-one-time backup tool. Select your existing private key and matching
-trusted-hosts file and choose **Verify owner access** before backup.
-If the Hub and local archive methods both fail because of
+On current Windows and Mac owner builds, if all automatic methods fail because of
 missing tools or metadata, **Allow once** runs the pinned BusyBox from
 `Hub files` in Hub RAM over the same trusted SSH session. **Retry read-only**
 restarts the automatic checks without staging a tool. **Stop here** declines.
 Allowing a backup gives no permission to install firmware. Keep USB and Wi-Fi
 connected while Setup verifies the copy and checks removal. If removal is
-unconfirmed, keep any verified archive via File Explorer or Finder and stop. Setup blocks
-installation. A new attempt requires fresh consent.
+unconfirmed, keep any verified archive via Finder or File Explorer and stop. Setup blocks
+installation. A new attempt requires fresh consent. Network failures, changed
+identity, local disk problems and verification failures stop the attempt.
+**Copy diagnostic details** copies only the app version, platform, CPU and
+failure category. Keep owner files, full logs and backup data private.
 
 Setup verifies the archive and a SHA-256 file before displaying the saved path.
 Both folders are required. A cache with no files is accepted only if the Hub
@@ -77,7 +83,7 @@ require a remote that already runs Harmony-NG. If you rely on a Logitech
 touchscreen, keep it and the Hub together on Logitech software.
 
 **Mac Setup is experimental.** The original upgrade-only Apple Preview
-does not poll USB. [Universal build 9](../../README.md#windows--mac-setup) enables USB discovery and
+does not poll USB. [Universal build 11](../../README.md#windows--mac-setup) enables USB discovery and
 first installation for standard Hubs on Logitech 4.15.600 (skins 97 and 106).
 System Report can show a Hub even when another program has its HID interface
 open. Close other Harmony tools and use one direct USB data cable.
@@ -387,6 +393,26 @@ USB or network discovery. It must accept the full bundle and reject a copy missi
 recovery utility. Verify the sidecar against the ZIP before sharing. Extract the full
 folder to a private writable location outside cloud sync. Preserve `Hub files/backups`
 when moving or upgrading.
+
+### Universal Mac owner Setup candidate
+
+The regular Mac owner package uses the shared Windows and Mac backup wizard.
+Use the reviewed runtime ZIP in a local folder, approved artwork and the existing
+Developer ID Application identity. Run from this directory on Apple silicon with
+both Rust targets and Rosetta available. The second command checks the exact ZIP
+and adjacent checksum produced by the first.
+
+```sh
+IDENTITY="$DEVELOPER_ID" HNG_REMOTE_PHOTOS="$ARTWORK" sh scripts/release-mac.sh --arch universal --runtime "$RUNTIME" --output "$OUTPUT"
+python3 -B scripts/check_mac_backup.py "$OUTPUT/Harmony-NG-Setup-0.60.0-macos-universal.zip"
+```
+
+The verifier checks each architecture's signature, owner build and runtime.
+It reads a simulated settings archive and checksum, then tests a missing,
+corrupted and symlinked backup utility in a disposable copy. It never contacts
+a physical Hub. Repeat USB discovery and a consented backup on spare hardware
+before releasing. Stop at the verified checkpoint. Check notarization and
+Gatekeeper separately before distribution.
 
 ### Local Windows signing rehearsal
 
