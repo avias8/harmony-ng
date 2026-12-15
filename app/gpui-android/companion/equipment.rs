@@ -99,13 +99,16 @@ impl HngApp {
         self.armed = None;
         self.coast = None;
         self.swiping = None;
+        if self.sheet.take().is_some() {
+            cx.notify();
+            return;
+        }
         match self.screen {
             Screen::Hubs if self.hubs.manual => self.hubs.manual = false,
             Screen::Hubs => hng_android_platform::minimize(),
             Screen::SignIn => self.show_hubs(cx),
             Screen::Loading => return,
             Screen::HubPage | Screen::Remotes | Screen::Plugins => self.hubs_back(cx),
-            Screen::Remote if self.sheet.take().is_some() => {}
             Screen::Remote if self.home.editor.is_some() => self.dismiss_mobile_editor(cx),
             Screen::Remote if self.home_open => self.show_hubs(cx),
             Screen::Remote if self.device_page.is_some() => self.open_device_page(None, cx),

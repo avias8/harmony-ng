@@ -41,6 +41,9 @@ mod library;
 #[cfg(target_os = "android")]
 #[path = "../../gpui-android/companion/equipment.rs"]
 mod android_equipment;
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/companion/help.rs"]
+mod android_help;
 mod navigation;
 mod plugin_screen;
 mod remotes_screen;
@@ -68,6 +71,10 @@ enum Screen {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Sheet {
+    #[cfg(target_os = "android")]
+    AndroidHelp,
+    #[cfg(target_os = "android")]
+    Privacy,
     Switch,
     More,
     Help,
@@ -3290,6 +3297,8 @@ impl HngApp {
             Sheet::More => self.more_sheet(width, cx),
             Sheet::Help => self.help_sheet(cx),
             Sheet::Device => self.device_sheet(width, cx),
+            #[cfg(target_os = "android")]
+            Sheet::AndroidHelp | Sheet::Privacy => self.about_android(sheet, cx),
         };
         let panel = div()
             .id("sheet")
@@ -3567,9 +3576,13 @@ impl Render for HngApp {
             Screen::Remotes => self.remotes_view(width, cx),
             Screen::Plugins => self.plugins_view(width, cx),
         };
+        #[cfg(target_os = "android")]
+        let show_sheet = remote || matches!(self.sheet, Some(Sheet::AndroidHelp | Sheet::Privacy));
+        #[cfg(not(target_os = "android"))]
+        let show_sheet = remote;
         let sheet = self
             .sheet
-            .filter(|_| remote)
+            .filter(|_| show_sheet)
             .map(|s| self.sheet_view(s, width, safe_bottom, cx));
         // The tabs sit under the remote, out of the way while the keyboard is up.
         let tabs_shown = remote && insets.ime.bottom <= safe_bottom;

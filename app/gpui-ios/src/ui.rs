@@ -122,7 +122,7 @@ pub fn round_button(
         .id(id)
         .children(control(match icon_name {
             "more" => "Hub details", "sliders" => "Edit", "power" => "Power",
-            "chevron-left" => "Back", "x" => "Close", "tool" => "Help",
+            "chevron-left" => "Back", "close" => "Close", "fix" => "Help",
             value => value,
         }, Control::Button))
         .size(px(48.))

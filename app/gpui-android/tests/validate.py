@@ -203,6 +203,16 @@ class Lab:
                 "Login promotion failed")
 
     def companion(self):
+        for name, steps in [
+            ("privacy", "see-Help,press-Privacy,see-Finding_and_using,absent-Enter_address,"
+                        "wait-550,shot-privacy,back,see-Enter_address"),
+            ("help", "press-Help,see-Find_a_Hub,see-Close,wait-570,shot-help,"
+                     "scroll-Find_a_Hub,wait-500,scroll-Connect_a_cable,wait-570,"
+                     "shot-helpFooter,press-Done,see-Enter_address"),
+        ]:
+            s = self.scenario(name, steps)
+            require(not s["commands"] and not s["security"]["passwords"] and not s["security"]["save_attempts"],
+                    "Reading offline help affected the Hub")
         s = self.scenario("remote", HOME + ",press-Remote,see-OK,wait-350,shot-remote,press-OK,"
                           "wait-550,shot-sent,wait-5800,shot-reconnected", switch=("sent", "drop"))
         require(s["connections"] >= 2, "No new socket after interruption")

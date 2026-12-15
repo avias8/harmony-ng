@@ -25,7 +25,11 @@ use crate::store::{self, SavedHub};
 use crate::theme::{self, size};
 use crate::ui::{self, Tone};
 
+#[cfg(target_os = "android")]
+use super::android_help::help_links;
+
 /// Public help and privacy information must also be reachable without a paired Hub.
+#[cfg(not(target_os = "android"))]
 fn help_links(cx: &mut Context<HngApp>) -> Div {
     let mut links = div().flex().justify_center().gap_2();
     for (title, url) in [
