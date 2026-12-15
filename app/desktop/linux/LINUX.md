@@ -1,6 +1,6 @@
-# Harmony-NG for Linux 0.60.0 · Preview 2
+# Harmony-NG for Linux 0.60.0 · Preview 2 · revision 1
 
-This download includes **Setup** and **Companion**. Setup installs the bundled avias8 Harmony-NG 4.0.2 release, upgrades compatible v4 installations and manages backups. Companion controls an existing Harmony-NG Hub over your local network.
+This download includes **Setup** and **Companion**. With existing owner access, Setup installs the bundled avias8 Harmony-NG 4.0.2 release, upgrades compatible v4 installations and manages backups. Companion controls an existing Harmony-NG Hub over your local network.
 
 The bundled runtime is 4.0.2 even though the repository firmware is 4.0.3. Leave newer Hubs on their current version. Setup and Companion remember sign-ins separately using Linux Secret Service. If secure storage is unavailable, use one-time sign-in.
 
@@ -58,7 +58,7 @@ These previews use simulated Hubs and remotes. In normal Companion, **Try demo**
 ## Check USB without installing anything
 
 1. Close other Harmony programs. Use a known micro-USB **data** cable directly to the computer, with one device at a time. Wake a touchscreen, or allow the Hub to finish starting.
-2. In Setup, open **Check USB connection**, select **Hub** or **Touchscreen**, then choose **Check USB**. A touchscreen already in USB Ethernet mode needs the separate **Install on a remote** readiness check.
+2. In Setup, open **Check USB connection**, select **Hub** or **Touchscreen**, then choose **Check USB**. A touchscreen already in USB Ethernet mode needs the separate **Check remote** readiness check.
 3. To share a result, choose **Copy report** and then **Open GitHub Issues**. Paste the report into the [Linux USB test form](https://github.com/avias8/harmony-ng/issues/new?template=linux-usb.yml). Include the device model, Linux distribution, kernel version, CPU type and package choice. Successful results help too.
 4. Review your report before submitting. **Issues are public.** Leave out serial numbers, Wi-Fi credentials, addresses, access tokens, owner keys and backup files. Setup sends nothing automatically.
 
@@ -66,28 +66,27 @@ The same read-only tests are available in a terminal. Run `harmony-ng-setup --ch
 
 Exit codes are 0 for a successful read, 6 when no matching device is found, 7 for an access issue, 8 for a touchscreen in USB network mode, 2 in simulation and 1 for another problem. A Hub result of `StockUnverified` means USB answered but the hardware or factory ID could not be confirmed for installation.
 
-## Install on a stock Hub
+## Back up an owner-authorized stock Hub
 
-- The guided first install is for the **standard Harmony Hub O-R0004** (USB `046d:c129`, skins 97 and 106). The **Pro 2400 Hub** has a power-only port. Its Ethernet first install is outside this wizard. The Pro 2400 **touchscreen** is a separate device.
-- Review the remote section first. A stock Logitech touchscreen cannot control a converted Hub. Companion and Smart Control handsets pair directly without a firmware install.
-- Select **Install on a Hub**. Connect the standard Hub with USB. Check the detected hardware and join a reachable 2.4 GHz network. The computer needs to reach the Hub on the same LAN. Use manual network entry if Wi-Fi scanning is unavailable. Sending Wi-Fi settings changes the Hub.
-- Choose whether to import the Logitech setup or start fresh. Review the selection and the touchscreen warning. The installer checks the factory identity, sets up owner access, verifies a stock backup, switches the Hub system and deploys and checks the bundled software. USB permission alone never starts an installation.
-- Keep USB, power and Wi-Fi connected. Disable computer sleep and leave Setup open. If interrupted, keep the device powered and follow the error shown. Avoid repeated resets. Check imported activities and devices before using them.
+Use a standard Harmony Hub O-R0004 (USB `046d:c129`, firmware 4.15.600, skin 97 or 106). The Pro 2400 Hub has a power-only port. An untouched factory Hub cannot use this installer. Setup requires previously authorized SSH access and an existing trusted host record. It does not create keys or add unknown Hubs to your file.
+
+1. Open Setup with one Hub connected by USB. Check the detected model and firmware. Select the existing OpenSSH private key and matching trusted-hosts file. A separate `.pub` file is optional. Keep the originals private.
+2. Use the same LAN as the Hub. Sending new Wi-Fi settings changes the Hub. Check the owner access result before choosing **Back up settings**.
+3. Setup tries native TAR, the Hub’s existing BusyBox TAR and a local archive built from a verified inventory and exact reads. If required capabilities are missing, **Allow once** permits a verified temporary BusyBox in Hub RAM for this backup only. **Retry read-only** starts over without it. **Stop here** leaves installation unapproved.
+4. Check the method, archive size, entries, SHA-256 and saved location. Keep the verified TAR and its checksum together. If removal of the temporary tool cannot be confirmed, keep the verified copy and stop. Setup blocks installation. For assistance, use **Copy diagnostic details** and review the report before sharing.
+5. For a backup alone, choose **Stop here**. Installation requires a separate choice. Review the import or start-fresh decision and the remote warning. A stock Logitech touchscreen cannot control a converted Hub. Keep power, USB and Wi-Fi connected and disable sleep throughout installation.
 
 After installation, choose **Secure your Hub** or **Skip for now**. To return later, open **Hub access**. Setup and Companion use separate revocable grants in your unlocked Secret Service collection. Forgetting a Hub in Setup works offline and leaves Companion connected. Sign out while online to revoke the Setup grant on the Hub. If the keyring is unavailable, choose **Sign in once**.
 
-For an existing compatible Harmony-NG v4 Hub, use **Upgrade a Hub** on the same network with the original owner key. Use **Manage a Hub** for configuration, pairing and recovery from matching backups. Setup cannot verify a backup made for another unit.
+For an existing compatible Harmony-NG v4 Hub, use **Upgrade a Hub** on the same network with the original owner key and a matching trusted-hosts file. If the Hub address or files have changed, check the identity again before proceeding. Use **Manage a Hub** for configuration, pairing and recovery from matching backups. Setup cannot verify a backup made for another unit.
 
-## Install on a touchscreen remote
+## Update a Harmony-NG touchscreen
 
-Setup recognizes Touch, Ultimate, Ultimate One, Ultimate Home, Elite, 950 and Pro 2400 touchscreen models when the factory information is readable. These are candidate models for testing. Physical compatibility is unverified.
+Only existing, owner-authorized Harmony-NG touchscreen installations are candidates for update. Stock remote conversion is disabled. Physical updates still need validation.
 
-1. Fully charge one spare remote and connect it directly by data cable. Leave the charging cradle and other touchscreen remotes disconnected. Have at least 512 MB of free space for the backup.
-2. Select **Install on a remote**, then **Check remote**. Confirm the model and firmware. Stop if anything looks wrong. Setup does not upgrade old Logitech firmware first.
-3. On a stock remote, **Convert and continue** changes the remote to owner-authorized USB networking and restarts it. **This first change happens before a backup can be made.** Cancel to leave it untouched.
-4. Wait for the USB Ethernet interface. If it needs manual configuration, use the desktop network settings for that USB interface only. Use IPv4 address `192.168.2.2/24` with no gateway or DNS. Keep it off the default route. Resolve any conflict with an existing `192.168.2.0/24` network before continuing. Setup checks that traffic to the remote takes its direct USB route.
-5. After verifying the same remote, Setup separately offers **Back up and install**. This saves and verifies the backup before replacing the interface. A remote already in owner-authorized USB mode starts at the applicable install or update review. Always use the same owner key. Leave the cable attached until verification finishes.
-6. Use **Remotes** in Setup to pair if needed and check that physical buttons reach the Hub. A **Companion** or **Smart Control** handset skips the USB installer and pairs directly.
+1. Fully charge one spare remote, leave the cradle disconnected and attach it directly by USB data cable. Use the computer with the existing owner key and trusted USB host record.
+2. Use the remote’s USB Ethernet connection. If manual configuration is necessary, set only that interface to `192.168.2.2/24` with no gateway or DNS. Resolve any route conflict before proceeding.
+3. Choose **Check remote** and confirm the model and firmware. Stop if anything looks wrong. Leave the cable attached until verification finishes. Companion and Smart Control handsets pair directly.
 
 ## Use Companion
 
@@ -99,7 +98,7 @@ Select a nearby Hub or enter its address. Plain HTTP defaults to port 8089. Use 
 
 Native Companion uses the unlocked default Secret Service collection. Flatpak uses the Secret portal for its encrypted keyring. If storage is unavailable, unlock your keyring and reconnect or sign in once. An automatic return requires a single saved account and a matching Hub identity and address. **Saved accounts → Forget this Hub** removes local access only. **Sign out** requests revocation on the connected Hub. If the Hub was offline, check its token list.
 
-Linux debug builds display the checked-in handset photos. Release builds use drawings unless the builder explicitly stages approved images with HNG_REMOTE_PHOTOS.
+The packaged builds include eight offline remote images. Harmony images come from Logitech Harmony support, the Smart Control image from Newegg and the PS3 remote photo from Evan-Amos. [Image credits](https://github.com/avias8/harmony-ng/blob/69616092/app/gpui-ios/README.md#product-images) are separate from the code license.
 
 - Browse an activity to review its devices and start and stop sequences. **Start** operates equipment. **All off** ends the current activity.
 - Select a device for direct commands. Click a command to send it immediately. Unavailable buttons are dimmed. The pad respects the preferred paired touchscreen's map when available and uses device command matching for missing keys.

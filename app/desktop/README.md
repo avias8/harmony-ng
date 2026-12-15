@@ -208,13 +208,13 @@ Both programs support X11 and Wayland. From this directory with the dependencies
 [the Linux build](../../.github/workflows/linux-desktop.yml), try either simulation.
 
 ```sh
-cargo run --locked --bin harmony-ng-setup -- --preview
+cargo run --locked --features owner-setup --bin harmony-ng-setup -- --preview
 cargo run --locked --features companion --bin harmony-ng-companion -- --preview
 ```
 
 For full packages, use Ubuntu 24.04 on the target architecture. The workflow verifies the
-approved firmware input, bundles the first-install touchscreen helper with PyInstaller 6.22.0,
-pins its digest in Setup and builds both apps. It checks the unpacked downloads outside the
+pinned desktop firmware input and stock backup helper, then builds both apps with the
+Rust touchscreen updater. Factory provisioning and stock remote conversion are disabled. It checks the unpacked downloads outside the
 checkout, including firmware tampering, simulated installs, a loopback Hub and software-rendered
 X11 and Wayland sessions. The build does not access physical USB devices or publish a release.
 
@@ -224,14 +224,17 @@ against its pinned SHA-256 before unpacking `Hub files` and `Remote files`.
 
 ```sh
 gh release download setup-runtime-v4.0.2 --repo avias8/harmony-ng --pattern setup-runtime-v4.0.2.zip
-cargo build --release --features companion --bins --locked
+python3 -B scripts/windows_release.py photos --folder target/remote-photos
+export HNG_REMOTE_PHOTOS="$PWD/target/remote-photos"
+cargo build --release --features owner-setup,companion --bins --locked
 python linux/package.py package setup-runtime-v4.0.2.zip
 linux/check-packages.sh target/downloads
 ```
 
-The last command checks both first-install capabilities, validates the desktop files and USB
-rule, and runs the applications under Xvfb and headless Sway. The Setup test reads the
-simulated windows with Tesseract and exercises a touchscreen conversion and a Hub installation.
+The last command checks the owner-only package, verifies the desktop files and USB
+rule, and runs the applications under Xvfb and headless Sway. The Setup test uses
+Tesseract and xclip for the simulated touchscreen update, installation, backup consent,
+cancellation, failure diagnostics and unconfirmed cleanup.
 The Companion test talks to a local HTTP and WebSocket fixture. Screenshots stay in
 `target/downloads/screens`.
 
@@ -245,7 +248,7 @@ The eight remote PNGs are embedded at compile time and require no network access
 The Ultimate One shares the Ultimate image and the Pro 2400 shares the Elite
 image, as on iOS. Unidentified remotes use the shared drawings.
 
-Windows preview builds use the pinned photo set. Source credits are in
+Windows and Linux preview builds use the pinned photo set. Source credits are in
 `Start Here.txt`. Third-party images are separate from the code license.
 Redistribution rights for the Logitech and Newegg images are unconfirmed.
 Linux debug builds use the in-tree photos. For a Linux release with drawn handset cards,

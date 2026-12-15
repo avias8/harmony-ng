@@ -1,5 +1,9 @@
 # Harmony-NG GPUI for Android
 
+For **Setup and Companion 0.60.0**, use the [Android test build and build instructions](SUITE.md). This page describes the original sample app.
+
+## Original GPUI proof
+
 A read-only Companion experiment for [discussion 314](https://github.com/iranl/harmony-ng/discussions/314). A Rust cdylib renders the panel in GPUI through Android's NativeActivity and wgpu. No WebView, Java UI or Unity runtime is involved. The APK has a separate application ID and uses the local Android debug signing key.
 
 ## Try the public APK

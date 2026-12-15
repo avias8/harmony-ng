@@ -11,6 +11,13 @@ Hub firmware, device updates and store accounts have separate release processes.
 | New `linux-companion-preview-N` tag on that branch's history | Rebuild, run the same tests, attest, publish a GitHub prerelease and refresh the download page |
 | A manual build, a tag move or deletion, an unrelated tag or a failing check | No publication |
 
+## Rebuild the unified release
+
+Dispatch on `main` with `unified_preview=true` to build 0.60.0 Preview 2 revision 1.
+This produces `0.60.0~preview2-1` Debian packages and beta Flatpaks. The manual run
+attests the four files and checksum manifest only on main. Verify against the exact
+run commit and `refs/heads/main`. This option never creates a tag or publishes files.
+
 ## Publish the next preview
 
 1. Push the reviewed changes to `main`. Check [the branch build](https://github.com/avias8/harmony-ng/actions/workflows/linux-companion.yml) and the Companion version in [companion-version.txt](../assets/companion-version.txt). When changing that version, also update the version in the [AppStream source](companion/io.github.avias8.harmonyng.companion.metainfo.xml).
