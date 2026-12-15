@@ -25,6 +25,8 @@ Setup tries built-in TAR, existing BusyBox TAR and local archive creation with v
 
 The release check uses the adjacent Hub files/tools/bin/busybox and the pinned stock helper digest. Test packaging rejects a missing helper and a same-size modified copy in a disposable extraction. Hardware validation still requires a spare authorized stock Hub.
 
+To test the packaged bytes without hardware, set `HNG_TEST_STOCK_HELPER` to the extracted `Hub files/tools/bin/busybox` path. From the repository root run `cargo test --locked --manifest-path app/Cargo.toml -p hng-core --features hng-core/remote-update-only --lib packaged_helper_round_trip -- --ignored`. This test compares the exact bytes on a simulated Hub, verifies a sample settings archive and checks the cleanup request. It never executes the helper.
+
 Keep the ZIP contents together in a private writable folder outside cloud sync. Keep the old `Hub files/backups` directory when replacing a download. Start with a spare Hub on a trusted network. Never share keys, backups or pairing codes. Run `"Harmony-NG Setup.exe" --preview` in Command Prompt to explore with simulated hardware.
 
 The archive includes an update-only remote helper, the checked payload, documentation and license. The helper hash is pinned into Setup. The Windows release job excludes host Python tools, test signatures, MCP and OTA. Eight handset images are read from the fork’s pinned iOS snapshot. See `Start Here.txt` for third-party credits. The software license does not establish image redistribution rights.

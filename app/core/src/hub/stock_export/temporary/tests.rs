@@ -27,6 +27,7 @@ struct Hub {
     path: String,
     fail: &'static str,
     cleanup_fails: bool,
+    uploaded: Vec<u8>,
     log: Vec<&'static str>,
 }
 impl Hub {
@@ -36,6 +37,7 @@ impl Hub {
             path: String::new(),
             fail: "",
             cleanup_fails: false,
+            uploaded: Vec::new(),
             log: vec![],
         }
     }
@@ -69,7 +71,7 @@ impl Remote for Hub {
             assert!(suffix.bytes().all(|b| b.is_ascii_hexdigit()));
             "reserve"
         } else if cmd.contains("cat >>") {
-            assert_eq!(input, SAMPLE);
+            self.uploaded = input.to_vec();
             "upload"
         } else if cmd.contains("chmod 700") {
             "chmod"
@@ -104,7 +106,7 @@ impl Remote for Hub {
                 "short" => b"short",
                 "corrupt" => b"Offline tool fixture",
                 "extra" => b"offline tool fixture!",
-                _ => SAMPLE,
+                _ => &self.uploaded,
             };
             out.write_all(bytes).map_err(SshError::Local)?;
             return Ok((Some(0), vec![]));
@@ -210,4 +212,18 @@ fn cleanup_never_hides_capture_failure_or_returns_approval() {
     };
     verify_export(&path, unit()).unwrap();
     assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+}
+
+// Exercise a locally extracted release offline. The fake Hub only stores bytes.
+#[test]
+#[ignore = "requires the stock BusyBox from a local Setup package"]
+fn packaged_helper_round_trip() {
+    let tool = PathBuf::from(std::env::var_os("HNG_TEST_STOCK_HELPER").unwrap());
+    let tmp = tempfile::tempdir().unwrap();
+    let mut hub = Hub::new(Case::NoMetadata);
+    let receipt = export_with_consent(&mut hub, unit(), tmp.path(), &tool, &mut |_| {}).unwrap();
+    assert_eq!(hub.uploaded.len() as u64, SIZE);
+    assert_eq!(hex(&Sha256::digest(&hub.uploaded)), PIN);
+    receipt.verify(unit()).unwrap();
+    assert_eq!(hub.log.last(), Some(&"cleanup"));
 }
