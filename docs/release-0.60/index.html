@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Harmony-NG 0.60.0 Preview 2: unified pure-Rust root-to-end-to-end Desktop Setup across Windows, macOS Universal, and Linux; public Apple TestFlight; standalone Android Companion APKs; and upstream convergence.">
+  <title>Harmony-NG 0.60.0 Preview 2 · Release &amp; Guided Setup</title>
+  <link rel="canonical" href="https://www.avivarma.ca/harmony-ng/release-0.60/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Harmony-NG 0.60.0 Preview 2 — Unified Pure-Rust Setup &amp; Companion Suite">
+  <meta property="og:description" content="Download unified Setup and Companion apps for Windows, macOS Universal, Linux, iOS/Watch/tvOS TestFlight, Android/Quest 3, and Pebble, plus step-by-step guided setup.">
+  <meta property="og:url" content="https://www.avivarma.ca/harmony-ng/release-0.60/">
+  <meta property="og:image" content="https://www.avivarma.ca/harmony-ng/release-0.60/img/mac-companion.png">
+  <link rel="icon" href="../companion/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="release.css">
+  <script defer src="compare.js"></script>
+</head>
+<body id="top">
+<header>
+  <div class="wrap bar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <a class="brand" href="../">
+        <img src="../companion/icon.svg" alt="" width="30" height="30">
+        Harmony-NG
+      </a>
+      <span class="edition">0.60.0 Preview 2</span>
+    </div>
+    <nav class="topnav" aria-label="Release navigation">
+      <a href="#compare">Compare UI</a>
+      <a href="#downloads">Downloads</a>
+      <a href="#setup">Guided Setup</a>
+      <a href="#companion">Companion Apps</a>
+      <a href="#upstream">Upstreaming</a>
+      <a href="../">Setup Guide</a>
+      <a href="https://github.com/avias8/harmony-ng">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <div class="eyebrow">Release 0.60.0 Preview 2 · Pure-Rust End-to-End</div>
+    <h1>Root to everyday control, across every device.</h1>
+    <p class="lead">
+      Every desktop platform—Windows x64, macOS Universal (Apple Silicon + Intel), and Linux (x86_64 &amp; ARM64)—now ships a single pure-Rust Setup app taking a stock Logitech Harmony Hub all the way through verified backup and Harmony-NG deployment, paired with native Companion apps and public Apple TestFlight.
+    </p>
+    <div class="cta-row">
+      <a class="btn primary" href="#downloads">Download 0.60.0 ↓</a>
+      <a class="btn secondary" href="#setup">Guided Setup Walkthrough</a>
+      <a class="btn secondary" href="https://testflight.apple.com/join/mATMudD7">Join Apple TestFlight ↗</a>
+    </div>
+    <div class="stats" aria-label="Release highlights">
+      <div class="stat"><strong>3 Desktop OSes</strong><span>Pure-Rust USB Setup</span></div>
+      <div class="stat"><strong>7 Client Targets</strong><span>Mac, Win, Linux, Apple, Android, Pebble</span></div>
+      <div class="stat"><strong>8 Merged PRs</strong><span>Landed in iranl/harmony-ng</span></div>
+      <div class="stat"><strong>0 Commits Behind</strong><span>Synced to upstream roadmap 0.66</span></div>
+    </div>
+  </div>
+
+  <!-- Interactive Before / After Comparisons -->
+  <section id="compare" aria-labelledby="compare-title">
+    <div class="sec-head">
+      <div class="kicker">Interactive Comparison</div>
+      <h2 id="compare-title">Slide to compare what’s new in 0.60</h2>
+      <p>Move your cursor (or drag on touch) across each frame to compare the original Hub Web UI and stock workflow against Harmony-NG 0.60.0.</p>
+    </div>
+
+    <div class="compare-stack">
+      <div class="compare-block">
+        <figure>
+          <div class="compare" data-compare data-initial="48" role="slider" tabindex="0" aria-label="Compare Original Hub Web UI with 0.60.0 Native Companion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="48">
+            <span class="compare-tag left">Original Hub Web UI</span>
+            <span class="compare-tag right">0.60.0 Native Companion</span>
+            <div class="compare-layer compare-after">
+              <img src="img/mac-companion.png" alt="Harmony-NG 0.60.0 Native Companion showing remote controls, devices, and activity sequence">
+            </div>
+            <div class="compare-layer compare-before">
+              <img src="../images/hub_webui.png" alt="Original upstream Harmony-NG Hub Web UI">
+            </div>
+            <div class="compare-line" aria-hidden="true"></div>
+            <div class="compare-knob" aria-hidden="true">⇄</div>
+          </div>
+          <figcaption>Original Hub Web UI on the left and 0.60.0 Native Companion on the right. Move across it to compare.</figcaption>
+        </figure>
+      </div>
+
+      <div class="compare-block">
+        <figure>
+          <div class="compare" data-compare data-initial="50" role="slider" tabindex="0" aria-label="Compare Setup Start Screen with Live 7-Phase Deployment" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <span class="compare-tag left">Setup Start Screen</span>
+            <span class="compare-tag right">Live 7-Phase Pure-Rust Install</span>
+            <div class="compare-layer compare-after">
+              <img src="../images/setup/05-install-live.png" alt="Live 7-phase Harmony-NG pure-Rust installation progress">
+            </div>
+            <div class="compare-layer compare-before">
+              <img src="../images/setup/01-start.png" alt="Harmony-NG Desktop Setup start screen">
+            </div>
+            <div class="compare-line" aria-hidden="true"></div>
+            <div class="compare-knob" aria-hidden="true">⇄</div>
+          </div>
+          <figcaption>Unified Setup start screen on the left and live 7-phase pure-Rust deployment on the right. Move across it to compare.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- Latest Downloads -->
+  <section id="downloads" aria-labelledby="downloads-title">
+    <div class="sec-head">
+      <div class="kicker">Downloads · 0.60.0 Preview 2</div>
+      <h2 id="downloads-title">Latest builds for every platform</h2>
+      <p>Use <strong>Setup</strong> for stock Hub rooting, verified backups, upgrades, and touchscreen remote tools. Use <strong>Companion</strong> for fast everyday control. Full <a href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/SHA256SUMS.txt">SHA-256 checksums</a> and <a href="https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2">release notes</a> are on GitHub.</p>
+    </div>
+
+    <div class="grid-2">
+      <article class="card">
+        <div class="card-top">
+          <h3>Windows x64</h3>
+          <span class="pill">Unified Setup 0.60.0</span>
+        </div>
+        <p>Pure-Rust root-to-end-to-end Setup app with stock USB detection, 2.4 GHz Wi-Fi setup, verified `/cache` &amp; `/data` backup, Linux 6.18 switch, and touchscreen remote tools.</p>
+        <div class="dl-list">
+          <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip">Setup ZIP (x64) ↓</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip.sha256">SHA-256</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-top">
+          <h3>macOS Universal (Apple Silicon + Intel)</h3>
+          <span class="pill warn">Unnotarized Preview</span>
+        </div>
+        <p>Unified Setup <strong>build 12</strong> plus both GPUI and native SwiftUI Universal Companion builds. Developer ID signed, unnotarized (<a href="https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-legacy-2026-12-14">notarized legacy builds</a>).</p>
+        <div class="dl-list">
+          <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip">Setup build 12 ↓</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-Native-0.60.0-macOS-universal-unnotarized.zip">SwiftUI Companion</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-macOS-universal-unnotarized.zip">GPUI Companion</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-top">
+          <h3>Linux (x86_64 &amp; ARM64)</h3>
+          <span class="pill">0.60.0~preview2-2</span>
+        </div>
+        <p>Unified Setup + Companion `.deb` packages with zero `openssh-client` or `iproute2` dependencies, plus standalone Companion `.deb` and `.flatpak` (<a href="../companion/">Linux Companion page</a>).</p>
+        <div class="dl-list">
+          <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-amd64.deb">Setup amd64.deb ↓</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-arm64.deb">Setup arm64.deb</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-companion-amd64.deb">Companion amd64</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-x86_64.flatpak">Flatpak x86_64</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-top">
+          <h3>iPhone, iPad, Apple Watch &amp; Apple TV</h3>
+          <span class="pill">Public TestFlight</span>
+        </div>
+        <p>Native SwiftUI apps for iOS/iPadOS &amp; watchOS 10+ (<strong>build 19</strong>) and tvOS 17+ (<strong>build 6</strong>) with live button feedback, Matter &amp; plugin status, and unified Hub login.</p>
+        <div class="dl-list">
+          <a class="dl-btn primary" href="https://testflight.apple.com/join/mATMudD7">Join Public TestFlight ↗</a>
+          <a class="dl-btn" href="https://www.avivarma.ca/harmony-ng-ios/altstore.json">AltStore Feed</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Apple-Mobile-0.60.0-source.zip">0.60 Source Kit</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-top">
+          <h3>Android &amp; Meta Quest 3</h3>
+          <span class="pill">Standalone Companion + Suite</span>
+        </div>
+        <p>New standalone <strong>Harmony-NG Companion</strong> APKs (`io.github.avias8.harmonyng.companion`, zero Setup/USB/firmware bloat) plus separate Setup + Companion test APKs.</p>
+        <div class="dl-list">
+          <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-arm64-v8a.apk">Companion ARM64 ↓</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Companion-0.60.0-x86_64.apk">Companion x86_64</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-0.60.0-Android-test-arm64-v8a.apk">Suite ARM64 (test)</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Android-Companion-SHA256SUMS.txt">SHA-256</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-top">
+          <h3>Pebble Smartwatch</h3>
+          <span class="pill">7 Watch Platforms</span>
+        </div>
+        <p>Local Harmony-NG remote for Aplite, Basalt, Chalk, Diorite, Emery, Flint, and Gabbro watches over your LAN.</p>
+        <div class="dl-list">
+          <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-1.0.0.pbw">Remote 1.0.0 (.pbw) ↓</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Pebble-Install.md">Install Guide</a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Guided End-to-End Setup -->
+  <section id="setup" aria-labelledby="setup-title">
+    <div class="sec-head">
+      <div class="kicker">Guided Setup · Stock Hub to Harmony-NG</div>
+      <h2 id="setup-title">Six guided steps from USB plug-in to finished Hub</h2>
+      <p>No Python scripts, no external SSH client, no command-line guesswork. Everything runs in-process in pure Rust with a verified backup checkpoint before any firmware is written.</p>
+    </div>
+
+    <div class="grid-3">
+      <article class="step-card">
+        <img src="../images/setup/01-start.png" alt="Step 1: Harmony-NG Setup start screen">
+        <div class="step-body">
+          <span class="step-num">Step 1 · Choose your path</span>
+          <h3>Open Setup</h3>
+          <p>Launch Harmony-NG Setup on Windows, macOS, or Linux. Choose stock Hub installation, existing Hub management, or touchscreen remote tools.</p>
+        </div>
+      </article>
+
+      <article class="step-card">
+        <img src="../images/setup/02-connect.png" alt="Step 2: Confirm Hub over USB">
+        <div class="step-body">
+          <span class="step-num">Step 2 · Plug in over USB</span>
+          <h3>Detect your Hub</h3>
+          <p>Connect your Harmony Hub with a USB data cable. Setup detects the Hub automatically and checks whether an optional stock firmware update is needed first.</p>
+        </div>
+      </article>
+
+      <article class="step-card">
+        <img src="../images/setup/03-wifi.png" alt="Step 3: Configure 2.4 GHz Wi-Fi over USB">
+        <div class="step-body">
+          <span class="step-num">Step 3 · Join 2.4 GHz Wi-Fi</span>
+          <h3>Configure network over USB</h3>
+          <p>Enter your 2.4 GHz Wi-Fi credentials directly over USB. Setup enables USB SSH automatically and verifies connectivity before continuing.</p>
+        </div>
+      </article>
+
+      <article class="step-card">
+        <img src="../images/setup/04-install-choice.png" alt="Step 4: Choose migration and verified stock backup">
+        <div class="step-body">
+          <span class="step-num">Step 4 · Verified backup checkpoint</span>
+          <h3>Save stock `/cache` &amp; `/data`</h3>
+          <p>Choose whether to import your existing Logitech setup or start fresh. Setup creates a verified backup archive and pauses so you can store a copy safely off-device.</p>
+        </div>
+      </article>
+
+      <article class="step-card">
+        <img src="../images/setup/05-install-live.png" alt="Step 5: Live 7-phase Harmony-NG installation">
+        <div class="step-body">
+          <span class="step-num">Step 5 · Live 7-phase deploy</span>
+          <h3>Switch to Linux 6.18 &amp; Harmony-NG</h3>
+          <p>Watch live phase progress as Setup installs Linux 6.18 and Harmony-NG 4.0.x with automatic rollback protection. Keep the Hub powered and computer awake.</p>
+        </div>
+      </article>
+
+      <article class="step-card">
+        <img src="../images/setup/06-done.png" alt="Step 6: Harmony-NG setup complete">
+        <div class="step-body">
+          <span class="step-num">Step 6 · Ready to control</span>
+          <h3>Open Web Console or Companion</h3>
+          <p>Your Hub is now 100% local. Open the Hub web console or connect any Companion app on Mac, Linux, iPhone, iPad, Apple TV, Apple Watch, Android, or Pebble.</p>
+        </div>
+      </article>
+    </div>
+
+    <div class="callout">
+      <strong>Locked out or changing credentials?</strong>
+      <p>0.60.0 fixes the email-address username lockout across Hub firmware and every client (<code>1–63</code> chars, allowing <code>.</code>, <code>@</code>, <code>+</code>, <code>-</code>, <code>_</code>) and adds built-in SSH password recovery inside Desktop Setup and via <code>hng hub reset-auth</code>. Full details in the <a href="https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md">Desktop Setup Walkthrough ↗</a>.</p>
+    </div>
+  </section>
+
+  <!-- Companion & Ecosystem Gallery -->
+  <section id="companion" aria-labelledby="companion-title">
+    <div class="sec-head">
+      <div class="kicker">Ecosystem Gallery</div>
+      <h2 id="companion-title">Every screen, remote, and plugin in sync</h2>
+      <p>Native apps share the same local Hub protocol, real-time WebSocket feedback, and plugin library—with zero cloud dependency.</p>
+    </div>
+
+    <div class="grid-3">
+      <article class="shot">
+        <div class="shot-img"><img src="img/iphone-activities.png" alt="iPhone Companion activity grid"></div>
+        <div class="shot-cap"><strong>iPhone &amp; iPad (TestFlight b19)</strong><span>Instant activity grid, volume control, and unified Hub sign-in.</span></div>
+      </article>
+
+      <article class="shot">
+        <div class="shot-img"><img src="img/iphone-remotes.png" alt="iPhone live button feedback"></div>
+        <div class="shot-cap"><strong>Live Physical Remote Feedback</strong><span>See every physical and Bluetooth button press highlighted in real time.</span></div>
+      </article>
+
+      <article class="shot">
+        <div class="shot-img"><img src="img/tvos-activities.png" alt="Apple TV Companion activities"></div>
+        <div class="shot-cap"><strong>Apple TV · tvOS 17+ (TestFlight b6)</strong><span>Switch home-theatre activities and inspect plugin status from the couch.</span></div>
+      </article>
+
+      <article class="shot">
+        <div class="shot-img"><img src="img/watch-bluetooth.png" alt="Apple Watch Bluetooth status"></div>
+        <div class="shot-cap"><strong>Apple Watch · watchOS 10+</strong><span>Start activities and check paired PS3 / Bluetooth handset status on your wrist.</span></div>
+      </article>
+
+      <article class="shot">
+        <div class="shot-img"><img src="img/linux-companion.png" alt="Linux Companion app"></div>
+        <div class="shot-cap"><strong>Linux Companion (.deb &amp; Flatpak)</strong><span>Native GPUI control for x86_64 and ARM64 desktops on X11 or Wayland.</span></div>
+      </article>
+
+      <article class="shot">
+        <div class="shot-img"><img src="img/device-plugins.png" alt="Visual Plugin Library"></div>
+        <div class="shot-cap"><strong>Visual Plugin Library</strong><span>Browse Apple TV, Matter, Roku, and input plugins with Hub storage fit hints.</span></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Upstream Convergence -->
+  <section id="upstream" aria-labelledby="upstream-title">
+    <div class="sec-head">
+      <div class="kicker">Upstream Convergence · iranl/harmony-ng</div>
+      <h2 id="upstream-title">Built to merge back, not stay forked</h2>
+      <p>Our fork tracks <code>iranl/harmony-ng:main</code> closely (currently <strong>0 commits behind</strong>, roadmap <code>0.66</code>) and upstreams features in focused, reviewable PRs so the main project can eventually take over cleanly.</p>
+    </div>
+
+    <div class="grid-2">
+      <article class="card">
+        <div class="card-top">
+          <h3>Already Merged Upstream</h3>
+          <span class="pill">8 PRs Merged</span>
+        </div>
+        <p>Kernel 6.18 IPv6 gating, PS3 Bluetooth host profile, low-space transactional plugin staging, web locale packing, 32 MB Hub OTA memory fix, and plugin metadata.</p>
+        <div class="pr-chips">
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/437">#437 PS3 BT</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/438">#438 IPv6</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/498">#498 Idle Tiles</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/559">#559 i18n Win</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/560">#560 Web Cache</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/561">#561 Plugin Staging</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/570">#570 Plugin Meta</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/579">#579 32 MB OTA</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-top">
+          <h3>Ready for Review &amp; Architecture</h3>
+          <span class="pill">10 Ready PRs</span>
+        </div>
+        <p>Plugin release pinning, marketplace storage fit hints, `HubHttpClient` origin/redirect hardening, unified username rules, Hub RAM reporting, and host backup/restore tools—plus Discussions <a href="https://github.com/iranl/harmony-ng/discussions/314">#314</a> and <a href="https://github.com/iranl/harmony-ng/discussions/584">#584</a>.</p>
+        <div class="pr-chips">
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/562">#562 Release Pin</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/593">#593 USB Wi-Fi</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/594">#594 Restore Stock</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/595">#595 Start Fresh</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/596">#596 Offline Icons</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/597">#597 Auth Lifecycle</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/598">#598 Hub RAM</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/599">#599 Usernames</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/601">#601 UI Fit Hint</a>
+          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/608">#608 HubHttpClient</a>
+        </div>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot-row">
+    <span>Harmony-NG 0.60.0 Preview 2 · Independent fork of <a href="https://github.com/iranl/harmony-ng">iranl/harmony-ng</a></span>
+    <span>
+      <a href="../">Setup Guide</a> ·
+      <a href="../companion/">Linux Companion</a> ·
+      <a href="../api.html">API Reference</a> ·
+      <a href="https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2">GitHub Release ↗</a>
+    </span>
+  </div>
+</footer>
+</body>
+</html>

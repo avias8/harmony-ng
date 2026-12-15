@@ -1,0 +1,47 @@
+(() => {
+  const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+
+  document.querySelectorAll('[data-compare]').forEach((el) => {
+    let pct = Number(el.dataset.initial || 50);
+    let dragging = false;
+
+    const render = (next) => {
+      pct = clamp(next, 2, 98);
+      el.style.setProperty('--pos', `${pct.toFixed(2)}%`);
+      el.setAttribute('aria-valuenow', String(Math.round(pct)));
+    };
+
+    const fromClientX = (clientX) => {
+      const rect = el.getBoundingClientRect();
+      if (!rect.width) return;
+      render(((clientX - rect.left) / rect.width) * 100);
+    };
+
+    render(pct);
+
+    el.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      el.setPointerCapture?.(e.pointerId);
+      fromClientX(e.clientX);
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      // Hover-to-compare on desktop mouse (like Cap's release slider), drag on touch/pen.
+      if (e.pointerType === 'mouse' || dragging) {
+        fromClientX(e.clientX);
+      }
+    });
+
+    const stop = () => { dragging = false; };
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+
+    el.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 10 : 4;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); render(pct - step); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); render(pct + step); }
+      else if (e.key === 'Home') { e.preventDefault(); render(10); }
+      else if (e.key === 'End') { e.preventDefault(); render(90); }
+    });
+  });
+})();
