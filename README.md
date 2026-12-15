@@ -70,7 +70,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 | PR | State | Scope and next step | Wave |
 | --- | --- | --- | --- |
-| [#535](https://github.com/iranl/harmony-ng/pull/535) | On hold | Plugin resource planning. Maintainers proposed starting in `app/ui` when a caller needs the data. | 3 |
+| [#535](https://github.com/iranl/harmony-ng/pull/535) | On hold | Plugin resource planning. Maintainers proposed starting in `app/ui`; the TypeScript marketplace fit-hint slice is now open as [#601](https://github.com/iranl/harmony-ng/pull/601). | 3 |
 | [#561](https://github.com/iranl/harmony-ng/pull/561) | In review (pass 4 answered) | Stage updates using shared unchanged files. Pass-4 Q15 fix (`9cb97853`) adds a file inside `.<id>.new` before recovery; ready for merge check. | 3 |
 | [#562](https://github.com/iranl/harmony-ng/pull/562) → [#563](https://github.com/iranl/harmony-ng/pull/563) → [#564](https://github.com/iranl/harmony-ng/pull/564) | Drafts based on #561 | Pin the selected release, validate settings corrections and confirm the new executable starts. | 3 |
 | [#565](https://github.com/iranl/harmony-ng/pull/565) → [#566](https://github.com/iranl/harmony-ng/pull/566) | On hold with #535 | Plugin manifest checks and resource measurements in `hng-core`. | 3 |
@@ -90,6 +90,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 | [#598](https://github.com/iranl/harmony-ng/pull/598) | Ready for review | `status, mdns`: report Hub RAM total and 32/64 MB class. | 1 |
 | [#599](https://github.com/iranl/harmony-ng/pull/599) | Ready for review | `auth`: unified `1–63` `[A-Za-z0-9_.@+-]` username rule on the Hub and in every client. | 1 |
 | [#600](https://github.com/iranl/harmony-ng/pull/600) | Draft | Standalone Swift 6 `AppleHubKit` Hub client package (zero app/signing deps; split from #575 pending #314). | 4 |
+| [#601](https://github.com/iranl/harmony-ng/pull/601) | Ready for review | `ui`: show non-blocking plugin storage fit hints (`unpacked_bytes + 256 KiB <= storage.free_bytes`) in the marketplace. | 3 |
 
 [Discussion #314](https://github.com/iranl/harmony-ng/discussions/314) is converging (awaiting `@iranl`): `@alexdelprete` and `@Triskae` proposed Svelte 5 + Tauri 2 in `iranl/harmony-ng` (Hub web UI, Desktop + `hng-core` device tools, Android), a dedicated native SwiftUI org repo for all Apple platforms (iPhone, iPad, Watch, Apple TV, Vision Pro), and separate org repos for Pebble and MCP. Project domain and Apple Developer Team ownership for AutoFill are tracked in [Discussion #584](https://github.com/iranl/harmony-ng/discussions/584). The [plugin planning discussion](https://github.com/iranl/harmony-ng/pull/535) explains why `#535` and `#565`–`#569` are on hold.
 
