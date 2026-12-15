@@ -11,7 +11,19 @@
 | Touchscreen already on Harmony-NG | **Update a remote** with the remote’s owner key, USB networking and OpenSSH Client. Hub installation never updates a remote. |
 | Companion or Smart Control | Pair and test buttons directly in **Remotes**. No touchscreen update is required. |
 
-See the [Setup backup checkpoint](README.md#save-a-logitech-settings-copy-in-setup-050) or use the [standalone script](../../tools/STOCK_BACKUP_NATIVE.md). The backup step requires an existing trusted-host record and never uploads an archive utility.
+See the [Setup backup checkpoint](README.md#save-a-logitech-settings-copy-in-setup-050) or use the [standalone script](../../tools/STOCK_BACKUP_NATIVE.md). The following instructions cover the Windows owner build from this branch. Older downloads may stop at the metadata check.
+
+### Back up a stock Hub
+
+Use one standard Hub on Logitech 4.15.600 (skin 97 or 106). Select the existing OpenSSH private key without the .pub suffix and the matching trusted-hosts file. Keep both files in place. Choose **Verify owner access**, then **Back up settings**. A changed identity or failed connection stops the attempt. Leave the trust records intact.
+
+Setup tries built-in TAR, existing BusyBox TAR and local archive creation with verified file metadata. Only missing tools or metadata can prompt **Use temporary BusyBox?** Choose **Retry read-only** to check again or **Stop here** to decline. **Allow once** authorizes one transfer and execution of the verified bundled tool in Hub RAM. Keep USB and Wi-Fi connected through the removal check.
+
+* If Setup cannot confirm RAM storage, transfer or readback, stop. Keep the Hub on Logitech firmware. For a package mismatch, check the ZIP checksum and extract the whole package again.
+* If removal is uncertain, installation stays blocked. Keep any verified TAR and checksum together via **Show in File Explorer**. Use **Copy diagnostic details** for support. Share only that line.
+* On success, check the backup method, entry count, size and verification result. Use **Show in File Explorer** to locate both files under the per-Hub folder in %LOCALAPPDATA%\Harmony-NG\Backups\Logitech. Keep a second private copy and choose **Stop here**. A settings backup does not establish firmware recovery or restore readiness.
+
+The release check uses the adjacent Hub files/tools/bin/busybox and the pinned stock helper digest. Test packaging rejects a missing helper and a same-size modified copy in a disposable extraction. Hardware validation still requires a spare authorized stock Hub.
 
 Keep the ZIP contents together in a private writable folder outside cloud sync. Keep the old `Hub files/backups` directory when replacing a download. Start with a spare Hub on a trusted network. Never share keys, backups or pairing codes. Run `"Harmony-NG Setup.exe" --preview` in Command Prompt to explore with simulated hardware.
 

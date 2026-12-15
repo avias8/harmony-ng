@@ -22,13 +22,16 @@ on this computer from two matching inventories and exact-length reads. The
 fallback requires file metadata and `cat`. It can use the existing shell to list
 folders if `find -print0` is missing. These checks never upload a tool.
 
-On Mac owner builds from build 9, if both automatic methods fail because of
+Current Windows owner builds and Mac owner builds from build 9 support a
+one-time backup tool. Select your existing private key and matching
+trusted-hosts file and choose **Verify owner access** before backup.
+If the Hub and local archive methods both fail because of
 missing tools or metadata, **Allow once** runs the pinned BusyBox from
 `Hub files` in Hub RAM over the same trusted SSH session. **Retry read-only**
 restarts the automatic checks without staging a tool. **Stop here** declines.
 Allowing a backup gives no permission to install firmware. Keep USB and Wi-Fi
 connected while Setup verifies the copy and checks removal. If removal is
-unconfirmed, keep any verified archive via Finder and stop. Setup blocks
+unconfirmed, keep any verified archive via File Explorer or Finder and stop. Setup blocks
 installation. A new attempt requires fresh consent.
 
 Setup verifies the archive and a SHA-256 file before displaying the saved path.
