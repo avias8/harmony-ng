@@ -43,6 +43,7 @@ use gpui::{
     FontWeight, KeyBinding, Rgba, Role, SharedString, Task, TitlebarOptions, Toggled, Window,
     WindowBounds, WindowOptions,
 };
+#[cfg(not(target_os = "android"))]
 use gpui_platform::application;
 use hng_core::hub::plugins::text::{self, Device};
 use hng_core::hub::status::{HubStatus, System, Wifi};
@@ -76,7 +77,10 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// minute before it shows on USB.
 const LOOK_HELP_AFTER: Duration = Duration::from_secs(25);
 
-struct Setup {
+#[cfg(target_os = "android")]
+impl gpui::EventEmitter<hng_android_platform::Switch> for Setup {}
+
+pub struct Setup {
     gear: Option<Entity<hng_desktop::equipment::Panel>>,
     gear_demo: Option<hng_desktop::equipment::Link>,
     gear_start: bool,
@@ -164,7 +168,7 @@ enum Attempt {
 }
 
 impl Setup {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::with_backend(Backend::from_env(), window, cx)
     }
 
@@ -2769,6 +2773,17 @@ fn secondary_button(
         .child(label)
 }
 
+#[cfg(target_os = "android")]
+pub fn bind_keys(cx: &mut App) {
+    text_field::bind_keys(cx);
+    cx.bind_keys([
+        KeyBinding::new("enter", Submit, Some("TextField")),
+        KeyBinding::new("tab", FocusNext, None),
+        KeyBinding::new("shift-tab", FocusPrevious, None),
+    ]);
+}
+
+#[cfg(not(target_os = "android"))]
 fn main() {
     if std::env::args_os().any(|arg| arg == "--version") {
         println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));

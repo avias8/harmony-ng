@@ -183,6 +183,8 @@ impl HngApp {
 
     /// Switching hubs ends the local session, including any pending reads.
     pub(super) fn show_hubs(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "android")]
+        { self.equipment = None; }
         self.leave_remote();
         self.access_generation += 1;
         self.temporary_login = false;
@@ -518,6 +520,11 @@ impl HngApp {
         if self.connect_error.is_some() {
             body = body.when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)));
         }
+        #[cfg(target_os = "android")]
+        let body = body.child(
+            ui::button("open-setup", "Open Harmony-NG Setup", Tone::Filled)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(hng_android_platform::Switch))),
+        );
         body.child(help_links(cx)).into_any_element()
     }
 

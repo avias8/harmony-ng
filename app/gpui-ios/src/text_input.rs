@@ -9,11 +9,15 @@
 
 use std::ops::Range;
 
+#[cfg(target_os = "android")]
+use crate::android::TextContentType;
+#[cfg(not(target_os = "android"))]
+use gpui::TextContentType;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    ShapedLine, SharedString, Style, TextContentType, TextInputConfiguration, TextRun,
+    ShapedLine, SharedString, Style, TextInputConfiguration, TextRun,
     UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px, relative,
     size,
 };
@@ -403,12 +407,15 @@ impl EntityInputHandler for TextInput {
         _: &mut Context<Self>,
     ) -> TextInputConfiguration {
         TextInputConfiguration {
+            #[cfg(not(target_os = "android"))]
             content_type: self.content_type,
+            #[cfg(not(target_os = "android"))]
             autofill_companion: self.companion,
             ..Default::default()
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     fn autofill_companion(&mut self, text: &str, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(CompanionFilled(text.to_string()));
     }

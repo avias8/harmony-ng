@@ -7,8 +7,12 @@ use crate::{
     theme::{self, size},
     ui::{self, Tone},
 };
+#[cfg(target_os = "android")]
+use crate::android::TextContentType;
+#[cfg(not(target_os = "android"))]
+use gpui::TextContentType;
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, TextContentType, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, div, prelude::*, px,
 };
 use serde_json::{Value, json};
 
@@ -523,7 +527,7 @@ impl HngApp {
                     ),
                 )
             });
-        #[cfg(target_vendor = "apple")]
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
         if devices && editable {
             body = body.child(
                 ui::button("device-library", "Add or manage devices", Tone::Filled)

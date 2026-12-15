@@ -11,7 +11,11 @@ use crate::hub::StoredLogin;
 const SERVICE: &str = "com.harmony.hubcontrol.hub-token";
 
 pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return Some(hng_android_platform::files()?.join("companion"));
+    #[cfg(not(target_os = "android"))]
     let home = std::env::var_os("HOME")?;
+    #[cfg(not(target_os = "android"))]
     Some(PathBuf::from(home).join("Library/Application Support/hng-gpui"))
 }
 
@@ -372,6 +376,9 @@ fn delete_login(origin: &str) -> bool {
 
 /// A name for the access token, so the Hub's token list says which device holds it.
 pub fn device_name() -> String {
+    if cfg!(target_os = "android") {
+        return "Harmony-NG for Android".into();
+    }
     if cfg!(target_os = "ios") {
         // UIDevice.name is generic since iOS 16 without an entitlement.
         return "iPhone or iPad".into();

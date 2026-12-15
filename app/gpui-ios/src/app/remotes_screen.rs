@@ -36,7 +36,7 @@ pub struct Stop {
 }
 
 pub struct RemotesScreen {
-    remotes: Remotes,
+    pub(super) remotes: Remotes,
     lights: Lights,
     /// The list has been read.
     loaded: bool,

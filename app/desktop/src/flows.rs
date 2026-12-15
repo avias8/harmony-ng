@@ -435,6 +435,11 @@ impl Setup {
         } else {
             secondary_button("upgrade", "Upgrade Harmony-NG", cx, upgrade).into_any_element()
         };
+        #[cfg(target_os = "android")]
+        let footer = secondary_button("companion", "Back to Companion", cx,
+            |_, _, cx| cx.emit(hng_android_platform::Switch));
+        #[cfg(not(target_os = "android"))]
+        let footer = div();
         step_layout(
             self.narrow,
             illustration,
@@ -464,7 +469,7 @@ impl Setup {
                             |this, _, cx| this.open_handset(cx),
                         )),
                 ),
-            div(),
+            footer,
         )
         .into_any_element()
     }

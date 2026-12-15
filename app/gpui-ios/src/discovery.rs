@@ -6,8 +6,11 @@
 //! steps each run against a deadline, driven by `poll` on the service socket.
 
 use std::collections::HashMap;
+#[cfg(any(not(target_os = "android"),test))]
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+#[cfg(any(not(target_os = "android"),test))]
 use std::net::Ipv4Addr;
+#[cfg(any(not(target_os = "android"),test))]
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -40,6 +43,7 @@ pub fn identity(value: &str) -> bool {
 }
 
 impl MemoryHint {
+    #[cfg(any(not(target_os = "android"),test))]
     fn new(txt: &HashMap<String, String>, now: Instant) -> Self {
         Self {
             id: txt.get("id").filter(|v| identity(v)).cloned(),
@@ -144,6 +148,34 @@ impl MemorySources {
     }
 }
 
+#[cfg(target_os = "android")]
+pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
+    // Ask from an ephemeral port. Hubs send unicast replies, so no privileged
+    // multicast lock or platform-specific Bonjour symbols are required.
+    Ok(hng_core::hub::discover::discover(timeout).into_iter().filter_map(|hub| {
+        if !identity(&hub.id) || !(hub.address.is_private() || hub.address.is_link_local()) {
+            return None;
+        }
+        let ram = match hub.ram.and_then(|hint| hint.current()) {
+            Some(32) => Some("32 MB RAM"),
+            Some(64) => Some("64 MB RAM"),
+            _ => None,
+        };
+        Some(DiscoveredHub {
+            memory: MemoryHint { id: Some(hub.id.clone()), ram, seen: Instant::now() },
+            id: hub.id, name: hub.name, origin: format!("http://{}:8089",hub.address),
+            version: hub.version, auth: hub.auth,
+        })
+    }).collect())
+}
+
+#[cfg(not(target_os = "android"))]
+pub use bonjour::discover;
+#[cfg(any(not(target_os = "android"),test))]
+pub(crate) use bonjour::parse_txt;
+#[cfg(any(not(target_os = "android"),test))]
+mod bonjour {
+use super::*;
 type DNSServiceRef = *mut c_void;
 type DNSServiceErrorType = i32;
 type DNSServiceFlags = u32;
@@ -495,6 +527,8 @@ fn remaining(deadline: Instant) -> Duration {
     deadline
         .checked_duration_since(Instant::now())
         .unwrap_or(Duration::from_millis(1))
+}
+
 }
 
 #[cfg(test)]

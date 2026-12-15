@@ -3,10 +3,14 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "android")]
+use crate::android::TextContentType;
+#[cfg(not(target_os = "android"))]
+use gpui::TextContentType;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, ClipboardItem, Context, Div, ElementId,
     Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, SharedString,
-    Stateful, Subscription, Task, TextContentType, Window, div, ease_out_quint, prelude::*, px,
+    Stateful, Subscription, Task, Window, div, ease_out_quint, prelude::*, px,
 };
 
 use crate::discovery::{self, DiscoveredHub};
@@ -34,6 +38,9 @@ mod home_screen;
 mod hubs_screen;
 #[cfg(target_vendor = "apple")]
 mod library;
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/companion/equipment.rs"]
+mod android_equipment;
 mod navigation;
 mod plugin_screen;
 mod remotes_screen;
@@ -114,7 +121,12 @@ struct Snack {
     problem: Option<Problem>,
 }
 
+#[cfg(target_os = "android")]
+impl gpui::EventEmitter<hng_android_platform::Switch> for HngApp {}
+
 pub struct HngApp {
+    #[cfg(target_os = "android")]
+    equipment: Option<Entity<hng_desktop::equipment::Panel>>,
     /// The remote's own focus: keyboard keys work the remote while it has it (`hardware_key`).
     focus: FocusHandle,
     screen: Screen,
@@ -265,6 +277,8 @@ impl HngApp {
             }),
         ];
         let mut app = HngApp {
+            #[cfg(target_os = "android")]
+            equipment: None,
             screen: Screen::Loading,
             hub: None,
             hub_name: "".into(),
@@ -3317,6 +3331,12 @@ impl WithKey for Div {
 impl Render for HngApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let insets = window.insets();
+        #[cfg(target_os = "android")]
+        if let Some(panel) = self.equipment.clone() {
+            return div().size_full().pt(insets.safe_area.top)
+                .pb(insets.safe_area.bottom.max(insets.ime.bottom))
+                .child(panel);
+        }
         let top = insets.safe_area.top;
         let safe_bottom = insets.safe_area.bottom;
         // The keyboard covers the bottom: keep the fields above it.

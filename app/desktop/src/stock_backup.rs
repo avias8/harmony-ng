@@ -129,6 +129,8 @@ pub(super) fn private_root() -> Result<PathBuf, Stop> {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
     #[cfg(target_os = "linux")]
     let base = crate::linux::backup_path();
+    #[cfg(target_os = "android")]
+    let base = hng_android_platform::files();
     let base = base
         .filter(|p| p.is_absolute())
         .ok_or_else(|| backup_problem(export::Error::Local))?;

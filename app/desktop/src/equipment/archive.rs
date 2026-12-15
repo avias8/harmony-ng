@@ -44,6 +44,9 @@ fn fetch(path: &str) -> Result<Value> {
     if !path_ok(path) {
         return Err(INVALID.into());
     }
+    #[cfg(target_os = "android")]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    #[cfg(not(target_os = "android"))]
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(None)

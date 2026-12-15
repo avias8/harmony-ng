@@ -4,9 +4,13 @@
 
 mod bridge;
 mod device;
+#[cfg(target_os = "android")]
+use crate::android::TextContentType;
+#[cfg(not(target_os = "android"))]
+use gpui::TextContentType;
 use gpui::{
     ClickEvent, Context, Div, Entity, FontWeight, IntoElement, ParentElement, SharedString, Styled,
-    Task, TextContentType, div, prelude::*, px,
+    Task, div, prelude::*, px,
 };
 use hng_plugins::{BundledAction, Kind, PS3_BD_REMOTE_ID};
 

@@ -1,6 +1,9 @@
 //! Experiment: the Harmony-NG remote as a native Rust app drawn with GPUI, the same code on iOS and
 //! macOS. See README.md.
 
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/companion/android.rs"]
+mod android;
 mod app;
 mod assets;
 mod discovery;
@@ -22,10 +25,16 @@ mod touchpad;
 mod typing;
 mod ui;
 
+#[cfg(target_os = "android")]
+pub use {app::HngApp, assets::Assets, text_input::bind_keys};
+
+#[cfg(not(target_os = "android"))]
 use gpui::{App, AppContext, KeyBinding, TaskExt, WindowOptions, actions};
 
+#[cfg(not(target_os = "android"))]
 actions!(hng, [Quit]);
 
+#[cfg(not(target_os = "android"))]
 fn main() {
     gpui_platform::application()
         .with_assets(assets::Assets)
