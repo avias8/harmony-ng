@@ -5195,7 +5195,7 @@ paths:
       tags:
         - Plugins
       summary: List plugins offered by the configured repositories
-      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition), plus repository (the list it came from). The Hub reserves apple-tv and harmony-matter for the fork catalog. Check compatible and incompatible_reason before offering installation or updates. These reflect the Hub version, platform, Matter IPv6 availability and installed source. The cache lasts 10 minutes. Use refresh=1 to fetch the repositories again.
+      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition, and unpacked_bytes, the size of the archive's files in bytes, when the repository gives it), plus repository (the list it came from). The newest release in an entry's next list that this Hub meets stands in, when it is newer than the top level or the Hub cannot run the top level, with its own version, download_url, sha256, min_harmony_version, platform and unpacked_bytes. Entries without an id are left out. The Hub reserves apple-tv and harmony-matter for the fork catalog. Check compatible and incompatible_reason before offering installation or updates. These reflect the Hub version, platform, Matter IPv6 availability and installed source. The cache lasts 10 minutes. Use refresh=1 to fetch the repositories again.
       parameters:
         - name: refresh
           in: query
