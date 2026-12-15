@@ -27,12 +27,12 @@
       <span class="edition">0.60.0 Deep Dive</span>
     </div>
     <nav class="topnav" aria-label="Release navigation">
-      <a href="../">Product Home</a>
-      <a href="#setup">6-Step Setup</a>
-      <a href="#companion">Gallery</a>
+      <a href="../">Home</a>
+      <a class="hide-sm" href="#setup">6-Step Setup</a>
+      <a class="hide-sm" href="#companion">Gallery</a>
       <a href="#upstream">PR Tracker</a>
-      <a href="https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2">GitHub Release</a>
-      <a class="nav-cta" href="../#windows">Download 0.60.0</a>
+      <a class="hide-sm" href="https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2">GitHub</a>
+      <a class="nav-cta" href="../#windows">Download</a>
     </nav>
   </div>
 </header>
@@ -56,9 +56,11 @@
     <div class="compare-stack">
       <div class="compare-block">
         <figure>
+          <div class="compare-legend" aria-hidden="true">
+            <span>← Setup Start Screen</span>
+            <span class="right">Live 7-Phase Pure-Rust Install →</span>
+          </div>
           <div class="compare" data-compare data-initial="50" role="slider" tabindex="0" aria-label="Compare Setup Start Screen with Live 7-Phase Deployment" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-            <span class="compare-tag left">Setup Start Screen</span>
-            <span class="compare-tag right">Live 7-Phase Pure-Rust Install</span>
             <div class="compare-layer compare-after">
               <img src="../images/setup/05-install-live.png" alt="Live 7-phase Harmony-NG pure-Rust installation progress">
             </div>
@@ -181,6 +183,11 @@
         <div class="shot-img"><img src="img/linux-companion.png" alt="Linux Companion app"></div>
         <div class="shot-cap"><strong>Linux Companion (.deb &amp; Flatpak)</strong><span>Native GPUI control for x86_64 and ARM64 desktops on X11 or Wayland.</span></div>
       </article>
+    </div>
+
+    <div class="callout">
+      <strong>Local Voice &amp; Smart Home (Matter · Apple Home · Google Home · Amazon Alexa)</strong>
+      <p>Install <a href="https://github.com/avias8/harmony-matter/releases/tag/v0.3.1">Matter Bridge v0.3.1</a> directly on your Hub via Setup or Companion to expose activities and physical remote smart-home buttons (<code>Light 1/2</code>, <code>Plug 1/2</code>, <code>Dimmer +/−</code>) to Apple Home / Siri, Google Home (multi-admin), and Amazon Alexa locally—or connect via native Home Assistant &amp; MQTT. <a href="../#smarthome">Explore Smart Home integrations →</a></p>
     </div>
   </section>
 

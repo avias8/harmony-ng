@@ -27,12 +27,12 @@
       <span class="edition">0.60.0 Preview 2</span>
     </div>
     <nav class="topnav" aria-label="Primary">
-      <a href="#windows">Downloads</a>
-      <a href="#features">Features</a>
-      <a href="#start">Guide</a>
-      <a href="release-0.60/">Release Notes &amp; PR Tracker</a>
-      <a href="api.html">API</a>
-      <a href="https://github.com/avias8/harmony-ng">GitHub</a>
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="#smarthome">Smart Home</a>
+      <a class="hide-sm" href="#start">Guide</a>
+      <a href="release-0.60/">Release &amp; PRs</a>
+      <a class="hide-sm" href="api.html">API</a>
+      <a class="hide-sm" href="https://github.com/avias8/harmony-ng">GitHub</a>
       <a class="nav-cta" href="#windows">Download</a>
     </nav>
   </div>
@@ -40,7 +40,7 @@
 
 <main class="wrap" id="guide">
   <div class="hero">
-    <div class="eyebrow"><span class="dot" aria-hidden="true"></span>0.60.0 Preview 2 · Unified Pure-Rust Setup &amp; Companion Suite</div>
+    <div class="eyebrow"><span class="dot" aria-hidden="true"></span>0.60.0 Preview 2 · Pure-Rust Setup &amp; Companion</div>
     <h1>Your Harmony Hub, completely local.</h1>
     <p class="lead">
       Replace the Logitech cloud with open-source firmware, a fast Svelte 5 web console, and native Companion apps across desktop, iPhone, Apple TV, Apple Watch, Android/Quest 3, and Pebble.
@@ -48,24 +48,28 @@
     <div class="cta-row">
       <a class="btn primary" href="#windows">Download 0.60.0 ↓</a>
       <a class="btn secondary" href="https://testflight.apple.com/join/mATMudD7">Join Apple TestFlight ↗</a>
-      <a class="btn secondary" href="release-0.60/#setup">6-Step Setup Walkthrough</a>
     </div>
-    <div class="stats" aria-label="Highlights">
-      <div class="stat"><strong>3 Desktop OSes</strong><span>Pure-Rust USB Setup</span></div>
-      <div class="stat"><strong>7 Client Targets</strong><span>Native &amp; Web Control</span></div>
-      <a class="stat" href="release-0.60/#upstream"><strong>8 Merged · 10 Ready</strong><span>Open PR tracker →</span></a>
-      <div class="stat"><strong>100% Local</strong><span>Zero Logitech cloud</span></div>
+    <div class="metric-strip" aria-label="Highlights">
+      <span><strong>3 Desktop OSes</strong> Pure-Rust Setup</span>
+      <span class="sep" aria-hidden="true">·</span>
+      <a href="#smarthome">Matter · Apple Home · Google · Alexa</a>
+      <span class="sep" aria-hidden="true">·</span>
+      <a href="release-0.60/#upstream">8 Merged · 10 Ready PRs →</a>
+      <span class="sep" aria-hidden="true">·</span>
+      <span><strong>100% Local</strong></span>
     </div>
   </div>
 
-  <!-- Showstopper: Full-Bleed Web UI Comparison -->
+  <!-- Showstopper: Full-Bleed Unobstructed Web UI Comparison -->
   <section class="tight-top" aria-labelledby="compare-heading">
     <div class="compare-stack">
       <div class="compare-block">
         <figure>
+          <div class="compare-legend" aria-hidden="true">
+            <span>← Original Hub Web UI</span>
+            <span class="right">New 0.60.0 Web UI (Svelte 5) →</span>
+          </div>
           <div class="compare fullbleed" data-compare data-initial="50" role="slider" tabindex="0" aria-label="Compare Original Hub Web UI with New Svelte 5 Web UI" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-            <span class="compare-tag left">Original Hub Web UI</span>
-            <span class="compare-tag right">New 0.60.0 Web UI (Svelte 5)</span>
             <div class="compare-layer compare-after">
               <img src="release-0.60/img/new-webui-dark.png" alt="New Harmony-NG Svelte 5 Web UI showing active Watch TV remote">
             </div>
@@ -89,13 +93,15 @@
     </div>
 
     <div data-tabs>
-      <div class="seg-bar" role="tablist" aria-label="Choose platform">
-        <button class="seg-btn" role="tab" type="button" data-tab="win" aria-selected="true">Windows</button>
-        <button class="seg-btn" role="tab" type="button" data-tab="mac" aria-selected="false">macOS</button>
-        <button class="seg-btn" role="tab" type="button" data-tab="linux" aria-selected="false">Linux</button>
-        <button class="seg-btn" role="tab" type="button" data-tab="apple" aria-selected="false">iOS / Watch / TV</button>
-        <button class="seg-btn" role="tab" type="button" data-tab="android" aria-selected="false">Android / Quest 3</button>
-        <button class="seg-btn" role="tab" type="button" data-tab="pebble" aria-selected="false">Pebble</button>
+      <div class="seg-wrap">
+        <div class="seg-bar" role="tablist" aria-label="Choose platform">
+          <button class="seg-btn" role="tab" type="button" data-tab="win" aria-selected="true">Windows</button>
+          <button class="seg-btn" role="tab" type="button" data-tab="mac" aria-selected="false">macOS</button>
+          <button class="seg-btn" role="tab" type="button" data-tab="linux" aria-selected="false">Linux</button>
+          <button class="seg-btn" role="tab" type="button" data-tab="apple" aria-selected="false">iOS / Watch / TV</button>
+          <button class="seg-btn" role="tab" type="button" data-tab="android" aria-selected="false">Android / Quest 3</button>
+          <button class="seg-btn" role="tab" type="button" data-tab="pebble" aria-selected="false">Pebble</button>
+        </div>
       </div>
 
       <!-- Windows -->
@@ -281,6 +287,98 @@
     </div>
   </section>
 
+  <!-- Smart Home & Voice Ecosystems -->
+  <section id="smarthome" aria-labelledby="smarthome-title">
+    <div class="sec-head">
+      <div class="kicker">Smart Home &amp; Voice · Built-In Matter Bridge</div>
+      <h2 id="smarthome-title">Works with Matter, Apple Home, Google Home &amp; Alexa</h2>
+      <p>Run the open-source Rust Matter bridge (<code>v0.3.1</code>, 2.1 MB) directly on your Harmony Hub over local IPv6—zero cloud skills, zero extra servers, and multi-admin voice control across every ecosystem.</p>
+    </div>
+
+    <div class="eco-grid">
+      <article class="eco-card">
+        <div class="eco-head">
+          <div class="eco-icon matter" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="2.5"></circle>
+              <circle cx="12" cy="4.5" r="2"></circle>
+              <circle cx="5.5" cy="16.5" r="2"></circle>
+              <circle cx="18.5" cy="16.5" r="2"></circle>
+              <path d="M12 6.5v3M9.8 13.3 7.2 15.4M14.2 13.3l2.6 2.1"></path>
+            </svg>
+          </div>
+          <span class="pill">On-Hub v0.3.1</span>
+        </div>
+        <h3>Matter Bridge</h3>
+        <p>Built on <code>rs-matter</code> with upstream-merged on-demand IPv6 (<code>#438</code>). Exposes every Hub activity and supports multi-admin commissioning across multiple ecosystems at once.</p>
+        <div class="eco-meta">Runs on Hub · Zero cloud</div>
+      </article>
+
+      <article class="eco-card">
+        <div class="eco-head">
+          <div class="eco-icon apple" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5 12 3l9 7.5"></path>
+              <path d="M5.5 9.5V20h13V9.5"></path>
+              <path d="M9.5 20v-5.5h5V20"></path>
+            </svg>
+          </div>
+          <span class="pill merged">Siri &amp; HomeKit</span>
+        </div>
+        <h3>Apple Home</h3>
+        <p>Scan the QR code in the Apple Home app to trigger activities with Siri and Home automations, and assign single, double, or long presses on your Harmony remote’s smart-home keys to HomeKit scenes.</p>
+        <div class="eco-meta">Direct LAN · Preserved on update</div>
+      </article>
+
+      <article class="eco-card">
+        <div class="eco-head">
+          <div class="eco-icon google" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 11.5 12 4l8 7.5"></path>
+              <path d="M6.5 10v9.5h11V10"></path>
+              <circle cx="12" cy="14.5" r="2"></circle>
+            </svg>
+          </div>
+          <span class="pill">Multi-Admin</span>
+        </div>
+        <h3>Google Home</h3>
+        <p>Share the same Hub bridge with Google Home via any Nest Hub or Google Matter controller for Google Assistant voice control and routines (uses Developer Console test project <code>0xFFF1</code> / <code>0x8001</code>).</p>
+        <div class="eco-meta">Works alongside Apple Home</div>
+      </article>
+
+      <article class="eco-card">
+        <div class="eco-head">
+          <div class="eco-icon alexa" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="8.5"></circle>
+              <path d="M8.5 14.5c1.1 1.1 2.2 1.6 3.5 1.6 2.2 0 3.8-1.4 4.2-3.6"></path>
+              <circle cx="12" cy="10" r="1.2" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </div>
+          <span class="pill">Local Voice</span>
+        </div>
+        <h3>Amazon Alexa</h3>
+        <p>Replace Logitech’s deprecated cloud Alexa skill by commissioning locally over Matter with a Matter-capable Echo (4th Gen+, Echo Show, Echo Hub) or bridging via Home Assistant &amp; local MQTT.</p>
+        <div class="eco-meta">Voice activities &amp; Routines</div>
+      </article>
+    </div>
+
+    <div class="eco-strip">
+      <div>
+        <h4>Your physical remote’s smart-home buttons come alive</h4>
+        <p>Harmony Companion, Elite, and Ultimate Home smart-home keys (<code>Light&nbsp;1</code>, <code>Light&nbsp;2</code>, <code>Plug&nbsp;1</code>, <code>Plug&nbsp;2</code>, and the <code>Dimmer&nbsp;+/−</code> rocker) register automatically as programmable Matter buttons &amp; dimmer controls.</p>
+      </div>
+      <div>
+        <h4>Install in one click — or pair with Home Assistant</h4>
+        <p>Install via Setup or Companion (<strong>Add plugins → Matter bridge</strong>), or use Harmony-NG’s native bidirectional Home Assistant &amp; MQTT integration.</p>
+        <div class="dl-list" style="margin-top:12px;">
+          <a class="dl-btn primary" href="https://github.com/avias8/harmony-matter/releases/tag/v0.3.1">Matter Bridge v0.3.1 ↗</a>
+          <a class="dl-btn" href="https://github.com/avias8/harmony-ng/blob/main/docs/HOME_ASSISTANT.md">Home Assistant &amp; MQTT ↗</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Concise Guided Reference (all legacy anchors preserved: #start, #console, #pair, #activities, #plugins, #help, #developers) -->
   <section id="start" aria-labelledby="start-title">
     <div class="sec-head">
@@ -311,8 +409,8 @@
       </details>
 
       <details class="faq" id="plugins">
-        <summary>Apple TV (v1.1.0) &amp; Matter Bridge (v0.3.1)</summary>
-        <p>Always use <strong>Update</strong> (not Uninstall) on <a href="https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0">Apple TV 1.1.0</a> to preserve pairing keys. The <a href="https://github.com/avias8/harmony-matter/releases/tag/v0.3.1">Matter 0.3.1 bridge</a> requires Linux 6.18 with IPv6 enabled; scan its first-run QR code from <code>/tmp/plugins/harmony-matter.log</code> in Apple Home.</p>
+        <summary>Apple TV (v1.1.0) &amp; Matter Bridge (Apple Home, Google Home &amp; Alexa)</summary>
+        <p>Always use <strong>Update</strong> (not Uninstall) on <a href="https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0">Apple TV 1.1.0</a> to preserve pairing keys. The on-Hub <a href="https://github.com/avias8/harmony-matter/releases/tag/v0.3.1">Matter 0.3.1 bridge</a> uses Linux 6.18 on-demand IPv6 (<code>#438</code>): scan its pairing QR/code from <code>/tmp/plugins/harmony-matter.log</code> in <strong>Apple Home</strong>, then use <strong>Turn On Pairing Mode</strong> for multi-admin pairing into <strong>Google Home</strong> (Developer Console project <code>0xFFF1</code>/<code>0x8001</code>) or <strong>Amazon Alexa</strong> (<strong>Devices → + → Add Device → Matter</strong> on any Matter-capable Echo). Pairings are preserved across plugin updates.</p>
       </details>
 
       <details class="faq" id="help">

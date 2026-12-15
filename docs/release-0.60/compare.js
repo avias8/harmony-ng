@@ -43,15 +43,28 @@
     });
   });
 
-  // Interactive Platform Download Switcher
+  // Interactive Platform Download Switcher with visitor OS auto-detection + hash routing
+  const detectPlatform = () => {
+    const hashMap = { '#windows': 'win', '#macos': 'mac', '#linux': 'linux', '#ios': 'apple', '#apple': 'apple', '#android': 'android', '#pebble': 'pebble' };
+    if (hashMap[location.hash]) return hashMap[location.hash];
+    const ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'apple';
+    if (/Android|Quest/i.test(ua)) return 'android';
+    if (/Mac OS X|Macintosh/i.test(ua)) return 'mac';
+    if (/Linux/i.test(ua)) return 'linux';
+    return 'win';
+  };
+
   document.querySelectorAll('[data-tabs]').forEach((root) => {
-    const tabs = root.querySelectorAll('[role="tab"]');
-    const panels = root.querySelectorAll('[role="tabpanel"]');
+    const tabs = [...root.querySelectorAll('[role="tab"]')];
+    const panels = [...root.querySelectorAll('[role="tabpanel"]')];
     const select = (id) => {
+      if (!tabs.some((t) => t.dataset.tab === id)) return;
       tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === id)));
       panels.forEach((p) => { p.hidden = p.dataset.panel !== id; });
     };
     tabs.forEach((t) => t.addEventListener('click', () => select(t.dataset.tab)));
+    select(detectPlatform());
   });
 
   // Interactive PR Convergence Tracker filter tabs
