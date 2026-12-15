@@ -199,6 +199,8 @@ impl Setup {
             self.remotes.session = None;
         }
         self.flow = None;
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        self.reset_owner(cx);
         self.remote_review = Default::default();
         self.step = 0;
         self.plugins.after_install = false;
@@ -243,9 +245,14 @@ impl Setup {
             self.stock_backup = None;
             self.backup_approval = None;
             self.backup_rehearsal = None;
-            self.missing_stock_key = cfg!(feature = "owner-setup")
-                && self.backend == Backend::Usb
-                && !install::has_owner_key();
+            #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+            self.reset_owner(cx);
+            #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+            {
+                self.missing_stock_key = cfg!(feature = "owner-setup")
+                    && self.backend == Backend::Usb
+                    && !install::has_owner_key();
+            }
             self.old_setup = None;
         } else {
             self.find_hubs(cx);
@@ -290,7 +297,7 @@ impl Setup {
             Detection::Found(status) => match status.system {
                 System::Stock { .. } if cfg!(feature = "owner-setup") => (
                     "Set up your Logitech Hub",
-                    "Back up settings before you decide whether to install. Your Hub must already accept this computer’s Harmony owner key.",
+                    "Back up settings before you decide whether to install. Your Hub must already accept your Harmony owner key.",
                 ),
                 System::Stock { .. } => ("Your Hub is connected", "Check Wi-Fi and choose which settings to keep. You’ll review everything before installation."),
                 System::HarmonyNg => ("Your Hub runs Harmony-NG", "Upgrade your existing setup over Wi-Fi or manage this Hub."),

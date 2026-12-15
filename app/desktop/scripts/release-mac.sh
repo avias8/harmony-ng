@@ -3,7 +3,7 @@
 #
 # Usage:
 #   sh app/desktop/scripts/release-mac.sh [options]
-#     --arch <both|arm64|x86_64>   Target macOS architectures (default: both)
+#     --arch <both|universal|arm64|x86_64>   Target macOS architectures (default: both)
 #     --output <dir>               Destination directory for ZIP + .sha256 (default: app/desktop/dist)
 #     --runtime <dir>              Directory holding setup-runtime-v<HUB_VERSION>.zip
 #                                  (default: download from setup-runtime-v<HUB_VERSION> release via gh)
@@ -18,6 +18,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 DESKTOP_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 REPO_ROOT=$(cd "$DESKTOP_DIR/../.." && pwd)
 
+PYTHON=${PYTHON:-python3}
 ARCH_MODE=both
 OUT_DIR="$DESKTOP_DIR/dist"
 RUNTIME_DIR=
@@ -39,8 +40,8 @@ done
 
 case "$ARCH_MODE" in
   both) ARCHS="arm64 x86_64" ;;
-  arm64|x86_64) ARCHS="$ARCH_MODE" ;;
-  *) echo "Unsupported --arch '$ARCH_MODE' (expected both, arm64, or x86_64)" >&2; exit 2 ;;
+  universal|arm64|x86_64) ARCHS="$ARCH_MODE" ;;
+  *) echo "Unsupported --arch '$ARCH_MODE' (expected both, universal, arm64, or x86_64)" >&2; exit 2 ;;
 esac
 
 if [ "$(uname -s)" != "Darwin" ]; then
@@ -48,7 +49,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
-VERSION=$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path(r"'"$DESKTOP_DIR/Cargo.toml"'").read_text("utf8"))["package"]["version"])')
+VERSION=$("$PYTHON" -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path(r"'"$DESKTOP_DIR/Cargo.toml"'").read_text("utf8"))["package"]["version"])')
 HUB_VERSION=$(tr -d '[:space:]' < "$DESKTOP_DIR/assets/hub-version.txt")
 RUNTIME_ZIP="setup-runtime-v${HUB_VERSION}.zip"
 
@@ -67,7 +68,7 @@ fi
 
 if [ -z "${HNG_REMOTE_PHOTOS:-}" ]; then
   PHOTOS_DIR="$DESKTOP_DIR/target/remote-photos"
-  if python3 -B "$SCRIPT_DIR/windows_release.py" photos --folder "$PHOTOS_DIR" 2>/dev/null; then
+  if "$PYTHON" -B "$SCRIPT_DIR/windows_release.py" photos --folder "$PHOTOS_DIR" 2>/dev/null; then
     export HNG_REMOTE_PHOTOS="$PHOTOS_DIR"
   elif [ -d "$REPO_ROOT/app/gpui-ios/assets/products" ]; then
     export HNG_REMOTE_PHOTOS="$REPO_ROOT/app/gpui-ios/assets/products"
@@ -78,6 +79,7 @@ mkdir -p "$OUT_DIR"
 
 for arch in $ARCHS; do
   case "$arch" in
+    universal) rust_target="aarch64-apple-darwin x86_64-apple-darwin" ;;
     arm64) rust_target="aarch64-apple-darwin" ;;
     x86_64) rust_target="x86_64-apple-darwin" ;;
   esac
@@ -87,11 +89,13 @@ for arch in $ARCHS; do
   echo " Building Harmony-NG Setup $VERSION for macOS ($arch)"
   echo "================================================================"
 
-  rustup target add "$rust_target"
+  for target in $rust_target; do
+    rustup target list --installed | grep -qx "$target" || rustup target add "$target"
+  done
 
   sh "$SCRIPT_DIR/build-mac.sh" --owner-setup --arch "$arch"
 
-  python3 -B "$SCRIPT_DIR/upgrade_runtime.py" package \
+  "$PYTHON" -B "$SCRIPT_DIR/upgrade_runtime.py" package \
     --owner-setup --source "$RUNTIME_DIR" --output "$OUT_DIR" --arch "$arch"
 
   ZIP_PATH="$OUT_DIR/Harmony-NG-Setup-${VERSION}-macos-${arch}.zip"

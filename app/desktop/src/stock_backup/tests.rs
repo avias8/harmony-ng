@@ -1,15 +1,6 @@
 use super::*;
 use gpui::TestAppContext;
 
-// Each single-threaded GPUI test gets a private output directory. A parallel
-// test must never race a preview that damages or deletes its own checksum.
-pub(super) fn fixture_dir() -> PathBuf {
-    thread_local! {
-        static DIR: tempfile::TempDir = tempfile::tempdir().expect("temporary fixture directory");
-    }
-    DIR.with(|dir| dir.path().to_owned())
-}
-
 fn settle(app: &mut TestAppContext) {
     app.run_until_parked();
     app.executor().advance_clock(Duration::from_secs(1));
@@ -285,4 +276,48 @@ fn existing_trust_selection_is_explicit_and_does_not_open_real_files_in_preview(
         discard_sample(&r);
     })
     .unwrap();
+}
+
+#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[test]
+fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("owner key");
+    let hosts = dir.path().join("trusted hosts");
+    std::fs::write(&key, "fictional").unwrap();
+    std::fs::write(&hosts, "fictional").unwrap();
+    let target = install::Target {
+        unit: Some(fixture::unit()),
+        address: "192.0.2.11".into(),
+        old_setup: OldSetup::Keep,
+        resume: true,
+    };
+    for changed in [&key, &hosts] {
+        let selected = Selection {
+            target: target.clone(),
+            backend: Backend::Usb,
+            key: Some(key.clone()),
+            hosts: Some(hosts.clone()),
+            rehearsal: None,
+            revision: Some(mac_owner::files(Some(&key), Some(&hosts)).unwrap()),
+        };
+        let receipt = fixture::capture(fixture::Case::Good, &fixture_dir(), &mut |_| {}).unwrap();
+        let approval = Approval(Saved { selected, receipt });
+        assert_eq!(
+            approval.owner_paths().unwrap(),
+            (key.clone(), hosts.clone())
+        );
+        std::fs::rename(changed, changed.with_extension("old")).unwrap();
+        std::fs::write(changed, "fictional").unwrap();
+        assert!(approval.owner_paths().is_err());
+        assert!(install::run(
+            Backend::Usb,
+            Some(&approval),
+            Phase::Key,
+            &target,
+            &mut |_| {}
+        )
+        .is_err());
+        discard_sample(&approval.0.receipt);
+    }
 }

@@ -126,7 +126,9 @@ def upgrade_guide(label="Unsigned preview"):
 
 def owner_guide(mac=False, target=None):
     """The checked public runtime never enrols a new owner or converts a handset."""
-    if mac:
+    if target == "macos-universal":
+        platform_label = "Intel and Apple silicon | Experimental preview"
+    elif mac:
         platform_label = ("Intel Mac (x86_64) | Experimental preview"
                           if target == "macos-x86_64"
                           else "Apple silicon | Experimental preview")
@@ -134,7 +136,11 @@ def owner_guide(mac=False, target=None):
         platform_label = "Windows x64 | Unsigned preview"
     show = "Show in Finder" if mac else "Show in File Explorer"
     platform_help = (
-        "Mac USB detection is unconfirmed. If the Hub is missing, stop here.\n"
+        "Mac USB detection is unconfirmed. Installation also needs hardware testing.\n"
+        "  Use a standard Hub (skin 97 or 106) with Logitech firmware 4.15.600.\n"
+        "  Choose the existing OpenSSH private key (without .pub) and trusted\n"
+        "  hosts file. You can use the original pair from Windows. Setup reads\n"
+        "  these files for this installation only. Keep them available.\n"
         "  Keep Harmony-NG Setup.app, Remote files and Hub files together.\n"
         "  Open Setup from the complete extracted folder, with a USB data cable."
         if mac else
@@ -147,13 +153,13 @@ def owner_guide(mac=False, target=None):
 Includes Hub and supported touchscreen software {HUB_VERSION} from avias8.
 
 Before you start
-  A Logitech Hub must already accept this computer's owner key over SSH.
+  A Logitech Hub must already accept your owner key over SSH.
   An untouched factory Hub cannot be converted by this preview. USB detection
   alone does not grant access. Use a spare Hub on a trusted local network.
   Keep a stock touchscreen and its Hub together on Logitech firmware.
 
   {platform_help}
-  Compare the ZIP's SHA-256 with the release listing before opening Setup.
+  Compare the ZIP's SHA-256 with the supplied checksum before opening Setup.
   Extract everything into a new writable folder outside cloud sync.
   Keep earlier Hub files/backups folders. Never share keys, backups or codes.
 
@@ -207,11 +213,14 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
     host = platform.system()
     arch = target_arch.lower() if (host == "Darwin" and target_arch) else platform.machine().lower()
     target = {("Windows", "amd64"): "windows-x64",
+              ("Darwin", "universal"): "macos-universal",
               ("Darwin", "arm64"): "macos-arm64",
               ("Darwin", "x86_64"): "macos-x86_64"}.get((host, arch))
     if not target:
         raise ValueError("Build on Windows x64 or macOS (arm64 or x86_64)")
     mac = target.startswith("macos")
+    if target == "macos-universal" and not owner_setup:
+        raise ValueError("Universal Setup requires --owner-setup")
     if owner_setup and not upgrade_input:
         raise ValueError("Owner Setup requires the verified Windows runtime input shared with Mac Setup")
     if upgrade_input and ((mac and not owner_setup) or signing):
@@ -244,6 +253,10 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
                 shutil.copyfile(target_dir / "release/harmony-ng-setup.exe", root / WIN_EXE)
             else:
                 copy_app(root, mac)
+                if target == "macos-universal":
+                    slices = subprocess.check_output(["lipo", "-archs", root / MAC_EXE], text=True)
+                    if sorted(slices.split()) != ["arm64", "x86_64"]:
+                        raise ValueError("Expected both Intel and Apple silicon Setup slices")
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
             owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"

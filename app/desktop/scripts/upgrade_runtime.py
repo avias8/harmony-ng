@@ -109,7 +109,7 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--owner-setup", action="store_true", help="Windows or Mac owner-key installation and upgrades")
-    parser.add_argument("--arch", choices=["arm64", "x86_64"], help="macOS target architecture")
+    parser.add_argument("--arch", choices=["arm64", "x86_64", "universal"], help="macOS target architecture")
     args = parser.parse_args()
     if args.owner_setup and args.command != "package":
         parser.error("--owner-setup applies to packaging only")

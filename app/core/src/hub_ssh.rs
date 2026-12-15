@@ -827,6 +827,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn existing_windows_owner_pair_works_without_a_public_sidecar_or_trust_edits() {
+        let files = Files::new("windows-owner");
+        let client = key(1);
+        let server = key(2);
+        let (port, _) = start(server.clone(), &client);
+        let private = files.dir.join("From Windows");
+        let hosts = files.known_hosts();
+        let secret = client.to_openssh(LineEnding::CRLF).unwrap();
+        let pin = format!("[127.0.0.1]:{port} {}\r\n", server.public_key().to_openssh().unwrap());
+        std::fs::write(&private, secret.as_bytes()).unwrap();
+        std::fs::write(&hosts, &pin).unwrap();
+        let session = Session::connect_with_trust(&localhost(), port, &private, &hosts, Trust::Existing)
+            .expect("trusted synthetic Windows owner pair");
+        drop(session);
+        assert_eq!(std::fs::read_to_string(&hosts).unwrap(), pin);
+        assert!(std::fs::read(&private).unwrap() == secret.as_bytes());
+    }
+
+    #[test]
     fn a_new_hub_is_recorded_then_recognised() {
         let files = Files::new("new");
         let client = key(1);

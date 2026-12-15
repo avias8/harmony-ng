@@ -83,16 +83,23 @@ impl Backend {
         _selected: Option<hng_core::hub::unit_id::UnitId>,
     ) -> Result<WifiChange, WifiError> {
         match self {
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(
+                target_os = "linux",
+                all(target_os = "macos", feature = "owner-setup")
+            )))]
             Self::Usb => wifi::set_over_usb(credentials, WIFI_WAIT, || {}),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "owner-setup")))]
             Self::Usb => {
                 let opened = hng_core::usb::device::open_hub()?;
                 let mut client = hng_core::usb::client::Client::new(opened.transport);
                 let hub = status::read(opened.model, &mut client)?;
                 // Keep this exact handle until the settings have been sent. A Hub
                 // swapped after selection must never get the network password.
-                if !hub.standard_stock_hub() || hub.unit != _selected {
+                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                let supported = crate::mac_owner::supported(&hub);
+                #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+                let supported = hub.standard_stock_hub();
+                if !supported || hub.unit != _selected {
                     return Err(UsbError::Os {
                         detail: "Could not confirm the selected Hub. Reconnect it and go back to the USB step.".into(),
                     }.into());
@@ -191,7 +198,7 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
         unit: None,
         model: Model::Hub,
         system: System::Stock {
-            version: Some("4.15.330".to_owned()),
+            version: Some("4.15.600".to_owned()),
             skin: Some(106),
         },
         wifi: Some(match network {
@@ -234,6 +241,11 @@ fn look_usb() -> Detection {
         Err(UsbError::PermissionDenied { detail }) => Detection::Problem {
             title: "This computer does not let the app use the Hub",
             detail,
+        },
+        #[cfg(target_os="macos")]
+        Err(UsbError::Os{..}) => Detection::Problem {
+            title:"macOS couldn’t open the Hub’s USB interface",
+            detail:"Connect only one Hub. If System Report sees it, quit other Harmony tools, reconnect directly with a data cable and wait for Setup to retry.".into(),
         },
         Err(other) => Detection::Problem {
             title: "The Hub did not answer as expected",

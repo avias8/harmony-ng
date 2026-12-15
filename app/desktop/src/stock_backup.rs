@@ -8,7 +8,6 @@ use hng_core::{
         unit_id::UnitId,
     },
     hub_ssh::{self as ssh, SshError},
-    owner_key,
 };
 use install::Stop;
 use std::path::{Path, PathBuf};
@@ -24,10 +23,28 @@ pub(super) enum Rehearsal {
 struct Selection {
     target: install::Target,
     backend: Backend,
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    key: Option<PathBuf>,
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    revision: Option<mac_owner::Files>,
     hosts: Option<PathBuf>,
     rehearsal: Option<Rehearsal>,
 }
 impl Selection {
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
+        let current = mac_owner::files(self.key.as_deref(), self.hosts.as_deref())?;
+        if self.revision != Some(current) || self.backend != Backend::Usb {
+            return Err(Stop::new(
+                "Owner files changed",
+                "Start over and verify the owner key and trusted hosts again.",
+            ));
+        }
+        Ok((
+            self.key.clone().ok_or_else(install::identity_stop)?,
+            self.hosts.clone().ok_or_else(install::identity_stop)?,
+        ))
+    }
     fn matches(&self, current: &install::Target, backend: Backend) -> bool {
         self.backend == backend
             && self.target.address == current.address
@@ -53,6 +70,10 @@ pub(super) struct Saved {
 #[derive(Clone)]
 pub(super) struct Approval(Saved);
 impl Approval {
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    pub(super) fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
+        self.0.selected.owner_paths()
+    }
     pub(super) fn matches(&self, target: &install::Target, backend: Backend) -> bool {
         self.0.selected.matches(target, backend)
     }
@@ -87,7 +108,9 @@ fn access_problem(error: &SshError) -> Stop {
             "Choose the existing known_hosts file you used to connect to this Hub. Setup won’t add or replace a key."),
         SshError::HostKeyChanged{..}=>Stop::new("The Hub’s SSH identity changed",
             "Stop here. Confirm the selected Hub and its trusted record before retrying. Don’t remove the old entry."),
-        SshError::Key{..}|SshError::NotAuthorized{..}=>Stop::new("Owner access wasn’t accepted",
+        SshError::Key{..}=>Stop::new("Cannot read the owner key",
+            "Use the original unencrypted OpenSSH private key. A .pub or PuTTY .ppk file won’t work."),
+        SshError::NotAuthorized{..}=>Stop::new("Owner access wasn’t accepted",
             "Use the computer and existing owner key authorized for this Hub. Setup won’t change access."),
         _=>Stop::new("The SSH connection stopped",
             "Keep USB connected, check the Hub’s network and wait for it to finish starting. Then retry."),
@@ -110,7 +133,7 @@ fn backup_problem(error: export::Error) -> Stop {
     };
     let detail=match error {
         E::Tools=>"The Hub couldn’t create a TAR and Setup couldn’t read the full file list and metadata. No tool was uploaded. Keep the Hub on Logitech firmware.".to_owned(),
-        E::Metadata=>"The Hub lacks TAR and Setup couldn’t verify each file’s size, time and ownership. Nothing was uploaded. Leave this Hub on Logitech firmware.".to_owned(),
+        E::Metadata=>"Setup couldn’t verify the file metadata needed to build a complete archive. Check the backup tools supported by this firmware. Nothing was installed.".to_owned(),
         E::Archive=>"Setup needs a readable /data folder and a complete /cache folder. An empty cache must be confirmed on the Hub.".to_owned(),
         E::Digest=>"Check that the TAR and its SHA-256 file are still together and unchanged. Retry to make a new backup.".to_owned(),
         E::Connection=>"Keep USB connected and check Wi-Fi. Wait for the Hub to finish starting, then retry.".to_owned(),
@@ -156,22 +179,52 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         .target
         .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     let host = install::host_at(&selection.target.address)?;
-    let key = owner_key::ssh_dir()
-        .ok()
-        .and_then(|dir| owner_key::find(&dir).ok().flatten())
-        .ok_or_else(|| {
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    let (private, hosts) = selection.owner_paths()?;
+    #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+    let (private, hosts) = {
+        let key = hng_core::owner_key::ssh_dir()
+            .ok()
+            .and_then(|dir| hng_core::owner_key::find(&dir).ok().flatten())
+            .ok_or_else(|| {
+                Stop::new(
+                    "Existing owner key needed",
+                    "Use the computer already authorized for this Hub.",
+                )
+            })?;
+        let hosts = selection.hosts.as_deref().ok_or_else(|| {
             Stop::new(
-                "Existing owner key needed",
-                "Use the computer already authorized for this Hub.",
+                TRUST_MISSING,
+                "Choose an existing known_hosts file for the selected Hub.",
             )
         })?;
-    let hosts = selection.hosts.as_deref().ok_or_else(|| {
-        Stop::new(
-            TRUST_MISSING,
-            "Choose an existing known_hosts file for the selected Hub.",
-        )
-    })?;
-    ssh::Session::connect_trusted(&host, &key.private_path, hosts).map_err(|e| access_problem(&e))
+        (key.private_path, hosts)
+    };
+    let session =
+        ssh::Session::connect_trusted(&host, &private, &hosts).map_err(|e| access_problem(&e))?;
+    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    selection.owner_paths()?;
+    Ok(session)
+}
+
+#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+pub(super) fn check_owner(
+    target: install::Target,
+    key: Option<PathBuf>,
+    hosts: Option<PathBuf>,
+) -> Result<mac_owner::Files, Stop> {
+    let revision = mac_owner::files(key.as_deref(), hosts.as_deref())?;
+    let selection = Selection {
+        target,
+        backend: Backend::Usb,
+        key,
+        hosts,
+        revision: Some(revision),
+        rehearsal: None,
+    };
+    let mut session = checked_session(&selection)?;
+    export::verify_selected(&mut session, selection.unit()?).map_err(backup_problem)?;
+    Ok(revision)
 }
 
 pub(super) fn demo_case(state: &str) -> Rehearsal {
@@ -224,7 +277,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
             #[cfg(not(test))]
             let dir=std::env::temp_dir().join("Harmony-NG Preview").join("Simulated Hub");
             #[cfg(test)]
-            let dir=tests::fixture_dir();
+            let dir=fixture_dir();
             let case=match selected.rehearsal {
                 Some(Rehearsal::Files(case))=>case,
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
@@ -271,6 +324,10 @@ impl Setup {
         {
             return None;
         }
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        if self.backend == Backend::Usb && self.owner.verified().is_none() {
+            return None;
+        }
         let target = self.install_target()?;
         let hub = self.found()?;
         if !matches!(hub.system, System::Stock { .. }) {
@@ -302,6 +359,9 @@ impl Setup {
             }
             return;
         }
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        let hosts = self.owner.hosts.clone();
+        #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
         let hosts = if self.backend == Backend::Usb {
             ssh::known_hosts_file()
         } else {
@@ -311,6 +371,10 @@ impl Setup {
             Selection {
                 target,
                 backend: self.backend,
+                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                key: self.owner.key.clone(),
+                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                revision: self.owner.verified(),
                 hosts,
                 rehearsal: self.backup_rehearsal,
             },
@@ -553,7 +617,8 @@ impl Setup {
                 let again=self.backup_target().is_some_and(|t|problem.selected.matches(&t,self.backend));
                 let mut body=div().flex().flex_col().gap_3()
                     .child(notice_card(theme::warning(),problem.stop.title.clone(),problem.stop.detail.clone()));
-                if matches!(problem.stop.title.as_str(), TRUST_MISSING | TRUST_SELECTED) {
+                if matches!(problem.stop.title.as_str(), TRUST_MISSING | TRUST_SELECTED)
+                    && !(cfg!(all(target_os="macos",feature="owner-setup")) && self.backend==Backend::Usb) {
                     body=body.child(div().flex().child(secondary_button("backup-trust","Choose trusted-hosts file…",cx,|view,_,cx|view.choose_trust_file(cx))));
                 }
                 step_layout(narrow,hub_illustration(HubLook::Stopped),
@@ -576,7 +641,7 @@ impl Setup {
                 let show=if cfg!(windows){"Show in File Explorer"}else if cfg!(target_os="macos"){"Show in Finder"}else{"Show in folder"};
                 let clipboard=path.to_string_lossy().into_owned();
                 let body=div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::live(),"Archive and SHA-256 verified",summary))
+                    .child(notice_card(theme::live(),if demo{"Archive and SHA-256 verified"}else{"Owner access, archive and SHA-256 verified"},summary))
                     .child(div().flex().flex_col().p_4().rounded_lg().gap_2().bg(theme::card())
                         .child(div().font_weight(FontWeight::MEDIUM).child(if demo{"Simulated file location"}else{"Saved on this computer"}))
                         .child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::text_variant()).child(wrapped_path(&path)))
@@ -620,6 +685,16 @@ fn wrapped_path(path: &Path) -> String {
         }
     }
     display
+}
+
+// Each single-threaded GPUI test gets a private output directory. A parallel
+// test must never race a preview that damages or deletes its own checksum.
+#[cfg(test)]
+fn fixture_dir() -> PathBuf {
+    thread_local! {
+        static DIR: tempfile::TempDir = tempfile::tempdir().expect("temporary fixture directory");
+    }
+    DIR.with(|dir| dir.path().to_owned())
 }
 
 #[cfg(all(test, not(feature = "upgrade-only")))]

@@ -64,11 +64,26 @@ Wi-Fi or **Manage a Hub** to leave its firmware unchanged. Touchscreen updates
 require a remote that already runs Harmony-NG. If you rely on a Logitech
 touchscreen, keep it and the Hub together on Logitech software.
 
-**Mac Setup is experimental.** Fresh installation is blocked on the test Mac.
-The signed Apple silicon bundle passed offline preflight, but macOS and Setup
-did not detect a supported Hub over USB. Existing-Hub Wi-Fi upgrades have only
-been simulated on that Mac. Avoid using Mac Setup on your only working Hub.
-Touchscreen remote installation is a separate operation.
+**Mac Setup is experimental.** The published upgrade-only Apple Preview
+does not poll USB. The universal owner build enables USB discovery and
+first installation for standard Hubs on Logitech 4.15.600 (skins 97 and 106).
+System Report can show a Hub even when another program has its HID interface
+open. Close other Harmony tools and use one direct USB data cable.
+
+USB identifies Logitech firmware but cannot confirm whether SSH is available.
+In **Set up Hub**, choose **Private key** and **Trusted hosts**. Use the
+existing unencrypted OpenSSH private key (without the .pub suffix) and trusted
+hosts file for the address shown. Files from Windows work without a public
+key sidecar. In Finder’s file picker, Command-Shift-Period shows hidden folders.
+Keep the files private and available throughout setup. **Verify owner access**
+checks the pinned SSH connection and USB identity before offering the backup.
+A mismatch, missing record or rejected key stops setup. A factory Hub without
+existing owner access cannot proceed. Setup does not provision access.
+
+For the first hardware test, choose **Show in Finder**, verify both files are
+present and choose **Stop here**. USB, the stock BusyBox export, installation,
+reconnect and upgrades still need physical validation. Keep your working Hub
+and touchscreen on their current software until tested on a spare.
 
 For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
 for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
@@ -543,6 +558,21 @@ cargo build --release  # target/release/harmony-ng-setup(.exe), no console windo
 
 ### macOS
 
+For a local universal owner build, use the pinned setup runtime directory
+containing `setup-runtime-v4.0.2.zip`, Xcode and Python 3.11 or later.
+Run the following from `app/desktop` with both Rust Mac targets installed.
+Leave signing credentials unset for an ad hoc local build.
+
+```sh
+sh scripts/release-mac.sh --arch universal --runtime "$RUNTIME_DIR" --output dist
+```
+
+The package checks both architecture slices, the owner build mode and the
+runtime digests. Test the extracted application with `--preview` for a
+fictional Hub. Use `HNG_DEMO=install-run` with that flag for a real temporary
+archive created from synthetic settings. A local ad hoc build is for testing
+on the build Mac. Distribution requires separate signing and review.
+
 ```sh
 scripts/build-mac.sh                       # target/release/Harmony-NG Setup.app, signed ad hoc
 scripts/build-mac.sh --into <folder>       # and copies it into a Harmony-NG folder
@@ -555,8 +585,8 @@ A downloaded app opened where it was unpacked is run by macOS from a random read
 Translocation); `src/macos.rs` then asks the Security framework where the app really is and
 names the folder to `hng-core` (`HARMONY_NG_FOLDER`, which also lets anyone name it outright).
 The app logs the folder it found on stderr. On macOS it also has a menu bar: Quit (Command-Q)
-and an Edit menu for the text fields. USB goes through the system HID API (`hidapi`), as on
-Windows; no driver or permission prompt is needed.
+and an Edit menu for the text fields. USB uses the system HID API through `hidapi`. The app initializes it on the
+main thread before starting its USB worker.
 
 The bundle is not notarized: on another Mac the first open needs right-click > Open. Signing
 with a Developer ID and notarizing would remove that, and would be a step on the Apple
