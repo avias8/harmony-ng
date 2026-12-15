@@ -54,12 +54,17 @@ impl KeyPair {
             fs::read_to_string(path)
                 .map_err(|error| Error::io(format!("cannot read {}", path.display()), error))?,
         );
+        Self::parse_openssh(path, text.as_bytes())
+    }
+
+    /// Validate an owner key received from a file provider without writing it to disk.
+    pub fn parse_openssh(path: &Path, bytes: &[u8]) -> Result<Self, Error> {
         let invalid = |reason: String| Error::InvalidKey {
             path: path.display().to_string(),
             reason,
         };
 
-        let key = PrivateKey::from_openssh(text.as_bytes())
+        let key = PrivateKey::from_openssh(bytes)
             .map_err(|error| invalid(format!("not an OpenSSH private key ({error})")))?;
         if key.is_encrypted() {
             return Err(invalid(

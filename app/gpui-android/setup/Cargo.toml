@@ -11,6 +11,7 @@ path = "../../desktop/src/main.rs"
 [features]
 default = ["owner-setup"]
 owner-setup = []
+lab = []
 upgrade-only = []
 
 [dependencies]

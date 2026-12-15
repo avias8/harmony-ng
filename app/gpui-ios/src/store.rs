@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::hub::StoredLogin;
 
 /// Keychain service of every Hub token.
+#[cfg(target_vendor = "apple")]
 const SERVICE: &str = "com.harmony.hubcontrol.hub-token";
 
 pub fn data_dir() -> Option<PathBuf> {
@@ -253,6 +254,8 @@ fn matches_address(
 }
 
 fn routing_match(host: &str, unit: &str) -> bool {
+    #[cfg(all(target_os = "android", feature = "lab"))]
+    if host == "127.0.0.1" && unit == "12345678901234-123456" { return true; }
     use std::net::{IpAddr, ToSocketAddrs};
     matches_address(host, unit, |name| {
         (name, 0)
@@ -311,7 +314,30 @@ pub fn load_login(origin: &str) -> Result<Option<StoredLogin>, String> {
     read_login(origin)
 }
 
+static GRANTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(target_os = "android")]
+pub fn can_remember() -> bool {
+    use hng_android_platform::vault::Scope;
+    let probe = Scope::opaque_id("storage check");
+    Scope::Companion.write(&probe, b"check").is_ok()
+        && Scope::Companion.delete(&probe).is_ok()
+}
+
+#[cfg(target_os = "android")]
+pub fn forget_rejected(origin: &str, rejected: &str) {
+    let Ok(_guard) = GRANTS.lock() else { return };
+    let known = saved_hubs();
+    let key = known.iter().find(|hub| hub.origin == origin)
+        .and_then(|hub| hub.unit.as_ref()).map(|unit| format!("unit:{unit}"));
+    if read_login(key.as_deref().unwrap_or(origin)).ok().flatten()
+        .is_some_and(|grant| grant.token == rejected) {
+        forget_unlocked(origin);
+    }
+}
+
 pub fn save_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
+    let _guard = GRANTS.lock().map_err(|_| "Storage unavailable")?;
     let Some(unit) = &login.unit else {
         return Err("Cannot confirm Hub identity".into());
     };
@@ -322,6 +348,11 @@ pub fn save_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
 }
 
 pub fn forget_login(origin: &str) -> bool {
+    let Ok(_guard) = GRANTS.lock() else { return false };
+    forget_unlocked(origin)
+}
+
+fn forget_unlocked(origin: &str) -> bool {
     let mut list = saved_hubs();
     if let Some(entry) = list.iter_mut().find(|h| h.origin == origin)
         && let Some(unit) = entry.unit.take()
@@ -336,13 +367,21 @@ pub fn forget_login(origin: &str) -> bool {
 
 /// May display the system Face ID / passcode prompt. Call off the UI thread.
 fn read_login(origin: &str) -> Result<Option<StoredLogin>, String> {
+    #[cfg(target_os = "android")]
+    {
+        use hng_android_platform::vault::Scope;
+        Scope::Companion.read(&Scope::opaque_id(origin))
+            .map_err(|_| "Android Keystore unavailable")?
+            .map(|data| serde_json::from_slice(&data).map_err(|_| "Invalid saved sign-in".to_owned()))
+            .transpose()
+    }
     #[cfg(target_vendor = "apple")]
     {
         keychain::get(origin)?
             .map(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()))
             .transpose()
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     {
         let _ = origin;
         Ok(None)
@@ -350,12 +389,22 @@ fn read_login(origin: &str) -> Result<Option<StoredLogin>, String> {
 }
 
 fn write_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use hng_android_platform::vault::Scope;
+        if login.token_id.is_none() || !login.unit.as_deref().is_some_and(factory_id) {
+            return Err("A verified token and Hub identity are required.".into());
+        }
+        let bytes = zeroize::Zeroizing::new(serde_json::to_vec(login).map_err(|_| "Invalid sign-in")?);
+        Scope::Companion.write(&Scope::opaque_id(origin), &bytes)
+            .map_err(|_| "Android Keystore unavailable".into())
+    }
     #[cfg(target_vendor = "apple")]
     {
         let bytes = serde_json::to_vec(login).map_err(|e| e.to_string())?;
         keychain::set(origin, &bytes)
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     {
         let _ = (origin, login);
         Err("unsupported".into())
@@ -363,11 +412,16 @@ fn write_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
 }
 
 fn delete_login(origin: &str) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        use hng_android_platform::vault::Scope;
+        Scope::Companion.delete(&Scope::opaque_id(origin)).is_ok()
+    }
     #[cfg(target_vendor = "apple")]
     {
         keychain::delete(origin)
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     {
         let _ = origin;
         true

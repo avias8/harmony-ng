@@ -45,6 +45,7 @@ fn fetch(path: &str) -> Result<Value> {
         return Err(INVALID.into());
     }
     #[cfg(target_os = "android")]
+    #[allow(deprecated)] // The Android NDK build shares ring with the SSH transport.
     let _ = rustls::crypto::ring::default_provider().install_default();
     #[cfg(not(target_os = "android"))]
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -180,10 +181,15 @@ impl Profile {
         std::fs::File::open(path)
             .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut bytes))
             .map_err(|_| invalid)?;
+        Self::readyware_bytes(&bytes)
+    }
+    #[cfg(any(target_os = "linux", target_os = "android", test))]
+    pub fn readyware_bytes(bytes: &[u8]) -> Result<Self> {
+        let invalid = "Choose a READYWARE HarmonyNG JSON export (up to 4 MB).";
         if bytes.len() as u64 > LIMIT {
             return Err(invalid.into());
         }
-        let doc: Value = serde_json::from_slice(&bytes).map_err(|_| invalid)?;
+        let doc: Value = serde_json::from_slice(bytes).map_err(|_| invalid)?;
         let rows = match doc.get("commands") {
             Some(array) => array.as_array().ok_or(invalid)?.as_slice(),
             None => std::slice::from_ref(&doc),

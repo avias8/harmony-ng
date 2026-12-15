@@ -19,7 +19,7 @@ impl Profile {
         hub.unit.as_ref() == Some(&self.unit) && hub.address == self.address
     }
     // Only this opaque key goes in searchable keyring attributes.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub fn storage_key(&self) -> Result<String, Error> {
         use sha2::{Digest, Sha256};
         if !self.valid() {
@@ -47,7 +47,7 @@ pub struct Entry {
     pub(super) secret: Secret,
 }
 impl Entry {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub fn storage_key(&self) -> Result<String, Error> {
         if !self.valid() {
             return Err(Error::Storage);
@@ -88,6 +88,8 @@ pub(super) fn token_label(app: App) -> String {
         "macOS"
     } else if cfg!(target_os = "linux") {
         "Linux"
+    } else if cfg!(target_os = "android") {
+        "Android"
     } else {
         "Windows"
     };

@@ -150,6 +150,16 @@ impl MemorySources {
 
 #[cfg(target_os = "android")]
 pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
+    if cfg!(feature = "lab") {
+        return Ok(vec![DiscoveredHub {
+            id: "12345678901234-123456".into(),
+            name: "Studio · Test Hub".into(),
+            origin: "http://127.0.0.1:18189".into(),
+            version: None,
+            auth: true,
+            memory: MemoryHint { id: Some("12345678901234-123456".into()), ram: Some("64 MB RAM"), seen: Instant::now() },
+        }]);
+    }
     // Ask from an ephemeral port. Hubs send unicast replies, so no privileged
     // multicast lock or platform-specific Bonjour symbols are required.
     Ok(hng_core::hub::discover::discover(timeout).into_iter().filter_map(|hub| {

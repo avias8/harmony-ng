@@ -317,6 +317,15 @@ impl HngApp {
                     Ok::<(Option<StoredLogin>, Lists), (Stop, String)>((login, lists))
                 })
                 .await;
+            let saved = if let Ok((Some(login), _)) = &result {
+                if this.update(cx, |this, _| this.access_generation == generation
+                    && this.hub.as_ref().is_some_and(|active| active.same_connection(&hub))).ok() != Some(true) {
+                    return;
+                }
+                let login = login.clone();
+                let origin = hub.origin.clone();
+                cx.background_spawn(async move { store::save_login(&origin, &login) }).await
+            } else { Ok(()) };
             this.update(cx, |this, cx| {
                 if this.access_generation != generation
                     || !this
@@ -337,9 +346,7 @@ impl HngApp {
                         p.on_hub = Some(on_hub);
                         p.entries = entries;
                         this.temporary_login = false;
-                        if let Some(login) = &login
-                            && let Err(e) = store::save_login(&hub.origin, login)
-                        {
+                        if let Err(e) = saved {
                             this.temporary_login = true;
                             this.show_snack(
                                 "Signed in once. Couldn’t save this account.",

@@ -10,6 +10,8 @@
 //! the milestones.
 
 pub mod error;
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod output;
 pub mod version;
 

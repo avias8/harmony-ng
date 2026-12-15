@@ -431,6 +431,7 @@ impl Setup {
             return;
         }
         let previous = previous.clone();
+        #[cfg(not(target_os = "android"))]
         let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,
@@ -438,9 +439,34 @@ impl Setup {
             prompt: Some("Use existing trusted hosts".into()),
         });
         cx.spawn(async move |this, cx| {
+            #[cfg(target_os = "android")]
+            let path = {
+                let Some(bytes) = hng_android_platform::interact(
+                    "file:1048576", "Trusted hosts", &[]
+                ).await else { return };
+                match cx.background_spawn(async move {
+                    hng_android_platform::owner::trust_file(&bytes)
+                }).await {
+                    Ok(path) => path,
+                    Err(message) => {
+                        let _ = this.update(cx, |view, cx| {
+                            if matches!(&view.stock_backup, Some(Page::Failed(f)) if Arc::ptr_eq(f, &previous)) {
+                                view.stock_backup = Some(Page::Failed(Arc::new(Failure {
+                                    selected: previous.selected.clone(),
+                                    stop: Stop::new(TRUST_MISSING, message),
+                                })));
+                                cx.notify();
+                            }
+                        });
+                        return;
+                    }
+                }
+            };
+            #[cfg(not(target_os = "android"))]
             let Ok(Ok(Some(paths))) = choice.await else {
                 return;
             };
+            #[cfg(not(target_os = "android"))]
             let [path] = paths.as_slice() else {
                 return;
             };

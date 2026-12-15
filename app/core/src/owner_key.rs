@@ -50,6 +50,9 @@ pub enum KeyFileError {
 
 /// `~/.ssh` of the current user.
 pub fn ssh_dir() -> Result<PathBuf, KeyFileError> {
+    #[cfg(target_os = "android")]
+    let home = crate::android::files().ok_or(KeyFileError::NoHome)?;
+    #[cfg(not(target_os = "android"))]
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .filter(|h| !h.is_empty())
         .ok_or(KeyFileError::NoHome)?;

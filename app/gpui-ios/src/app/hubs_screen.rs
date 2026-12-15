@@ -768,12 +768,7 @@ impl HngApp {
         let Some(hub) = self.hub.take() else { return };
         let login = self.login.take();
         self.picker_memory.forget(&hub.origin);
-        let removed = store::forget_hub(&hub.origin);
-        self.hubs.looks.remove(&hub.origin);
-        self.hub_name = "".into();
-        self.loaded = false;
-        self.show_hubs(cx);
-        self.finish_sign_out(hub, login, removed, cx);
+        self.clear_access(hub, login, true, cx);
     }
 
     /// Signs in again, as an admin, and comes back to `then`.

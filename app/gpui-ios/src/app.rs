@@ -543,7 +543,15 @@ impl HngApp {
                     .as_ref()
                     .is_some_and(|saved| saved.token == rejected)
             {
-                store::forget_login(&hub.origin);
+                let origin = hub.origin.clone();
+                #[cfg(target_os = "android")]
+                let rejected = rejected.to_owned();
+                cx.background_spawn(async move {
+                    #[cfg(target_os = "android")]
+                    store::forget_rejected(&origin, &rejected);
+                    #[cfg(not(target_os = "android"))]
+                    store::forget_login(&origin);
+                }).detach();
             }
         }
         self.remotes.stop();
@@ -607,6 +615,17 @@ impl HngApp {
                     }
                 })
                 .await;
+            let saved = if remember && let Ok(Some(login)) = &result {
+                if this.update(cx, |this, _| this.access_generation == generation
+                    && this.screen == Screen::SignIn).ok() != Some(true) {
+                    return;
+                }
+                let login = login.clone();
+                let origin = hub.origin.clone();
+                cx.background_spawn(async move { store::save_login(&origin, &login) }).await
+            } else {
+                Ok(())
+            };
             this.update(cx, |this, cx| {
                 if this.access_generation != generation || this.screen != Screen::SignIn {
                     return;
@@ -615,10 +634,7 @@ impl HngApp {
                 match result {
                     Ok(login) => {
                         this.temporary_login = !remember;
-                        if remember
-                            && let Some(login) = &login
-                            && let Err(e) = store::save_login(&hub.origin, login)
-                        {
+                        if let Err(e) = saved {
                             this.temporary_login = true;
                             log::warn!("could not keep the token: {e}");
                             this.show_snack(
@@ -666,10 +682,41 @@ impl HngApp {
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
         let login = self.login.take();
-        let removed = self.temporary_login || store::forget_login(&hub.origin);
-        self.hub = Some(hub.with_token(None));
-        self.show_sign_in(cx);
-        self.finish_sign_out(hub, login, removed, cx);
+        self.clear_access(hub, login, false, cx);
+    }
+
+    // Do not let a later sign-in race the deletion of a previous grant.
+    fn clear_access(&mut self, hub: Hub, login: Option<StoredLogin>, forget: bool, cx: &mut Context<Self>) {
+        let temporary = self.temporary_login;
+        self.leave_remote();
+        self.remotes.stop();
+        self.hub = None;
+        self.access_generation += 1;
+        let generation = self.access_generation;
+        self.screen = Screen::Loading;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let origin = hub.origin.clone();
+            let removed = cx.background_spawn(async move {
+                if forget { store::forget_hub(&origin) }
+                else { temporary || store::forget_login(&origin) }
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.access_generation == generation {
+                    if forget {
+                        this.hub_name = "".into();
+                        this.loaded = false;
+                        this.show_hubs(cx);
+                    } else {
+                        this.hub = Some(hub.with_token(None));
+                        this.show_sign_in(cx);
+                    }
+                    this.finish_sign_out(hub, login, removed, cx);
+                } else if let Some(login) = login {
+                    cx.background_spawn(async move { let _ = hub.revoke(&login); }).detach();
+                }
+            });
+        }).detach();
     }
 
     fn finish_sign_out(
@@ -2319,7 +2366,7 @@ impl HngApp {
                 div()
                     .text_size(px(size::CAPTION))
                     .text_color(theme::muted())
-                    .child("To speak instead, tap the microphone on the iPhone keyboard."),
+                    .child("To speak instead, tap the microphone on your keyboard."),
             )
     }
 
@@ -3638,6 +3685,8 @@ fn sign_out_warning(
         (true, false) => {
             Some("Signed out here. The Hub didn’t confirm sign-out. Access may still be active.")
         }
+        (false, true) if cfg!(target_os = "android") => Some("Couldn’t remove the saved login from this device."),
+        (false, false) if cfg!(target_os = "android") => Some("Couldn’t remove the saved login. The Hub didn’t confirm sign-out."),
         (false, true) => Some("Couldn’t remove the saved login from Keychain."),
         (false, false) => {
             Some("Couldn’t remove the saved login from Keychain. The Hub didn’t confirm sign-out.")

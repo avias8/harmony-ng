@@ -10,6 +10,7 @@ path = "../../gpui-ios/src/main.rs"
 
 [features]
 manual-hub-selection = []
+lab = []
 
 [dependencies]
 hng-android-platform.workspace = true
@@ -26,5 +27,6 @@ libc = "0.2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+zeroize = "1"
 unicode-segmentation = "1"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

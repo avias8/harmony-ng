@@ -239,6 +239,16 @@ fn is_release_folder(folder: &Path) -> bool {
 /// folder and from the program's own, and up from each (a macOS app bundle inside the folder is
 /// found from `Contents/MacOS`).
 pub fn harmony_folder() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        return packaged_folder(crate::android::files()?);
+    }
+    #[cfg(not(target_os = "android"))]
+    desktop_folder()
+}
+
+#[cfg(not(target_os = "android"))]
+fn desktop_folder() -> Option<PathBuf> {
     let named = std::env::var_os(FOLDER_ENV)
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);

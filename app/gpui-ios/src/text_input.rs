@@ -249,6 +249,7 @@ impl TextInput {
     ) {
         self.is_selecting = true;
         window.focus(&self.focus_handle, cx);
+        #[cfg(not(target_os = "android"))]
         window.request_virtual_keyboard();
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
@@ -791,6 +792,27 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::submit))
+            .map(|field| {
+                #[cfg(target_os = "android")]
+                let field = field.id("android-text").on_click(cx.listener(|this, _, _, cx| {
+                    let mode = if this.content_type.is_secure() { "password" } else { "text" };
+                    let label = this.placeholder.clone();
+                    let initial = this.content.clone();
+                    cx.spawn(async move |view, cx| {
+                        if let Some(bytes) = hng_android_platform::interact(mode, &label, initial.as_bytes()).await
+                            && let Ok(value) = std::str::from_utf8(&bytes)
+                        {
+                            let _ = view.update(cx, |this, cx| {
+                                if this.content == initial {
+                                    this.set_text(value, cx);
+                                    cx.emit(Edited);
+                                }
+                            });
+                        }
+                    }).detach();
+                }));
+                field
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))

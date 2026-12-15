@@ -205,6 +205,20 @@ impl Session {
             }
             Trust::Existing => {}
         }
+        #[cfg(target_os = "android")]
+        let key = {
+            let missing = || SshError::Key {
+                path: "Android Keystore".into(),
+                reason: "Select the existing Ed25519 owner key in Setup.".into(),
+            };
+            let bytes = crate::android::load(private_key).ok_or_else(missing)?;
+            let key = keys::PrivateKey::from_openssh(bytes.as_slice()).map_err(|_| missing())?;
+            if key.is_encrypted() || key.algorithm() != keys::Algorithm::Ed25519 {
+                return Err(missing());
+            }
+            key
+        };
+        #[cfg(not(target_os = "android"))]
         let key = keys::load_secret_key(private_key, None).map_err(|e| SshError::Key {
             path: private_key.to_owned(),
             reason: e.to_string(),

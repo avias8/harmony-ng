@@ -1,11 +1,16 @@
 package proof;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.*;
 import android.view.*;
+import android.widget.EditText;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.security.KeyStore;
 import java.io.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -20,13 +25,15 @@ public final class Probe extends Instrumentation {
         try {
             String pkg = getTargetContext().getPackageName();
             Activity a = startActivitySync(new Intent(Intent.ACTION_MAIN)
-                .setClassName(pkg, pkg + ".HarmonyActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                .setClassName(pkg, "io.github.avias8.harmonyng.android.HarmonyActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             Thread.sleep(2200);
             for (String step : args.getString("steps", "shot-home").split(",")) {
                 String[] parts = step.split("-");
                 switch (parts[0]) {
                     case "wait": Thread.sleep(Integer.parseInt(parts[1])); break;
                     case "shot": capture(a, parts[1]); break;
+                    case "vault": verifyVault(a); break;
+                    case "text": edit(a,parts[1]); break;
                     case "tap": gesture(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), 0, 0); break;
                     case "drag": gesture(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
                         Integer.parseInt(parts[3]), Integer.parseInt(parts[4])); break;
@@ -38,6 +45,94 @@ public final class Probe extends Instrumentation {
         } catch (Throwable e) {
             result.putString("Error", android.util.Log.getStackTraceString(e));
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private static EditText findField(View v) {
+        if (v instanceof EditText) return (EditText) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); ++i) {
+                EditText result = findField(group.getChildAt(i));
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
+
+    private void edit(Activity a, String value) throws Exception {
+        // Test-only values, never pass a password or token over adb.
+        if (!a.getPackageName().endsWith(".lab") && !"unicode".equals(value))
+            throw new IOException("Only use fixture input with -Lab");
+        String text;
+        switch (value) {
+            case "hub": text = "127.0.0.1:18189"; break;
+            case "unicode": text = "Café こんにちは"; break;
+            case "user": text = "alex"; break;
+            case "fixture": text = "demo"; break;
+            default: throw new IllegalArgumentException("Unknown fixture value");
+        }
+        java.lang.reflect.Field editor = a.getClass().getDeclaredField("editor");
+        editor.setAccessible(true);
+        AlertDialog dialog = (AlertDialog) editor.get(a);
+        if (dialog == null) throw new IOException("No active input field");
+        runOnMainSync(() -> {
+            EditText field = findField(dialog.getWindow().getDecorView());
+            field.setText(text);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        });
+        Thread.sleep(650);
+    }
+
+    private static final String TEST_ID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private byte[] store(Activity a, String scope, String op, String text) throws Exception {
+        return (byte[]) a.getClass().getMethod("vault", String.class, String.class, String.class, byte[].class)
+            .invoke(a, scope, op, TEST_ID, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void verifyVault(Activity a) throws Exception {
+        KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        String alias = a.getPackageName() + ".v1.";
+        try {
+            for (String scope : new String[]{"test_a","test_b"}) {
+                store(a, scope, "write", scope + "_fictional_grant");
+                if (keys.getKey(alias + scope, null).getEncoded() != null)
+                    throw new IOException("Exportable key");
+            }
+            for (String scope : new String[]{"test_a","test_b"}) {
+                if (!Arrays.equals(store(a, scope, "read", ""),
+                    (scope + "_fictional_grant").getBytes(StandardCharsets.UTF_8)))
+                    throw new IOException("Namespace mismatch");
+                if (!new String(store(a, scope, "list", ""), StandardCharsets.US_ASCII).equals(TEST_ID))
+                    throw new IOException("Listing mismatch");
+            }
+            File data = new File(a.getNoBackupFilesDir(),alias + "test_a/" + TEST_ID);
+            try (RandomAccessFile file = new RandomAccessFile(data, "rw")) {
+                byte[] bytes = new byte[(int) file.length()];
+                file.readFully(bytes);
+                if (new String(bytes, StandardCharsets.ISO_8859_1).contains("fictional_grant"))
+                    throw new IOException("Unencrypted record");
+                file.seek(12);
+                file.write(bytes[12] ^ 1);
+            }
+            try {
+                store(a, "test_a", "read", "");
+                throw new IOException("Tampering accepted");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof java.security.GeneralSecurityException)) throw expected;
+            }
+            store(a, "test_a", "delete", "");
+            if (store(a,"test_a","read","") != null || store(a,"test_b","read","") == null)
+                throw new IOException("Deletion crossed namespaces");
+            Bundle info = new Bundle();
+            info.putString("Keystore", "non-exportable keys, authenticated encryption, scope isolation, readback and deletion passed");
+            sendStatus(1,info);
+        } finally {
+            for (String scope : new String[]{"test_a","test_b"}) {
+                store(a, scope, "delete", "");
+                keys.deleteEntry(alias + scope);
+            }
         }
     }
 
@@ -64,10 +159,16 @@ public final class Probe extends Instrumentation {
         Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
         CountDownLatch done = new CountDownLatch(1);
         int[] status = {-1};
-        runOnMainSync(() -> PixelCopy.request(a.getWindow(), b, value -> {
-            status[0] = value;
-            done.countDown();
-        }, new Handler(Looper.getMainLooper())));
+        runOnMainSync(() -> {
+            try {
+                PixelCopy.request(a.getWindow(), b, value -> {
+                    status[0] = value;
+                    done.countDown();
+                }, new Handler(Looper.getMainLooper()));
+            } catch (IllegalArgumentException unavailable) {
+                done.countDown();
+            }
+        });
         if (!done.await(4, TimeUnit.SECONDS) || status[0] != PixelCopy.SUCCESS)
             throw new IOException("PixelCopy status " + status[0]);
         File file = new File(a.getExternalFilesDir(null), "test_" + name + ".png");

@@ -3,6 +3,9 @@ use gpui::{Image, ImageFormat};
 use std::sync::Arc;
 
 pub mod account_form;
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/desktop/vault.rs"]
+mod android_vault;
 #[cfg(target_os = "linux")]
 mod linux_vault;
 pub mod equipment;

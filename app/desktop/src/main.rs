@@ -21,6 +21,9 @@ mod hub_art;
 mod hub_login;
 mod install;
 mod key_scroll;
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/setup/mobile.rs"]
+mod mobile;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -38,11 +41,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    actions, div, ease_in_out, prelude::*, px, relative, size, Animation, AnimationExt as _,
-    AnyElement, App, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable,
-    FontWeight, KeyBinding, Rgba, Role, SharedString, Task, TitlebarOptions, Toggled, Window,
-    WindowBounds, WindowOptions,
+    actions, div, ease_in_out, prelude::*, px, relative, Animation, AnimationExt as _,
+    AnyElement, App, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable,
+    FontWeight, KeyBinding, Rgba, Role, SharedString, Task, Toggled, Window,
 };
+#[cfg(not(target_os = "android"))]
+use gpui::{size, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
 #[cfg(not(target_os = "android"))]
 use gpui_platform::application;
 use hng_core::hub::plugins::text::{self, Device};
@@ -69,6 +73,7 @@ const DONE: usize = 5;
 /// Below this window width the steps leave the Hub drawing out.
 const NARROW_BELOW: f32 = 780.0;
 /// The smallest window: every step still fits its words, scrolling where it is tall.
+#[cfg(not(target_os = "android"))]
 const MIN_WINDOW: (f32, f32) = (560.0, 520.0);
 
 /// How often the first screen looks for the Hub.
@@ -81,6 +86,8 @@ const LOOK_HELP_AFTER: Duration = Duration::from_secs(25);
 impl gpui::EventEmitter<hng_android_platform::Switch> for Setup {}
 
 pub struct Setup {
+    #[cfg(target_os = "android")]
+    mobile: mobile::State,
     gear: Option<Entity<hng_desktop::equipment::Panel>>,
     gear_demo: Option<hng_desktop::equipment::Link>,
     gear_start: bool,
@@ -232,6 +239,8 @@ impl Setup {
             cx.background_executor().timer(LOOK_EVERY).await;
         });
         let mut setup = Self {
+            #[cfg(target_os = "android")]
+            mobile: mobile::State::load(cx),
             backend,
             flow: None,
             managing: false,
@@ -910,7 +919,7 @@ fn step_layout(
         .min_h(px(0.0))
         .flex()
         .flex_col()
-        .px(px(32.0))
+        .px(px(if cfg!(target_os = "android") { 16.0 } else { 32.0 }))
         .py(px(18.0))
         .child(
             div()
@@ -1008,9 +1017,9 @@ fn top_bar(
         .flex()
         .flex_col()
         .gap_3()
-        .px(px(32.0))
-        .pt(px(16.0))
-        .pb(px(14.0))
+        .px(px(if cfg!(target_os = "android") { 16.0 } else { 32.0 }))
+        .pt(px(if cfg!(target_os = "android") { 10.0 } else { 16.0 }))
+        .pb(px(if cfg!(target_os = "android") { 10.0 } else { 14.0 }))
         .bg(theme::nav())
         .child(
             div()
@@ -1025,18 +1034,18 @@ fn top_bar(
                         .child(logo_mark())
                         .child(
                             div()
-                                .text_size(px(20.0))
+                                .text_size(px(if cfg!(target_os = "android") { 16.0 } else { 20.0 }))
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(title),
                         ),
                 )
-                .when(backend == Backend::Simulated, |row| {
+                .when(backend == Backend::Simulated && (!cfg!(target_os = "android") || steps.is_empty()), |row| {
                     row.child(
                         div()
                             .text_color(theme::warning())
                             .text_size(px(13.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .child("Preview · Simulated Hub"),
+                            .child(if cfg!(target_os = "android") { "Lab" } else { "Preview · Simulated Hub" }),
                     )
                 })
                 .when(!steps.is_empty(), |row| {
@@ -1065,7 +1074,7 @@ fn top_bar(
                             } else {
                                 theme::key_raised()
                             }))
-                            .child(
+                            .when(!cfg!(target_os = "android") || steps.len() <= 3, |bar| bar.child(
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(if i == step {
@@ -1074,7 +1083,7 @@ fn top_bar(
                                         theme::text_variant()
                                     })
                                     .child(*name),
-                            )
+                            ))
                     })),
             )
         })

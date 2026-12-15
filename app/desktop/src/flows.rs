@@ -280,6 +280,10 @@ impl Setup {
     }
 
     pub fn start_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "android")]
+        if !self.managing {
+            return self.mobile_home(cx).into_any_element();
+        }
         // the start screen watches USB too (`looks_on_usb`): installing needs a Hub plugged in
         let look = match &self.detection {
             Detection::Looking => HubLook::Unplugged,
@@ -435,11 +439,6 @@ impl Setup {
         } else {
             secondary_button("upgrade", "Upgrade Harmony-NG", cx, upgrade).into_any_element()
         };
-        #[cfg(target_os = "android")]
-        let footer = secondary_button("companion", "Back to Companion", cx,
-            |_, _, cx| cx.emit(hng_android_platform::Switch));
-        #[cfg(not(target_os = "android"))]
-        let footer = div();
         step_layout(
             self.narrow,
             illustration,
@@ -469,7 +468,7 @@ impl Setup {
                             |this, _, cx| this.open_handset(cx),
                         )),
                 ),
-            footer,
+            div(),
         )
         .into_any_element()
     }
@@ -536,7 +535,7 @@ impl Setup {
                     start_tile(
                         "start-update",
                         "↑".into_any_element(),
-                        "Upgrade Harmony-NG",
+                        if cfg!(target_os = "android") { "Upgrade" } else { "Upgrade Harmony-NG" },
                         "Hub, Matter and remotes.",
                         cx,
                         |this, window, cx| this.begin(Flow::Update, window, cx),
@@ -564,7 +563,7 @@ impl Setup {
         )
     }
 
-    fn usb_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn usb_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (color, title, detail) = match &self.detection {
             Detection::Found(hub) => {
                 let (color, title) = match &hub.system {
@@ -577,6 +576,8 @@ impl Setup {
                     .map_or_else(||"Wi-Fi setup needed".to_owned(), |address|format!("Wi-Fi connected  ·  {address}"));
                 (color,title,detail)
             },
+            Detection::Looking if cfg!(target_os = "android") => (theme::primary(), "Connect a Hub over USB".to_owned(),
+                "Use a USB host adapter and a micro-USB data cable. Power the Hub and allow access when prompted.".to_owned()),
             Detection::Looking => (theme::primary(), "Looking for your Hub…".to_owned(),
                 "Allow a minute for startup. If the light is on but nothing appears, try another cable or USB port.".to_owned()),
             Detection::Problem{title,detail} => (theme::warning(),(*title).to_owned(),detail.clone()),
@@ -1782,7 +1783,7 @@ fn start_tile(
                         .font_weight(FontWeight::BOLD)
                         .child(sign),
                 )
-                .child(div().font_weight(FontWeight::MEDIUM).child(title)),
+                .child(div().min_w_0().font_weight(FontWeight::MEDIUM).child(title)),
         )
         .child(
             div()

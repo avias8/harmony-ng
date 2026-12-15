@@ -47,6 +47,8 @@ pub enum Backend {
 
 impl Backend {
     pub fn from_env() -> Self {
+        #[cfg(target_os = "android")]
+        if cfg!(feature = "lab") { return Self::Simulated; }
         if std::env::var_os("HNG_SIMULATE").is_some_and(|v| v == "1")
             || std::env::args_os().any(|arg| arg == "--preview")
         {
@@ -232,6 +234,9 @@ fn look_usb() -> Detection {
                 .to_owned(),
         },
         Err(UsbError::PermissionDenied { detail }) => Detection::Problem {
+            #[cfg(target_os = "android")]
+            title: "USB permission needed",
+            #[cfg(not(target_os = "android"))]
             title: "This computer does not let the app use the Hub",
             detail,
         },

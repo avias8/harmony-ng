@@ -163,7 +163,29 @@ pub mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "android")]
+pub use platform::register_android_usb;
+
+// Keep the protocol crate independent of the Android app, JNI, and Activity lifecycle.
+#[cfg(target_os = "android")]
+mod platform {
+    use super::{Opened, UsbError};
+    use std::sync::OnceLock;
+
+    type Factory = fn() -> Result<Opened, UsbError>;
+    static OPEN: OnceLock<Factory> = OnceLock::new();
+
+    /// Supply the process's USB host adapter once, before opening a Hub.
+    pub fn register_android_usb(open: Factory) {
+        let _ = OPEN.set(open);
+    }
+
+    pub fn open_hub() -> Result<Opened, UsbError> {
+        OPEN.get().ok_or(UsbError::NotFound)?()
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
 mod platform {
     use super::super::UsbError;
     use super::Opened;

@@ -501,15 +501,25 @@ impl Hub {
             .or_else(|| str_field(&login, "role"))
             .unwrap_or_else(|| "user".into());
 
-        let unit = if token_name.is_some() {
+        let unit = if token_name.is_some() || cfg!(target_os = "android") {
             let status = anon.call("GET", "/api/status", None, Some(&session))?;
             str_field(&status, "hub_id").filter(|id| crate::store::factory_id(id))
         } else {
             None
         };
+        #[cfg(target_os = "android")]
+        if let Some(expected) = crate::store::saved_hubs().into_iter()
+            .find(|h| h.origin == self.origin).and_then(|h| h.unit)
+            && unit.as_deref() != Some(expected.as_str())
+        {
+            let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
+            return Err(HubError::Bad("This address belongs to a different Hub. Check the address and select your Hub again.".into()));
+        }
+        #[cfg(target_os = "android")]
+        let token_name = token_name.filter(|_| crate::store::can_remember());
         let Some(token_name) = token_name.filter(|_| unit.is_some()) else {
             return Ok(Some(StoredLogin {
-                unit: None,
+                unit,
                 policy,
                 issued_seconds,
                 token: session,
@@ -544,7 +554,7 @@ impl Hub {
                 {
                     return Err(HubError::Bad("Invalid device token.".into()));
                 }
-                Ok(Some(StoredLogin {
+                let grant = StoredLogin {
                     unit,
                     token,
                     policy,
@@ -552,12 +562,25 @@ impl Hub {
                     token_id: Some(id),
                     role: str_field(&made, "role").unwrap_or(role.clone()),
                     username: username.clone(),
-                }))
+                };
+                #[cfg(target_os = "android")]
+                {
+                    // A successful issue response alone is not a usable grant.
+                    let check = anon.with_token(Some(grant.token.clone()));
+                    let verified = check.me().is_ok_and(|me| me.verified() && me.role.as_deref() == Some(grant.role.as_str()))
+                        && check.get("/api/status").is_ok_and(|s| s["hub_id"].as_str() == grant.unit.as_deref());
+                    if !verified {
+                        let _ = anon.revoke(&grant);
+                        let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
+                        return Err(HubError::Bad("Couldn’t verify the new login on this Hub. Try signing in once.".into()));
+                    }
+                }
+                Ok(Some(grant))
             }
             // The Hub declined a personal token. Session lifetime is set by the Hub.
             Err(HubError::Status(403, _)) => {
                 return Ok(Some(StoredLogin {
-                    unit: None,
+                    unit: if cfg!(target_os = "android") { unit } else { None },
                     policy,
                     issued_seconds,
                     token: session,
@@ -611,6 +634,9 @@ pub struct ToggleDevice {
 
 pub fn token_name(device: &str, date: &str) -> String {
     const MAX: usize = 63;
+    if cfg!(target_os = "android") {
+        return format!("Harmony-NG Companion (Android {date})");
+    }
     let fixed = format!("Harmony-NG app (, {date})").len();
     let mut room = MAX.saturating_sub(fixed + 1);
     let mut cut = String::new();
@@ -950,6 +976,8 @@ pub fn activity_devices(activity: &Activity, devices: &[Device]) -> Vec<Device> 
 /// Turns what a person typed into an origin: `10.0.0.5` → `http://10.0.0.5:8089`.
 pub fn normalize_origin(input: &str) -> Option<String> {
     let s = input.trim().trim_end_matches('/');
+    #[cfg(all(target_os = "android", feature = "lab"))]
+    if !matches!(s, "http://127.0.0.1:18189" | "127.0.0.1:18189") { return None; }
     if s.is_empty() || s.contains(' ') {
         return None;
     }
@@ -960,6 +988,10 @@ pub fn normalize_origin(input: &str) -> Option<String> {
     };
     let after = with_scheme.split_once("://")?.1;
     let uri = with_scheme.parse::<ureq::http::Uri>().ok()?;
+    #[cfg(all(target_os = "android", not(feature = "lab")))]
+    if !crate::android::hub_address(uri.host()?) {
+        return None;
+    }
     if uri
         .host()?
         .trim_end_matches('.')

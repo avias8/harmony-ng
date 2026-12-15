@@ -692,6 +692,25 @@ impl Render for TextField {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
+            .map(|field| {
+                #[cfg(target_os = "android")]
+                let field = field.on_click(cx.listener(|this, _, _, cx| {
+                    let mode = if this.sensitive { "password" } else { "text" };
+                    let label = this.label.clone();
+                    let initial = this.content.clone();
+                    cx.spawn(async move |view, cx| {
+                        let Some(bytes) = hng_android_platform::interact(mode, &label, initial.as_bytes()).await else { return };
+                        if let Ok(value) = std::str::from_utf8(&bytes) {
+                            let _ = view.update(cx, |this, cx| {
+                                if this.content == initial {
+                                    this.set_text(value, cx);
+                                }
+                            });
+                        }
+                    }).detach();
+                }));
+                field
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))

@@ -274,6 +274,27 @@ impl Panel {
             },
         );
     }
+    #[cfg(target_os = "android")]
+    fn import_readyware(&mut self, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let Some(bytes) = hng_android_platform::interact(
+                "file:4000000", "READYWARE JSON", &[]
+            ).await else { return };
+            let _ = this.update(cx, |panel, cx| {
+                if panel.generation != generation || !matches!(panel.screen, Screen::Overview)
+                    || panel.busy.is_some() { return; }
+                panel.work("Checking infrared commands…", cx,
+                    move |_| Profile::readyware_bytes(&bytes),
+                    |panel, profile, cx| {
+                        panel.name.update(cx, |f, cx| f.set_text("Infrared device", cx));
+                        let selected = vec![true; profile.commands.len()];
+                        panel.go(Screen::Review(profile, selected), cx);
+                    });
+            });
+        }).detach();
+    }
+
     #[cfg(target_os = "linux")]
     fn import_readyware(&mut self, cx: &mut Context<Self>) {
         let picker = cx.prompt_for_paths(gpui::PathPromptOptions {

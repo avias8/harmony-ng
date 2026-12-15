@@ -166,7 +166,7 @@ impl Panel {
                     |s, cx| s.apple_sheet(-1, cx),
                 ));
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "android"))]
             {
                 intro = intro.child(self.button(
                     "readyware",

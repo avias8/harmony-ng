@@ -22,6 +22,7 @@ crate-type = ["cdylib"]
 
 [features]
 smoke = []
+lab = ["suite", "hng-setup/lab", "hng-companion/lab"]
 suite = ["dep:hng-android-platform", "dep:hng-setup", "dep:hng-companion"]
 
 [dependencies]
