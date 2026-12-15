@@ -240,6 +240,20 @@ section {
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
   pointer-events: none;
 }
+.compare.fullbleed {
+  aspect-ratio: 2560 / 1422;
+}
+.compare.fullbleed .compare-layer {
+  padding: 0;
+  background: #0a1420;
+}
+.compare.fullbleed .compare-layer img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+  box-shadow: none;
+}
 .compare-before {
   clip-path: inset(0 calc(100% - var(--pos)) 0 0);
 }
