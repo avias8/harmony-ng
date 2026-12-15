@@ -18,6 +18,18 @@ Sideload the matching APK, for example with `adb install -r FILE.apk` on an auth
 | Companion | The desktop GPUI views and shared crates cover activities, devices, READYWARE JSON, infrared and network plugins, Matter guidance, remote feedback and button editing. Synthetic tests exercise sign-in, interrupted saves, identity checks, touchscreen filtering and PS3 assignments. |
 | Hardware | Quest 3 exercises panel rendering and input. Phone testing uses an Android emulator. Local test Hubs stand in for physical equipment. Real USB Ethernet, Apple TV pairing, Matter commissioning and handset operations still need device tests. |
 
+## Quest 3 and emulator results
+
+These captures show the GPUI panel on a physical Quest 3. The separate lab build used a local fixture with fictional equipment. The downloadable test APKs are separate builds that can operate real equipment.
+
+| Setup backup consent | Companion activities | PS3 button editor |
+| --- | --- | --- |
+| ![One-time backup consent on Quest 3](evidence/quest-suite-archiveoffer.png) | ![Simulated activities on Quest 3](evidence/quest-suite-home.png) | ![Remote mapping on Quest 3](evidence/quest-suite-ps3.png) |
+
+The [offline suite](tests/validate.py) passed 50 scenarios on each target. It checks reconnect without command replay, interrupted saves, changed Hub identity, backup cancellation and cleanup failure. The photo test recorded 51 distinct PS3 button names on each target. It used accessibility actions on Quest 3 and injected touches on the x86_64 Android emulator. A physical Android phone and a physical Hub still need testing.
+
+Android [Setup](setup/Cargo.toml) compiles the [desktop wizard](../desktop/src/main.rs). Android [Companion](companion/Cargo.toml) compiles the [iOS app entry point](../gpui-ios/src/main.rs). The Android crates supply platform adapters. The browser interface remains separate.
+
 ## Rebuild on Windows
 
 Use PowerShell 7, Rust MSVC, Java 17, Android platform 35, build-tools 35.0.1, platform-tools and NDK 29.0.13113456. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to the installed SDK and NDK. Start with a standard Android Studio debug keystore at `~/.android/debug.keystore`. From `app/gpui-android` run
