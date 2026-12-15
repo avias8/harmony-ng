@@ -9,6 +9,16 @@ pub enum Case {
     Good,
     #[cfg(test)]
     SystemBusyBox,
+    #[cfg(test)]
+    ReadDenied,
+    #[cfg(test)]
+    ShortList,
+    #[cfg(test)]
+    LostMetadata,
+    #[cfg(test)]
+    EmptyArchive,
+    #[cfg(test)]
+    CorruptHeader,
     NoTar,
     NoFind,
     NoMetadata,
@@ -93,6 +103,12 @@ fn archive(case: Case) -> Vec<u8> {
         builder.append_data(&mut header, name, bytes).unwrap();
     }
     let mut stream = builder.into_inner().unwrap();
+    #[cfg(test)]
+    match case {
+        Case::EmptyArchive => stream.clear(),
+        Case::CorruptHeader => stream[0] ^= 1,
+        _ => {}
+    }
     if case == Case::Truncated {
         stream.truncate(stream.len() - 512);
     }
@@ -133,6 +149,13 @@ impl Remote for Synthetic {
             }));
         }
         if cmd.contains(" && stat -c ") {
+            #[cfg(test)]
+            if self.case == Case::LostMetadata && self.reads > 0 {
+                return Ok(Output {
+                    status: Some(127),
+                    ..Default::default()
+                });
+            }
             if self.case == Case::NoMetadata {
                 return Ok(Output {
                     status: Some(127),
@@ -197,7 +220,13 @@ impl Remote for Synthetic {
             #[cfg(test)]
             if matches!(
                 self.case,
-                Case::BadList | Case::ShortFile | Case::Changed | Case::NestedLink
+                Case::ReadDenied
+                    | Case::ShortList
+                    | Case::LostMetadata
+                    | Case::BadList
+                    | Case::ShortFile
+                    | Case::Changed
+                    | Case::NestedLink
             ) {
                 return Ok((Some(127), vec![]));
             }
@@ -216,6 +245,15 @@ impl Remote for Synthetic {
                 return Ok((Some(0), b"could not read".to_vec()));
             }
         } else if cmd == local_tar::LIST {
+            #[cfg(test)]
+            if self.case == Case::ReadDenied {
+                return Ok((Some(127), vec![]));
+            }
+            #[cfg(test)]
+            if self.case == Case::ShortList {
+                out.write_all(b"cache").map_err(SshError::Local)?;
+                return Ok((Some(0), vec![]));
+            }
             if matches!(self.case, Case::NoTools | Case::NoFind) {
                 return Ok((Some(127), vec![]));
             }
@@ -225,6 +263,10 @@ impl Remote for Synthetic {
                 bytes.extend_from_slice(b"data/../elsewhere\0");
             }
         } else if cmd.contains(" && for f in * .[!.]* ..?*;") {
+            #[cfg(test)]
+            if self.case == Case::ReadDenied {
+                return Ok((Some(1), b"permission denied".to_vec()));
+            }
             if self.case == Case::NoTools {
                 return Ok((Some(127), vec![]));
             }

@@ -84,6 +84,12 @@ impl Remote for Hub {
         };
         assert!(!self.path.is_empty() && cmd.contains(&self.path));
         self.log.push(step);
+        if step == "upload" && self.fail == "disconnect" {
+            return Ok(Output {
+                status: None,
+                ..Default::default()
+            });
+        }
         let fail = step == self.fail || (step == "cleanup" && self.cleanup_fails);
         Ok(Output {
             status: Some(u32::from(fail)),
@@ -138,7 +144,22 @@ fn bad_local_pin_or_wrong_unit_never_reserves_a_file() {
 fn limited_hub_uses_one_verified_file_and_normal_archive_checks() {
     let tmp = tempfile::tempdir().unwrap();
     let mut hub = Hub::new(Case::NoMetadata);
-    let r = hub.backup(tmp.path()).unwrap();
+    let mut events = Vec::new();
+    let r = run(&mut hub, unit(), tmp.path(), SAMPLE, &mut |p| {
+        events.push(p)
+    })
+    .unwrap();
+    assert!(events.starts_with(&[
+        Progress::Checking,
+        Progress::CheckingStorage,
+        Progress::PreparingUtility,
+        Progress::VerifyingUtility
+    ]));
+    assert!(events.ends_with(&[
+        Progress::Verifying,
+        Progress::VerifyingChecksum,
+        Progress::ConfirmingRemoval
+    ]));
     r.verify(unit()).unwrap();
     assert_eq!(r.entries(), 4);
     assert_eq!(
@@ -150,12 +171,26 @@ fn limited_hub_uses_one_verified_file_and_normal_archive_checks() {
 #[test]
 fn failed_reservation_is_never_removed_and_bad_bytes_never_execute() {
     let tmp = tempfile::tempdir().unwrap();
-    for step in [
-        "reserve", "upload", "short", "corrupt", "extra", "chmod", "probe",
+    for (step, expected) in [
+        ("reserve", Problem::Reservation),
+        ("upload", Problem::Transfer),
+        ("disconnect", Problem::Backup(Error::Connection)),
+        ("short", Problem::Readback),
+        ("corrupt", Problem::Readback),
+        ("extra", Problem::Readback),
+        ("chmod", Problem::Permission),
+        ("probe", Problem::Probe),
     ] {
         let mut hub = Hub::new(Case::Good);
         hub.fail = step;
-        assert!(hub.backup(tmp.path()).is_err());
+        let error = hub.backup(tmp.path()).unwrap_err();
+        match error {
+            Failure::Failed(reason) if step != "reserve" => assert_eq!(reason, expected),
+            Failure::CleanupUnconfirmed(reason) if step == "reserve" => {
+                assert_eq!(reason, expected)
+            }
+            _ => panic!("unexpected outcome for {step}"),
+        }
         assert_eq!(hub.log.contains(&"cleanup"), step != "reserve");
         if matches!(step, "short" | "corrupt" | "extra") {
             assert!(!hub.log.contains(&"chmod"));

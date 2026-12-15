@@ -127,6 +127,11 @@ fn interruptions_bad_metadata_unavailable_tools_and_identity_loss_never_publish(
         (Case::NoExit, Error::Connection),
         (Case::Truncated, Error::Archive),
         (Case::Changed, Error::Changed),
+        (Case::LostMetadata, Error::Changed),
+        (Case::ShortList, Error::Read),
+        (Case::ReadDenied, Error::Read),
+        (Case::EmptyArchive, Error::Archive),
+        (Case::CorruptHeader, Error::Archive),
         (Case::LateSwitch, Error::Identity),
         (Case::BadList, Error::Unsupported),
         (Case::NestedLink, Error::Unsupported),
@@ -230,4 +235,16 @@ fn only_missing_capabilities_can_request_temporary_support() {
         assert!(!error.can_offer_temporary());
     }
     assert!(Tools.can_offer_temporary() && Metadata.can_offer_temporary());
+}
+
+#[test]
+fn local_path_failure_preserves_files_and_never_offers_a_tool() {
+    let temp = tempfile::tempdir().unwrap();
+    let blocked = temp.path().join("Existing file — déjà vu");
+    fs::write(&blocked, b"keep").unwrap();
+    let error = capture(Case::NoMetadata, &blocked, &mut |_| {}).unwrap_err();
+    assert_eq!(error, Error::Local);
+    assert_eq!(fs::read(blocked).unwrap(), b"keep");
+    let r = capture(Case::Good, &temp.path().join("Bäckup 日本語"), &mut |_| {}).unwrap();
+    r.verify(unit()).unwrap();
 }
