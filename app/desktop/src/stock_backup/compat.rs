@@ -40,12 +40,12 @@ pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>)
         Ok(receipt) => Page::Saved(Box::new(Saved { selected, receipt, temporary: true })),
         Err(ToolFailure::SavedWithoutCleanup { path }) => stopped(
             Stop::new("Backup verified • removal unconfirmed",
-                "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying."), Some(path)),
+                "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying.").with_issue(Issue::Removal), Some(path)),
         Err(ToolFailure::CleanupUnconfirmed(problem)) => stopped(
             Stop::new("Tool removal unconfirmed",
-                format!("{problem} A temporary file may remain in Hub memory. Stop here and check the Hub before retrying.")), None),
+                format!("{problem} A temporary file may remain in Hub memory. Stop here and check the Hub before retrying.")).with_issue(Issue::Utility(problem, true)), None),
         Err(ToolFailure::Failed(problem)) => stopped(
-            Stop::new("Backup stopped", format!("{problem} Check the Hub and the extracted Setup folder before starting a new backup.")), None),
+            Stop::new("Backup stopped", format!("{problem} Check the Hub and the extracted Setup folder before starting a new backup.")).with_issue(Issue::Utility(problem, false)), None),
     }
 }
 
@@ -162,35 +162,33 @@ impl Setup {
             Stage::Offer(request) => {
                 let id = request.id.clone();
                 let address = &request.selected.target.address;
-                let reason = if request.reason == export::Error::Metadata {
-                    "The Hub has no working TAR and can’t supply the file details your computer needs to build one."
-                } else {
-                    "The Hub has no working TAR and can’t list all the files your computer needs for a complete backup."
-                };
+                let reason = "Your Hub’s original Logitech software lacks tools needed to create a complete settings backup.";
                 let text = if request.selected.backend == Backend::Simulated {
-                    "This preview simulates BusyBox and creates a sample backup on your computer. It won’t contact a Hub.".into()
+                    "This preview creates a sample backup on your computer. It won’t contact a Hub.".into()
                 } else {
-                    format!("Allow Setup to copy and run BusyBox (1.1 MiB) in RAM on {address} once? It will archive /cache and /data, then remove the tool and check that it’s gone. A disconnect could leave it in RAM. This won’t install firmware.")
+                    format!("Setup can copy a verified backup utility into the memory of the Hub at {address}. It will back up your settings, remove the utility and confirm removal. An interruption could leave the utility in memory. This won’t install firmware or change your configuration.")
                 };
                 let body = div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::warning(), "Temporary tool • one backup", text))
+                    .child(notice_card(theme::warning(), "Use a temporary utility for one backup", text))
                     // Keep consent away from both Back up and Continue in the footer.
                     .child(div().flex().flex_wrap().gap_2()
                         .child(primary_button("allow-once", "Allow once", true, cx, move |v, _, cx| v.allow_once(&id, cx)))
-                        .child(secondary_button("retry-read-only", "Retry read-only", cx, |v, _, cx| v.retry_backup(cx))));
-                step_layout(narrow, hub_illustration(HubLook::Idle), "Use temporary BusyBox?", reason, body,
+                        .child(secondary_button("retry-read-only", "Retry read-only", cx, |v, _, cx| v.retry_backup(cx))))
+                    .child(copy_diagnostics(Some(Issue::Export(request.reason)),cx));
+                step_layout(narrow, hub_illustration(HubLook::Idle), "Additional backup support required", reason, body,
                     footer(None, stop(cx))).into_any_element()
             }
             Stage::Working(progress) => step_layout(narrow, hub_illustration(HubLook::Working),
                 "Backing up settings", "Keep USB and Wi-Fi connected until Setup has checked the backup and removed the temporary tool.",
-                notice_card(theme::primary(), "Temporary BusyBox", progress.lock().unwrap_or_else(|e| e.into_inner()).clone()),
+                notice_card(theme::primary(), "Temporary backup utility", progress.lock().unwrap_or_else(|e| e.into_inner()).clone()),
                 div()).into_any_element(),
             Stage::Stopped(problem, path) => {
                 let mut body = div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()));
+                    .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()))
+                    .child(copy_diagnostics(problem.backup_issue, cx));
                 if let Some(path) = path {
                     let path = path.clone();
-                    body = body.child(div().flex().child(secondary_button("backup-reveal", if cfg!(windows) { "Show in File Explorer" } else { "Show in Finder" }, cx, move |_, _, cx| cx.reveal_path(&path))));
+                    body = body.child(div().flex().child(secondary_button("backup-reveal", reveal_label(), cx, move |_, _, cx| cx.reveal_path(&path))));
                 }
                 step_layout(narrow, hub_illustration(HubLook::Stopped), "Installation blocked",
                     "No firmware was installed.", body, footer(None, stop(cx))).into_any_element()

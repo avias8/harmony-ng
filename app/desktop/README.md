@@ -6,10 +6,15 @@ It is written in Rust with [GPUI](https://gpui.rs/).
 > [!NOTE]
 > **Unified `0.60.0` Setup & Companion:** Windows, macOS, and Linux builds now share `hub_login` (`1–63` `[A-Za-z0-9_.@+-]` usernames including email addresses, Password Manager AutoFill URLs, and **Recover your Hub → Reset Hub web UI sign-in over SSH**). See [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) for the universal macOS (`arm64` + `x86_64`) Setup `0.60.0` and GPUI Companion `0.60.0` preview.
 
-## Save a Logitech settings copy in Setup 0.50
+<a id="save-a-logitech-settings-copy-in-setup-050"></a>
+
+## Save a Logitech settings copy in Setup
 
 Use a spare Logitech Hub that already accepts your owner key over an existing
-trusted SSH connection. Keep the Hub on the same local network. Open **Set up
+trusted SSH connection. Keep the Hub on the same local network. In current
+Windows and Mac owner builds, select your private OpenSSH key and existing
+trusted-hosts file on a private local drive. Use a standard Hub with Logitech
+firmware 4.15.600 and skin 97 or 106. Keep both files unchanged. Open **Set up
 Hub** with one USB data cable attached, check the address, keep Wi-Fi and choose
 whether to bring your equipment over. On the **Install** step, choose **Back up
 settings** (or **Back up Hub settings**). This step saves settings only.
@@ -17,19 +22,23 @@ settings** (or **Back up Hub settings**). This step saves settings only.
 Setup checks the USB identity against the authenticated session before and after
 the export. If asked, select the existing trusted-hosts file for that Hub. A
 changed key is a stop condition. Setup does not add, replace or remove trust
-records during this step. If the Hub lacks TAR, Setup tries to construct a TAR
+records during this step. Setup first tries native TAR, then the Hub’s own
+BusyBox TAR. If neither works, Setup tries to construct a TAR
 on this computer from two matching inventories and exact-length reads. The
 fallback requires file metadata and `cat`. It can use the existing shell to list
 folders if `find -print0` is missing. These checks never upload a tool.
 
-On Mac owner builds from build 9, if both automatic methods fail because of
+On current Windows and Mac owner builds, if all automatic methods fail because of
 missing tools or metadata, **Allow once** runs the pinned BusyBox from
 `Hub files` in Hub RAM over the same trusted SSH session. **Retry read-only**
 restarts the automatic checks without staging a tool. **Stop here** declines.
 Allowing a backup gives no permission to install firmware. Keep USB and Wi-Fi
 connected while Setup verifies the copy and checks removal. If removal is
-unconfirmed, keep any verified archive via Finder and stop. Setup blocks
-installation. A new attempt requires fresh consent.
+unconfirmed, keep any verified archive via Finder or File Explorer and stop. Setup blocks
+installation. A new attempt requires fresh consent. Network failures, changed
+identity, local disk problems and verification failures stop the attempt.
+**Copy diagnostic details** copies only the app version, platform, CPU and
+failure category. Keep owner files, full logs and backup data private.
 
 Setup verifies the archive and a SHA-256 file before displaying the saved path.
 Both folders are required. A cache with no files is accepted only if the Hub

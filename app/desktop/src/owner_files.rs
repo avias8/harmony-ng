@@ -369,7 +369,10 @@ impl Setup {
             Access::Failed(error) => (
                 "Owner access unconfirmed",
                 "A factory Hub without SSH access can’t continue. If this Hub already accepts your key, check the network and owner files.",
-                problem_card(error.title.clone(), error.detail.clone()).into_any_element(),
+                div().flex().flex_col().gap_2()
+                    .child(problem_card(error.title.clone(), error.detail.clone()))
+                    .child(stock_backup::copy_diagnostics(error.backup_issue, cx))
+                    .into_any_element(),
             ),
             Access::Unchecked => (
                 "Reconnect your Hub",

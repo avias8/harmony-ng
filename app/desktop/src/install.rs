@@ -164,6 +164,7 @@ pub enum SetupDone {
 /// Why the install stopped, and what to do: commands to run, when there are.
 #[derive(Debug, Clone)]
 pub struct Stop {
+    pub(crate) backup_issue: Option<crate::stock_backup::Issue>,
     pub title: String,
     pub detail: String,
     pub commands: Vec<String>,
@@ -174,6 +175,7 @@ pub struct Stop {
 impl Stop {
     pub(crate) fn new(title: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
+            backup_issue: None,
             title: title.into(),
             detail: detail.into(),
             commands: Vec::new(),

@@ -502,3 +502,40 @@ mod limited_hubs {
         .unwrap();
     }
 }
+
+#[test]
+fn support_reports_exclude_display_text_and_failures_are_distinguishable() {
+    let mut reports = std::collections::HashSet::new();
+    for error in [
+        export::Error::Connection,
+        export::Error::Folders,
+        export::Error::Tools,
+        export::Error::Metadata,
+        export::Error::Identity,
+        export::Error::Archive,
+        export::Error::Digest,
+        export::Error::Read,
+        export::Error::Local,
+    ] {
+        let mut stop = backup_problem(error);
+        stop.detail = "private-path/192.0.2.10/fixture".into();
+        let report = stop.backup_issue.unwrap().report();
+        assert!(!report.contains("192.0.2.10") && !report.contains("private-path"));
+        assert!(reports.insert(report));
+    }
+    #[cfg(owner_wizard)]
+    for problem in [
+        export::temporary::Problem::Bundle,
+        export::temporary::Problem::Storage,
+        export::temporary::Problem::Reservation,
+        export::temporary::Problem::Permission,
+        export::temporary::Problem::Transfer,
+        export::temporary::Problem::Readback,
+        export::temporary::Problem::Probe,
+        export::temporary::Problem::Backup(export::Error::Digest),
+    ] {
+        for unconfirmed in [true, false] {
+            assert!(reports.insert(Issue::Utility(problem, unconfirmed).report()));
+        }
+    }
+}

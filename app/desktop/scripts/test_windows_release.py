@@ -103,7 +103,8 @@ class ReleaseTests(unittest.TestCase):
         mac_guide = release.setup.owner_guide(mac=True)
         self.assertIn("Allow once", mac_guide)
         self.assertIn("removal is confirmed", mac_guide)
-        self.assertNotIn("Allow once", release.setup.owner_guide(mac=False))
+        for term in ("Allow once", "Retry read-only", "removal is confirmed", "Copy diagnostic details"):
+            self.assertIn(term, release.setup.owner_guide(mac=False))
         self.assertNotIn(".exe", release.setup.owner_guide(mac=True))
         intel_guide = release.setup.owner_guide(mac=True, target="macos-x86_64")
         self.assertIn("Intel Mac (x86_64)", intel_guide)

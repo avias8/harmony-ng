@@ -11,7 +11,23 @@
 | Touchscreen already on Harmony-NG | **Update a remote** with the remote’s owner key, USB networking and OpenSSH Client. Hub installation never updates a remote. |
 | Companion or Smart Control | Pair and test buttons directly in **Remotes**. No touchscreen update is required. |
 
-See the [Setup backup checkpoint](README.md#save-a-logitech-settings-copy-in-setup-050) or use the [standalone script](../../tools/STOCK_BACKUP_NATIVE.md). The backup step requires an existing trusted-host record and never uploads an archive utility.
+See the [Setup backup checkpoint](README.md#save-a-logitech-settings-copy-in-setup-050) or use the [standalone script](../../tools/STOCK_BACKUP_NATIVE.md). The owner wizard requires the existing private OpenSSH key and a trusted-hosts file.
+Choose unchanged local files on a fixed Windows drive, including when running in
+Parallels. Connect the USB cable to Windows and keep the files out of shared
+folders. Access failures stop the workflow.
+
+Setup tries native Hub TAR, built-in BusyBox TAR and a computer-built archive
+automatically. If the required tools or metadata are unavailable, **Allow once**
+authorizes the verified utility in Hub memory for that attempt. **Retry read-only**
+and **Stop here** never stage the utility. Keep USB and Wi-Fi connected until
+removal is confirmed. If removal fails, keep any verified archive with **Show in
+File Explorer** and stop. Installation stays blocked.
+
+Keep the exact runtime utility at `Hub files/tools/bin/busybox`. Owner builds
+check its size and SHA-256 in the extracted package and again before temporary
+use. The smoke test rejects both a changed utility and a missing one. Never use
+the remote’s ARM utility. For failures, include only **Copy diagnostic details**
+in a support request. Hardware validation is still required.
 
 Keep the ZIP contents together in a private writable folder outside cloud sync. Keep the old `Hub files/backups` directory when replacing a download. Start with a spare Hub on a trusted network. Never share keys, backups or pairing codes. Run `"Harmony-NG Setup.exe" --preview` in Command Prompt to explore with simulated hardware.
 
