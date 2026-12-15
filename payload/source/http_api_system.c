@@ -106,19 +106,9 @@ static void apply_hub_hostname(const char *hub_name) {
     char line[80];
     snprintf(line, sizeof(line), "%s\n", host);
     write_file_if_changed("/etc/hostname", line);
-    if (changed) {
-        const char *nm = (access("/data/harmony/network_manager.sh", X_OK) == 0)
-                         ? "/data/harmony/network_manager.sh"
-                         : (access("/data/harmony/bin/network_manager.sh", X_OK) == 0
-                            ? "/data/harmony/bin/network_manager.sh" : NULL);
-        if (nm) {
-            char cmd[192];
-            snprintf(cmd, sizeof(cmd), "/bin/sh -c 'sleep 1; %s renew_dhcp' >/dev/null 2>&1 &", nm);
-            if (system(cmd) < 0) {
-                /* best-effort background DHCP renewal */
-            }
-        }
-    }
+    /* Restarting udhcpc to advertise a name first deconfigures the interface.
+     * The next client start reads /etc/hostname. Keep the live lease, including
+     * when this runs on the first daemon start after an OTA. */
 #endif
 }
 

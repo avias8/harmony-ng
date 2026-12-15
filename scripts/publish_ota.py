@@ -456,6 +456,12 @@ def write_release_info(output_dir: Path, version: str, ota_installable: bool, ch
     }
     text = json.dumps(info, indent=2) + "\n"
     (output_dir / "release.json").write_text(text, encoding="utf-8")
+    if major_of(version) == 4:
+        # 4.0.2–4.0.4 request these first, even on ota4. Regenerate them
+        # together with the root notice, including during beta promotion.
+        (output_dir / "v2").mkdir(exist_ok=True)
+        for name in ("v2/VERSION", "VERSION_V4"):
+            (output_dir / name).write_text(version + "\n", encoding="utf-8")
     if (output_dir / "v2").is_dir():
         (output_dir / "v2" / "release.json").write_text(text, encoding="utf-8")
 
@@ -587,6 +593,11 @@ def push_to_ota_branch(staging_dir: Path, version: str, remote_url: str = None, 
             else:
                 shutil.copy2(item, tmp_path / item.name)
 
+        # A blank pointer means no migration. Prefer an actual pointer
+        # carried from the previous feed whenever one exists.
+        pointer = tmp_path / "VERSION_TIME64"
+        if major_of(version) == 4 and branch in TIME64_POINTER.values() and not pointer.exists():
+            pointer.write_text("\n", encoding="ascii")
         subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
         subprocess.run(["git", "commit", "-m", f"OTA Release v{version} (single squashed commit)"], cwd=tmp_path, check=True)
 

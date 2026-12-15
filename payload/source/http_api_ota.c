@@ -60,6 +60,7 @@ static const char *updating_flag_path(void) { OTA_PATH("HARMONY_TEST_UPDATING_FL
  * daemon or by update.sh, and carried to restarting or failed), since=<seconds since boot> when
  * written. /tmp/update_apply.log: the output of the apply. */
 static const char *update_state_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_STATE", "/tmp/hub_update.state"); }
+static const char *update_health_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_HEALTH", "/data/harmony/last_update_health.json"); }
 static const char *update_log_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_LOG", "/tmp/update_apply.log"); }
 static const char *uptime_path(void) { OTA_PATH("HARMONY_TEST_UPTIME_FILE", "/proc/uptime"); }
 
@@ -464,6 +465,22 @@ cJSON *ota_update_status(void) {
     add_release_notice(st, remote_ver, has_update);
     add_build_object(st);
 
+    /* Historical outcome only. It must never block another apply or
+     * override the current daemon's live update_state. */
+    FILE *health = fopen(update_health_path(), "r");
+    if (health) {
+        char line[384];
+        if (fgets(line, sizeof(line), health) && strchr(line, '\n')) {
+            cJSON *record = cJSON_Parse(line);
+            if (cJSON_IsObject(record) && cJSON_IsString(cJSON_GetObjectItem(record, "state")) &&
+                cJSON_IsString(cJSON_GetObjectItem(record, "version"))) {
+                cJSON_AddItemToObject(st, "last_update_health", record);
+            } else {
+                cJSON_Delete(record);
+            }
+        }
+        fclose(health);
+    }
     add_update_state(st, 1);
     return st;
 }

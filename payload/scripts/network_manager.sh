@@ -70,7 +70,6 @@ start_udhcpc_eth() {
 # boot waits USB_PC_WAIT seconds. USB_WIFI_SETUP=0 in ethernet.conf skips the wait altogether.
 # The mode decided is written to USB_MODE_FILE (init.sh starts usbhid again only in device mode).
 UDC_PROC=/proc/udc
-PROC_DIR=/proc
 USBWIFI_STATE=/tmp/harmony_usbwifi.state
 USB_MODE_FILE=/tmp/harmony_usb_port_mode
 USB_PC_WAIT=6
@@ -938,33 +937,11 @@ do_boot() {
   start_monitor
 }
 
+# Compatibility with an older daemon during a mixed-version upgrade.
+# The next normal DHCP client start advertises the name. Never signal a
+# process from a saved PID or drop a working lease just to update its name.
 do_renew_dhcp() {
-  load_config
-  [ "$ETH_MODE" = "static" ] && return 0
-  local h pidfile iface pid cmd
-  h=$(get_hub_hostname)
-  hostname "$h" 2>/dev/null || true
-  for pidfile in /var/run/udhcpc.*.pid; do
-    [ -f "$pidfile" ] || continue
-    iface=${pidfile#/var/run/udhcpc.}
-    iface=${iface%.pid}
-    pid=$(cat "$pidfile" 2>/dev/null)
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || continue
-    cmd=$(tr '\0' ' ' < "$PROC_DIR/$pid/cmdline" 2>/dev/null || true)
-    case "$cmd" in
-      *"hostname:$h "*|*"hostname:$h")
-        continue
-        ;;
-    esac
-    log "Renewing DHCP lease on $iface with hostname $h..."
-    kill -9 "$pid" 2>/dev/null || true
-    rm -f "$pidfile"
-    if [ "$iface" = "ath0" ]; then
-      start_udhcpc_wifi
-    else
-      start_udhcpc_eth "$iface"
-    fi
-  done
+  hostname "$(get_hub_hostname)" 2>/dev/null || true
 }
 
 do_apply() {

@@ -115,6 +115,57 @@ link_if_changed() {
   ln -sf "$1" "$2"
 }
 
+# An OTA replaces init.sh before restarting. Capture the old updater's
+# target now, before the new daemon clears /tmp/hub_update.state.
+OTA_HEALTH=/data/harmony/last_update_health.json
+ota_health_save() {
+  # Only a pending record and one outcome hit flash. Do not copy the
+  # update log, URLs, environment or network identifiers to the API.
+  (umask 077
+   printf '{"state":"%s","version":"%s","run":"%s","attempts":%s,"reason":"%s","timestamp":%s}\n' \
+     "$1" "$ota_version" "$ota_run" "$ota_attempt" "$2" "$(date +%s)" > "$OTA_HEALTH.new" &&
+     mv -f "$OTA_HEALTH.new" "$OTA_HEALTH"
+  ) || echo "$(date) OTA: could not persist restart diagnostics" >> "$LOG"
+}
+
+ota_health_begin() {
+  ota_version=
+  [ -f /tmp/hub_update.state ] || return 0
+  grep -qx 'state=restarting' /tmp/hub_update.state || return 0
+  ota_run=$(sed -n 's/^run=//p' /tmp/hub_update.state)
+  case "$ota_run" in ''|*[!a-zA-Z0-9-]*) return 0 ;; esac
+  [ "${#ota_run}" -le 40 ] || return 0
+  ota_version=$(sed -n 's/^version=//p' /tmp/hub_update.state)
+  case "$ota_version" in ''|*[!a-zA-Z0-9._+-]*) ota_version=; return 0 ;; esac
+  [ "${#ota_version}" -le 80 ] || { ota_version=; return 0; }
+  ota_attempt=0
+  ota_health_save pending restarting
+}
+
+ota_health_finish() {
+  [ -n "$ota_version" ] || return 0
+  while [ "$ota_attempt" -lt 30 ]; do
+    sleep 2
+    ota_attempt=$((ota_attempt + 1))
+    ota_reason=unreachable
+    if ota_reply=$(busybox wget -q -T 2 -O - http://127.0.0.1:8089/health 2>/dev/null); then
+      ota_reason=invalid_response
+      case "$ota_reply" in
+        *'"status":"ok"'*'"service":"hub_daemon"'*)
+          ota_reason=version_mismatch
+          case "$ota_reply" in
+            *'"version":"'"$ota_version"'"'*)
+              ota_health_save healthy ok
+              echo "$(date) OTA: local /health confirmed $ota_version" >> "$LOG"
+              return 0 ;;
+          esac ;;
+      esac
+    fi
+  done
+  ota_health_save failed "$ota_reason"
+  echo "$(date) OTA: local /health failed for $ota_version ($ota_reason)" >> "$LOG"
+}
+
 echo "$(date) harmony init start: $1" >> "$LOG"
 
 case "$1" in
@@ -190,9 +241,11 @@ case "$1" in
     ;;
   restart)
     echo "$(date) Restarting harmony services..." >> "$LOG"
-    $0 stop
+    ota_health_begin
+    "$0" stop
     sleep 1
-    $0 start &
+    "$0" start &
+    ota_health_finish
     exit 0
     ;;
   start)
