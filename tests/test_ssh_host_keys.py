@@ -37,7 +37,7 @@ import ssh_hostkeys  # noqa: E402
 
 # Every host tool that runs ssh or scp
 TOOLS = ["build/deploy_hub.py", "remote/deploy_remote.py", "remote/setup_remote.py", "tools/backup_hub.py",
-         "tools/backup_stock.py",
+         "tools/backup_stock.py", "tools/backup_stock_native.py",
          "tools/capture_remote_fb.py", "tools/install_kernel6.py", "tools/factory_reset.py",
          "tools/restore_stock.py", "tools/root_hub_lan.py", "tools/root_hub_usb.py"]
 # tools/sync_remote_to_hub.py is removed by another change (#220, legacy leftovers): not covered here
@@ -305,7 +305,7 @@ class ToolSources(unittest.TestCase):
                 self.assertNotIn("StrictHostKeyChecking=no", text)
                 self.assertNotIn("UserKnownHostsFile=/dev/null", text)
                 self.assertNotRegex(text, r'UserKnownHostsFile=" \+')
-                if rel == "tools/backup_stock.py":
+                if rel in ("tools/backup_stock.py", "tools/backup_stock_native.py"):
                     # Standalone recovery accepts only previously trusted keys.
                     self.assertIn("StrictHostKeyChecking=yes", text)
                     self.assertIn("UpdateHostKeys=no", text)
