@@ -324,6 +324,15 @@ class Lab:
         control("plugins-ready", "baseline")
 
     def setup(self):
+        for name, steps in (
+                ("local-key", "press-Use_an_existing_owner_key,see-Owner_key_saved,wait-500"),
+                ("keep-key", "press-Owner_key_saved,see-Forget_this_owner_key,wait-470,shot-keepKey,"
+                 "press-Keep_key,see-Owner_key_saved"),
+                ("forget-key", "press-Owner_key_saved,press-Forget_on_this_device,see-Use_an_existing_owner_key"),
+                ("key-cleared", "see-Use_an_existing_owner_key,absent-Owner_key_saved")):
+            result = self.scenario(name, SETUP + "," + steps, example="start-owner")
+            require(not result["commands"] and not result["connections"], "Owner key preview reached a Hub")
+
         for error in ("interrupted", "truncated"):
             self.scenario("backup-" + error, BACKUP + ",see-Installation_paused,wait-540,"
                           "see-Copy_diagnostic_details,absent-Allow_once,absent-Continue_installation,shot-" + error + ",press-Retry_backup,"

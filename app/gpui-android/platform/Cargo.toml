@@ -9,7 +9,7 @@ publish = false
 path = "src/lib.rs"
 
 [features]
-lab = []
+lab = ["hng-core/android-lab"]
 runtime-403 = ["hng-handset/runtime-403"]
 
 [dependencies]

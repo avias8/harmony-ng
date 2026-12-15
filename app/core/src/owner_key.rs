@@ -253,6 +253,13 @@ fn encode(pair: &ed25519_compact::KeyPair, comment: &str) -> (String, String) {
     (pem, public_line)
 }
 
+/// Ephemeral owner fixture for Android Keystore round trips. No file is created.
+#[cfg(all(target_os = "android", feature = "android-lab"))]
+pub fn lab_fixture() -> zeroize::Zeroizing<Vec<u8>> {
+    let pair = ed25519_compact::KeyPair::generate();
+    zeroize::Zeroizing::new(encode(&pair, "android-lab").0.into_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

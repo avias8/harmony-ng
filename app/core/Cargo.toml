@@ -16,6 +16,8 @@ path = "src/lib.rs"
 remote-update-only = []
 # Offline, synthetic capture for Setup walkthroughs and deterministic tests.
 stock-export-preview = []
+# In-memory key fixture for the separately packaged Android Lab only.
+android-lab = []
 
 [dependencies]
 base64.workspace = true

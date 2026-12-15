@@ -5,7 +5,8 @@ use hng_android_platform::{interact, owner, usb, Switch};
 #[derive(Default)]
 pub(super) struct State {
     runtime: Option<Result<usize, &'static str>>,
-    pub(super) key: bool,
+    local: Option<owner::LocalCopy>,
+    forget_review: bool,
     awake: bool,
     touchscreen: Option<bool>,
     pub(super) busy: bool,
@@ -23,6 +24,24 @@ impl Drop for State {
 }
 
 impl State {
+    fn has_key(&self) -> bool {
+        self.local.as_ref().is_some_and(|key| key.usable)
+    }
+
+    fn has_copy(&self) -> bool {
+        self.local.as_ref().is_some_and(owner::LocalCopy::present)
+    }
+
+    fn refresh_key(&mut self, result: Result<owner::LocalCopy, &'static str>) {
+        self.local = match result {
+            Ok(key) => Some(key),
+            Err(problem) => {
+                self.notice = Some(problem.to_owned());
+                None
+            }
+        };
+    }
+
     pub(super) fn load(cx: &mut Context<Setup>) -> Self {
         cx.spawn(async move |view, cx| {
             let (runtime, key, touchscreen) = cx
@@ -40,14 +59,14 @@ impl State {
                     });
                     (
                         runtime,
-                        owner::available(),
+                        owner::local_copy(),
                         hng_android_platform::handset::run("bundle", "").is_ok(),
                     )
                 })
                 .await;
             let _ = view.update(cx, |this, cx| {
                 this.mobile.runtime = Some(runtime);
-                this.mobile.key = key;
+                this.mobile.refresh_key(key);
                 #[cfg(desktop_owner)]
                 if this.backend == Backend::Usb
                     && this.flow == Some(Flow::Install)
@@ -84,6 +103,16 @@ impl Setup {
     pub(super) fn mobile_home(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let lab = self.backend == Backend::Simulated;
         let state = &self.mobile;
+        if state.forget_review {
+            return step_layout(
+                true, div(), "Forget this owner key?",
+                "You’ll need your original key to back up or update again. This removes only the app’s protected copy. Your Hub, other sign-ins, backups and trusted hosts stay unchanged.",
+                div().flex().child(secondary_button("forget-confirm", "Forget on this device", cx, |view, _, cx| view.forget_owner(cx))),
+                primary_button("forget-cancel", "Keep key", !state.busy, cx, |view, _, cx| {
+                    if !view.mobile.busy { view.mobile.forget_review = false; cx.notify(); }
+                }),
+            ).into_any_element();
+        }
         let mut content = div()
             .flex()
             .flex_col()
@@ -117,10 +146,31 @@ impl Setup {
                 },
             ));
         }
-        if !lab && !state.key {
-            content = content.child(flows::action_row("owner", "Use an existing owner key",
-                "For backup and upgrades, choose the Ed25519 key already authorized on your Hub or touchscreen. Android Keystore protects it on this device.", cx,
-                |this, _, cx| this.import_key(cx)));
+        if !lab || Self::owner_example() {
+            if state.has_copy() {
+                let title = if state.has_key() {
+                    "Owner key saved"
+                } else {
+                    "Owner key unavailable"
+                };
+                content = content.child(flows::action_row(
+                    "owner-review",
+                    title,
+                    "Review removing the local copy before choosing a different key.",
+                    cx,
+                    |view, _, cx| {
+                        if !view.mobile.busy && view.mobile.has_copy() && view.flow.is_none() {
+                            view.mobile.forget_review = true;
+                            cx.notify();
+                        }
+                    },
+                ));
+            } else if state.local.is_some() {
+                content = content.child(flows::action_row("owner", "Use an existing owner key",
+                    if lab { "Use a fictional key in the Lab. No document is opened." }
+                    else { "Choose the Ed25519 key already authorized on your Hub or touchscreen. Android Keystore protects it on this device." }, cx,
+                    |this, _, cx| this.import_key(cx)));
+            }
         }
         content = content.child(flows::action_row(
             "home-handset",
@@ -165,7 +215,7 @@ impl Setup {
                 .child(primary_button(
                     "upgrade",
                     "Upgrade Harmony-NG",
-                    !state.busy && (lab || state.key) && matches!(state.runtime, Some(Ok(_))),
+                    !state.busy && (lab || state.has_key()) && matches!(state.runtime, Some(Ok(_))),
                     cx,
                     |this, window, cx| this.begin(Flow::Update, window, cx),
                 ))
@@ -177,7 +227,7 @@ impl Setup {
                         .child(runtime),
                 ),
         );
-        if lab || state.key {
+        if lab || state.has_key() {
             content = content.child(flows::action_row(
                 "recover",
                 "Recover Hub settings",
@@ -206,6 +256,7 @@ impl Setup {
                 }
             }),
         )
+        .into_any_element()
     }
 
     #[cfg(desktop_owner)]
@@ -213,7 +264,7 @@ impl Setup {
         self.owner = owner_files::Choices::default();
         if self.backend == Backend::Usb
             && self.flow == Some(Flow::Install)
-            && self.mobile.key
+            && self.mobile.has_key()
             && self.found().is_some_and(owner_files::supported)
         {
             self.owner.key = owner::marker();
@@ -235,7 +286,11 @@ impl Setup {
                 .into_any_element();
         }
         let mut rows = div().flex().flex_col().gap_2();
-        if !self.mobile.key {
+        if self.mobile.has_copy() && !self.mobile.has_key() {
+            rows = rows.child(
+                "The saved key cannot be opened. Go back to Setup to review the local copy.",
+            );
+        } else if !self.mobile.has_key() {
             rows = rows.child(primary_button(
                 "owner",
                 "Choose existing key",
@@ -316,35 +371,79 @@ impl Setup {
         .detach();
     }
 
-    fn import_key(&mut self, cx: &mut Context<Self>) {
-        if self.mobile.busy || self.mobile.key || self.backend != Backend::Usb {
+    fn owner_example() -> bool {
+        cfg!(feature = "lab") && example().as_deref() == Some("start-owner")
+    }
+
+    fn forget_owner(&mut self, cx: &mut Context<Self>) {
+        if !self.mobile.forget_review
+            || self.mobile.busy
+            || self.flow.is_some()
+            || (self.backend != Backend::Usb && !Self::owner_example())
+        {
             return;
         }
+        let Some(reviewed) = self.mobile.local.clone().filter(owner::LocalCopy::present) else {
+            return;
+        };
         self.mobile.busy = true;
-        self.mobile.notice =
-            Some("Choose your private key in Android Files. The original stays in place.".into());
         cx.notify();
         cx.spawn(async move |view, cx| {
-            let result = match interact("file:16384", "Owner key", &[]).await {
-                Some(bytes) => Some(
-                    cx.background_spawn(async move { owner::import_key(&bytes) })
-                        .await,
-                ),
-                None => None,
-            };
+            let (message, key) = cx
+                .background_spawn(async move { (owner::forget(&reviewed), owner::local_copy()) })
+                .await;
             let _ = view.update(cx, |this, cx| {
                 this.mobile.busy = false;
-                this.mobile.notice = result.map(|result| match result {
-                    Ok(message) => {
-                        this.mobile.key = true;
-                        #[cfg(desktop_owner)]
-                        if this.flow == Some(Flow::Install) && this.step == CONNECT {
-                            this.reset_mobile_owner();
-                        }
-                        message
-                    }
-                    Err(message) => message.to_owned(),
-                });
+                this.mobile.forget_review = false;
+                this.mobile.notice = Some(message.unwrap_or_else(String::from));
+                this.mobile.refresh_key(key);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn import_key(&mut self, cx: &mut Context<Self>) {
+        if self.mobile.busy
+            || self.mobile.local.is_none()
+            || self.mobile.has_copy()
+            || (self.backend != Backend::Usb && !Self::owner_example())
+        {
+            return;
+        }
+        let lab = self.backend == Backend::Simulated;
+        self.mobile.busy = true;
+        self.mobile.notice = (!lab).then(|| {
+            "Choose your private key in Android Files. The original stays in place.".into()
+        });
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let input = if lab {
+                #[cfg(feature = "lab")]
+                let key = Some(
+                    cx.background_spawn(async { hng_core::owner_key::lab_fixture() })
+                        .await,
+                );
+                #[cfg(not(feature = "lab"))]
+                let key = None;
+                key
+            } else {
+                interact("file:16384", "Owner key", &[]).await
+            };
+            let (message, key) = cx
+                .background_spawn(async move {
+                    let result = input.map(|bytes| owner::import_key(&bytes));
+                    (result, owner::local_copy())
+                })
+                .await;
+            let _ = view.update(cx, |this, cx| {
+                this.mobile.busy = false;
+                this.mobile.notice = message.map(|r| r.unwrap_or_else(String::from));
+                this.mobile.refresh_key(key);
+                #[cfg(desktop_owner)]
+                if this.flow == Some(Flow::Install) && this.step == CONNECT {
+                    this.reset_mobile_owner();
+                }
                 cx.notify();
             });
         })
@@ -386,6 +485,13 @@ impl Setup {
 
 impl Setup {
     pub fn android_back(&mut self, cx: &mut Context<Self>) {
+        if self.mobile.forget_review {
+            if !self.mobile.busy {
+                self.mobile.forget_review = false;
+                cx.notify();
+            }
+            return;
+        }
         if self.mobile.review_recovery {
             self.mobile.review_recovery = false;
             cx.notify();
