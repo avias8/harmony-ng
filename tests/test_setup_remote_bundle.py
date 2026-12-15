@@ -62,7 +62,7 @@ class SetupRemoteBundle(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("setup_remote_bundle_under_test", tool)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.REPO_DIR, self.bundle)
+        self.assertEqual(mod.REPO_DIR, self.bundle.resolve())
         sizes = {"/tmp/tinysz.json": str(len(mod.TINY_PATH.read_bytes())),
                  "/tmp/dbsz.json": str(len(mod.DROPBEAR_PATH.read_bytes()))}
         with mock.patch.object(mod, "rce", lambda *a, **k: None), \
@@ -76,9 +76,12 @@ class SetupRemoteBundle(unittest.TestCase):
         return result
 
     def test_backup_failure_stops_before_runtime_files(self):
-        self.assertFalse(self.run_bundle(False))
-        for name in ("remote_ui", "remote_sync", "rcS.local", "init.sh", "remote_watchdog.sh"):
-            self.assertNotIn(name, self.copied)
+        for failure in (None, False):
+            with self.subTest(result=failure):
+                self.copied.clear()
+                self.assertFalse(self.run_bundle(failure))
+                for name in ("remote_ui", "remote_sync", "rcS.local", "init.sh", "remote_watchdog.sh"):
+                    self.assertNotIn(name, self.copied)
 
     def test_scripts_found_in_bundle_root(self):
         self.assertTrue(self.run_bundle(True))
