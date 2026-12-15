@@ -22,7 +22,7 @@ required-features = ["companion"]
 [features]
 companion = ["dep:tungstenite"]
 upgrade-only = ["hng-core/remote-update-only"]
-# Windows USB setup for stock firmware with existing owner access, plus upgrades.
+# Windows and macOS USB setup for stock firmware with existing owner access, plus upgrades.
 owner-setup = ["hng-core/remote-update-only"]
 
 [dependencies]
@@ -54,7 +54,7 @@ embed-resource = "3"
 # The Wi-Fi step's list of nearby networks (src/wifi_scan.rs): the WLAN API. Already in the
 # build through GPUI; only the feature is new.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi"] }
+windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
 
 # App Translocation (src/macos.rs): the Security framework takes and gives CFURLs.
 [target.'cfg(target_os = "macos")'.dependencies]

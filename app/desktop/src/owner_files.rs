@@ -2,10 +2,7 @@
 //! trust record or silently switch back to ~/.ssh after the backup checkpoint.
 use super::*;
 use hng_core::{hub_ssh, owner_key};
-use std::{
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub(super) fn supported(hub: &HubStatus) -> bool {
     hub.standard_stock_hub()
@@ -52,7 +49,7 @@ impl Choices {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Revision {
     device: u64,
-    inode: u64,
+    inode: u128,
     changed: (i64, i64),
     modified: (i64, i64),
     length: u64,
@@ -60,16 +57,82 @@ struct Revision {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Files(Revision, Revision);
 
+/// Keep backups and owner-file checks off UNC paths and mapped network
+/// shares, including Parallels shared folders.
+#[cfg(windows)]
+pub(super) fn local_disk(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::{
+        Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED,
+    };
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let Prefix::Disk(drive) = prefix.kind() else {
+        return false;
+    };
+    let root = [drive as u16, b':' as u16, b'\\' as u16, 0];
+    // SAFETY: root is a NUL-terminated UTF-16 drive root.
+    path.is_absolute() && unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+}
+
 fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static str> {
+    #[cfg(unix)]
     fn revision(path: &Path) -> Option<Revision> {
+        use std::os::unix::fs::MetadataExt;
         let m = path.symlink_metadata().ok()?;
         (m.is_file() && m.len() > 0).then(|| Revision {
             device: m.dev(),
-            inode: m.ino(),
+            inode: m.ino().into(),
             changed: (m.ctime(), m.ctime_nsec()),
             modified: (m.mtime(), m.mtime_nsec()),
             length: m.len(),
         })
+    }
+    #[cfg(windows)]
+    fn revision(path: &Path) -> Option<Revision> {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_REPARSE_POINT,
+            FILE_BASIC_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
+        };
+        // The two records must refer to the same open file. Query only metadata
+        // and never follow a substituted link or copy key bytes into UI state.
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+            .ok()?;
+        let m = file.metadata().ok()?;
+        let mut basic = FILE_BASIC_INFO::default();
+        let mut id = FILE_ID_INFO::default();
+        // SAFETY: file lives through both calls and each output has the
+        // matching Win32 type and size for the requested information class.
+        let valid = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileBasicInfo,
+                (&raw mut basic).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            ) != 0
+                && GetFileInformationByHandleEx(
+                    file.as_raw_handle(),
+                    FileIdInfo,
+                    (&raw mut id).cast(),
+                    size_of::<FILE_ID_INFO>() as u32,
+                ) != 0
+        };
+        (valid
+            && m.is_file()
+            && m.len() > 0
+            && basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+            .then(|| Revision {
+                device: id.VolumeSerialNumber,
+                inode: u128::from_le_bytes(id.FileId.Identifier),
+                changed: (basic.ChangeTime, 0),
+                modified: (basic.LastWriteTime, 0),
+                length: m.len(),
+            })
     }
     let key = key.ok_or("Choose the private owner key already accepted by this Hub.")?;
     if key
@@ -77,6 +140,10 @@ fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static s
         .is_some_and(|e| e.eq_ignore_ascii_case("pub"))
     {
         return Err("Choose the private key without the .pub extension.");
+    }
+    #[cfg(windows)]
+    if !local_disk(key) || hosts.is_some_and(|path| !local_disk(path)) {
+        return Err("Use local owner files on a fixed Windows drive. Network and Parallels shared folders are unsupported.");
     }
     let a = revision(key)
         .ok_or("Choose a readable, nonempty private key file, without a symbolic link.")?;
@@ -384,10 +451,25 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn shared_folders_and_relative_paths_are_rejected_before_open() {
+        for raw in [
+            r"\\Mac\Home\key",
+            r"\\?\UNC\server\share\key",
+            r"C:relative",
+            "key",
+        ] {
+            let p = Path::new(raw);
+            assert!(!local_disk(p));
+            assert!(inspect(Some(p), Some(p)).is_err());
+        }
+    }
+
     #[test]
     fn separate_owner_files_required_without_link_or_public_key_substitution() {
         let dir = tempfile::tempdir().unwrap();
-        let key = dir.path().join("Windows key");
+        let key = dir.path().join("Windows clé 私");
         let hosts = dir.path().join("known_hosts");
         let valid = || inspect(Some(&key), Some(&hosts)).is_ok();
         assert!(!valid());
@@ -395,9 +477,12 @@ mod tests {
         std::fs::hard_link(&key, &hosts).unwrap();
         assert!(!valid());
         std::fs::remove_file(&hosts).unwrap();
-        std::os::unix::fs::symlink(&key, &hosts).unwrap();
-        assert!(!valid());
-        std::fs::remove_file(&hosts).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&key, &hosts).unwrap();
+            assert!(!valid());
+            std::fs::remove_file(&hosts).unwrap();
+        }
         std::fs::write(&hosts, "").unwrap();
         assert!(!valid());
         std::fs::write(&hosts, "fixture").unwrap();

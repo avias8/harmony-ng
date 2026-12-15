@@ -138,7 +138,7 @@ fn failures_cannot_continue_even_after_retry() {
                 this.continue_from_backup(cx);
                 match &this.stock_backup {
                     Some(Page::Failed(f)) => assert_eq!(f.stop.title, title),
-                    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                    #[cfg(owner_wizard)]
                     Some(Page::Limited(compat::Stage::Offer(r))) => assert_eq!(r.reason, why),
                     _ => panic!("{case} did not pause on the backup failure screen"),
                 }
@@ -280,9 +280,9 @@ fn existing_trust_selection_is_explicit_and_does_not_open_real_files_in_preview(
     .unwrap();
 }
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(owner_wizard)]
 #[test]
-fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
+fn approval_is_bound_to_both_selected_files_even_after_reboot() {
     let dir = tempfile::tempdir().unwrap();
     let key = dir.path().join("owner key");
     let hosts = dir.path().join("trusted hosts");
@@ -301,7 +301,7 @@ fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
             key: Some(key.clone()),
             hosts: Some(hosts.clone()),
             rehearsal: None,
-            revision: Some(mac_owner::files(Some(&key), Some(&hosts)).unwrap()),
+            revision: Some(owner_files::files(Some(&key), Some(&hosts)).unwrap()),
         };
         let receipt = fixture::capture(fixture::Case::Good, &fixture_dir(), &mut |_| {}).unwrap();
         let approval = Approval(Saved {
@@ -328,7 +328,7 @@ fn mac_approval_is_bound_to_both_selected_files_even_after_reboot() {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(owner_wizard)]
 mod limited_hubs {
     use super::*;
     use compat::Stage;

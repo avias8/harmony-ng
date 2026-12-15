@@ -14,6 +14,14 @@ fn main() {
     // Use the checked-in handset artwork for Linux development. Distribution
     // builds retain explicit photo staging until redistribution is cleared.
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    // Platforms with verified owner-file selection, bundled temporary archive
+    // tools and close protection. Linux stays on its read-only backup path.
+    println!("cargo:rustc-check-cfg=cfg(owner_wizard)");
+    if matches!(os.as_str(), "windows" | "macos")
+        && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_some()
+    {
+        println!("cargo:rustc-cfg=owner_wizard");
+    }
     let local_linux = os == "linux" && std::env::var("PROFILE").as_deref() == Ok("debug");
     if (os == "macos" || local_linux) && std::env::var_os("HNG_REMOTE_PHOTOS").is_none() {
         std::env::set_var("HNG_REMOTE_PHOTOS", std::fs::canonicalize("../gpui-ios/assets/products").unwrap());
