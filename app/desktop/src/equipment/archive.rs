@@ -105,11 +105,11 @@ pub fn browse(brand: Option<&Item>, demo: bool) -> Result<Vec<Item>> {
     if demo {
         return match brand {
             None => items(
-                json!([{"n":"Sony","s":"sony","c":1},{"n":"Samsung","s":"samsung","c":1},{"n":"LG","s":"lg","c":1},{"n":"Denon","s":"denon","c":1}]),
+                json!([{"n":"Sony","s":"sony","c":1},{"n":"Samsung","s":"samsung","c":1},{"n":"LG","s":"lg","c":1},{"n":"Denon","s":"denon","c":1},{"n":"TCL","s":"TCL","c":1}]),
                 true,
             ),
             Some(b) => items(
-                json!([{"m":match b.path.as_str(){"sony"=>"BRAVIA X90L","lg"=>"OLED C3","samsung"=>"Q80C",_=>"AVR-X1700H"},"id":10,"f":"demo.json"}]),
+                json!([{"m":match b.path.as_str(){"sony"=>"BRAVIA X90L","lg"=>"OLED C3","samsung"=>"Q80C","TCL"=>"65R646",_=>"AVR-X1700H"},"id":10,"f":"demo.json"}]),
                 false,
             ),
         };
@@ -221,22 +221,13 @@ impl Profile {
     }
     pub fn lookup(brand: &Item, model: &Item, demo: bool) -> Result<Self> {
         if demo {
-            let c: Vec<_> = [
-                "PowerOn",
-                "PowerOff",
-                "InputHDMI1",
-                "VolumeUp",
-                "VolumeDown",
-                "Mute",
-                "Menu",
-                "DirectionUp",
-                "DirectionDown",
-                "Select",
-                "Back",
-                "Play",
-                "Pause",
-            ]
-            .into_iter()
+            // The TCL names match the archive's 65R646 record.
+            let names = if brand.path == "TCL" {
+                "PowerToggle Input HDMI1 HDMI2 HDMI3 HDMI4 VolumeUp VolumeDown Mute Home DirectionUp DirectionDown DirectionLeft DirectionRight OK Back"
+            } else {
+                "PowerOn PowerOff InputHDMI1 VolumeUp VolumeDown Mute Menu DirectionUp DirectionDown Select Back Play Pause"
+            };
+            let c: Vec<_> = names.split_whitespace()
             .map(|name| json!({"name":name,"pronto":"0000 006D 0001 0000 0010 0020"}))
             .collect();
             return Self::read(brand, model, json!({"commands":c}));

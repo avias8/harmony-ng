@@ -327,3 +327,31 @@ fn readyware_accepts_single_and_batch_exports_and_strips_non_ir_fields() {
         .unwrap();
     assert!(Profile::readyware(&path).is_err());
 }
+fn tcl(demo: bool) -> Profile {
+    let brands = archive::browse(None, demo).unwrap();
+    let b = brands.iter().find(|b| b.title == "TCL").unwrap();
+    let models = archive::browse(Some(b), demo).unwrap();
+    let model = models.iter().find(|m| m.title == "65R646").unwrap();
+    Profile::lookup(b, model, demo).unwrap()
+}
+fn finds_hdmi_commands(p: &Profile) {
+    let device = json!({"commands":p.commands});
+    let found: Vec<_> = crate::inputs::usable(&device)
+        .into_iter()
+        .filter(|c| crate::inputs::looks_direct(c))
+        .collect();
+    assert_eq!(found, ["HDMI1", "HDMI2", "HDMI3", "HDMI4"]);
+    assert_eq!(
+        crate::inputs::suggest(&device, "open").as_deref(),
+        Some("Input")
+    );
+}
+#[test]
+fn the_demo_tcl_profile_offers_its_direct_inputs() {
+    finds_hdmi_commands(&tcl(true));
+}
+#[test]
+#[ignore = "read-only check against the public Harmony IR Archive"]
+fn public_tcl_profile_offers_its_direct_inputs() {
+    finds_hdmi_commands(&tcl(false));
+}

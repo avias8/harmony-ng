@@ -5,6 +5,8 @@ mod archive;
 mod input;
 mod io;
 mod network;
+mod simulate;
+mod switching;
 mod view;
 use crate::text_field::TextField;
 use archive::{Item, Profile};
@@ -13,11 +15,12 @@ use hng_core::hub::{
     plugins::{self as p, Entry, OnHub},
     remotes::{self as r, Remote},
 };
-pub use io::{supplement_memory, Catalog, Link};
+pub use io::{supplement_memory, Catalog, Link, SWITCHING};
+pub use simulate::Switched;
 use io::{Hands, Result};
 use serde_json::Value;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     Devices,
     Remotes,
@@ -78,6 +81,7 @@ enum Screen {
     Review(Profile, Vec<bool>),
     Network(Box<network::Form>),
     Input(Box<input::Editor>),
+    Switching(Box<switching::Editor>),
     Confirm(Box<Action>),
 }
 pub struct Panel {
@@ -114,9 +118,18 @@ impl Panel {
         remote: Option<Remote>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let mut panel = Self::empty(link, area, setup, hub, cx);
+        if let Some(remote) = remote {
+            panel.map_input(remote, cx)
+        } else {
+            panel.reload(cx)
+        }
+        panel
+    }
+    fn empty(link: Link, area: Area, setup: bool, hub: String, cx: &mut Context<Self>) -> Self {
         let query = cx.new(|cx| TextField::new("Filter list", "Search by name", cx));
         cx.observe(&query, |_, _, cx| cx.notify()).detach();
-        let mut panel = Self {
+        Self {
             link,
             area,
             setup,
@@ -137,13 +150,7 @@ impl Panel {
             loading_catalog: false,
             generation: 0,
             model_list: None,
-        };
-        if let Some(remote) = remote {
-            panel.map_input(remote, cx)
-        } else {
-            panel.reload(cx)
         }
-        panel
     }
     #[cfg(target_os = "android")]
     pub fn android_back(&mut self, cx: &mut Context<Self>) {
@@ -159,6 +166,11 @@ impl Panel {
                 e.discard = true;
                 cx.notify();
             }
+            Screen::Switching(e) if e.leaving.is_some() => {
+                e.leaving = None;
+                cx.notify();
+            }
+            Screen::Switching(_) => self.leave(switching::Exit::Back, cx),
             Screen::Models(..) => self.browse(None, cx),
             Screen::Review(..) if self.model_list.is_some() => {
                 if let Some((brand, models)) = self.model_list.take() {
@@ -173,7 +185,10 @@ impl Panel {
         self.changed
     }
     pub fn demo_devices(&self) -> Option<Vec<Value>> {
-        self.link.demo.then(|| self.devices.clone()).flatten()
+        self.link.demo_home().map(|(devices, _)| devices)
+    }
+    pub fn demo_activities(&self) -> Option<Vec<Value>> {
+        self.link.demo_home().map(|(_, activities)| activities)
     }
     pub fn demo_remotes(&self) -> Option<r::Remotes> {
         if self.link.demo {

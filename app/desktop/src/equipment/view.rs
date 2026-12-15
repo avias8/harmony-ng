@@ -1,6 +1,9 @@
 use super::*;
 #[path = "map_view.rs"]
 mod map_view;
+#[path = "switching_view.rs"]
+mod switching_view;
+use super::switching::Exit;
 use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use crate::{
     icons::{device_icon, glyph, BLUE, LIGHT},
@@ -337,6 +340,20 @@ impl Panel {
                             cx,
                             |s, cx| s.go(Screen::Plugins, cx),
                         ))
+                    }
+                    if let Some(key) = io::id(d).ok().filter(|_| crate::inputs::listed(d)) {
+                        let inputs = crate::inputs::names(d).len();
+                        if inputs > 0 {
+                            tags = tags.child(tag(format!("{inputs} inputs"), true));
+                        }
+                        actions = actions.child(self.button_for(
+                            format!("inputs{i}"),
+                            "Input switching",
+                            Some(&format!("for {name}")),
+                            Style::Plain,
+                            cx,
+                            move |s, cx| s.switching(key.clone(), false, cx),
+                        ));
                     }
                     actions = actions.child(self.button_for(
                         format!("remove{i}"),
@@ -1017,10 +1034,7 @@ impl Panel {
                     Style::Plain
                 },
                 cx,
-                move |s, cx| {
-                    s.area = a;
-                    s.go(Screen::Overview, cx)
-                },
+                move |s, cx| s.leave(Exit::Area(a), cx),
             ))
         }
         if self.link.demo {
@@ -1048,12 +1062,13 @@ impl Panel {
                                 s.go(Screen::Overview, cx)
                             }
                         }
+                        Screen::Switching(_) => s.leave(Exit::Back, cx),
                         _ => s.go(Screen::Overview, cx),
                     }),
                 )
         }
-        top = top.child(self.button("done", "Done", Style::Plain, cx, |_, cx| {
-            cx.emit(Event::Close)
+        top = top.child(self.button("done", "Done", Style::Plain, cx, |s, cx| {
+            s.leave(Exit::Close, cx)
         }));
         let (id, content) = match &self.screen {
             Screen::Overview => (
@@ -1065,6 +1080,7 @@ impl Panel {
                 self.overview(cx),
             ),
             Screen::Input(e) => return self.input_view(e, cx),
+            Screen::Switching(e) => ("switching", self.switching_view(e, cx)),
             Screen::Network(f) => ("network", self.network_view(f, cx)),
             Screen::Plugins => ("plugins", self.plugin_rows(true, cx)),
             Screen::Brands(rows) => ("brands", self.results(None, rows, cx)),
@@ -1098,6 +1114,10 @@ impl Panel {
                 .overflow_y_scroll()
                 .child(content.mx_auto().max_w(px(1024.)).w_full().pb_6()),
         )
+        .children(match &self.screen {
+            Screen::Switching(e) => self.switching_bar(e, cx),
+            _ => None,
+        })
     }
 }
 fn can_map(remote: &Remote) -> bool {

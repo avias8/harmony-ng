@@ -13,6 +13,7 @@ mod linux_vault;
 #[cfg(target_os = "macos")]
 mod mac_vault;
 pub mod equipment;
+pub mod inputs;
 #[path = "companion/icons.rs"]
 pub mod icons;
 pub mod remote_art;

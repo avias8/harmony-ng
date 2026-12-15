@@ -6,6 +6,7 @@ use hng_core::hub::{
     },
     remotes::{self as r, Kind, Remote, Remotes},
 };
+use super::simulate::Room;
 use serde_json::{json, Value};
 use std::{
     sync::{Arc, Mutex},
@@ -14,6 +15,9 @@ use std::{
 pub type Result<T> = std::result::Result<T, String>;
 const STALE: &str = "The Hub changed. Refresh and review the new list before continuing.";
 const CHECK: &str = "Couldn’t confirm the change. Refresh before trying again.";
+/// The Hub's other 409 replies mean that an item is still in use.
+pub const SWITCHING: &str =
+    "The Hub is starting or stopping an activity. Wait for it to finish, then try again.";
 const MISSING: &str =
     "This Hub couldn’t provide its full inventory. Refresh and check your access.";
 type Transport = dyn Fn(Call) -> Result<Value> + Send + Sync;
@@ -48,18 +52,22 @@ pub struct Link {
     pub demo: bool,
     send: Arc<Transport>,
     unit: Arc<std::sync::OnceLock<String>>,
+    /// The simulated Hub's shared state. Real connections never have one.
+    pub(super) room: Option<Arc<Mutex<Room>>>,
 }
 impl Link {
     pub fn live(send: impl Fn(Call) -> Result<Value> + Send + Sync + 'static) -> Self {
         Self {
             demo: false,
             unit: Default::default(),
+            room: None,
             send: Arc::new(send),
         }
     }
     pub fn setup(session: p::Session) -> Self {
         Self::live(move |call| {
             let legacy_list = call.path == "/api/plugins" && call.body.is_none();
+            let position = call.path == "/api/input-position";
             let answer = p::request(&session, call, api::read::<Value>);
             if legacy_list
                 && matches!(
@@ -73,6 +81,7 @@ impl Link {
                 return Ok(json!({"plugins":[],"unsupported":true}));
             }
             answer.map_err(|e|match e{
+                p::PluginError::Hub(api::Problem::Refused{status:409,..}) if position=>SWITCHING,
                 p::PluginError::Hub(api::Problem::Refused{status:409,..})=>"This item is busy or in use. Check devices, activity steps and button bindings first.",
                 _=>"The Hub couldn’t complete the request. Check the connection and administrator sign-in."
             }.into())
@@ -138,6 +147,8 @@ impl Link {
             "device-save" => "/api/device-save",
             "device-delete" => "/api/device-delete",
             "commands-batch" => "/api/commands-batch",
+            "activity-save" => "/api/activity-save",
+            "input-position" => "/api/input-position",
             _ => return Err(CHECK.into()),
         };
         self.call(Call {
@@ -442,26 +453,30 @@ impl Link {
             }
         }
         let rf = std::array::from_fn::<_, 6, _>(|_| json!({"activities":{}}));
-        let demo = Mutex::new((rows, slots, plugins, true, 100u64, json!({"activities":{}}), rf));
+        let demo = Mutex::new((slots, plugins, true, json!({"activities":{}}), rf));
+        let room = Arc::new(Mutex::new(Room::new(rows)));
+        let shared = room.clone();
         Self {
             demo: true,
             unit: Default::default(),
+            room: Some(room),
             send: Arc::new(move |call| {
                 let mut demo = demo.lock().unwrap();
-                let (rows, slots, plugins, paired, next, mapping, rf) = &mut *demo;
+                let (slots, plugins, paired, mapping, rf) = &mut *demo;
+                let mut room = shared.lock().unwrap();
                 let mut body: Value =
                     serde_json::from_str(call.body.as_deref().unwrap_or("{}")).unwrap();
                 match call.path {
                     "/api/status" => {
                         return Ok(
-                            json!({"hub_name":"Simulated Hub","hub_id":"demo","role":"admin"}),
+                            json!({"hub_name":"Simulated Hub","hub_id":"demo","role":"admin","capabilities":[crate::inputs::CAPABILITY]}),
                         )
                     }
                     "/api/activities" => {
-                        return Ok(
-                            json!({"activities":crate::demo_home::home().activities.iter().map(|a|&a.raw).collect::<Vec<_>>()}),
-                        )
+                        return Ok(json!({"activities":room.activities}));
                     }
+                    "/api/activity-save" => return room.save_activity(&body),
+                    "/api/input-position" => return room.position(&body),
                     path if path.starts_with("/api/rf-mapping") => {
                         for (i, map) in rf.iter_mut().enumerate() {
                             let (read, save) = super::input::paths(Kind::Rf { slot: (i+1) as u8 })?;
@@ -482,7 +497,7 @@ impl Link {
                             json!({"ok":true,"stage":"done"})
                         })
                     }
-                    "/api/devices" | "/api/inventory" => return Ok(json!({"devices":rows})),
+                    "/api/devices" | "/api/inventory" => return Ok(json!({"devices":room.devices})),
                     "/api/plugins" => {
                         return Ok(json!({"plugins":plugins,"bundled":[p::PS3_BD_REMOTE_ID]}))
                     }
@@ -503,26 +518,23 @@ impl Link {
                         plugins.push(sample(key).ok_or(CHECK)?)
                     }
                     "/api/device-delete" => {
-                        if matches!(body["deviceId"].as_str(), Some("1" | "2" | "3" | "4")) {
+                        let key = body["deviceId"].as_str().unwrap_or_default();
+                        if room
+                            .activities
+                            .iter()
+                            .any(|a| crate::inputs::includes(a, key))
+                        {
                             return Err("This device belongs to a demo activity. Remove that reference first.".into());
                         }
-                        rows.retain(|r| r["id"] != body["deviceId"]);
+                        room.devices.retain(|r| r["id"] != body["deviceId"]);
                     }
                     "/api/device-save" if body["deviceId"].is_string() => {
-                        let row = rows
-                            .iter_mut()
-                            .find(|v| v["id"] == body["deviceId"])
-                            .ok_or(CHECK)?;
-                        for (key, value) in body.as_object().ok_or(CHECK)? {
-                            if key != "deviceId" && key != "expectedPairHost" {
-                                row[key] = value.clone()
-                            }
-                        }
-                        return Ok(json!({"deviceId":row["id"],"ok":true}));
+                        return room.save_device(&body);
                     }
                     "/api/device-save" | "/ir/new-device" => {
-                        *next += 1;
-                        body["id"] = json!(next.to_string());
+                        room.next += 1;
+                        let key = room.next.to_string();
+                        body["id"] = json!(key);
                         if let Some(s) = body["commands"].as_str() {
                             body["commands"] = serde_json::from_str(s).map_err(|_| CHECK)?;
                         }
@@ -533,11 +545,12 @@ impl Link {
                         } else {
                             body.as_object_mut().ok_or(CHECK)?.remove("config");
                         }
-                        rows.push(body);
-                        return Ok(json!({"deviceId":next.to_string(),"ok":true}));
+                        room.devices.push(body);
+                        return Ok(json!({"deviceId":key,"ok":true}));
                     }
                     "/api/commands-batch" => {
-                        let row = rows
+                        let row = room
+                            .devices
                             .iter_mut()
                             .find(|r| r["id"] == body["deviceId"])
                             .ok_or(CHECK)?;

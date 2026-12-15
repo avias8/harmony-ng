@@ -835,9 +835,14 @@ impl Setup {
         };
         let link = if self.backend == Backend::Simulated {
             self.gear_demo.get_or_insert_with(||Link::preview(vec![
-                serde_json::json!({"id":"1","name":"Living room TV","manufacturer":"Sony","model":"BRAVIA","type":"TV","controlPort":7,"commands":[{"name":"Volume up"},{"name":"Power"}]}),
+                serde_json::json!({"id":"1","name":"Living room TV","manufacturer":"Sony","model":"BRAVIA","type":"TV","controlPort":7,
+                    "commands":[{"name":"Volume up"},{"name":"Power"},{"name":"Source"},{"name":"Up"},{"name":"Down"},{"name":"OK"},{"name":"HDMI1"},{"name":"HDMI2"}],
+                    "inputSwitching":{"mode":"current","inputs":["TV","HDMI 1","HDMI 2","HDMI 3"],"open":"Source","next":"Down","previous":"Up","confirm":"OK","menuDelayMs":600,"stepDelayMs":250}}),
                 serde_json::json!({"id":"2","name":"Apple TV","config":{"host":"192.0.2.43","port":0},"type":"plugin:apple-tv","plugin":"apple-tv","commands":[{"name":"Play"},{"name":"Pause"},{"name":"Home"}]})
-            ],vec!["apple-tv".into(),hng_core::hub::plugins::PS3_BD_REMOTE_ID.into()])).clone()
+            ],vec!["apple-tv".into(),hng_core::hub::plugins::PS3_BD_REMOTE_ID.into()]).with_activities(vec![
+                serde_json::json!({"id":"1","name":"Watch TV","type":"Custom","icon":"Default","order":1,"deviceIds":["1"],"startSequence":[{"type":"Command","deviceId":"1","command":"Power"}],"stopSequence":[{"type":"Command","deviceId":"1","command":"Power"}],"inputTargets":{"1":"TV"}}),
+                serde_json::json!({"id":"2","name":"Stream a movie","type":"Custom","icon":"Default","order":2,"deviceIds":["1","2"],"startSequence":[{"type":"Command","deviceId":"1","command":"Power"},{"type":"Command","deviceId":"1","command":"HDMI2"}],"stopSequence":[{"type":"Command","deviceId":"1","command":"Power"}],"inputTargets":{"1":"HDMI 2"}})
+            ], &[("1","TV")])).clone()
         } else {
             Link::setup(session.clone())
         };
