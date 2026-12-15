@@ -795,57 +795,9 @@ fn yes() -> bool {
     true
 }
 
-/// Ids are strings in the API, but older files may hold numbers.
-fn id<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::String(s) => s,
-        Value::Number(n) => n.to_string(),
-        _ => String::new(),
-    })
-}
-
-fn optional_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::String(s) => Some(s),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    })
-}
-
-fn ids<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::Array(items) => items
-            .into_iter()
-            .filter_map(|v| match v {
-                Value::String(s) => Some(s),
-                Value::Number(n) => Some(n.to_string()),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    })
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct Activity {
-    #[serde(deserialize_with = "id")]
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub order: Option<f64>,
-    /// The icon picked in the activity editor (a name such as `tv` or `music`), if any.
-    #[serde(default, rename = "icon")]
-    pub icon: Option<String>,
-    #[serde(default, rename = "deviceIds", deserialize_with = "ids")]
-    pub device_ids: Vec<String>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct ActivityList {
-    #[serde(default)]
-    pub activities: Vec<Activity>,
-}
+mod activities;
+pub use activities::{Activity, ActivityList, sorted_activities};
+use activities::{id, optional_id};
 
 /// `state`: 0 idle, 1 starting, 2 running, 3 stopping (docs/API.md 4.2). Also the `activity_state`
 /// event of the WebSocket (10.8), which has the same shape.
@@ -979,17 +931,6 @@ impl Device {
         }
         names
     }
-}
-
-/// Display Order, lowest first; equal orders keep their place (docs/API.md 4.1).
-pub fn sorted_activities(mut list: Vec<Activity>) -> Vec<Activity> {
-    list.sort_by(|a, b| {
-        a.order
-            .unwrap_or(99.)
-            .partial_cmp(&b.order.unwrap_or(99.))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    list
 }
 
 /// The activity's devices in its own order, without those hidden on the remote.

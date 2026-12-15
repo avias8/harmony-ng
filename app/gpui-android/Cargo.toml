@@ -13,6 +13,12 @@ crate-type = ["cdylib"]
 smoke = []
 
 [dependencies]
+hng-plugins = { path = "../plugins" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
 gpui = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
 gpui_platform = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
 gpui_platform_android = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
@@ -20,3 +26,8 @@ gpui_platform_android = { git = "https://github.com/theoparis/gpui", rev = "33c3
 [profile.dev]
 debug = 0
 strip = "debuginfo"
+
+# API 36 emulator's vulkan.ranchu crashes in vkSetDebugUtilsObjectNameEXT.
+# Use wgpu's release instance defaults without disabling app assertions.
+[profile.dev.package.wgpu-types]
+debug-assertions = false
