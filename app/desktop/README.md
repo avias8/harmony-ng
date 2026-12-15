@@ -394,6 +394,26 @@ recovery utility. Verify the sidecar against the ZIP before sharing. Extract the
 folder to a private writable location outside cloud sync. Preserve `Hub files/backups`
 when moving or upgrading.
 
+### Universal Mac owner Setup candidate
+
+The regular Mac owner package uses the shared Windows and Mac backup wizard.
+Use the reviewed runtime ZIP in a local folder, approved artwork and the existing
+Developer ID Application identity. Run from this directory on Apple silicon with
+both Rust targets and Rosetta available. The second command checks the exact ZIP
+and adjacent checksum produced by the first.
+
+```sh
+IDENTITY="$DEVELOPER_ID" HNG_REMOTE_PHOTOS="$ARTWORK" sh scripts/release-mac.sh --arch universal --runtime "$RUNTIME" --output "$OUTPUT"
+python3 -B scripts/check_mac_backup.py "$OUTPUT/Harmony-NG-Setup-0.60.0-macos-universal.zip"
+```
+
+The verifier checks each architecture's signature, owner build and runtime.
+It reads a simulated settings archive and checksum, then tests a missing,
+corrupted and symlinked backup utility in a disposable copy. It never contacts
+a physical Hub. Repeat USB discovery and a consented backup on spare hardware
+before releasing. Stop at the verified checkpoint. Check notarization and
+Gatekeeper separately before distribution.
+
 ### Local Windows signing rehearsal
 
 Run `scripts/sign_windows_test.py` on Windows x64 for a local test of the

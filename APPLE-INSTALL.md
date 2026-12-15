@@ -27,7 +27,7 @@ The [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/release
 | [Harmony-NG-Apple-Mobile-0.60.0-source.zip](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Apple-Mobile-0.60.0-source.zip) | Apple Mobile `0.60.0` source kit | Unsigned Xcode archive source for iOS/iPadOS, watchOS, and tvOS |
 | [SHA256SUMS.txt](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/SHA256SUMS.txt) | Original suite checksums | Use the separate checksum above for Mac Setup build 9 |
 
-### Back up a Logitech Hub with Mac Setup build 9
+### Back up a Logitech Hub with Mac Setup
 
 Use a spare standard Hub on Logitech 4.15.600 (skin 97 or 106) with existing owner SSH access. Setup cannot grant access. Build 8 verified USB discovery and owner authentication on one Intel iMac. Apple silicon USB discovery, the temporary backup method, installation and restore still need physical testing.
 
@@ -35,13 +35,13 @@ Use a spare standard Hub on Logitech 4.15.600 (skin 97 or 106) with existing own
 2. Connect one Hub by USB data cable. In **Set up Hub**, check the Hub and network. Choose **Private key** and **Trusted hosts** to select your [existing OpenSSH files](app/desktop/README.md#save-a-logitech-settings-copy-in-setup-050). Files from Windows work too. Select the private key without the `.pub` suffix. Choose **Verify owner access**.
 3. Choose whether to keep your devices and activities. On **Install**, choose **Back up settings**. Setup tries the Hub’s built-in archive tool, then its existing BusyBox tool, then tries to build the archive on your Mac from a verified file list and metadata.
 
-**If Setup asks to use temporary BusyBox**, the Hub lacks tools or file information needed for a complete backup. Choose **Allow once** to copy a verified utility into Hub memory for this backup only. This does not install firmware or change your settings. Setup checks the copy, runs it, removes it and checks that it’s gone. Keep USB and Wi-Fi connected and your Mac awake. An interruption could leave the utility in memory. Choose **Retry read-only** to repeat the automatic checks without copying anything to the Hub, or **Stop here** to decline.
+**If Setup asks for additional backup support**, the Hub lacks tools or file information needed for a complete backup. Choose **Allow once** to copy a verified utility into Hub memory for this backup only. This does not install firmware or change your settings. Setup checks the copy, runs it, removes it and checks that it’s gone. Keep USB and Wi-Fi connected and your Mac awake. An interruption could leave the utility in memory. Choose **Retry read-only** to repeat the automatic checks without copying anything to the Hub, or **Stop here** to decline.
 
 If owner verification fails, check the selected Hub, address and files. A connection loss or failed integrity check also stops the backup. Never replace a trusted record to clear a mismatch.
 
 **At the checkpoint**, choose **Show in Finder** and keep the verified `/cache` and `/data` settings archive and its SHA-256 file private. Preserve earlier backups too. A settings archive is separate from a full firmware recovery image. For this test, choose **Stop here**. The files stay saved. Only **Continue installation** authorizes firmware replacement.
 
-If Setup cannot confirm removal, installation stays blocked. Save any verified copy offered in Finder and stop. When requesting help, share only the failed step and a sanitized error. Omit keys, trusted-host records, Hub identifiers and backup files.
+If Setup cannot confirm removal, installation stays blocked. Save any verified copy offered in Finder and stop. When requesting help, use **Copy diagnostic details** if available, or share only the failed step and a sanitized error. Omit keys, trusted-host records, Hub identifiers and backup files.
 
 ## Sign-in & Keychain
 
