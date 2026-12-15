@@ -632,6 +632,13 @@ fn windows_backup_stays_on_a_local_drive_and_handles_unicode() {
 
 #[test]
 fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
+    for (problem, code) in [
+        (export::Error::Enumeration, "Enumeration"),
+        (export::Error::FileMetadata, "FileMetadata"),
+        (export::Error::ArchiveRead, "ArchiveRead"),
+    ] {
+        assert!(backup_problem(problem).diagnostic.report().ends_with(code));
+    }
     let mut stop = access_problem(&SshError::KnownHostsFile {
         path: "private-path".into(),
         reason: "sensitive-host".into(),

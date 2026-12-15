@@ -7,9 +7,9 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::path::Path;
 use std::time::Duration;
 
-use crate::usb::device::VENDOR_ID;
 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 use crate::usb::device::remote_hid_count;
+use crate::usb::device::VENDOR_ID;
 #[cfg(target_os = "linux")]
 use crate::usb::UsbError;
 

@@ -9,9 +9,9 @@
 //! See `docs/APP_TOOLS_DESIGN.md` in the repository for the architecture and
 //! the milestones.
 
-pub mod error;
 #[cfg(target_os = "android")]
 pub mod android;
+pub mod error;
 pub mod output;
 pub mod version;
 

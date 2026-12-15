@@ -55,15 +55,20 @@ def walkthrough(binary, output, case=None):
 
             def click_text(name, word):
                 path = output / (name + ".png")
+                # Isolate the white label from the tinted diagnostic button.
+                scale = 2 if word == "diagnostic" else 1
+                data = (subprocess.check_output(
+                    ["convert", path, "-resize", "200%", "-colorspace", "gray", "-threshold", "64%",
+                     "-negate", "png:-"], timeout=10) if scale == 2 else path.read_bytes())
                 tsv = subprocess.check_output(
-                    ["tesseract", path, "stdout", "--psm", "11", "tsv"], text=True, timeout=12,
-                    stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+                    ["tesseract", "-", "stdout", "--psm", "11", "tsv"], input=data, timeout=12,
+                    stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).decode()
                 target = words(word)
                 for row in tsv.splitlines()[1:]:
                     cols = row.split("\t")
                     if len(cols) >= 12 and words(cols[11]) == target:
                         left, top, width, height = (int(cols[i]) for i in range(6, 10))
-                        click(left + width // 2, top + height // 2)
+                        click((left + width // 2) // scale, (top + height // 2) // scale)
                         return
                 raise AssertionError(f"Word {word!r} not found in {name}.png\n{tsv}")
 

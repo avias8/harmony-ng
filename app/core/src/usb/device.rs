@@ -311,7 +311,12 @@ mod platform {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
+#[cfg(not(any(
+    windows,
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "android"
+)))]
 mod platform {
     use super::super::UsbError;
     use super::{Opened, OpenedRemote, RemoteUsbError};

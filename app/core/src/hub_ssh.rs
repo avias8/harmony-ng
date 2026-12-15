@@ -214,8 +214,19 @@ impl Session {
                 reason: "unexpected USB peer".into(),
             });
         }
-        let trust = if existing { Trust::Existing } else { Trust::RecordFirst };
-        Self::open(host, peer.port(), private_key, known_hosts, trust, Some(socket))
+        let trust = if existing {
+            Trust::Existing
+        } else {
+            Trust::RecordFirst
+        };
+        Self::open(
+            host,
+            peer.port(),
+            private_key,
+            known_hosts,
+            trust,
+            Some(socket),
+        )
     }
 
     fn open(
@@ -282,9 +293,17 @@ impl Session {
             let connected = if let Some(socket) = socket {
                 socket.set_nonblocking(true).map_err(SshError::Local)?;
                 let stream = tokio::net::TcpStream::from_std(socket).map_err(SshError::Local)?;
-                tokio::time::timeout(CONNECT_TIMEOUT, client::connect_stream(config, stream, check)).await
+                tokio::time::timeout(
+                    CONNECT_TIMEOUT,
+                    client::connect_stream(config, stream, check),
+                )
+                .await
             } else {
-                tokio::time::timeout(CONNECT_TIMEOUT, client::connect(config, (host.as_str(), port), check)).await
+                tokio::time::timeout(
+                    CONNECT_TIMEOUT,
+                    client::connect(config, (host.as_str(), port), check),
+                )
+                .await
             };
             let mut handle = match connected {
                 Err(_) => return Err(broken("no answer within 10 s".to_owned())),
@@ -889,7 +908,14 @@ pub(crate) mod tests {
         let again = Session::connect_bound(&localhost(), socket(), &id, &hosts, true).unwrap();
         drop(again);
         assert_eq!(std::fs::read(&hosts).unwrap(), pinned);
-        std::fs::write(&hosts, format!("[127.0.0.1]:{port} {}\n", key(11).public_key().to_openssh().unwrap())).unwrap();
+        std::fs::write(
+            &hosts,
+            format!(
+                "[127.0.0.1]:{port} {}\n",
+                key(11).public_key().to_openssh().unwrap()
+            ),
+        )
+        .unwrap();
         assert!(matches!(
             Session::connect_bound(&localhost(), socket(), &id, &hosts, true),
             Err(SshError::HostKeyChanged { .. })
