@@ -419,6 +419,52 @@ enum HubCommand {
         #[arg(long)]
         password_stdin: bool,
     },
+
+    /// Query, download, or flash official Logitech stock firmware (.hfw2) over USB HID.
+    Firmware {
+        #[command(subcommand)]
+        command: FirmwareCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum FirmwareCommand {
+    /// Query Logitech's update service (SUS) for the latest official firmware of a skin.
+    Check {
+        /// Hardware skin ID (default: 97 for standard Hub, 106 for Creemore, 115 for Pro 2400).
+        #[arg(long, default_value_t = hng_core::stock_fw::DEFAULT_HUB_SKIN)]
+        skin: u32,
+    },
+
+    /// Download an official .hfw2 firmware bundle from Logitech's update service.
+    Download {
+        /// Hardware skin ID (default: 97).
+        #[arg(long, default_value_t = hng_core::stock_fw::DEFAULT_HUB_SKIN)]
+        skin: u32,
+
+        /// Destination file or directory (default: firmware/hub_<skin>_<version>.hfw2).
+        #[arg(long, value_name = "PATH")]
+        out: Option<std::path::PathBuf>,
+    },
+
+    /// Flash a local .hfw2 firmware bundle to a connected stock Hub over USB HID.
+    Flash {
+        /// Path to the .hfw2 bundle to flash.
+        #[arg(value_name = "FILE")]
+        file: std::path::PathBuf,
+
+        /// Validate the bundle and intended skins against the connected Hub without writing.
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Flash even if the bundle's intended skins do not list the Hub's skin.
+        #[arg(long)]
+        force: bool,
+
+        /// Go ahead: without it (unless --dry-run) nothing is written to the Hub.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// The `--encryption` values, named as the Python tool and the Hub name them.
@@ -737,6 +783,116 @@ fn run(cli: &Cli) -> Result<(), Error> {
             *password_stdin,
             cli.json,
         ),
+        Command::Hub {
+            command: HubCommand::Firmware { command },
+        } => hub_firmware(command, cli.json),
+    }
+}
+
+fn hub_firmware(command: &FirmwareCommand, json: bool) -> Result<(), Error> {
+    use hng_core::stock_fw::{self, DefaultHttpClient, FlashOptions, FlashStage};
+
+    match command {
+        FirmwareCommand::Check { skin } => {
+            let http = DefaultHttpClient::new();
+            let found = stock_fw::latest_firmware_for_hub(&http, *skin, stock_fw::DEFAULT_HUB_SKIN)
+                .map_err(|e| Error::Device {
+                    message: e.to_string(),
+                })?;
+            let release = found.ok_or_else(|| Error::Device {
+                message: format!("Logitech update service returned no firmware for skin {skin}"),
+            })?;
+            print_result(&release, json)
+        }
+        FirmwareCommand::Download { skin, out } => {
+            let http = DefaultHttpClient::new();
+            let release = stock_fw::latest_firmware_for_hub(&http, *skin, stock_fw::DEFAULT_HUB_SKIN)
+                .map_err(|e| Error::Device {
+                    message: e.to_string(),
+                })?
+                .ok_or_else(|| Error::Device {
+                    message: format!("Logitech update service returned no firmware for skin {skin}"),
+                })?;
+            let dest = match out {
+                Some(p) if p.is_dir() => p.join(format!("hub_{}_{}.hfw2", release.skin, release.id)),
+                Some(p) => p.clone(),
+                None => std::path::PathBuf::from("firmware")
+                    .join(format!("hub_{}_{}.hfw2", release.skin, release.id)),
+            };
+            let mut last_pct = usize::MAX;
+            stock_fw::download_bundle(&http, &release.uri, &dest, &mut |got, total| {
+                if !json {
+                    if let Some(total) = total.filter(|&t| t > 0) {
+                        let pct = ((got * 100) / total) as usize;
+                        if pct != last_pct && (pct == 100 || pct % 10 == 0) {
+                            eprint!("\rDownloading {}: {pct}%", dest.display());
+                            let _ = io::stderr().flush();
+                            last_pct = pct;
+                        }
+                    }
+                }
+            })
+            .map_err(|e| Error::Device {
+                message: e.to_string(),
+            })?;
+            if !json && last_pct != usize::MAX {
+                eprintln!();
+            }
+            print_result(&release, json)
+        }
+        FirmwareCommand::Flash {
+            file,
+            dry_run,
+            force,
+            yes,
+        } => {
+            if !*dry_run && !*yes {
+                return Err(Error::InvalidArguments {
+                    message: "flashing stock firmware writes to the Hub and reboots it into its \
+                              bootloader updater: run again with --yes (or --dry-run to validate)"
+                        .to_owned(),
+                });
+            }
+            let bundle = stock_fw::parse_hfw2_file(file).map_err(|e| Error::InvalidArguments {
+                message: e.to_string(),
+            })?;
+            let options = FlashOptions {
+                dry_run: *dry_run,
+                force: *force,
+                fallback_skin: None,
+            };
+            let mut last_pct = usize::MAX;
+            let flashed = stock_fw::flash_hub_over_usb(&bundle, &options, &mut |stage| {
+                if json {
+                    return;
+                }
+                match stage {
+                    FlashStage::ResettingFs => eprintln!("Resetting USB filesystem..."),
+                    FlashStage::Writing { image, sent, total } => {
+                        let pct = sent * 100 / total.max(1);
+                        if pct != last_pct && (pct == 100 || pct % 10 == 0) {
+                            eprint!("\rWriting {image}: {pct}%");
+                            let _ = io::stderr().flush();
+                            last_pct = pct;
+                        }
+                    }
+                    FlashStage::VerifyingChecksum { image } => {
+                        if last_pct != usize::MAX {
+                            eprintln!();
+                            last_pct = usize::MAX;
+                        }
+                        eprintln!("Verifying checksum for {image}...");
+                    }
+                    FlashStage::FinalizingReset => {
+                        eprintln!("Triggering bootloader flash and reboot...");
+                    }
+                }
+            })
+            .map_err(|e| Error::Device {
+                message: e.to_string(),
+            })?;
+            print_result(&flashed, json)
+        }
     }
 }
 

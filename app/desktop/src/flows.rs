@@ -187,10 +187,11 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
-        if self.copying_stock() {
+        if self.copying_stock() || self.flashing_stock_fw() {
             return;
         }
         self.stock_backup = None;
+        self.stock_fw = None;
         self.backup_approval = None;
         self.backup_rehearsal = None;
         #[cfg(target_os = "android")]
@@ -264,6 +265,7 @@ impl Setup {
             self.install = InstallStep::default();
             self.install_unit = None;
             self.stock_backup = None;
+            self.stock_fw = None;
             self.backup_approval = None;
             self.backup_rehearsal = None;
             #[cfg(desktop_owner)]
@@ -335,28 +337,36 @@ impl Setup {
             Detection::Looking => ("Set up or upgrade your Hub", "Connect a new Hub by USB, or upgrade an existing Harmony-NG Hub over Wi-Fi."),
             Detection::Problem { .. } => ("Check the USB connection", "Resolve the connection issue below. Setup will check again automatically."),
         };
+        let (badge_color, badge_label, badge_pulsing) = match &self.detection {
+            Detection::Found(_) => (theme::live(), "Connected via USB", false),
+            Detection::Looking => (theme::primary(), "Waiting for USB", true),
+            Detection::Problem { .. } => (theme::warning(), "USB needs attention", false),
+        };
         let illustration = div()
             .flex_none()
+            .w(px(276.0))
+            .py(px(24.0))
+            .px(px(20.0))
+            .rounded(px(theme::RADIUS_CARD))
+            .bg(theme::surface_elevated())
+            .border_1()
+            .border_color(theme::border_subtle())
             .flex()
             .flex_col()
             .items_center()
-            .gap_2()
+            .gap_3()
             .child(hub_illustration(look))
             .child(
                 div()
                     .text_size(px(17.0))
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(self.found().map_or("Harmony Hub", |hub| hub.model.name())),
             )
             .child(
                 div()
-                    .text_size(px(13.0))
-                    .text_color(theme::text_variant())
-                    .child(match &self.detection {
-                        Detection::Found(_) => "Connected via USB",
-                        Detection::Looking => "Waiting for USB",
-                        Detection::Problem { .. } => "USB needs attention",
-                    }),
+                    .flex()
+                    .justify_center()
+                    .child(status_chip(badge_color, badge_label, badge_pulsing)),
             );
         if self.managing {
             return self.management_screen(cx).into_any_element();
@@ -485,14 +495,98 @@ impl Setup {
             self.found().map(|hub| &hub.system),
             Some(System::Stock { .. })
         );
-        let button = secondary_button("manage", "Manage a Hub", cx, manage);
         let upgrade = |this: &mut Setup, window: &mut Window, cx: &mut Context<Setup>| {
             this.begin(Flow::Update, window, cx)
         };
-        let upgrade_button = if !stock {
-            primary_button("upgrade", "Upgrade Harmony-NG", true, cx, upgrade).into_any_element()
+        let upgrade_card = div()
+            .id("upgrade")
+            .debug_selector(|| "upgrade".to_owned())
+            .role(Role::Button)
+            .aria_label("Upgrade Harmony-NG")
+            .children(android_node("Upgrade Harmony-NG", AndroidRole::Button))
+            .focusable()
+            .tab_stop(true)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .p(px(16.0))
+            .rounded(px(theme::RADIUS_SMALL_CARD))
+            .bg(if !stock {
+                theme::primary_container()
+            } else {
+                theme::card()
+            })
+            .border_1()
+            .border_color(if !stock {
+                Rgba {
+                    a: 0.45,
+                    ..theme::primary()
+                }
+            } else {
+                theme::border_subtle()
+            })
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(theme::primary_container())
+                    .border_color(theme::primary())
+            })
+            .on_click(cx.listener(move |this, _, window, cx| upgrade(this, window, cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if !stock {
+                                theme::on_primary_container()
+                            } else {
+                                theme::text()
+                            })
+                            .child("Upgrade Harmony-NG"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .line_height(px(19.0))
+                            .text_color(theme::text_variant())
+                            .child("Update an existing Harmony-NG Hub over your Wi-Fi network."),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .rounded_full()
+                    .bg(if !stock {
+                        theme::primary()
+                    } else {
+                        theme::key_raised()
+                    })
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if !stock {
+                        theme::on_primary()
+                    } else {
+                        theme::text()
+                    })
+                    .child("Upgrade"),
+            );
+        let remote_label = if cfg!(feature = "owner-setup") {
+            "Update a remote"
         } else {
-            secondary_button("upgrade", "Upgrade Harmony-NG", cx, upgrade).into_any_element()
+            "Set up a remote"
+        };
+        let remote_detail = if cfg!(feature = "owner-setup") {
+            "Update a Harmony-NG touchscreen over USB."
+        } else {
+            "Install or update touchscreen remotes over USB."
         };
         step_layout(
             self.narrow,
@@ -502,26 +596,43 @@ impl Setup {
             div()
                 .flex()
                 .flex_col()
-                .gap_6()
-                .child(self.usb_card(cx))
-                .child(div().flex().child(upgrade_button))
+                .gap_5()
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
+                        .flex_col()
                         .gap_2()
-                        .items_center()
-                        .child(button)
-                        .child(secondary_button(
-                            "setup-remote",
-                            if cfg!(feature = "owner-setup") {
-                                "Update a remote"
-                            } else {
-                                "Set up a remote"
-                            },
-                            cx,
-                            |this, _, cx| this.open_handset(cx),
-                        )),
+                        .child(section_eyebrow("USB HUB"))
+                        .child(self.usb_card(cx)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(section_eyebrow("NETWORK & REMOTES"))
+                        .child(upgrade_card)
+                        .child(
+                            div()
+                                .flex()
+                                .gap_3()
+                                .child(start_tile(
+                                    "manage",
+                                    "⚙".into_any_element(),
+                                    "Manage a Hub",
+                                    "Devices, remotes, Matter & sign-in.",
+                                    cx,
+                                    manage,
+                                ))
+                                .child(start_tile(
+                                    "setup-remote",
+                                    "◫".into_any_element(),
+                                    remote_label,
+                                    remote_detail,
+                                    cx,
+                                    |this, _, cx| this.open_handset(cx),
+                                )),
+                        ),
                 ),
             div(),
         )
@@ -654,6 +765,20 @@ impl Setup {
             self.found().map(|hub| &hub.system),
             Some(System::Stock { .. })
         );
+        let pulsing = matches!(self.detection, Detection::Looking);
+        let dot = div().flex_none().size(px(9.0)).rounded_full().bg(color);
+        let dot = if pulsing {
+            dot.with_animation(
+                "usb-card-dot",
+                Animation::new(Duration::from_millis(1200))
+                    .repeat()
+                    .with_easing(ease_in_out),
+                |dot, delta| dot.opacity(0.35 + 0.65 * (1.0 - (2.0 * delta - 1.0).abs())),
+            )
+            .into_any_element()
+        } else {
+            dot.into_any_element()
+        };
         div()
             .flex()
             .items_center()
@@ -662,7 +787,7 @@ impl Setup {
             .rounded(px(theme::RADIUS_SMALL_CARD))
             .bg(theme::card())
             .border_1()
-            .border_color(Rgba { a: 0.35, ..color })
+            .border_color(Rgba { a: 0.40, ..color })
             .child(
                 div()
                     .flex_1()
@@ -675,12 +800,12 @@ impl Setup {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(div().flex_none().size(px(8.0)).rounded_full().bg(color))
+                            .child(dot)
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w(px(0.0))
-                                    .font_weight(FontWeight::MEDIUM)
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .child(title),
                             ),
                     )
@@ -1831,6 +1956,7 @@ pub(crate) fn action_row(
     let detail: SharedString = detail.into();
     div()
         .id(id)
+        .debug_selector(|| id.to_owned())
         .role(Role::Button)
         .aria_label(title.clone())
         .children(android_node(&title, AndroidRole::Button))
@@ -1842,8 +1968,14 @@ pub(crate) fn action_row(
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::card())
+        .border_1()
+        .border_color(theme::border_subtle())
         .cursor_pointer()
-        .hover(|style| style.bg(theme::primary_container()))
+        .hover(|style| {
+            style
+                .bg(theme::primary_container())
+                .border_color(theme::border_hover())
+        })
         .on_click(cx.listener(move |this, _, window, cx| on_press(this, window, cx)))
         .child(
             div()
@@ -1852,7 +1984,7 @@ pub(crate) fn action_row(
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(
                     div()
                         .text_size(px(13.0))
@@ -2010,6 +2142,7 @@ fn start_tile(
     let title: SharedString = title.into();
     div()
         .id(id)
+        .debug_selector(|| id.to_owned())
         .role(Role::Button)
         .aria_label(title.clone())
         .children(android_node(&title, AndroidRole::Button))
@@ -2020,11 +2153,17 @@ fn start_tile(
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .p(px(14.0))
+        .p(px(15.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::card())
+        .border_1()
+        .border_color(theme::border_subtle())
         .cursor_pointer()
-        .hover(|style| style.bg(theme::primary_container()))
+        .hover(|style| {
+            style
+                .bg(theme::primary_container())
+                .border_color(theme::border_hover())
+        })
         .on_click(cx.listener(move |this, _, window, cx| on_press(this, window, cx)))
         .child(
             div()

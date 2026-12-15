@@ -58,6 +58,36 @@ pub fn power_container() -> Rgba {
     rgb(0x4c1420)
 }
 
+/// Subtle elevated surface for device stage backdrops and nested cards.
+pub fn surface_elevated() -> Rgba {
+    rgb(0x121a28)
+}
+
+/// Crisp hairline border for cards and secondary buttons.
+pub fn border_subtle() -> Rgba {
+    rgb(0x28354c)
+}
+
+/// Highlighted border for hovered or active cards.
+pub fn border_hover() -> Rgba {
+    rgb(0x3b4f70)
+}
+
+/// Bright hover state for primary cyan buttons.
+pub fn primary_hover() -> Rgba {
+    rgb(0x5ccbfa)
+}
+
+/// Soft emerald surface for positive status badges and live cards.
+pub fn live_container() -> Rgba {
+    rgb(0x0d2b25)
+}
+
+/// Soft amber surface for warning callouts.
+pub fn warning_container() -> Rgba {
+    rgb(0x2d210d)
+}
+
 /// Radii (section 5).
 pub const RADIUS_FIELD: f32 = 8.0;
 pub const RADIUS_SMALL_CARD: f32 = 14.0;

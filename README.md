@@ -2,7 +2,7 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Downloads](#downloads) · [Companion apps](#companion-apps) · [Setup guide](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Downloads](#downloads) · [Companion apps](#companion-apps) · [Desktop Setup walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Setup downloads](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
 ## Downloads
 
@@ -298,6 +298,8 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 **Apple TV · 1.0.0 (6)** — Submitted for external beta review. Check TestFlight for availability on Apple TV. See the [Apple installation guide](APPLE-INSTALL.md) for setup and source versions. Apple TV and Vision Pro source builds require Xcode on a Mac.
 
 ## Desktop Setup
+
+**Step-by-step visual walkthrough:** See the [**Desktop Setup End-to-End Hub Installation Guide**](docs/DESKTOP_SETUP_GUIDE.md) for screenshots and instructions covering USB detection, stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified stock backups, and the live 7-phase Harmony-NG installation.
 
 **Need a stock backup without installing anything?** [Save or check both Logitech folders with staged BusyBox](tools/STOCK_BACKUP.md) or run the [network-only native backup script](tools/STOCK_BACKUP_NATIVE.md) ([Settings Backup 0.50.0 ZIP](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Settings-Backup-0.50.0.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Settings-Backup-0.50.0.zip.sha256)). A new copy requires existing owner access.
 
@@ -679,6 +681,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── BLUETOOTH_HID_CODES.md # Bluetooth HID keycodes and mappings
 │   ├── REMOTE.md           # Remote hardware, RF protocol, and display specs
 │   ├── REMOTE_BATTERY_OPTIMIZATION.md # Power management & battery life guide
+│   ├── DESKTOP_SETUP_GUIDE.md # Visual end-to-end Hub installation walkthrough (with screenshots)
 │   ├── FIRST_INSTALL_HUB.md # First-time installation and rooting guide for Hub
 │   ├── FIRST_INSTALL_REMOTE.md # First-time installation and setup guide for the remote
 │   ├── HARMONY_RF_PROTOCOL.md # Reverse-engineered CC2544 2.4GHz RF protocol

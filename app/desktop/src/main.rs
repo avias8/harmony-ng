@@ -35,6 +35,7 @@ mod pebble;
 mod plugins;
 mod remotes;
 mod stock_backup;
+mod stock_fw_ui;
 use hng_desktop::platform_actions::{control as android_node, Control as AndroidRole};
 use hng_desktop::{remote_art, text_field, theme};
 mod upgrade;
@@ -116,6 +117,7 @@ pub struct Setup {
     install: InstallStep,
     install_unit: Option<hng_core::hub::unit_id::UnitId>,
     stock_backup: Option<stock_backup::Page>,
+    stock_fw: Option<stock_fw_ui::Page>,
     backup_approval: Option<stock_backup::Approval>,
     backup_rehearsal: Option<stock_backup::Rehearsal>,
     #[cfg(desktop_owner)]
@@ -189,6 +191,7 @@ impl Setup {
         self.backend == Backend::Simulated
             || (!self.install.running
                 && !self.copying_stock()
+                && !self.flashing_stock_fw()
                 && !self.maintain.run.running
                 && !matches!(
                     self.handset,
@@ -292,6 +295,7 @@ impl Setup {
             install: InstallStep::default(),
             install_unit: None,
             stock_backup: None,
+            stock_fw: None,
             backup_approval: None,
             backup_rehearsal: None,
             #[cfg(desktop_owner)]
@@ -351,6 +355,14 @@ impl Setup {
             None
         };
         self.detection = Detection::Found(detect::simulated_hub(network));
+        if state == "connect-old-fw" {
+            if let Detection::Found(hub) = &mut self.detection {
+                hub.system = System::Stock {
+                    version: Some("4.15.330".to_owned()),
+                    skin: Some(106),
+                };
+            }
+        }
         self.found_count = 1;
         let fill = |this: &mut Self, ssid: &str, password: &str, cx: &mut Context<Self>| {
             this.wifi
@@ -882,6 +894,7 @@ impl Render for Setup {
         }
         let body = match (self.flow, self.step) {
             _ if self.stock_backup.is_some() => self.stock_backup_view(cx),
+            _ if self.stock_fw.is_some() => self.stock_fw_view(cx),
             _ if self.gear.is_some() => self.gear.clone().unwrap().into_any_element(),
             #[cfg(target_os = "linux")]
             _ if !matches!(self.usb_page, linux::UsbPage::Closed) => self.usb_screen(cx),
@@ -992,8 +1005,8 @@ fn step_layout(
                         .gap(px(if cfg!(target_os = "android") { 12. } else { 16. }))
                         .child(
                             div()
-                                .text_size(px(if cfg!(target_os = "android") { 22. } else { 26. }))
-                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(if cfg!(target_os = "android") { 22. } else { 28. }))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .children(android_node(&question, AndroidRole::Heading))
                                 .child(question),
                         )
@@ -1012,12 +1025,24 @@ fn step_layout(
         .child(footer)
 }
 
+/// Subtle uppercase section eyebrow for grouping cards on dense screens.
+pub(crate) fn section_eyebrow(label: &'static str) -> impl IntoElement {
+    div()
+        .text_size(px(11.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::text_variant())
+        .child(label)
+}
+
 /// Back on the left, the way forward on the right.
 fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoElement {
     div()
         // keeps its height when the step above scrolls
         .flex_none()
+        .mt(px(if cfg!(target_os = "android") { 6.0 } else { 10.0 }))
         .pt(px(if cfg!(target_os = "android") { 10.0 } else { 16.0 }))
+        .border_t_1()
+        .border_color(theme::divider())
         .flex()
         .when(cfg!(target_os = "android"), |v| v.flex_wrap().gap_2())
         .justify_between()
@@ -1061,6 +1086,7 @@ fn top_bar(
             flow.map_or(&[], Flow::steps),
         )
     };
+    let show_version = flow.is_none() && pebble.is_none() && !accounts;
     div()
         .flex()
         .flex_col()
@@ -1069,6 +1095,8 @@ fn top_bar(
         .pt(px(if cfg!(target_os = "android") { 10.0 } else { 16.0 }))
         .pb(px(if cfg!(target_os = "android") { 10.0 } else { 14.0 }))
         .bg(theme::nav())
+        .border_b_1()
+        .border_color(theme::divider())
         .child(
             div()
                 .flex()
@@ -1082,16 +1110,41 @@ fn top_bar(
                         .child(logo_mark())
                         .child(
                             div()
-                                .text_size(px(if cfg!(target_os = "android") { 16.0 } else { 20.0 }))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(title),
-                        ),
+                                .text_size(px(if cfg!(target_os = "android") { 16.0 } else { 19.0 }))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(if show_version {
+                                    "Harmony-NG Setup"
+                                } else {
+                                    title
+                                }),
+                        )
+                        .when(show_version, |row| {
+                            row.child(
+                                div()
+                                    .px(px(8.0))
+                                    .py(px(2.0))
+                                    .rounded_full()
+                                    .bg(theme::card())
+                                    .border_1()
+                                    .border_color(theme::border_subtle())
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::text_variant())
+                                    .child(concat!("v", env!("HNG_SETUP_DISPLAY_VERSION"))),
+                            )
+                        }),
                 )
                 .when_some(preview.filter(|_| !cfg!(target_os = "android") || steps.is_empty()), |row, label| {
                     row.child(
                         div()
+                            .px(px(10.0))
+                            .py(px(4.0))
+                            .rounded_full()
+                            .bg(theme::warning_container())
+                            .border_1()
+                            .border_color(Rgba { a: 0.35, ..theme::warning() })
                             .text_color(theme::warning())
-                            .text_size(px(13.0))
+                            .text_size(px(12.0))
                             .font_weight(FontWeight::MEDIUM)
                             .child(label),
                     )
@@ -1099,7 +1152,14 @@ fn top_bar(
                 .when(!steps.is_empty(), |row| {
                     row.child(
                         div()
-                            .text_size(px(13.0))
+                            .px(px(10.0))
+                            .py(px(4.0))
+                            .rounded_full()
+                            .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::border_subtle())
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::text_variant())
                             .child(format!("Step {} of {}", step + 1, steps.len())),
                     )
@@ -1111,13 +1171,16 @@ fn top_bar(
                     .flex()
                     .gap_2()
                     .children(steps.iter().enumerate().map(|(i, name)| {
-                        let done = i <= step;
+                        let completed = i < step;
+                        let active = i == step;
                         div()
                             .flex_1()
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().h(px(4.0)).rounded_full().bg(if done {
+                            .child(div().h(px(4.0)).rounded_full().bg(if completed {
+                                theme::live()
+                            } else if active {
                                 theme::primary()
                             } else {
                                 theme::key_raised()
@@ -1125,8 +1188,15 @@ fn top_bar(
                             .when(!cfg!(target_os = "android") || steps.len() <= 3, |bar| bar.child(
                                 div()
                                     .text_size(px(12.0))
-                                    .text_color(if i == step {
+                                    .font_weight(if active {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .text_color(if active {
                                         theme::primary()
+                                    } else if completed {
+                                        theme::text()
                                     } else {
                                         theme::text_variant()
                                     })
@@ -1140,9 +1210,11 @@ fn top_bar(
 /// A small round mark in the accent colour: the app's identity until there is a real logo.
 fn logo_mark() -> impl IntoElement {
     div()
-        .size(px(28.0))
+        .size(px(30.0))
         .rounded_full()
         .bg(theme::primary_container())
+        .border_1()
+        .border_color(Rgba { a: 0.45, ..theme::primary() })
         .flex()
         .items_center()
         .justify_center()
@@ -1155,6 +1227,18 @@ impl Setup {
         let stock = matches!(self.found().map(|s| &s.system), Some(System::Stock { .. }));
         let ready = stock && !self.missing_stock_key;
         let content = self.detection_view();
+        #[cfg(not(desktop_owner))]
+        let content = if let Some(fw_card) = self.stock_fw_notice_card(cx) {
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(content)
+                .child(fw_card)
+                .into_any_element()
+        } else {
+            content
+        };
         #[cfg(desktop_owner)]
         let ready = ready
             && (self.backend == Backend::Simulated
@@ -1811,11 +1895,13 @@ impl Setup {
         } else {
             hub_illustration(HubLook::Idle).into_any_element()
         };
+        let fw_notice = self.stock_fw_notice_card(cx);
         let before = if self.on_wifi() {
             div()
                 .flex()
                 .flex_col()
                 .gap_4()
+                .children(fw_notice)
                 .when(!beside, |v| v.child(self.remote_review.card()))
                 .when(!compact || inline_choices, |v| {
                     v.child(old_setup_card(self.old_setup, compact, cx))
@@ -1847,6 +1933,8 @@ impl Setup {
                 "Logitech firmware · Owner access verified. Back up /cache and /data before deciding whether to install.".to_owned()
             } else if minimal {
                 "Backup first. Installation waits for your confirmation.".to_owned()
+            } else if cfg!(not(feature = "owner-setup")) {
+                "Setup enables SSH over USB if needed, saves a verified backup of /cache and /data on this computer, and pauses before replacing firmware.".to_owned()
             } else {
                 "Setup reads /cache and /data with your existing owner access and saves them privately on this computer. Check the archive before you decide whether to install.".to_owned()
             },
@@ -2097,114 +2185,252 @@ impl InstallStep {
 
 /// The phases with their state; `reached_only` leaves out those that did not start.
 fn phase_list(install: &InstallStep, reached_only: bool) -> impl IntoElement {
-    let rows = install
-        .list()
+    let list = install.list();
+    let total = list.len().max(1);
+    let done_count = install
+        .phases
         .iter()
-        .copied()
-        .enumerate()
-        .filter_map(|(i, phase)| {
-            let state = install
-                .phases
-                .get(i)
-                .cloned()
-                .unwrap_or(PhaseState::Pending);
-            if reached_only && matches!(state, PhaseState::Pending) {
-                return None;
-            }
-            let doing = matches!(state, PhaseState::Running)
-                .then(|| {
-                    install
-                        .doing
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clone()
-                })
-                .flatten();
-            Some(phase_row(phase, state, doing))
-        });
+        .filter(|s| matches!(s, PhaseState::Done(_)))
+        .count();
+    let failed = install
+        .phases
+        .iter()
+        .any(|s| matches!(s, PhaseState::Failed));
+    let active_idx = install
+        .phases
+        .iter()
+        .position(|s| matches!(s, PhaseState::Running));
+    let pct = ((done_count * 100) / total).min(100);
+    let header_label = if failed {
+        format!("Stopped after {done_count} of {total} steps")
+    } else if let Some(idx) = active_idx {
+        format!("Step {} of {total}", idx + 1)
+    } else if done_count == total {
+        "All steps complete".to_owned()
+    } else {
+        format!("{done_count} of {total} steps complete")
+    };
+
+    let rows = list.iter().copied().enumerate().filter_map(|(i, phase)| {
+        let state = install
+            .phases
+            .get(i)
+            .cloned()
+            .unwrap_or(PhaseState::Pending);
+        if reached_only && matches!(state, PhaseState::Pending) {
+            return None;
+        }
+        let doing = matches!(state, PhaseState::Running)
+            .then(|| {
+                install
+                    .doing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone()
+            })
+            .flatten();
+        Some(phase_row(i + 1, phase, state, doing))
+    });
+
+    let segments = (0..total).map(|i| {
+        let state = install.phases.get(i);
+        let bg = match state {
+            Some(PhaseState::Done(_)) => theme::live(),
+            Some(PhaseState::Running) => theme::primary(),
+            Some(PhaseState::Failed) => theme::error(),
+            _ => theme::key_raised(),
+        };
+        div().flex_1().h(px(4.0)).rounded_full().bg(bg)
+    });
+
     div()
         .flex()
         .flex_col()
-        .py(px(8.0))
         .rounded(px(theme::RADIUS_CARD))
         .bg(theme::card())
-        .children(rows)
+        .border_1()
+        .border_color(theme::border_subtle())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .px(px(18.0))
+                .pt(px(14.0))
+                .pb(px(12.0))
+                .border_b_1()
+                .border_color(theme::divider())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if failed {
+                                    theme::error()
+                                } else if active_idx.is_some() {
+                                    theme::primary()
+                                } else {
+                                    theme::live()
+                                })
+                                .child(header_label),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text_variant())
+                                .child(format!("{pct}%")),
+                        ),
+                )
+                .child(div().flex().gap(px(4.0)).children(segments)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .p(px(8.0))
+                .children(rows),
+        )
 }
 
-fn phase_row(phase: Phase, state: PhaseState, doing: Option<String>) -> impl IntoElement {
+fn phase_row(
+    index: usize,
+    phase: Phase,
+    state: PhaseState,
+    doing: Option<String>,
+) -> impl IntoElement {
+    let is_running = matches!(state, PhaseState::Running);
+    let is_failed = matches!(state, PhaseState::Failed);
     let mark = div()
         .flex_none()
-        .size(px(18.0))
+        .size(px(22.0))
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(12.0))
+        .text_size(px(11.0))
         .font_weight(FontWeight::BOLD);
-    let (mark, title_colour, note): (AnyElement, Rgba, String) = match &state {
-        PhaseState::Pending => (
-            mark.border_2()
-                .border_color(theme::key_raised())
-                .into_any_element(),
-            theme::text_variant(),
-            String::new(),
-        ),
-        PhaseState::Running => (
-            mark.bg(theme::primary())
-                .with_animation(
-                    ("phase", phase as usize),
-                    Animation::new(Duration::from_millis(1200))
-                        .repeat()
-                        .with_easing(ease_in_out),
-                    |mark, delta| mark.opacity(0.35 + 0.65 * (1.0 - (2.0 * delta - 1.0).abs())),
-                )
-                .into_any_element(),
-            theme::text(),
-            format!("{}…", doing.as_deref().unwrap_or(phase.doing())),
-        ),
-        PhaseState::Done(summary) => (
-            mark.bg(theme::live())
-                .text_color(theme::on_primary())
-                .child("✓")
-                .into_any_element(),
-            theme::text(),
-            summary.clone(),
-        ),
-        PhaseState::Failed => (
-            mark.bg(theme::error())
-                .text_color(theme::power_container())
-                .child("!")
-                .into_any_element(),
-            theme::error(),
-            "stopped".to_owned(),
-        ),
-    };
-    // the title and its result both wrap in a narrow window, rather than run past the card
+    let (mark, title_colour, live_sub, right_note): (AnyElement, Rgba, Option<String>, String) =
+        match &state {
+            PhaseState::Pending => (
+                mark.border_1()
+                    .border_color(theme::border_subtle())
+                    .bg(theme::surface_elevated())
+                    .text_color(theme::text_variant())
+                    .child(index.to_string())
+                    .into_any_element(),
+                theme::text_variant(),
+                None,
+                String::new(),
+            ),
+            PhaseState::Running => (
+                mark.bg(theme::primary())
+                    .text_color(theme::on_primary())
+                    .child(index.to_string())
+                    .with_animation(
+                        ("phase", phase as usize),
+                        Animation::new(Duration::from_millis(1200))
+                            .repeat()
+                            .with_easing(ease_in_out),
+                        |mark, delta| mark.opacity(0.45 + 0.55 * (1.0 - (2.0 * delta - 1.0).abs())),
+                    )
+                    .into_any_element(),
+                theme::text(),
+                Some(format!("{}…", doing.as_deref().unwrap_or(phase.doing()))),
+                String::new(),
+            ),
+            PhaseState::Done(summary) => (
+                mark.bg(theme::live())
+                    .text_color(theme::on_primary())
+                    .child("✓")
+                    .into_any_element(),
+                theme::text(),
+                None,
+                summary.clone(),
+            ),
+            PhaseState::Failed => (
+                mark.bg(theme::error())
+                    .text_color(theme::power_container())
+                    .child("!")
+                    .into_any_element(),
+                theme::error(),
+                None,
+                "stopped".to_owned(),
+            ),
+        };
     div()
         .flex()
         .items_center()
         .gap_3()
-        .min_h(px(34.0))
-        .py(px(6.0))
-        .px(px(20.0))
+        .min_h(px(38.0))
+        .py(px(8.0))
+        .px(px(12.0))
+        .rounded(px(theme::RADIUS_FIELD + 2.0))
+        .when(is_running, |row| {
+            row.bg(theme::running())
+                .border_1()
+                .border_color(Rgba {
+                    a: 0.40,
+                    ..theme::primary()
+                })
+        })
+        .when(is_failed, |row| {
+            row.bg(theme::power_container())
+                .border_1()
+                .border_color(Rgba {
+                    a: 0.35,
+                    ..theme::error()
+                })
+        })
         .child(mark)
         .child(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(14.0))
-                .text_color(title_colour)
-                .child(phase.title()),
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .font_weight(if is_running {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(title_colour)
+                        .child(phase.title()),
+                )
+                .when_some(live_sub, |col, sub| {
+                    col.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme::primary())
+                            .child(sub),
+                    )
+                }),
         )
-        .child(
-            div()
-                .min_w(px(0.0))
-                .max_w(relative(0.45))
-                .text_right()
-                .text_size(px(13.0))
-                .text_color(theme::text_variant())
-                .child(note),
-        )
+        .when(!right_note.is_empty(), |row| {
+            row.child(
+                div()
+                    .min_w(px(0.0))
+                    .max_w(relative(0.45))
+                    .text_right()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if is_failed {
+                        theme::error()
+                    } else {
+                        theme::text_variant()
+                    })
+                    .child(right_note),
+            )
+        })
 }
 
 /// Why the install stopped, with the commands to go on, each with a Copy button.
@@ -2285,17 +2511,27 @@ fn old_setup_card(
             v.flex_col()
                 .p(px(16.0))
                 .rounded(px(theme::RADIUS_SMALL_CARD))
-                .bg(theme::key())
+                .bg(theme::card())
+                .border_1()
+                .border_color(theme::border_subtle())
                 .child(
                     div()
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child("What would you like to bring over?"),
                 )
         })
         .child(choice_row(
             "keep-setup",
-            if compact && cfg!(target_os = "android") { "Keep my setup" } else { "Keep my devices and activities" },
-            "",
+            if compact && cfg!(target_os = "android") {
+                "Keep my setup"
+            } else {
+                "Keep my devices and activities"
+            },
+            if compact {
+                ""
+            } else {
+                "Imports your existing Logitech devices and activities into Harmony-NG."
+            },
             chosen == Some(OldSetup::Keep),
             cx,
             |this, _| this.old_setup = Some(OldSetup::Keep),
@@ -2307,7 +2543,11 @@ fn old_setup_card(
             } else {
                 "Start fresh without importing devices or activities"
             },
-            "",
+            if compact {
+                ""
+            } else {
+                "Leaves the previous Logitech setup unused on the Hub."
+            },
             chosen == Some(OldSetup::StartFresh),
             cx,
             |this, _| this.old_setup = Some(OldSetup::StartFresh),
@@ -2342,14 +2582,27 @@ fn choice_row(
         .gap_3()
         .px(px(12.0))
         .py(px(if detail.is_empty() { 9.0 } else { 12.0 }))
-        .rounded(px(theme::RADIUS_FIELD))
+        .rounded(px(theme::RADIUS_FIELD + 2.0))
         .bg(if chosen {
             theme::primary_container()
         } else {
-            theme::canvas()
+            theme::surface_elevated()
+        })
+        .border_1()
+        .border_color(if chosen {
+            Rgba {
+                a: 0.50,
+                ..theme::primary()
+            }
+        } else {
+            theme::border_subtle()
         })
         .cursor_pointer()
-        .hover(|style| style.bg(theme::primary_container()))
+        .hover(|style| {
+            style
+                .bg(theme::primary_container())
+                .border_color(theme::border_hover())
+        })
         .on_click(cx.listener(move |this, _, _, cx| {
             on_pick(this, cx);
             cx.notify();
@@ -2407,10 +2660,13 @@ fn notice_card(
         .gap_1()
         .p(px(16.0))
         .rounded(px(theme::RADIUS_SMALL_CARD))
-        .bg(theme::key())
+        .bg(theme::card())
+        .border_1()
+        .border_color(Rgba { a: 0.30, ..colour })
+        .border_l(px(3.0))
         .child(
             div()
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colour)
                 .child(title),
         )
@@ -2702,6 +2958,8 @@ fn details_card(rows: Vec<(&'static str, String)>) -> impl IntoElement {
         .flex_col()
         .rounded(px(theme::RADIUS_CARD))
         .bg(theme::card())
+        .border_1()
+        .border_color(theme::border_subtle())
         .children(
             rows.into_iter()
                 .enumerate()
@@ -2790,11 +3048,14 @@ fn status_chip(colour: Rgba, label: &str, pulsing: bool) -> impl IntoElement {
         .items_center()
         .gap_2()
         .self_start()
-        .px(px(14.0))
-        .py(px(8.0))
+        .px(px(12.0))
+        .py(px(6.0))
         .rounded_full()
         .bg(theme::running())
-        .text_size(px(13.0))
+        .border_1()
+        .border_color(Rgba { a: 0.30, ..colour })
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
         .child(dot)
         .child(label.to_owned())
 }
@@ -2863,10 +3124,10 @@ fn primary_button(
         .role(Role::Button)
         .aria_label(label)
         .children(android_node(label, if enabled { AndroidRole::Button } else { AndroidRole::Disabled }))
-        .px(px(if cfg!(target_os = "android") { 18.0 } else { 28.0 }))
-        .py(px(12.0))
+        .px(px(if cfg!(target_os = "android") { 18.0 } else { 26.0 }))
+        .py(px(11.0))
         .rounded_full()
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(FontWeight::SEMIBOLD)
         .child(label);
     if enabled {
         button
@@ -2876,7 +3137,7 @@ fn primary_button(
             .bg(theme::primary())
             .text_color(theme::on_primary())
             .cursor_pointer()
-            .hover(|style| style.opacity(0.9))
+            .hover(|style| style.bg(theme::primary_hover()))
             .on_click(cx.listener(move |this, _, window, cx| on_press(this, window, cx)))
     } else {
         button
@@ -2901,13 +3162,19 @@ fn secondary_button(
         .tab_stop(true)
         .focus(button_focus)
         .flex_none()
-        .px(px(if cfg!(target_os = "android") { 16.0 } else { 24.0 }))
-        .py(px(12.0))
+        .px(px(if cfg!(target_os = "android") { 16.0 } else { 22.0 }))
+        .py(px(11.0))
         .rounded_full()
-        .bg(theme::key_raised())
+        .bg(theme::key())
+        .border_1()
+        .border_color(theme::border_subtle())
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|style| style.bg(theme::primary_container()))
+        .hover(|style| {
+            style
+                .bg(theme::key_raised())
+                .border_color(theme::border_hover())
+        })
         .on_click(cx.listener(move |this, _, window, cx| on_press(this, window, cx)))
         .child(label)
 }

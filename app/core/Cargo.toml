@@ -30,6 +30,9 @@ hng-plugins.workspace = true
 hng-hub-account = { path = "../hub-account" }
 sha2.workspace = true
 md-5.workspace = true
+flate2.workspace = true
+ureq.workspace = true
+rustls.workspace = true
 tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true

@@ -7,8 +7,10 @@ use hng_core::{
         stock_export::{self as export, fixture, Receipt},
         unit_id::UnitId,
     },
-    hub_ssh::{self as ssh, SshError},
+    hub_ssh as ssh,
 };
+#[cfg(any(desktop_owner, test))]
+use hng_core::hub_ssh::SshError;
 use install::Stop;
 use std::path::{Path, PathBuf};
 
@@ -114,6 +116,7 @@ pub(super) enum Page {
 
 // Only closed categories go on the clipboard. Never copy Stop strings, SSH
 // errors, file names, USB output or the saved path into a support report.
+#[allow(dead_code)]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Diagnostic {
     #[default]
@@ -211,6 +214,7 @@ impl Diagnostic {
     }
 }
 
+#[cfg(any(desktop_owner, test))]
 fn access_problem(error: &SshError) -> Stop {
     match error {
         SshError::KnownHostsFile{..}=>Stop::new(TRUST_MISSING,
@@ -321,30 +325,135 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     let (private, trusted_file) = selection.owner_paths()?;
     #[cfg(desktop_owner)]
     let hosts = trusted_file.as_path();
-    #[cfg(not(desktop_owner))]
-    let (private, hosts) = {
-        let key = hng_core::owner_key::ssh_dir()
-            .ok()
-            .and_then(|dir| hng_core::owner_key::find(&dir).ok().flatten())
-            .ok_or_else(|| {
-                Stop::new(
-                    "Existing owner key needed",
-                    "Use the computer already authorized for this Hub.",
-                )
-            })?;
-        let hosts = selection.hosts.as_deref().ok_or_else(|| {
-            Stop::new(
-                TRUST_MISSING,
-                "Choose an existing known_hosts file for the selected Hub.",
-            )
-        })?;
-        (key.private_path, hosts)
-    };
+    #[cfg(desktop_owner)]
     let session =
         ssh::Session::connect_trusted(&host, &private, hosts).map_err(|e| access_problem(&e))?;
     #[cfg(desktop_owner)]
     selection.owner_paths()?;
+    #[cfg(not(desktop_owner))]
+    let session = {
+        let key = hng_core::owner_key::ssh_dir()
+            .and_then(|dir| hng_core::owner_key::find_or_create(&dir))
+            .map_err(|e| Stop::new("This computer's key cannot be prepared", format!("{e}.")))?;
+        let known_hosts = selection
+            .hosts
+            .clone()
+            .or_else(ssh::known_hosts_file)
+            .ok_or_else(|| {
+                Stop::new(
+                    "This computer has no home folder for SSH",
+                    "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
+                )
+            })?;
+        ssh::Session::connect(&host, &key.private_path, &known_hosts)
+            .map_err(|e| install::ssh_stop(&e))?
+    };
     Ok(session)
+}
+
+/// In full (non-`owner-setup`) builds, a factory/stock Hub does not have SSH open yet.
+/// Ensure this computer's owner key exists, root the selected USB Hub if port 22 is closed,
+/// wait for SSH after the reboot, and connect (recording the host key on first login).
+#[cfg(not(desktop_owner))]
+fn prepare_usb_session(
+    selection: &Selection,
+    progress: &Arc<Mutex<String>>,
+) -> Result<ssh::Session, Stop> {
+    use hng_core::hub::root::{self, RootError, SshWait, Stage};
+    use hng_core::net;
+
+    if selection.backend != Backend::Usb {
+        return Err(install::identity_stop());
+    }
+    let set_progress = |msg: String| {
+        *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
+    };
+    let host = install::host_at(&selection.target.address)?;
+    let key = hng_core::owner_key::ssh_dir()
+        .and_then(|dir| hng_core::owner_key::find_or_create(&dir))
+        .map_err(|e| Stop::new("This computer's key cannot be made", format!("{e}.")))?;
+    let known_hosts = selection
+        .hosts
+        .clone()
+        .or_else(ssh::known_hosts_file)
+        .ok_or_else(|| {
+            Stop::new(
+                "This computer has no home folder for SSH",
+                "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
+            )
+        })?;
+
+    if !net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
+        let opened = hng_core::usb::device::open_hub().map_err(|e| install::usb_stop(&e))?;
+        let mut client = hng_core::usb::client::Client::new(opened.transport);
+        selection
+            .target
+            .verify_usb(&status::read(opened.model, &mut client).map_err(|e| install::usb_stop(&e))?)?;
+        let mut last = None;
+        root::root(opened.model, &mut client, &key.public, true, &mut |stage| {
+            let words = match stage {
+                Stage::Staging { sent, total } => {
+                    format!("Opening Hub for SSH, {}%", sent * 100 / total.max(1))
+                }
+                Stage::Arming => "Arming SSH boot trigger".to_owned(),
+                Stage::Restarting => "Restarting Hub".to_owned(),
+            };
+            if last.as_ref() != Some(&words) {
+                set_progress(words.clone());
+                last = Some(words);
+            }
+        })
+        .map_err(|e| match e {
+            RootError::HarmonyNg => Stop::new(
+                "This Hub runs Harmony-NG already",
+                "There is nothing to install. Go back and choose Upgrade Harmony-NG.",
+            ),
+            RootError::Unknown => Stop::new(
+                "The Hub's answer is not the stock firmware's",
+                "Unplug it, plug it in again and start over.",
+            ),
+            RootError::Refused { .. } => Stop::new(
+                "The Hub did not take the SSH server",
+                format!(
+                    "{e}. Nothing was armed, so the Hub restarts as it was. Unplug it, plug it in again and try again."
+                ),
+            ),
+            RootError::Usb(usb) => install::usb_stop(&usb),
+        })?;
+
+        set_progress("Waiting for SSH after restart, up to two minutes".to_owned());
+        let wait = root::wait_for_ssh(&host).map_err(|e| {
+            Stop::new(
+                "This computer lost the Hub after its restart",
+                format!("{e}. Check that this computer is still on the Hub's network."),
+            )
+        })?;
+        match wait {
+            SshWait::Up => {}
+            SshWait::NeverWentDown => {
+                return Err(Stop::new(
+                    "The Hub did not restart",
+                    format!(
+                        "Port 22 at {} stayed open. Unplug the Hub, plug it in again and try again.",
+                        selection.target.address
+                    ),
+                ));
+            }
+            SshWait::NotUp => {
+                return Err(Stop::new(
+                    "The Hub restarted, but SSH did not open",
+                    "Give it a minute more and press Retry backup. If it stays closed, unplug the Hub, plug it in again and try again.",
+                ));
+            }
+        }
+    } else {
+        selection
+            .target
+            .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
+    }
+
+    set_progress("Connecting to Hub over SSH".to_owned());
+    ssh::Session::connect(&host, &key.private_path, &known_hosts).map_err(|e| install::ssh_stop(&e))
 }
 
 #[cfg(desktop_owner)]
@@ -446,11 +555,40 @@ fn progress_text(
 fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop> {
     let unit = selected.unit()?;
     let mut notify = progress_text(progress, false);
+    #[allow(unused_mut)]
+    let mut temporary = false;
     let (result, session) = match selected.backend {
         Backend::Usb => {
+            #[cfg(desktop_owner)]
             let mut remote = checked_session(&selected)?;
+            #[cfg(not(desktop_owner))]
+            let mut remote = prepare_usb_session(&selected, progress)?;
             let dir = unit.backup_dir(&private_root()?);
-            let result = export::export(&mut remote, unit, &dir, &mut notify);
+            #[allow(unused_mut)]
+            let mut result = export::export(&mut remote, unit, &dir, &mut notify);
+            #[cfg(not(desktop_owner))]
+            if let Err(reason) = result {
+                if reason.can_offer_temporary() {
+                    if let Some(tool) = hng_core::hub::backup::find_stock_busybox(None) {
+                        let mut temp_notify = progress_text(progress, true);
+                        match export::temporary::export_with_consent(
+                            &mut remote,
+                            unit,
+                            &dir,
+                            &tool,
+                            &mut temp_notify,
+                        ) {
+                            Ok(receipt) => {
+                                temporary = true;
+                                result = Ok(receipt);
+                            }
+                            Err(_) => {
+                                result = Err(reason);
+                            }
+                        }
+                    }
+                }
+            }
             (result, Some(remote))
         }
         Backend::Simulated=>{
@@ -489,7 +627,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
     Ok(Page::Saved(Arc::new(Saved {
         selected,
         receipt,
-        temporary: false,
+        temporary,
     })))
 }
 
@@ -621,7 +759,12 @@ impl Setup {
             return;
         }
         let progress = Arc::new(Mutex::new(
-            "Checking USB and existing owner access".to_owned(),
+            if cfg!(feature = "owner-setup") {
+                "Checking USB and existing owner access"
+            } else {
+                "Checking USB and Hub SSH access"
+            }
+            .to_owned(),
         ));
         self.stock_backup = Some(Page::Busy(progress.clone()));
         cx.notify();

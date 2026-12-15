@@ -555,21 +555,14 @@ pub(crate) fn bundle_manifest() -> &'static str {
 
 pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
     let manifest = bundle_manifest();
-    if cfg!(any(
-        feature = "upgrade-only",
-        feature = "owner-setup",
-        target_os = "linux"
-    )) {
-        let mut pins: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(manifest).map_err(|e| e.to_string())?;
-        // Windows and Linux downloads omit the host Python tools. All deployed files stay pinned.
-        pins.retain(|path, _| !path.ends_with(".py"));
-        #[cfg(target_os = "linux")]
-        crate::linux::check_inventory(folder, &pins)?;
-        let filtered = serde_json::to_string(&pins).map_err(|e| e.to_string())?;
-        return hng_core::hub::preflight::verify_pins(folder, &filtered);
-    }
-    hng_core::hub::preflight::verify_pins(folder, manifest)
+    let mut pins: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(manifest).map_err(|e| e.to_string())?;
+    // Desktop Setup runs in pure Rust and omits host Python tools. All deployed files stay pinned.
+    pins.retain(|path, _| !path.ends_with(".py"));
+    #[cfg(target_os = "linux")]
+    crate::linux::check_inventory(folder, &pins)?;
+    let filtered = serde_json::to_string(&pins).map_err(|e| e.to_string())?;
+    hng_core::hub::preflight::verify_pins(folder, &filtered)
 }
 
 pub(crate) fn verify_update_bundle() -> Result<(), Stop> {

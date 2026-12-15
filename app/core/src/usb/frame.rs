@@ -41,8 +41,12 @@ pub mod cmd {
     pub const WRITE: u8 = 0x03;
     /// Read data reports from an open file: handle, reports wanted.
     pub const READ: u8 = 0x04;
+    /// Verify a firmware image checksum on an open write handle.
+    pub const CHECKSUM: u8 = 0x06;
     /// Close an open file: handle.
     pub const CLOSE: u8 = 0x07;
+    /// Device control: `0x66` resets the USB file system, `0x00` triggers bootloader flash/reboot.
+    pub const CONTROL: u8 = 0xFF;
 }
 
 /// A parameter of a command.

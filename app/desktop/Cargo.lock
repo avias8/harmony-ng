@@ -2811,6 +2811,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-compact",
+ "flate2",
  "getrandom 0.4.4",
  "hidapi",
  "hng-hub-account",
@@ -2820,6 +2821,7 @@ dependencies = [
  "md-5",
  "nusb",
  "russh",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -2827,6 +2829,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "ureq",
  "windows-sys 0.61.2",
  "zeroize",
 ]
@@ -5348,6 +5351,7 @@ dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",

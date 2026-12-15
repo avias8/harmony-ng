@@ -127,6 +127,45 @@ const REPORTS_PER_READ: u8 = 50;
 /// device that never stops sending cannot hold the client.
 const MAX_DRAIN: usize = 64;
 
+/// Parameters for on-device firmware checksum verification (`cmd 0x06`).
+#[derive(Debug, Clone, Copy)]
+pub struct ChecksumRequest<'a> {
+    pub checksum_type: &'a str,
+    pub expected: &'a str,
+    pub length: u32,
+    pub offset: u32,
+    pub seed: u16,
+}
+
+/// Outcome of on-device firmware checksum verification (`cmd 0x06`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChecksumStatus {
+    /// Device answered `'m'` (checksum matched).
+    Match,
+    /// Device answered `'u'` (bootloader handoff).
+    BootloaderHandoff,
+    /// Device answered with another status payload.
+    Rejected(String),
+}
+
+impl ChecksumStatus {
+    pub fn accepted(&self) -> bool {
+        matches!(self, Self::Match | Self::BootloaderHandoff)
+    }
+}
+
+fn parse_checksum_response(resp: &[u8]) -> ChecksumStatus {
+    let window = resp.get(4..10).unwrap_or_default();
+    if resp.windows(2).any(|w| w == b"m\0") || window.contains(&b'm') {
+        ChecksumStatus::Match
+    } else if resp.windows(2).any(|w| w == b"u\0") || window.contains(&b'u') {
+        ChecksumStatus::BootloaderHandoff
+    } else {
+        let hex: String = resp.iter().map(|b| format!("{b:02x}")).collect();
+        ChecksumStatus::Rejected(format!("status_{hex}"))
+    }
+}
+
 /// A client of the stock HID protocol over a [`Transport`].
 pub struct Client<T> {
     transport: T,
@@ -203,8 +242,91 @@ impl<T: Transport> Client<T> {
         options: WriteOptions,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<(), UsbError> {
-        let size = u32::try_from(data.len()).map_err(|_| UsbError::Os {
-            detail: format!("{path}: {} bytes is too large for one file", data.len()),
+        let handle = self.open_for_write(path, data.len(), options.open)?;
+        let written = self.write_bursts(path, handle, data, options, progress);
+        let _ = self.close_within(handle, options.close);
+        written
+    }
+
+    /// Writes a firmware image to `path`, verifies its checksum on the open handle via
+    /// `cmd::CHECKSUM` (`0x06`) before closing, and closes the handle.
+    ///
+    /// Matches `tools/harmony_firmware.py:flash_firmware` so a failed write or checksum
+    /// never leaves an open handle or hands a partial image to the bootloader.
+    pub fn write_and_verify_firmware(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        options: WriteOptions,
+        checksum: &ChecksumRequest<'_>,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<ChecksumStatus, UsbError> {
+        let handle = self.open_for_write(path, data.len(), options.open)?;
+        let result = (|| {
+            self.write_bursts(path, handle, data, options, progress)?;
+            self.verify_checksum(handle, checksum)
+        })();
+        let _ = self.close_within(handle, options.close);
+        result
+    }
+
+    /// Resets the device USB file system state (`cmd 0xFF 0x66`) before firmware flashing.
+    pub fn reset_filesystem(&mut self) -> Result<bool, UsbError> {
+        let resp = self.command(
+            cmd::CONTROL,
+            &[Param::Byte(0x66)],
+            Duration::from_secs(5),
+            "reset USB filesystem",
+        )?;
+        Ok(resp.len() >= 2 && resp[0] == 0xFF && resp[1] == 0xFF)
+    }
+
+    /// Triggers the device bootloader flasher and reboot (`cmd 0xFF 0x00`).
+    /// The device often drops off USB immediately on reboot; non-refusal I/O errors are ignored.
+    pub fn finalize_reset(&mut self) -> Result<(), UsbError> {
+        match self.command(
+            cmd::CONTROL,
+            &[Param::Byte(0x00)],
+            Duration::from_secs(5),
+            "finalize firmware reset",
+        ) {
+            Ok(_) => Ok(()),
+            Err(err @ UsbError::Refused { .. }) => Err(err),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn verify_checksum(
+        &mut self,
+        handle: u8,
+        req: &ChecksumRequest<'_>,
+    ) -> Result<ChecksumStatus, UsbError> {
+        let params = [
+            Param::Byte(handle),
+            Param::Byte(0x01),
+            Param::Str(req.checksum_type.to_owned()),
+            Param::Word(req.seed),
+            Param::Dword(req.offset),
+            Param::Dword(req.length),
+            Param::Str(req.expected.to_owned()),
+        ];
+        let resp = self.command(
+            cmd::CHECKSUM,
+            &params,
+            Duration::from_secs(30),
+            "verify firmware checksum",
+        )?;
+        Ok(parse_checksum_response(&resp))
+    }
+
+    fn open_for_write(
+        &mut self,
+        path: &str,
+        len: usize,
+        timeout: Duration,
+    ) -> Result<u8, UsbError> {
+        let size = u32::try_from(len).map_err(|_| UsbError::Os {
+            detail: format!("{path}: {len} bytes is too large for one file"),
         })?;
         let what = format!("open {path} for writing");
         let answer = self.command(
@@ -214,14 +336,10 @@ impl<T: Transport> Client<T> {
                 Param::Str("W".to_owned()),
                 Param::Dword(size),
             ],
-            options.open,
+            timeout,
             &what,
         )?;
-        let handle = frame::parse_open_write(&answer).ok_or(UsbError::Unexpected { what })?;
-
-        let written = self.write_bursts(path, handle, data, options, progress);
-        let _ = self.close_within(handle, options.close);
-        written
+        frame::parse_open_write(&answer).ok_or(UsbError::Unexpected { what })
     }
 
     fn write_bursts(
@@ -420,6 +538,10 @@ pub(crate) mod fake {
         pub bursts: usize,
         /// The parameter type of each burst's count: 0x01 a byte, 0x02 a word.
         pub count_types: Vec<u8>,
+        /// Control subcommands received (`0x66` reset fs, `0x00` finalize reset).
+        pub controls: Vec<u8>,
+        /// Reply byte for `cmd::CHECKSUM` (`b'm'` match, `b'u'` handoff, `b'x'` reject).
+        pub checksum_reply: Option<u8>,
         replies: VecDeque<Report>,
     }
 
@@ -497,6 +619,16 @@ pub(crate) mod fake {
                             self.reply(&bytes);
                         }
                     }
+                }
+                0x06 => {
+                    let status = self.checksum_reply.unwrap_or(b'm');
+                    self.reply(&[0xFF, 0x06, s, 0x01, 0x80, status, 0x00]);
+                }
+                0xFF => {
+                    if let Some(&sub) = request.get(5) {
+                        self.controls.push(sub);
+                    }
+                    self.reply(&[0xFF, 0xFF, s, 0x00]);
                 }
                 0x07 => {
                     self.closed.push(request[5]);
