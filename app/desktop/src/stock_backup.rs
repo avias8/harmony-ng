@@ -108,6 +108,68 @@ pub(super) enum Page {
     PreviewComplete,
 }
 
+// Diagnostics accept typed results only. The rendered message, commands,
+// paths, owner selection and all device data stay out of the clipboard.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Issue {
+    Export(export::Error),
+    #[cfg(owner_wizard)]
+    Utility(export::temporary::Problem, bool),
+    #[cfg(owner_wizard)]
+    Removal,
+    OwnerAccess,
+    Verification,
+}
+
+impl Stop {
+    fn with_issue(mut self, issue: Issue) -> Self {
+        self.backup_issue = Some(issue);
+        self
+    }
+}
+
+impl Issue {
+    fn report(self) -> String {
+        let outcome = match self {
+            Self::Export(error) => format!("Backup check · {error:?}"),
+            #[cfg(owner_wizard)]
+            Self::Utility(problem, unconfirmed) => {
+                format!("Temporary utility · {problem:?} · removal unconfirmed = {unconfirmed}")
+            }
+            #[cfg(owner_wizard)]
+            Self::Removal => "Archive verified · removal unconfirmed".into(),
+            Self::OwnerAccess => "Owner access unconfirmed".into(),
+            Self::Verification => "Hub or owner file check failed".into(),
+        };
+        format!(
+            "Harmony-NG Setup {} · {} {}\nSettings backup · {outcome}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+    }
+}
+
+pub(crate) fn copy_diagnostics(issue: Option<Issue>, cx: &mut Context<Setup>) -> impl IntoElement {
+    let report = issue.unwrap_or(Issue::Verification).report();
+    secondary_button(
+        "backup-diagnostics",
+        "Copy diagnostic details",
+        cx,
+        move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(report.clone())),
+    )
+}
+
+fn reveal_label() -> &'static str {
+    if cfg!(windows) {
+        "Show in File Explorer"
+    } else if cfg!(target_os = "macos") {
+        "Show in Finder"
+    } else {
+        "Show in folder"
+    }
+}
+
 fn access_problem(error: &SshError) -> Stop {
     match error {
         SshError::KnownHostsFile{..}=>Stop::new(TRUST_MISSING,
@@ -120,7 +182,7 @@ fn access_problem(error: &SshError) -> Stop {
             "Use the computer and existing owner key authorized for this Hub. Setup won’t change access."),
         _=>Stop::new("The SSH connection stopped",
             "Keep USB connected, check the Hub’s network and wait for it to finish starting. Then retry."),
-    }
+    }.with_issue(Issue::OwnerAccess)
 }
 fn backup_problem(error: export::Error) -> Stop {
     use export::Error as E;
@@ -145,7 +207,7 @@ fn backup_problem(error: export::Error) -> Stop {
         E::Connection=>"Keep USB connected and check Wi-Fi. Wait for the Hub to finish starting, then retry.".to_owned(),
         _=>error.to_string()
     };
-    Stop::new(title, detail)
+    Stop::new(title, detail).with_issue(Issue::Export(error))
 }
 
 /// Always choose a private application data directory, never the working
@@ -675,7 +737,8 @@ impl Setup {
             Page::Failed(problem)=>{
                 let again=self.backup_target().is_some_and(|t|problem.selected.matches(&t,self.backend));
                 let mut body=div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::warning(),problem.stop.title.clone(),problem.stop.detail.clone()));
+                    .child(notice_card(theme::warning(),problem.stop.title.clone(),problem.stop.detail.clone()))
+                    .child(copy_diagnostics(problem.stop.backup_issue,cx));
                 if matches!(problem.stop.title.as_str(), TRUST_MISSING | TRUST_SELECTED)
                     && !(cfg!(owner_wizard) && self.backend==Backend::Usb) {
                     body=body.child(div().flex().child(secondary_button("backup-trust","Choose trusted-hosts file…",cx,|view,_,cx|view.choose_trust_file(cx))));
@@ -691,7 +754,7 @@ impl Setup {
                 let path=r.path().to_path_buf();
                 let demo=saved.selected.backend==Backend::Simulated;
                 let method=match r.method(){
-                    export::Method::HubArchive if saved.temporary=>"Temporary BusyBox removed",
+                    export::Method::HubArchive if saved.temporary=>"Temporary backup utility · removal verified",
                     export::Method::HubArchive=>"TAR from the Hub",
                     export::Method::BusyBoxArchive=>"Built-in BusyBox on the Hub",
                     export::Method::ComputerArchive=>"TAR built on this computer",
@@ -699,7 +762,7 @@ impl Setup {
                 let dirs=if r.empty_cache(){"/data checked · /cache confirmed empty"}else{"/cache and /data checked"};
                 let size=if r.bytes()<1_048_576 {format!("{} KiB",r.bytes().div_ceil(1024))}else{format!("{:.1} MiB",r.bytes() as f64/1_048_576.)};
                 let summary=format!("{dirs}\n{method}  ·  {size}  ·  {} entries",r.entries());
-                let show=if cfg!(windows){"Show in File Explorer"}else if cfg!(target_os="macos"){"Show in Finder"}else{"Show in folder"};
+                let show = reveal_label();
                 let clipboard=path.to_string_lossy().into_owned();
                 let body=div().flex().flex_col().gap_3()
                     .child(notice_card(theme::live(),if demo{"Archive and SHA-256 verified"}else{"Owner access, archive and SHA-256 verified"},summary))
@@ -717,7 +780,7 @@ impl Setup {
                 let next=ready.then(||secondary_button("backup-continue","Continue installation",cx,|view,_,cx|view.continue_from_backup(cx)).into_any_element());
                 let address=&saved.selected.target.address;
                 step_layout(narrow,hub_illustration(HubLook::Live),
-                    if demo{"Preview backup verified"}else{"Your backup is ready"},
+                    if demo{"Preview backup verified"}else{"Backup complete"},
                     if demo{format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")}else{format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")},
                     body,footer(next,primary_button("backup-stop","Stop here",true,cx,|view,_,cx|view.go_start(cx))),
                 ).into_any_element()
