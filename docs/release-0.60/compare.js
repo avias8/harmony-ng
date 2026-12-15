@@ -44,4 +44,17 @@
       else if (e.key === 'End') { e.preventDefault(); render(90); }
     });
   });
+
+  // Interactive PR Convergence Tracker filter tabs
+  document.querySelectorAll('[data-pr-tracker]').forEach((root) => {
+    const buttons = root.querySelectorAll('[data-pr-filter]');
+    const rows = root.querySelectorAll('[data-pr-status]');
+    const apply = (filter) => {
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.prFilter === filter)));
+      rows.forEach((r) => {
+        r.hidden = filter !== 'all' && r.dataset.prStatus !== filter;
+      });
+    };
+    buttons.forEach((b) => b.addEventListener('click', () => apply(b.dataset.prFilter)));
+  });
 })();

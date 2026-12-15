@@ -53,7 +53,7 @@
     <div class="stats" aria-label="Release highlights">
       <div class="stat"><strong>3 Desktop OSes</strong><span>Pure-Rust USB Setup</span></div>
       <div class="stat"><strong>7 Client Targets</strong><span>Mac, Win, Linux, Apple, Android, Pebble</span></div>
-      <div class="stat"><strong>8 Merged PRs</strong><span>Landed in iranl/harmony-ng</span></div>
+      <a class="stat" href="#upstream"><strong>8 Merged · 10 Ready</strong><span>Click to open PR tracker ↓</span></a>
       <div class="stat"><strong>0 Commits Behind</strong><span>Synced to upstream roadmap 0.66</span></div>
     </div>
   </div>
@@ -306,49 +306,224 @@
   <!-- Upstream Convergence -->
   <section id="upstream" aria-labelledby="upstream-title">
     <div class="sec-head">
-      <div class="kicker">Upstream Convergence · iranl/harmony-ng</div>
-      <h2 id="upstream-title">Built to merge back, not stay forked</h2>
-      <p>Our fork tracks <code>iranl/harmony-ng:main</code> closely (currently <strong>0 commits behind</strong>, roadmap <code>0.66</code>) and upstreams features in focused, reviewable PRs so the main project can eventually take over cleanly.</p>
+      <div class="kicker">Upstream Convergence Tracker · iranl/harmony-ng</div>
+      <h2 id="upstream-title">What’s merged and what’s left to integrate</h2>
+      <p>Fork <code>main</code> is synced <strong>0 commits behind</strong> <code>iranl/harmony-ng:main</code> (roadmap <code>0.66</code>). Filter by status or click any PR to inspect upstream progress.</p>
     </div>
 
-    <div class="grid-2">
-      <article class="card">
-        <div class="card-top">
-          <h3>Already Merged Upstream</h3>
-          <span class="pill">8 PRs Merged</span>
-        </div>
-        <p>Kernel 6.18 IPv6 gating, PS3 Bluetooth host profile, low-space transactional plugin staging, web locale packing, 32 MB Hub OTA memory fix, and plugin metadata.</p>
-        <div class="pr-chips">
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/437">#437 PS3 BT</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/438">#438 IPv6</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/498">#498 Idle Tiles</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/559">#559 i18n Win</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/560">#560 Web Cache</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/561">#561 Plugin Staging</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/570">#570 Plugin Meta</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/579">#579 32 MB OTA</a>
-        </div>
-      </article>
+    <div data-pr-tracker>
+      <div class="tracker-bar" role="group" aria-label="Filter pull requests by status">
+        <button class="tab-btn" type="button" data-pr-filter="all" aria-pressed="true">All (33)</button>
+        <button class="tab-btn" type="button" data-pr-filter="merged" aria-pressed="false">Merged (8)</button>
+        <button class="tab-btn" type="button" data-pr-filter="ready" aria-pressed="false">Ready for Review (10)</button>
+        <button class="tab-btn" type="button" data-pr-filter="draft" aria-pressed="false">Unblocked / Platform Drafts (9)</button>
+        <button class="tab-btn" type="button" data-pr-filter="hold" aria-pressed="false">On Hold with #535 (6)</button>
+      </div>
 
-      <article class="card">
-        <div class="card-top">
-          <h3>Ready for Review &amp; Architecture</h3>
-          <span class="pill">10 Ready PRs</span>
+      <div class="tracker-wrap">
+        <!-- Merged (8) -->
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/561">#561</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Low-space transactional plugin staging</strong><span>Hard-link reuse, JFFS2 overlay 64 KiB batching, <code>.start-failed</code> rollback &amp; leftover recovery (unblocked #562–#564).</span></div>
+          <span class="pr-wave">Wave 0</span>
         </div>
-        <p>Plugin release pinning, marketplace storage fit hints, `HubHttpClient` origin/redirect hardening, unified username rules, Hub RAM reporting, and host backup/restore tools—plus Discussions <a href="https://github.com/iranl/harmony-ng/discussions/314">#314</a> and <a href="https://github.com/iranl/harmony-ng/discussions/584">#584</a>.</p>
-        <div class="pr-chips">
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/562">#562 Release Pin</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/593">#593 USB Wi-Fi</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/594">#594 Restore Stock</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/595">#595 Start Fresh</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/596">#596 Offline Icons</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/597">#597 Auth Lifecycle</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/598">#598 Hub RAM</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/599">#599 Usernames</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/601">#601 UI Fit Hint</a>
-          <a class="pr-chip" href="https://github.com/iranl/harmony-ng/pull/608">#608 HubHttpClient</a>
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/438">#438</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Kernel 6.18 IPv6 module &amp; /data/harmony/ipv6 gating</strong><span>Zero kernel divergence from upstream; enables Matter IPv6 support.</span></div>
+          <span class="pr-wave">Wave 0</span>
         </div>
-      </article>
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/437">#437</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Hub-side PS3 Bluetooth host profile fix</strong><span>Paired PS3 hosts stay reachable from any input on upstream Hubs.</span></div>
+          <span class="pr-wave">Wave 0</span>
+        </div>
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/560">#560</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Pack web locales &amp; limit cache on 32 MB Hubs</strong><span>Cuts web UI memory footprint on smaller Hubs.</span></div>
+          <span class="pr-wave">Wave 0</span>
+        </div>
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/579">#579</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Reduce shell nesting during OTA flash checks</strong><span>Prevents OOM during OTA upgrades on 32 MB Hubs.</span></div>
+          <span class="pr-wave">Wave 0</span>
+        </div>
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/570">#570</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Document optional plugin <code>kind</code> &amp; <code>unpacked_bytes</code></strong><span>Catalog schema foundation used by #601 storage fit hints.</span></div>
+          <span class="pr-wave">Wave 0</span>
+        </div>
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/498">#498</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Responsive activity tiles on idle web remote</strong><span>Clean idle landing grid on desktop &amp; mobile web UI.</span></div>
+          <span class="pr-wave">Wave 0</span>
+        </div>
+        <div class="pr-row" data-pr-status="merged">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/559">#559</a>
+          <span class="pill merged">Merged</span>
+          <div class="pr-desc"><strong>Windows <code>file://</code> URL fix for i18n checker</strong><span>Enables local Windows web UI CI verification.</span></div>
+          <span class="pr-wave">Wave 0</span>
+        </div>
+
+        <!-- Ready for Review (10) -->
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/562">#562</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong>Bind marketplace updates to one release</strong><span>Rebased onto post-#561 <code>main</code>; next up to unblock #563 &amp; #564.</span></div>
+          <span class="pr-wave">Wave 3</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/601">#601</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong>Marketplace plugin storage fit hint in <code>app/ui</code></strong><span>Non-blocking <code>unpacked_bytes + 256 KiB &lt;= free_bytes</code> badge across all 6 locales.</span></div>
+          <span class="pr-wave">Wave 3</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/608">#608</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong><code>HubHttpClient</code> token clear, <code>redirect: 'error'</code> &amp; <code>selectHub()</code></strong><span>Split from #572 per @Triskae’s review; prevents cross-Hub bearer leaks.</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/599">#599</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong>Unified <code>1–63</code> <code>[A-Za-z0-9_.@+-]</code> username rules</strong><span>Eliminates email-address username lockouts across Hub &amp; clients.</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/597">#597</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong><code>GET /api/auth/me</code> optional <code>lifecycle</code> metadata</strong><span>Exposes session &amp; PAT policy cleanly for native/web clients.</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/598">#598</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong>Report Hub RAM total &amp; 32/64 MB class (status + mDNS)</strong><span>Lets Setup &amp; Companion warn before heavy plugin installs on 32 MB Hubs.</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/593">#593</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong><code>root_hub_usb</code>: clearer refused Wi-Fi write error</strong><span>Host tooling clarity when Hub cannot join 2.4 GHz Wi-Fi.</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/594">#594</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong><code>restore_stock</code>: treat reboot dropping SSH as expected</strong><span>Recorded in upstream roadmap 0.63 (phase 6).</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/595">#595</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong><code>deploy_hub --start-fresh</code></strong><span>Skips importing old Logitech configuration on second-hand Hubs.</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+        <div class="pr-row" data-pr-status="ready">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/596">#596</a>
+          <span class="pill">Ready</span>
+          <div class="pr-desc"><strong>Offline icon archive builder from rooted remote backup</strong><span>Zero internet download required for remote icons.</span></div>
+          <span class="pr-wave">Wave 1</span>
+        </div>
+
+        <!-- Unblocked / Platform Drafts (9) -->
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/563">#563</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Versioned plugin device settings migrations</strong><span>Waiting on #562 to merge; then #564 follows.</span></div>
+          <span class="pr-wave">Wave 3</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/564">#564</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Verify updated plugin executable starts before retiring old copy</strong><span>Waiting on #562 → #563.</span></div>
+          <span class="pr-wave">Wave 3</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/571">#571</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Web visual plugin library &amp; network pairing</strong><span>Depends on #562–#564, #597–#599, and <code>/api/pair-session</code>.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/572">#572</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Tauri shell hooks &amp; native credential bridge</strong><span><code>HubHttpClient</code> split into #608; #514-superseded UI to drop; shell held for #314.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/573">#573</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Android plugin library, pairing &amp; launcher polish</strong><span>Depends on #529, #571 &amp; Hub support.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/574">#574</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Rust + GPUI Desktop/iOS/Android clients &amp; pure-Rust remote port</strong><span>Per #314, <code>hng-core</code> device tools will land as focused #547 PRs.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/575">#575</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Apple SwiftUI Companion suite (macOS, iOS, tvOS, watchOS, visionOS)</strong><span>Apple org repo &amp; AutoFill domain tracked in #314 &amp; #584.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/600">#600</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Standalone Swift 6 <code>AppleHubKit</code> package</strong><span>Zero app/signing deps; split from #575 pending #314.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+        <div class="pr-row" data-pr-status="draft">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/576">#576</a>
+          <span class="pill draft">Draft</span>
+          <div class="pr-desc"><strong>Pebble Companion (7 platforms) &amp; <a href="https://github.com/iranl/harmony-ng/pull/577">#577</a> Local MCP server</strong><span>Proposed as dedicated org repositories in #314.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+
+        <!-- On Hold with #535 (6) -->
+        <div class="pr-row" data-pr-status="hold">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/535">#535</a>
+          <span class="pill warn">On hold</span>
+          <div class="pr-desc"><strong>Read-only plugin resource planning in <code>hng-core</code></strong><span>TypeScript slice moved to #601 first; Rust planning paused until a Rust caller lands.</span></div>
+          <span class="pr-wave">Wave 3</span>
+        </div>
+        <div class="pr-row" data-pr-status="hold">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/565">#565</a>
+          <span class="pill warn">On hold</span>
+          <div class="pr-desc"><strong>Manifest evaluator &amp; <a href="https://github.com/iranl/harmony-ng/pull/566">#566</a> resource measurements in <code>hng-core</code></strong><span>On hold with #535.</span></div>
+          <span class="pr-wave">Wave 3</span>
+        </div>
+        <div class="pr-row" data-pr-status="hold">
+          <a class="pr-id" href="https://github.com/iranl/harmony-ng/pull/567">#567</a>
+          <span class="pill warn">On hold</span>
+          <div class="pr-desc"><strong>Desktop GPUI plugin inventory (<a href="https://github.com/iranl/harmony-ng/pull/568">#568</a> catalog, <a href="https://github.com/iranl/harmony-ng/pull/569">#569</a> Pebble setup)</strong><span>On hold with #535 &amp; #314.</span></div>
+          <span class="pr-wave">Wave 4</span>
+        </div>
+      </div>
+
+      <div class="remaining-box">
+        <article class="card">
+          <div class="card-top"><h3>Next up (Wave 1–3)</h3><span class="pill">10 Ready</span></div>
+          <p>Land #562 → #563 → #564, #601, #608, and Wave 1 auth/RAM/tooling PRs (#593–#599), plus upstream <code>/api/pair-session</code> &amp; RF opcodes.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><h3>Architecture (#314 &amp; #584)</h3><span class="pill warn">Pending Decision</span></div>
+          <p>Finalize unified app repos in <a href="https://github.com/iranl/harmony-ng/discussions/314">Discussion #314</a> and project-owned AutoFill domain / Apple Team in <a href="https://github.com/iranl/harmony-ng/discussions/584">Discussion #584</a>.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><h3>Final Cutover (Last)</h3><span class="pill draft">Blocked until parity</span></div>
+          <p>Ship an <code>avias8</code>-signed transition OTA release restoring upstream signing keys &amp; OTA feeds so deployed Hubs converge back seamlessly.</p>
+        </article>
+      </div>
     </div>
   </section>
 </main>
