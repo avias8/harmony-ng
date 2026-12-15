@@ -595,8 +595,9 @@ def push_to_ota_branch(staging_dir: Path, version: str, remote_url: str = None, 
 
         # A blank pointer means no migration. Prefer an actual pointer
         # carried from the previous feed whenever one exists.
-        if branch in TIME64_POINTER.values():
-            (tmp_path / "VERSION_TIME64").touch(exist_ok=True)
+        pointer = tmp_path / "VERSION_TIME64"
+        if major_of(version) == 4 and branch in TIME64_POINTER.values() and not pointer.exists():
+            pointer.write_text("\n", encoding="ascii")
         subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
         subprocess.run(["git", "commit", "-m", f"OTA Release v{version} (single squashed commit)"], cwd=tmp_path, check=True)
 
