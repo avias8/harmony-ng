@@ -4,39 +4,74 @@ use super::{GlobalRef, JByteArray, JValue, with_host};
 use hng_core::usb::{
     UsbError,
     client::Transport,
-    device::{self, Model, Opened},
+    device::{self, Model, Opened, OpenedRemote, RemoteModel, RemoteUsbError},
     frame::{REPORT_LEN, Report},
 };
 use std::time::Duration;
 
 pub fn register() {
-    device::register_android_usb(open);
+    device::register_android_usb(open, open_remote, count_remotes);
 }
 
 pub fn request_permission() {
-    let _ = connect(true);
+    let _ = connect(true, false);
 }
 
-fn connect(prompt: bool) -> Result<(i32, GlobalRef), UsbError> {
+fn connect(prompt: bool, remote: bool) -> Result<(i32, GlobalRef), UsbError> {
     with_host(|env, host| {
         let usb = env
             .call_method(
                 host,
-                "openHub",
-                "(Z)Lio/github/avias8/harmonyng/android/HubUsb;",
-                &[JValue::Bool(prompt.into())],
+                "openHid",
+                "(ZZ)Lio/github/avias8/harmonyng/android/HubUsb;",
+                &[JValue::Bool(prompt.into()), JValue::Bool(remote.into())],
             )?
             .l()?;
         let status = env.get_field(&usb, "status", "I")?.i()?;
         Ok((status, env.new_global_ref(usb)?))
     })
     .map_err(|_| UsbError::Os {
-        detail: "Check the USB adapter and reconnect the Hub".into(),
+        detail: "Check the USB adapter and reconnect the device".into(),
     })
 }
 
+fn count_remotes() -> Result<usize, UsbError> {
+    with_host(|env, host| env.call_method(host, "countRemoteHid", "()I", &[])?.i())
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or_else(|| UsbError::Os {
+            detail: "Cannot read the Android USB device list".into(),
+        })
+}
+
+fn open_remote() -> Result<OpenedRemote, RemoteUsbError> {
+    let (status, handle) = connect(false, true)?;
+    match status {
+        0 | -5 => Err(RemoteUsbError::NotFound),
+        -1 => Err(RemoteUsbError::Multiple),
+        -2 => Err(RemoteUsbError::PermissionDenied {
+            detail: "Android has not granted access to this remote.".into(),
+        }),
+        -4 => Err(RemoteUsbError::Busy {
+            detail: "Close other USB apps and reconnect the remote.".into(),
+        }),
+        id => {
+            let model = u16::try_from(id)
+                .ok()
+                .and_then(RemoteModel::from_product_id)
+                .ok_or_else(|| UsbError::Os {
+                    detail: "No unambiguous remote HID interface.".into(),
+                })?;
+            Ok(OpenedRemote {
+                model,
+                transport: Box::new(Hid(handle)),
+            })
+        }
+    }
+}
+
 fn open() -> Result<Opened, UsbError> {
-    let (status, handle) = connect(false)?;
+    let (status, handle) = connect(false, false)?;
     match status {
         0 | -5 => Err(UsbError::NotFound),
         -1 => Err(UsbError::Os { detail: "Connect only one Harmony Hub at a time".into() }),

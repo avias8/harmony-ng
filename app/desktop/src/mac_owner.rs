@@ -1,0 +1,451 @@
+//! In-memory file choices for one USB selection. Never import a key, create a
+//! trust record or silently switch back to ~/.ssh after the backup checkpoint.
+use super::*;
+use hng_core::{hub_ssh, owner_key};
+use std::{
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+pub(super) fn supported(hub: &HubStatus) -> bool {
+    hub.standard_stock_hub()
+        && matches!(&hub.system,
+        System::Stock { version: Some(v), .. } if v == "4.15.600")
+}
+
+fn issue(hub: &HubStatus) -> Option<&'static str> {
+    if !hub.standard_stock_hub() {
+        Some("Connect one standard Harmony Hub (skin 97 or 106) with a readable factory ID. Pro 2400 is unsupported.")
+    } else if !supported(hub) {
+        Some("Setup requires Logitech firmware 4.15.600. Check the firmware in Logitech’s software, then reconnect the Hub.")
+    } else {
+        None
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Choices {
+    // Invalidate an outstanding file dialog on reconnect, even at the same address.
+    generation: Arc<()>,
+    access: Access,
+    pub key: Option<PathBuf>,
+    pub hosts: Option<PathBuf>,
+}
+
+impl Choices {
+    pub fn defaults() -> Self {
+        Self {
+            key: owner_key::ssh_dir()
+                .ok()
+                .and_then(|dir| owner_key::find(&dir).ok().flatten())
+                .map(|k| k.private_path),
+            hosts: hub_ssh::known_hosts_file().filter(|p| p.is_file()),
+            ..Self::default()
+        }
+    }
+    fn problem(&self) -> Option<&'static str> {
+        inspect(self.key.as_deref(), self.hosts.as_deref()).err()
+    }
+}
+
+// File identity and revision only. The SSH adapter is the only reader of secret bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Revision {
+    device: u64,
+    inode: u64,
+    changed: (i64, i64),
+    modified: (i64, i64),
+    length: u64,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Files(Revision, Revision);
+
+fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static str> {
+    fn revision(path: &Path) -> Option<Revision> {
+        let m = path.symlink_metadata().ok()?;
+        (m.is_file() && m.len() > 0).then(|| Revision {
+            device: m.dev(),
+            inode: m.ino(),
+            changed: (m.ctime(), m.ctime_nsec()),
+            modified: (m.mtime(), m.mtime_nsec()),
+            length: m.len(),
+        })
+    }
+    let key = key.ok_or("Choose the private owner key already accepted by this Hub.")?;
+    if key
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pub"))
+    {
+        return Err("Choose the private key without the .pub extension.");
+    }
+    let a = revision(key)
+        .ok_or("Choose a readable, nonempty private key file, without a symbolic link.")?;
+    let b = hosts
+        .and_then(revision)
+        .ok_or("Choose the existing known_hosts file containing this Hub’s trusted record.")?;
+    if (a.device, a.inode) == (b.device, b.inode) {
+        return Err("Choose two different files for the private key and trusted hosts.");
+    }
+    Ok(Files(a, b))
+}
+
+pub(super) fn files(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, install::Stop> {
+    inspect(key, hosts).map_err(|reason| install::Stop::new("Check your owner files", reason))
+}
+
+impl Setup {
+    pub(super) fn reset_owner(&mut self, cx: &mut Context<Self>) {
+        self.old_setup = None;
+        self.wifi.attempt = Attempt::None;
+        self.wifi.changing = false;
+        self.wifi.show_password = false;
+        self.wifi.open_network = false;
+        self.wifi.form_error = None;
+        self.wifi.ssid.update(cx, |f, cx| f.set_text("", cx));
+        self.wifi.password.update(cx, |f, cx| f.set_text("", cx));
+        self.owner = if self.flow == Some(Flow::Install)
+            && self.backend == Backend::Usb
+            && self.found().is_some_and(supported)
+        {
+            Choices::defaults()
+        } else {
+            Choices::default()
+        };
+        self.missing_stock_key = self.backend == Backend::Usb && self.owner.problem().is_some();
+    }
+
+    pub(super) fn invalidate_check(&mut self) {
+        self.owner.access = Access::Unchecked;
+        self.owner.generation = Arc::new(());
+    }
+
+    fn choose_owner(&mut self, key: bool, cx: &mut Context<Self>) {
+        if self.backend == Backend::Simulated {
+            if key {
+                self.owner.key = Some("Example owner key".into());
+            } else {
+                self.owner.hosts = Some("Example known_hosts".into());
+            }
+            self.missing_stock_key = self.owner.key.is_none() || self.owner.hosts.is_none();
+            cx.notify();
+            return;
+        }
+        let generation = self.owner.generation.clone();
+        let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(
+                if key {
+                    "Use private key"
+                } else {
+                    "Use trusted hosts"
+                }
+                .into(),
+            ),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = choice.await else {
+                return;
+            };
+            let [path] = paths.as_slice() else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                if !Arc::ptr_eq(&generation, &view.owner.generation)
+                    || view.flow != Some(Flow::Install)
+                    || view.step != CONNECT
+                    || view.backend != Backend::Usb
+                {
+                    return;
+                }
+                view.invalidate_check();
+                if key {
+                    view.owner.key = Some(path.clone())
+                } else {
+                    view.owner.hosts = Some(path.clone())
+                }
+                view.missing_stock_key = view.owner.problem().is_some();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn owner_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(hub) = self
+            .found()
+            .filter(|h| matches!(h.system, System::Stock { .. }))
+        else {
+            return div().into_any_element();
+        };
+        let demo = self.backend == Backend::Simulated;
+        if let Some(reason) = issue(hub).filter(|_| !demo) {
+            return notice_card(theme::warning(), "Installation unavailable", reason)
+                .into_any_element();
+        }
+        let mut rows = div().flex().flex_col().gap_2();
+        for (id, label, key, path) in [
+            ("owner-key", "Private key…", true, &self.owner.key),
+            ("owner-hosts", "Trusted hosts…", false, &self.owner.hosts),
+        ] {
+            let name = path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Choose a file".into());
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(secondary_button(id, label, cx, move |view, _, cx| {
+                        view.choose_owner(key, cx)
+                    }))
+                    .child(div().flex_1().min_w_0().truncate().child(name)),
+            );
+        }
+        let note = if demo {
+            "Preview uses example files only. No keys are read."
+        } else {
+            self.owner
+                .problem()
+                .unwrap_or("Files selected. Access will be checked after Wi-Fi.")
+        };
+        rows.child(
+            div()
+                .text_size(px(14.))
+                .text_color(theme::text_variant())
+                .child(note),
+        )
+        .into_any_element()
+    }
+}
+
+// Access is established by a read-only, pinned SSH session and a matching
+// factory identity. USB alone cannot tell a factory Hub from an authorized one.
+#[derive(Default)]
+enum Access {
+    #[default]
+    Unchecked,
+    Checking,
+    Verified(Files),
+    Failed(install::Stop),
+}
+
+impl Choices {
+    pub(super) fn verified(&self) -> Option<Files> {
+        if let Access::Verified(files) = self.access {
+            Some(files)
+        } else {
+            None
+        }
+    }
+}
+
+impl Setup {
+    pub(super) fn check_owner(&mut self, cx: &mut Context<Self>) {
+        if self.backend != Backend::Usb || self.flow != Some(Flow::Install) || self.step != INSTALL
+        {
+            return;
+        }
+        let Some(hub) = self.found().filter(|h| supported(h)) else {
+            return;
+        };
+        let Some(address) = self.hub_network().and_then(|w| w.address.clone()) else {
+            return;
+        };
+        let target = install::Target {
+            unit: hub.unit,
+            address,
+            // Read-only check. Never select an import policy on the user's behalf.
+            old_setup: OldSetup::Keep,
+            resume: false,
+        };
+        let key = self.owner.key.clone();
+        let hosts = self.owner.hosts.clone();
+        self.owner.access = Access::Checking;
+        self.owner.generation = Arc::new(());
+        let id = self.owner.generation.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { stock_backup::check_owner(target, key, hosts) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.flow == Some(Flow::Install)
+                    && view.step == INSTALL
+                    && Arc::ptr_eq(&id, &view.owner.generation)
+                {
+                    view.owner.access = match result {
+                        Ok(files) => Access::Verified(files),
+                        Err(e) => Access::Failed(e),
+                    };
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn access_screen(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.backend != Backend::Usb {
+            return None;
+        }
+        let (title, help, content) = match &self.owner.access {
+            Access::Verified(_) => return None,
+            Access::Checking => (
+                "Checking owner access",
+                "Setup is matching the connected Hub to its trusted SSH record. No settings are being copied or installed.",
+                status_chip(theme::primary(), "Checking the Hub…", true).into_any_element(),
+            ),
+            Access::Failed(error) => (
+                "Owner access unconfirmed",
+                "A factory Hub without SSH access can’t continue. If this Hub already accepts your key, check the network and owner files.",
+                problem_card(error.title.clone(), error.detail.clone()).into_any_element(),
+            ),
+            Access::Unchecked => (
+                "Reconnect your Hub",
+                "Check the USB connection, network address and owner files before continuing.",
+                div().into_any_element(),
+            ),
+        };
+        Some(
+            step_layout(
+                self.narrow,
+                hub_illustration(HubLook::Idle),
+                title,
+                help,
+                content,
+                footer(
+                    Some(
+                        secondary_button("back", "Back to Hub", cx, |view, w, cx| {
+                            view.go_to(CONNECT, w, cx)
+                        })
+                        .into_any_element(),
+                    ),
+                    div(),
+                ),
+            )
+            .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+    use hng_core::hub::stock_export::fixture;
+    use hng_core::usb::device::{Model, VENDOR_ID};
+
+    #[test]
+    fn stock_profile_requires_standard_model_identity_and_confirmed_version() {
+        assert_eq!(VENDOR_ID, 0x046d);
+        let mut hub = detect::simulated_hub(Some("Example".into()));
+        assert_eq!(Model::from_product_id(0xc129), Some(hub.model));
+        assert!(!supported(&hub));
+        hub.unit = Some(fixture::unit());
+        assert!(supported(&hub));
+        assert_eq!(hub.ssh_key, None);
+        let target = install::Target {
+            unit: hub.unit,
+            address: "192.168.1.50".into(),
+            old_setup: OldSetup::Keep,
+            resume: false,
+        };
+        assert!(target.verify_usb(&hub).is_ok());
+        hub.model = Model::HubPro;
+        assert!(!supported(&hub));
+        hub.model = Model::Hub;
+        for (skin, version, ok) in [
+            (97, "4.15.600", true),
+            (106, "4.15.600", true),
+            (115, "4.15.600", false),
+            (106, "4.15.330", false),
+        ] {
+            hub.system = System::Stock {
+                version: Some(version.into()),
+                skin: Some(skin),
+            };
+            assert_eq!(target.verify_usb(&hub).is_ok(), ok);
+            assert_eq!(issue(&hub).is_none(), ok);
+        }
+        for system in [
+            System::Unknown,
+            System::HarmonyNg,
+            System::Stock {
+                version: None,
+                skin: Some(106),
+            },
+        ] {
+            hub.system = system;
+            assert!(target.verify_usb(&hub).is_err());
+        }
+    }
+
+    #[test]
+    fn separate_owner_files_required_without_link_or_public_key_substitution() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join("Windows key");
+        let hosts = dir.path().join("known_hosts");
+        let valid = || inspect(Some(&key), Some(&hosts)).is_ok();
+        assert!(!valid());
+        std::fs::write(&key, "fixture").unwrap();
+        std::fs::hard_link(&key, &hosts).unwrap();
+        assert!(!valid());
+        std::fs::remove_file(&hosts).unwrap();
+        std::os::unix::fs::symlink(&key, &hosts).unwrap();
+        assert!(!valid());
+        std::fs::remove_file(&hosts).unwrap();
+        std::fs::write(&hosts, "").unwrap();
+        assert!(!valid());
+        std::fs::write(&hosts, "fixture").unwrap();
+        assert!(valid());
+        let public = key.with_extension("pub");
+        std::fs::write(&public, "fixture").unwrap();
+        assert!(inspect(Some(&public), Some(&hosts)).is_err());
+    }
+
+    #[test]
+    fn leaving_install_invalidates_pending_dialog_and_access() {
+        let mut app = TestAppContext::single();
+        let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+        win.update(&mut app, |view, w, cx| {
+            view.begin(Flow::Install, w, cx);
+            assert!(view.looks_on_usb());
+            let generation = view.owner.generation.clone();
+            view.owner.key = Some("fictional".into());
+            view.owner.access = Access::Checking;
+            view.go_start(cx);
+            assert!(!Arc::ptr_eq(&generation, &view.owner.generation));
+            assert!(view.owner.key.is_none());
+            assert!(matches!(view.owner.access, Access::Unchecked));
+        })
+        .unwrap();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn missing_key_preview_can_select_both_examples_and_reach_backup_without_real_files() {
+    let mut app = gpui::TestAppContext::single();
+    let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+    win.update(&mut app, |view, w, cx| {
+        view.open_on("owner-key-missing", w, cx);
+        assert!(view.missing_stock_key);
+        view.choose_owner(true, cx);
+        assert!(view.missing_stock_key);
+        view.choose_owner(false, cx);
+        assert!(!view.missing_stock_key);
+        view.detection = Detection::Found(detect::simulated_hub(Some("Example".into())));
+        view.go_to(WIFI, w, cx);
+        view.go_to(INSTALL, w, cx);
+        assert!(view.backup_target().is_none());
+        view.old_setup = Some(OldSetup::Keep);
+        assert!(view.backup_target().is_some());
+        assert!(view.owner.verified().is_none());
+        assert!(view.backup_approval.is_none());
+    })
+    .unwrap();
+}

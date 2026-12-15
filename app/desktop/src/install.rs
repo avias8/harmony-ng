@@ -55,7 +55,7 @@ impl Phase {
     pub fn title(self) -> &'static str {
         match self {
             Self::Network => "Check the installation files and Hub",
-            Self::Key if cfg!(feature = "owner-setup") => "Check this PC’s owner key",
+            Self::Key if cfg!(feature = "owner-setup") => "Check your owner key",
             Self::Root if cfg!(feature = "owner-setup") => "Verify access to the selected Hub",
             Self::Key => "Make this computer's key for the Hub",
             Self::Root => "Open the Hub for the install",
@@ -209,14 +209,20 @@ pub fn run(
                 progress("checking the Hub".to_owned());
                 find_on_network(target)
             }
+            #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+            Phase::Key => {
+                approval.ok_or_else(identity_stop)?.owner_paths()?;
+                Ok(Ran::done("existing owner files checked"))
+            }
+            #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
             Phase::Key => owner_key(),
             #[cfg(feature = "owner-setup")]
-            Phase::Root => verify_owner_access(target),
+            Phase::Root => verify_owner_access(target, approval.ok_or_else(identity_stop)?),
             #[cfg(not(feature = "owner-setup"))]
             Phase::Root => open_hub(target, progress),
             Phase::Backup => verify_copy(target, approval.ok_or_else(identity_stop)?),
-            Phase::System => switch_system(target, progress),
-            Phase::Deploy => deploy_harmony(target, progress),
+            Phase::System => switch_system(target, approval.ok_or_else(identity_stop)?, progress),
+            Phase::Deploy => deploy_harmony(target, approval.ok_or_else(identity_stop)?, progress),
             Phase::Check => check_installed(target),
             other => Err(not_an_install_phase(other)),
         },
@@ -271,6 +277,52 @@ pub(crate) fn ssh_setup() -> Result<SshSetup, Stop> {
     })
 }
 
+/// First installation is tied to the files used to authenticate the backup.
+/// Upgrade and recovery continue to use their existing access settings.
+#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
+    let (key, known_hosts) = receipt.owner_paths()?;
+    let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
+    Ok(SshSetup {
+        key,
+        known_hosts,
+        folder,
+    })
+}
+
+#[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+fn install_ssh(_: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
+    ssh_setup()
+}
+
+impl SshSetup {
+    fn connect_install(
+        &self,
+        host: &Host,
+        _receipt: &crate::stock_backup::Approval,
+    ) -> Result<ssh::Session, SshError> {
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        {
+            // Especially important for wait_back, which can span a reboot.
+            let unchanged = || {
+                _receipt.owner_paths().map_err(|stop| {
+                    SshError::Local(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        stop.title,
+                    ))
+                })
+            };
+            unchanged()?;
+            let session = ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?;
+            unchanged()?;
+            Ok(session)
+        }
+        #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+        ssh::Session::connect(host, &self.key, &self.known_hosts)
+    }
+}
+
+#[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
 /// Local availability only. Access and session identity still need to be verified on the Hub.
 pub(crate) fn has_owner_key() -> bool {
     owner_key::ssh_dir()
@@ -278,22 +330,22 @@ pub(crate) fn has_owner_key() -> bool {
         .is_ok_and(|key| key.is_some())
 }
 
-/// The Windows release only reads an existing key. Never create or install a key here.
-#[cfg(feature = "owner-setup")]
+/// Owner Setup only reads an existing key. Never create or install a key here.
+#[cfg(all(feature = "owner-setup", not(target_os = "macos")))]
 fn owner_key() -> Result<Ran, Stop> {
     let dir = owner_key::ssh_dir().map_err(|_| missing_key())?;
     require_owner_key(&dir)
 }
 
-#[cfg(feature = "owner-setup")]
+#[cfg(all(feature = "owner-setup", any(test, not(target_os = "macos"))))]
 fn missing_key() -> Stop {
     Stop::new(
-        "Use the PC with your Hub’s owner key",
-        "This Hub must already accept this PC’s Harmony owner key. Setup cannot unlock a factory Hub or create access. Your firmware is unchanged.",
+        "Choose your Hub’s owner key",
+        "This Hub must already accept your Harmony owner key. Setup cannot unlock a factory Hub or create access. Your firmware is unchanged.",
     )
 }
 
-#[cfg(feature = "owner-setup")]
+#[cfg(all(feature = "owner-setup", any(test, not(target_os = "macos"))))]
 fn require_owner_key(dir: &Path) -> Result<Ran, Stop> {
     owner_key::find(dir)
         .ok()
@@ -304,16 +356,20 @@ fn require_owner_key(dir: &Path) -> Result<Ran, Stop> {
 
 /// Authenticate before taking a backup. Recheck the same identity at every later connection.
 #[cfg(feature = "owner-setup")]
-fn verify_owner_access(target: &Target) -> Result<Ran, Stop> {
+fn verify_owner_access(
+    target: &Target,
+    receipt: &crate::stock_backup::Approval,
+) -> Result<Ran, Stop> {
     target.unit()?;
     let host = host(target)?;
-    let setup = ssh_setup()?;
-    let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
-        .map_err(|error| {
-            let mut stop = ssh_stop(&error);
-            stop.detail.push_str(" This preview requires existing owner access. It cannot enable SSH on a factory Hub.");
-            stop
-        })?;
+    let setup = install_ssh(receipt)?;
+    let mut session = setup.connect_install(&host, receipt).map_err(|error| {
+        let mut stop = ssh_stop(&error);
+        stop.detail.push_str(
+            " This preview requires existing owner access. It cannot enable SSH on a factory Hub.",
+        );
+        stop
+    })?;
     target.verify_session(&mut session)?;
     Ok(Ran::done("owner access and Hub identity verified"))
 }
@@ -354,6 +410,10 @@ impl Target {
     }
 
     pub(crate) fn verify_usb(&self, current: &status::HubStatus) -> Result<(), Stop> {
+        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        if !crate::mac_owner::supported(current) {
+            return Err(identity_stop());
+        }
         let wifi = current.wifi.as_ref().filter(|w| w.is_connected());
         if current.unit != Some(self.unit()?)
             || !matches!(current.system, System::Stock { .. })
@@ -539,7 +599,7 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
 fn verify_copy(target: &Target, receipt: &crate::stock_backup::Approval) -> Result<Ran, Stop> {
     receipt.verify_file(target)?;
     if target.resume {
-        let setup = ssh_setup()?;
+        let setup = install_ssh(receipt)?;
         let dir = target.backups(&setup.folder)?;
         if !has_backup(&dir, target.unit()?) {
             target.verify_usb(&status::over_usb().map_err(|e| usb_stop(&e))?)?;
@@ -557,17 +617,23 @@ fn has_backup(dir: &Path, unit: UnitId) -> bool {
 }
 
 /// The switch to the Linux 6.18 system, then the wait for its first boot.
-fn switch_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+fn switch_system(
+    target: &Target,
+    receipt: &crate::stock_backup::Approval,
+    progress: &mut dyn FnMut(String),
+) -> Result<Ran, Stop> {
+    receipt.verify_file(target)?;
     let host = host(target)?;
-    let setup = ssh_setup()?;
+    let setup = install_ssh(receipt)?;
     let images = system::Files::in_folder(&setup.folder)
         .load()
         .map_err(|e| system_stop(&e))?;
     let backups = target.backups(&setup.folder)?;
 
     progress("connecting over SSH".to_owned());
-    let mut session =
-        ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
+    let mut session = setup
+        .connect_install(&host, receipt)
+        .map_err(|e| ssh_stop(&e))?;
     target.verify_session(&mut session)?;
     let mut last = None;
     let mut words = |stage: system::Stage| {
@@ -597,7 +663,8 @@ fn switch_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     drop(session);
     let (mut back, kernel) = system::wait_back(
         &mut || {
-            ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+            setup
+                .connect_install(&host, receipt)
                 .map(|s| Box::new(s) as Box<dyn ssh::Remote>)
         },
         &mut std::thread::sleep,
@@ -664,9 +731,14 @@ pub fn system_stop(error: &SystemError) -> Stop {
 }
 
 /// Harmony-NG itself: the programs, the web UI, the icons, and its services started.
-fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+fn deploy_harmony(
+    target: &Target,
+    receipt: &crate::stock_backup::Approval,
+    progress: &mut dyn FnMut(String),
+) -> Result<Ran, Stop> {
+    receipt.verify_file(target)?;
     let host = host(target)?;
-    let setup = ssh_setup()?;
+    let setup = install_ssh(receipt)?;
     let payload = deploy::Payload::in_folder(&setup.folder);
     let request = deploy::Request {
         backups: Some(crate::maintain::writable_backups(&setup.folder)?),
@@ -676,12 +748,15 @@ fn deploy_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
         },
         // the switch wrote these images: nothing to compare
         kernel_check: false,
-        known_hosts: Some(setup.known_hosts.clone()),
+        // A user-selected Windows trust file is read-only.
+        known_hosts: (!cfg!(all(target_os = "macos", feature = "owner-setup")))
+            .then(|| setup.known_hosts.clone()),
     };
 
     progress("connecting over SSH".to_owned());
-    let mut session =
-        ssh::Session::connect(&host, &setup.key, &setup.known_hosts).map_err(|e| ssh_stop(&e))?;
+    let mut session = setup
+        .connect_install(&host, receipt)
+        .map_err(|e| ssh_stop(&e))?;
     target.verify_session(&mut session)?;
     let mut last = None;
     let mut words = |stage: deploy::Stage| {
@@ -1105,7 +1180,7 @@ mod tests {
         assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
         std::fs::remove_dir(&dir).unwrap();
         assert!(matches!(result, Err(stop) if stop.detail.contains("already accept")));
-        assert_eq!(Phase::Key.title(), "Check this PC’s owner key");
+        assert_eq!(Phase::Key.title(), "Check your owner key");
         assert_eq!(Phase::Root.title(), "Verify access to the selected Hub");
     }
 

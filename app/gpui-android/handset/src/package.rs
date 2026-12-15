@@ -6,7 +6,7 @@ use std::{
 };
 
 pub const RELEASE: &str = "4.0.2";
-// app/desktop/scripts/build_remote_helper.py. Changes require review of the
+// app/desktop/scripts/upgrade_runtime.py. Changes require review of the
 // complete file inventory and device compatibility, not just a version bump.
 const PIN: &str = "e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb";
 pub(crate) const BINARIES: [&str; 6] = [
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn pins_match_the_desktop_release() {
-        assert!(include_str!("../../../desktop/scripts/build_remote_helper.py").contains(PIN));
+        assert!(include_str!("../../../desktop/scripts/upgrade_runtime.py").contains(PIN));
         assert_eq!(
             include_str!("../../../desktop/assets/hub-version.txt").trim(),
             RELEASE

@@ -61,11 +61,9 @@ jobs:
             if ($LASTEXITCODE) { throw 'Tag must point to the integration history' }
           }
           python -B app/desktop/scripts/windows_release.py plan
-      - name: Test archive checks and authorized remote updates
+      - name: Test archive checks and release packaging
         run: |
           python -B app/desktop/scripts/test_package_setup.py
-          if ($LASTEXITCODE) { exit 1 }
-          python -B app/desktop/scripts/test_remote_update.py
           if ($LASTEXITCODE) { exit 1 }
           python -B app/desktop/scripts/test_windows_release.py
       - name: Stage the pinned remote images from this fork
@@ -80,15 +78,6 @@ jobs:
         run: |
           gh release download "setup-runtime-v$env:VERSION" --repo $env:GITHUB_REPOSITORY --pattern "setup-runtime-v$env:VERSION.zip" --dir inputs
           if ($LASTEXITCODE) { throw 'Missing runtime. See app/desktop/WINDOWS_RELEASE.md' }
-      - name: Build the update-only helper and pin its final bytes
-        run: |
-          python -m pip install pyinstaller==6.22.0
-          if ($LASTEXITCODE) { exit 1 }
-          python -B app/desktop/scripts/upgrade_runtime.py helper --source inputs
-          if ($LASTEXITCODE) { exit 1 }
-          $pin = (Get-Content app/desktop/target/upgrade-helper/sha256 -Raw).Trim()
-          if ($pin -ne (Get-FileHash app/desktop/target/upgrade-helper/hng-remote.exe).Hash) { throw 'Helper hash mismatch' }
-          "HNG_REMOTE_SHA256=$pin" >> $env:GITHUB_ENV
       - name: Test, lint and build the unsigned Windows x64 app
         run: |
           rustup component add clippy

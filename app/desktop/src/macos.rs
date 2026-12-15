@@ -13,7 +13,18 @@ use crate::Quit;
 /// The app menu and the Edit menu. macOS shows the Edit commands' keys from the text fields'
 /// bindings (`text_field::bind_keys`).
 pub fn menus(cx: &mut App) {
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Quit, cx| {
+        #[cfg(feature = "owner-setup")]
+        if cx
+            .windows()
+            .iter()
+            .filter_map(|w| w.downcast::<crate::Setup>())
+            .any(|window| !window.read(cx).is_ok_and(|setup| setup.can_close()))
+        {
+            return;
+        }
+        cx.quit()
+    });
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.set_menus(vec![
         Menu {
@@ -163,7 +174,11 @@ pub fn autofill_button(cx: &mut gpui::Context<crate::Setup>) -> impl gpui::IntoE
             let task = cx.spawn(async move |this, cx| {
                 let result = hng_apple_passwords::pick().await;
                 this.update(cx, |setup, cx| {
-                    if setup.flow != flow || setup.step != WORK || !setup.login.attempt.current(&attempt) || !setup.show_login() {
+                    if setup.flow != flow
+                        || setup.step != WORK
+                        || !setup.login.attempt.current(&attempt)
+                        || !setup.show_login()
+                    {
                         return;
                     }
                     let problem = match flow {

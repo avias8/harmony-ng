@@ -24,15 +24,35 @@ final class HubUsb implements AutoCloseable {
 
     private HubUsb(int status) { this.status = status; }
 
-    static HubUsb open(Context context, boolean requestPermission) {
+    private static boolean candidate(UsbDevice device, boolean remote) {
+        if (device.getVendorId() != 0x046d || (device.getProductId() != 0xc132
+                && device.getProductId() != (remote ? 0xc12b : 0xc129))) return false;
+        // The Pro product ID can also belong to a USB network interface.
+        // A descriptor is only a candidate. The protocol still checks identity.
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            if (device.getInterface(i).getInterfaceClass() == UsbConstants.USB_CLASS_HID) return true;
+        }
+        return false;
+    }
+
+    static int countRemotes(Context context) {
+        UsbManager manager = context.getSystemService(UsbManager.class);
+        if (manager == null) return -1;
+        int count = 0;
+        for (UsbDevice device : manager.getDeviceList().values()) {
+            if (candidate(device, true)) ++count;
+        }
+        return count;
+    }
+
+    static HubUsb open(Context context, boolean requestPermission, boolean remote) {
         if (!context.getPackageManager().hasSystemFeature("android.hardware.usb.host"))
             return new HubUsb(NO_HOST);
         UsbManager manager = context.getSystemService(UsbManager.class);
         if (manager == null) return new HubUsb(NO_HOST);
         UsbDevice found = null;
         for (UsbDevice item : manager.getDeviceList().values()) {
-            if (item.getVendorId() != 0x046d ||
-                (item.getProductId() != 0xc129 && item.getProductId() != 0xc132)) continue;
+            if (!candidate(item, remote)) continue;
             if (found != null) return new HubUsb(MULTIPLE);
             found = item;
         }

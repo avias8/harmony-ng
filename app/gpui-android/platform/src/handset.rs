@@ -256,7 +256,7 @@ fn execute(action: &str, expected: &str) -> Result<Handset> {
         if hng_handset::already_installed(&mut link, &package, &checked)? {
             return Ok(Handset {
                 state: State::Installed,
-                model: checked.model.into(),
+                model: checked.model,
                 token: checked.token,
                 stock_version: None,
             });
@@ -277,7 +277,7 @@ fn execute(action: &str, expected: &str) -> Result<Handset> {
                 Ok(()) => {
                     return Ok(Handset {
                         state: State::Installed,
-                        model: approved.model.into(),
+                        model: approved.model,
                         token: approved.token,
                         stock_version: None,
                     })
@@ -290,7 +290,7 @@ fn execute(action: &str, expected: &str) -> Result<Handset> {
     };
     Ok(Handset {
         state: State::Update,
-        model: result.model.into(),
+        model: result.model,
         token: result.token,
         stock_version: None,
     })

@@ -199,12 +199,21 @@ def response(ssh, identity, command, phase, *, target=subprocess.PIPE, timeout=3
     return result
 
 
+def tar_probe(program):
+    # BusyBox can skip the dev/null device with status 0 and a warning.
+    # Keep in sync with app/core/src/hub/stock_export.rs.
+    return ('cd / && for sample in etc/hosts etc/issue proc/version; do '
+            'if test -f "$sample" && test ! -L "$sample" && test -r "$sample"; then '
+            f'{program} -cf - "$sample"; exit $?; fi; done; exit 1')
+
+
 def native_tar(ssh: list[str], identity: bytes) -> str | None:
     """A missing program can fall back. A failed connection or changed Hub cannot."""
     for program in NATIVE_TAR:
-        cmd = f"cd / && {program} -cf - dev/null"
+        cmd = tar_probe(program)
         reply = response(ssh, identity, cmd, "archive check")
-        if not reply.returncode and not reply.stderr and 0 < len(reply.stdout) <= 65536:
+        size = len(reply.stdout)
+        if not reply.returncode and not reply.stderr and 1536 <= size <= 65536 and size % 512 == 0:
             return program
     return None
 

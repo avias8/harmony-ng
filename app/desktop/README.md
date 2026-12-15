@@ -64,11 +64,26 @@ Wi-Fi or **Manage a Hub** to leave its firmware unchanged. Touchscreen updates
 require a remote that already runs Harmony-NG. If you rely on a Logitech
 touchscreen, keep it and the Hub together on Logitech software.
 
-**Mac Setup is experimental.** Fresh installation is blocked on the test Mac.
-The signed Apple silicon bundle passed offline preflight, but macOS and Setup
-did not detect a supported Hub over USB. Existing-Hub Wi-Fi upgrades have only
-been simulated on that Mac. Avoid using Mac Setup on your only working Hub.
-Touchscreen remote installation is a separate operation.
+**Mac Setup is experimental.** The original upgrade-only Apple Preview
+does not poll USB. [Universal build 8](../../README.md#windows--mac-setup) enables USB discovery and
+first installation for standard Hubs on Logitech 4.15.600 (skins 97 and 106).
+System Report can show a Hub even when another program has its HID interface
+open. Close other Harmony tools and use one direct USB data cable.
+
+USB identifies Logitech firmware but cannot confirm whether SSH is available.
+In **Set up Hub**, choose **Private key** and **Trusted hosts**. Use the
+existing unencrypted OpenSSH private key (without the .pub suffix) and trusted
+hosts file for the address shown. Files from Windows work without a public
+key sidecar. In Finder’s file picker, Command-Shift-Period shows hidden folders.
+Keep the files private and available throughout setup. **Verify owner access**
+checks the pinned SSH connection and USB identity before offering the backup.
+A mismatch, missing record or rejected key stops setup. A factory Hub without
+existing owner access cannot proceed. Setup does not provision access.
+
+For the first hardware test, choose **Show in Finder**, verify both files are
+present and choose **Stop here**. USB, the stock BusyBox export, installation,
+reconnect and upgrades still need physical validation. Keep your working Hub
+and touchscreen on their current software until tested on a spare.
 
 For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
 for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
@@ -185,14 +200,11 @@ checkout, including firmware tampering, simulated installs, a loopback Hub and s
 X11 and Wayland sessions. The build does not access physical USB devices or publish a release.
 
 To build from this source on the target CPU, install the build and test dependencies from
-the workflow, including PyInstaller in a virtual environment. From `app/desktop` with that
-environment active, run the following. The script verifies the downloaded runtime against
-its pinned SHA-256 before unpacking. The helper digest must be set before Cargo builds Setup.
+the workflow. From `app/desktop`, run the following. The script verifies the downloaded runtime
+against its pinned SHA-256 before unpacking `Hub files` and `Remote files`.
 
 ```sh
 gh release download setup-runtime-v4.0.2 --repo avias8/harmony-ng --pattern setup-runtime-v4.0.2.zip
-python linux/package.py helper setup-runtime-v4.0.2.zip
-export HNG_REMOTE_SHA256="$(cat target/remote/sha256)"
 cargo build --release --features companion --bins --locked
 python linux/package.py package setup-runtime-v4.0.2.zip
 linux/check-packages.sh target/downloads
@@ -337,19 +349,15 @@ The Mac build is signed ad hoc and has no notarization. Review signing, licensin
 real-device results before public distribution.
 
 To reproduce a candidate, run the native build and packaging commands from this directory
-with Python 3.14 and PyInstaller 6.22.0 on the build machine.
+with Python 3.14 on the build machine.
 
 ```sh
-# Build the bundled remote helper first (add --remote-zip PATH for local testing).
-python -B scripts/build_remote_helper.py
 # Windows x64, PowerShell
-$env:HNG_REMOTE_SHA256 = (Get-Content target/remote/sha256 -Raw).Trim()
 cargo build --locked --release
 # On Apple Silicon use this instead
-export HNG_REMOTE_SHA256="$(cat target/remote/sha256)"
 sh scripts/build-mac.sh
 
-# Both platforms
+# Both platforms (add --hub-zip / --remote-zip PATH for offline builds)
 python -B scripts/test_package_setup.py
 python -B scripts/package_setup.py --output target/downloads
 ```
@@ -532,11 +540,10 @@ handset-first-install, handset-update, install-stock-remote or remotes-pair.
 
 ### Packaging remote software
 
-Before building a distributable Setup, run scripts/build_remote_helper.py using
-Python 3.14 with PyInstaller 6.22.0. Use --remote-zip for an offline build.
-Set HNG_REMOTE_SHA256 to the contents of target/remote/sha256 when compiling Setup.
-The app checks the embedded digest before starting the helper. The helper bundles
-the runtime, so the user needs OpenSSH but no Python installation.
+Touchscreen installation and updates run in-process in pure Rust (`hng-core::remote`), with no
+Python, PyInstaller, OpenSSH client, or `iproute2` dependency. Packaging unpacks the verified
+`harmony-remote-v<ver>.zip` archive into `Remote files/` next to `Hub files/` and Setup checks
+every file against `assets/remote-files.json` before use.
 
 ## Build and run
 
@@ -551,6 +558,21 @@ cargo build --release  # target/release/harmony-ng-setup(.exe), no console windo
 
 ### macOS
 
+For a local universal owner build, use the pinned setup runtime directory
+containing `setup-runtime-v4.0.2.zip`, Xcode and Python 3.11 or later.
+Run the following from `app/desktop` with both Rust Mac targets installed.
+Leave signing credentials unset for an ad hoc local build.
+
+```sh
+sh scripts/release-mac.sh --arch universal --runtime "$RUNTIME_DIR" --output dist
+```
+
+The package checks both architecture slices, the owner build mode and the
+runtime digests. Test the extracted application with `--preview` for a
+fictional Hub. Use `HNG_DEMO=install-run` with that flag for a real temporary
+archive created from synthetic settings. A local ad hoc build is for testing
+on the build Mac. Distribution requires separate signing and review.
+
 ```sh
 scripts/build-mac.sh                       # target/release/Harmony-NG Setup.app, signed ad hoc
 scripts/build-mac.sh --into <folder>       # and copies it into a Harmony-NG folder
@@ -563,8 +585,8 @@ A downloaded app opened where it was unpacked is run by macOS from a random read
 Translocation); `src/macos.rs` then asks the Security framework where the app really is and
 names the folder to `hng-core` (`HARMONY_NG_FOLDER`, which also lets anyone name it outright).
 The app logs the folder it found on stderr. On macOS it also has a menu bar: Quit (Command-Q)
-and an Edit menu for the text fields. USB goes through the system HID API (`hidapi`), as on
-Windows; no driver or permission prompt is needed.
+and an Edit menu for the text fields. USB uses the system HID API through `hidapi`. The app initializes it on the
+main thread before starting its USB worker.
 
 The bundle is not notarized: on another Mac the first open needs right-click > Open. Signing
 with a Developer ID and notarizing would remove that, and would be a step on the Apple

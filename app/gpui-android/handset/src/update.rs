@@ -3,6 +3,7 @@ use super::{
     package::{arm, digest},
     Package, Result, RELEASE,
 };
+use hng_core::remote::identity::parse_mfg_identity as identity;
 use std::{io::Write, path::Path, time::Duration};
 
 /// Every operation stays on the same owner-authenticated stream. The only
@@ -17,7 +18,7 @@ pub trait Connection {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Checked {
-    pub model: &'static str,
+    pub model: String,
     pub(crate) unit: String,
     pub(crate) ui: String,
     pub token: String,
@@ -76,84 +77,6 @@ set -- $(/data/busybox pidof remote_ui)
 [ "$#" = 1 ]
 /data/busybox sha256sum /proc/"$1"/exe /data/remote_ui /data/remote_sync"#;
 
-fn record<'a>(data: &mut &'a [u8]) -> Result<&'a [u8]> {
-    let (len, body) = data.split_at_checked(4).ok_or("identity")?;
-    let n = u32::from_be_bytes(len.try_into().map_err(|_| "identity")?) as usize;
-    if n > 4096 {
-        return Err("identity");
-    }
-    let (field, rest) = body.split_at_checked(n).ok_or("identity")?;
-    *data = rest;
-    let trim = |b: &u8| *b == 0 || b.is_ascii_whitespace();
-    let start = field.iter().take_while(|b| trim(b)).count();
-    let end = field[start..].iter().rev().take_while(|b| trim(b)).count();
-    Ok(&field[start..field.len() - end])
-}
-
-fn identity(bytes: &[u8]) -> Result<(&'static str, String)> {
-    let mut data = bytes
-        .get(0x9000..)
-        .and_then(|b| b.strip_prefix(b"harmony!"))
-        .or_else(|| bytes.strip_prefix(b"harmony!"))
-        .ok_or("identity")?;
-    let mut unit = None;
-    let mut skin = None;
-    for _ in 0..256 {
-        let name = record(&mut data)?;
-        if name.is_empty() {
-            break;
-        }
-        let value = record(&mut data)?;
-        match name {
-            b"skin" => skin = Some(value),
-            b"unitid" => unit = Some(value),
-            _ => {}
-        }
-        if skin.is_some() && unit.is_some() {
-            break;
-        }
-    }
-    let id = unit.ok_or("identity")?;
-    if id.len() != 21
-        || !id.iter().enumerate().all(|(i, c)| {
-            if i == 14 {
-                *c == b'-'
-            } else {
-                c.is_ascii_digit()
-            }
-        })
-    {
-        return Err("identity");
-    }
-    let value = std::str::from_utf8(skin.ok_or("identity")?).map_err(|_| "identity")?;
-    let model = if let Some(hex) = value
-        .strip_prefix("0x")
-        .or_else(|| value.strip_prefix("0X"))
-    {
-        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("identity");
-        }
-        u16::from_str_radix(hex, 16)
-    } else {
-        if !value.bytes().all(|b| b.is_ascii_digit()) {
-            return Err("identity");
-        }
-        value.parse::<u16>()
-    }
-    .map_err(|_| "identity")?;
-    let name = match model {
-        99 => "Touch",
-        100 => "Ultimate",
-        102 => "Ultimate One",
-        105 | 108 => "Ultimate Home",
-        111 => "Elite",
-        112 => "950",
-        116 => "Pro 2400",
-        _ => return Err("unsupported"),
-    };
-    Ok((name, digest(id)))
-}
-
 fn numbers(s: &str) -> Option<[u32; 3]> {
     let mut values = s.split('.');
     let mut next = || {
@@ -200,7 +123,7 @@ pub(crate) fn version(bytes: &[u8]) -> Result<[u32; 3]> {
     Ok(found)
 }
 
-fn identify(link: &mut impl Connection) -> Result<(&'static str, String)> {
+fn identify(link: &mut impl Connection) -> Result<(String, String)> {
     link.route()?;
     identity(&link.command(MFG, &[], READ).map_err(|_| "identity")?)
 }
@@ -302,7 +225,7 @@ pub fn install(
         .map_err(|_| "deploy")?;
     link.command(CHECK_INSTALLED, release.installed.as_bytes(), TRANSFER)
         .map_err(|_| "deploy")?;
-    if identify(link)? != (reviewed.model, reviewed.unit.clone()) {
+    if identify(link)? != (reviewed.model.clone(), reviewed.unit.clone()) {
         return Err("changed");
     }
     let reply = link
@@ -317,7 +240,7 @@ pub fn install(
 /// Check the *running* image as well as both files. A cable loss after commit
 /// must not cause a second install request.
 pub fn verify(link: &mut impl Connection, release: &Package, expected: &Checked) -> Result<()> {
-    if identify(link)? != (expected.model, expected.unit.clone()) {
+    if identify(link)? != (expected.model.clone(), expected.unit.clone()) {
         return Err("changed");
     }
     let result = link

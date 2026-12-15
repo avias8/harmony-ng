@@ -173,8 +173,12 @@ public final class HarmonyActivity extends NativeActivity {
         return getFilesDir().getUsableSpace();
     }
 
-    public HubUsb openHub(boolean prompt) {
-        return HubUsb.open(this, prompt);
+    public int countRemoteHid() {
+        return HubUsb.countRemotes(this);
+    }
+
+    public HubUsb openHid(boolean prompt, boolean remote) {
+        return HubUsb.open(this, prompt, remote);
     }
 
     public byte[] vault(String scope, String operation, String id, byte[] data) throws Exception {

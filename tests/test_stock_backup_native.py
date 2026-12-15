@@ -131,10 +131,15 @@ class FakeSSH:
                     status = 255
             else:
                 program = stock.NATIVE_TAR[len(self.probes) % len(stock.NATIVE_TAR)]
-                assert cmd == f"cd / && {program} -cf - dev/null"
+                assert cmd == stock.tar_probe(program)
+                assert "dev/null" not in cmd and 'test -f "$sample"' in cmd
                 self.probes.append(program)
                 status = self.probe or (127 if program != self.available else 0)
                 content = b"" if status else bytes(1536)
+                if self.error == "probe_warning":
+                    err = b"skipped member"
+                if self.error == "empty_probe":
+                    content = bytes(1024)
         if isinstance(status, Exception):
             raise status
         return subprocess.CompletedProcess(argv, status, content, err)
@@ -256,6 +261,13 @@ class NativeBackupTests(unittest.TestCase):
         self.mock.error = "diagnostic"
         self.assertIn("Archive command failed", self.cli())
         self.no_archive()
+
+    def test_probe_rejects_warnings_and_end_blocks_only(self):
+        for self.mock.error in ("probe_warning", "empty_probe"):
+            self.mock.probes.clear()
+            self.assertIn("No working built-in", self.cli("--check-native"))
+            self.assertEqual(self.mock.probes, list(stock.NATIVE_TAR))
+            self.assertEqual(self.mock.copies, 0)
 
     def test_read_only_preflight_writes_nothing(self):
         self.assertIn("No backup was made", self.cli("--check-native", expect=0))

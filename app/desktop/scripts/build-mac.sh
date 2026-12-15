@@ -2,6 +2,7 @@
 # Builds the setup app as a macOS app bundle: target/release/Harmony-NG Setup.app.
 #
 #   scripts/build-mac.sh                       release build for host arch, signed ad hoc
+#   scripts/build-mac.sh --owner-setup --arch universal  existing owner keys, both CPUs
 #   scripts/build-mac.sh --arch x86_64         cross-compile / build Intel (x86_64) bundle
 #   scripts/build-mac.sh --into <dir>          and copies the bundle into a Harmony-NG folder
 #   scripts/build-mac.sh --open                and opens it (from the folder, with --into)
@@ -18,32 +19,49 @@ while [ $# -gt 0 ]; do
     --arch) arch=${2:?missing arch}; shift 2 ;;
     --into) into=${2:?missing dir}; shift 2 ;;
     --open) open_it=1; shift ;;
-    *) echo "usage: $0 [--owner-setup] [--arch arm64|x86_64] [--into <harmony-ng folder>] [--open]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--owner-setup] [--arch arm64|x86_64|universal] [--into <harmony-ng folder>] [--open]" >&2; exit 2 ;;
   esac
 done
 case "$arch" in
   arm64) rust_target=aarch64-apple-darwin ;;
   x86_64) rust_target=x86_64-apple-darwin ;;
-  *) echo "unsupported macOS arch '$arch' (expected arm64 or x86_64)" >&2; exit 2 ;;
+  universal)
+    [ -n "$owner_setup" ] || { echo "Use --owner-setup for a universal build" >&2; exit 2; }
+    ;;
+  *) echo "unsupported macOS arch '$arch' (expected arm64, x86_64 or universal)" >&2; exit 2 ;;
 esac
 export MACOSX_DEPLOYMENT_TARGET=12.0
 
 # GPUI 0.3 uses NoopTextSystem on macOS without this platform feature.
 features=gpui_platform/font-kit
 if [ -n "$owner_setup" ]; then
-  : "${HNG_REMOTE_SHA256:?Pin the final update-only helper before building owner Setup}"
   export HNG_EXISTING_REMOTES_ONLY=1
   features=$features,owner-setup
 fi
-cargo build --release --locked --target "$rust_target" --features "$features"
+build_setup() {
+  cargo build --release --locked --bin harmony-ng-setup --target "$1" --features "$features"
+}
+if [ "$arch" = universal ]; then
+  build_setup aarch64-apple-darwin
+  build_setup x86_64-apple-darwin
+else
+  build_setup "$rust_target"
+fi
+target_dir=${CARGO_TARGET_DIR:-target}
 app="target/release/Harmony-NG Setup.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "target/$rust_target/release/harmony-ng-setup" "$app/Contents/MacOS/harmony-ng-setup"
-actual_arch=$(lipo -archs "$app/Contents/MacOS/harmony-ng-setup" 2>/dev/null || echo "$arch")
-if [ "$actual_arch" != "$arch" ]; then
-  echo "expected $arch binary in $app, got '$actual_arch'" >&2
-  exit 1
+exe="$app/Contents/MacOS/harmony-ng-setup"
+if [ "$arch" = universal ]; then
+  lipo -create "$target_dir/aarch64-apple-darwin/release/harmony-ng-setup" \
+    "$target_dir/x86_64-apple-darwin/release/harmony-ng-setup" -output "$exe"
+  case "$(lipo -archs "$exe")" in
+    "x86_64 arm64"|"arm64 x86_64") ;;
+    *) echo "Expected Intel and Apple silicon slices" >&2; exit 1 ;;
+  esac
+else
+  cp "$target_dir/$rust_target/release/harmony-ng-setup" "$exe"
+  [ "$(lipo -archs "$exe")" = "$arch" ] || { echo "Expected $arch" >&2; exit 1; }
 fi
 cp macos/Info.plist "$app/Contents/Info.plist"
 

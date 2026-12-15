@@ -350,18 +350,28 @@ impl Write for Capture<'_> {
     }
 }
 
+// BusyBox can skip the dev/null device with exit 0 and a warning. Use a
+// readable regular member, even on stock images without an etc/hosts file.
+// Keep the test independent of stat, find, writable storage and owner data.
+fn tar_probe(tool: &str) -> String {
+    format!(
+        "cd / && for sample in etc/hosts etc/issue proc/version; do \
+         if test -f \"$sample\" && test ! -L \"$sample\" && test -r \"$sample\"; then \
+         {tool} -cf - \"$sample\"; exit $?; fi; done; exit 1"
+    )
+}
+
 fn native_tar(remote: &mut dyn Remote) -> Result<Option<&'static str>, Error> {
     for tool in TAR {
-        // A real stream over the same SSH channel family as the capture. No
-        // dependence on /etc/hosts, shell symlinks or a writable temp folder.
-        let command = format!("cd / && {tool} -cf - dev/null");
+        let command = tar_probe(tool);
         let mut sink = Limited::new(io::sink(), 64 * 1024);
         let result = remote.exec_to(&command, &mut sink, WAIT, &mut |_| {});
         if sink.overflow {
             return Err(Error::Archive);
         }
         let (code, err) = result?;
-        if status(code)? && err.is_empty() && sink.left < 64 * 1024 {
+        let size = 64 * 1024 - sink.left;
+        if status(code)? && err.is_empty() && size >= 1536 && size % 512 == 0 {
             return Ok(Some(tool));
         }
     }

@@ -6,6 +6,7 @@ publish = false
 license = "MIT"
 
 [dependencies]
+hng-core.workspace = true
 sha2 = "0.10"
 tar = "0.4"
 tempfile = "3"
