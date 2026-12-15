@@ -67,6 +67,12 @@ pub enum Error {
     Metadata,
     #[error("One or more items cannot be copied safely with the Hub’s file tools.")]
     Unsupported,
+    #[error("The Hub could not list all settings. Check access to the settings folders and retry.")]
+    Enumeration,
+    #[error("The Hub could not read file details for a complete settings backup.")]
+    FileMetadata,
+    #[error("The Hub could not finish creating the archive. Keep the Hub connected and retry.")]
+    ArchiveRead,
     #[error("The Hub could not read all of its settings. No complete archive was received.")]
     Read,
     #[error("The settings changed during the copy. Wait for the Hub to be idle and retry.")]
@@ -485,7 +491,7 @@ fn capture_settings(
         }
         let (code, err) = result?;
         if !status(code)? || !err.is_empty() {
-            return Err(Error::Read);
+            return Err(Error::ArchiveRead);
         }
         (method, None)
     } else {

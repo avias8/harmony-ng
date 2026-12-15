@@ -203,7 +203,7 @@ fn cleanup_never_hides_capture_failure_or_returns_approval() {
         (Case::Truncated, Error::Archive),
         (Case::Interrupted, Error::Connection),
         (Case::LateSwitch, Error::Identity),
-        (Case::Stderr, Error::Read),
+        (Case::Stderr, Error::ArchiveRead),
     ] {
         let mut hub = Hub::new(case);
         hub.cleanup_fails = true;

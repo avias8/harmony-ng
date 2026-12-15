@@ -14,6 +14,14 @@ pub enum Case {
     #[cfg(test)]
     ShortList,
     #[cfg(test)]
+    CutAtRecord,
+    #[cfg(test)]
+    FindDenied,
+    #[cfg(test)]
+    NoPrint0,
+    #[cfg(test)]
+    StatDenied,
+    #[cfg(test)]
     LostMetadata,
     #[cfg(test)]
     EmptyArchive,
@@ -156,6 +164,15 @@ impl Remote for Synthetic {
                     ..Default::default()
                 });
             }
+            #[cfg(test)]
+            if self.case == Case::StatDenied {
+                return Ok(Output {
+                    status: Some(126),
+                    ..Default::default()
+                });
+            }
+            #[cfg(test)]
+            assert!(!matches!(self.case, Case::CutAtRecord | Case::FindDenied));
             if self.case == Case::NoMetadata {
                 return Ok(Output {
                     status: Some(127),
@@ -222,6 +239,10 @@ impl Remote for Synthetic {
                 self.case,
                 Case::ReadDenied
                     | Case::ShortList
+                    | Case::CutAtRecord
+                    | Case::FindDenied
+                    | Case::NoPrint0
+                    | Case::StatDenied
                     | Case::LostMetadata
                     | Case::BadList
                     | Case::ShortFile
@@ -246,6 +267,19 @@ impl Remote for Synthetic {
             }
         } else if cmd == local_tar::LIST {
             #[cfg(test)]
+            match self.case {
+                Case::CutAtRecord => {
+                    out.write_all(b"cache\0cache/icon\0data\0")
+                        .map_err(SshError::Local)?;
+                    return Ok((Some(0), vec![]));
+                }
+                Case::FindDenied => {
+                    return Ok((Some(1), b"find: data/-print0: Permission denied".to_vec()))
+                }
+                Case::NoPrint0 => return Ok((Some(1), b"find: unrecognized: -print0".to_vec())),
+                _ => {}
+            }
+            #[cfg(test)]
             if self.case == Case::ReadDenied {
                 return Ok((Some(127), vec![]));
             }
@@ -262,6 +296,7 @@ impl Remote for Synthetic {
             if self.case == Case::BadList {
                 bytes.extend_from_slice(b"data/../elsewhere\0");
             }
+            bytes.extend_from_slice(b"HNG-END\n");
         } else if cmd.contains(" && for f in * .[!.]* ..?*;") {
             #[cfg(test)]
             if self.case == Case::ReadDenied {

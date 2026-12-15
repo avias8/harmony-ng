@@ -4,7 +4,10 @@
 use super::*;
 use std::collections::BTreeMap;
 
-pub(super) const LIST: &str = "cd / && find cache data -print0";
+// A clean exit alone cannot distinguish a complete list from a stream cut
+// between names. The shell emits this marker only after find succeeds.
+pub(super) const LIST: &str = "cd / && find cache data -print0 && echo HNG-END";
+const LIST_END: &[u8] = b"\0HNG-END\n";
 const MAX_LIST: u64 = 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
 
@@ -85,7 +88,7 @@ impl Member {
             return Err(if out.status == Some(127) && out.stdout.is_empty() {
                 Error::Metadata
             } else {
-                Error::Read
+                Error::FileMetadata
             });
         }
         // Some stock stat versions echo unsupported format directives.
@@ -94,7 +97,7 @@ impl Member {
             if out.stdout.contains(&b'%') || out.stdout.contains(&b'?') {
                 Error::Metadata
             } else {
-                Error::Read
+                Error::FileMetadata
             }
         })?;
         if !m.directory() && (m.mode & 0o170000 != 0o100000 || m.links != 1 || m.size > MAX_BYTES) {
@@ -127,15 +130,15 @@ fn children(remote: &mut dyn Remote, dir: &Member) -> Result<Vec<Member>, Error>
         return Err(if code == Some(127) && sink.inner.is_empty() {
             Error::Tools
         } else {
-            Error::Read
+            Error::Enumeration
         });
     }
     // An incomplete response is not proof of a missing tool.
-    let listing = sink.inner.strip_suffix(&[0]).ok_or(Error::Read)?;
+    let listing = sink.inner.strip_suffix(&[0]).ok_or(Error::Enumeration)?;
     if listing.is_empty() {
         return Ok(vec![]);
     }
-    let names = listing.strip_suffix(&[0]).ok_or(Error::Read)?;
+    let names = listing.strip_suffix(&[0]).ok_or(Error::Enumeration)?;
     let mut children = Vec::new();
     for name in names.split(|b| *b == 0) {
         if name.contains(&b'/') || children.len() >= MAX_ENTRIES {
@@ -179,14 +182,14 @@ fn checked_metadata(
             inventory
                 .get(&Member(p.into()))
                 .filter(|m| m.directory())
-                .ok_or(Error::Read)?,
+                .ok_or(Error::FileMetadata)?,
         )
     } else {
         None
     };
     let info = name.metadata(remote).map_err(|error| {
         if error == Error::Metadata && !inventory.is_empty() {
-            Error::Read
+            Error::FileMetadata
         } else {
             error
         }
@@ -205,26 +208,38 @@ fn inventory(remote: &mut dyn Remote) -> Result<Inventory, Error> {
     }
     let (code, err) = stream?;
     if !status(code)? {
-        if matches!(code, Some(1 | 2 | 126 | 127)) && sink.inner.is_empty() {
+        // Only a missing find or unsupported -print0 justifies switching
+        // to shell enumeration. A failed directory read is a hard stop.
+        let unsupported = matches!(code, Some(1 | 2))
+            && err.split(|b| *b == b'\n').next().is_some_and(|line| {
+                line.starts_with(b"find: unrecognized: -print0")
+                    || line.starts_with(b"find: unknown predicate '-print0'")
+                    || line.starts_with(b"find: invalid predicate '-print0'")
+            });
+        if (code == Some(127) || unsupported) && sink.inner.is_empty() {
             return enumerate(remote);
         }
-        return Err(Error::Read);
+        return Err(Error::Enumeration);
     }
     if !err.is_empty() {
-        return Err(Error::Read);
+        return Err(Error::Enumeration);
     }
-    let names = sink.inner.strip_suffix(&[0]).ok_or(Error::Read)?;
+    let names = sink
+        .inner
+        .strip_suffix(LIST_END)
+        .ok_or(Error::Enumeration)?;
+    // Confirm both roots before querying stat. Missing metadata must never
+    // hide a missing root or a truncated enumeration.
+    for root in [b"cache".as_slice(), b"data"] {
+        if !names.split(|b| *b == 0).any(|name| name == root) {
+            return Err(Error::Folders);
+        }
+    }
     let mut inventory = Inventory::new();
     for name in names.split(|b| *b == 0) {
         let name = Member::checked(name)?;
         let info = checked_metadata(&inventory, &name, remote)?;
         inventory.insert(name, info);
-    }
-    if !["cache", "data"]
-        .iter()
-        .all(|root| inventory.contains_key(&Member((*root).into())))
-    {
-        return Err(Error::Folders);
     }
     Ok(inventory)
 }
