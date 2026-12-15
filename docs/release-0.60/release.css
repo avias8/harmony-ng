@@ -841,6 +841,14 @@ footer {
 }
 .foot-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 
+@media (max-width: 1020px) {
+  .edition, .topnav .hide-sm { display: none; }
+}
+@media (max-width: 370px) {
+  .bar .brand img { display: none; }
+  .bar .topnav { gap: 8px; }
+  .bar .nav-cta { padding: 7px 9px; }
+}
 @media (max-width: 900px) {
   .grid-3, .remaining-box, .eco-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .eco-strip { grid-template-columns: 1fr; }
