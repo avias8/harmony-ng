@@ -41,7 +41,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 > [!NOTE]
 > **Upstream snapshot · 15 December 2026**
 >
-> Fork main includes [`iranl/harmony-ng` through `9fc75408`](https://github.com/iranl/harmony-ng/commit/9fc7540869bb453c0d7e0907840d5ada02df2d05), including the device command editor ([#545](https://github.com/iranl/harmony-ng/pull/545)) and complete activity previews ([#591](https://github.com/iranl/harmony-ng/pull/591)). The [upstream roadmap](docs/ROADMAP.md) is at 0.61. The downloadable fork builds are still **0.60.0 Preview 2**.
+> Fork main includes [`iranl/harmony-ng` through `6a7911d5`](https://github.com/iranl/harmony-ng/commit/6a7911d55c4e263de28dafcce64e72c6cb3a653f), including the device command editor ([#545](https://github.com/iranl/harmony-ng/pull/545)) and complete activity previews ([#591](https://github.com/iranl/harmony-ng/pull/591)). The [upstream roadmap](docs/ROADMAP.md) is at 0.62. The downloadable fork builds are still **0.60.0 Preview 2**.
 >
 > [Compare the current branches](https://github.com/iranl/harmony-ng/compare/main...avias8:main) to check for newer commits.
 >

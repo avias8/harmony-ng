@@ -1,4 +1,4 @@
-// Hub-served browser only. No hardware, network, or real credentials.
+// Legacy web client from android-app/. No hardware, network, or real credentials.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';

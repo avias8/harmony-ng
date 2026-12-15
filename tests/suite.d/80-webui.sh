@@ -48,6 +48,10 @@ webui_node_test test_webui_hub_update_state.mjs
 webui_node_test test_webui_update_banner.mjs
 # Plugin devices: boolean config fields are checkboxes, default commands keep irKeyCode / irWhen
 webui_node_test test_webui_plugin_fields.mjs
+webui_node_test test_webui_plugin_library.mjs
+webui_node_test test_webui_android_plugins.mjs
+webui_node_test test_webui_matter_keys.mjs
+webui_node_test test_webui_android_matter_keys.mjs
 webui_node_test test_webui_network_pairing.mjs
 webui_node_test test_webui_legacy_network_pairing.mjs
 # Device setup page: the Bluetooth pairing poll follows pairing mode, the PIN prompt asks again on a bad entry
