@@ -338,9 +338,9 @@ To explore without hardware, run `"Harmony-NG Setup.exe" --preview` in Command P
 
 ### Linux Setup and Companion
 
-**0.60.0 Preview 2** runs on Intel/AMD and ARM64. Choose one download below. The combined package includes both apps.
+**0.60.0 Preview 2 revision 2** (`0.60.0~preview2-2`) runs on Intel/AMD and ARM64. Choose one download below. The combined package includes both apps.
 
-- **Setup** requires existing owner access and a matching trusted-hosts file. Native TAR, existing BusyBox and verified local TAR run first. Only missing capabilities can trigger **Allow once** for a temporary tool in RAM. Unconfirmed removal blocks installation. Stock touchscreen conversion is disabled.
+- **Setup** is now a unified end-to-end pure-Rust Setup build matching Windows and Mac (see the [visual walkthrough](docs/DESKTOP_SETUP_GUIDE.md)): USB detection, optional in-app stock firmware updates, 2.4 GHz Wi-Fi setup, automatic Ed25519 owner key creation and USB SSH enablement, verified `/cache` & `/data` backup with confirmation checkpoint, Linux 6.18 switch, and Harmony-NG `4.0.2` deployment, plus upgrades and management for existing Harmony-NG v4 Hubs. Keep the TAR and SHA-256 together. Physical USB, recovery, touchscreen updates and Matter commissioning still need hardware checks.
 - **Setup** can retry or cancel a backup and restore a verified Logitech settings export to the same Hub. Keep the original TAR and SHA-256 files together. Older exports without a unit tag cannot be selected automatically.
 - **Companion** adds Matter bridge installation, Apple Home and Google Home pairing guidance, a full plugin library and READYWARE JSON import.
 - **Sign-in** is separate for each app. Both support one-time access if Linux Secret Service is unavailable.

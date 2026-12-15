@@ -6,8 +6,8 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 
 > [!NOTE]
 > **Full Setup vs. Owner-Setup Preview Builds:**
-> - **Full Setup** — published on [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) for **Windows x64** (`Harmony-NG-Setup-0.60.0-windows-x64.zip`) and **macOS Universal build 12** (`Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip`), or built from source with `cargo run --manifest-path app/desktop/Cargo.toml --bin harmony-ng-setup` — supports factory/stock Hubs end to end, including USB SSH enablement, automatic owner key creation, and in-app stock firmware updates.
-> - **Owner-Setup Preview builds** (`--features owner-setup`, used for Linux packages and owner-only CI builds) require a Hub that already accepts your existing owner SSH key and trusted-hosts record.
+> - **Full Setup** — published on [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) for **Windows x64** (`Harmony-NG-Setup-0.60.0-windows-x64.zip`), **macOS Universal build 12** (`Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip`), and **Linux `x86_64` / `aarch64` revision 2** (`harmony-ng-desktop-*.deb` / `Harmony-NG-Linux-*.tar.gz`), or built from source with `cargo run --manifest-path app/desktop/Cargo.toml --bin harmony-ng-setup` — supports factory/stock Hubs end to end, including USB SSH enablement, automatic owner key creation, and in-app stock firmware updates.
+> - **Owner-Setup Preview builds** (`--features owner-setup`, used for owner-only CI builds) require a Hub that already accepts your existing owner SSH key and trusted-hosts record.
 
 ---
 
@@ -24,6 +24,7 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 Download a prebuilt unified end-to-end package from [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) and extract the complete ZIP into a private folder:
 - **Windows x64:** [`Harmony-NG-Setup-0.60.0-windows-x64.zip`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip) ([SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-windows-x64.zip.sha256))
 - **macOS Universal (`arm64` + `x86_64`, unnotarized):** [`Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip) ([SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Setup-0.60.0-build12-macOS-universal-unnotarized.zip.sha256))
+- **Linux (`x86_64` & `aarch64`, `0.60.0~preview2-2`):** [`harmony-ng-desktop-amd64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-amd64.deb) · [`Harmony-NG-Linux-x86_64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Linux-x86_64.tar.gz) · [`harmony-ng-desktop-arm64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/harmony-ng-desktop-arm64.deb) · [`Harmony-NG-Linux-aarch64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Linux-aarch64.tar.gz) ([`SHA256SUMS.txt`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/SHA256SUMS.txt))
 
 Or run directly from a repository checkout (with bundled `Hub files/` next to the binary or in the checkout):
 

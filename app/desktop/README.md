@@ -74,7 +74,7 @@ sign in, manage remembered devices or forget a local account. Read the
 [client integration notes](../../docs/MAC_HUB_ACCOUNT_HANDOFF.md). These additions
 are separate from the published preview.
 
-**Published `0.60.0` Windows & Mac Setup builds are unified end-to-end builds** (see the [Desktop Setup Walkthrough](../../docs/DESKTOP_SETUP_GUIDE.md)): they support factory/stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. CI [owner-setup builds](WINDOWS_RELEASE.md) (`--features owner-setup`) and Linux packages continue to require an existing owner key over SSH.
+**Published `0.60.0` Windows, Mac, and Linux Setup builds are unified end-to-end builds** (see the [Desktop Setup Walkthrough](../../docs/DESKTOP_SETUP_GUIDE.md)): they support factory/stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. CI [owner-setup builds](WINDOWS_RELEASE.md) (`--features owner-setup`) continue to require an existing owner key over SSH.
 
 **Mac Setup is experimental.** The original upgrade-only Apple Preview
 does not poll USB. [Universal build 12](../../README.md#windows--mac-setup) is the full unified end-to-end build for standard Hubs on Logitech firmware (skins 97 and 106), replacing the earlier owner-only build 11.
