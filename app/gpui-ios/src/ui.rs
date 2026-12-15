@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use crate::assets;
+use crate::platform_actions::{control, Control};
 use crate::hub::Activity;
 use crate::theme::{self, size};
 
@@ -17,39 +18,47 @@ pub fn icon(name: &'static str, px_size: f32, color: Hsla) -> Svg {
 }
 
 pub fn screen_title(text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into();
     div()
+        .children(control(&text, Control::Heading))
         .text_size(px(size::SCREEN_TITLE))
         .line_height(px(34.))
         .font_weight(FontWeight::MEDIUM)
-        .child(text.into())
+        .child(text)
 }
 
 pub fn subtitle(text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into();
     div()
+        .children(control(&text, Control::Text))
         .text_size(px(size::BODY))
         .text_color(theme::muted())
-        .child(text.into())
+        .child(text)
 }
 
 /// 14 px, primary, above a group.
 pub fn section_label(text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into();
     div()
+        .children(control(&text, Control::Heading))
         .pt_2()
         .text_size(px(size::SECTION))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::accent())
-        .child(text.into())
+        .child(text)
 }
 
 pub fn error_text(text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into();
     div()
+        .children(control(&text, Control::Text))
         .flex()
         .items_center()
         .gap_2()
         .text_size(px(size::BODY))
         .text_color(theme::error())
-        .child(icon("alert", 18., theme::error()))
-        .child(text.into())
+        .child(icon("alert", 18., theme::error()).flex_none())
+        .child(div().flex_1().min_w_0().child(text))
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +77,17 @@ pub fn button(
     label: impl Into<SharedString>,
     tone: Tone,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    named_button(id, label.clone(), tone, &label)
+}
+
+pub fn named_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    tone: Tone,
+    name: &str,
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
     let (bg, fg) = match tone {
         Tone::Filled => (theme::accent(), theme::on_accent()),
         Tone::Tonal => (theme::key(), theme::text()),
@@ -87,7 +107,8 @@ pub fn button(
         .text_size(px(size::BODY + 1.))
         .font_weight(FontWeight::MEDIUM)
         .active(|s| s.opacity(0.75))
-        .child(label.into())
+        .children(control(name, Control::Button))
+        .child(label)
 }
 
 /// A round icon button, 48 px.
@@ -99,6 +120,11 @@ pub fn round_button(
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .children(control(match icon_name {
+            "more" => "Hub details", "sliders" => "Edit", "power" => "Power",
+            "chevron-left" => "Back", "close" => "Close", "fix" => "Help",
+            value => value,
+        }, Control::Button))
         .size(px(48.))
         .flex_none()
         .flex()

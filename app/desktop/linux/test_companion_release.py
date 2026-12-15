@@ -71,6 +71,12 @@ class PlanningTests(unittest.TestCase):
                 info = plistlib.loads((folder / "Info.plist").read_bytes())
                 self.assertEqual(info["CFBundleShortVersionString"], setup)
 
+    def test_unified_preview_revision(self):
+        self.assertEqual(package.versions("2", "1"), ("0.60.0-preview.2", "0.60.0~preview2-1"))
+        for args in [("", "1"), ("1", "1"), ("2", "01"), ("2", "2")]:
+            with self.assertRaises(ValueError):
+                package.versions(*args)
+
     def test_versions_and_staged_metadata(self):
         version = package.VERSION
         self.assertEqual(package.versions(""), (version, version + "~dev"))

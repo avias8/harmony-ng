@@ -21,7 +21,7 @@ import upgrade_runtime as runtime
 
 RUNTIME_SHA256 = "1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc"
 NAMES = ("harmony-ng-setup", "harmony-ng-companion")
-VERSION = runtime.setup.VERSION + "~preview2"
+VERSION = runtime.setup.VERSION + "~preview2-1"
 RULE = "70-harmony-ng.rules"
 
 
@@ -35,7 +35,7 @@ def payload(path):
 def validate(path):
     for name in NAMES:
         native(path / name)
-    subprocess.run([path / NAMES[0], "--check-bundle", "--require-stock-hub", "--require-stock-remote"],
+    subprocess.run([path / NAMES[0], "--check-bundle", "--require-owner-setup"],
                    check=True, timeout=60)
     companion = (DESKTOP / "assets/companion-version.txt").read_text("ascii").strip()
     for name, expected in zip(NAMES, (f"Harmony-NG Setup {runtime.setup.VERSION}",

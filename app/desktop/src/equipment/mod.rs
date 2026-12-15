@@ -145,6 +145,30 @@ impl Panel {
         }
         panel
     }
+    #[cfg(target_os = "android")]
+    pub fn android_back(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_some() { return; }
+        match &mut self.screen {
+            Screen::Overview => cx.emit(Event::Close),
+            Screen::Input(e) if e.discard => { e.discard = false; cx.notify(); }
+            Screen::Input(e) if e.page == input::Page::Assign && !e.blocked => {
+                e.page = input::Page::Photo;
+                cx.notify();
+            }
+            Screen::Input(e) if e.draft.dirty() && !e.blocked => {
+                e.discard = true;
+                cx.notify();
+            }
+            Screen::Models(..) => self.browse(None, cx),
+            Screen::Review(..) if self.model_list.is_some() => {
+                if let Some((brand, models)) = self.model_list.take() {
+                    self.go(Screen::Models(brand, models), cx);
+                }
+            }
+            _ if self.devices.is_none() && self.hands.is_none() => self.reload(cx),
+            _ => self.go(Screen::Overview, cx),
+        }
+    }
     pub fn changed(&self) -> bool {
         self.changed
     }
@@ -274,6 +298,27 @@ impl Panel {
             },
         );
     }
+    #[cfg(target_os = "android")]
+    fn import_readyware(&mut self, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let Some(bytes) = hng_android_platform::interact(
+                "file:4000000", "READYWARE JSON", &[]
+            ).await else { return };
+            let _ = this.update(cx, |panel, cx| {
+                if panel.generation != generation || !matches!(panel.screen, Screen::Overview)
+                    || panel.busy.is_some() { return; }
+                panel.work("Checking infrared commands…", cx,
+                    move |_| Profile::readyware_bytes(&bytes),
+                    |panel, profile, cx| {
+                        panel.name.update(cx, |f, cx| f.set_text("Infrared device", cx));
+                        let selected = vec![true; profile.commands.len()];
+                        panel.go(Screen::Review(profile, selected), cx);
+                    });
+            });
+        }).detach();
+    }
+
     #[cfg(target_os = "linux")]
     fn import_readyware(&mut self, cx: &mut Context<Self>) {
         let picker = cx.prompt_for_paths(gpui::PathPromptOptions {

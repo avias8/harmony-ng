@@ -9,8 +9,28 @@ use p::api::{Call, Method, TIMEOUT};
 use serde_json::json;
 const BAD: &str = "Check the Hub, remote and administrator access, then reopen the mapper.";
 const STALE: &str = "The Hub, remote or assignments changed. Reopen the mapper before saving.";
-const LOST: &str = "Save could not be confirmed. Reopen the mapper to check what was saved.";
+const LOST: &str = "Save not confirmed. Use Check Hub to read the map without sending it again.";
 use crate::mapper::matter::MATTER;
+
+// The plugin transport deliberately only accepts static API paths. Keep the
+// route allowlist closed and match the same slot for loading and saving.
+pub(super) fn paths(kind: r::Kind) -> Result<(&'static str, &'static str)> {
+    macro_rules! rf {
+        ($slot:literal) => {
+            (
+                concat!("/api/rf-mapping?slot=", $slot),
+                concat!("/api/rf-mapping-save?slot=", $slot),
+            )
+        };
+    }
+    match kind {
+        r::Kind::Ps3 => Ok(("/api/remote-mapping", "/api/remote-mapping-save")),
+        r::Kind::Rf { slot: slot @ 1..=6 } => {
+            Ok([rf!(1), rf!(2), rf!(3), rf!(4), rf!(5), rf!(6)][usize::from(slot) - 1])
+        }
+        _ => Err(BAD.into()),
+    }
+}
 
 #[derive(Clone, PartialEq)]
 pub enum Tab {
@@ -18,6 +38,13 @@ pub enum Tab {
     Matter,
     Devices,
 }
+#[derive(Clone, Copy, PartialEq)]
+pub enum Page {
+    Photo,
+    Keys,
+    Assign,
+}
+
 #[derive(Clone)]
 pub struct Editor {
     pub draft: Draft,
@@ -26,15 +53,16 @@ pub struct Editor {
     pub tab: Tab,
     pub discard: bool,
     pub blocked: bool,
+    pub page: Page,
 }
 
 pub(super) use crate::mapper::matter::{matter_device, targets};
 impl Editor {
     pub fn load(link: &Link, remote: &Remote) -> Result<Self> {
-        if remote.kind != r::Kind::Ps3 {
+        if !crate::mapper::supported(remote) {
             return Err(BAD.into());
         }
-        let status = link.get("/api/status")?;
+        let status = link.pin_panel()?;
         let unit = Source::unit_id(&status).ok_or(BAD)?.to_owned();
         if !Source::admin_for(&status, &unit) || !link.matches_unit(&unit) {
             return Err(BAD.into());
@@ -52,19 +80,28 @@ impl Editor {
             let cmds:Vec<_>=(1..=6).map(|i|json!({"name":format!("Button{i}"),"keyCode":format!("PLUGIN:harmony-matter:Button{i}")})).collect();
             hub.devices.push(crate::model::Device::from_row(json!({"id":"demo-matter","plugin":MATTER,"name":"Matter buttons","hideOnRemote":true,"commands":cmds})).unwrap());
         }
-        let mut source =
-            Source::read(remote, &link.get("/api/bt-status")?).map_err(|e| e.message())?;
+        let status_path = if remote.kind == r::Kind::Ps3 {
+            "/api/bt-status"
+        } else {
+            "/api/rf/status"
+        };
+        let mut source = Source::read(remote, &link.get(status_path)?).map_err(|e| e.message())?;
         let plugins = link.get("/api/plugins")?;
         source.installed(&plugins).map_err(|e| e.message())?;
-        let map = link.get("/api/remote-mapping")?;
+        let map = link.get(paths(remote.kind)?.0)?;
         let mut draft = Draft::open(remote.clone(), source, map, &hub).map_err(|e| e.message())?;
         draft.plugins = Source::plugin_state(&plugins).map_err(|e| e.message())?;
         draft.plugins.matter_ready |= link.demo;
         Ok(Self {
+            tab: if matches!(draft.scope, crate::mapper::Scope::Device(_)) {
+                Tab::Devices
+            } else {
+                Tab::Activities
+            },
             draft,
             hub,
             unit,
-            tab: Tab::Activities,
+            page: Page::Photo,
             discard: false,
             blocked: false,
         })
@@ -93,6 +130,7 @@ impl Editor {
         {
             return Err(STALE.into());
         }
+        let (read, write) = paths(self.draft.remote.kind)?;
         let body = self.draft.map.to_string();
         if !Source::admin_for(&link.get("/api/status")?, &self.unit) {
             return Err(STALE.into());
@@ -100,19 +138,39 @@ impl Editor {
         let reply = link
             .call(Call {
                 method: Method::Post,
-                path: "/api/remote-mapping-save",
+                path: write,
                 body: Some(body),
                 timeout: TIMEOUT,
             })
             .map_err(|_| LOST)?;
         if reply["ok"].as_bool() != Some(true)
-            || link.get("/api/remote-mapping").map_err(|_| LOST)? != self.draft.map
-            || Source::unit_id(&link.get("/api/status").map_err(|_| LOST)?)
-                != Some(self.unit.as_str())
+            || link.get(read).map_err(|_| LOST)? != self.draft.map
+            || !Source::admin_for(&link.get("/api/status").map_err(|_| LOST)?, &self.unit)
         {
             return Err(LOST.into());
         }
         Ok(())
+    }
+    // Reconciliation is GET-only, even when the first POST never reached the Hub.
+    fn reconcile(&self, link: &Link) -> Result<Self> {
+        let mut fresh = Self::load(link, &self.draft.remote)?;
+        if self.unit != fresh.unit || self.draft.source != fresh.draft.source {
+            return Err(STALE.into());
+        }
+        if fresh.draft.map != self.draft.map {
+            return Err("The Hub has a different map. Return to Remotes and review it before editing again.".into());
+        }
+        fresh.draft.scope = self.draft.scope.clone();
+        fresh.draft.target = self.draft.target.clone();
+        fresh.draft.selected = self.draft.selected.clone();
+        fresh.draft.saved = true;
+        fresh.tab = self.tab.clone();
+        fresh.page = self.page;
+        Ok(fresh)
+    }
+    pub fn select(&mut self, key: &str) {
+        self.draft.selected = key.into();
+        self.page = Page::Assign;
     }
     pub fn label(&self, k: &str) -> String {
         if let Some(s) = self
@@ -125,7 +183,12 @@ impl Editor {
         {
             return s.clone();
         }
+        if let Some(label) = self.draft.remote.display_model().companion_home_label(k) {
+            return label.into();
+        }
         match k {
+            "WatchTVActivity" => "Watch TV activity".into(),
+            "Dvr" => "DVR".into(),
             "select" => "Enter".into(),
             "selectbutton" => "Select".into(),
             "home" => "PS".into(),
@@ -207,6 +270,21 @@ impl Panel {
             }
         }
     }
+    pub(super) fn check_input(&mut self, cx: &mut Context<Self>) {
+        let Screen::Input(e) = &self.screen else {
+            return;
+        };
+        if !e.blocked {
+            return;
+        }
+        let pending = e.clone();
+        self.work(
+            "Reading the full map…",
+            cx,
+            move |link| pending.reconcile(&link),
+            |s, reviewed, cx| s.go(Screen::Input(Box::new(reviewed)), cx),
+        );
+    }
     pub(super) fn save_input(&mut self, cx: &mut Context<Self>) {
         let Screen::Input(e) = &mut self.screen else {
             return;
@@ -239,6 +317,90 @@ mod tests {
         let link = Link::preview(vec![], vec![p::PS3_BD_REMOTE_ID.into()]);
         let remote = link.remotes().unwrap().list.ps3.unwrap();
         (link, remote)
+    }
+    #[test]
+    fn radio_slot_routes_are_exact_and_disjoint() {
+        for slot in 1..=6 {
+            let (read, write) = paths(r::Kind::Rf { slot }).unwrap();
+            assert_eq!(read, format!("/api/rf-mapping?slot={slot}"));
+            assert_eq!(write, format!("/api/rf-mapping-save?slot={slot}"));
+        }
+        for slot in [0, 7, 255] {
+            assert!(paths(r::Kind::Rf { slot }).is_err());
+        }
+    }
+
+    #[test]
+    fn radio_device_screen_saves_preserve_others_and_restore_commands() {
+        let devices = crate::demo_home::home()
+            .devices
+            .into_iter()
+            .map(|d| d.raw)
+            .collect();
+        let link = Link::preview(devices, vec![]);
+        let remote = link
+            .remotes()
+            .unwrap()
+            .list
+            .list()
+            .into_iter()
+            .find(|r| r.kind == r::Kind::Rf { slot: 2 })
+            .unwrap()
+            .clone();
+        let mut editor = Editor::load(&link, &remote).unwrap();
+        let tv = editor.hub.device("1").unwrap();
+        let hdmi = tv
+            .commands
+            .iter()
+            .find(|c| c.name == "InputHDMI1")
+            .unwrap()
+            .clone();
+        assert!(editor.draft.visible(tv, &hdmi));
+        editor.edit(Edit::Toggle(hdmi.clone())).unwrap();
+        editor.save(&link).unwrap();
+        let mut fresh = Editor::load(&link, &remote).unwrap();
+        assert!(!fresh.draft.visible(fresh.hub.device("1").unwrap(), &hdmi));
+        fresh.edit(Edit::Toggle(hdmi.clone())).unwrap();
+        fresh.save(&link).unwrap();
+        let reopened = Editor::load(&link, &remote).unwrap();
+        assert!(reopened
+            .draft
+            .visible(reopened.hub.device("1").unwrap(), &hdmi));
+        for path in ["/api/rf-mapping?slot=1", "/api/remote-mapping"] {
+            assert_eq!(link.get(path).unwrap(), json!({"activities":{}}));
+        }
+    }
+
+    #[test]
+    fn reconcile_after_interruption_never_posts_or_accepts_partial_readback() {
+        let (base, remote) = fixture();
+        let mut e = Editor::load(&base, &remote).unwrap();
+        e.edit(Edit::Stop).unwrap();
+        let mut interrupted = Link::live(move |call| {
+            let post = matches!(call.method, Method::Post);
+            let value = base.call(call)?;
+            if post {
+                Err("Lost reply".into())
+            } else {
+                Ok(value)
+            }
+        })
+        .bound_to(Some("demo"));
+        interrupted.demo = true;
+        assert!(e.reconcile(&interrupted).is_err());
+        assert_eq!(e.save(&interrupted), Err(LOST.into()));
+        let mut readonly = Link::live(move |call| {
+            assert!(matches!(call.method, Method::Get));
+            interrupted.call(call)
+        })
+        .bound_to(Some("demo"));
+        readonly.demo = true;
+        let recovered = e.reconcile(&readonly).unwrap();
+        assert!(recovered.draft.saved);
+        assert!(!recovered.draft.dirty());
+        assert_eq!(recovered.draft.map, e.draft.map);
+        e.edit(Edit::Start("2".into())).unwrap();
+        assert!(e.reconcile(&readonly).is_err());
     }
     #[test]
     fn photo_activity_matter_save_reopen_and_clear() {

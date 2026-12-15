@@ -11,6 +11,9 @@
 //! ([`crate::api::restart`]) opens that window again, with the same code. A bridge already in a
 //! home takes another only from that home app's own pairing mode.
 
+mod setup_text;
+pub use setup_text::{checked_manual, decode_bridge};
+
 /// The bridge's plugin id, as the catalog names it.
 pub const MATTER_ID: &str = "harmony-matter";
 

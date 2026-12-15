@@ -49,6 +49,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Stage the eight pinned remote photos
+        run: |
+          python3 -B scripts/windows_release.py photos --folder target/remote-photos
+          echo "HNG_REMOTE_PHOTOS=$PWD/target/remote-photos" >> "$GITHUB_ENV"
       - name: Install native build and graphical test dependencies
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
@@ -56,7 +61,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config libssl-dev libfontconfig-dev libwayland-dev \
             libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool imagemagick fonts-dejavu-core fonts-noto-core \
+            libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip imagemagick fonts-dejavu-core fonts-noto-core \
             fonts-liberation sway grim dbus-x11 gnome-keyring desktop-file-utils tesseract-ocr tesseract-ocr-eng python3-venv python3-pil udev
           rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
           /usr/bin/python3 -m venv "$RUNNER_TEMP/python"
@@ -72,27 +77,35 @@ jobs:
           cargo test --locked --manifest-path ../Cargo.toml -p hng-core -p hng-plugins -p hng-remotes -p hng-hub-account --lib
           python3 -B ../../plugins/ps3-bd-remote/pack.py
           cargo test --locked --manifest-path ../input-editor/Cargo.toml --lib
-          cargo test --locked --features companion
-          cargo test --locked --features companion --bin harmony-ng-setup walkthroughs:: -- --ignored
+          python3 -B scripts/test_package_setup.py
+          python3 -B scripts/test_windows_release.py
+          cargo test --locked --features upgrade-only --bin harmony-ng-setup
+          cargo clippy --locked --features upgrade-only --all-targets -- -D warnings
+          cargo test --locked --features owner-setup,companion
+          cargo test --locked --features owner-setup,companion --bin harmony-ng-setup walkthroughs:: -- --ignored
           CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" dbus-run-session -- bash -ec '
             export HOME="$(mktemp -d)" XDG_RUNTIME_DIR="$(mktemp -d)" HNG_DISPOSABLE_KEYRING=1
             printf fictional | gnome-keyring-daemon --unlock --components=secrets
-            cargo test --locked --features companion --lib native_secret_service -- --ignored
+            cargo test --locked --features owner-setup,companion --lib native_secret_service -- --ignored
           '
-          cargo clippy --locked --features companion --all-targets -- -D warnings
+          cargo clippy --locked --features owner-setup,companion --all-targets -- -D warnings
           rustfmt --edition 2021 --check src/companion/main.rs src/{linux,wifi_scan_linux}.rs ../core/src/usb/device/linux.rs
       - name: Build both apps and package the native downloads
         run: |
-          cargo build --locked --release --features companion --bins
+          cargo build --locked --release --features owner-setup,companion --bins
           python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.2.zip"
       - name: Verify packages, X11, native Wayland and loopback control
-        run: linux/check-packages.sh target/downloads
+        run: |
+          linux/check-packages.sh target/downloads
+          member='Harmony-NG/Hub files/tools/bin/busybox'
+          tar -xzf "target/downloads/Harmony-NG-Linux-$(uname -m).tar.gz" -C "$RUNNER_TEMP" "$member"
+          HNG_TEST_STOCK_HELPER="$RUNNER_TEMP/$member" cargo test --locked --manifest-path ../Cargo.toml -p hng-core --lib packaged_helper_round_trip -- --ignored
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}
           path: |
             app/desktop/target/downloads/*.deb
             app/desktop/target/downloads/*.tar.gz
-            app/desktop/target/downloads/screens/*.png
+            app/desktop/target/downloads/screens/**/*.png
           if-no-files-found: error
           compression-level: 0

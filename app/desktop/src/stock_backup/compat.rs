@@ -6,7 +6,12 @@ use export::temporary::{self, Failure as ToolFailure, Problem};
 #[cfg(target_os = "macos")]
 use crate::macos::bundled_archiver;
 
-#[cfg(windows)]
+#[cfg(target_os = "android")]
+fn bundled_archiver() -> Option<PathBuf> {
+    hng_core::hub::backup::harmony_folder().map(|dir| dir.join("tools/bin/busybox"))
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 fn bundled_archiver() -> Option<PathBuf> {
     // Use only the packaged payload beside Setup. The core verifies its size and hash.
     let exe = std::env::current_exe().ok()?;
@@ -45,7 +50,7 @@ fn stopped(stop: Stop, saved: Option<PathBuf>) -> Page {
 }
 
 // Even a valid archive is never returned as a continuation receipt when
-// cleanup failed. Retain only a folder link in that case.
+// cleanup failed. Retain the saved path for manual recovery.
 pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>) -> Page {
     match result {
         Ok(receipt) => Page::Saved(Arc::new(Saved { selected, receipt, temporary: true })),
@@ -86,26 +91,40 @@ fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             // removal protocol with an in-memory Remote.
             #[cfg(test)]
             let dir = fixture_dir();
-            #[cfg(not(test))]
+            #[cfg(all(not(test), target_os = "android"))]
+            let dir = private_root()?.join("Preview");
+            #[cfg(all(not(test), not(target_os = "android")))]
             let dir = std::env::temp_dir()
                 .join("Harmony-NG Preview")
                 .join("Simulated Hub");
-            fixture::capture(fixture::Case::Good, &dir, &mut notify)
-                .map_err(|e| ToolFailure::Failed(Problem::Backup(e)))
+            let captured = fixture::capture(fixture::Case::Good, &dir, &mut notify)
+                .map_err(|e| ToolFailure::Failed(Problem::Backup(e)));
+            let captured = captured.and_then(|receipt| {
+                if selected.rehearsal == Some(Rehearsal::MissingCleanup) {
+                    Err(ToolFailure::SavedWithoutCleanup { path: receipt.path().to_owned() })
+                } else {
+                    Ok(receipt)
+                }
+            });
+            captured
         }
         _ => return Err(install::identity_stop()),
     };
+    #[cfg(target_os = "android")]
+    if selected.backend == Backend::Usb && result.is_ok() {
+        selected.owner_paths()?;
+    }
     Ok(outcome(selected, result))
 }
 
 impl Setup {
     fn same_selection(&self, selected: &Selection) -> bool {
-        self.backup_target()
-            .is_some_and(|t| selected.matches(&t, self.backend))
-            && (self.backend == Backend::Simulated
-                || (selected.key == self.owner.key
-                    && selected.hosts == self.owner.hosts
-                    && selected.revision == self.owner.verified()))
+        if !self.backup_target().is_some_and(|t| selected.matches(&t, self.backend)) {
+            return false;
+        }
+        if self.backend == Backend::Simulated { return true; }
+        selected.key == self.owner.key && selected.hosts == self.owner.hosts
+            && selected.revision == self.owner.verified()
     }
 
     pub(super) fn allow_once(&mut self, id: &Arc<()>, cx: &mut Context<Self>) {
@@ -175,7 +194,7 @@ impl Setup {
                     "Your Hub’s original software lacks the tools needed for a complete backup."
                 };
                 let text = if request.selected.backend == Backend::Simulated {
-                    "This preview simulates BusyBox and creates a sample backup on this computer. It won’t contact a Hub.".into()
+                    "This preview simulates BusyBox and creates a sample backup on this device. It won’t contact a Hub.".into()
                 } else {
                     format!("Setup can run a verified backup utility (BusyBox) once in the memory of the Hub at {address}. It will save your settings, remove the utility and check that it’s gone. An interruption could leave the utility in memory. This won’t install firmware or change your configuration.")
                 };
@@ -198,8 +217,21 @@ impl Setup {
                     .child(notice_card(theme::warning(), problem.title.clone(), problem.detail.clone()))
                     .child(div().flex().child(problem.diagnostic.button(cx)));
                 if let Some(path) = path {
-                    let path = path.clone();
-                    body = body.child(div().flex().child(secondary_button("backup-reveal", reveal_label(), cx, move |_, _, cx| cx.reveal_path(&path))));
+                    #[cfg(target_os = "android")]
+                    {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        let detail = if self.backend == Backend::Simulated {
+                            format!("The preview retained the sample {name}. No Hub was contacted.")
+                        } else {
+                            format!("Keep the app installed. Reconnect the same Hub in Recovery to find {name}.")
+                        };
+                        body = body.child(notice_card(theme::text(), "Saved privately in this app", detail));
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        let path = path.clone();
+                        body = body.child(div().flex().child(secondary_button("backup-reveal", reveal_label(), cx, move |_, _, cx| cx.reveal_path(&path))));
+                    }
                 }
                 step_layout(narrow, hub_illustration(HubLook::Stopped), "Installation blocked",
                     "No firmware was installed.", body, footer(None, stop(cx))).into_any_element()

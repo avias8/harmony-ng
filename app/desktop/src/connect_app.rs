@@ -150,6 +150,7 @@ impl Setup {
                             div()
                                 .id("copy-key")
                                 .aria_label("Copy the key")
+                                .children(android_node("Copy the key", AndroidRole::Button))
                                 .focusable()
                                 .tab_stop(true)
                                 .flex_none()
@@ -173,10 +174,7 @@ impl Setup {
                                         return;
                                     };
                                     let Some(key) = &c.made else { return };
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        key.token.clone(),
-                                    ));
-                                    c.copied = true;
+                                    c.copied = hng_desktop::platform_actions::copy(cx, key.token.clone());
                                     cx.notify();
                                 }))
                                 .child(if c.copied { text::COPIED } else { text::COPY }),

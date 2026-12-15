@@ -30,7 +30,12 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
+mod imp {
+    pub fn tap() { hng_android_platform::tap_feedback(); }
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod imp {
     pub fn tap() {}
 }

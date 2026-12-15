@@ -6,8 +6,11 @@
 //! steps each run against a deadline, driven by `poll` on the service socket.
 
 use std::collections::HashMap;
+#[cfg(target_vendor = "apple")]
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+#[cfg(target_vendor = "apple")]
 use std::net::Ipv4Addr;
+#[cfg(target_vendor = "apple")]
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -40,6 +43,7 @@ pub fn identity(value: &str) -> bool {
 }
 
 impl MemoryHint {
+    #[cfg(any(target_vendor = "apple", test))]
     fn new(txt: &HashMap<String, String>, now: Instant) -> Self {
         Self {
             id: txt.get("id").filter(|v| identity(v)).cloned(),
@@ -144,6 +148,70 @@ impl MemorySources {
     }
 }
 
+#[cfg(target_os = "android")]
+pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
+    if cfg!(feature = "lab") {
+        return Ok(vec![DiscoveredHub {
+            id: "12345678901234-123456".into(),
+            // Same as the sample inventory, including the first launch before a saved name.
+            name: "Living Room".into(),
+            origin: "http://127.0.0.1:18189".into(),
+            version: None,
+            auth: true,
+            memory: MemoryHint { id: Some("12345678901234-123456".into()), ram: Some("64 MB RAM"), seen: Instant::now() },
+        }]);
+    }
+    // Ask from an ephemeral port. Hubs send unicast replies, so no privileged
+    // multicast lock or platform-specific Bonjour symbols are required.
+    Ok(hng_core::hub::discover::discover(timeout).into_iter().filter_map(|hub| {
+        if !identity(&hub.id) || !(hub.address.is_private() || hub.address.is_link_local()) {
+            return None;
+        }
+        let ram = match hub.ram.and_then(|hint| hint.current()) {
+            Some(32) => Some("32 MB RAM"),
+            Some(64) => Some("64 MB RAM"),
+            _ => None,
+        };
+        Some(DiscoveredHub {
+            memory: MemoryHint { id: Some(hub.id.clone()), ram, seen: Instant::now() },
+            id: hub.id, name: hub.name, origin: format!("http://{}:8089",hub.address),
+            version: hub.version, auth: hub.auth,
+        })
+    }).collect())
+}
+
+#[cfg(any(target_vendor = "apple", test))]
+/// TXT rdata: length-prefixed `key=value` strings (RFC 6763 section 6).
+pub(crate) fn parse_txt(mut bytes: &[u8]) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    while let Some((&len, rest)) = bytes.split_first() {
+        if len as usize > rest.len() {
+            map.remove("ram_mb");
+            map.remove("id");
+            break;
+        }
+        let len = len as usize;
+        let (entry, tail) = rest.split_at(len);
+        bytes = tail;
+        let entry = String::from_utf8_lossy(entry);
+        let (k, v) = entry.split_once('=').unwrap_or((&entry, ""));
+        if !k.is_empty() {
+            let key = k.to_ascii_lowercase();
+            if matches!(key.as_str(), "ram_mb" | "id") && map.contains_key(&key) {
+                map.insert(key, String::new());
+                continue;
+            }
+            map.entry(key).or_insert_with(|| v.to_string());
+        }
+    }
+    map
+}
+
+#[cfg(target_vendor = "apple")]
+pub use bonjour::discover;
+#[cfg(target_vendor = "apple")]
+mod bonjour {
+use super::*;
 type DNSServiceRef = *mut c_void;
 type DNSServiceErrorType = i32;
 type DNSServiceFlags = u32;
@@ -354,32 +422,6 @@ extern "C" fn on_addr(
     }
 }
 
-/// TXT rdata: length-prefixed `key=value` strings (RFC 6763 section 6).
-pub(crate) fn parse_txt(mut bytes: &[u8]) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    while let Some((&len, rest)) = bytes.split_first() {
-        if len as usize > rest.len() {
-            map.remove("ram_mb");
-            map.remove("id");
-            break;
-        }
-        let len = len as usize;
-        let (entry, tail) = rest.split_at(len);
-        bytes = tail;
-        let entry = String::from_utf8_lossy(entry);
-        let (k, v) = entry.split_once('=').unwrap_or((&entry, ""));
-        if !k.is_empty() {
-            let key = k.to_ascii_lowercase();
-            if matches!(key.as_str(), "ram_mb" | "id") && map.contains_key(&key) {
-                map.insert(key, String::new());
-                continue;
-            }
-            map.entry(key).or_insert_with(|| v.to_string());
-        }
-    }
-    map
-}
-
 /// Browses `_harmony-ng._tcp` for most of `timeout`, then resolves each Hub found.
 pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
     let start = Instant::now();
@@ -495,6 +537,8 @@ fn remaining(deadline: Instant) -> Duration {
     deadline
         .checked_duration_since(Instant::now())
         .unwrap_or(Duration::from_millis(1))
+}
+
 }
 
 #[cfg(test)]

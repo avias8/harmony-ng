@@ -10,6 +10,11 @@ out=$(realpath "$3")
 version=$(tr -d '\r\n' < VERSION)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [ "$(cat build/output/platform)" = v4 ]
+# A successful Vite build alone omits the web remote's downloadable themes.
+# Prepare them with tools/remote_render/build_theme.py --tar before npm run build.
+for asset in remote_render.wasm remote_render.js remote_preview.js themes/index.json themes/{colourful,dark,light}.tar; do
+    test -s "$web/assets/$asset" || { echo "Missing web asset $asset" >&2; exit 1; }
+done
 echo "818d31f11fca6e11204092167288cf814e53277418f48152cbbb4adf9a2f7464  $base" | sha256sum -c -
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -45,10 +50,14 @@ cp payload/config/{cacert.pem,cmn_crt_authorities.csv} "$pkg/config/"
 install payload/bin/busybox_stock "$pkg/tools/bin/busybox"
 install tools/bin/dropbearmulti_mips "$pkg/tools/bin/"
 cp tools/{root_hub_usb,harmony_hid,harmony_firmware,migrate_hub_configs,backup_hub,restore_stock,factory_reset,ssh_hostkeys,icon_pack,install_kernel6,rollback_kernel6,uboot_mm_load}.py "$pkg/tools/"
-test -s "$web/assets/remote_render.wasm"
 cp -r "$web/index.html" "$web/assets" "$web/favicon.png" "$pkg/www/"
 python3 build/gzip_assets.py "$pkg/www" >/dev/null
 name="harmony-hub-v$version.zip"
-(cd "$pkg" && zip -q -X -r "$tmp/$name" .)
+(cd "$pkg"
+    if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+        find . -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
+    fi
+    find . -type f -printf '%P\n' | LC_ALL=C sort | TZ=UTC zip -q -X "$tmp/$name" -@
+)
 cp "$tmp/$name" "$out/"
 (cd "$out" && sha256sum "$name" | tee "$name.sha256")

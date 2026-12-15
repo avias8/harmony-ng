@@ -1,6 +1,7 @@
 use super::*;
 #[path = "map_view.rs"]
 mod map_view;
+use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use crate::{
     icons::{device_icon, glyph, BLUE, LIGHT},
     remote_art, theme,
@@ -28,20 +29,26 @@ fn card() -> Div {
         .border_color(theme::divider())
 }
 fn title(s: impl Into<SharedString>) -> Div {
+    let s: SharedString = s.into();
     div()
+        .children(android_node(&s, AndroidRole::Heading))
         .text_size(px(21.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(s.into())
+        .child(s)
 }
 fn note(s: impl Into<SharedString>) -> Div {
+    let s = s.into();
     div()
+        .children(android_node(&s, AndroidRole::Text))
         .text_size(px(13.))
         .line_height(px(19.))
         .text_color(theme::text_variant())
-        .child(s.into())
+        .child(s)
 }
 fn tag(s: impl Into<SharedString>, ready: bool) -> Div {
+    let s: SharedString = s.into();
     div()
+        .children(android_node(&s, AndroidRole::Text))
         .flex_none()
         .rounded(px(7.))
         .px_2()
@@ -58,7 +65,7 @@ fn tag(s: impl Into<SharedString>, ready: bool) -> Div {
         } else {
             theme::on_primary_container()
         })
-        .child(s.into())
+        .child(s)
 }
 fn icon(name: &'static str) -> Div {
     line()
@@ -85,7 +92,29 @@ impl Panel {
         cx: &mut Context<Self>,
         act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
+        self.button_for(key, label, None, style, cx, act)
+    }
+
+    fn button_for(
+        &self,
+        key: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        subject: Option<&str>,
+        style: Style,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
         let label = label.into();
+        let accessible: SharedString = match subject {
+            Some(subject) if label.as_ref() == "Map buttons" => format!("{label} for {subject}").into(),
+            Some(subject) => format!("{label} {subject}").into(),
+            None => label.clone(),
+        };
+        let role = match (self.busy.is_some(), style) {
+            (true, _) => AndroidRole::Disabled,
+            (_, Style::Selected) => AndroidRole::Selected,
+            _ => AndroidRole::Button,
+        };
         let (bg, fg) = match style {
             Style::Main => (theme::primary(), theme::on_primary()),
             Style::Selected => (theme::primary_container(), theme::on_primary_container()),
@@ -95,8 +124,9 @@ impl Panel {
         line()
             .id(ElementId::Name(key.into()))
             .role(Role::Button)
-            .aria_label(label.clone())
-            .min_h(px(36.))
+            .aria_label(accessible.clone())
+            .children(android_node(&accessible, role))
+            .min_h(px(if cfg!(target_os = "android") { 48. } else { 36. }))
             .flex_none()
             .justify_center()
             .rounded(px(10.))
@@ -166,7 +196,7 @@ impl Panel {
                     |s, cx| s.apple_sheet(-1, cx),
                 ));
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "android"))]
             {
                 intro = intro.child(self.button(
                     "readyware",
@@ -308,9 +338,10 @@ impl Panel {
                             |s, cx| s.go(Screen::Plugins, cx),
                         ))
                     }
-                    actions = actions.child(self.button(
+                    actions = actions.child(self.button_for(
                         format!("remove{i}"),
                         "Remove",
+                        Some(&name),
                         Style::Plain,
                         cx,
                         move |s, cx| s.confirm(Action::Delete(device.clone()), cx),
@@ -321,6 +352,7 @@ impl Panel {
                             .gap_1()
                             .child(
                                 div()
+                                    .children(android_node(&name, AndroidRole::Heading))
                                     .truncate()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(name),
@@ -355,6 +387,7 @@ impl Panel {
                         .flex_1()
                         .child(
                             div()
+                                .children(android_node(&rmt.name, AndroidRole::Heading))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(rmt.name.clone()),
                         )
@@ -369,13 +402,15 @@ impl Panel {
                     }
                     let mut actions = row();
                     if rmt.kind == r::Kind::Ps3
-                        || ((!self.setup || (cfg!(target_os = "macos") && !self.link.demo))
+                        || ((!self.setup || cfg!(target_os = "android") || (cfg!(target_os = "macos") && !self.link.demo))
                             && can_map(rmt))
                     {
                         let rmt = rmt.clone();
-                        actions = actions.child(self.button(
+                        let subject = rmt.name.clone();
+                        actions = actions.child(self.button_for(
                             format!("map{i}"),
                             "Map buttons",
+                            Some(&subject),
                             Style::Selected,
                             cx,
                             move |s, cx| {
@@ -387,7 +422,7 @@ impl Panel {
                                     };
                                     return s.apple_sheet(slot, cx);
                                 }
-                                if rmt.kind == r::Kind::Ps3 {
+                                if rmt.kind == r::Kind::Ps3 || cfg!(target_os = "android") {
                                     s.map_input(rmt.clone(), cx)
                                 } else {
                                     cx.emit(Event::Map(rmt.clone()))
@@ -397,9 +432,11 @@ impl Panel {
                     }
                     if let Some(identity) = hands.identity(rmt) {
                         let rmt = rmt.clone();
-                        actions = actions.child(self.button(
+                        let subject = rmt.name.clone();
+                        actions = actions.child(self.button_for(
                             format!("unpair{i}"),
                             "Unpair",
+                            Some(&subject),
                             Style::Plain,
                             cx,
                             move |s, cx| {
@@ -877,10 +914,11 @@ impl Panel {
             ))
             .child(self.name.clone());
         if p.skipped != 0 {
-            out = out.child(note(format!(
-                "{} unsupported or repeated entries skipped.",
-                p.skipped
-            )))
+            out = out.child(note(if p.skipped == 1 {
+                "Skipped one unsupported or repeated entry.".to_owned()
+            } else {
+                format!("Skipped {} unsupported or repeated entries.", p.skipped)
+            }))
         }
         let mut bar = row().child(title(format!("{count} of {} commands", selected.len())));
         for (label, value) in [("Select all", true), ("Clear", false)] {
@@ -977,7 +1015,7 @@ impl Panel {
         }
         if self.link.demo {
             top = top.child(tag("Preview · Simulated Hub", false))
-        } else {
+        } else if self.wide || !cfg!(target_os = "android") {
             top = top.child(note(self.hub.clone()).truncate())
         }
         top = top.child(div().flex_1());
@@ -1031,7 +1069,10 @@ impl Panel {
             .text_color(theme::text())
             .p_4()
             .gap_3()
-            .child(top);
+            .child(top)
+            .when(cfg!(target_os = "android") && !self.wide && !self.link.demo, |v| {
+                v.child(note(self.hub.clone()).truncate())
+            });
         if let Some(msg) = self.busy {
             frame = frame.child(note(msg).text_color(theme::primary()))
         } else if let Some(msg) = &self.problem {

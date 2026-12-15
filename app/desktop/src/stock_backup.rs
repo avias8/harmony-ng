@@ -21,6 +21,10 @@ const TRUST_SELECTED: &str = "Trusted-hosts file selected";
 pub(super) enum Rehearsal {
     Files(fixture::Case),
     ChooseTrust,
+    #[cfg(any(desktop_owner, target_os = "android"))]
+    SlowRead,
+    #[cfg(desktop_owner)]
+    MissingCleanup,
 }
 #[derive(Clone)]
 struct Selection {
@@ -120,7 +124,7 @@ pub(crate) enum Diagnostic {
     OwnerRejected,
     Connection,
     Export(export::Error),
-    #[cfg(desktop_owner)]
+    #[cfg(any(desktop_owner, all(test, unix)))]
     OwnerFiles,
     #[cfg(desktop_owner)]
     Temporary(export::temporary::Problem),
@@ -131,15 +135,77 @@ pub(crate) enum Diagnostic {
 }
 
 impl Diagnostic {
+    // Only fixed labels may leave the app. A new failure variant must be
+    // reviewed here before it can enter a support report, even if it carries data.
     fn report(self) -> String {
+        fn export_code(error: export::Error) -> &'static str {
+            use export::Error::*;
+            match error {
+                Connection => "Connection",
+                Identity => "Identity",
+                Folders => "Folders",
+                Tools => "Tools",
+                Metadata => "Metadata",
+                Unsupported => "Unsupported",
+                Enumeration => "Enumeration",
+                FileMetadata => "FileMetadata",
+                ArchiveRead => "ArchiveRead",
+                Read => "Read",
+                Changed => "Changed",
+                Archive => "Archive",
+                Digest => "Digest",
+                Local => "Local",
+            }
+        }
+        #[cfg(desktop_owner)]
+        fn helper_code(problem: export::temporary::Problem) -> String {
+            use export::temporary::Problem::*;
+            match problem {
+                Bundle => "Bundle".into(),
+                Storage => "Storage".into(),
+                Reservation => "Reservation".into(),
+                Transfer => "Transfer".into(),
+                Readback => "Readback".into(),
+                Permissions => "Permissions".into(),
+                Probe => "Probe".into(),
+                Backup(error) => format!("Backup({})", export_code(error)),
+            }
+        }
+        let code: String = match self {
+            Self::Preflight => "Preflight".into(),
+            Self::TrustMissing => "TrustMissing".into(),
+            Self::TrustChanged => "TrustChanged".into(),
+            Self::OwnerKey => "OwnerKey".into(),
+            Self::OwnerRejected => "OwnerRejected".into(),
+            Self::Connection => "Connection".into(),
+            Self::Export(error) => format!("Export({})", export_code(error)),
+            #[cfg(any(desktop_owner, all(test, unix)))]
+            Self::OwnerFiles => "OwnerFiles".into(),
+            #[cfg(desktop_owner)]
+            Self::Temporary(problem) => format!("Temporary({})", helper_code(problem)),
+            #[cfg(desktop_owner)]
+            Self::CleanupUnconfirmed(problem) => format!("CleanupUnconfirmed({})", helper_code(problem)),
+            #[cfg(desktop_owner)]
+            Self::VerifiedCleanupUnconfirmed => "VerifiedCleanupUnconfirmed".into(),
+        };
         format!(
-            "Harmony-NG Setup {} / {} {} / stock backup / {self:?}",
+            "Harmony-NG Setup {} / {} {} / stock backup / {code}",
             env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH,
         )
     }
 
     pub(super) fn button(self, cx: &mut Context<Setup>) -> AnyElement {
         secondary_button("copy-backup-diagnostic", "Copy diagnostic details", cx, move |_, _, cx| {
+            #[cfg(target_os = "android")]
+            {
+                let _ = cx;
+                hng_android_platform::hint(if hng_android_platform::copy(&self.report()) {
+                    "Diagnostic details copied"
+                } else {
+                    "Clipboard unavailable"
+                });
+            }
+            #[cfg(not(target_os = "android"))]
             cx.write_to_clipboard(ClipboardItem::new_string(self.report()))
         }).into_any_element()
     }
@@ -219,6 +285,8 @@ pub(super) fn private_root() -> Result<PathBuf, Stop> {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
     #[cfg(target_os = "linux")]
     let base = crate::linux::backup_path();
+    #[cfg(target_os = "android")]
+    let base = hng_android_platform::files();
     backup_root(base)
 }
 
@@ -302,8 +370,13 @@ pub(super) fn check_owner(
 pub(super) fn demo_case(state: &str) -> Rehearsal {
     use fixture::Case::*;
     Rehearsal::Files(match state {
+        #[cfg(any(desktop_owner, target_os = "android"))]
+        "install-backup-cancel" => return Rehearsal::SlowRead,
+        #[cfg(desktop_owner)]
+        "install-backup-no-cleanup" => return Rehearsal::MissingCleanup,
         "install-backup-trust" => return Rehearsal::ChooseTrust,
         "install-backup-no-metadata" => NoMetadata,
+        "install-backup-builtin" => SystemBusyBox,
         "install-backup-no-tar" => NoTar,
         "install-backup-no-find" => NoFind,
         "install-backup-no-tools" => NoTools,
@@ -314,6 +387,7 @@ pub(super) fn demo_case(state: &str) -> Rehearsal {
         _ => Good,
     })
 }
+#[cfg(not(target_os = "android"))]
 fn reveal_label() -> &'static str {
     if cfg!(windows) {
         "Show in File Explorer"
@@ -356,7 +430,7 @@ fn progress_text(
                 }
                 last = Some(tenth);
                 let what = if method == Method::ComputerArchive {
-                    "Creating the TAR on this computer"
+                    "Creating the TAR on this device"
                 } else {
                     "Reading the Hub’s TAR"
                 };
@@ -379,11 +453,11 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             let result = export::export(&mut remote, unit, &dir, &mut notify);
             (result, Some(remote))
         }
-        Backend::Simulated => {
-            #[cfg(not(test))]
-            let dir = std::env::temp_dir()
-                .join("Harmony-NG Preview")
-                .join("Simulated Hub");
+        Backend::Simulated=>{
+            #[cfg(all(not(test),not(target_os="android")))]
+            let dir=std::env::temp_dir().join("Harmony-NG Preview").join("Simulated Hub");
+            #[cfg(all(not(test),target_os="android"))]
+            let dir=private_root()?.join("Preview");
             #[cfg(test)]
             let dir = fixture_dir();
             let case=match selected.rehearsal {
@@ -391,6 +465,14 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
                     "Choose the existing known_hosts file you used to connect to this Hub. Setup won’t add or replace a key.")),
                 Some(Rehearsal::ChooseTrust)=>fixture::Case::NoTar,
+                #[cfg(desktop_owner)]
+                Some(Rehearsal::MissingCleanup) => fixture::Case::NoTools,
+                #[cfg(any(desktop_owner, target_os = "android"))]
+                Some(Rehearsal::SlowRead) => {
+                    // A cancellable simulated transfer on the background worker.
+                    std::thread::sleep(Duration::from_millis(2400));
+                    fixture::Case::Good
+                }
                 None=>fixture::Case::Good,
             };
             (fixture::capture(case, &dir, &mut notify), None)
@@ -461,7 +543,7 @@ impl Setup {
             return None;
         }
         if self.backend == Backend::Usb
-            && (target.unit.is_none() || (cfg!(target_os = "linux") && !hub.standard_stock_hub()))
+            && (target.unit.is_none() || (cfg!(any(target_os = "linux", target_os = "android")) && !hub.standard_stock_hub()))
         {
             return None;
         }
@@ -570,7 +652,7 @@ impl Setup {
         })
         .detach();
     }
-    fn cancel_backup(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cancel_backup(&mut self, cx: &mut Context<Self>) {
         if let Some(Page::Busy(id)) = &self.stock_backup {
             self.stock_backup = Some(Page::Cancelling(id.clone()));
             cx.notify();
@@ -624,43 +706,47 @@ impl Setup {
                 selected,
                 stop: Stop::new(
                     TRUST_SELECTED,
-                    "Retry to check the simulated record. No file on this computer was opened.",
+                    "Retry to check the simulated record. No personal file was opened.",
                 ),
             })));
             cx.notify();
-            return;
+        } else {
+            // A real verified selection can only be changed at the USB step.
+            #[cfg(not(any(desktop_owner, target_os = "android")))]
+            {
+                let previous = previous.clone();
+                let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: Some("Use existing trusted hosts".into()),
+                });
+                cx.spawn(async move |this, cx| {
+                    let Ok(Ok(Some(paths))) = choice.await else {
+                        return;
+                    };
+                    let [path] = paths.as_slice() else {
+                        return;
+                    };
+                    let _ = this.update(cx, |view, cx| {
+                        if !matches!(&view.stock_backup,Some(Page::Failed(f)) if Arc::ptr_eq(f,&previous)) {
+                            return;
+                        }
+                        let mut selected = previous.selected.clone();
+                        selected.hosts = Some(path.clone());
+                        view.stock_backup = Some(Page::Failed(Arc::new(Failure {
+                            selected,
+                            stop: Stop::new(
+                                TRUST_SELECTED,
+                                "Retry to check this file against the Hub. No trust records were changed.",
+                            ),
+                        })));
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
         }
-        let previous = previous.clone();
-        let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Use existing trusted hosts".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = choice.await else {
-                return;
-            };
-            let [path] = paths.as_slice() else {
-                return;
-            };
-            let _ = this.update(cx, |view, cx| {
-                if !matches!(&view.stock_backup,Some(Page::Failed(f)) if Arc::ptr_eq(f,&previous)) {
-                    return;
-                }
-                let mut selected = previous.selected.clone();
-                selected.hosts = Some(path.clone());
-                view.stock_backup = Some(Page::Failed(Arc::new(Failure {
-                    selected,
-                    stop: Stop::new(
-                        TRUST_SELECTED,
-                        "Retry to check this file against the Hub. No trust records were changed.",
-                    ),
-                })));
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     // A queued click must belong to this exact checkpoint, even when a
@@ -786,21 +872,38 @@ impl Setup {
                     export::Method::HubArchive if saved.temporary=>"Temporary backup utility · removal verified",
                     export::Method::HubArchive=>"TAR from the Hub",
                     export::Method::BusyBoxArchive=>"Built-in BusyBox on the Hub",
-                    export::Method::ComputerArchive=>"TAR built on this computer",
+                    export::Method::ComputerArchive=>"TAR built on this device",
                 };
                 let dirs=if r.empty_cache(){"/data checked · /cache confirmed empty"}else{"/cache and /data checked"};
                 let size=if r.bytes()<1_048_576 {format!("{} KiB",r.bytes().div_ceil(1024))}else{format!("{:.1} MiB",r.bytes() as f64/1_048_576.)};
                 let summary=format!("{dirs}\n{method}  ·  {size}  ·  {} entries",r.entries());
+                #[cfg(not(target_os = "android"))]
                 let show = reveal_label();
+                #[cfg(not(target_os = "android"))]
                 let clipboard=path.to_string_lossy().into_owned();
-                let body=div().flex().flex_col().gap_3()
-                    .child(notice_card(theme::live(),if demo{"Archive and SHA-256 verified"}else{"Owner access, archive and SHA-256 verified"},summary))
-                    .child(div().flex().flex_col().p_4().rounded_lg().gap_2().bg(theme::card())
+                #[cfg(not(target_os="android"))]
+                let location=div().flex().flex_col().gap_2()
                         .child(div().font_weight(FontWeight::MEDIUM).child(if demo{"Simulated file location"}else{"Saved on this computer"}))
                         .child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::text_variant()).child(wrapped_path(&path)))
                         .child(div().flex().flex_wrap().gap_2()
                             .child(secondary_button("backup-reveal",show,cx,move|_,_,cx|cx.reveal_path(&path)))
-                            .child(secondary_button("backup-copy-path","Copy path",cx,move|_,_,cx|cx.write_to_clipboard(ClipboardItem::new_string(clipboard.clone()))))))
+                            .child(secondary_button("backup-copy-path","Copy path",cx,move|_,_,cx|cx.write_to_clipboard(ClipboardItem::new_string(clipboard.clone())))));
+                #[cfg(target_os="android")]
+                let location = {
+                    let receipt = r.clone();
+                    let unit = saved.selected.unit().ok();
+                    div().flex().flex_col().gap_2()
+                        .child(div().font_weight(FontWeight::MEDIUM).child(if demo { "Sample saved in this app" } else { "Saved privately in this app" }))
+                        .child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::text_variant()).child(wrapped_path(Path::new(path.file_name().unwrap_or_default()))))
+                        .child("Uninstalling deletes app storage. A ZIP copy contains sensitive settings. Save it somewhere private.")
+                        .child(secondary_button("backup-export","Save verified ZIP copy",cx,move|view,_,cx| {
+                            if let Some(unit) = unit { view.export_settings(receipt.clone(), unit, cx); }
+                        }))
+                };
+                let body=div().flex().flex_col().gap_3()
+                    .child(notice_card(theme::live(),if demo{"Archive and SHA-256 verified"}else{"Owner access, archive and SHA-256 verified"},summary))
+                    .child(div().flex().flex_col().p_4().rounded_lg().gap_2().bg(theme::card())
+                        .child(location))
                     .child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::text_variant())
                         .child("Keep the TAR and its .sha256 file together in a private location. This copy covers settings. A full firmware recovery image is separate."));
                 let ready=self.backup_target().is_some_and(|t|saved.selected.matches(&t,self.backend));
@@ -812,9 +915,23 @@ impl Setup {
                     move |view, _, cx| view.continue_displayed(&shown, cx),
                 ).into_any_element());
                 let address=&saved.selected.target.address;
+                #[cfg(target_os="android")]
+                let checkpoint = {
+                    let action = match saved.selected.target.old_setup {
+                        OldSetup::Keep => "Keep devices and activities",
+                        OldSetup::StartFresh => "Start fresh without devices or activities",
+                    };
+                    if demo {
+                        format!("Sample Hub at {address}. {action}. Stop here to keep the backup.")
+                    } else {
+                        format!("Install Harmony-NG {} on {address}. {action}. Keep power and USB connected. Stop here to save only the backup.", install::preview_version())
+                    }
+                };
+                #[cfg(not(target_os="android"))]
+                let checkpoint = if demo{format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")}else{format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")};
                 step_layout(narrow,hub_illustration(HubLook::Live),
                     if demo{"Preview backup verified"}else{"Backup complete"},
-                    if demo{format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")}else{format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")},
+                    checkpoint,
                     body,footer(next,primary_button("backup-stop","Stop here",true,cx,|view,_,cx|view.go_start(cx))),
                 ).into_any_element()
             }
@@ -830,7 +947,7 @@ impl Setup {
 
 /// Give narrow windows break opportunities without changing the actual path
 /// passed to the file manager or copied to the clipboard.
-fn wrapped_path(path: &Path) -> String {
+pub(super) fn wrapped_path(path: &Path) -> String {
     let mut display = String::new();
     let mut count = 0;
     for c in path.to_string_lossy().chars() {

@@ -1,8 +1,10 @@
 //! Shared GPUI fields for *existing* Hub accounts. No creation, Wi-Fi or
 //! device pairing screen owns these entities or receives their contents.
 use crate::{text_field::TextField, theme};
+#[cfg(test)]
+use gpui::ClipboardItem;
 use gpui::{
-    div, prelude::*, px, ClipboardItem, Context, Div, Entity, Focusable, FontWeight, Role, Window,
+    div, prelude::*, px, Context, Div, Entity, Focusable, FontWeight, Role, Window,
 };
 use hng_core::hub::{
     account::{self, Access, App, Attempt, Error, Mode, Profile, Target},
@@ -11,10 +13,19 @@ use hng_core::hub::{
 use zeroize::Zeroizing;
 
 pub fn supports_saved(app: App) -> bool {
-    cfg!(windows) || (cfg!(target_os = "linux") && matches!(app, App::Setup | App::Companion))
+    cfg!(windows)
+        || (cfg!(target_os = "android") && matches!(app, App::Setup))
+        || (cfg!(target_os = "linux") && matches!(app, App::Setup | App::Companion))
 }
 
 pub fn accounts(app: App) -> account::Accounts<'static> {
+    #[cfg(target_os = "android")]
+    if supports_saved(app) {
+        return account::Accounts {
+            vault: &crate::android_vault::AndroidVault,
+            ..account::desktop(app)
+        };
+    }
     #[cfg(target_os = "linux")]
     if supports_saved(app) {
         return account::Accounts {
@@ -330,7 +341,9 @@ impl Form {
         let mut actions = div().flex().flex_wrap().gap_2();
         if selection.can_remember {
             content = content.child(info(
-                if cfg!(target_os = "linux") {
+                if cfg!(target_os = "android") {
+                    "On a trusted device, Android Keystore can protect a revocable Setup token. Companion signs in separately."
+                } else if cfg!(target_os = "linux") {
                     "On a trusted computer, this app can save a revocable token in your desktop keyring."
                 } else {
                     "On a trusted PC, Windows can save a revocable token for this account."
@@ -451,7 +464,7 @@ impl Form {
                 uri
             }
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(value));
+        if !crate::platform_actions::copy(cx, value) { return; }
         self.copied = Some(kind);
         cx.notify();
     }
@@ -468,6 +481,7 @@ pub fn action<V: 'static>(
         .id(id.into())
         .role(Role::Button)
         .aria_label(text.clone())
+        .children(crate::platform_actions::control(&text, crate::platform_actions::Control::Button))
         .focusable()
         .tab_stop(true)
         .cursor_pointer()

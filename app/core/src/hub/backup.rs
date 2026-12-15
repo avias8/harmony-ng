@@ -239,6 +239,16 @@ fn is_release_folder(folder: &Path) -> bool {
 /// folder and from the program's own, and up from each (a macOS app bundle inside the folder is
 /// found from `Contents/MacOS`).
 pub fn harmony_folder() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        return packaged_folder(crate::android::files()?);
+    }
+    #[cfg(not(target_os = "android"))]
+    desktop_folder()
+}
+
+#[cfg(not(target_os = "android"))]
+fn desktop_folder() -> Option<PathBuf> {
     let named = std::env::var_os(FOLDER_ENV)
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
@@ -484,6 +494,24 @@ fn local(path: &Path) -> impl FnOnce(std::io::Error) -> BackupError + '_ {
 /// transaction removes only its own partial copy, including on early return.
 struct Partial(PathBuf);
 
+/// Android's app sandbox forbids hard links even between private files.
+/// tempfile uses renameat2(RENAME_NOREPLACE) there. On collision, the
+/// existing Partial guard retains ownership of the original temporary name.
+pub(super) fn publish_part(part: &mut PathBuf, dest: &Path) -> std::io::Result<()> {
+    #[cfg(not(target_os = "android"))]
+    {
+        fs::hard_link(part, dest)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let mut temporary = tempfile::TempPath::try_from_path(&*part)?;
+        temporary.disable_cleanup(true);
+        temporary.persist_noclobber(dest).map_err(|e| e.error)?;
+        part.clear();
+        Ok(())
+    }
+}
+
 impl Partial {
     fn new(dir: &Path) -> Result<(Self, fs::File), BackupError> {
         let mut options = fs::OpenOptions::new();
@@ -507,15 +535,15 @@ impl Partial {
     }
 
     /// Install the completed file without replacing a previous recovery copy.
-    fn publish_new(&self, path: &Path) -> Result<bool, BackupError> {
-        match fs::hard_link(&self.0, path) {
+    fn publish_new(&mut self, path: &Path) -> Result<bool, BackupError> {
+        match publish_part(&mut self.0, path) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(e) => Err(local(path)(e)),
         }
     }
 
-    fn publish_dated(&self, dir: &Path, date: &str) -> Result<PathBuf, BackupError> {
+    fn publish_dated(&mut self, dir: &Path, date: &str) -> Result<PathBuf, BackupError> {
         for index in 0..1000 {
             let suffix = if index == 0 {
                 String::new()
@@ -573,7 +601,7 @@ fn copy(
 ) -> Result<Backup, BackupError> {
     let started = Instant::now();
     let date = timestamp(SystemTime::now());
-    let (part, file) = Partial::new(&request.dir)?;
+    let (mut part, file) = Partial::new(&request.dir)?;
     let mut out = BufWriter::with_capacity(256 * 1024, file);
     let (status, _) = remote.exec_to(
         &format!("{busybox} tar -cf - /cache /data 2>/dev/null"),
@@ -1223,8 +1251,8 @@ mod tests {
     fn the_same_timestamp_cannot_clobber_an_existing_file_or_partial() {
         let dir = Dir::new("collision");
         let date = "20261214_033000";
-        let (one, first_file) = Partial::new(&dir.0).unwrap();
-        let (two, second_file) = Partial::new(&dir.0).unwrap();
+        let (mut one, first_file) = Partial::new(&dir.0).unwrap();
+        let (mut two, second_file) = Partial::new(&dir.0).unwrap();
         drop((first_file, second_file));
         assert_ne!(one.0, two.0);
         fs::write(&one.0, b"first").unwrap();

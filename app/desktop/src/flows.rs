@@ -193,6 +193,13 @@ impl Setup {
         self.stock_backup = None;
         self.backup_approval = None;
         self.backup_rehearsal = None;
+        #[cfg(target_os = "android")]
+        {
+            self.mobile.review_recovery = false;
+            self.mobile.recovery_message = None;
+            self.maintain.reset_password.update(cx, |field, cx| field.set_text("", cx));
+            self.maintain.reset_confirm.update(cx, |field, cx| field.set_text("", cx));
+        }
         self.disconnect_accounts(cx);
         if self.upgrade.take().is_some() {
             self.plugins.session = None;
@@ -215,6 +222,11 @@ impl Setup {
     }
 
     pub fn begin(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "android")]
+        {
+            self.mobile.recovery_message = None;
+            self.mobile.review_recovery = false;
+        }
         self.gear = None;
         self.gear_start = false;
         self.gear_demo = None;
@@ -224,6 +236,13 @@ impl Setup {
         self.disconnect_accounts(cx);
         self.flow = Some(flow);
         self.step = 0;
+        #[cfg(desktop_owner)]
+        if matches!(flow, Flow::Update | Flow::Recover) {
+            self.reset_owner(cx);
+            self.maintain.info = None;
+            self.maintain.problem = None;
+            self.maintain.looking = false;
+        }
         if flow == Flow::Update {
             self.upgrade = None;
             self.managing = false;
@@ -247,7 +266,7 @@ impl Setup {
             self.backup_rehearsal = None;
             #[cfg(desktop_owner)]
             self.reset_owner(cx);
-            #[cfg(not(desktop_owner))]
+            #[cfg(not(any(target_os = "android", desktop_owner)))]
             {
                 self.missing_stock_key = cfg!(feature = "owner-setup")
                     && self.backend == Backend::Usb
@@ -287,6 +306,10 @@ impl Setup {
     }
 
     pub fn start_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "android")]
+        if !self.managing {
+            return self.mobile_home(cx).into_any_element();
+        }
         // the start screen watches USB too (`looks_on_usb`): installing needs a Hub plugged in
         let look = match &self.detection {
             Detection::Looking => HubLook::Unplugged,
@@ -400,10 +423,16 @@ impl Setup {
                 ));
             return step_layout(
                 self.narrow,
-                hub_illustration(HubLook::Idle),
+                illustration,
                 if install { "Set up a Hub or remote" } else { "Manage your Harmony-NG Hub" },
                 if install && cfg!(feature = "owner-setup") {
-                    "Back up or install on a Logitech Hub with existing owner access. Manage Harmony-NG on your network."
+                    match &self.detection {
+                        Detection::Found(status) if matches!(status.system, System::Stock { .. }) =>
+                            "Logitech Hub detected. To back up or install, choose the owner key and trusted hosts already in use for this Hub.",
+                        Detection::Problem { detail, .. } => detail.as_str(),
+                        Detection::Found(_) => help,
+                        Detection::Looking => "Connect a Logitech Hub with existing owner access by USB, or manage Harmony-NG over Wi-Fi.",
+                    }
                 } else if install {
                     "Install Harmony-NG on a standard Logitech Hub or touchscreen remote. Manage existing Hubs on your local network."
                 } else {
@@ -508,6 +537,17 @@ impl Setup {
                         this.plugins.matter_direct = true;
                     },
                 ))
+                .when(cfg!(target_os = "android"), |body| body
+                    .child(action_row(
+                        "android-plugins", "More plugins",
+                        "Browse the full library, configure plugins or remove them.",
+                        cx, |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                    ))
+                    .child(action_row(
+                        "android-handset", "Update touchscreen",
+                        "Check a Harmony-NG touchscreen over USB and back it up before updating.",
+                        cx, |this, _, cx| this.open_handset(cx),
+                    )))
                 .child(row(
                     start_tile(
                         "start-plugins",
@@ -538,7 +578,7 @@ impl Setup {
                     start_tile(
                         "start-update",
                         "↑".into_any_element(),
-                        "Upgrade Harmony-NG",
+                        if cfg!(target_os = "android") { "Upgrade" } else { "Upgrade Harmony-NG" },
                         "Hub, Matter and remotes.",
                         cx,
                         |this, window, cx| this.begin(Flow::Update, window, cx),
@@ -546,7 +586,9 @@ impl Setup {
                     .into_any_element(),
                     start_tile(
                         "start-recover",
-                        "↩".into_any_element(),
+                        if cfg!(target_os = "android") {
+                            hng_desktop::icons::glyph("Back", 0x65d7ff, 17.).into_any_element()
+                        } else { "↩".into_any_element() },
                         "Recovery",
                         "Restore a backup or Logitech firmware.",
                         cx,
@@ -566,7 +608,7 @@ impl Setup {
         )
     }
 
-    fn usb_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn usb_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (color, title, detail) = match &self.detection {
             Detection::Found(hub) => {
                 let (color, title) = match &hub.system {
@@ -579,6 +621,8 @@ impl Setup {
                     .map_or_else(||"Wi-Fi setup needed".to_owned(), |address|format!("Wi-Fi connected  ·  {address}"));
                 (color,title,detail)
             },
+            Detection::Looking if cfg!(target_os = "android") => (theme::primary(), "Connect a Hub over USB".to_owned(),
+                "Use a USB host adapter and a micro-USB data cable. Power the Hub and allow access when prompted.".to_owned()),
             Detection::Looking => (theme::primary(), "Looking for your Hub…".to_owned(),
                 "Allow a minute for startup. If the light is on but nothing appears, try another cable or USB port.".to_owned()),
             Detection::Problem{title,detail} => (theme::warning(),(*title).to_owned(),detail.clone()),
@@ -705,6 +749,15 @@ impl Setup {
                 .child(field_label("Selected Hub"))
                 .child(typed.clone());
         }
+        #[cfg(desktop_owner)]
+        let needs_files =
+            matches!(flow, Flow::Update | Flow::Recover) && self.backend == Backend::Usb;
+        #[cfg(not(desktop_owner))]
+        let needs_files = false;
+        #[cfg(desktop_owner)]
+        if needs_files && !looking {
+            content = content.child(self.owner_controls(cx));
+        }
         if self.accounts.manage {
             content = content.child(self.saved_hubs(cx));
         }
@@ -778,7 +831,7 @@ impl Setup {
                 primary_button(
                     "continue",
                     "Continue",
-                    !typed.is_empty() && !looking,
+                    !typed.is_empty() && !looking && !(needs_files && self.missing_stock_key),
                     cx,
                     |this, _, cx| this.look_at_hub(cx),
                 ),
@@ -797,17 +850,38 @@ impl Setup {
             return;
         }
         let address = self.maintain.address.read(cx).text().trim().to_owned();
+        #[cfg(desktop_owner)]
+        if self.backend == Backend::Usb && self.missing_stock_key {
+            return;
+        }
         if address.is_empty() || self.maintain.looking {
             return;
         }
         self.maintain.looking = true;
         self.maintain.problem = None;
         let backend = self.backend;
+        let flow = self.flow;
+        let requested = address.clone();
+        #[cfg(desktop_owner)]
+        let owner = self.owner.key.clone().zip(self.owner.hosts.clone());
+        #[cfg(desktop_owner)]
+        let generation = self.owner.generation.clone();
         let task = cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
                 .spawn(async move {
-                    maintain::look(backend, &address).map(|info| {
+                    #[cfg(desktop_owner)]
+                    let access = owner
+                        .filter(|_| backend == Backend::Usb)
+                        .map(|(key, hosts)| install::selected_ssh(key, hosts))
+                        .transpose()?;
+                    maintain::look(
+                        backend,
+                        &address,
+                        #[cfg(desktop_owner)]
+                        access,
+                    )
+                    .map(|info| {
                         let lists = (
                             maintain::setup_backups(backend, &info),
                             maintain::switch_backups(backend, &info),
@@ -819,6 +893,18 @@ impl Setup {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                #[cfg(desktop_owner)]
+                if !Arc::ptr_eq(&generation, &this.owner.generation) {
+                    return;
+                }
+                if this.flow != flow || this.backend != backend || !this.maintain.looking {
+                    return;
+                }
+                if this.maintain.address.read(cx).text().trim() != requested {
+                    this.maintain.looking = false;
+                    cx.notify();
+                    return;
+                }
                 this.hub_found(found, cx);
             })
             .ok();
@@ -848,6 +934,11 @@ impl Setup {
         m.looking = false;
         match found {
             Ok((info, (setup, switch, stock, release))) => {
+                #[cfg(target_os = "android")]
+                {
+                    self.mobile.recovery_message = None;
+                    self.mobile.review_recovery = false;
+                }
                 m.info = Some(info);
                 m.setup_backups = setup;
                 m.switch_backups = switch;
@@ -875,6 +966,8 @@ impl Setup {
         else {
             return;
         };
+        #[cfg(target_os = "android")]
+        if self.mobile.busy { return; }
         if self.maintain.run.running || self.step != WORK || self.upgrade.is_some() {
             return;
         }
@@ -917,8 +1010,17 @@ impl Setup {
             doing: doing.clone(),
             ..InstallStep::default()
         };
-        self.maintain.job = Some(job.clone());
+        // The progress and result screens need only the account name. Keep
+        // the password with the in-flight operation, never the UI history.
+        self.maintain.job = Some(match &job {
+            Job::ResetLogin { action: ResetAction::SetAdmin { username, .. } } => Job::ResetLogin {
+                action: ResetAction::set_admin(username.clone(), String::new()),
+            },
+            other => other.clone(),
+        });
         let target = maintain::Target {
+            #[cfg(desktop_owner)]
+            access: info.access,
             unit: info.unit,
             address: info.address,
             job,
@@ -1076,12 +1178,22 @@ impl Setup {
                         "try-again",
                         if flow == Flow::Update && m.run.retry_check_only() {
                             "Check again"
+                        } else if cfg!(target_os = "android") && flow == Flow::Recover {
+                            "Review again"
                         } else {
                             "Try again"
                         },
                         true,
                         cx,
-                        |this, _, cx| this.start_job(cx),
+                        |this, _, cx| {
+                            if cfg!(target_os = "android") && this.flow == Some(Flow::Recover) {
+                                this.maintain.run = InstallStep::default();
+                                this.maintain.job = None;
+                                cx.notify();
+                            } else {
+                                this.start_job(cx);
+                            }
+                        },
                     ),
                 ),
             )
@@ -1109,12 +1221,31 @@ impl Setup {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let m = &self.maintain;
+        #[cfg(target_os = "android")]
+        if self.mobile.review_recovery {
+            if let Some(selection) = m.job(Flow::Recover) {
+                return self.confirm_recovery(info, selection, cx);
+            }
+        }
         let recoveries = m.recoveries();
         let mut content = div().flex().flex_col().gap_3();
+        #[cfg(target_os = "android")]
+        if (self.backend == Backend::Usb || cfg!(feature = "lab")) && info.mode == Mode::Stock && info.unit.is_some() {
+            content = content.child(secondary_button("settings-load", "Import verified settings ZIP", cx,
+                |this, _, cx| this.import_settings(cx)));
+            if let Some(message) = self.mobile.recovery_message {
+                content = content.child(div()
+                    .text_color(theme::text_variant())
+                    .children(android_node(message, AndroidRole::Text)).child(message));
+            }
+        }
         if recoveries.is_empty() {
             content = content.child(problem_card(
                 "No verified backups found for this Hub".to_owned(),
                 match info.mode {
+                    _ if cfg!(target_os = "android") => {
+                        "Only backups in this app that match the selected Hub can be restored."
+                    }
                     _ if cfg!(target_os = "linux") => {
                         "Setup looks in your private Harmony-NG state folder, normally ~/.local/state/harmony-ng/backups. Only matching backups are shown."
                     }
@@ -1159,8 +1290,10 @@ impl Setup {
             let chosen = m.recovery == Some(*recovery);
             let pick = *recovery;
             ways = ways.child(choice_row(id, title, detail, chosen, cx, move |this, _| {
+                if pick != Recovery::LogitechSetup || !cfg!(target_os = "android") {
+                    this.maintain.picked = 0;
+                }
                 this.maintain.recovery = Some(pick);
-                this.maintain.picked = 0;
                 this.maintain.reset_problem = None;
             }));
         }
@@ -1264,6 +1397,12 @@ impl Setup {
             }
         }
         let job = m.job(Flow::Recover);
+        #[cfg(target_os = "android")]
+        let job = if self.backend == Backend::Usb && info.unit.is_none() {
+            content = content.child(problem_card("Hub identity unavailable".into(),
+                "Reconnect with the existing owner key before starting recovery.".into()));
+            None
+        } else if self.mobile.busy { None } else { job };
         let start_label = match m.recovery {
             Some(Recovery::LogitechFirmware) => "Go back",
             Some(Recovery::ResetLogin) if m.reset_disable => "Turn sign-in off",
@@ -1273,8 +1412,16 @@ impl Setup {
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Idle),
-            "How should your Hub be recovered?",
+            if cfg!(target_os = "android") { "Recover this Hub" } else { "How should your Hub be recovered?" },
             match &info.version {
+                version if cfg!(target_os = "android") => {
+                    let system = match version {
+                        Some(v) => format!("Harmony-NG {v}"),
+                        None if info.mode == Mode::Stock => "Logitech firmware".into(),
+                        None => format!("Linux {}", info.kernel_shown()),
+                    };
+                    format!("{} · {system}. Choose a backup for this Hub from app storage.", info.address)
+                }
                 Some(v) => format!(
                     "The Hub at {} runs Harmony-NG {v}. The backups are those in the backups \
                      folder of this computer.",
@@ -1295,11 +1442,85 @@ impl Setup {
             footer(
                 back,
                 primary_button("start", start_label, job.is_some(), cx, |this, _, cx| {
+                    #[cfg(target_os = "android")]
+                    if !this.mobile.busy {
+                        this.mobile.review_recovery = true;
+                        cx.notify();
+                    }
+                    #[cfg(not(target_os = "android"))]
                     this.start_job(cx)
                 }),
             ),
         )
         .into_any_element()
+    }
+
+    /// Show the actual archive and effect before a recovery can change the
+    /// Hub. Put Cancel under the previous action to make double taps safe.
+    #[cfg(target_os = "android")]
+    fn confirm_recovery(&self, info: &HubInfo, selection: Job, cx: &mut Context<Self>) -> AnyElement {
+        let (action, effect, file) = match &selection {
+            Job::RestoreSetup { backup, network } => (
+                "Confirm restore",
+                if *network {
+                    "Replace devices, activities, Bluetooth pairings and network settings, then restart the Hub."
+                } else {
+                    "Replace devices, activities and Bluetooth pairings, then restart the Hub. Keep its current network settings."
+                },
+                Some(backup),
+            ),
+            Job::RestoreStock { backup } => (
+                "Confirm restore",
+                "Replace the current Logitech settings with this backup and restart the Hub.",
+                Some(backup),
+            ),
+            Job::Rollback { backup } => (
+                "Restore firmware",
+                "Replace Harmony-NG with the saved Logitech system. This rewrites firmware and can take 20 minutes. Keep the Hub powered.",
+                Some(backup),
+            ),
+            Job::ResetLogin { .. } if self.maintain.reset_disable => (
+                "Disable sign-in",
+                "Allow local network access without signing in. Existing accounts will remain on the Hub.",
+                None,
+            ),
+            Job::ResetLogin { .. } => (
+                "Set password",
+                "Set the administrator password for the selected account and keep sign-in enabled.",
+                None,
+            ),
+            Job::Update => unreachable!(),
+        };
+        let mut body = div().flex().flex_col().gap_3();
+        if let Some(name) = file.and_then(|p| p.file_name()) {
+            body = body.child(notice_card(theme::primary(), "Selected backup",
+                super::stock_backup::wrapped_path(std::path::Path::new(name))));
+        }
+        body = body.child(notice_card(theme::warning(), "Check before continuing", effect));
+        let address = info.address.clone();
+        let unit = info.unit;
+        let target = if self.backend == Backend::Simulated {
+            format!("Simulated Hub at {address}. No physical device will change.")
+        } else {
+            format!("Selected Hub at {address}")
+        };
+        step_layout(true, div(), "Review recovery", target, body, footer(
+            Some(secondary_button("recovery-apply", action, cx, move |this, _, cx| {
+                let same = this.maintain.info.as_ref().is_some_and(|h| h.address == address && h.unit == unit);
+                if this.mobile.review_recovery && !this.mobile.busy && same
+                    && (unit.is_some() || this.backend == Backend::Simulated)
+                    && this.maintain.job(Flow::Recover).as_ref() == Some(&selection)
+                {
+                    this.mobile.review_recovery = false;
+                    this.start_job(cx);
+                }
+                cx.notify();
+            }).into_any_element()),
+            primary_button("recovery-cancel", "Cancel", true, cx, |this, _, cx| {
+                this.mobile.review_recovery = false;
+                cx.notify();
+            }),
+        )).into_any_element()
     }
 
     pub fn finished_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1338,8 +1559,12 @@ impl Setup {
                 rows.push(("From the backup", backup_label(backup)));
                 (
                     "Your Hub's setup is back",
-                    "The setup it had just before is backed up on this computer too: put that \
-                     one back to undo this.",
+                    if cfg!(target_os = "android") {
+                        "The previous setup is backed up in this app. You can restore it to undo the change."
+                    } else {
+                        "The setup it had just before is backed up on this computer too: put that \
+                         one back to undo this."
+                    },
                 )
             }
             Some(Job::Rollback { backup }) => {
@@ -1403,7 +1628,7 @@ impl Setup {
                         if this.backend == Backend::Simulated {
                             this.go_start(cx);
                         } else if let Some(url) = &web_ui {
-                            cx.open_url(url);
+                            hng_desktop::platform_actions::open(cx, url);
                         }
                     },
                 ),
@@ -1435,7 +1660,13 @@ impl Setup {
             return;
         }
         let backend = self.backend;
-        let found = maintain::look(backend, "192.168.1.50").map(|info| {
+        let found = maintain::look(
+            backend,
+            "192.168.1.50",
+            #[cfg(desktop_owner)]
+            None,
+        )
+        .map(|info| {
             let lists = (
                 maintain::setup_backups(backend, &info),
                 maintain::switch_backups(backend, &info),
@@ -1449,6 +1680,11 @@ impl Setup {
             .update(cx, |field, cx| field.set_text("192.168.1.50", cx));
         self.hub_found(found, cx);
         match state {
+            "update-newer" if backend == Backend::Simulated => {
+                if let Some(info) = self.maintain.info.as_mut() {
+                    info.version = maintain::newer_preview_version();
+                }
+            }
             "update-run" if self.backend == Backend::Simulated => self.start_job(cx),
             "recover-firmware" => self.maintain.recovery = Some(Recovery::LogitechFirmware),
             "update-running" | "update-restarting" | "update-stopped" | "recover-running" => {
@@ -1574,6 +1810,7 @@ pub(crate) fn action_row(
         .id(id)
         .role(Role::Button)
         .aria_label(title.clone())
+        .children(android_node(&title, AndroidRole::Button))
         .focusable()
         .tab_stop(true)
         .flex()
@@ -1752,6 +1989,7 @@ fn start_tile(
         .id(id)
         .role(Role::Button)
         .aria_label(title.clone())
+        .children(android_node(&title, AndroidRole::Button))
         .focusable()
         .tab_stop(true)
         .flex_1()
@@ -1784,7 +2022,7 @@ fn start_tile(
                         .font_weight(FontWeight::BOLD)
                         .child(sign),
                 )
-                .child(div().font_weight(FontWeight::MEDIUM).child(title)),
+                .child(div().min_w_0().font_weight(FontWeight::MEDIUM).child(title)),
         )
         .child(
             div()

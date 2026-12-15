@@ -273,7 +273,50 @@ pub mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "android")]
+pub use platform::register_android_usb;
+
+// Keep the protocol crate independent of the Android app, JNI, and Activity lifecycle.
+#[cfg(target_os = "android")]
+mod platform {
+    use super::{Opened, OpenedRemote, RemoteUsbError, UsbError};
+    use std::sync::OnceLock;
+
+    struct Adapter {
+        hub: fn() -> Result<Opened, UsbError>,
+        remote: fn() -> Result<OpenedRemote, RemoteUsbError>,
+        count: fn() -> Result<usize, UsbError>,
+    }
+    static USB: OnceLock<Adapter> = OnceLock::new();
+
+    /// Supply the process's USB host adapter once, before opening a Hub.
+    pub fn register_android_usb(
+        hub: fn() -> Result<Opened, UsbError>,
+        remote: fn() -> Result<OpenedRemote, RemoteUsbError>,
+        count: fn() -> Result<usize, UsbError>,
+    ) {
+        let _ = USB.set(Adapter { hub, remote, count });
+    }
+
+    pub fn open_hub() -> Result<Opened, UsbError> {
+        (USB.get().ok_or(UsbError::NotFound)?.hub)()
+    }
+
+    pub fn open_remote() -> Result<OpenedRemote, RemoteUsbError> {
+        (USB.get().ok_or(RemoteUsbError::NotFound)?.remote)()
+    }
+
+    pub fn remote_hid_count() -> Result<usize, UsbError> {
+        (USB.get().ok_or(UsbError::NotFound)?.count)()
+    }
+}
+
+#[cfg(not(any(
+    windows,
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "android"
+)))]
 mod platform {
     use super::super::UsbError;
     use super::{Opened, OpenedRemote, RemoteUsbError};

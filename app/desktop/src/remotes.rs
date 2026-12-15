@@ -678,7 +678,7 @@ impl Setup {
             .child(footer(
                 Some(div().flex().items_center().gap_3().child(back)
                     .when(r.busy.is_none() && (!self.narrow || self.upgrade.is_none()), |v| v.child(secondary_button(
-                        "remote-install", if self.upgrade.is_some() || crate::handset::updates_only() {"Update remote"} else {"Install remote software"}, cx, |this, _, cx| this.open_handset(cx),
+                        "remote-install", if cfg!(target_os = "android") { "Remote software" } else if self.upgrade.is_some() || crate::handset::updates_only() {"Update remote"} else {"Install remote software"}, cx, |this, _, cx| this.open_handset(cx),
                     ))).into_any_element()),
                 primary_button(
                     "remotes-done",
@@ -877,6 +877,7 @@ fn remote_card(
                 .id(("remote-layout", index))
                 .role(Role::Button)
                 .aria_label(label)
+                .children(android_node(label, AndroidRole::Button))
                 .focusable()
                 .tab_stop(true)
                 .cursor_pointer()
@@ -980,6 +981,7 @@ fn check_row(
         .id(id)
         .role(Role::CheckBox)
         .aria_label("Listening")
+        .children(android_node("Listening", if on { AndroidRole::SwitchOn } else { AndroidRole::SwitchOff }))
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .focusable()
         .tab_stop(true)
@@ -1024,6 +1026,7 @@ fn confirm_box(cx: &mut Context<Setup>) -> impl IntoElement {
             .id(id)
             .role(Role::Button)
             .aria_label(label)
+            .children(android_node(label, AndroidRole::Button))
             .focusable()
             .tab_stop(true)
             .px(px(14.0))
@@ -1100,6 +1103,7 @@ fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> 
             .id("pair-ps3")
             .role(Role::Button)
             .aria_label(text::PS3_PAIR)
+            .children(android_node(text::PS3_PAIR, if busy { AndroidRole::Disabled } else { AndroidRole::Button }))
             .px(px(22.0))
             .py(px(9.0))
             .rounded_full()

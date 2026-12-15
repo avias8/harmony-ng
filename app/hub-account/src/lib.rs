@@ -8,7 +8,7 @@ use zeroize::{Zeroize, Zeroizing};
 pub mod mdns;
 pub mod ram;
 mod vault;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub use vault::Entry as VaultEntry;
 pub use vault::{Profile, SystemVault, Vault};
 
@@ -101,7 +101,9 @@ impl Error {
             Self::Storage => "Saved access is unavailable. Unlock your desktop keyring or sign in once.",
             #[cfg(target_os = "macos")]
             Self::Storage => "Saved access is unavailable. Check Keychain access or sign in once.",
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            #[cfg(target_os = "android")]
+            Self::Storage => "Android Keystore is unavailable. Sign in once or unlock your device and try again.",
+            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "android")))]
             Self::Storage => "Windows could not update saved access. Check Credential Manager on this PC.",
             Self::Revoked => "Your Hub session expired or was revoked. Sign in again.",
             Self::Conflict => "This account already has saved access. Use it or forget it before remembering again.",
@@ -420,7 +422,10 @@ pub const ONCE_ONLY: &str =
 #[cfg(target_os = "linux")]
 pub const STORAGE_ONCE: &str =
     "Signed in once. Check your desktop keyring before trying to remember this Hub again.";
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "android")]
+pub const STORAGE_ONCE: &str =
+    "Signed in once. Android could not protect the saved sign-in on this device.";
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub const STORAGE_ONCE: &str =
     "Signed in once. Windows could not save access. Check Credential Manager before trying again.";
 pub const CLEANUP_REQUIRED: &str =
@@ -1034,6 +1039,8 @@ impl Accounts<'_> {
                     "Harmony-NG Setup (Windows ",
                     "Harmony-NG Setup (macOS ",
                     "Harmony-NG Setup (Linux ",
+                    "Harmony-NG Setup (Android ",
+                    "Harmony-NG Companion (Android ",
                     "Harmony-NG Desktop (Windows ",
                     "Harmony-NG Desktop (macOS ",
                     "Harmony-NG Companion (Windows ",

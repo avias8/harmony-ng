@@ -9,11 +9,15 @@
 
 use std::ops::Range;
 
+#[cfg(target_os = "android")]
+use crate::android::TextContentType;
+#[cfg(not(target_os = "android"))]
+use gpui::TextContentType;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
+    App, Bounds, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    ShapedLine, SharedString, Style, TextContentType, TextInputConfiguration, TextRun,
+    ShapedLine, SharedString, Style, TextInputConfiguration, TextRun,
     UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px, relative,
     size,
 };
@@ -72,6 +76,8 @@ pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
+    #[cfg(target_os = "android")]
+    android_label: SharedString,
     leading_icon: Option<&'static str>,
     /// What the field holds; a password is drawn as bullets.
     content_type: TextContentType,
@@ -100,6 +106,8 @@ impl TextInput {
             focus_handle: cx.focus_handle(),
             content: "".into(),
             placeholder: placeholder.to_string().into(),
+            #[cfg(target_os = "android")]
+            android_label: placeholder.to_string().into(),
             leading_icon: None,
             content_type,
             companion: TextContentType::Unspecified,
@@ -116,6 +124,13 @@ impl TextInput {
     pub fn with_icon(mut self, icon: &'static str) -> Self {
         self.leading_icon = Some(icon);
         self
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn label_for_android(&mut self, label: &str) {
+        if !label.trim().is_empty() {
+            self.android_label = label.to_string().into();
+        }
     }
 
     pub fn text(&self) -> String {
@@ -245,6 +260,7 @@ impl TextInput {
     ) {
         self.is_selecting = true;
         window.focus(&self.focus_handle, cx);
+        #[cfg(not(target_os = "android"))]
         window.request_virtual_keyboard();
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
@@ -269,24 +285,25 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        #[cfg(target_os = "android")]
+        let text = hng_android_platform::paste();
+        #[cfg(not(target_os = "android"))]
+        let text = cx.read_from_clipboard().and_then(|item| item.text());
+        if let Some(text) = text {
             self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
         }
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() && !self.masked {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
+        if !self.selected_range.is_empty() && !self.masked && !self.content_type.is_secure() {
+            crate::platform_actions::copy(cx, self.content[self.selected_range.clone()].to_string());
         }
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() && !self.masked {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
+        if !self.selected_range.is_empty() && !self.masked && !self.content_type.is_secure()
+            && crate::platform_actions::copy(cx, self.content[self.selected_range.clone()].to_string())
+        {
             self.replace_text_in_range(None, "", window, cx)
         }
     }
@@ -403,12 +420,15 @@ impl EntityInputHandler for TextInput {
         _: &mut Context<Self>,
     ) -> TextInputConfiguration {
         TextInputConfiguration {
+            #[cfg(not(target_os = "android"))]
             content_type: self.content_type,
+            #[cfg(not(target_os = "android"))]
             autofill_companion: self.companion,
             ..Default::default()
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     fn autofill_companion(&mut self, text: &str, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(CompanionFilled(text.to_string()));
     }
@@ -784,6 +804,29 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::submit))
+            .map(|field| {
+                #[cfg(target_os = "android")]
+                let field = field.id("android-text")
+                    .children(crate::platform_actions::control(&self.android_label, crate::platform_actions::Control::Field))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                    let mode = if this.content_type.is_secure() { "password" } else { "text" };
+                    let label = this.android_label.clone();
+                    let initial = this.content.clone();
+                    cx.spawn(async move |view, cx| {
+                        if let Some(bytes) = hng_android_platform::interact(mode, &label, initial.as_bytes()).await
+                            && let Ok(value) = std::str::from_utf8(&bytes)
+                        {
+                            let _ = view.update(cx, |this, cx| {
+                                if this.content == initial {
+                                    this.set_text(value, cx);
+                                    cx.emit(Edited);
+                                }
+                            });
+                        }
+                    }).detach();
+                }));
+                field
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))

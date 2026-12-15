@@ -1,4 +1,4 @@
-use super::super::input::{matter_device, targets, Editor, Tab};
+use super::super::input::{matter_device, targets, Editor, Page, Tab};
 use super::*;
 use crate::mapper::Target;
 use crate::{
@@ -9,6 +9,8 @@ use gpui::{img, rgba};
 impl Panel {
     pub(super) fn input_view(&self, e: &Editor, cx: &mut Context<Self>) -> Div {
         let d = &e.draft;
+        let compact = cfg!(target_os = "android") && !self.wide;
+        let device = matches!(d.scope, Scope::Device(_));
         let mut header = row()
             .child(
                 self.button("input-back", "‹  Remotes", Style::Plain, cx, |s, cx| {
@@ -25,16 +27,23 @@ impl Panel {
                     }
                 }),
             )
-            .child(title(d.remote.name.clone()))
+            .when(!compact, |v| v.child(title(d.remote.name.clone())))
             .child(div().flex_1())
-            .child(tag(
-                if self.link.demo {
-                    "Preview · Simulated Hub".into()
-                } else {
-                    self.hub.clone()
-                },
-                false,
-            ));
+            .when(!compact, |v| {
+                v.child(tag(
+                    if self.link.demo {
+                        "Preview · Simulated Hub".into()
+                    } else {
+                        self.hub.clone()
+                    },
+                    false,
+                ))
+            });
+        if e.blocked && self.busy.is_none() {
+            header = header.child(self.button("check", "Check Hub", Style::Main, cx, |s, cx| {
+                s.check_input(cx)
+            }));
+        }
         if d.dirty() && !e.blocked && !e.discard {
             header = header.child(self.button(
                 "input-save",
@@ -57,7 +66,10 @@ impl Panel {
             .text_color(theme::text())
             .p_4()
             .gap_3()
-            .child(header);
+            .child(header)
+            .when(compact, |v| {
+                v.child(note(format!("{} · {}", d.remote.name, self.hub)).truncate())
+            });
         if let Some(msg) = self.busy {
             root = root.child(note(msg))
         }
@@ -85,26 +97,102 @@ impl Panel {
                 ),
             );
         }
-        let scale = ((self.height - 114.) / art::HEIGHT as f32).clamp(0.96, 1.45);
+        if compact {
+            let mut pages = row();
+            for (page, label) in [
+                (Page::Photo, "Photo"),
+                (Page::Keys, "Buttons"),
+                (Page::Assign, "Assign"),
+            ] {
+                pages = pages.child(self.button(
+                    label,
+                    label,
+                    if e.page == page {
+                        Style::Selected
+                    } else {
+                        Style::Plain
+                    },
+                    cx,
+                    move |s, cx| s.input_change(cx, |e| e.page = page),
+                ));
+            }
+            root = root.child(pages);
+        }
+        let (image, width, height, keys) = if d.remote.kind == r::Kind::Ps3 {
+            (art::image(), art::WIDTH, art::HEIGHT, art::PS3)
+        } else {
+            #[cfg(remote_photos)]
+            {
+                let Some(art) = remote_art::Photo::for_model(d.remote.model) else {
+                    return root.child(note("No matching photo for this remote."));
+                };
+                (art.image.clone(), art.width, art.height, art.keys)
+            }
+            #[cfg(not(remote_photos))]
+            return root.child(note("No matching photo for this remote."));
+        };
+        if compact && e.page == Page::Keys {
+            let mut keys_view = row();
+            for (i, &(key, _, _)) in keys.iter().enumerate().filter(|(_, (k, _, _))| d.allows(k)) {
+                keys_view = keys_view.child(self.button(
+                    format!("physical-{i}"),
+                    e.label(key),
+                    if d.selected == key {
+                        Style::Selected
+                    } else {
+                        Style::Plain
+                    },
+                    cx,
+                    move |s, cx| s.input_change(cx, |e| e.select(key)),
+                ));
+            }
+            return root.child(
+                div()
+                    .id("key-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(keys_view),
+            );
+        }
+        let scale = if compact {
+            (252. / f32::from(width)).clamp(1.0, 1.60)
+        } else {
+            ((self.height - 114.) / f32::from(height)).clamp(0.96, 1.45)
+        };
         let mut photo = div()
             .relative()
             .flex_none()
-            .w(px(art::WIDTH as f32 * scale))
-            .h(px(art::HEIGHT as f32 * scale))
-            .child(img(art::image()).size_full());
-        for (i, &(key, x, y)) in art::PS3.iter().enumerate() {
+            .w(px(width as f32 * scale))
+            .h(px(height as f32 * scale))
+            .child(img(image).size_full());
+        for (i, &(key, x, y)) in keys.iter().enumerate() {
             if !d.allows(key) {
                 continue;
             }
             let selected = d.selected == key;
-            let w = if y >= 330 { 40. } else { 27. };
-            let h = if y >= 330 { 28. } else { 20. };
+            let (w, h) = if d.remote.kind == r::Kind::Ps3 {
+                if y >= 330 {
+                    (40., 28.)
+                } else {
+                    (27., 20.)
+                }
+            } else {
+                // Never cover a neighbour's centre, even on the tight transport rows.
+                let delta = keys
+                    .iter()
+                    .filter(|(name, _, _)| *name != key)
+                    .map(|(_, a, b)| f32::from(a.abs_diff(x).max(b.abs_diff(y))))
+                    .fold(32., f32::min);
+                (delta, delta)
+            };
             let name = format!("{} · {}", e.label(key), e.describe(key));
             let mut spot = div()
                 .id(("input-key", i))
                 .absolute()
                 .role(Role::Button)
                 .aria_label(name.clone())
+                .children(android_node(&name, if self.busy.is_none() && !e.blocked { AndroidRole::Button } else { AndroidRole::Disabled }))
                 .left(px((x as f32 - w / 2.) * scale))
                 .top(px((y as f32 - h / 2.) * scale))
                 .w(px(w * scale))
@@ -121,7 +209,7 @@ impl Panel {
                         .hover(|s| s.bg(rgba(0x22b8ff55)).border_color(theme::primary()))
                         .on_click(cx.listener(move |s, _, _, cx| {
                             if s.busy.is_none() {
-                                s.input_change(cx, |e| e.draft.selected = key.into())
+                                s.input_change(cx, |e| e.select(key))
                             }
                         }))
                         .tooltip(move |_, cx| cx.new(|_| Hint(name.clone())).into())
@@ -140,11 +228,27 @@ impl Panel {
             photo = photo.child(spot);
         }
         let left = col().flex_none().items_center().px_5().child(photo);
+        if compact && e.page == Page::Photo {
+            return root.child(
+                div()
+                    .id("remote-photo")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        col()
+                            .w_full()
+                            .items_center()
+                            .child(note("Choose a button on the photo or use Buttons."))
+                            .child(left),
+                    ),
+            );
+        }
         let mut info=col().w_full().gap_3().pb_5().child(card().bg(linear_gradient(115.,linear_color_stop(rgb(0x173b55),0.),linear_color_stop(rgb(0x102035),1.)))
         .child(row().child(title(e.label(&d.selected))).child(div().flex_1())
             .when(d.binding(&d.selected).is_object(),|v|v.child(self.button("reset","Reset button",Style::Plain,cx,|s,cx|s.input_edit(Edit::Clear,cx)))))
         .child(div().text_color(theme::primary()).child(e.describe(&d.selected)))
-        .child(note("Select a button on the photo. Green dots mark assignments. Editing sends no commands.")));
+        .child(note(if compact { "Editing sends no commands." } else { "Select a button on the photo. Green dots mark assignments. Editing sends no commands." })));
         let mut scope = row().child(self.button(
             "scope",
             "Default",
@@ -178,12 +282,53 @@ impl Panel {
                     "Default applies unless the active activity has its own assignment.",
                 )),
         );
+        if d.remote.touchscreen.is_some() {
+            let mut screens = row();
+            for (i, dev) in e
+                .hub
+                .devices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| !matter_device(&v.raw))
+            {
+                let id = dev.id.clone();
+                screens = screens.child(self.button(
+                    format!("screen-{i}"),
+                    dev.name.clone(),
+                    if d.scope == Scope::Device(id.clone()) {
+                        Style::Selected
+                    } else {
+                        Style::Plain
+                    },
+                    cx,
+                    move |s, cx| {
+                        s.query.update(cx, |f, cx| f.set_text("", cx));
+                        s.input_change(cx, |e| {
+                            e.draft.scope = Scope::Device(id.clone());
+                            e.draft.target = Target::Device(id.clone());
+                            e.tab = Tab::Devices;
+                        })
+                    },
+                ));
+            }
+            info = info.child(
+                card()
+                    .child(title("Device mode"))
+                    .child(screens)
+                    .child(note(
+                        "Select a device to change its physical keys and touchscreen commands.",
+                    )),
+            );
+        }
         let mut tabs = row();
         for (tab, key) in [
             (Tab::Activities, "Activities"),
             (Tab::Matter, "Matter buttons"),
             (Tab::Devices, "Devices"),
         ] {
+            if device && tab != Tab::Devices {
+                continue;
+            }
             tabs = tabs.child(self.button(
                 key,
                 key,
@@ -196,7 +341,14 @@ impl Panel {
                 move |s, cx| s.input_change(cx, |e| e.tab = tab.clone()),
             ));
         }
-        let mut choices = card().gap_3().child(title("Choose an action")).child(tabs);
+        let mut choices = card()
+            .gap_3()
+            .child(title(if device {
+                "Touchscreen and buttons"
+            } else {
+                "Choose an action"
+            }))
+            .when(!device, |v| v.child(tabs));
         match e.tab {
             Tab::Activities => {
                 let mut options = row();
@@ -276,10 +428,16 @@ impl Panel {
                         },
                     ));
                 }
-                choices = choices.child(devices);
+                if !device {
+                    choices = choices.child(devices);
+                }
                 if let Some(dev) = d.target.device_id().and_then(|id| e.hub.device(id)) {
                     let q = self.query.read(cx).text().to_lowercase();
-                    let mut commands = row();
+                    if device {
+                        let labels = d.screen_labels(dev);
+                        choices = choices.child(note(format!("{} on screen · Bind assigns the selected physical button. Reset it to restore a previous screen command.", labels.len())));
+                    }
+                    let mut commands = if device { col().w_full() } else { row() };
                     let mut count = 0;
                     for (i, c) in
                         dev.commands.iter().enumerate().filter(|(_, c)| {
@@ -299,13 +457,53 @@ impl Panel {
                         } else {
                             c.name.clone()
                         };
-                        commands = commands.child(self.button(
+                        let bind = self.button(
                             format!("cmd-{i}"),
-                            label,
+                            if device {
+                                "Bind".to_owned()
+                            } else {
+                                label.clone()
+                            },
                             Style::Plain,
                             cx,
                             move |s, cx| s.input_edit(Edit::Bind(cmd.clone()), cx),
-                        ))
+                        );
+                        if device {
+                            let mut controls = row().child(bind);
+                            if let Some(key) = d.hard_key(dev, c) {
+                                controls =
+                                    controls.child(tag(format!("On {}", e.label(key)), true));
+                            } else {
+                                let cmd = c.clone();
+                                let visible = d.visible(dev, c);
+                                controls = controls.child(self.button(
+                                    format!("toggle-{i}"),
+                                    if visible {
+                                        "Hide from screen"
+                                    } else {
+                                        "Restore to screen"
+                                    },
+                                    if visible {
+                                        Style::Plain
+                                    } else {
+                                        Style::Selected
+                                    },
+                                    cx,
+                                    move |s, cx| s.input_edit(Edit::Toggle(cmd.clone()), cx),
+                                ));
+                            }
+                            commands = commands.child(
+                                col()
+                                    .flex_none()
+                                    .py_2()
+                                    .border_t_1()
+                                    .border_color(theme::divider())
+                                    .child(label)
+                                    .child(controls),
+                            );
+                        } else {
+                            commands = commands.child(bind);
+                        }
                     }
                     choices = choices
                         .child(self.query.clone())
@@ -351,7 +549,7 @@ impl Panel {
                     .min_h_0()
                     .flex_1()
                     .overflow_y_scroll()
-                    .child(left)
+                    .when(!compact, |v| v.child(left))
                     .child(info),
             )
         }

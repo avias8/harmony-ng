@@ -1,16 +1,21 @@
 //! In-memory file choices for one USB selection. Never import a key, create a
 //! trust record or silently switch back to ~/.ssh after the backup checkpoint.
 use super::*;
+#[cfg(all(desktop_owner, not(target_os = "android")))]
 use hng_core::{hub_ssh, owner_key};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(desktop_owner)]
+use std::path::PathBuf;
 
+#[cfg(desktop_owner)]
 pub(super) fn supported(hub: &HubStatus) -> bool {
     hub.standard_stock_hub()
         && matches!(&hub.system,
         System::Stock { version: Some(v), .. } if v == "4.15.600")
 }
 
-fn issue(hub: &HubStatus) -> Option<&'static str> {
+#[cfg(desktop_owner)]
+pub(super) fn issue(hub: &HubStatus) -> Option<&'static str> {
     if !hub.standard_stock_hub() {
         Some("Connect one standard Harmony Hub (skin 97 or 106) with a readable factory ID. Pro 2400 is unsupported.")
     } else if !supported(hub) {
@@ -20,15 +25,17 @@ fn issue(hub: &HubStatus) -> Option<&'static str> {
     }
 }
 
+#[cfg(desktop_owner)]
 #[derive(Default)]
 pub(super) struct Choices {
     // Invalidate an outstanding file dialog on reconnect, even at the same address.
-    generation: Arc<()>,
+    pub(super) generation: Arc<()>,
     access: Access,
     pub key: Option<PathBuf>,
     pub hosts: Option<PathBuf>,
 }
 
+#[cfg(all(desktop_owner, not(target_os = "android")))]
 impl Choices {
     pub fn defaults() -> Self {
         Self {
@@ -99,7 +106,8 @@ fn revision(path: &Path) -> Option<Revision> {
                 std::mem::size_of::<FILE_BASIC_INFO>() as u32,
             ) != 0
     };
-    if !ok || info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) != 0 {
+    if !ok || info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) != 0
+    {
         return None;
     }
     let inode = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
@@ -122,7 +130,8 @@ fn inspect(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, &'static s
         return Err("Choose the private key without the .pub extension.");
     }
     #[cfg(windows)]
-    if !stock_backup::fixed_drive(key) || hosts.is_some_and(|path| !stock_backup::fixed_drive(path)) {
+    if !stock_backup::fixed_drive(key) || hosts.is_some_and(|path| !stock_backup::fixed_drive(path))
+    {
         return Err("Use local owner files on a fixed Windows drive. Network and Parallels shared folders are unsupported.");
     }
     let a = revision(key)
@@ -143,6 +152,7 @@ pub(super) fn files(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, i
     })
 }
 
+#[cfg(desktop_owner)]
 impl Setup {
     pub(super) fn reset_owner(&mut self, cx: &mut Context<Self>) {
         self.old_setup = None;
@@ -153,15 +163,20 @@ impl Setup {
         self.wifi.form_error = None;
         self.wifi.ssid.update(cx, |f, cx| f.set_text("", cx));
         self.wifi.password.update(cx, |f, cx| f.set_text("", cx));
-        self.owner = if self.flow == Some(Flow::Install)
-            && self.backend == Backend::Usb
-            && self.found().is_some_and(supported)
+        #[cfg(target_os = "android")]
+        self.reset_mobile_owner();
+        #[cfg(not(target_os = "android"))]
         {
-            Choices::defaults()
-        } else {
-            Choices::default()
-        };
-        self.missing_stock_key = self.backend == Backend::Usb && self.owner.problem().is_some();
+            self.owner = if self.backend == Backend::Usb
+                && (matches!(self.flow, Some(Flow::Update | Flow::Recover))
+                    || (self.flow == Some(Flow::Install) && self.found().is_some_and(supported)))
+            {
+                Choices::defaults()
+            } else {
+                Choices::default()
+            };
+            self.missing_stock_key = self.backend == Backend::Usb && self.owner.problem().is_some();
+        }
     }
 
     pub(super) fn invalidate_check(&mut self) {
@@ -169,6 +184,7 @@ impl Setup {
         self.owner.generation = Arc::new(());
     }
 
+    #[cfg(not(target_os = "android"))]
     fn choose_owner(&mut self, key: bool, cx: &mut Context<Self>) {
         if self.backend == Backend::Simulated {
             if key {
@@ -178,6 +194,12 @@ impl Setup {
             }
             self.missing_stock_key = self.owner.key.is_none() || self.owner.hosts.is_none();
             cx.notify();
+            return;
+        }
+        let flow = self.flow;
+        if !matches!(flow, Some(Flow::Install | Flow::Update | Flow::Recover))
+            || (flow != Some(Flow::Install) && self.maintain.looking)
+        {
             return;
         }
         let generation = self.owner.generation.clone();
@@ -203,7 +225,8 @@ impl Setup {
             };
             let _ = this.update(cx, |view, cx| {
                 if !Arc::ptr_eq(&generation, &view.owner.generation)
-                    || view.flow != Some(Flow::Install)
+                    || view.flow != flow
+                    || (flow != Some(Flow::Install) && view.maintain.looking)
                     || view.step != CONNECT
                     || view.backend != Backend::Usb
                 {
@@ -222,17 +245,20 @@ impl Setup {
         .detach();
     }
 
+    #[cfg(not(target_os = "android"))]
     pub(super) fn owner_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(hub) = self
-            .found()
-            .filter(|h| matches!(h.system, System::Stock { .. }))
-        else {
-            return div().into_any_element();
-        };
         let demo = self.backend == Backend::Simulated;
-        if let Some(reason) = issue(hub).filter(|_| !demo) {
-            return notice_card(theme::warning(), "Installation unavailable", reason)
-                .into_any_element();
+        if self.flow == Some(Flow::Install) {
+            let Some(hub) = self
+                .found()
+                .filter(|h| matches!(h.system, System::Stock { .. }))
+            else {
+                return div().into_any_element();
+            };
+            if let Some(reason) = issue(hub).filter(|_| !demo) {
+                return notice_card(theme::warning(), "Installation unavailable", reason)
+                    .into_any_element();
+            }
         }
         let mut rows = div().flex().flex_col().gap_2();
         for (id, label, key, path) in [
@@ -260,7 +286,11 @@ impl Setup {
         } else {
             self.owner
                 .problem()
-                .unwrap_or("Files selected. Access will be checked after Wi-Fi.")
+                .unwrap_or(if self.flow == Some(Flow::Install) {
+                    "Files selected. Access will be checked after Wi-Fi."
+                } else {
+                    "Setup checks the existing host record and leaves both files unchanged."
+                })
         };
         rows.child(
             div()
@@ -274,6 +304,7 @@ impl Setup {
 
 // Access is established by a read-only, pinned SSH session and a matching
 // factory identity. USB alone cannot tell a factory Hub from an authorized one.
+#[cfg(desktop_owner)]
 #[derive(Default)]
 enum Access {
     #[default]
@@ -283,6 +314,7 @@ enum Access {
     Failed(install::Stop),
 }
 
+#[cfg(desktop_owner)]
 impl Choices {
     pub(super) fn verified(&self) -> Option<Files> {
         if let Access::Verified(files) = self.access {
@@ -293,6 +325,7 @@ impl Choices {
     }
 }
 
+#[cfg(desktop_owner)]
 impl Setup {
     pub(super) fn check_owner(&mut self, cx: &mut Context<Self>) {
         if self.backend != Backend::Usb || self.flow != Some(Flow::Install) || self.step != INSTALL
@@ -385,7 +418,7 @@ impl Setup {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, desktop_owner))]
 mod tests {
     use super::*;
     use gpui::TestAppContext;
@@ -497,7 +530,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, desktop_owner))]
 #[test]
 fn missing_key_preview_can_select_both_examples_and_reach_backup_without_real_files() {
     let mut app = gpui::TestAppContext::single();
@@ -519,4 +552,33 @@ fn missing_key_preview_can_select_both_examples_and_reach_backup_without_real_fi
         assert!(view.backup_approval.is_none());
     })
     .unwrap();
+}
+
+#[cfg(all(test, unix))]
+mod revision_tests {
+    use super::*;
+
+    #[test]
+    fn changing_either_file_after_review_invalidates_the_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("owner");
+        let hosts = dir.path().join("known_hosts");
+        let snapshot = || files(Some(&marker), Some(&hosts)).ok();
+        assert!(snapshot().is_none());
+        std::fs::write(&marker, "fixture id").unwrap();
+        std::fs::write(&hosts, "fixture hosts").unwrap();
+        for path in [&marker, &hosts] {
+            let before = snapshot().unwrap();
+            let replacement = dir.path().join("replacement");
+            std::fs::copy(path, &replacement).unwrap();
+            std::fs::rename(replacement, path).unwrap();
+            assert!(snapshot().unwrap() != before);
+            let before = snapshot().unwrap();
+            std::fs::write(path, "changed").unwrap();
+            assert!(snapshot().unwrap() != before);
+        }
+        std::fs::remove_file(&hosts).unwrap();
+        std::os::unix::fs::symlink(&marker, &hosts).unwrap();
+        assert!(snapshot().is_none());
+    }
 }

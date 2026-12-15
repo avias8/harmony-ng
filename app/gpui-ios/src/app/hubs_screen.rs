@@ -8,6 +8,7 @@
 //! Installing Harmony-NG and recovering a Hub stay with the setup app: they need the Hub on USB
 //! and the backups kept on the computer.
 
+use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -24,7 +25,11 @@ use crate::store::{self, SavedHub};
 use crate::theme::{self, size};
 use crate::ui::{self, Tone};
 
+#[cfg(target_os = "android")]
+use super::android_help::help_links;
+
 /// Public help and privacy information must also be reachable without a paired Hub.
+#[cfg(not(target_os = "android"))]
 fn help_links(cx: &mut Context<HngApp>) -> Div {
     let mut links = div().flex().justify_center().gap_2();
     for (title, url) in [
@@ -44,7 +49,7 @@ fn help_links(cx: &mut Context<HngApp>) -> Div {
                 .text_size(px(size::CAPTION))
                 .text_color(theme::accent())
                 .child(title)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(url))),
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::platform_actions::open(cx, url))),
         );
     }
     links
@@ -183,6 +188,8 @@ impl HngApp {
 
     /// Switching hubs ends the local session, including any pending reads.
     pub(super) fn show_hubs(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "android")]
+        { self.equipment = None; }
         self.leave_remote();
         self.access_generation += 1;
         self.temporary_login = false;
@@ -239,7 +246,8 @@ impl HngApp {
                 let look = cx
                     .background_spawn(async move {
                         match hub.get("/health") {
-                            Ok(_) | Err(HubError::Unauthorized | HubError::Status(..)) => Look::Up,
+                            Ok(_) | Err(HubError::Unauthorized | HubError::Status(401 | 403 | 404, _)) => Look::Up,
+                            Err(HubError::Status(..)) if !cfg!(target_os = "android") => Look::Up,
                             Err(_) => Look::Away,
                         }
                     })
@@ -347,6 +355,7 @@ impl HngApp {
         let ram = self.picker_memory.label(&hub.origin, saved, &self.found, Instant::now());
         ui::hub_panel(tint)
             .id(id)
+            .children(android_node(&format!("{}, {state}, {ram}", hub.name), AndroidRole::Button))
             .active(|d| d.opacity(0.78))
             .child(
                 div()
@@ -395,7 +404,11 @@ impl HngApp {
                     ui::hub_panel(0x175672)
                         .child(
                             div().flex_1().min_w_0().text_size(px(size::BODY)).child(
-                                "Enter the address shown in Harmony-NG Setup on your computer.",
+                                if cfg!(target_os = "android") {
+                                    "Enter the local address shown in Harmony-NG Setup."
+                                } else {
+                                    "Enter the address shown in Harmony-NG Setup on your computer."
+                                },
                             ),
                         )
                         .child(ui::hub_art(84.)),
@@ -413,7 +426,11 @@ impl HngApp {
                     )),
                 )
                 .child(ui::subtitle(
-                    "USB installation and recovery are available in the desktop app.",
+                    if cfg!(target_os = "android") {
+                        "For USB setup or recovery, go back and open Harmony-NG Setup."
+                    } else {
+                        "USB installation and recovery are available in the desktop app."
+                    },
                 ))
                 .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
                 .into_any_element();
@@ -484,6 +501,12 @@ impl HngApp {
                     .child(ui::subtitle(detail)),
             );
         }
+        let mut side = None;
+        if self.wide_panel() {
+            side = Some(body.flex_1().min_w_0());
+            body = div().w(gpui::relative(0.44)).max_w(px(360.)).flex_none()
+                .flex().flex_col().gap_3().child(ui::section_label("Connect"));
+        }
         let status = if self.searching {
             "Searching…"
         } else {
@@ -518,7 +541,16 @@ impl HngApp {
         if self.connect_error.is_some() {
             body = body.when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)));
         }
-        body.child(help_links(cx)).into_any_element()
+        #[cfg(target_os = "android")]
+        let body = body.child(
+            ui::button("open-setup", "Open Harmony-NG Setup", Tone::Filled)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(hng_android_platform::Switch))),
+        );
+        let body = body.child(help_links(cx));
+        match side {
+            Some(left) => div().flex().gap_4().items_start().child(left).child(body).into_any_element(),
+            None => body.into_any_element(),
+        }
     }
 
     // ---- The Hub page ----------------------------------------------------------------------------
@@ -656,6 +688,11 @@ impl HngApp {
 
     /// The first tap asks; the second starts the Hub's own update.
     fn apply_update(&mut self, cx: &mut Context<Self>) {
+        if self.hubs.busy.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        let Some(reviewed) = self.hubs.update.clone().filter(|status| status.installable()) else { return };
         if !self.hubs.confirming("update") {
             return self.hubs.ask("update", cx);
         }
@@ -668,7 +705,12 @@ impl HngApp {
         let before = h.update.as_ref().and_then(|u| u.current_version.clone());
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
-            let started = cx.background_spawn(async move { hub.update_apply() }).await;
+            let started = cx.background_spawn(async move {
+                #[cfg(target_os = "android")]
+                return hub.apply_reviewed(&reviewed);
+                #[cfg(not(target_os = "android"))]
+                hub.update_apply()
+            }).await;
             this.update(cx, |this, cx| {
                 let h = &mut this.hubs;
                 h.busy = None;
@@ -761,12 +803,7 @@ impl HngApp {
         let Some(hub) = self.hub.take() else { return };
         let login = self.login.take();
         self.picker_memory.forget(&hub.origin);
-        let removed = store::forget_hub(&hub.origin);
-        self.hubs.looks.remove(&hub.origin);
-        self.hub_name = "".into();
-        self.loaded = false;
-        self.show_hubs(cx);
-        self.finish_sign_out(hub, login, removed, cx);
+        self.clear_access(hub, login, true, cx);
     }
 
     /// Signs in again, as an admin, and comes back to `then`.
@@ -879,16 +916,26 @@ impl HngApp {
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugin_library(cx))),
             )
+            .when(cfg!(target_os = "android"), |list| {
+                #[cfg(target_os = "android")]
+                let list = list.child(action(
+                    6,
+                    "list",
+                    "Device library",
+                    "Add or manage infrared and network devices on this Hub",
+                ).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_library(cx))));
+                list
+            })
             .child(
                 action(
                     2,
                     "list",
-                    "Activities and devices",
-                    "Add and change them on its web page",
+                    if cfg!(target_os = "android") { "Open Hub web page" } else { "Activities and devices" },
+                    if cfg!(target_os = "android") { "More activity and device settings in your browser" } else { "Add and change them on its web page" },
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     if let Some(hub) = &this.hub {
-                        cx.open_url(&hub.origin);
+                        crate::platform_actions::open(cx, &hub.origin);
                     }
                 })),
             );
@@ -913,7 +960,7 @@ impl HngApp {
                 } else {
                     "Forget this Hub"
                 },
-                "Out of this phone's list, its sign-in too. The Hub keeps its setup.",
+                "Remove it and its saved sign-in from this device. The Hub keeps its setup.",
             )
             .when(forgetting, |d| d.text_color(theme::error()))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.forget_this_hub(cx))),
@@ -993,6 +1040,7 @@ impl HngApp {
             .border_color(theme::border());
         let title = |icon: &'static str, color: Hsla, text: String| {
             div()
+                .children(android_node(&text, AndroidRole::Heading))
                 .flex()
                 .items_center()
                 .gap_3()
@@ -1136,12 +1184,20 @@ impl HngApp {
                 card = card.child(
                     div()
                         .id("release-notes")
+                        .children(android_node("What's new", AndroidRole::Button))
                         .text_size(px(size::SUBTITLE))
                         .text_color(theme::accent())
                         .child("What's new")
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))),
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::platform_actions::open(cx, &url))),
                 );
             }
+        } else if cfg!(target_os = "android") && u.update_available {
+            card = card
+                .child(title("alert", theme::warning(), "Check this release in Setup".to_string()))
+                .child(ui::subtitle(format!(
+                    "This Hub reports {current}. The offered release ({}) could not be verified as a newer online update. Keep the current version until you can confirm compatibility.",
+                    u.remote_version.as_deref().unwrap_or("unknown")
+                )));
         } else if u.update_available {
             card = card
                 .child(title(
@@ -1156,6 +1212,16 @@ impl HngApp {
                     "It runs {current}. This release is installed with the Harmony-NG Setup app \
                      on a Mac or PC, not online."
                 )));
+        } else if cfg!(target_os = "android") {
+            // GET /api/update-status defaults the remote version to the
+            // installed version, even on an offline Hub that has never checked.
+            card = card
+                .child(title(
+                    "download",
+                    theme::accent(),
+                    format!("Harmony-NG {current} installed"),
+                ))
+                .when_some(u.message.clone(), |d, m| d.child(ui::subtitle(m)));
         } else {
             card = card
                 .child(title(
@@ -1205,7 +1271,9 @@ fn action(
     title: impl Into<SharedString>,
     detail: &'static str,
 ) -> gpui::Stateful<Div> {
+    let title: SharedString = title.into();
     row(("hub-action", i), i > 0)
+        .children(android_node(&title, AndroidRole::Button))
         .child(ui::icon_tile(icon, false))
         .child(row_text(title, detail))
         .child(ui::icon("chevron-right", 20., theme::muted()))
@@ -1223,6 +1291,7 @@ fn details(facts: Vec<(&str, String)>) -> Div {
     for (i, (label, value)) in facts.into_iter().enumerate() {
         card = card.child(
             div()
+                .children(android_node(&format!("{label}. {value}"), AndroidRole::Text))
                 .flex()
                 .items_center()
                 .gap_3()

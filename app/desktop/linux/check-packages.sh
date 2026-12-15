@@ -3,13 +3,16 @@
 set -euo pipefail
 out=$(realpath "$1")
 src=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d -t 'Harmony NG Vérification.XXXXXX')
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 tar -xzf "$out/Harmony-NG-Linux-$(uname -m).tar.gz"
 deb="$out/harmony-ng-desktop-$(dpkg --print-architecture).deb"
 dpkg-deb --extract "$deb" deb
 test "$(dpkg-deb --field "$deb" Architecture)" = "$(dpkg --print-architecture)"
+version=$(dpkg-deb --field "$deb" Version)
+dpkg --compare-versions "$version" gt '0.60.0~preview2'
+dpkg --compare-versions "$version" lt '0.60.0~preview3'
 depends=$(dpkg-deb --field "$deb" Depends)
 if grep -Eq 'openssh-client|iproute2|python' <<<"$depends"; then
     echo "Unexpected external tool dependency in $depends" >&2
@@ -27,7 +30,7 @@ for app in harmony-ng-setup harmony-ng-companion; do
 done
 diff -qr 'Harmony-NG/Remote files' 'deb/usr/lib/harmony-ng/Remote files'
 diff -qr 'Harmony-NG/Hub files' 'deb/usr/lib/harmony-ng/Hub files'
-check=(--check-bundle --require-stock-hub --require-stock-remote)
+check=(--check-bundle --require-owner-setup)
 deb/usr/bin/harmony-ng-setup "${check[@]}"
 setup=Harmony-NG/harmony-ng-setup
 "$setup" "${check[@]}"
@@ -36,6 +39,15 @@ reject() {
     "$setup" "${check[@]}" || rc=$?
     test "$rc" = 1
 }
+for flag in --require-stock-hub --require-stock-remote --require-upgrade-only; do
+    rc=0
+    "$setup" --check-bundle "$flag" || rc=$?
+    test "$rc" = 1
+done
+helper="Harmony-NG/Hub files/tools/bin/busybox"
+mv "$helper" original
+HNG_STOCK_BUSYBOX="$work/original" reject
+mv original "$helper"
 for item in 'Hub files/bin/hub_rf' 'Hub files/tools/bin/busybox' 'Hub files/kernel6/harmony-hub-rootfs.sqfs' 'Remote files/bin/remote_ui'; do
     path="Harmony-NG/$item"
     cp -p "$path" original

@@ -215,6 +215,32 @@ fn complete_tar_requires_matching_file_sizes_and_explicit_parents() {
 }
 
 #[test]
+fn portable_settings_require_the_right_unit_and_never_replace_a_backup() {
+    let temp = Scratch::new();
+    let output = Scratch::new();
+    let settings = capture(Case::Good, &temp.0, &mut |_| {}).unwrap();
+    let other = UnitId::from_serial("99999999999999-999999").unwrap();
+    assert_eq!(
+        import_export(settings.path(), other, &output.0),
+        Err(Error::Identity)
+    );
+    assert_eq!(output.count(), 0);
+    let path = import_export(settings.path(), unit(), &output.0).unwrap();
+    assert_eq!(
+        import_export(settings.path(), unit(), &output.0).unwrap(),
+        path
+    );
+    let sum = path.with_extension("tar.sha256");
+    fs::remove_file(&sum).unwrap();
+    fs::write(&sum, b"older checksum").unwrap();
+    assert!(import_export(settings.path(), unit(), &output.0).is_err());
+    assert_eq!(fs::read(&sum).unwrap(), b"older checksum");
+    fs::remove_file(path).unwrap();
+    fs::remove_file(sum).unwrap();
+    fs::remove_dir(unit().backup_dir(&output.0)).unwrap();
+}
+
+#[test]
 fn existing_busybox_precedes_local_construction_and_uses_standard_checks() {
     let dir = Scratch::new();
     let mut events = Vec::new();

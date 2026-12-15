@@ -56,7 +56,11 @@ fn decode(text: &str) -> Option<(String, Option<matter::Qr>)> {
 
 fn recover(text: &str) -> Option<(String, Option<matter::Qr>)> {
     let text = text.trim();
-    if let Some(code) = matter::manual_code(text) {
+    #[cfg(target_os = "android")]
+    let manual = matter::checked_manual(text);
+    #[cfg(not(target_os = "android"))]
+    let manual = matter::manual_code(text);
+    if let Some(code) = manual {
         return Some((code, None));
     }
     if !text.starts_with("MT:") || text.len() > 256 || text.contains('*') {
@@ -64,7 +68,9 @@ fn recover(text: &str) -> Option<(String, Option<matter::Qr>)> {
     }
     #[cfg(target_os = "ios")]
     return decode(text);
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    return matter::decode_bridge(text).map(|(manual, qr)| (manual, Some(qr)));
+    #[cfg(not(any(target_os = "ios",target_os = "android")))]
     None
 }
 
@@ -168,10 +174,18 @@ impl Recovery {
         let no_codes = hng_plugins::text::no_codes(hng_plugins::text::Device::Phone);
         card()
             .child(row_title(hng_plugins::text::SETUP_CODE))
-            .child(ui::subtitle(no_codes.detail))
+            .child(ui::subtitle(if cfg!(target_os = "android") {
+                "In Harmony-NG Setup, open Matter for this Hub using its owner key. Setup shows the QR and manual codes.".to_owned()
+            } else {
+                no_codes.detail.to_string()
+            }))
             .child(ui::subtitle(
+                if cfg!(target_os = "android") {
+                    "Enter the bridge setup text (MT:…) to see the QR and manual codes, or enter the 11-digit code."
+                } else {
                 "Paste its setup text (MT:…) for both codes on iOS 17.6 or later, or type the \
-                 11-digit code.",
+                 11-digit code."
+                },
             ))
             .child(self.input.clone())
             .when(self.invalid, |d| {
@@ -242,6 +256,14 @@ impl Recovery {
 }
 
 impl HngApp {
+    #[cfg(target_os = "android")]
+    pub(in crate::app) fn clear_mobile_codes(&mut self, cx: &mut Context<Self>) {
+        if let Some(bridge) = self.plugins.bridge.as_mut() {
+            bridge.codes = None;
+            cx.notify();
+        }
+    }
+
     fn restart_bridge(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = self.hub.clone() else { return };
         let Some(bridge) = &mut self.plugins.bridge else {

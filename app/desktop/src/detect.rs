@@ -47,6 +47,8 @@ pub enum Backend {
 
 impl Backend {
     pub fn from_env() -> Self {
+        #[cfg(target_os = "android")]
+        if cfg!(feature = "lab") { return Self::Simulated; }
         if std::env::var_os("HNG_SIMULATE").is_some_and(|v| v == "1")
             || std::env::args_os().any(|arg| arg == "--preview")
         {
@@ -221,7 +223,7 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
 
 fn look_usb() -> Detection {
     match status::over_usb() {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         Ok(found) if matches!(found.system, System::Stock { .. }) && !found.standard_stock_hub() => Detection::Problem {
             title: "Couldn’t confirm a standard Logitech Hub",
             detail: "Setup needs a standard Hub with a readable factory ID. Connect one Hub directly, wait for it to start and try again. The Pro 2400 uses Ethernet.".to_owned(),
@@ -239,6 +241,9 @@ fn look_usb() -> Detection {
                 .to_owned(),
         },
         Err(UsbError::PermissionDenied { detail }) => Detection::Problem {
+            #[cfg(target_os = "android")]
+            title: "USB permission needed",
+            #[cfg(not(target_os = "android"))]
             title: "This computer does not let the app use the Hub",
             detail,
         },

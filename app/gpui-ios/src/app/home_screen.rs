@@ -1,4 +1,5 @@
 //! Hub overview and in-place setup. The remote keeps its own navigation state.
+use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use super::{HngApp, Tab, navigation::device_icon, row, row_text};
 use crate::{
     haptics,
@@ -7,8 +8,12 @@ use crate::{
     theme::{self, size},
     ui::{self, Tone},
 };
+#[cfg(target_os = "android")]
+use crate::android::TextContentType;
+#[cfg(not(target_os = "android"))]
+use gpui::TextContentType;
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, TextContentType, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, div, prelude::*, px,
 };
 use serde_json::{Value, json};
 
@@ -129,6 +134,13 @@ impl Change {
 }
 
 impl HngApp {
+    #[cfg(target_os = "android")]
+    pub(super) fn dismiss_mobile_editor(&mut self, cx: &mut Context<Self>) {
+        if self.home.editor.as_ref().is_some_and(|editor| !editor.saving) {
+            self.home.editor = None;
+            cx.notify();
+        }
+    }
     pub(super) fn open_home(&mut self, cx: &mut Context<Self>) {
         haptics::tap();
         self.sheet = None;
@@ -359,6 +371,7 @@ impl HngApp {
             sections = sections.child(
                 div()
                     .id(("section", i))
+                    .children(android_node(title, if selected { AndroidRole::Selected } else { AndroidRole::Button }))
                     .flex_1()
                     .h(px(42.))
                     .flex()
@@ -395,6 +408,7 @@ impl HngApp {
                 .child(
                     div()
                         .id("edit-activities")
+                        .children(android_node(if editing { "Done" } else { "Edit activities" }, AndroidRole::Button))
                         .h(px(46.))
                         .px_3()
                         .flex()
@@ -446,6 +460,7 @@ impl HngApp {
         let mut controls = div().flex().items_center().gap_2().child(
             div()
                 .id("remote")
+                .children(android_node("Remote", AndroidRole::Button))
                 .flex()
                 .flex_1()
                 .min_w_0()
@@ -483,8 +498,19 @@ impl HngApp {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
                 );
         }
-        body = body
-            .child(
+        let wide = self.wide_panel();
+        let header = if wide {
+            ui::hub_panel(0x175672)
+                .flex_col()
+                .px_3()
+                .py_4()
+                .gap_2()
+                .child(ui::hub_art(if self.short_panel() { 80. } else { 112. }))
+                .child(ui::subtitle(caption))
+                .child(div().max_w_full().truncate().text_size(px(size::SHEET_TITLE))
+                    .font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(controls.w_full().mt_1())
+        } else {
                 ui::hub_panel(0x175672)
                     .px_4()
                     .flex_row_reverse()
@@ -513,9 +539,16 @@ impl HngApp {
                                     .child(title),
                             )
                             .child(controls.mt_2()),
-                    ),
-            )
-            .child(sections)
+                    )
+        };
+        let mut side = None;
+        if wide {
+            side = Some(body.w(gpui::relative(0.44)).max_w(px(360.)).flex_none().child(header));
+            body = div().flex().flex_col().gap_3().flex_1().min_w_0();
+        } else {
+            body = body.child(header);
+        }
+        body = body.child(sections)
             .when(devices, |d| {
                 d.child(
                     ui::button("device-plugins", "Device plugins", ui::Tone::Tonal).on_click(
@@ -523,7 +556,7 @@ impl HngApp {
                     ),
                 )
             });
-        #[cfg(target_vendor = "apple")]
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
         if devices && editable {
             body = body.child(
                 ui::button("device-library", "Add or manage devices", Tone::Filled)
@@ -584,6 +617,10 @@ impl HngApp {
                 let n = a.device_ids.len();
                 let detail = if on {
                     "Now playing".into()
+                } else if cfg!(target_os = "android") && n == 0 {
+                    // Older configurations can have command sequences with
+                    // devices but no deviceIds list.
+                    "Start activity".into()
                 } else if n == 1 {
                     "1 device".into()
                 } else {
@@ -622,6 +659,7 @@ impl HngApp {
             };
             let item = if devices {
                 row(("item", i), i > 0)
+                    .children(android_node(&title, AndroidRole::Button))
                     .child(ui::icon_tile(icon, on))
                     .child(row_text(title, detail))
                     .when(editable, |d| d.child(edit_button(cx)))
@@ -638,6 +676,7 @@ impl HngApp {
                 let accent = gpui::Hsla::from(gpui::rgb(accent));
                 div()
                     .id(("item", i))
+                    .children(android_node(&title, if on { AndroidRole::Selected } else { AndroidRole::Button }))
                     .flex()
                     .flex_col()
                     .min_w_0()
@@ -766,18 +805,27 @@ impl HngApp {
         } else {
             body = body.child(list);
         }
-        body.when(editable, |d| {
+        let body = body.when(editable, |d| {
+            #[cfg(target_os = "android")]
+            let d = d.child(ui::button("android-setup", "Open Harmony-NG Setup", Tone::Tonal)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.leave_remote();
+                    cx.emit(hng_android_platform::Switch);
+                })));
             d.child(
-                ui::button("setup", "Open full setup", Tone::Tonal).on_click(cx.listener(
+                ui::button("setup", if cfg!(target_os = "android") { "Open Hub in browser" } else { "Open full setup" }, Tone::Tonal).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| {
                         if let Some(hub) = &this.hub {
-                            cx.open_url(&hub.origin);
+                            crate::platform_actions::open(cx, &hub.origin);
                         }
                     },
                 )),
             )
-        })
-        .into_any_element()
+        });
+        match side {
+            Some(left) => div().flex().gap_4().items_start().child(left).child(body).into_any_element(),
+            None => body.into_any_element(),
+        }
     }
 }
 

@@ -14,6 +14,8 @@ use crate::theme;
 mod photo;
 #[cfg(remote_photos)]
 pub use photo::remote_image;
+#[cfg(remote_photos)]
+pub(crate) use photo::Photo;
 
 #[cfg(not(remote_photos))]
 pub fn remote_image(

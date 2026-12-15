@@ -50,6 +50,9 @@ pub enum KeyFileError {
 
 /// `~/.ssh` of the current user.
 pub fn ssh_dir() -> Result<PathBuf, KeyFileError> {
+    #[cfg(target_os = "android")]
+    let home = crate::android::files().ok_or(KeyFileError::NoHome)?;
+    #[cfg(not(target_os = "android"))]
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .filter(|h| !h.is_empty())
         .ok_or(KeyFileError::NoHome)?;
@@ -248,6 +251,13 @@ fn encode(pair: &ed25519_compact::KeyPair, comment: &str) -> (String, String) {
     pem.push_str("-----END OPENSSH PRIVATE KEY-----\n");
     let public_line = format!("ssh-ed25519 {} {comment}", b64.encode(&blob));
     (pem, public_line)
+}
+
+/// Ephemeral owner fixture for Android Keystore round trips. No file is created.
+#[cfg(all(target_os = "android", feature = "android-lab"))]
+pub fn lab_fixture() -> zeroize::Zeroizing<Vec<u8>> {
+    let pair = ed25519_compact::KeyPair::generate();
+    zeroize::Zeroizing::new(encode(&pair, "android-lab").0.into_bytes())
 }
 
 #[cfg(test)]

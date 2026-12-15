@@ -200,6 +200,51 @@ pub fn verify_export(path: &Path, unit: UnitId) -> Result<(), Error> {
     Ok(())
 }
 
+/// Adopt a settings pair staged privately on the same filesystem. Publish
+/// without overwriting any existing backup or converting it to consent for
+/// installation. The picker re-verifies both files when it lists them.
+pub fn import_export(path: &Path, unit: UnitId, root: &Path) -> Result<PathBuf, Error> {
+    verify_export(path, unit)?;
+    let directory = unit.backup_dir(root);
+    fs::create_dir_all(&directory)?;
+    if !fs::symlink_metadata(&directory)?.is_dir() {
+        return Err(Error::Local);
+    }
+    let dest = directory.join(path.file_name().ok_or(Error::Local)?);
+    let sum = dest.with_extension("tar.sha256");
+    if dest.try_exists()? || sum.try_exists()? {
+        verify_export(&dest, unit)?;
+        if disk_digest(path)? == disk_digest(&dest)? {
+            return Ok(dest);
+        }
+        return Err(Error::Digest);
+    }
+    // Never share an inode with an import source that can be modified or
+    // removed after validation. Recheck both independent copies below.
+    let stage = |source: &Path, limit| -> Result<tempfile::NamedTempFile, Error> {
+        let mut tmp = tempfile::NamedTempFile::new_in(&directory)?;
+        if io::copy(&mut File::open(source)?.take(limit + 1), &mut tmp)? > limit {
+            return Err(Error::Archive);
+        }
+        tmp.as_file().sync_all()?;
+        Ok(tmp)
+    };
+    let archive = stage(path, MAX_BYTES)?;
+    stage(&path.with_extension("tar.sha256"), 1024)?
+        .persist_noclobber(&sum)
+        .map_err(|_| Error::Local)?;
+    if archive.persist_noclobber(&dest).is_err() {
+        let _ = fs::remove_file(sum);
+        return Err(Error::Local);
+    }
+    if let Err(err) = verify_export(&dest, unit) {
+        let _ = fs::remove_file(dest);
+        let _ = fs::remove_file(sum);
+        return Err(err);
+    }
+    Ok(dest)
+}
+
 fn verify_checksum(path: &Path, digest: &str) -> Result<(), Error> {
     let name = path
         .file_name()
@@ -423,10 +468,12 @@ impl Partial {
         sum.write_all(receipt.checksum_line().as_bytes())?;
         sum.sync_all()?;
         drop(sum);
-        fs::hard_link(&self.part, &self.final_path)?;
+        backup::publish_part(&mut self.part, &self.final_path)?;
         self.made_archive = true;
         receipt.verify(receipt.unit)?;
-        fs::remove_file(&self.part)?;
+        if !self.part.as_os_str().is_empty() {
+            fs::remove_file(&self.part)?;
+        }
         self.committed = true;
         Ok(receipt)
     }
@@ -440,7 +487,9 @@ impl Drop for Partial {
             if self.made_checksum {
                 let _ = fs::remove_file(self.final_path.with_extension("tar.sha256"));
             }
-            let _ = fs::remove_file(&self.part);
+            if !self.part.as_os_str().is_empty() {
+                let _ = fs::remove_file(&self.part);
+            }
         }
     }
 }

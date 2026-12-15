@@ -27,7 +27,7 @@ impl HngApp {
         &mut self,
         device: &Device,
         transport: Div,
-        keypad: Div,
+        keypad: Option<Div>,
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -106,7 +106,7 @@ impl HngApp {
                 .children(self.primary_grid(device, kind, &panel, 1, inner, cx))
                 .child(div().flex_1())
                 .child(self.disc_transport(device, &panel, cx))
-                .child(keypad)
+                .children(keypad)
                 .into_any_element(),
 
             Kind::Display => col
@@ -121,7 +121,7 @@ impl HngApp {
                 ))
                 .child(div().flex_1())
                 .when(any_transport, |d| d.child(transport))
-                .child(keypad)
+                .children(keypad)
                 .into_any_element(),
 
             Kind::Streamer | Kind::Tuner | Kind::Game | Kind::Other => col
@@ -135,7 +135,7 @@ impl HngApp {
                 ))
                 .child(div().flex_1())
                 .when(any_transport, |d| d.child(transport))
-                .child(keypad)
+                .children(keypad)
                 .into_any_element(),
         }
     }
@@ -233,6 +233,7 @@ impl HngApp {
         let binding = Self::binding_for(device, &command);
         div()
             .id(id)
+            .children(crate::platform_actions::control(&label, crate::platform_actions::Control::Button))
             .flex()
             .items_center()
             .justify_center()
@@ -435,6 +436,7 @@ impl HngApp {
             track = track.child(
                 div()
                     .id("in-all")
+                    .children(crate::platform_actions::control("All inputs", crate::platform_actions::Control::Button))
                     .flex_1()
                     .h(px(40.))
                     .flex()
@@ -500,7 +502,7 @@ impl HngApp {
         }
         if numbers {
             grid = grid.child(
-                tile(div().id("numbers"), w, "123", None, false)
+                tile(div().id("numbers").children(crate::platform_actions::control("Number pad", crate::platform_actions::Control::Button)), w, "123", None, false)
                     .active(|s| s.opacity(0.7))
                     .on_click(
                         cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(Sheet::More, cx)),
@@ -511,6 +513,7 @@ impl HngApp {
             grid = grid.child(
                 div()
                     .id("device-more")
+                    .children(crate::platform_actions::control("More device commands", crate::platform_actions::Control::Button))
                     .w(px(w))
                     .h(px(TILE_H))
                     .flex()
@@ -571,7 +574,7 @@ impl HngApp {
     }
 
     /// The receiver's volume: a wide − and +, the level a source reports between them, and mute.
-    fn volume_card(&self, device: &Device, cx: &mut Context<Self>) -> Div {
+    pub(super) fn volume_card(&self, device: &Device, cx: &mut Context<Self>) -> Div {
         let state = self.device_states.get(&device.id);
         let muted = state.and_then(|s| s.muted) == Some(true);
         let level = state
