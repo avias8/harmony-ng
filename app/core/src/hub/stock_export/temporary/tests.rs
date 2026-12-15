@@ -147,7 +147,10 @@ fn limited_hub_uses_one_verified_file_and_normal_archive_checks() {
     let tmp = tempfile::tempdir().unwrap();
     let mut hub = Hub::new(Case::NoMetadata);
     let mut history = Vec::new();
-    let r = run(&mut hub, unit(), tmp.path(), SAMPLE, &mut |s| history.push(s)).unwrap();
+    let r = run(&mut hub, unit(), tmp.path(), SAMPLE, &mut |s| {
+        history.push(s)
+    })
+    .unwrap();
     assert!(history.starts_with(&[
         Progress::Checking,
         Progress::Temporary(Step::Storage),
@@ -174,15 +177,28 @@ fn limited_hub_uses_one_verified_file_and_normal_archive_checks() {
 fn failed_reservation_is_never_removed_and_bad_bytes_never_execute() {
     let tmp = tempfile::tempdir().unwrap();
     for step in [
-        "reserve", "upload", "disconnect", "short", "corrupt", "extra", "chmod", "probe",
+        "reserve",
+        "upload",
+        "disconnect",
+        "short",
+        "corrupt",
+        "extra",
+        "chmod",
+        "probe",
     ] {
         let mut hub = Hub::new(Case::Good);
         hub.fail = step;
         let error = hub.backup(tmp.path()).unwrap_err();
         match step {
-            "reserve" => assert!(matches!(error, Failure::CleanupUnconfirmed(Problem::Reservation))),
+            "reserve" => assert!(matches!(
+                error,
+                Failure::CleanupUnconfirmed(Problem::Reservation)
+            )),
             "upload" => assert!(matches!(error, Failure::Failed(Problem::Transfer))),
-            "disconnect" => assert!(matches!(error, Failure::Failed(Problem::Backup(Error::Connection)))),
+            "disconnect" => assert!(matches!(
+                error,
+                Failure::Failed(Problem::Backup(Error::Connection))
+            )),
             "chmod" => assert!(matches!(error, Failure::Failed(Problem::Permissions))),
             "probe" => assert!(matches!(error, Failure::Failed(Problem::Probe))),
             _ => assert!(matches!(error, Failure::Failed(Problem::Readback))),

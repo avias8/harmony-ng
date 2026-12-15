@@ -8,9 +8,9 @@ use zeroize::{Zeroize, Zeroizing};
 pub mod mdns;
 pub mod ram;
 mod vault;
-pub use vault::{Profile, SystemVault, Vault};
 #[cfg(target_os = "linux")]
 pub use vault::Entry as VaultEntry;
+pub use vault::{Profile, SystemVault, Vault};
 
 pub const AUTOFILL_URL: &str = "https://harmony-ng.downwithmusk.ca/";
 pub const AUTOFILL_HOST: &str = "harmony-ng.downwithmusk.ca";

@@ -67,7 +67,9 @@ pub enum Error {
     Metadata,
     #[error("One or more items cannot be copied safely with the Hub’s file tools.")]
     Unsupported,
-    #[error("The Hub could not list all settings. Check access to the settings folders and retry.")]
+    #[error(
+        "The Hub could not list all settings. Check access to the settings folders and retry."
+    )]
     Enumeration,
     #[error("The Hub could not read file details for a complete settings backup.")]
     FileMetadata,

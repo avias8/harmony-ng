@@ -133,7 +133,8 @@ pub fn check_bundle(
     if version != expected_version || read("bin/platform").map_err(|_| "bundle")? != "v4" {
         return Err("bundle");
     }
-    let skip_text = version == "4.0.2" && !TEXT_ASSETS.iter().any(|n| dir.join("bin").join(n).exists());
+    let skip_text =
+        version == "4.0.2" && !TEXT_ASSETS.iter().any(|n| dir.join("bin").join(n).exists());
     let mut files = Vec::new();
     for name in BIN_FILES {
         if skip_text && TEXT_ASSETS.contains(&name) {
@@ -142,7 +143,11 @@ pub fn check_bundle(
         files.push(DeployFile {
             local: dir.join("bin").join(name),
             remote: format!("/data/{name}"),
-            perm: if name == "remote_fonts_v1.bin" { "644" } else { "755" },
+            perm: if name == "remote_fonts_v1.bin" {
+                "644"
+            } else {
+                "755"
+            },
         });
     }
     for name in SCRIPT_FILES {
@@ -166,7 +171,10 @@ pub fn check_bundle(
             return Err("bundle");
         }
     }
-    if files.iter().any(|f| elf_machine(&f.local).is_some_and(|m| m != ELF_MACHINE_ARM)) {
+    if files
+        .iter()
+        .any(|f| elf_machine(&f.local).is_some_and(|m| m != ELF_MACHINE_ARM))
+    {
         return Err("bundle");
     }
     let themes = theme_dirs(&dir.join("bin/themes"));
@@ -277,7 +285,11 @@ pub fn probe_archive() -> Vec<u8> {
 /// Packages a theme as USTAR for the remote's BusyBox tar: stable owner and permissions,
 /// sorted paths, no links or special files.
 pub fn create_theme_archive(theme: &Path) -> Result<Vec<u8>, &'static str> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Option<PathBuf>)>) -> Result<(), &'static str> {
+    fn walk(
+        root: &Path,
+        dir: &Path,
+        out: &mut Vec<(String, Option<PathBuf>)>,
+    ) -> Result<(), &'static str> {
         let mut entries: Vec<_> = fs::read_dir(dir)
             .map_err(|_| "preflight")?
             .flatten()
@@ -371,9 +383,7 @@ pub fn preflight<R: Remote>(
     let mut stage_failed = false;
     if staged {
         let cmd = format!("cat > {CHECK_BUSYBOX} && chmod 755 {CHECK_BUSYBOX}");
-        stage_failed = !ssh
-            .exec(&cmd, &bb_bytes, COPY)
-            .is_ok_and(|o| o.success());
+        stage_failed = !ssh.exec(&cmd, &bb_bytes, COPY).is_ok_and(|o| o.success());
     }
     let bb = if staged && !stage_failed {
         CHECK_BUSYBOX
@@ -498,7 +508,11 @@ pub fn deploy<R: Remote>(ssh: &mut R, bundle: &Bundle) -> Result<bool, &'static 
 
     let mut failed = false;
     for file in &bundle.files {
-        let name = file.local.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let name = file
+            .local
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
         if upload_if_changed(ssh, file, &hashes).is_err() {
             if TEXT_ASSETS.contains(&name) {
                 // USB text support must be complete before remote_ui is replaced.
@@ -547,7 +561,11 @@ pub fn deploy<R: Remote>(ssh: &mut R, bundle: &Bundle) -> Result<bool, &'static 
     }
     let _ = ssh.exec("touch /data/force_sync 2>/dev/null || true", b"", RUN);
     if !ssh
-        .exec("rm -f /mnt/data/kernel6/ui-upgrade-pending && sync", b"", RUN)
+        .exec(
+            "rm -f /mnt/data/kernel6/ui-upgrade-pending && sync",
+            b"",
+            RUN,
+        )
         .is_ok_and(|o| o.success())
     {
         return Err("deploy");
@@ -587,7 +605,14 @@ pub(crate) mod tests {
         fs::create_dir_all(dir.join("bin/themes/dark/icons")).unwrap();
         fs::write(dir.join("VERSION"), "4.0.2\n").unwrap();
         fs::write(dir.join("bin/platform"), "v4\n").unwrap();
-        for name in ["busybox", "remote_ui", "remote_sync", "dropbear", "dropbearkey", "scp"] {
+        for name in [
+            "busybox",
+            "remote_ui",
+            "remote_sync",
+            "dropbear",
+            "dropbearkey",
+            "scp",
+        ] {
             fs::write(dir.join("bin").join(name), arm_elf(name.as_bytes())).unwrap();
         }
         for name in SCRIPT_FILES.iter().chain(["rcS.local"].iter()) {
@@ -618,17 +643,29 @@ pub(crate) mod tests {
         let pins = pins_for(dir);
         let bundle = check_bundle(dir, "4.0.2", Some(&pins)).unwrap();
         // 4.0.2 bundles omit the text assets
-        assert!(!bundle.files.iter().any(|f| f.remote.contains("remote_bidi_v1")));
+        assert!(!bundle
+            .files
+            .iter()
+            .any(|f| f.remote.contains("remote_bidi_v1")));
         assert_eq!(bundle.files[0].remote, "/data/busybox");
-        assert_eq!(check_bundle(dir, "4.0.3", Some(&pins)).err(), Some("bundle"));
+        assert_eq!(
+            check_bundle(dir, "4.0.3", Some(&pins)).err(),
+            Some("bundle")
+        );
 
         fs::write(dir.join("bin/extra"), "x").unwrap();
-        assert_eq!(check_bundle(dir, "4.0.2", Some(&pins)).err(), Some("bundle"));
+        assert_eq!(
+            check_bundle(dir, "4.0.2", Some(&pins)).err(),
+            Some("bundle")
+        );
         fs::remove_file(dir.join("bin/extra")).unwrap();
 
         let original = fs::read(dir.join("bin/remote_ui")).unwrap();
         fs::write(dir.join("bin/remote_ui"), b"damaged").unwrap();
-        assert_eq!(check_bundle(dir, "4.0.2", Some(&pins)).err(), Some("bundle"));
+        assert_eq!(
+            check_bundle(dir, "4.0.2", Some(&pins)).err(),
+            Some("bundle")
+        );
         fs::write(dir.join("bin/remote_ui"), &original).unwrap();
 
         let mut mips = arm_elf(b"x");
@@ -734,11 +771,21 @@ pub(crate) mod tests {
         assert_eq!(deploy(&mut ssh, &bundle), Ok(false));
         assert!(ssh.uploads.contains_key("/data/remote_ui.new"));
         assert!(ssh.uploads.contains_key("/etc/init.d/rcS.local.new"));
-        assert!(ssh.commands.iter().any(|c| c.contains("/data/themes/.dark.new")));
+        assert!(ssh
+            .commands
+            .iter()
+            .any(|c| c.contains("/data/themes/.dark.new")));
         // busybox goes first, after migration
-        let first_upload = ssh.commands.iter().position(|c| c.starts_with("cat > /data/")).unwrap();
+        let first_upload = ssh
+            .commands
+            .iter()
+            .position(|c| c.starts_with("cat > /data/"))
+            .unwrap();
         assert!(ssh.commands[first_upload].starts_with("cat > /data/busybox.new"));
-        assert!(ssh.commands.iter().any(|c| c.contains("ui-upgrade-pending")));
+        assert!(ssh
+            .commands
+            .iter()
+            .any(|c| c.contains("ui-upgrade-pending")));
 
         let mut reboot = FakeRemote {
             df_free_kb: 100_000,
@@ -760,6 +807,9 @@ pub(crate) mod tests {
         };
         assert_eq!(deploy(&mut ssh, &bundle), Err("preflight"));
         assert!(!ssh.uploads.keys().any(|k| k.starts_with("/data/remote")));
-        assert!(!ssh.commands.iter().any(|c| c.contains("elite_ui:remote_ui")));
+        assert!(!ssh
+            .commands
+            .iter()
+            .any(|c| c.contains("elite_ui:remote_ui")));
     }
 }

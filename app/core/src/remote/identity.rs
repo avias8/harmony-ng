@@ -162,7 +162,10 @@ fn valid_version(v: &str) -> bool {
 
 fn trim_record(bytes: &[u8]) -> &[u8] {
     let is_pad = |b: u8| matches!(b, 0 | b' ' | b'\r' | b'\n' | b'\t');
-    let start = bytes.iter().position(|&b| !is_pad(b)).unwrap_or(bytes.len());
+    let start = bytes
+        .iter()
+        .position(|&b| !is_pad(b))
+        .unwrap_or(bytes.len());
     let end = bytes[start..]
         .iter()
         .rposition(|&b| !is_pad(b))
