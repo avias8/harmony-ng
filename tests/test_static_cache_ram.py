@@ -19,10 +19,11 @@ class StaticCacheRam(unittest.TestCase):
                                     ("28100 kB", "small"), ("49151 kB", "small"),
                                     ("49152 kB", "large"), ("61200 kB", "large")]:
                 with self.subTest(reading=reading):
-                    if reading is not None:
-                        (Path(tmp) / "meminfo").write_text(
-                            f"MemFree: 5416 kB\nMemTotal:  {reading}\nMemAvailable: 10684 kB\n")
-                    subprocess.run([str(exe), policy], cwd=tmp, check=True)
+                    with tempfile.TemporaryDirectory() as case_dir:
+                        if reading is not None:
+                            (Path(case_dir) / "meminfo").write_text(
+                                f"MemFree: 5416 kB\nMemTotal:  {reading}\nMemAvailable: 10684 kB\n")
+                        subprocess.run([str(exe), policy], cwd=case_dir, check=True)
 
 
 if __name__ == "__main__":
