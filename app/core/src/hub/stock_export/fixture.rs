@@ -20,6 +20,10 @@ pub enum Case {
     #[cfg(test)]
     NoExit,
     #[cfg(test)]
+    ProbeWarning,
+    #[cfg(test)]
+    EmptyProbe,
+    #[cfg(test)]
     LateSwitch,
     #[cfg(test)]
     Changed,
@@ -166,10 +170,16 @@ impl Remote for Synthetic {
     ) -> Result<(Option<u32>, Vec<u8>), SshError> {
         assert!(self.identified);
         let mut bytes = vec![];
-        if TAR
-            .iter()
-            .any(|tool| cmd == format!("cd / && {tool} -cf - dev/null"))
-        {
+        if TAR.iter().any(|tool| cmd == tar_probe(tool)) {
+            #[cfg(test)]
+            if matches!(self.case, Case::ProbeWarning | Case::EmptyProbe) {
+                if self.case == Case::ProbeWarning {
+                    out.write_all(&[0; 1536]).map_err(SshError::Local)?;
+                    return Ok((Some(0), b"skipped member".to_vec()));
+                }
+                out.write_all(&[0; 1024]).map_err(SshError::Local)?;
+                return Ok((Some(0), vec![]));
+            }
             #[cfg(test)]
             if self.case == Case::NoExit {
                 return Ok((None, vec![]));

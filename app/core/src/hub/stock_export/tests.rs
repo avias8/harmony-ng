@@ -60,6 +60,22 @@ fn complete_archive_and_checksum_survive_retry() {
 }
 
 #[test]
+fn regular_file_probe_keeps_warnings_and_empty_output_on_the_fallback_path() {
+    for tool in TAR {
+        let cmd = tar_probe(tool);
+        assert!(cmd.contains("etc/hosts etc/issue proc/version"));
+        assert!(cmd.contains(&format!("{tool} -cf - \"$sample\"; exit $?")));
+        assert!(!cmd.contains("dev/null"));
+    }
+    for case in [Case::ProbeWarning, Case::EmptyProbe] {
+        let dir = Scratch::new();
+        let receipt = capture(case, &dir.0, &mut |_| {}).unwrap();
+        assert_eq!(receipt.method(), Method::ComputerArchive);
+        receipt.verify(unit()).unwrap();
+    }
+}
+
+#[test]
 fn missing_tar_rebuilds_both_folders_on_the_computer() {
     let dir = Scratch::new();
     let r = capture(Case::NoTar, &dir.0, &mut |_| {}).unwrap();
