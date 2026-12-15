@@ -21,7 +21,7 @@ import upgrade_runtime as runtime
 
 RUNTIME_SHA256 = "1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc"
 NAMES = ("harmony-ng-setup", "harmony-ng-companion")
-VERSION = runtime.setup.VERSION + "~preview2-1"
+VERSION = runtime.setup.VERSION + "~preview2-2"
 RULE = "70-harmony-ng.rules"
 
 
@@ -35,7 +35,7 @@ def payload(path):
 def validate(path):
     for name in NAMES:
         native(path / name)
-    subprocess.run([path / NAMES[0], "--check-bundle", "--require-owner-setup"],
+    subprocess.run([path / NAMES[0], "--check-bundle", "--require-stock-hub"],
                    check=True, timeout=60)
     companion = (DESKTOP / "assets/companion-version.txt").read_text("ascii").strip()
     for name, expected in zip(NAMES, (f"Harmony-NG Setup {runtime.setup.VERSION}",
@@ -94,7 +94,7 @@ Depends: libc6 (>= 2.39), libgcc-s1, zlib1g, libfontconfig1, libfreetype6, libxk
 Recommends: mesa-vulkan-drivers, fonts-noto-core, xdg-utils
 Suggests: network-manager
 Description: Harmony-NG Setup and Companion for Linux
- Install or upgrade Harmony-NG on supported owner-controlled hardware.
+ Install or upgrade Harmony-NG on supported Logitech Harmony Hubs and remotes.
  Manage Hub settings and control local activities and devices.
 """, encoding="utf-8")
     subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "-z4", "--build", tree, filename], check=True)

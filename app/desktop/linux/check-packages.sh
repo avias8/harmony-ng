@@ -30,7 +30,7 @@ for app in harmony-ng-setup harmony-ng-companion; do
 done
 diff -qr 'Harmony-NG/Remote files' 'deb/usr/lib/harmony-ng/Remote files'
 diff -qr 'Harmony-NG/Hub files' 'deb/usr/lib/harmony-ng/Hub files'
-check=(--check-bundle --require-owner-setup)
+check=(--check-bundle --require-stock-hub)
 deb/usr/bin/harmony-ng-setup "${check[@]}"
 setup=Harmony-NG/harmony-ng-setup
 "$setup" "${check[@]}"
@@ -39,7 +39,7 @@ reject() {
     "$setup" "${check[@]}" || rc=$?
     test "$rc" = 1
 }
-for flag in --require-stock-hub --require-stock-remote --require-upgrade-only; do
+for flag in --require-owner-setup --require-upgrade-only; do
     rc=0
     "$setup" --check-bundle "$flag" || rc=$?
     test "$rc" = 1

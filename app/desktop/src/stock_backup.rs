@@ -9,7 +9,7 @@ use hng_core::{
     },
     hub_ssh as ssh,
 };
-#[cfg(any(desktop_owner, test))]
+#[cfg(any(desktop_owner, all(test, not(feature = "upgrade-only"))))]
 use hng_core::hub_ssh::SshError;
 use install::Stop;
 use std::path::{Path, PathBuf};
@@ -214,7 +214,7 @@ impl Diagnostic {
     }
 }
 
-#[cfg(any(desktop_owner, test))]
+#[cfg(any(desktop_owner, all(test, not(feature = "upgrade-only"))))]
 fn access_problem(error: &SshError) -> Stop {
     match error {
         SshError::KnownHostsFile{..}=>Stop::new(TRUST_MISSING,

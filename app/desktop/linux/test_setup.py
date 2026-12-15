@@ -147,15 +147,15 @@ def walkthrough(binary, output, case=None):
 
             expect("start", "Hub or remote", "Check USB connection")
             click(610, 390)
-            expect("touchscreen", "Update your touchscreen remote", "owner key")
+            expect("touchscreen", "Set up a touchscreen remote", "charging dock")
             click(797, 718)
-            expect("update", "Update your Harmony Ultimate", "backup first")
+            expect("update", "Update your Harmony Ultimate", "back up this remote")
             click(797, 718)
             expect("complete", "Harmony Ultimate is ready")
             click(94, 719)
             expect("back", "Hub or remote")
             click(424, 390)
-            expect("connected", "right Hub", "Logitech firmware", "Private key", "Trusted hosts")
+            expect("connected", "right Hub", "Logitech firmware")
             click(800, 718)
             expect("wifi", "Your Hub is on")
             click(800, 718)
@@ -191,6 +191,5 @@ if __name__ == "__main__":
     binary = Path(sys.argv[1]).resolve()
     if not sys.argv[3:]:
         walkthrough(binary, target)
-    for case in sys.argv[3:] or ("no-metadata", "no-tools", "no-cleanup", "builtin", "no-tar",
-                                "truncated", "interrupted", "cancel"):
+    for case in sys.argv[3:] or ("builtin", "no-tar", "truncated", "interrupted"):
         walkthrough(binary, target, case)

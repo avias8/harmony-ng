@@ -1,6 +1,6 @@
-# Harmony-NG for Linux 0.60.0 · Preview 2 · revision 1
+# Harmony-NG for Linux 0.60.0 · Preview 2 · revision 2
 
-This download includes **Setup** and **Companion**. With existing owner access, Setup installs the bundled avias8 Harmony-NG 4.0.2 release, upgrades compatible v4 installations and manages backups. Companion controls an existing Harmony-NG Hub over your local network.
+This download includes **Setup** and **Companion**. Setup is a pure-Rust unified end-to-end installer for standard Logitech Harmony Hubs (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG 4.0.2 deployment), plus upgrades and management for existing Harmony-NG v4 Hubs. See the [visual walkthrough](https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md). Companion controls an existing Harmony-NG Hub over your local network.
 
 The bundled runtime is 4.0.2 even though the repository firmware is 4.0.3. Leave newer Hubs on their current version. Setup and Companion remember sign-ins separately using Linux Secret Service. If secure storage is unavailable, use one-time sign-in.
 
@@ -66,15 +66,14 @@ The same read-only tests are available in a terminal. Run `harmony-ng-setup --ch
 
 Exit codes are 0 for a successful read, 6 when no matching device is found, 7 for an access issue, 8 for a touchscreen in USB network mode, 2 in simulation and 1 for another problem. A Hub result of `StockUnverified` means USB answered but the hardware or factory ID could not be confirmed for installation.
 
-## Back up an owner-authorized stock Hub
+## Set up or back up a stock Hub
 
-Use a standard Harmony Hub O-R0004 (USB `046d:c129`, firmware 4.15.600, skin 97 or 106). The Pro 2400 Hub has a power-only port. An untouched factory Hub cannot use this installer. Setup requires previously authorized SSH access and an existing trusted host record. It does not create keys or add unknown Hubs to your file.
+Use a standard Harmony Hub O-R0004 (USB `046d:c129`, skin 97 or 106). The Pro 2400 Hub has a power-only port. See the [Desktop Setup Walkthrough](https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md) for screenshots of every step.
 
-1. Open Setup with one Hub connected by USB. Check the detected model and firmware. Select the existing OpenSSH private key and matching trusted-hosts file. A separate `.pub` file is optional. Keep the originals private.
-2. Use the same LAN as the Hub. Sending new Wi-Fi settings changes the Hub. Check the owner access result before choosing **Back up settings**.
-3. Setup tries native TAR, the Hub’s existing BusyBox TAR and a local archive built from a verified inventory and exact reads. If required capabilities are missing, **Allow once** permits a verified temporary BusyBox in Hub RAM for this backup only. **Retry read-only** starts over without it. **Stop here** leaves installation unapproved.
-4. Check the method, archive size, entries, SHA-256 and saved location. Keep the verified TAR and its checksum together. If removal of the temporary tool cannot be confirmed, keep the verified copy and stop. Setup blocks installation. For assistance, use **Copy diagnostic details** and review the report before sharing.
-5. For a backup alone, choose **Stop here**. Installation requires a separate choice. Review the import or start-fresh decision and the remote warning. A stock Logitech touchscreen cannot control a converted Hub. Keep power, USB and Wi-Fi connected and disable sleep throughout installation.
+1. Open Setup with one Hub connected by USB. Check the detected model and firmware (and optionally update older stock firmware in-app).
+2. Configure 2.4 GHz Wi-Fi over USB or keep the Hub's existing network on the same LAN as this computer.
+3. Choose whether to import your Logitech devices and activities or start fresh, then select **Back up settings**. Setup creates an Ed25519 owner key if needed, enables SSH over USB HID if the Hub does not yet accept SSH, and saves a verified `/cache` and `/data` `.tar` archive plus `.sha256` sidecar (automatically falling back to the bundled BusyBox in Hub RAM if required).
+4. Check the archive size, entries, SHA-256 and saved location. Keep the verified TAR and its checksum together privately. For a backup alone, choose **Stop here**. Only **Continue installation** starts the 7-phase Harmony-NG switch and deployment. A stock Logitech touchscreen cannot control a converted Hub. Keep power, USB and Wi-Fi connected and disable sleep throughout installation.
 
 After installation, choose **Secure your Hub** or **Skip for now**. To return later, open **Hub access**. Setup and Companion use separate revocable grants in your unlocked Secret Service collection. Forgetting a Hub in Setup works offline and leaves Companion connected. Sign out while online to revoke the Setup grant on the Hub. If the keyring is unavailable, choose **Sign in once**.
 

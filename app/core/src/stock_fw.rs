@@ -301,7 +301,9 @@ pub fn query_latest_firmware(
     http: &dyn HttpClient,
     skin_id: u32,
 ) -> Result<Option<FirmwareRelease>, StockFwError> {
-    let url = format!("{SUS_BASE_URL}product/{skin_id}/unit/0/image/latest?trigger=usb&channel=production");
+    let url = format!(
+        "{SUS_BASE_URL}product/{skin_id}/unit/0/image/latest?trigger=usb&channel=production"
+    );
     let headers = [
         ("User-Agent", "Mozilla/5.0 (Windows NT 10.0; WOW64)"),
         ("Logitech-SUS-Key", SUS_API_KEY),
@@ -505,13 +507,7 @@ pub fn parse_hfw2_bytes(path: &Path, bytes: &[u8]) -> Result<FirmwareBundle, Sto
                 cs.offset.unwrap_or(0),
                 cs.seed.unwrap_or(0),
             ),
-            None => (
-                "MD5".to_owned(),
-                md5_hex(data),
-                data.len() as u32,
-                0,
-                0,
-            ),
+            None => ("MD5".to_owned(), md5_hex(data), data.len() as u32, 0, 0),
         };
         images.push(FirmwareImage {
             name: elem.name.clone(),
@@ -659,9 +655,7 @@ pub fn flash_client<T: Transport>(
         _ => None,
     };
     let mut mismatch = bundle_skin_mismatch(bundle, device_skin);
-    if mismatch.is_some()
-        && fallback_bundle_allowed(bundle, device_skin, options.fallback_skin)
-    {
+    if mismatch.is_some() && fallback_bundle_allowed(bundle, device_skin, options.fallback_skin) {
         mismatch = None;
     }
     if let Some(reason) = mismatch {
@@ -771,14 +765,18 @@ fn read_zip_entries(bytes: &[u8]) -> Result<HashMap<String, Vec<u8>>, StockFwErr
     const LFH_SIG: [u8; 4] = [0x50, 0x4B, 0x03, 0x04];
 
     if bytes.len() < 22 {
-        return Err(StockFwError::InvalidBundle("file is too small to be a ZIP".into()));
+        return Err(StockFwError::InvalidBundle(
+            "file is too small to be a ZIP".into(),
+        ));
     }
     let search_start = bytes.len().saturating_sub(22 + 65535);
     let eocd_pos = bytes[search_start..]
         .windows(4)
         .rposition(|w| w == EOCD_SIG)
         .map(|i| search_start + i)
-        .ok_or_else(|| StockFwError::InvalidBundle("ZIP end-of-central-directory not found".into()))?;
+        .ok_or_else(|| {
+            StockFwError::InvalidBundle("ZIP end-of-central-directory not found".into())
+        })?;
 
     let entry_count = u16::from_le_bytes([bytes[eocd_pos + 10], bytes[eocd_pos + 11]]) as usize;
     let cd_size = u32::from_le_bytes([
@@ -795,14 +793,18 @@ fn read_zip_entries(bytes: &[u8]) -> Result<HashMap<String, Vec<u8>>, StockFwErr
     ]) as usize;
 
     if cd_offset.saturating_add(cd_size) > bytes.len() {
-        return Err(StockFwError::InvalidBundle("ZIP central directory out of bounds".into()));
+        return Err(StockFwError::InvalidBundle(
+            "ZIP central directory out of bounds".into(),
+        ));
     }
 
     let mut entries = HashMap::with_capacity(entry_count);
     let mut pos = cd_offset;
     for _ in 0..entry_count {
         if pos + 46 > bytes.len() || bytes[pos..pos + 4] != CD_SIG {
-            return Err(StockFwError::InvalidBundle("corrupt ZIP central directory header".into()));
+            return Err(StockFwError::InvalidBundle(
+                "corrupt ZIP central directory header".into(),
+            ));
         }
         let method = u16::from_le_bytes([bytes[pos + 10], bytes[pos + 11]]);
         let comp_size = u32::from_le_bytes([
@@ -823,7 +825,9 @@ fn read_zip_entries(bytes: &[u8]) -> Result<HashMap<String, Vec<u8>>, StockFwErr
 
         let name_end = pos + 46 + name_len;
         if name_end + extra_len + comment_len > bytes.len() {
-            return Err(StockFwError::InvalidBundle("truncated ZIP central directory entry".into()));
+            return Err(StockFwError::InvalidBundle(
+                "truncated ZIP central directory entry".into(),
+            ));
         }
         let name = String::from_utf8_lossy(&bytes[pos + 46..name_end]).into_owned();
         pos = name_end + extra_len + comment_len;
@@ -933,7 +937,11 @@ fn parse_file_nodes(xml: &str) -> HashMap<String, ParsedFileNode> {
         } else {
             ("", &after[gt + 1..])
         };
-        if let Some(name) = attrs.get("NAME").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if let Some(name) = attrs
+            .get("NAME")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
             let remote_path = attrs
                 .get("PATH")
                 .map(|s| s.trim().to_owned())
@@ -1215,7 +1223,10 @@ mod tests {
     fn parses_known_firmware_and_hex_skin_ids() {
         assert_eq!(parse_skin_id("0x6A"), Some(106));
         assert_eq!(parse_skin_id("97"), Some(97));
-        assert_eq!(known_latest_firmware(Some(97), Some("4.15.600")), Some("4.15.600"));
+        assert_eq!(
+            known_latest_firmware(Some(97), Some("4.15.600")),
+            Some("4.15.600")
+        );
         assert_eq!(known_latest_firmware(Some(97), Some("4.15.330")), None);
         assert_eq!(known_newest_firmware(115), Some("10.0.230"));
     }
@@ -1275,7 +1286,10 @@ mod tests {
         assert_eq!(flashed.device_skin, Some(106));
         assert!(flashed.reset_triggered);
         assert_eq!(client.transport_ref().controls, vec![0x66, 0x00]);
-        assert!(client.transport_ref().written.contains_key("/firmware/hub.bin"));
+        assert!(client
+            .transport_ref()
+            .written
+            .contains_key("/firmware/hub.bin"));
 
         // Mismatched skin (115 = Pro 2400) is refused without writing anything
         let mut wrong = Client::with_timeouts(stock_hub("115"), quick());

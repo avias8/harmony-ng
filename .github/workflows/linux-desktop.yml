@@ -89,10 +89,11 @@ jobs:
             cargo test --locked --features owner-setup,companion --lib native_secret_service -- --ignored
           '
           cargo clippy --locked --features owner-setup,companion --all-targets -- -D warnings
+          cargo clippy --locked --features companion --all-targets -- -D warnings
           rustfmt --edition 2021 --check src/companion/main.rs src/{linux,wifi_scan_linux}.rs ../core/src/usb/device/linux.rs
       - name: Build both apps and package the native downloads
         run: |
-          cargo build --locked --release --features owner-setup,companion --bins
+          cargo build --locked --release --features companion --bins
           python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.2.zip"
       - name: Verify packages, X11, native Wayland and loopback control
         run: |

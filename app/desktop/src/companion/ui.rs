@@ -218,8 +218,14 @@ impl Companion {
                 .child(small(self.form.title()))
                 .child(self.form.render(!enabled, cx));
             #[cfg(target_os = "macos")]
-            if enabled && !self.preview_only && self.form.selection.as_ref()
-                .and_then(|s| s.target.as_ref()).is_some_and(|t| t.identified())
+            if enabled
+                && !self.preview_only
+                && self
+                    .form
+                    .selection
+                    .as_ref()
+                    .and_then(|s| s.target.as_ref())
+                    .is_some_and(|t| t.identified())
             {
                 content = content.child(line().child(account_form::action(
                     "companion-autofill",
@@ -232,8 +238,11 @@ impl Companion {
                         cx.spawn(async move |this, cx| {
                             let result = hng_apple_passwords::pick().await;
                             let _ = this.update(cx, |s, cx| {
-                                if s.session != session || s.login != origin || s.pending.is_some()
-                                    || s.hub.is_some() || !s.form.attempt.current(&attempt)
+                                if s.session != session
+                                    || s.login != origin
+                                    || s.pending.is_some()
+                                    || s.hub.is_some()
+                                    || !s.form.attempt.current(&attempt)
                                 {
                                     return;
                                 }
@@ -247,7 +256,8 @@ impl Companion {
                                 }
                                 cx.notify();
                             });
-                        }).detach();
+                        })
+                        .detach();
                     },
                 )));
             }
