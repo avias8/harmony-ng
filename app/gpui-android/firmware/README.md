@@ -1,10 +1,10 @@
 # Android firmware inputs
 
-Android 0.60.0 targets **4.0.3 for the v4 platform** on this integration branch. The candidate passed archive and emulation checks. It has **no physical flash, boot, recovery or remote validation**. No update runs on app launch. Keep this build for testing. Distribution signing requires a separately reviewed published runtime.
+Android 0.60.0 targets **4.0.3 for the v4 platform** on this integration branch. The [4.0.3 build input prerelease](https://github.com/avias8/harmony-ng/releases/tag/setup-runtime-v4.0.3) passed archive and emulation checks. The build downloads that ZIP on first use, checks it before caching and checks it again before packaging. Use an absolute path with `-Runtime` for an offline build. It has **no physical flash, boot, recovery or remote validation**. No update runs on app launch. Keep this build for testing. Distribution signing stays disabled for the 4.0.3 test build.
 
 [The review record](v4.0.3/review.json) identifies the exact source and three archives. [Hub files](v4.0.3/hub-files.json) and [touchscreen files](v4.0.3/remote-files.json) pin individual members. The Android package excludes the thirteen host Python tools. The remote ZIP includes its version and platform, all 240 theme files and both new text assets. The stock backup helper is the same pinned MIPS BusyBox in both releases.
 
-[The published desktop input](desktop.json) is still 4.0.2. Use `suite.ps1 -DesktopRuntime` to select that pair and its original inventories explicitly. A fresh checkout without the 4.0.3 development input can still build this variant. Mixing versions, replacing the nested ZIP, or passing a daemon-only archive stops packaging. Setup checks the installed version separately from the bundle. Companion reads online update offers from the selected Hub and checks again before applying.
+[The published desktop input](desktop.json) is still 4.0.2. Use `suite.ps1 -DesktopRuntime` to select that pair and its original inventories explicitly. Android never falls back to 4.0.2 when a 4.0.3 download fails. Mixing versions, replacing the nested ZIP, or passing a daemon-only archive stops packaging. Setup checks the installed version separately from the bundle. Companion reads online update offers from the selected Hub and checks again before applying.
 
 ## Recheck the candidate
 

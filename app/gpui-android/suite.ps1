@@ -131,11 +131,22 @@ try {
     if (!$Runtime) {
         $Runtime = "target/setup-runtime-v$version.zip"
         if (!(Test-Path -LiteralPath $Runtime)) {
-            if (!$DesktopRuntime) {
-                throw "Supply the offline 4.0.3 build input with -Runtime or use -DesktopRuntime explicitly for the published desktop version. See SUITE.md."
-            }
             New-Item -ItemType Directory -Path target -Force | Out-Null
-            Invoke-WebRequest "https://github.com/avias8/harmony-ng/releases/download/setup-runtime-v$version/setup-runtime-v$version.zip" -OutFile $Runtime
+            $part = "$Runtime.$([Guid]::NewGuid().ToString('N')).partial"
+            try {
+                Write-Host "Downloading Setup runtime $version from avias8/harmony-ng"
+                Invoke-WebRequest "https://github.com/avias8/harmony-ng/releases/download/setup-runtime-v$version/setup-runtime-v$version.zip" -OutFile $part
+                if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $expected) {
+                    throw "Unexpected Setup runtime SHA-256. Refusing to cache it."
+                }
+                # Never overwrite a file supplied concurrently by another build.
+                try { [IO.File]::Move((Resolve-Path -LiteralPath $part).Path, (Join-Path $PWD $Runtime)) }
+                catch [IO.IOException] {
+                    if (!(Test-Path -LiteralPath $Runtime -PathType Leaf)) { throw }
+                }
+            } finally {
+                if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part }
+            }
         }
     }
     if ((Get-FileHash -LiteralPath $Runtime -Algorithm SHA256).Hash -ne $expected) {
