@@ -40,7 +40,7 @@ fn complete_archive_and_checksum_survive_retry() {
     let mut steps = vec![];
     let a = capture(Case::Good, &dir.0, &mut |s| steps.push(s)).unwrap();
     assert_eq!(a.method(), Method::HubArchive);
-    assert_eq!(steps.last(), Some(&Progress::Verifying));
+    assert!(steps.ends_with(&[Progress::Verifying, Progress::VerifyingChecksum]));
     assert_eq!(a.entries(), 4);
     assert_eq!(a.sha256().len(), 64);
     assert_eq!(
@@ -196,4 +196,38 @@ fn complete_tar_requires_matching_file_sizes_and_explicit_parents() {
         readback::check(r.path(), false, Some(&contents)),
         Err(Error::Archive)
     );
+}
+
+#[test]
+fn existing_busybox_precedes_local_construction_and_uses_standard_checks() {
+    let dir = Scratch::new();
+    let mut events = Vec::new();
+    let receipt = capture(Case::SystemBusyBox, &dir.0, &mut |step| events.push(step)).unwrap();
+    assert_eq!(receipt.method(), Method::BusyBoxArchive);
+    receipt.verify(unit()).unwrap();
+    assert!(events.starts_with(&[
+        Progress::Checking,
+        Progress::CheckingTools,
+        Progress::Copying(Method::BusyBoxArchive, 0)
+    ]));
+    assert!(events.ends_with(&[Progress::Verifying, Progress::VerifyingChecksum]));
+}
+
+#[test]
+fn only_missing_capabilities_can_request_temporary_support() {
+    use Error::*;
+    for error in [
+        Connection,
+        Identity,
+        Folders,
+        Unsupported,
+        Read,
+        Changed,
+        Archive,
+        Digest,
+        Local,
+    ] {
+        assert!(!error.can_offer_temporary());
+    }
+    assert!(Tools.can_offer_temporary() && Metadata.can_offer_temporary());
 }

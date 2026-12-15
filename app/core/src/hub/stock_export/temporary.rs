@@ -17,7 +17,11 @@ pub enum Problem {
     Bundle,
     #[error("Could not confirm an executable RAM folder and cleanup command on the Hub.")]
     Storage,
-    #[error("The temporary archive tool could not be reserved or transferred.")]
+    #[error("The Hub could not reserve a new temporary file for the backup utility.")]
+    Reservation,
+    #[error("The Hub could not enable its verified temporary backup utility.")]
+    Permission,
+    #[error("The temporary backup utility could not be transferred.")]
     Transfer,
     #[error("The temporary archive tool failed readback verification.")]
     Readback,
@@ -107,6 +111,12 @@ fn pinned(path: &Path) -> Result<Vec<u8>, Problem> {
     Ok(bytes)
 }
 
+/// Check the packaged runtime against the same pin used at the point of use.
+/// This never connects to a Hub or runs the utility.
+pub fn verify_bundle(path: &Path) -> Result<(), Problem> {
+    pinned(path).map(drop)
+}
+
 /// Use only after explicit consent to temporary staging on the selected stock
 /// Hub. The caller must provide the same strictly pinned owner session used for
 /// the read-only attempt. This function cannot enroll a key or reconnect.
@@ -131,6 +141,7 @@ fn run(
     notify(Progress::Checking);
     verify_selected(remote, unit).map_err(Problem::from)?;
     let before = cache_empty(remote).map_err(Problem::from)?;
+    notify(Progress::CheckingStorage);
     let out = remote
         .exec(CHECK_RAM, b"", WAIT)
         .map_err(|e| Problem::Backup(e.into()))?;
@@ -138,6 +149,7 @@ fn run(
         return Err(Problem::Storage.into());
     }
     let base = ram_dir(&out.stdout)?;
+    notify(Progress::PreparingUtility);
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).map_err(|_| Problem::Backup(Error::Local))?;
     // BusyBox accepts a busybox- prefix. One exclusive file avoids reliance
@@ -150,7 +162,7 @@ fn run(
     // A failed reservation never licenses deletion of an existing path.
     // A disconnect can lose the acknowledgement after creation. Never
     // assume ownership or try to unlink a path when creation is uncertain.
-    if let Err(problem) = quiet(remote, &reserve, b"", Problem::Transfer) {
+    if let Err(problem) = quiet(remote, &reserve, b"", Problem::Reservation) {
         return Err(Failure::CleanupUnconfirmed(problem));
     }
     let checked = format!("{guard} && test -f {tool} && test ! -L {tool}");
@@ -161,6 +173,7 @@ fn run(
             bytes,
             Problem::Transfer,
         )?;
+        notify(Progress::VerifyingUtility);
         let mut sink = Limited::new(Vec::new(), bytes.len() as u64);
         let reply = remote.exec_to(
             &format!("{checked} && cat {tool}"),
@@ -179,7 +192,7 @@ fn run(
             remote,
             &format!("{checked} && chmod 700 {tool}"),
             b"",
-            Problem::Transfer,
+            Problem::Permission,
         )?;
         // Probe only a regular file and discard all bytes on the Hub.
         let probe = format!(
@@ -196,6 +209,7 @@ fn run(
             Some(&format!("{tool} tar")),
         )?)
     })();
+    notify(Progress::ConfirmingRemoval);
     let cleanup = format!("{checked} && /bin/rm -f {tool} && test ! -e {tool} && test ! -L {tool}");
     let removed = quiet(remote, &cleanup, b"", Problem::Transfer).is_ok();
     match (result, removed) {

@@ -7,6 +7,8 @@ use crate::hub_ssh::Output;
 pub enum Case {
     #[default]
     Good,
+    #[cfg(test)]
+    SystemBusyBox,
     NoTar,
     NoFind,
     NoMetadata,
@@ -170,6 +172,10 @@ impl Remote for Synthetic {
         let mut bytes = vec![];
         if TAR.iter().any(|tool| cmd == tar_probe(tool)) {
             #[cfg(test)]
+            if self.case == Case::SystemBusyBox && !cmd.contains("/bin/busybox tar") {
+                return Ok((Some(127), vec![]));
+            }
+            #[cfg(test)]
             if matches!(self.case, Case::ProbeWarning | Case::EmptyProbe) {
                 if self.case == Case::ProbeWarning {
                     out.write_all(&[0; 1536]).map_err(SshError::Local)?;
@@ -196,7 +202,9 @@ impl Remote for Synthetic {
                 return Ok((Some(127), vec![]));
             }
             bytes.resize(1536, 0);
-        } else if cmd == "cd / && /bin/tar -cf - cache data" {
+        } else if cmd == "cd / && /bin/tar -cf - cache data"
+            || cmd == "cd / && /bin/busybox tar -cf - cache data"
+        {
             bytes = archive(self.case);
             if self.case == Case::Interrupted {
                 out.write_all(&bytes[..512]).map_err(SshError::Local)?;
