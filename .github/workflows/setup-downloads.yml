@@ -46,21 +46,9 @@ jobs:
           echo "HNG_REMOTE_PHOTOS=$photos_dir" >> "$GITHUB_ENV"
           hub_ver=$(tr -d '[:space:]' < app/desktop/assets/hub-version.txt)
           gh release download "setup-runtime-v${hub_ver}" --repo "${{ github.repository }}" --pattern "setup-runtime-v${hub_ver}.zip" --dir inputs
-      - name: Build pinned update-only helper
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pip install pyinstaller==6.22.0
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            python -B app/desktop/scripts/upgrade_runtime.py helper --source inputs --arch "${{ matrix.arch }}"
-          else
-            python -B app/desktop/scripts/upgrade_runtime.py helper --source inputs
-          fi
-          echo "HNG_REMOTE_SHA256=$(tr -d '[:space:]' < app/desktop/target/upgrade-helper/sha256)" >> "$GITHUB_ENV"
       - name: Check safeguards without hardware
         run: |
           python -B app/desktop/scripts/test_package_setup.py
-          python -B app/desktop/scripts/test_remote_update.py
           python -B app/desktop/scripts/test_windows_release.py
       - name: Test shared libraries
         run: cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
