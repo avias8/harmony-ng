@@ -1,4 +1,4 @@
-//! Read-only first, with a separate one-time Mac consent for limited Hubs.
+//! Read-only first, with a separate one-time consent for limited Hubs.
 //! A verified backup never starts an installation on its own.
 use super::*;
 use hng_core::{
@@ -12,7 +12,7 @@ use hng_core::{
 use install::Stop;
 use std::path::{Path, PathBuf};
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(owner_wizard)]
 mod compat;
 
 const TRUST_MISSING: &str = "No trusted Hub record";
@@ -26,17 +26,17 @@ pub(super) enum Rehearsal {
 struct Selection {
     target: install::Target,
     backend: Backend,
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(owner_wizard)]
     key: Option<PathBuf>,
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-    revision: Option<mac_owner::Files>,
+    #[cfg(owner_wizard)]
+    revision: Option<owner_files::Files>,
     hosts: Option<PathBuf>,
     rehearsal: Option<Rehearsal>,
 }
 impl Selection {
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(owner_wizard)]
     fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
-        let current = mac_owner::files(self.key.as_deref(), self.hosts.as_deref())?;
+        let current = owner_files::files(self.key.as_deref(), self.hosts.as_deref())?;
         if self.revision != Some(current) || self.backend != Backend::Usb {
             return Err(Stop::new(
                 "Owner files changed",
@@ -74,7 +74,7 @@ pub(super) struct Saved {
 #[derive(Clone)]
 pub(super) struct Approval(Saved);
 impl Approval {
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(owner_wizard)]
     pub(super) fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
         self.0.selected.owner_paths()
     }
@@ -101,7 +101,7 @@ pub(super) enum Page {
     Busy(Arc<Mutex<String>>),
     Cancelling(Arc<Mutex<String>>),
     Failed(Arc<Failure>),
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(owner_wizard)]
     Limited(compat::Stage),
     Saved(Box<Saved>),
     /// A preview can exercise both decisions without invoking any installer.
@@ -161,7 +161,11 @@ pub(super) fn private_root() -> Result<PathBuf, Stop> {
     let base = base
         .filter(|p| p.is_absolute())
         .ok_or_else(|| backup_problem(export::Error::Local))?;
-    #[cfg(windows)]
+    #[cfg(all(windows, owner_wizard))]
+    if !owner_files::local_disk(&base) {
+        return Err(Stop::new("Local backup folder needed", "Use a private folder on the local Windows drive. A shared or mapped network drive cannot hold settings backups."));
+    }
+    #[cfg(all(windows, not(owner_wizard)))]
     if !matches!(base.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
     {
         return Err(backup_problem(export::Error::Local));
@@ -185,9 +189,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         .target
         .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     let host = install::host_at(&selection.target.address)?;
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(owner_wizard)]
     let (private, hosts) = selection.owner_paths()?;
-    #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+    #[cfg(not(owner_wizard))]
     let (private, hosts) = {
         let key = hng_core::owner_key::ssh_dir()
             .ok()
@@ -208,18 +212,18 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     };
     let session =
         ssh::Session::connect_trusted(&host, &private, &hosts).map_err(|e| access_problem(&e))?;
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+    #[cfg(owner_wizard)]
     selection.owner_paths()?;
     Ok(session)
 }
 
-#[cfg(all(target_os = "macos", feature = "owner-setup"))]
+#[cfg(owner_wizard)]
 pub(super) fn check_owner(
     target: install::Target,
     key: Option<PathBuf>,
     hosts: Option<PathBuf>,
-) -> Result<mac_owner::Files, Stop> {
-    let revision = mac_owner::files(key.as_deref(), hosts.as_deref())?;
+) -> Result<owner_files::Files, Stop> {
+    let revision = owner_files::files(key.as_deref(), hosts.as_deref())?;
     let selection = Selection {
         target,
         backend: Backend::Usb,
@@ -257,7 +261,13 @@ fn progress_text(
         use export::{Method, Progress::*};
         let msg = match stage {
             Checking if temporary => "Checking the Hub, RAM and temporary tool".into(),
-            Checking => "Checking for a working TAR on the Hub".into(),
+            Checking => "Checking Hub compatibility".into(),
+            CheckingTools => "Checking available backup tools".into(),
+            CheckingStorage => "Checking temporary storage".into(),
+            PreparingUtility => "Preparing the backup utility".into(),
+            VerifyingUtility => "Verifying the temporary utility".into(),
+            VerifyingChecksum => "Verifying SHA-256".into(),
+            ConfirmingRemoval => "Confirming temporary utility removal".into(),
             CheckingFiles => "Checking files for a local archive".into(),
             Copying(method, bytes) => {
                 let tenth = bytes * 10 / 1_048_576;
@@ -272,7 +282,7 @@ fn progress_text(
                 };
                 format!("{what}  ·  {:.1} MiB", tenth as f64 / 10.)
             }
-            Verifying => "Reading the archive back and verifying SHA-256".into(),
+            Verifying => "Verifying archive integrity".into(),
         };
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
     }
@@ -305,9 +315,11 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             (fixture::capture(case, &dir, &mut notify), None)
         }
     };
-    #[cfg(all(target_os = "macos", feature = "owner-setup"))]
-    if let Err(reason @ (export::Error::Metadata | export::Error::Tools)) = result {
-        return Ok(compat::offer(selected, reason, session));
+    #[cfg(owner_wizard)]
+    if let Err(reason) = result {
+        if reason.can_offer_temporary() {
+            return Ok(compat::offer(selected, reason, session));
+        }
     }
     drop(session);
     let receipt = result.map_err(backup_problem)?;
@@ -339,7 +351,7 @@ fn approve(
 
 impl Setup {
     pub(super) fn copying_stock(&self) -> bool {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(owner_wizard)]
         if matches!(
             self.stock_backup,
             Some(Page::Limited(compat::Stage::Working(_)))
@@ -358,7 +370,7 @@ impl Setup {
         {
             return None;
         }
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(owner_wizard)]
         if self.backend == Backend::Usb && self.owner.verified().is_none() {
             return None;
         }
@@ -393,9 +405,9 @@ impl Setup {
             }
             return;
         }
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(owner_wizard)]
         let hosts = self.owner.hosts.clone();
-        #[cfg(not(all(target_os = "macos", feature = "owner-setup")))]
+        #[cfg(not(owner_wizard))]
         let hosts = if self.backend == Backend::Usb {
             ssh::known_hosts_file()
         } else {
@@ -405,9 +417,9 @@ impl Setup {
             Selection {
                 target,
                 backend: self.backend,
-                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                #[cfg(owner_wizard)]
                 key: self.owner.key.clone(),
-                #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+                #[cfg(owner_wizard)]
                 revision: self.owner.verified(),
                 hosts,
                 rehearsal: self.backup_rehearsal,
@@ -446,7 +458,7 @@ impl Setup {
             return;
         }
         let progress = Arc::new(Mutex::new(
-            "Checking USB and existing owner access".to_owned(),
+            "Verifying owner access and USB identity".to_owned(),
         ));
         self.stock_backup = Some(Page::Busy(progress.clone()));
         cx.notify();
@@ -496,14 +508,14 @@ impl Setup {
     }
 
     fn backup_running(&self, id: &Arc<Mutex<String>>) -> bool {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(owner_wizard)]
         if let Some(Page::Limited(compat::Stage::Working(p))) = &self.stock_backup {
             return Arc::ptr_eq(p, id);
         }
         matches!(&self.stock_backup,Some(Page::Busy(p)) if Arc::ptr_eq(p,id))
     }
     fn retry_backup(&mut self, cx: &mut Context<Self>) {
-        #[cfg(all(target_os = "macos", feature = "owner-setup"))]
+        #[cfg(owner_wizard)]
         if let Some(Page::Limited(compat::Stage::Offer(request))) = &self.stock_backup {
             return self.collect_settings(request.selected.clone(), cx);
         }
@@ -646,7 +658,7 @@ impl Setup {
         };
         let narrow = self.narrow || self.remotes.viewport_h < 665.;
         match self.stock_backup.as_ref().expect("checkpoint page"){
-            #[cfg(all(target_os="macos",feature="owner-setup"))]
+            #[cfg(owner_wizard)]
             Page::Limited(stage)=>self.compat_view(stage, narrow, cx),
             Page::Busy(progress)=>step_layout(
                 narrow,hub_illustration(HubLook::Working),"Checking your backup",
@@ -665,7 +677,7 @@ impl Setup {
                 let mut body=div().flex().flex_col().gap_3()
                     .child(notice_card(theme::warning(),problem.stop.title.clone(),problem.stop.detail.clone()));
                 if matches!(problem.stop.title.as_str(), TRUST_MISSING | TRUST_SELECTED)
-                    && !(cfg!(all(target_os="macos",feature="owner-setup")) && self.backend==Backend::Usb) {
+                    && !(cfg!(owner_wizard) && self.backend==Backend::Usb) {
                     body=body.child(div().flex().child(secondary_button("backup-trust","Choose trusted-hosts file…",cx,|view,_,cx|view.choose_trust_file(cx))));
                 }
                 step_layout(narrow,hub_illustration(HubLook::Stopped),
@@ -681,6 +693,7 @@ impl Setup {
                 let method=match r.method(){
                     export::Method::HubArchive if saved.temporary=>"Temporary BusyBox removed",
                     export::Method::HubArchive=>"TAR from the Hub",
+                    export::Method::BusyBoxArchive=>"Built-in BusyBox on the Hub",
                     export::Method::ComputerArchive=>"TAR built on this computer",
                 };
                 let dirs=if r.empty_cache(){"/data checked · /cache confirmed empty"}else{"/cache and /data checked"};
