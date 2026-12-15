@@ -3293,7 +3293,6 @@ impl HngApp {
         };
         let panel = div()
             .id("sheet")
-            .children(crate::platform_actions::modal_start())
             .occlude()
             .absolute()
             .bottom_0()
@@ -3684,6 +3683,7 @@ impl Render for HngApp {
             )
             .children(dock)
             .children(tab_bar)
+            .when(sheet.is_some(), |d| d.children(crate::platform_actions::modal_start()))
             .children(sheet)
             .children(snack)
     }

@@ -77,15 +77,33 @@ final class BackupPair {
         }
     }
 
+    // Android can hand Rust and Java different aliases for the same app
+    // directory. Accept the OS alias at the root only. Reject traversal,
+    // symbolic links below it and any file outside this application's tree.
+    static File privateFile(File root, File requested) throws IOException {
+        if (!requested.isAbsolute() || !requested.toPath().normalize().equals(requested.toPath()))
+            throw new IOException("Invalid backup path");
+        File base = root.toPath().toRealPath().toFile();
+        File resolved = requested.toPath().toRealPath().toFile();
+        if (!resolved.isFile() || !resolved.toPath().startsWith(base.toPath()))
+            throw new IOException("Outside app storage");
+        File source = requested;
+        for (File step = resolved; !step.equals(base); step = step.getParentFile()) {
+            if (source == null || !source.getName().equals(step.getName())
+                    || Files.isSymbolicLink(source.toPath())) throw new IOException("Linked backup");
+            source = source.getParentFile();
+        }
+        if (source == null || !source.toPath().toRealPath().toFile().equals(base))
+            throw new IOException("Changed backup root");
+        return resolved;
+    }
+
     static byte[] write(File root, File archive, OutputStream target) throws Exception {
         String name = archive.getName();
-        File sum = new File(archive.getPath() + ".sha256");
-        if (!name.matches(TAR) || !archive.isFile() || !sum.isFile() || sum.length() > 256
-                || !archive.getCanonicalFile().equals(archive.getAbsoluteFile())
-                || !sum.getCanonicalFile().equals(sum.getAbsoluteFile())
-                || !archive.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator)) {
+        File sum = privateFile(root, new File(archive.getPath() + ".sha256"));
+        archive = privateFile(root, archive);
+        if (!name.matches(TAR) || sum.length() > 256)
             throw new IOException("Invalid source");
-        }
         try (ZipOutputStream out = new ZipOutputStream(new BufferedOutputStream(target))) {
             out.setLevel(1);
             out.putNextEntry(new ZipEntry(name));

@@ -243,9 +243,18 @@ impl Setup {
             self.stock_backup = None;
             self.backup_approval = None;
             self.backup_rehearsal = None;
-            self.missing_stock_key = cfg!(feature = "owner-setup")
-                && self.backend == Backend::Usb
-                && !install::has_owner_key();
+            #[cfg(target_os = "android")]
+            {
+                // Android Keystore may block. Its worker refreshes this flag if
+                // the owner opens the USB flow before the first check finishes.
+                self.missing_stock_key = self.backend == Backend::Usb && !self.mobile.key;
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                self.missing_stock_key = cfg!(feature = "owner-setup")
+                    && self.backend == Backend::Usb
+                    && !install::has_owner_key();
+            }
             self.old_setup = None;
         } else {
             self.find_hubs(cx);

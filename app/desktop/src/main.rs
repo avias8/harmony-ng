@@ -1122,14 +1122,18 @@ impl Setup {
             } else {
                 HubLook::Searching
             }),
-            if stock && self.missing_stock_key {
+            if stock && self.missing_stock_key && cfg!(target_os = "android") {
+                "Use your existing owner key"
+            } else if stock && self.missing_stock_key {
                 "Use the computer with your owner key"
             } else if found {
                 "Is this the right Hub?"
             } else {
                 "Plug in your Harmony Hub"
             },
-            if stock && self.missing_stock_key {
+            if stock && self.missing_stock_key && cfg!(target_os = "android") {
+                "Go back to Setup and choose Use an existing owner key. This Hub must already accept the key. Setup cannot unlock a factory Hub."
+            } else if stock && self.missing_stock_key {
                 "Setup couldn’t find a Harmony owner key on this computer. This Hub must already accept the key. Setup cannot unlock a factory Hub."
             } else if stock && cfg!(feature = "owner-setup") {
                 "Connect only this Hub. Setup checks USB identity and trusted owner access, then pauses after the backup. It cannot grant access to a factory Hub."

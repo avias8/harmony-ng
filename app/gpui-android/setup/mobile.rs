@@ -5,7 +5,7 @@ use hng_android_platform::{interact, owner, usb, Switch};
 #[derive(Default)]
 pub(super) struct State {
     runtime: Option<Result<usize, &'static str>>,
-    key: bool,
+    pub(super) key: bool,
     awake: bool,
     touchscreen: Option<bool>,
     pub(super) busy: bool,
@@ -40,6 +40,9 @@ impl State {
             let _ = view.update(cx, |this, cx| {
                 this.mobile.runtime = Some(runtime);
                 this.mobile.key = key;
+                if this.backend == Backend::Usb && this.flow == Some(Flow::Install) {
+                    this.missing_stock_key = !key;
+                }
                 this.mobile.touchscreen = Some(touchscreen);
                 cx.notify();
             });
@@ -195,6 +198,7 @@ impl Setup {
                 this.mobile.notice = result.map(|result| match result {
                     Ok(message) => {
                         this.mobile.key = true;
+                        this.missing_stock_key = false;
                         message
                     }
                     Err(message) => message.to_owned(),
@@ -345,7 +349,8 @@ fn stage_settings(bytes: &[u8], unit: UnitId) -> Result<(), &'static str> {
     let path = Path::new(std::str::from_utf8(bytes).map_err(|_| INVALID)?);
     let dir = path.parent().ok_or(INVALID)?;
     let files = hng_android_platform::files().ok_or(INVALID)?;
-    if dir.parent() != Some(files.as_path())
+    let expected = fs::canonicalize(files).map_err(|_| INVALID)?;
+    if fs::canonicalize(dir.parent().ok_or(INVALID)?).map_err(|_| INVALID)? != expected
         || !dir
             .file_name()
             .and_then(|s| s.to_str())

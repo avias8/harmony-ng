@@ -73,6 +73,24 @@ public final class BackupPairTest {
         rejects(() -> read(archive(NAME, BODY, NAME + ".sha256", sum, true), null));
         rejects(() -> read(archive(NAME, BODY, NAME + ".sha256", new byte[257], false), null));
         rejects(() -> BackupPair.write(stage.toFile(), source.toFile(), new ByteArrayOutputStream()));
+        rejects(() -> BackupPair.privateFile(root.toFile(), stage.resolve("..").resolve(NAME).toFile()));
+        rejects(() -> BackupPair.privateFile(stage.toFile(), source.toFile()));
+        Path files = Files.createDirectories(root.resolve("user").resolve("files"));
+        Path backups = Files.createDirectory(files.resolve("backups"));
+        Path nested = Files.write(backups.resolve(NAME), BODY);
+        check(BackupPair.privateFile(files.toFile(), nested.toFile()).toPath().equals(nested));
+        try {
+            Path alias = Files.createSymbolicLink(root.resolve("alias"), root.resolve("user"));
+            Path viaAlias = alias.resolve("files/backups").resolve(NAME);
+            check(BackupPair.privateFile(files.toFile(), viaAlias.toFile()).toPath().equals(nested));
+            Path linkedDir = Files.createSymbolicLink(files.resolve("other"), backups);
+            rejects(() -> BackupPair.privateFile(files.toFile(), linkedDir.resolve(NAME).toFile()));
+            Path linkedFile = Files.createSymbolicLink(files.resolve(NAME), nested);
+            rejects(() -> BackupPair.privateFile(files.toFile(), linkedFile.toFile()));
+        } catch (java.nio.file.FileSystemException noSymlinks) {
+            if (File.separatorChar != 92) throw noSymlinks;
+            System.out.println("Symbolic links unavailable on this Windows host");
+        }
         Files.write(receipt, new byte[sum.length]);
         rejects(() -> BackupPair.write(root.toFile(), source.toFile(), new ByteArrayOutputStream()));
         check(Arrays.equals(Files.readAllBytes(stage.resolve(NAME + ".sha256")), sum));

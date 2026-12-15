@@ -49,6 +49,16 @@ public final class Probe extends Instrumentation {
                     case "tab": sendKeyDownUpSync(KeyEvent.KEYCODE_TAB); Thread.sleep(380); break;
                     case "enter": sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER); Thread.sleep(380); break;
                     case "vault": verifyVault(a); break;
+                    case "archive": verifyExport(a); break;
+                    case "absent":
+                        if (!pkg.endsWith(".lab")) throw new IOException("Lab controls only");
+                        Thread.sleep(500);
+                        boolean[] missing = {false};
+                        runOnMainSync(() -> missing[0] = a.hasWindowFocus()
+                            && labeled(a.getWindow().getDecorView(), parts[1].replace('_', ' '), true) == null);
+                        if (!missing[0]) throw new IOException(a.hasWindowFocus()
+                            ? "Unexpected control " + parts[1] : "Lost window focus checking " + parts[1]);
+                        break;
                     case "hotspots": verifyPhoto(a, parts.length > 1 && parts[1].equals("touch")); break;
                     case "document": document(a, parts[1]); break;
                     case "picked":
@@ -82,6 +92,48 @@ public final class Probe extends Instrumentation {
             getTargetContext().getContentResolver().delete(testDocument, null, null);
             testDocument = null;
         }
+    }
+
+    // Independent readback of the simulated settings ZIP via ContentResolver.
+    private void verifyExport(Activity a) throws Exception {
+        if (!a.getPackageName().endsWith(".lab") || testDocument == null)
+            throw new IOException("Missing lab document");
+        for (int k = 0; k < 24; k++) {
+            Thread.sleep(190);
+            try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
+                    a.getContentResolver().openInputStream(testDocument))) {
+                java.util.zip.ZipEntry entry = zip.getNextEntry();
+                if (entry == null) continue;
+                String name = entry.getName();
+                if (name.contains("/") || !name.endsWith(".tar")) throw new IOException("Not the backup");
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] buffer = new byte[4096];
+                int n, size = 0;
+                while ((n = zip.read(buffer)) != -1) {
+                    size += n;
+                    if (size > 1024 * 1024) throw new IOException("Unexpected fixture size");
+                    digest.update(buffer, 0, n);
+                }
+                if (size < 1024 || size % 512 != 0) throw new IOException("Truncated archive");
+                entry = zip.getNextEntry();
+                if (entry == null || !entry.getName().equals(name + ".sha256"))
+                    throw new IOException("Missing checksum");
+                StringBuilder expected = new StringBuilder();
+                for (byte b : digest.digest()) expected.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+                expected.append("  ").append(name).append("\n");
+                ByteArrayOutputStream sidecar = new ByteArrayOutputStream();
+                while ((n = zip.read(buffer)) != -1) {
+                    if (sidecar.size() + n > 256) throw new IOException("Unexpected checksum size");
+                    sidecar.write(buffer, 0, n);
+                }
+                if (!Arrays.equals(expected.toString().getBytes(StandardCharsets.US_ASCII), sidecar.toByteArray())
+                        || zip.getNextEntry() != null) throw new IOException("Checksum mismatch");
+                return;
+            } catch (IOException partial) {
+                if (k == 23) throw partial;
+            }
+        }
+        throw new IOException("No settings archive was written");
     }
 
     // Stub only the picker UI. The app still has to issue a storage access intent,
