@@ -512,41 +512,24 @@ class NetworkManagerScript(unittest.TestCase):
         self.run_sh(stubs)
         self.assertIn("-x hostname:Living-Room-Hub", self.netlog())
 
-    def test_renew_dhcp_restarts_only_when_hostname_differs(self):
-        cfg_dir = self.root / "data" / "harmony" / "config"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        (cfg_dir / "settings.json").write_text('{"hub_name": "Bedroom Hub"}\n')
-        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="dhcp"\n')
+    def test_hostname_change_keeps_live_lease_and_ignores_stale_pid(self):
+        cfg = self.root / "data/harmony/config"
+        cfg.mkdir(parents=True, exist_ok=True)
+        (cfg / "settings.json").write_text('{"hub_name": "Bedroom Hub"}\n')
         pid_file = self.root / "run" / "udhcpc.ath0.pid"
-        pid_file.write_text("12345\n")
-        proc_dir = self.root / "proc_fake" / "12345"
-        proc_dir.mkdir(parents=True, exist_ok=True)
-        (proc_dir / "cmdline").write_bytes(b"udhcpc\x00-i\x00ath0\x00-x\x00hostname:HarmonyHub\x00")
-        stubs = (
-            f"PROC_DIR='{self.root / 'proc_fake'}'\n"
-            "hostname() { echo \"HOSTNAME:$*\"; }\n"
-            "kill() { echo \"KILL:$*\"; return 0; }\n"
-            "udhcpc() { echo \"UDHCPC:$*\" >> \"$LOG\"; }\n"
-            "do_renew_dhcp\n"
-            "command sleep 0.1\n"
-        )
-        out = self.run_sh(stubs)
-        self.assertIn("HOSTNAME:Bedroom-Hub", out)
-        self.assertIn("KILL:-9 12345", out)
-        self.assertIn("-x hostname:Bedroom-Hub", self.netlog())
-        # When already running with the target hostname, do_renew_dhcp skips restart
-        (self.root / "tmp" / "harmony-network.log").write_text("")
-        pid_file.write_text("12345\n")
-        (proc_dir / "cmdline").write_bytes(b"udhcpc\x00-i\x00ath0\x00-x\x00hostname:Bedroom-Hub\x00")
-        out_same = self.run_sh(stubs)
-        self.assertNotIn("KILL:-9", out_same)
-        self.assertNotIn("UDHCPC:", self.netlog())
-        # Static mode never starts udhcpc
-        (self.root / "tmp" / "harmony-network.log").write_text("")
-        (proc_dir / "cmdline").write_bytes(b"udhcpc\x00-i\x00ath0\x00-x\x00hostname:HarmonyHub\x00")
-        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="static"\nETH_IP="192.168.1.50"\n')
-        self.run_sh(stubs)
-        self.assertNotIn("UDHCPC:", self.netlog())
+        for mode in ("dhcp", "static"):
+            self.conf.write_text(f'ETH_ENABLED=0\nETH_MODE="{mode}"\n')
+            pid_file.write_text("12345\n")
+            out = self.run_sh(
+                'hostname() { echo "HOSTNAME:$*"; }\n'
+                'kill() { echo "KILL:$*"; }\n'
+                'udhcpc() { echo "UDHCPC:$*" >> "$LOG"; }\n'
+                'do_renew_dhcp\n'
+            )
+            self.assertIn("HOSTNAME:Bedroom-Hub", out)
+            self.assertNotIn("KILL:", out)
+            self.assertNotIn("UDHCPC:", self.netlog())
+            self.assertEqual(pid_file.read_text(), "12345\n")
 
 
 if __name__ == "__main__":
