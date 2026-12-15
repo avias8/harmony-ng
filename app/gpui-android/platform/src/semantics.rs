@@ -80,6 +80,18 @@ pub fn root(body: AnyElement) -> impl IntoElement {
         )
 }
 
+pub fn modal_start() -> AnyElement {
+    canvas(
+        |_, _, _| (),
+        |_, _, _, _| {
+            FRAME.with(|frame| frame.borrow_mut().drawing.clear());
+        },
+    )
+    .absolute()
+    .size_full()
+    .into_any_element()
+}
+
 fn publish() {
     FRAME.with(|frame| {
         let mut frame = frame.borrow_mut();

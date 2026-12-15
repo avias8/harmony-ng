@@ -49,6 +49,7 @@ public final class Probe extends Instrumentation {
                     case "tab": sendKeyDownUpSync(KeyEvent.KEYCODE_TAB); Thread.sleep(380); break;
                     case "enter": sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER); Thread.sleep(380); break;
                     case "vault": verifyVault(a); break;
+                    case "hotspots": verifyPhoto(a, parts.length > 1 && parts[1].equals("touch")); break;
                     case "document": document(a, parts[1]); break;
                     case "picked":
                         if (picker == null || picker.getHits() != 1) throw new IOException("No picker request");
@@ -132,6 +133,73 @@ public final class Probe extends Instrumentation {
             }
         }
         return null;
+    }
+
+    // Test the physical photo targets, rather than selecting the same key in
+    // the list. Use their clipped accessibility rectangles to find a visible
+    // centre, activate it and compare the resulting assignment heading.
+    private static void markers(View v, java.util.Map<String, View> targets) {
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); ++i) markers(group.getChildAt(i), targets);
+        } else if (v.isShown() && v.isClickable() && v.getContentDescription() != null
+                && v.getHeight() >= 14 * v.getResources().getDisplayMetrics().density) {
+            String title = v.getContentDescription().toString();
+            int divider = title.indexOf(" · ");
+            if (divider > 0) targets.put(title.substring(0, divider), v);
+        }
+    }
+
+    private void verifyPhoto(Activity a, boolean touch) throws Exception {
+        if (!a.getPackageName().endsWith(".lab")) throw new IOException("Lab photo only");
+        java.util.Set<String> checked = new java.util.LinkedHashSet<>();
+        View decor = a.getWindow().getDecorView();
+        int scrolls = 0;
+        while (checked.size() < 51) {
+            String[] selected = {null};
+            int[] pos = new int[2];
+            boolean[] scrolled = {false};
+            runOnMainSync(() -> {
+                if (!a.hasWindowFocus() || labeled(decor, "Photo", true) == null) return;
+                java.util.Map<String, View> spots = new java.util.LinkedHashMap<>();
+                markers(decor, spots);
+                for (java.util.Map.Entry<String, View> entry : spots.entrySet()) {
+                    if (checked.contains(entry.getKey())) continue;
+                    View spot = entry.getValue();
+                    spot.getLocationInWindow(pos);
+                    pos[0] += spot.getWidth()/2;
+                    pos[1] += spot.getHeight()/2;
+                    if (touch || spot.performAccessibilityAction(16, null)) selected[0] = entry.getKey();
+                    return;
+                }
+                if (!spots.isEmpty()) scrolled[0] = spots.values().iterator().next()
+                    .performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null);
+            });
+            if (selected[0] == null) {
+                if (++scrolls > 12) throw new IOException("Photo stopped after " + checked);
+                Thread.sleep(scrolled[0] ? 420 : 190);
+                continue;
+            }
+            scrolls = 0;
+            if (touch) gesture(pos[0], pos[1], 0, 0);
+            else Thread.sleep(150);
+            boolean[] opened = {false};
+            for (int i=0; i < 28 && !opened[0]; ++i) {
+                runOnMainSync(() -> {
+                    View heading = labeled(decor, selected[0], true);
+                    View photo = labeled(decor, "Photo", true);
+                    if (a.hasWindowFocus() && heading != null && heading.isAccessibilityHeading()
+                            && photo != null) opened[0] = photo.performAccessibilityAction(16, null);
+                });
+                if (!opened[0]) Thread.sleep(115);
+            }
+            if (!opened[0]) throw new IOException("No matching assignment for " + selected[0]);
+            checked.add(selected[0]);
+            Bundle info = new Bundle();
+            info.putString("Photo", selected[0]);
+            sendStatus(1, info);
+            Thread.sleep(240);
+        }
     }
 
     private void accessible(Activity a, String mode, String label) throws Exception {

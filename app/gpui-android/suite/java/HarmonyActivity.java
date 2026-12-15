@@ -79,6 +79,15 @@ public final class HarmonyActivity extends NativeActivity {
         runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
     }
 
+    public void tapFeedback() {
+        runOnUiThread(() -> {
+            if (!isDestroyed() && hasWindowFocus()) {
+                getWindow().getDecorView().performHapticFeedback(
+                    android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        });
+    }
+
     public void keepAwake(boolean enabled) {
         runOnUiThread(() -> {
             if (isDestroyed() || isFinishing()) return;

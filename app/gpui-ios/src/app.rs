@@ -126,6 +126,8 @@ impl gpui::EventEmitter<hng_android_platform::Switch> for HngApp {}
 
 pub struct HngApp {
     #[cfg(target_os = "android")]
+    viewport: (f32, f32),
+    #[cfg(target_os = "android")]
     equipment: Option<Entity<hng_desktop::equipment::Panel>>,
     /// The remote's own focus: keyboard keys work the remote while it has it (`hardware_key`).
     focus: FocusHandle,
@@ -219,6 +221,32 @@ pub struct HngApp {
 }
 
 impl HngApp {
+    /// Keep the regular phone layout in portrait. On a short landscape panel,
+    /// keep the D-pad in reach without scrolling past all of the other keys.
+    fn wide_panel(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            let (w, h) = self.viewport;
+            w >= 600. && (h <= 520. || w >= 760.)
+        }
+        #[cfg(not(target_os = "android"))]
+        { false }
+    }
+
+    fn compact_remote(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.viewport.1 < 690. }
+        #[cfg(not(target_os = "android"))]
+        { false }
+    }
+
+    fn short_panel(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.wide_panel() && self.viewport.1 <= 400. }
+        #[cfg(not(target_os = "android"))]
+        { false }
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let address = cx.new(|cx| {
             TextInput::new("IP address or hostname", TextContentType::Unspecified, cx)
@@ -279,6 +307,8 @@ impl HngApp {
         let mut app = HngApp {
             #[cfg(target_os = "android")]
             equipment: None,
+            #[cfg(target_os = "android")]
+            viewport: (0., 0.),
             screen: Screen::Loading,
             hub: None,
             hub_name: "".into(),
@@ -1270,12 +1300,18 @@ impl HngApp {
         let chip = |id: SharedString, label: String, on: bool| {
             div()
                 .id(id)
-                .h(px(36.))
+                .children(crate::platform_actions::control(
+                    if label.is_empty() { "Activity controls" } else { &label },
+                    if on { crate::platform_actions::Control::Selected }
+                    else { crate::platform_actions::Control::Button },
+                ))
+                .h(px(if cfg!(target_os = "android") && !self.short_panel() { 42. } else { 36. }))
                 .px_3()
+                .when(self.compact_remote(), |d| d.px_1p5())
                 .flex()
                 .items_center()
                 .rounded_full()
-                .text_size(px(size::SUBTITLE))
+                .text_size(px(if self.short_panel() { 12. } else { size::SUBTITLE }))
                 .whitespace_nowrap()
                 .map(|d| {
                     if on {
@@ -1327,6 +1363,11 @@ impl HngApp {
                 })),
             );
         }
+        // The Android backend cannot pan a nested horizontal list by touch.
+        // Wrap instead so every device is also reachable with a controller.
+        if cfg!(target_os = "android") {
+            return row.flex_wrap().when(self.compact_remote(), |d| d.gap_1());
+        }
         // One line that scrolls sideways when the names do not fit.
         div().child(div().id("device-row").overflow_x_scroll().child(row))
     }
@@ -1346,6 +1387,7 @@ impl HngApp {
         };
         div()
             .id(SharedString::from(format!("cmd-{}-{i}", device.id)))
+            .children(crate::platform_actions::control(&command, crate::platform_actions::Control::Button))
             .flex_none()
             .h(px(44.))
             .px_4()
@@ -2003,6 +2045,7 @@ impl HngApp {
                 .child(
                     div()
                         .id("switch")
+                        .children(crate::platform_actions::control("Switch activity", crate::platform_actions::Control::Button))
                         .flex_1()
                         .min_w_0()
                         .flex()
@@ -2063,11 +2106,18 @@ impl HngApp {
     /// The transport row and the keypad (rockers, D-pad, Home group), sized to the width.
     fn transport_and_keypad(&mut self, width: f32, cx: &mut Context<Self>) -> (Div, Div) {
         // The D-pad takes the room left between the rockers.
-        let rocker_w = 64.;
+        let short = self.short_panel();
+        let rocker_w = if cfg!(target_os = "android") && (short || width < 360.) { 54. } else { 64. };
         // The tabs under the remote take a row, so the D-pad gives some of it back.
-        let dpad = (width - 32. - 2. * rocker_w - 24.).clamp(200., 264.) - 32.;
+        let dpad = if short {
+            (width - 32. - 2. * rocker_w - 16.).clamp(148., 156.)
+        } else if cfg!(target_os = "android") && width < 360. {
+            (width - 32. - 2. * rocker_w - 16.).clamp(145., 172.)
+        } else {
+            (width - 32. - 2. * rocker_w - 24.).clamp(200., 264.) - 32.
+        };
         // Home leads the row under the D-pad; Back and Exit sit against it, one group.
-        let utility_h = 64.;
+        let utility_h = if short { 48. } else if self.compact_remote() { 56. } else { 64. };
         let rocker_h = dpad + 12. + utility_h;
         let home = if self.keymap.binding(Key::Home).is_some() {
             Key::Home
@@ -2115,6 +2165,7 @@ impl HngApp {
             .child(
                 div()
                     .id("more-keys")
+                    .children(crate::platform_actions::control("More commands", crate::platform_actions::Control::Button))
                     .flex_1()
                     .h(px(48.))
                     .flex()
@@ -2128,7 +2179,7 @@ impl HngApp {
                     ),
             );
 
-        let side = 46.;
+        let side = if short { 42. } else { 46. };
         let home_key = {
             let el = div()
                 .size(px(utility_h))
@@ -2196,6 +2247,7 @@ impl HngApp {
                     .flex_col()
                     .items_center()
                     .gap_3()
+                    .when(short, |d| d.gap_1p5())
                     .child(self.dpad(dpad, cx))
                     .child(utility),
             )
@@ -2228,7 +2280,11 @@ impl HngApp {
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (transport, keypad) = self.transport_and_keypad(width, cx);
+        let page = self.page_device();
+        let split = self.wide_panel()
+            && matches!(self.shown_mode(), Mode::Buttons | Mode::Touchpad | Mode::Gestures);
+        let control_width = if split { (width / 2. + 8.).min(448.) } else { width };
+        let (transport, keypad) = self.transport_and_keypad(control_width, cx);
         let status = div()
             .h(px(20.))
             .flex()
@@ -2236,11 +2292,42 @@ impl HngApp {
             .text_size(px(size::SUBTITLE))
             .text_color(theme::muted())
             .children(self.last_sent.clone());
+        if split {
+            let mut left = div().flex_1().min_w_0().flex().flex_col()
+                .gap(px(if self.short_panel() { 7. } else { 14. }))
+                .child(header)
+                .when_some(device_row, |d, devices| d.child(self.device_row(&devices, cx)))
+                .when_some(self.mode_tabs(cx), |d, tabs| d.child(tabs));
+            let right = match self.shown_mode() {
+                Mode::Touchpad => self.touchpad_view(control_width, cx),
+                Mode::Gestures => self.gestures_view(control_width, cx),
+                _ => {
+                    let left_width = width - control_width - 16.;
+                    left = if let Some(device) = &page {
+                        left.child(self.device_panel(device, transport, None, left_width, cx))
+                    } else {
+                        left.child(transport).children(self.quick_strip(left_width, cx))
+                    };
+                    if let Some(device) = page.filter(|d|
+                        crate::profiles::kind(d) == crate::profiles::Kind::Receiver) {
+                        self.volume_card(&device, cx)
+                    } else {
+                        keypad
+                    }
+                }
+            };
+            return div().flex().items_start().justify_center().gap_4()
+                .child(left)
+                .child(div().w(px(control_width - 32.)).flex_none()
+                    .child(right).when(self.last_sent.is_some(), |d| d.child(status)))
+                .into_any_element();
+        }
         div()
             .flex_1()
             .flex()
             .flex_col()
             .gap_4()
+            .when(self.compact_remote(), |d| d.gap_1p5())
             .child(header)
             .when_some(device_row, |d, devices| {
                 d.child(self.device_row(&devices, cx))
@@ -2252,7 +2339,7 @@ impl HngApp {
                 Mode::Buttons => match self.page_device() {
                     // A chosen device: a layout for its kind.
                     Some(device) => {
-                        d.child(self.device_panel(&device, transport, keypad, width, cx))
+                        d.child(self.device_panel(&device, transport, Some(keypad), width, cx))
                     }
                     None => d
                         .children(self.quick_strip(width, cx))
@@ -2410,7 +2497,7 @@ impl HngApp {
         };
         let surface = div()
             .w(px(width - 32.))
-            .h(px((width - 32.) * 0.9))
+            .h(px(if self.short_panel() { 146. } else { (width - 32.) * 0.9 }))
             .rounded(px(28.))
             .bg(theme::key())
             .border_1()
@@ -2481,7 +2568,7 @@ impl HngApp {
         let entity = cx.entity().downgrade();
         let surface = div()
             .w(px(width - 32.))
-            .h(px((width - 32.) * 0.9))
+            .h(px(if self.short_panel() { 146. } else { (width - 32.) * 0.9 }))
             .rounded(px(28.))
             .bg(theme::key())
             .border_1()
@@ -2934,6 +3021,10 @@ impl HngApp {
         Some(
             div()
                 .id(SharedString::from(id.clone()))
+                .children(crate::platform_actions::control(
+                    &if asking { format!("Confirm {label}") } else { label.clone() },
+                    crate::platform_actions::Control::Button,
+                ))
                 .map(|d| match strip_h {
                     Some(h) => d.flex_none().h(px(h)).px_4().whitespace_nowrap(),
                     None => d
@@ -3202,6 +3293,7 @@ impl HngApp {
         };
         let panel = div()
             .id("sheet")
+            .children(crate::platform_actions::modal_start())
             .occlude()
             .absolute()
             .bottom_0()
@@ -3226,6 +3318,7 @@ impl HngApp {
             .child(
                 div()
                     .id("sheet-body")
+                    .min_h_0()
                     .overflow_y_scroll()
                     .px_4()
                     .pt_2()
@@ -3429,6 +3522,13 @@ impl Render for HngApp {
         // The keyboard covers the bottom: keep the fields above it.
         let bottom = safe_bottom.max(insets.ime.bottom);
         let width = f32::from(window.viewport_size().width);
+        #[cfg(target_os = "android")]
+        let width = {
+            let available = width - f32::from(insets.safe_area.left + insets.safe_area.right);
+            let usable = available.clamp(260., 1080.);
+            self.viewport = (usable, f32::from(window.viewport_size().height - top - bottom));
+            usable
+        };
 
         let home = self.screen == Screen::Remote && self.home_open;
         let remote = self.screen == Screen::Remote && !home;
@@ -3476,7 +3576,7 @@ impl Render for HngApp {
         let tabs_shown = remote && insets.ime.bottom <= safe_bottom;
         let tab_bar = tabs_shown.then(|| self.tab_bar(safe_bottom, cx));
         // A receiver's volume stays in reach, under the scrolling sections.
-        let dock = if tabs_shown && self.sheet.is_none() {
+        let dock = if tabs_shown && self.sheet.is_none() && !self.wide_panel() {
             self.receiver_dock(cx)
         } else {
             None
@@ -3558,6 +3658,11 @@ impl Render for HngApp {
             .text_color(theme::text())
             .text_size(px(size::ROW))
             .pt(top)
+            .when(cfg!(target_os = "android"), |d| {
+                let margin = ((f32::from(window.viewport_size().width - insets.safe_area.left
+                    - insets.safe_area.right) - width) / 2.).max(0.);
+                d.pl(insets.safe_area.left + px(margin)).pr(insets.safe_area.right + px(margin))
+            })
             .child(self.top_bar(cx))
             .children(self.banner())
             .child(
@@ -3570,7 +3675,7 @@ impl Render for HngApp {
                         .px_4()
                         .pt_2()
                         .pb(if tabs_shown {
-                            px(16.)
+                            px(if self.compact_remote() { 6. } else { 16. })
                         } else {
                             bottom + px(16.)
                         })

@@ -170,6 +170,10 @@ pub fn back_events() -> async_channel::Receiver<()> {
     rx
 }
 
+pub fn tap_feedback() {
+    let _ = with_host(|env, host| env.call_method(host, "tapFeedback", "()V", &[])?.v());
+}
+
 pub fn keep_awake(enabled: bool) {
     let _ = with_host(|env, host| {
         env.call_method(host, "keepAwake", "(Z)V", &[JValue::Bool(enabled.into())])?

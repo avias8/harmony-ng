@@ -36,6 +36,18 @@ pub enum Control {
     Selected,
 }
 
+/// Occluding sheets must not expose the screen behind them to TalkBack.
+pub fn modal_start() -> Option<gpui::AnyElement> {
+    #[cfg(target_os = "android")]
+    {
+        Some(hng_android_platform::semantics::modal_start())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
+
 pub fn control(label: &str, kind: Control) -> Option<gpui::AnyElement> {
     #[cfg(target_os = "android")]
     {

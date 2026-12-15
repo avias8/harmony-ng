@@ -422,7 +422,11 @@ impl HngApp {
                     )),
                 )
                 .child(ui::subtitle(
-                    "USB installation and recovery are available in the desktop app.",
+                    if cfg!(target_os = "android") {
+                        "For USB setup or recovery, go back and open Harmony-NG Setup."
+                    } else {
+                        "USB installation and recovery are available in the desktop app."
+                    },
                 ))
                 .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
                 .into_any_element();
@@ -493,6 +497,12 @@ impl HngApp {
                     .child(ui::subtitle(detail)),
             );
         }
+        let mut side = None;
+        if self.wide_panel() {
+            side = Some(body.flex_1().min_w_0());
+            body = div().w(gpui::relative(0.44)).max_w(px(360.)).flex_none()
+                .flex().flex_col().gap_3().child(ui::section_label("Connect"));
+        }
         let status = if self.searching {
             "Searching…"
         } else {
@@ -532,7 +542,11 @@ impl HngApp {
             ui::button("open-setup", "Open Harmony-NG Setup", Tone::Filled)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(hng_android_platform::Switch))),
         );
-        body.child(help_links(cx)).into_any_element()
+        let body = body.child(help_links(cx));
+        match side {
+            Some(left) => div().flex().gap_4().items_start().child(left).child(body).into_any_element(),
+            None => body.into_any_element(),
+        }
     }
 
     // ---- The Hub page ----------------------------------------------------------------------------

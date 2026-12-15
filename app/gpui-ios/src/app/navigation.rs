@@ -83,6 +83,9 @@ impl HngApp {
             bar = bar.child(
                 div()
                     .id(SharedString::from(format!("tab-{label}")))
+                    .children(crate::platform_actions::control(label,
+                        if on { crate::platform_actions::Control::Selected }
+                        else { crate::platform_actions::Control::Button }))
                     .flex_1()
                     .h(px(50.))
                     .flex()
@@ -195,6 +198,7 @@ impl HngApp {
         let activity = activity_id.to_owned();
         div()
             .id(SharedString::from(format!("favtab-{activity_id}-{i}")))
+            .children(crate::platform_actions::control(&b.label, crate::platform_actions::Control::Button))
             .w(px(w))
             .h(px(52.))
             .px_3()
@@ -284,6 +288,7 @@ impl HngApp {
             list = list.child(
                 div()
                     .id(SharedString::from(format!("device-{i}")))
+                    .children(crate::platform_actions::control(&d.name, crate::platform_actions::Control::Button))
                     .flex()
                     .items_center()
                     .gap_3()

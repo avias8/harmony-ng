@@ -408,6 +408,7 @@ impl HngApp {
                 .child(
                     div()
                         .id("edit-activities")
+                        .children(android_node(if editing { "Done" } else { "Edit activities" }, AndroidRole::Button))
                         .h(px(46.))
                         .px_3()
                         .flex()
@@ -497,8 +498,19 @@ impl HngApp {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
                 );
         }
-        body = body
-            .child(
+        let wide = self.wide_panel();
+        let header = if wide {
+            ui::hub_panel(0x175672)
+                .flex_col()
+                .px_3()
+                .py_4()
+                .gap_2()
+                .child(ui::hub_art(if self.short_panel() { 80. } else { 112. }))
+                .child(ui::subtitle(caption))
+                .child(div().max_w_full().truncate().text_size(px(size::SHEET_TITLE))
+                    .font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(controls.w_full().mt_1())
+        } else {
                 ui::hub_panel(0x175672)
                     .px_4()
                     .flex_row_reverse()
@@ -527,9 +539,16 @@ impl HngApp {
                                     .child(title),
                             )
                             .child(controls.mt_2()),
-                    ),
-            )
-            .child(sections)
+                    )
+        };
+        let mut side = None;
+        if wide {
+            side = Some(body.w(gpui::relative(0.44)).max_w(px(360.)).flex_none().child(header));
+            body = div().flex().flex_col().gap_3().flex_1().min_w_0();
+        } else {
+            body = body.child(header);
+        }
+        body = body.child(sections)
             .when(devices, |d| {
                 d.child(
                     ui::button("device-plugins", "Device plugins", ui::Tone::Tonal).on_click(
@@ -782,9 +801,15 @@ impl HngApp {
         } else {
             body = body.child(list);
         }
-        body.when(editable, |d| {
+        let body = body.when(editable, |d| {
+            #[cfg(target_os = "android")]
+            let d = d.child(ui::button("android-setup", "Open Harmony-NG Setup", Tone::Tonal)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.leave_remote();
+                    cx.emit(hng_android_platform::Switch);
+                })));
             d.child(
-                ui::button("setup", "Open full setup", Tone::Tonal).on_click(cx.listener(
+                ui::button("setup", if cfg!(target_os = "android") { "Open Hub in browser" } else { "Open full setup" }, Tone::Tonal).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| {
                         if let Some(hub) = &this.hub {
                             crate::platform_actions::open(cx, &hub.origin);
@@ -792,8 +817,11 @@ impl HngApp {
                     },
                 )),
             )
-        })
-        .into_any_element()
+        });
+        match side {
+            Some(left) => div().flex().gap_4().items_start().child(left).child(body).into_any_element(),
+            None => body.into_any_element(),
+        }
     }
 }
 
