@@ -131,17 +131,8 @@ public final class HarmonyActivity extends NativeActivity {
     public void openPage(String url) {
         runOnUiThread(() -> {
             try {
+                if (!PageLink.allowed(url)) throw new IllegalArgumentException();
                 Uri uri = Uri.parse(url);
-                String host = uri.getHost();
-                if (host == null || uri.getUserInfo() != null || url.length() > 2048
-                        || url.indexOf((char) 92) >= 0) throw new IllegalArgumentException();
-                boolean local = host.endsWith(".local") || host.endsWith(".local.")
-                    || host.matches("(10|192[.]168|172[.](1[6-9]|2[0-9]|3[01])|169[.]254)[.][0-9.]+")
-                    || host.matches("(?i)\\[f[cd][0-9a-f:]+\\]");
-                boolean secure = "https".equals(uri.getScheme());
-                if (!(local && ("http".equals(uri.getScheme()) || secure)
-                        || secure && (host.equals("github.com") || host.equals("www.avivarma.ca")
-                            || host.equals("avias8.github.io")))) throw new IllegalArgumentException();
                 startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
             } catch (RuntimeException unavailable) {
                 Toast.makeText(this, "Cannot open this link on this device.", Toast.LENGTH_SHORT).show();
