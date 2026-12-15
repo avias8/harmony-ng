@@ -69,5 +69,12 @@ for mode in --check-usb --check-remote-usb; do
     rc=0
     "$setup" --preview "$mode" || rc=$?
     test "$rc" = 2
+    # Only on an isolated runner with no USB hardware attached. Both
+    # diagnostics must reach device detection in the restricted build.
+    if [[ ${HNG_TEST_NO_USB:-} == 1 ]]; then
+        rc=0
+        "$setup" "$mode" || rc=$?
+        test "$rc" = 6
+    fi
 done
 dbus-run-session -- "$src/smoke.sh" "$work/Harmony-NG" "$out/screens"

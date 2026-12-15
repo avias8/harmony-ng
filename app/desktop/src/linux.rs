@@ -75,13 +75,14 @@ fn report(check: &UsbCheck) -> String {
 
 fn inspect(kind: DeviceKind) -> Summary {
     if kind == DeviceKind::Remote {
-        // The packaged, pinned helper returns a private per-unit token to
-        // Setup for installs. Never put that token in a USB report.
+        // Check the packaged payload first. Diagnostics use a separate
+        // read-only operation even when provisioning is compiled out.
         let result = std::env::current_exe()
             .ok()
             .and_then(|exe| hng_core::hub::backup::packaged_folder(exe.parent()?))
             .ok_or_else(|| "bundle".to_string())
-            .and_then(|folder| handset::run(&folder, "usb-check", ""));
+            .and_then(|folder| handset::run(&folder, "bundle", ""))
+            .and_then(|_| hng_core::remote::inspect_touchscreen_usb().map_err(str::to_owned));
         return remote_report(result);
     }
     let hub = check_usb();
@@ -430,6 +431,9 @@ mod tests {
 
     #[test]
     fn remote_report_excludes_opaque_fields() {
+        assert_eq!(remote_report(Err("usb".into())).code, 6);
+        assert_eq!(remote_report(Err("access".into())).code, 7);
+        assert_eq!(remote_report(Err("network".into())).code, 8);
         let h = hng_core::remote::Handset {
             state: hng_core::remote::State::Stock,
             token: "0123456789abcdef".repeat(4),

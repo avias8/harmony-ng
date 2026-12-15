@@ -8,9 +8,11 @@
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
+pub use super::usb_info::stock_info;
+use super::usb_info::usb_code;
 use crate::hub::ssh_key::PublicKey;
 use crate::usb::client::{Client, WriteOptions};
-use crate::usb::device::{self, RemoteUsbError};
+use crate::usb::device;
 use crate::usb::UsbError;
 
 use super::identity;
@@ -87,26 +89,6 @@ pub fn build_payload(key: &PublicKey) -> Vec<u8> {
     let mut payload = script.into_bytes();
     payload.extend_from_slice(DROPBEAR);
     payload
-}
-
-pub(crate) fn usb_code(error: &RemoteUsbError) -> &'static str {
-    match error {
-        RemoteUsbError::NotFound => "usb",
-        RemoteUsbError::Multiple => "multiple",
-        RemoteUsbError::PermissionDenied { .. } | RemoteUsbError::Busy { .. } => "access",
-        RemoteUsbError::Usb(UsbError::PermissionDenied { .. } | UsbError::Busy { .. }) => "access",
-        RemoteUsbError::Usb(_) => "usb",
-    }
-}
-
-/// Reads the stock remote's model, factory token and firmware over USB HID, writing nothing.
-pub fn stock_info() -> Result<identity::StockInfo, &'static str> {
-    let opened = device::open_remote().map_err(|e| usb_code(&e))?;
-    let mut client = Client::new(opened.transport);
-    let raw = client
-        .read_file_limited("/sys/sysinfo", 16 * 1024)
-        .map_err(|_| "stock_identity")?;
-    identity::parse_stock_sysinfo(&raw)
 }
 
 /// Converts this exact stock remote (`expected` factory token), then waits for its SSH server

@@ -96,7 +96,7 @@ jobs:
           python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.2.zip"
       - name: Verify packages, X11, native Wayland and loopback control
         run: |
-          linux/check-packages.sh target/downloads
+          HNG_TEST_NO_USB=1 linux/check-packages.sh target/downloads
           member='Harmony-NG/Hub files/tools/bin/busybox'
           tar -xzf "target/downloads/Harmony-NG-Linux-$(uname -m).tar.gz" -C "$RUNNER_TEMP" "$member"
           HNG_TEST_STOCK_HELPER="$RUNNER_TEMP/$member" cargo test --locked --manifest-path ../Cargo.toml -p hng-core --lib packaged_helper_round_trip -- --ignored

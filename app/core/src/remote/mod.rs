@@ -6,6 +6,8 @@ pub mod deploy;
 pub mod identity;
 #[cfg(not(feature = "remote-update-only"))]
 pub mod root;
+#[cfg(any(target_os = "linux", not(feature = "remote-update-only")))]
+mod usb_info;
 pub mod usb_net;
 
 use std::collections::HashMap;
@@ -112,11 +114,7 @@ fn run_inner(
         return Err("upgrade_only");
         #[cfg(not(feature = "remote-update-only"))]
         {
-            return match link {
-                UsbLinkState::Hid => check_stock_hid(target),
-                UsbLinkState::Ethernet { .. } => Err("network"),
-                UsbLinkState::Disconnected => Err("usb"),
-            };
+            return describe_usb(link, target);
         }
     }
 
@@ -261,9 +259,30 @@ fn run_inner(
     })
 }
 
-#[cfg(not(feature = "remote-update-only"))]
+/// Linux diagnostics only. Never initiate an SSH connection, switch USB
+/// modes or return a token that can be used for installation.
+#[cfg(target_os = "linux")]
+pub fn inspect_touchscreen_usb() -> Result<Handset, &'static str> {
+    let info = describe_usb(usb_net::detect_usb_state()?, "")?;
+    Ok(Handset {
+        state: State::Stock,
+        model: info.model,
+        ..Handset::default()
+    })
+}
+
+#[cfg(any(target_os = "linux", not(feature = "remote-update-only")))]
+fn describe_usb(link: UsbLinkState, target: &str) -> Result<Handset, &'static str> {
+    match link {
+        UsbLinkState::Hid => check_stock_hid(target),
+        UsbLinkState::Ethernet { .. } => Err("network"),
+        UsbLinkState::Disconnected => Err("usb"),
+    }
+}
+
+#[cfg(any(target_os = "linux", not(feature = "remote-update-only")))]
 fn check_stock_hid(target: &str) -> Result<Handset, &'static str> {
-    let info = root::stock_info()?;
+    let info = usb_info::stock_info()?;
     if !target.is_empty() && info.token != target {
         return Err("changed");
     }
@@ -415,6 +434,17 @@ mod tests {
             run(tmp.path(), "4.0.2", Some(&pins), "bundle-full", ""),
             Ok(Handset::default())
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn diagnostic_does_not_connect_or_provision() {
+        assert_eq!(describe_usb(UsbLinkState::Disconnected, ""), Err("usb"));
+        let network = UsbLinkState::Ethernet {
+            adapter: "fixture".into(),
+            local_ip: std::net::Ipv4Addr::LOCALHOST,
+        };
+        assert_eq!(describe_usb(network, ""), Err("network"));
     }
 
     #[cfg(feature = "remote-update-only")]
