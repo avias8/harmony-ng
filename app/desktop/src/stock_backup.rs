@@ -19,6 +19,8 @@ const TRUST_SELECTED: &str = "Trusted-hosts file selected";
 pub(super) enum Rehearsal {
     Files(fixture::Case),
     ChooseTrust,
+    #[cfg(target_os = "android")]
+    SlowRead,
 }
 #[derive(Clone)]
 struct Selection {
@@ -179,6 +181,8 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
 pub(super) fn demo_case(state: &str) -> Rehearsal {
     use fixture::Case::*;
     Rehearsal::Files(match state {
+        #[cfg(target_os = "android")]
+        "install-backup-cancel" => return Rehearsal::SlowRead,
         "install-backup-trust" => return Rehearsal::ChooseTrust,
         "install-backup-no-metadata" => NoMetadata,
         "install-backup-no-tar" => NoTar,
@@ -234,6 +238,12 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Saved, Sto
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
                     "Choose the existing known_hosts file you used to connect to this Hub. Setup won’t add or replace a key.")),
                 Some(Rehearsal::ChooseTrust)=>fixture::Case::NoTar,
+                #[cfg(target_os = "android")]
+                Some(Rehearsal::SlowRead) => {
+                    // A cancellable simulated transfer on the background worker.
+                    std::thread::sleep(Duration::from_millis(2400));
+                    fixture::Case::Good
+                }
                 None=>fixture::Case::Good,
             };
             fixture::capture(case,&dir,&mut notify)
@@ -380,7 +390,7 @@ impl Setup {
         })
         .detach();
     }
-    fn cancel_backup(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cancel_backup(&mut self, cx: &mut Context<Self>) {
         if let Some(Page::Busy(id)) = &self.stock_backup {
             self.stock_backup = Some(Page::Cancelling(id.clone()));
             cx.notify();
@@ -426,7 +436,7 @@ impl Setup {
                 selected,
                 stop: Stop::new(
                     TRUST_SELECTED,
-                    "Retry to check the simulated record. No file on this computer was opened.",
+                    "Retry to check the simulated record. No personal file was opened.",
                 ),
             })));
             cx.notify();

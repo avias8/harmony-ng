@@ -165,7 +165,36 @@ impl Setup {
 }
 
 impl Setup {
+    pub(super) fn handset_help(&self, cx: &mut Context<Self>) -> AnyElement {
+        step_layout(
+            true,
+            div(),
+            "Touchscreen software",
+            "Check or update touchscreen firmware in desktop Setup. It needs the USB network connection and the computer with the remote’s existing owner key.",
+            div().flex().flex_col().gap_3()
+                .child(notice_card(theme::warning(), "Before switching your Hub",
+                    "A remote still on Logitech software won’t control a converted Hub. Keep both on Logitech if you rely on that touchscreen."))
+                .child("For a touchscreen already on Harmony-NG, connect its USB data cable to the computer. Choose Update a remote and follow the backup and verification steps.")
+                .child("Return here to test buttons or change assignments. Companion and Smart Control do not need touchscreen software."),
+            secondary_button("return-handset", "Back", cx, |this, _, cx| {
+                this.handset = None;
+                cx.notify();
+            }),
+        ).into_any_element()
+    }
+
     pub fn android_back(&mut self, cx: &mut Context<Self>) {
+        if self.handset.is_some() {
+            if !matches!(self.handset, Some(handset::Page::Checking | handset::Page::Converting(_) | handset::Page::Installing(_))) {
+                self.handset = None;
+                cx.notify();
+            }
+            return;
+        }
+        if self.copying_stock() {
+            self.cancel_backup(cx);
+            return;
+        }
         if let Some(panel) = &self.gear {
             panel.update(cx, |p, cx| p.android_back(cx));
             return;
@@ -174,7 +203,6 @@ impl Setup {
             || self.install.running
             || self.maintain.run.running
             || self.maintain.looking
-            || self.copying_stock()
             || matches!(self.wifi.attempt, Attempt::Running { .. })
         {
             return;

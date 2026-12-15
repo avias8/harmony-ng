@@ -20,6 +20,8 @@ model.status.update(auth_enabled=True, role="admin", version="4.0.2", ram_mb=64)
 model.routes["auth/me"].update(role="admin", username="alex",
     lifecycle=dict(version=1, session_ttl_seconds=86400, session_sliding=False, pat_expires=False))
 model.bt.update(snapshot["remote"])
+model.routes["update-status"] = dict(current_version="4.0.2", remote_version="4.0.2",
+    update_available=False, ota_installable=True, state="idle", channel="stable")
 model.routes["plugins"] = snapshot["plugins"]
 model.routes["remote-mapping"] = snapshot["map"]
 for slot in model.routes["rf/status"]["slots"]:
@@ -31,6 +33,7 @@ lock = threading.Lock()
 epoch = 0
 connections = 0
 lost_save = False
+auth_events = dict(passwords=0, logouts=0, revocations=0, status_checks=0, save_attempts=0)
 test_token = "pat_" + "a"*32
 
 
@@ -61,7 +64,8 @@ class AndroidHub(model.Hub):
         global epoch, lost_save
         if self.path == "/api/test/observed":
             with lock:
-                return self.reply(dict(commands=list(events), connections=connections, issued=model.issued))
+                return self.reply(dict(commands=list(events), connections=connections, issued=model.issued,
+                    security=auth_events.copy(), rejected=model.stats["rejected"]))
         if self.path == "/api/test/drop":
             epoch += 1
             return self.reply({"ok": True})
@@ -71,6 +75,7 @@ class AndroidHub(model.Hub):
         if self.path == "/api/test/clear":
             with lock:
                 events.clear()
+                auth_events.update({key: 0 for key in auth_events})
             return self.reply({"ok": True})
         if self.path == "/api/test/operator":
             model.status.update(role="user")
@@ -87,6 +92,9 @@ class AndroidHub(model.Hub):
         if self.path == "/api/test/stale":
             model.activities[0]["name"] += "!"
             return self.reply({"ok": True})
+        if self.path == "/api/status":
+            with lock:
+                auth_events["status_checks"] += 1
         if self.authorized() and self.path == "/ws" and model.mode["name"] not in ("offline", "socket-expired"):
             return self.socket()
         return super().do_GET()
@@ -131,8 +139,21 @@ class AndroidHub(model.Hub):
         finally:
             active.clear()
 
+    def do_DELETE(self):
+        if self.path == "/api/auth/tokens?id=tok_1234abcd" and self.headers.get("Authorization") == "Bearer " + test_token:
+            with lock:
+                auth_events["revocations"] += 1
+        return super().do_DELETE()
+
     def do_POST(self):
         global lost_save
+        with lock:
+            if self.path == "/api/auth/token":
+                auth_events["passwords"] += 1
+            if self.path == "/api/auth/logout":
+                auth_events["logouts"] += 1
+            if self.path.startswith(("/api/remote-mapping-save", "/api/rf-mapping-save")):
+                auth_events["save_attempts"] += 1
         allowed = self.authorized()
         if allowed and self.path.startswith(("/api/remote-mapping-save", "/api/rf-mapping-save")):
             if model.status["role"] != "admin":

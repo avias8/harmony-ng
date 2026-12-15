@@ -2319,8 +2319,10 @@ name = "hng-android-platform"
 version = "0.60.0"
 dependencies = [
  "async-channel",
+ "gpui",
  "hng-core",
  "jni 0.21.1",
+ "serde_json",
  "sha2 0.10.9",
  "zeroize",
 ]

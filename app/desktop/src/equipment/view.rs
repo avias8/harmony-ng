@@ -1,6 +1,7 @@
 use super::*;
 #[path = "map_view.rs"]
 mod map_view;
+use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use crate::{
     icons::{device_icon, glyph, BLUE, LIGHT},
     remote_art, theme,
@@ -28,10 +29,12 @@ fn card() -> Div {
         .border_color(theme::divider())
 }
 fn title(s: impl Into<SharedString>) -> Div {
+    let s: SharedString = s.into();
     div()
+        .children(android_node(&s, AndroidRole::Heading))
         .text_size(px(21.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(s.into())
+        .child(s)
 }
 fn note(s: impl Into<SharedString>) -> Div {
     div()
@@ -41,7 +44,9 @@ fn note(s: impl Into<SharedString>) -> Div {
         .child(s.into())
 }
 fn tag(s: impl Into<SharedString>, ready: bool) -> Div {
+    let s: SharedString = s.into();
     div()
+        .children(android_node(&s, AndroidRole::Text))
         .flex_none()
         .rounded(px(7.))
         .px_2()
@@ -58,7 +63,7 @@ fn tag(s: impl Into<SharedString>, ready: bool) -> Div {
         } else {
             theme::on_primary_container()
         })
-        .child(s.into())
+        .child(s)
 }
 fn icon(name: &'static str) -> Div {
     line()
@@ -96,6 +101,7 @@ impl Panel {
             .id(ElementId::Name(key.into()))
             .role(Role::Button)
             .aria_label(label.clone())
+            .children(android_node(&label, if matches!(style, Style::Selected) { AndroidRole::Selected } else { AndroidRole::Button }))
             .min_h(px(if cfg!(target_os = "android") { 48. } else { 36. }))
             .flex_none()
             .justify_center()

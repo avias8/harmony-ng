@@ -543,7 +543,9 @@ impl Setup {
                     .into_any_element(),
                     start_tile(
                         "start-recover",
-                        "↩".into_any_element(),
+                        if cfg!(target_os = "android") {
+                            hng_desktop::icons::glyph("Back", 0x65d7ff, 17.).into_any_element()
+                        } else { "↩".into_any_element() },
                         "Recovery",
                         "Restore a backup or Logitech firmware.",
                         cx,
@@ -1282,8 +1284,16 @@ impl Setup {
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Idle),
-            "How should your Hub be recovered?",
+            if cfg!(target_os = "android") { "Recover this Hub" } else { "How should your Hub be recovered?" },
             match &info.version {
+                version if cfg!(target_os = "android") => {
+                    let system = match version {
+                        Some(v) => format!("Harmony-NG {v}"),
+                        None if info.mode == Mode::Stock => "Logitech firmware".into(),
+                        None => format!("Linux {}", info.kernel_shown()),
+                    };
+                    format!("{} · {system}. Choose a backup for this Hub from app storage.", info.address)
+                }
                 Some(v) => format!(
                     "The Hub at {} runs Harmony-NG {v}. The backups are those in the backups \
                      folder of this computer.",
@@ -1583,6 +1593,7 @@ pub(crate) fn action_row(
         .id(id)
         .role(Role::Button)
         .aria_label(title.clone())
+        .children(android_node(&title, AndroidRole::Button))
         .focusable()
         .tab_stop(true)
         .flex()
@@ -1761,6 +1772,7 @@ fn start_tile(
         .id(id)
         .role(Role::Button)
         .aria_label(title.clone())
+        .children(android_node(&title, AndroidRole::Button))
         .focusable()
         .tab_stop(true)
         .flex_1()

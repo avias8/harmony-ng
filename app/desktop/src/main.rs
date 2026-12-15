@@ -33,6 +33,7 @@ mod pebble;
 mod plugins;
 mod remotes;
 mod stock_backup;
+use hng_desktop::platform_actions::{control as android_node, Control as AndroidRole};
 use hng_desktop::{remote_art, text_field, theme};
 mod upgrade;
 mod wifi_scan;
@@ -917,6 +918,7 @@ fn step_layout(
     footer: impl IntoElement,
 ) -> impl IntoElement {
     let help = help.into();
+    let question: SharedString = question.into();
     div()
         .flex_1()
         // no taller than the window below the top bar: the content column scrolls instead
@@ -948,18 +950,20 @@ fn step_layout(
                         .py(px(8.0))
                         .flex()
                         .flex_col()
-                        .gap_4()
+                        .gap(px(if cfg!(target_os = "android") { 12. } else { 16. }))
                         .child(
                             div()
-                                .text_size(px(26.0))
+                                .text_size(px(if cfg!(target_os = "android") { 22. } else { 26. }))
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(question.into()),
+                                .children(android_node(&question, AndroidRole::Heading))
+                                .child(question),
                         )
                         .when(!help.is_empty(), |v| {
                             v.child(
                                 div()
                                     .text_color(theme::text_variant())
                                     .line_height(px(22.0))
+                                    .children(android_node(&help, AndroidRole::Text))
                                     .child(help),
                             )
                         })
@@ -1745,11 +1749,17 @@ impl Setup {
         step_layout(
             single_column || compact,
             illustration,
-            format!("Save settings from {address}"),
-            if minimal {
-                "Backup first. Installation waits for your confirmation."
+            if cfg!(target_os = "android") {
+                "Back up Hub settings".to_owned()
             } else {
-                "Setup reads /cache and /data with your existing owner access and saves them privately on this computer. Check the archive before you decide whether to install."
+                format!("Save settings from {address}")
+            },
+            if cfg!(target_os = "android") {
+                format!("Save /cache and /data from {address} privately on this device. You can review the backup before installation.")
+            } else if minimal {
+                "Backup first. Installation waits for your confirmation.".to_owned()
+            } else {
+                "Setup reads /cache and /data with your existing owner access and saves them privately on this computer. Check the archive before you decide whether to install.".to_owned()
             },
             div()
                 .flex()
@@ -1763,8 +1773,11 @@ impl Setup {
                 })
                 .child(notice_card(
                     theme::warning(),
-                    "Keep the USB data cable connected and this computer awake",
-                    if cfg!(target_os = "linux") {
+                    if cfg!(target_os = "android") { "Keep USB connected and the screen awake" }
+                    else { "Keep the USB data cable connected and this computer awake" },
+                    if cfg!(target_os = "android") {
+                        "Power loss during installation can stop the Hub from starting."
+                    } else if cfg!(target_os = "linux") {
                         "Use a spare Hub. Linux installs are unverified. Losing power can leave the Hub unable to start."
                     } else {
                         "Losing power while writing firmware can leave the Hub unable to start."
@@ -1777,12 +1790,12 @@ impl Setup {
                             .flex_wrap()
                             .gap_2()
                             .children(back(cx))
-                            .child(secondary_button(
+                            .when(!cfg!(target_os = "android"), |row| row.child(secondary_button(
                                 "check-before-hub",
                                 "Check a remote",
                                 cx,
                                 |this, _, cx| this.open_handset(cx),
-                            ))
+                            )))
                             .into_any_element(),
                     ),
                     primary_button(
@@ -2201,7 +2214,7 @@ fn old_setup_card(
         })
         .child(choice_row(
             "keep-setup",
-            "Keep my devices and activities",
+            if compact && cfg!(target_os = "android") { "Keep my setup" } else { "Keep my devices and activities" },
             "",
             chosen == Some(OldSetup::Keep),
             cx,
@@ -2236,6 +2249,7 @@ fn choice_row(
         .id(id)
         .role(Role::RadioButton)
         .aria_label(title.clone())
+        .children(android_node(&title, if chosen { AndroidRole::Selected } else { AndroidRole::Button }))
         .aria_toggled(if chosen {
             Toggled::True
         } else {
@@ -2307,6 +2321,7 @@ fn notice_card(
 ) -> impl IntoElement {
     let (title, detail): (SharedString, SharedString) = (title.into(), detail.into());
     div()
+        .children(android_node(&format!("{title}. {detail}"), AndroidRole::Text))
         .flex()
         .flex_col()
         .gap_1()
@@ -2332,7 +2347,11 @@ fn notice_card(
 const MONOSPACE: &str = "Consolas";
 #[cfg(target_os = "macos")]
 const MONOSPACE: &str = "Menlo";
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+// GPUI's Android font database does not resolve CSS generic family names.
+// System UI has tabular digits and is available on both Quest and phones.
+#[cfg(target_os = "android")]
+const MONOSPACE: &str = ".SystemUIFont";
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
 const MONOSPACE: &str = "monospace";
 
 /// The Hub, drawn: a dark puck with its light, and a ring that pulses while the app waits.
@@ -2739,6 +2758,7 @@ fn primary_button(
         .id(id)
         .role(Role::Button)
         .aria_label(label)
+        .children(android_node(label, if enabled { AndroidRole::Button } else { AndroidRole::Disabled }))
         .px(px(28.0))
         .py(px(12.0))
         .rounded_full()
@@ -2771,6 +2791,7 @@ fn secondary_button(
         .id(id)
         .role(Role::Button)
         .aria_label(label)
+        .children(android_node(label, AndroidRole::Button))
         .focusable()
         .tab_stop(true)
         .focus(button_focus)

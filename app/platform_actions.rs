@@ -22,3 +22,28 @@ pub fn copy(cx: &mut gpui::App, text: String) -> bool {
         true
     }
 }
+
+/// GPUI Android doesn't forward AccessKit to the system. Supply a semantic
+/// child only there. The desktop and Apple adapters keep their native paths.
+#[allow(dead_code)]
+#[repr(i32)]
+pub enum Control {
+    Text,
+    Button,
+    Disabled,
+    Field,
+    Heading,
+    Selected,
+}
+
+pub fn control(label: &str, kind: Control) -> Option<gpui::AnyElement> {
+    #[cfg(target_os = "android")]
+    {
+        Some(hng_android_platform::semantics::node(label, kind as i32))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (label, kind);
+        None
+    }
+}

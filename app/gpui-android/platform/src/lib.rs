@@ -11,6 +11,7 @@ use std::{
 use zeroize::Zeroizing;
 
 pub mod owner;
+pub mod semantics;
 pub mod usb;
 pub mod vault;
 static FILES: OnceLock<PathBuf> = OnceLock::new();
@@ -47,6 +48,11 @@ pub unsafe fn initialize(
                 fn_ptr: navigate_back as *mut std::ffi::c_void,
             },
             NativeMethod {
+                name: "controlAction".into(),
+                sig: "(JII)V".into(),
+                fn_ptr: semantics::perform as *mut std::ffi::c_void,
+            },
+            NativeMethod {
                 name: "complete".into(),
                 sig: "(J[B)V".into(),
                 fn_ptr: complete as *mut std::ffi::c_void,
@@ -61,6 +67,7 @@ pub unsafe fn initialize(
 }
 
 pub fn shutdown() {
+    semantics::close();
     BACK.lock().unwrap_or_else(|e| e.into_inner()).take();
     HOST.lock().unwrap_or_else(|e| e.into_inner()).take();
     REQUEST.lock().unwrap_or_else(|e| e.into_inner()).take();

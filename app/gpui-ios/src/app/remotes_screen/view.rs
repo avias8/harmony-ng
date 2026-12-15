@@ -287,6 +287,7 @@ impl HngApp {
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(18.))
+                .children(crate::platform_actions::control(&remote.name, crate::platform_actions::Control::Heading))
                 .child(remote.name.clone()),
         );
         if confirming {
@@ -347,7 +348,8 @@ impl HngApp {
                             _ => 0,
                         };
                         d.child(
-                            ui::button(("map-input", i), "Map buttons", Tone::Tonal).on_click(
+                            ui::named_button(("map-input", i), "Map buttons", Tone::Tonal,
+                                &format!("Map buttons for {}", remote.name)).on_click(
                                 cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     this.open_native_sheet(Some(slot), cx)
                                 }),
@@ -359,6 +361,7 @@ impl HngApp {
                     div().flex().child(
                         div()
                             .id(("remote-unpair", i))
+                            .children(crate::platform_actions::control("Unpair", crate::platform_actions::Control::Button))
                             .flex()
                             .items_center()
                             .gap_2()

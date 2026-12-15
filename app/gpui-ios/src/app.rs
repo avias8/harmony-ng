@@ -421,7 +421,7 @@ impl HngApp {
         match hub::normalize_origin(&typed) {
             Some(origin) => self.open_hub(origin, None, cx),
             None => {
-                self.connect_error = Some("Type the Hub's address, like 10.0.0.245".into());
+                self.connect_error = Some("Enter a local Hub address, such as 192.168.1.50.".into());
                 cx.notify();
             }
         }
@@ -456,6 +456,10 @@ impl HngApp {
                 .background_spawn(async move {
                     let login = store::load_login(&address)?;
                     let hub = Hub::new(&address, login.as_ref().map(|l| l.token.clone()));
+                    #[cfg(target_os = "android")]
+                    if let Some(unit) = login.as_ref().and_then(|l| l.unit.as_deref()) {
+                        hub.check_unit(Some(unit)).map_err(|e| e.to_string())?;
+                    }
                     let me = hub.me().and_then(|me| {
                         if me.verified()
                             && let Some(unit) = login.as_ref().and_then(|v| v.unit.as_ref())
@@ -523,7 +527,9 @@ impl HngApp {
     }
 
     fn choose_another_hub(&mut self, cx: &mut Context<Self>) {
-        self.show_hubs(cx);
+        if !self.signing_in {
+            self.show_hubs(cx);
+        }
     }
 
     // ---- Sign in --------------------------------------------------------------------------------
@@ -609,23 +615,29 @@ impl HngApp {
         let previous = self.login.clone();
         self.tasks.push(cx.spawn(async move |this, cx| {
             let attempt = hub.clone();
-            let result = cx
+            let mut result = cx
                 .background_spawn(async move {
-                    if remember {
+                    if remember && !cfg!(target_os = "android") {
                         attempt.sign_in(&username, &password, &name)
                     } else {
                         attempt.sign_in_once(&username, &password)
                     }
                 })
                 .await;
-            let saved = if remember && let Ok(Some(login)) = &result {
+            let saved = if remember && let Ok(Some(login)) = &mut result {
                 if this.update(cx, |this, _| this.access_generation == generation
                     && this.screen == Screen::SignIn).ok() != Some(true) {
+                    let abandoned = login.clone();
+                    cx.background_spawn(async move { let _ = hub.revoke(&abandoned); }).detach();
                     return;
                 }
-                let login = login.clone();
-                let origin = hub.origin.clone();
-                cx.background_spawn(async move { store::save_login(&origin, &login) }).await
+                let worker = hub.clone();
+                let current = login.clone();
+                let (active, saved) = cx.background_spawn(async move {
+                    worker.persist_login(current)
+                }).await;
+                *login = active;
+                saved
             } else {
                 Ok(())
             };
@@ -641,7 +653,9 @@ impl HngApp {
                             this.temporary_login = true;
                             log::warn!("could not keep the token: {e}");
                             this.show_snack(
-                                "Signed in for this session only. Couldn't save the login.",
+                                if cfg!(target_os = "android") && e.contains("revocation") {
+                                    "Signed in once. Check the Hub for an unused Android token."
+                                } else { "Signed in for this session only. Couldn't save the login." },
                                 false,
                                 cx,
                             );
@@ -2297,6 +2311,7 @@ impl HngApp {
                 let on = m == shown;
                 div()
                     .id(id)
+                    .children(crate::platform_actions::control(label, if on { crate::platform_actions::Control::Selected } else { crate::platform_actions::Control::Button }))
                     .flex_1()
                     .h(px(36.))
                     .flex()
@@ -2519,6 +2534,11 @@ impl HngApp {
         pressed: impl FnOnce(Div) -> Div,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let el = el.children(crate::platform_actions::control(
+            &key.label(),
+            if self.keymap.binding(key).is_some() { crate::platform_actions::Control::Button }
+            else { crate::platform_actions::Control::Disabled },
+        ));
         if self.keymap.binding(key).is_none() {
             // No device of this activity has the command: shown, but dimmed and silent.
             return el.opacity(0.3).into_any_element();
@@ -3306,7 +3326,8 @@ impl HngApp {
                     )
                     // the Hub's name opens the Hubs screen: another Hub is a tap away
                     .when(on_remote || on_home, |d| {
-                        d.when_some(self.selected_ram(), |d, ram| d.child(ui::subtitle(ram)))
+                        d.children(crate::platform_actions::control("Choose another Hub", crate::platform_actions::Control::Button))
+                            .when_some(self.selected_ram(), |d, ram| d.child(ui::subtitle(ram)))
                             .child(ui::icon("chevron-down", 16., theme::muted()))
                             .active(|s| s.opacity(0.7))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
@@ -3368,6 +3389,11 @@ impl SheetKey {
 
     fn wired(self, cx: &mut Context<HngApp>) -> Stateful<Div> {
         let SheetKey { el, key, binding } = self;
+        let el = el.children(crate::platform_actions::control(
+            &key.label(),
+            if binding.is_some() { crate::platform_actions::Control::Button }
+            else { crate::platform_actions::Control::Disabled },
+        ));
         match binding {
             None => el.opacity(0.3),
             Some(b) => el.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

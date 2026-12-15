@@ -33,6 +33,20 @@ public final class HarmonyActivity extends NativeActivity {
     private static final int PICK = 2001;
     private native void complete(long request, byte[] value);
     private native void navigateBack();
+    native void controlAction(long revision, int index, int action);
+    private ControlLayer controls;
+    boolean hasEditor() { return editor != null || document != 0; }
+
+    public void controls(long revision, String json) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (controls == null) {
+                controls = new ControlLayer(this);
+                addContentView(controls, new android.view.ViewGroup.LayoutParams(-1, -1));
+            }
+            controls.present(revision, json);
+        });
+    }
     private boolean backReady;
 
     public void listenForBack() {
@@ -47,6 +61,7 @@ public final class HarmonyActivity extends NativeActivity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (controls != null && !hasEditor() && controls.navigate(event)) return true;
         if (backReady && editor == null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) navigateBack();
             return true;
@@ -120,6 +135,13 @@ public final class HarmonyActivity extends NativeActivity {
     }
 
     public byte[] vault(String scope, String operation, String id, byte[] data) throws Exception {
+        if (getPackageName().endsWith(".lab") && scope.equals("companion")
+                && operation.equals("write") &&
+                (example().equals("vault-unavailable") ||
+                 example().equals("vault-full") && data.length > 16)) {
+            Arrays.fill(data, (byte) 0);
+            throw new java.io.IOException("Simulated storage failure");
+        }
         return SealedStore.apply(this, scope, operation, id, data);
     }
 

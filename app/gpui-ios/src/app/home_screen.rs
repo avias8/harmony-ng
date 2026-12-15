@@ -1,4 +1,5 @@
 //! Hub overview and in-place setup. The remote keeps its own navigation state.
+use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use super::{HngApp, Tab, navigation::device_icon, row, row_text};
 use crate::{
     haptics,
@@ -370,6 +371,7 @@ impl HngApp {
             sections = sections.child(
                 div()
                     .id(("section", i))
+                    .children(android_node(title, if selected { AndroidRole::Selected } else { AndroidRole::Button }))
                     .flex_1()
                     .h(px(42.))
                     .flex()
@@ -457,6 +459,7 @@ impl HngApp {
         let mut controls = div().flex().items_center().gap_2().child(
             div()
                 .id("remote")
+                .children(android_node("Remote", AndroidRole::Button))
                 .flex()
                 .flex_1()
                 .min_w_0()
@@ -633,6 +636,7 @@ impl HngApp {
             };
             let item = if devices {
                 row(("item", i), i > 0)
+                    .children(android_node(&title, AndroidRole::Button))
                     .child(ui::icon_tile(icon, on))
                     .child(row_text(title, detail))
                     .when(editable, |d| d.child(edit_button(cx)))
@@ -649,6 +653,7 @@ impl HngApp {
                 let accent = gpui::Hsla::from(gpui::rgb(accent));
                 div()
                     .id(("item", i))
+                    .children(android_node(&title, if on { AndroidRole::Selected } else { AndroidRole::Button }))
                     .flex()
                     .flex_col()
                     .min_w_0()

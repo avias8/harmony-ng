@@ -183,7 +183,12 @@ impl Editor {
         {
             return s.clone();
         }
+        if let Some(label) = self.draft.remote.display_model().companion_home_label(k) {
+            return label.into();
+        }
         match k {
+            "WatchTVActivity" => "Watch TV activity".into(),
+            "Dvr" => "DVR".into(),
             "select" => "Enter".into(),
             "selectbutton" => "Select".into(),
             "home" => "PS".into(),

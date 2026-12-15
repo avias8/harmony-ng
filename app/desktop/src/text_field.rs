@@ -694,7 +694,8 @@ impl Render for TextField {
             .on_action(cx.listener(Self::copy))
             .map(|field| {
                 #[cfg(target_os = "android")]
-                let field = field.on_click(cx.listener(|this, _, _, cx| {
+                let field = field.children(crate::platform_actions::control(&self.label, crate::platform_actions::Control::Field))
+                    .on_click(cx.listener(|this, _, _, cx| {
                     let mode = if this.sensitive { "password" } else { "text" };
                     let label = this.label.clone();
                     let initial = this.content.clone();

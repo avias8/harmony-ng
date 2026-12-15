@@ -87,7 +87,13 @@ pub struct Hub {
     token: Option<String>,
     agent: ureq::Agent,
     rejected: Arc<AtomicBool>,
+    #[cfg(target_os = "android")]
+    unit: Arc<std::sync::OnceLock<String>>,
 }
+
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/companion/access.rs"]
+mod android_access;
 
 #[path = "../../companion_ram.rs"]
 mod ram;
@@ -104,6 +110,8 @@ impl Hub {
             token,
             agent: agent(Duration::from_secs(8)),
             rejected: Default::default(),
+            #[cfg(target_os = "android")]
+            unit: Default::default(),
         }
     }
 
@@ -214,10 +222,17 @@ impl Hub {
     }
 
     pub fn get(&self, path: &str) -> HubResult<Value> {
-        self.call("GET", path, None, None)
+        let value = self.call("GET", path, None, None)?;
+        #[cfg(target_os = "android")]
+        if path == "/api/status" {
+            self.check_unit(value["hub_id"].as_str())?;
+        }
+        Ok(value)
     }
 
     pub fn post(&self, path: &str, body: Value) -> HubResult<Value> {
+        #[cfg(target_os = "android")]
+        self.check_edit(path, Some(&body))?;
         self.call("POST", path, Some(&body), None)
     }
 
@@ -258,6 +273,10 @@ impl Hub {
     ) -> Result<(u16, Vec<u8>), String> {
         if self.rejected() {
             return Ok((401, Vec::new()));
+        }
+        #[cfg(target_os = "android")]
+        if !get {
+            self.check_edit(path, None).map_err(|e| e.to_string())?;
         }
         let agent = agent(timeout);
         let url = self.url(path);
@@ -516,7 +535,10 @@ impl Hub {
             return Err(HubError::Bad("This address belongs to a different Hub. Check the address and select your Hub again.".into()));
         }
         #[cfg(target_os = "android")]
-        let token_name = token_name.filter(|_| crate::store::can_remember());
+        if let Err(e) = self.check_unit(unit.as_deref()) {
+            let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
+            return Err(e);
+        }
         let Some(token_name) = token_name.filter(|_| unit.is_some()) else {
             return Ok(Some(StoredLogin {
                 unit,
@@ -528,13 +550,30 @@ impl Hub {
                 role,
             }));
         };
+        let temporary = StoredLogin {
+            unit, policy, issued_seconds, token: session, token_id: None, username, role,
+        };
+        let result = self.personal_login(&temporary, token_name);
+        if matches!(&result, Err(HubError::Status(403, _))) {
+            return Ok(Some(StoredLogin {
+                unit: if cfg!(target_os = "android") { temporary.unit } else { None },
+                ..temporary
+            }));
+        }
+        let _ = anon.revoke(&temporary);
+        result
+    }
+
+    fn personal_login(&self, temporary: &StoredLogin, token_name: &str) -> HubResult<Option<StoredLogin>> {
+        let anon = self.with_token(None);
+        let StoredLogin { unit, policy, token: session, username, role, .. } = temporary.clone();
         let made = anon.call(
             "POST",
             "/api/auth/tokens",
             Some(&json!({ "name": token_name, "role": role })),
             Some(&session),
         );
-        let result = match made {
+        match made {
             Ok(made) => {
                 let token = str_field(&made, "token")
                     .ok_or_else(|| HubError::Bad("The Hub sent no token".into()));
@@ -571,32 +610,26 @@ impl Hub {
                         && check.get("/api/status").is_ok_and(|s| s["hub_id"].as_str() == grant.unit.as_deref());
                     if !verified {
                         let _ = anon.revoke(&grant);
-                        let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
                         return Err(HubError::Bad("Couldn’t verify the new login on this Hub. Try signing in once.".into()));
                     }
                 }
                 Ok(Some(grant))
             }
-            // The Hub declined a personal token. Session lifetime is set by the Hub.
-            Err(HubError::Status(403, _)) => {
-                return Ok(Some(StoredLogin {
-                    unit: if cfg!(target_os = "android") { unit } else { None },
-                    policy,
-                    issued_seconds,
-                    token: session,
-                    token_id: None,
-                    username,
-                    role,
-                }));
-            }
-            Err(HubError::Status(409, msg)) if msg.to_lowercase().contains("authentication") => {
-                Ok(None)
-            }
+            Err(HubError::Status(409, msg)) if msg.to_lowercase().contains("authentication") => Ok(None),
             Err(e) => Err(e),
-        };
-        // The session was only needed to make the token.
-        let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
-        result
+        }
+    }
+
+    /// Android postpones issuance until the selected screen still owns the session.
+    /// Call this on a worker, after the UI has rechecked its generation.
+    pub fn persist_login(&self, login: StoredLogin) -> (StoredLogin, Result<(), String>) {
+        #[cfg(target_os = "android")]
+        { self.android_remember(login) }
+        #[cfg(not(target_os = "android"))]
+        {
+            let saved = crate::store::save_login(&self.origin, &login);
+            (login, saved)
+        }
     }
 
     /// A local deletion, an empty response or a rejected bearer cannot confirm revocation.

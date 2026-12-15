@@ -68,6 +68,15 @@ fn write_hubs(list: &[SavedHub]) {
     let Some(dir) = data_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(bytes) = serde_json::to_vec_pretty(list) {
+        #[cfg(target_os = "android")]
+        {
+            // A killed app must never leave a half-written address to identity map.
+            let temp = dir.join("hubs.json.tmp");
+            if std::fs::write(&temp, &bytes).is_ok() {
+                let _ = std::fs::rename(temp, dir.join("hubs.json"));
+            }
+        }
+        #[cfg(not(target_os = "android"))]
         let _ = std::fs::write(dir.join("hubs.json"), bytes);
     }
 }
@@ -343,6 +352,11 @@ pub fn save_login(origin: &str, login: &StoredLogin) -> Result<(), String> {
     };
     write_login(&format!("unit:{unit}"), login)?;
     bind(origin, unit);
+    #[cfg(target_os = "android")]
+    if !saved_hubs().iter().any(|h| h.origin == origin && h.unit.as_ref() == Some(unit)) {
+        delete_login(&format!("unit:{unit}"));
+        return Err("Couldn’t bind the login to the selected Hub.".into());
+    }
     delete_login(origin);
     Ok(())
 }

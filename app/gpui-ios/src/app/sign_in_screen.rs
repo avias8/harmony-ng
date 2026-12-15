@@ -24,6 +24,7 @@ impl HngApp {
                 d.child(
                     div()
                         .id("other-hub")
+                        .children(crate::platform_actions::control("Hubs", crate::platform_actions::Control::Button))
                         .flex()
                         .items_center()
                         .h(px(44.))
@@ -184,6 +185,13 @@ impl HngApp {
             .child(
                 div()
                     .id("sign-in")
+                    .children(crate::platform_actions::control(
+                        if self.signing_in { "Signing in" }
+                        else if cfg!(feature = "manual-hub-selection") { "Sign in once" }
+                        else { "Sign in and remember" },
+                        if self.signing_in { crate::platform_actions::Control::Disabled }
+                        else { crate::platform_actions::Control::Button },
+                    ))
                     .flex()
                     .items_center()
                     .justify_center()

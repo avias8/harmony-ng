@@ -348,7 +348,11 @@ impl Setup {
                     "Choose your remote type. If you have more than one touchscreen, update them one at a time.",
                     body.when(updated,|b|b.child(status_chip(theme::live(),&g.remote_label(),false)))
                         .child(flows::action_row("upgrade-usb","Touchscreen with Harmony-NG",
-                            format!("Back up and install avias8 {version} over USB. Use the computer with the remote’s owner key."),cx,
+                            if cfg!(target_os = "android") {
+                                "Use desktop Setup for the separate touchscreen software update.".to_owned()
+                            } else {
+                                format!("Back up and install avias8 {version} over USB. Use the computer with the remote’s owner key.")
+                            },cx,
                             |this,_,cx|this.open_handset(cx)))
                         .child(flows::action_row("upgrade-test","Pair or test buttons",
                             "Companion and Smart Control need no software update. Test a button before pairing again.",cx,
@@ -359,7 +363,7 @@ impl Setup {
             Stage::Summary=>step_layout(self.narrow,hub_illustration(HubLook::Live),"Your Hub is upgraded",
                 "You can return to Matter or Remotes from Manage a Hub at any time.",
                 body.child(details_card(vec![
-                    ("Hub settings","Backed up on this computer".into()),
+                    ("Hub settings",if cfg!(target_os = "android") { "Backed up in this app" } else { "Backed up on this computer" }.into()),
                     ("Matter",g.home.label().into()),
                     ("Remote software",g.remote_label()),
                     ("Button test",if g.heard {"Button received"}else{"Not confirmed"}.into())]))

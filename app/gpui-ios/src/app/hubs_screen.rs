@@ -8,6 +8,7 @@
 //! Installing Harmony-NG and recovering a Hub stay with the setup app: they need the Hub on USB
 //! and the backups kept on the computer.
 
+use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -241,7 +242,8 @@ impl HngApp {
                 let look = cx
                     .background_spawn(async move {
                         match hub.get("/health") {
-                            Ok(_) | Err(HubError::Unauthorized | HubError::Status(..)) => Look::Up,
+                            Ok(_) | Err(HubError::Unauthorized | HubError::Status(401 | 403 | 404, _)) => Look::Up,
+                            Err(HubError::Status(..)) if !cfg!(target_os = "android") => Look::Up,
                             Err(_) => Look::Away,
                         }
                     })
@@ -349,6 +351,7 @@ impl HngApp {
         let ram = self.picker_memory.label(&hub.origin, saved, &self.found, Instant::now());
         ui::hub_panel(tint)
             .id(id)
+            .children(android_node(&format!("{}, {state}, {ram}", hub.name), AndroidRole::Button))
             .active(|d| d.opacity(0.78))
             .child(
                 div()
@@ -881,12 +884,22 @@ impl HngApp {
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugin_library(cx))),
             )
+            .when(cfg!(target_os = "android"), |list| {
+                #[cfg(target_os = "android")]
+                let list = list.child(action(
+                    6,
+                    "list",
+                    "Device library",
+                    "Add or manage infrared and network devices on this Hub",
+                ).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_library(cx))));
+                list
+            })
             .child(
                 action(
                     2,
                     "list",
-                    "Activities and devices",
-                    "Add and change them on its web page",
+                    if cfg!(target_os = "android") { "Open Hub web page" } else { "Activities and devices" },
+                    if cfg!(target_os = "android") { "More activity and device settings in your browser" } else { "Add and change them on its web page" },
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     if let Some(hub) = &this.hub {
@@ -915,7 +928,7 @@ impl HngApp {
                 } else {
                     "Forget this Hub"
                 },
-                "Out of this phone's list, its sign-in too. The Hub keeps its setup.",
+                "Remove it and its saved sign-in from this device. The Hub keeps its setup.",
             )
             .when(forgetting, |d| d.text_color(theme::error()))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.forget_this_hub(cx))),
@@ -1207,7 +1220,9 @@ fn action(
     title: impl Into<SharedString>,
     detail: &'static str,
 ) -> gpui::Stateful<Div> {
+    let title: SharedString = title.into();
     row(("hub-action", i), i > 0)
+        .children(android_node(&title, AndroidRole::Button))
         .child(ui::icon_tile(icon, false))
         .child(row_text(title, detail))
         .child(ui::icon("chevron-right", 20., theme::muted()))

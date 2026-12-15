@@ -47,6 +47,8 @@ impl Review {
 
     pub fn card(&self) -> impl IntoElement {
         let (title, detail) = match self {
+            Self::Unchecked if cfg!(target_os = "android") => ("Using a touchscreen remote?".to_owned(),
+                "It needs Harmony-NG software. Check it in desktop Setup first. Keep both on Logitech if you rely on a stock touchscreen."),
             Self::Unchecked if updates_only() => ("Do you rely on a touchscreen remote?".to_owned(),
                 "Setup can only update touchscreens already on Harmony-NG. If yours still runs Logitech software, keep both the remote and Hub on Logitech."),
             Self::Unchecked => ("Does your remote have a touchscreen?".to_owned(),
@@ -316,6 +318,10 @@ impl Setup {
     }
 
     pub fn handset_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(target_os = "android")]
+        if self.backend == Backend::Usb {
+            return self.handset_help(cx);
+        }
         let page = self.handset.as_ref().expect("visible handset page");
         let busy = matches!(
             page,

@@ -2046,7 +2046,7 @@ fn matter_codes(
         .bg(theme::key())
         .children(qr.map(qr_code))
         .when_some(payload, |d, text| {
-            d.child(div().text_size(px(12.)).child(format!("For iOS • {text}")))
+            d.child(div().text_size(px(12.)).child(format!("Matter • {text}")))
         })
         .children(manual.map(|code| {
             div()

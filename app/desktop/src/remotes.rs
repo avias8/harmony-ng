@@ -678,7 +678,7 @@ impl Setup {
             .child(footer(
                 Some(div().flex().items_center().gap_3().child(back)
                     .when(r.busy.is_none() && (!self.narrow || self.upgrade.is_none()), |v| v.child(secondary_button(
-                        "remote-install", if self.upgrade.is_some() || crate::handset::updates_only() {"Update remote"} else {"Install remote software"}, cx, |this, _, cx| this.open_handset(cx),
+                        "remote-install", if cfg!(target_os = "android") { "Remote software" } else if self.upgrade.is_some() || crate::handset::updates_only() {"Update remote"} else {"Install remote software"}, cx, |this, _, cx| this.open_handset(cx),
                     ))).into_any_element()),
                 primary_button(
                     "remotes-done",

@@ -11,6 +11,7 @@ enum Suite {
 
 impl Suite {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        hng_android_platform::semantics::install(window, cx);
         let back = hng_android_platform::back_events();
         cx.spawn(async move |this, cx| {
             while back.recv().await.is_ok() {
@@ -61,10 +62,10 @@ impl Suite {
 
 impl Render for Suite {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        match self {
+        hng_android_platform::semantics::root(match self {
             Self::Companion(view) => view.clone().into_any_element(),
             Self::Setup(view) => view.clone().into_any_element(),
-        }
+        })
     }
 }
 

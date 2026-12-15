@@ -37,6 +37,10 @@ public final class Probe extends Instrumentation {
                 switch (parts[0]) {
                     case "wait": Thread.sleep(Integer.parseInt(parts[1])); break;
                     case "shot": capture(a, parts[1]); break;
+                    case "see": case "press": case "scroll": case "up":
+                        accessible(a, parts[0], parts[1].replace('_', ' ')); break;
+                    case "tab": sendKeyDownUpSync(KeyEvent.KEYCODE_TAB); Thread.sleep(380); break;
+                    case "enter": sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER); Thread.sleep(380); break;
                     case "vault": verifyVault(a); break;
                     case "text": edit(a,parts[1]); break;
                     case "tap": gesture(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), 0, 0); break;
@@ -51,6 +55,46 @@ public final class Probe extends Instrumentation {
             result.putString("Error", android.util.Log.getStackTraceString(e));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private static View labeled(View view, String label) {
+        CharSequence name = view.getContentDescription();
+        if (view.isShown() && view.getWidth() > 0 && name != null
+                && name.toString().toLowerCase(java.util.Locale.ROOT)
+                    .startsWith(label.toLowerCase(java.util.Locale.ROOT))) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i=0; i<group.getChildCount(); i++) {
+                View result = labeled(group.getChildAt(i), label);
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
+
+    private void accessible(Activity a, String mode, String label) throws Exception {
+        if (!mode.equals("see") && !a.getPackageName().endsWith(".lab"))
+            throw new IOException("Only activate simulated controls");
+        boolean[] ok = new boolean[1];
+        for (int attempt=0; attempt<48; attempt++) {
+            runOnMainSync(() -> {
+                View target = labeled(a.getWindow().getDecorView(), label);
+                if (target == null || !a.hasWindowFocus()) return;
+                android.view.accessibility.AccessibilityNodeInfo info = target.createAccessibilityNodeInfo();
+                if (!info.isVisibleToUser()) return;
+                if (mode.equals("see")) ok[0] = true;
+                else if (mode.equals("press")) {
+                    if (info.isClickable() && info.isEnabled())
+                        ok[0] = target.performAccessibilityAction(16, null);
+                } else ok[0] = target.performAccessibilityAction(mode.equals("scroll") ? 4096 : 8192, null);
+            });
+            if (ok[0]) {
+                if (!mode.equals("see")) Thread.sleep(540);
+                return;
+            }
+            Thread.sleep(185);
+        }
+        throw new IOException("Control unavailable: " + label);
     }
 
     private static EditText findField(View v) {
@@ -72,6 +116,9 @@ public final class Probe extends Instrumentation {
         String text;
         switch (value) {
             case "hub": text = "127.0.0.1:18189"; break;
+            case "search": text = "Home"; break;
+            case "apple": text = "Apple"; break;
+            case "pin": text = "1234"; break;
             case "unicode": text = "Café こんにちは"; break;
             case "user": text = "alex"; break;
             case "fixture": text = "demo"; break;

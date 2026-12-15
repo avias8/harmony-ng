@@ -481,6 +481,7 @@ pub fn action<V: 'static>(
         .id(id.into())
         .role(Role::Button)
         .aria_label(text.clone())
+        .children(crate::platform_actions::control(&text, crate::platform_actions::Control::Button))
         .focusable()
         .tab_stop(true)
         .cursor_pointer()

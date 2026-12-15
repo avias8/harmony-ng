@@ -288,7 +288,7 @@ impl HngApp {
         let name = hub::token_name(&store::device_name(), &store::today());
         let task = cx.spawn(async move |this, cx| {
             let attempt = hub.clone();
-            let result = cx
+            let mut result = cx
                 .background_spawn(async move {
                     plugins::turn_on_sign_in(&attempt, &username, &password).map_err(|e| {
                         stop_with_request(
@@ -297,10 +297,11 @@ impl HngApp {
                             "POST /api/system-action",
                         )
                     })?;
-                    let login =
-                        attempt
-                            .sign_in(&username, &password, &name)
-                            .map_err(|e| match e {
+                    let login = if cfg!(target_os = "android") {
+                        attempt.sign_in_once(&username, &password)
+                    } else {
+                        attempt.sign_in(&username, &password, &name)
+                    }.map_err(|e| match e {
                                 HubError::Unauthorized => {
                                     (plugins::wrong_password(), "POST /api/auth/token 401".into())
                                 }
@@ -312,19 +313,27 @@ impl HngApp {
                             })?;
                     let signed = attempt.with_token(login.as_ref().map(|l| l.token.clone()));
                     let lists = plugins::lists(&signed).map_err(|e| {
+                        #[cfg(target_os = "android")]
+                        if let Some(login) = &login { let _ = attempt.revoke(login); }
                         stop_with_request(&e, "list its plugins", "GET /api/plugins")
                     })?;
                     Ok::<(Option<StoredLogin>, Lists), (Stop, String)>((login, lists))
                 })
                 .await;
-            let saved = if let Ok((Some(login), _)) = &result {
+            let saved = if let Ok((Some(login), _)) = &mut result {
                 if this.update(cx, |this, _| this.access_generation == generation
                     && this.hub.as_ref().is_some_and(|active| active.same_connection(&hub))).ok() != Some(true) {
+                    let abandoned = login.clone();
+                    cx.background_spawn(async move { let _ = hub.revoke(&abandoned); }).detach();
                     return;
                 }
-                let login = login.clone();
-                let origin = hub.origin.clone();
-                cx.background_spawn(async move { store::save_login(&origin, &login) }).await
+                let worker = hub.clone();
+                let current = login.clone();
+                let (active, saved) = cx.background_spawn(async move {
+                    worker.persist_login(current)
+                }).await;
+                *login = active;
+                saved
             } else { Ok(()) };
             this.update(cx, |this, cx| {
                 if this.access_generation != generation
@@ -349,7 +358,9 @@ impl HngApp {
                         if let Err(e) = saved {
                             this.temporary_login = true;
                             this.show_snack(
-                                "Signed in once. Couldn’t save this account.",
+                                if cfg!(target_os = "android") && e.contains("revocation") {
+                                    "Signed in once. Check the Hub for an unused Android token."
+                                } else { "Signed in once. Couldn’t save this account." },
                                 false,
                                 cx,
                             );
@@ -952,6 +963,10 @@ fn plugin_row(
     let mut head = div().flex().items_center().gap_2().child(
         div()
             .id(("plugin-info", index))
+            .children(crate::platform_actions::control(
+                &format!("{}, {label}", entry.name()),
+                if free_hand { crate::platform_actions::Control::Button } else { crate::platform_actions::Control::Disabled },
+            ))
             .flex()
             .items_center()
             .gap_3()

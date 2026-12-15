@@ -192,6 +192,7 @@ impl Panel {
                 .absolute()
                 .role(Role::Button)
                 .aria_label(name.clone())
+                .children(android_node(&name, if self.busy.is_none() && !e.blocked { AndroidRole::Button } else { AndroidRole::Disabled }))
                 .left(px((x as f32 - w / 2.) * scale))
                 .top(px((y as f32 - h / 2.) * scale))
                 .w(px(w * scale))

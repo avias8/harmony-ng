@@ -794,7 +794,9 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::submit))
             .map(|field| {
                 #[cfg(target_os = "android")]
-                let field = field.id("android-text").on_click(cx.listener(|this, _, _, cx| {
+                let field = field.id("android-text")
+                    .children(crate::platform_actions::control(&self.placeholder, crate::platform_actions::Control::Field))
+                    .on_click(cx.listener(|this, _, _, cx| {
                     let mode = if this.content_type.is_secure() { "password" } else { "text" };
                     let label = this.placeholder.clone();
                     let initial = this.content.clone();
