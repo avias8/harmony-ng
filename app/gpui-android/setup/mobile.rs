@@ -135,7 +135,9 @@ impl Setup {
                 let bundled = install::preview_version();
                 let source = include_str!("../../../VERSION").trim();
                 let mut label = format!("Bundled firmware {bundled} · {count} files verified");
-                if hng_core::hub::plugins::compare_versions(source, bundled).is_gt() {
+                if hng_android_platform::handset::REVIEW_BUILD {
+                    label.push_str("\nTest build. Firmware boot and touchscreen updates still need hardware validation.");
+                } else if hng_core::hub::plugins::compare_versions(source, bundled).is_gt() {
                     label.push_str(&format!(
                         "\nFirmware {source} isn’t included. Setup leaves newer Hubs on their current version."
                     ));

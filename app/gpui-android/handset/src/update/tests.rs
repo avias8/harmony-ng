@@ -187,7 +187,7 @@ fn check_is_read_only_and_requires_owner_route_supported_version_and_space() {
     assert_eq!(inspect(&mut d, &p).err(), Some("space"));
     for value in [
         "",
-        "4.0.3",
+        "4.0.4",
         "5.0.0",
         "4.0.1\0\x004.1.0",
         "4.0.2-dev",

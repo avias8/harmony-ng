@@ -5,10 +5,18 @@ use std::{
     io::{Cursor, Read},
 };
 
+// Each build trusts one specific Hub and touchscreen pair. Never select the
+// expected release from the installed device or the incoming archive.
+#[cfg(feature = "runtime-403")]
+pub const RELEASE: &str = "4.0.3";
+#[cfg(feature = "runtime-403")]
+const REVIEW: &str = include_str!("../../firmware/v4.0.3/review.json");
+#[cfg(not(feature = "runtime-403"))]
 pub const RELEASE: &str = "4.0.2";
 // app/desktop/scripts/upgrade_runtime.py. Changes require review of the
 // complete file inventory and device compatibility, not just a version bump.
-const PIN: &str = "e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb";
+#[cfg(not(feature = "runtime-403"))]
+const REVIEW: &str = include_str!("../../firmware/desktop.json");
 pub(crate) const BINARIES: [&str; 6] = [
     "busybox",
     "dropbear",
@@ -69,7 +77,10 @@ pub(crate) fn arm(image: &[u8]) -> bool {
 
 impl Package {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        if digest(bytes) != PIN {
+        // The APK verifier reads this same review record back from the
+        // native library. It is compiled in, never loaded from a Hub or ZIP.
+        let pins: serde_json::Value = serde_json::from_str(REVIEW).map_err(|_| "bundle")?;
+        if pins["version"] != RELEASE || pins["remote_sha256"] != digest(bytes) {
             return Err("bundle");
         }
         Self::read_archive(bytes, RELEASE)
@@ -196,8 +207,21 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "runtime-403")]
+    fn pins_match_the_review() {
+        let report: serde_json::Value = serde_json::from_str(REVIEW).unwrap();
+        assert_eq!(report["version"], RELEASE);
+        assert_eq!(report["touchscreen_files"], 255);
+        assert_eq!(include_str!("../../../../VERSION").trim(), RELEASE);
+    }
+
+    #[test]
+    #[cfg(not(feature = "runtime-403"))]
     fn pins_match_the_desktop_release() {
-        assert!(include_str!("../../../desktop/scripts/upgrade_runtime.py").contains(PIN));
+        let report: serde_json::Value = serde_json::from_str(REVIEW).unwrap();
+        assert_eq!(report["version"], RELEASE);
+        assert!(include_str!("../../../desktop/scripts/upgrade_runtime.py")
+            .contains(report["remote_sha256"].as_str().unwrap()));
         assert_eq!(
             include_str!("../../../desktop/assets/hub-version.txt").trim(),
             RELEASE
@@ -208,7 +232,7 @@ mod tests {
     #[ignore = "requires the pinned Setup runtime downloaded by suite.ps1"]
     fn verify_shipping_archive() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../target/setup-runtime-v4.0.2.zip");
+            .join(format!("../target/setup-runtime-v{RELEASE}.zip"));
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let mut remote = Vec::new();
         archive
@@ -217,8 +241,9 @@ mod tests {
             .read_to_end(&mut remote)
             .unwrap();
         let package = Package::parse(&remote).unwrap();
-        assert_eq!(package.staged.lines().count(), 251);
-        assert_eq!(package.installed.lines().count(), 251);
+        let expected = if cfg!(feature = "runtime-403") { 253 } else { 251 };
+        assert_eq!(package.staged.lines().count(), expected);
+        assert_eq!(package.installed.lines().count(), expected);
         assert!(package.installed.contains("  /etc/init.d/rcS.local\n"));
         let mut count = 0;
         for entry in tar::Archive::new(package.archive.as_slice())
@@ -233,11 +258,14 @@ mod tests {
                 .staged
                 .contains(&format!("{}  {path}\n", digest(&data))));
             if path == "remote_ui" {
-                assert_eq!(crate::update::version(&data).unwrap(), [4, 0, 2]);
+                assert_eq!(
+                    crate::update::version(&data).unwrap(),
+                    crate::update::numbers(RELEASE).unwrap()
+                );
             }
             count += 1;
         }
-        assert_eq!(count, 251);
+        assert_eq!(count, expected);
         remote[7] ^= 1;
         assert!(Package::parse(&remote).is_err());
     }
@@ -245,7 +273,7 @@ mod tests {
     #[test]
     #[ignore = "set HNG_REVIEW_REMOTE to the offline 4.0.3 candidate path"]
     fn check_next_archive_offline() {
-        // Never let an experiment validate through the public install path.
+        // The published desktop build must still reject this separate candidate.
         let path = std::env::var_os("HNG_REVIEW_REMOTE").expect("supply the local review ZIP");
         let bytes = std::fs::read(path).unwrap();
         if RELEASE == "4.0.2" {

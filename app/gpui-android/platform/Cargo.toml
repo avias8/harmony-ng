@@ -10,6 +10,7 @@ path = "src/lib.rs"
 
 [features]
 lab = []
+runtime-403 = ["hng-handset/runtime-403"]
 
 [dependencies]
 hng-handset = { path = "../handset" }

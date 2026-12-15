@@ -23,7 +23,8 @@ pub(super) enum Rehearsal {
     ChooseTrust,
     #[cfg(target_os = "android")]
     SlowRead,
-    #[cfg(all(target_os = "android", feature = "lab"))]
+    #[cfg(target_os = "android")]
+    #[cfg(feature = "lab")]
     MissingCleanup,
 }
 #[derive(Clone)]
@@ -244,7 +245,8 @@ pub(super) fn demo_case(state: &str) -> Rehearsal {
     Rehearsal::Files(match state {
         #[cfg(target_os = "android")]
         "install-backup-cancel" => return Rehearsal::SlowRead,
-        #[cfg(all(target_os = "android", feature = "lab"))]
+        #[cfg(target_os = "android")]
+        #[cfg(feature = "lab")]
         "install-backup-no-cleanup" => return Rehearsal::MissingCleanup,
         "install-backup-trust" => return Rehearsal::ChooseTrust,
         "install-backup-no-metadata" => NoMetadata,
@@ -332,7 +334,8 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 Some(Rehearsal::ChooseTrust) if selected.hosts.is_none()=>return Err(Stop::new(TRUST_MISSING,
                     "Choose the existing known_hosts file you used to connect to this Hub. Setup won’t add or replace a key.")),
                 Some(Rehearsal::ChooseTrust)=>fixture::Case::NoTar,
-                #[cfg(all(target_os = "android", feature = "lab"))]
+                #[cfg(target_os = "android")]
+                #[cfg(feature = "lab")]
                 Some(Rehearsal::MissingCleanup) => fixture::Case::NoTools,
                 #[cfg(target_os = "android")]
                 Some(Rehearsal::SlowRead) => {

@@ -5,6 +5,7 @@ param(
     [switch]$Install,
     [string]$Serial,
     [switch]$Lab,
+    [switch]$DesktopRuntime,
     [string]$Runtime,
     [switch]$Probe
 )
@@ -57,6 +58,9 @@ try {
     if ($Distribution -and (!$Release -or $Lab -or $Probe -or $Install)) {
         throw 'Distribution signing requires -Release and excludes Lab, instrumentation and sideloading.'
     }
+    if ($Distribution -and !$DesktopRuntime) {
+        throw 'The 4.0.3 integration build is for testing. Distribution signing requires the published -DesktopRuntime.'
+    }
     if ($Install -and !$Serial) { throw 'Specify an authorized device with -Serial.' }
     if (!$env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA/Android/Sdk" }
     if (!$env:ANDROID_NDK_HOME) { $env:ANDROID_NDK_HOME = "$env:ANDROID_HOME/ndk/29.0.13113456" }
@@ -96,6 +100,7 @@ try {
     $adb = "$env:ANDROID_HOME/platform-tools/adb.exe"
     $variant = if ($Release) { "release" } else { "debug" }
     if ($Lab) { $variant += "-lab" }
+    if ($DesktopRuntime) { $variant += "-desktop" }
     if ($Distribution) { $variant += "-distribution" }
     $dest = "target/suite-$Abi-$variant"
     $package = "io.github.avias8.harmonyng.android"
@@ -105,12 +110,30 @@ try {
             throw "Android and Setup versions differ in $cargo"
         }
     }
-    $version = (Get-Content ../desktop/assets/hub-version.txt -Raw).Trim()
-    if ($version -ne '4.0.2') { throw 'Review the new Hub payload and update the pinned archive digest first.' }
-    $expected = '1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc'
+    if ($DesktopRuntime) {
+        $pins = '../desktop/assets'
+        $version = (Get-Content "$pins/hub-version.txt" -Raw).Trim()
+        if ($version -ne '4.0.2') { throw 'Review the new desktop runtime and its digests first.' }
+        $review = Get-Content 'firmware/desktop.json' -Raw | ConvertFrom-Json
+    } else {
+        $pins = 'firmware/v4.0.3'
+        $review = Get-Content "$pins/review.json" -Raw | ConvertFrom-Json
+        $version = $review.version
+        if ($version -ne '4.0.3' -or (Get-Content ../../VERSION -Raw).Trim() -ne $version) {
+            throw 'Review the new Android runtime and its digests first.'
+        }
+    }
+    $expected = $review.runtime_sha256
+    $touchDigest = $review.remote_sha256
+    if ($review.version -ne $version -or $expected -cnotmatch '^[a-f0-9]{64}$' -or $touchDigest -cnotmatch '^[a-f0-9]{64}$') {
+        throw 'Invalid firmware review record.'
+    }
     if (!$Runtime) {
         $Runtime = "target/setup-runtime-v$version.zip"
         if (!(Test-Path -LiteralPath $Runtime)) {
+            if (!$DesktopRuntime) {
+                throw "Supply the offline 4.0.3 build input with -Runtime or use -DesktopRuntime explicitly for the published desktop version. See SUITE.md."
+            }
             New-Item -ItemType Directory -Path target -Force | Out-Null
             Invoke-WebRequest "https://github.com/avias8/harmony-ng/releases/download/setup-runtime-v$version/setup-runtime-v$version.zip" -OutFile $Runtime
         }
@@ -122,16 +145,19 @@ try {
     New-Item -ItemType Directory -Path $assets -Force | Out-Null
     $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Runtime))
     try {
-        $verified = Test-HngInventory $archive '../desktop/assets/hub-files.json' 'remote.zip'
+        $verified = Test-HngInventory $archive "$pins/hub-files.json" 'remote.zip'
         $stream = $archive.GetEntry("remote.zip").Open()
         try { $remotePin = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
         finally { $stream.Dispose() }
-        if ($remotePin -ne 'e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb') {
+        if ($remotePin -ne $touchDigest) {
             throw 'Unexpected touchscreen archive. Refusing to package it.'
         }
         $remote = [IO.Compression.ZipArchive]::new($archive.GetEntry("remote.zip").Open())
-        try { $handset = Test-HngInventory $remote '../desktop/assets/remote-files.json' }
+        try { $handset = Test-HngInventory $remote "$pins/remote-files.json" }
         finally { $remote.Dispose() }
+        if ($verified.Count -ne $review.hub_files -or $handset.Count -ne $review.touchscreen_files) {
+            throw 'Firmware file counts differ from the reviewed inventory.'
+        }
         Write-Host "Verified $version with $($verified.Count) Hub files and $($handset.Count) touchscreen files."
         $verified | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$assets/hub-pins.json"
     } finally { $archive.Dispose() }
@@ -142,6 +168,7 @@ try {
     }
     $flags = @('ndk','-t',$Abi,'--platform','29','-o',"$dest/lib",'build','--locked','--features','suite')
     if ($Lab) { $flags[-1] = 'lab' }
+    if (!$DesktopRuntime) { $flags[-1] += ',runtime-403' }
     if ($Release) { $flags += '--release' }
     Invoke-Tool cargo $flags
     Test-HngNativeLibrary "$dest/lib/$Abi/libhng_quest.so"
@@ -200,6 +227,7 @@ try {
         if ($Install) { Invoke-Tool $adb @('-s',$Serial,'install','--no-incremental','-r',$apk) }
     }
     $suffix = if ($Lab) { '-lab' } else { '' }
+    if ($DesktopRuntime) { $suffix += '-desktop' }
     New-Package 'suite' $dest "Harmony-NG-$appVersion-$Abi$suffix" $true
     if ($Probe) { New-Package 'tests/panel' "$dest/test" 'panel-test' $false }
     if ($Install -and !$Probe) {

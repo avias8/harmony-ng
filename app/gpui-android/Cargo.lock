@@ -2436,6 +2436,7 @@ name = "hng-handset"
 version = "0.60.0"
 dependencies = [
  "hng-core",
+ "serde_json",
  "sha2 0.10.9",
  "tar",
  "tempfile",

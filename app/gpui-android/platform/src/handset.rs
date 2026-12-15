@@ -7,7 +7,9 @@ use hng_core::{
     owner_key,
     remote::{Handset, State},
 };
+pub use hng_handset::RELEASE;
 use hng_handset::{Connection, Package, Result};
+
 use jni::objects::{JByteArray, JString};
 use sha2::{Digest, Sha256};
 use socket2::{Domain, Protocol, Socket, Type};
@@ -19,6 +21,12 @@ use std::{
     path::Path,
     time::Duration,
 };
+
+#[cfg(feature = "runtime-403")]
+pub const HUB_FILES: &str = include_str!("../../firmware/v4.0.3/hub-files.json");
+#[cfg(not(feature = "runtime-403"))]
+pub const HUB_FILES: &str = include_str!("../../../desktop/assets/hub-files.json");
+pub const REVIEW_BUILD: bool = cfg!(feature = "runtime-403");
 
 #[link(name = "android")]
 extern "C" {

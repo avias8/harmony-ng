@@ -471,8 +471,15 @@ fn check_backup_dir(dir: &Path) -> std::io::Result<()> {
     fs::remove_file(probe)
 }
 
+pub(crate) fn bundle_manifest() -> &'static str {
+    #[cfg(target_os = "android")]
+    return hng_android_platform::handset::HUB_FILES;
+    #[cfg(not(target_os = "android"))]
+    include_str!("../assets/hub-files.json")
+}
+
 pub(crate) fn verify_bundle(folder: &Path) -> Result<(), String> {
-    let manifest = include_str!("../assets/hub-files.json");
+    let manifest = bundle_manifest();
     if cfg!(any(
         feature = "upgrade-only",
         feature = "owner-setup",
@@ -1064,6 +1071,9 @@ fn verify_version(actual: Option<&str>, expected: &str) -> Result<(), Stop> {
 }
 
 pub(crate) fn preview_version() -> &'static str {
+    #[cfg(target_os = "android")]
+    return hng_android_platform::handset::RELEASE;
+    #[cfg(not(target_os = "android"))]
     include_str!("../assets/hub-version.txt").trim()
 }
 

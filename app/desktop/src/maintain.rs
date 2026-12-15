@@ -473,7 +473,7 @@ pub(crate) fn connect(address: &str) -> Result<(ssh::Session, install::SshSetup)
 /// A version string alone cannot distinguish a fork from an upstream release.
 fn fork_files_match(report: &str) -> bool {
     let Ok(pins) =
-        serde_json::from_str::<serde_json::Value>(include_str!("../assets/hub-files.json"))
+        serde_json::from_str::<serde_json::Value>(install::bundle_manifest())
     else {
         return false;
     };
@@ -1039,7 +1039,7 @@ mod tests {
     #[test]
     fn equal_version_is_not_proof_of_fork() {
         let pins: serde_json::Value =
-            serde_json::from_str(include_str!("../assets/hub-files.json")).unwrap();
+            serde_json::from_str(install::bundle_manifest()).unwrap();
         let lines = ["hub_daemon", "hub_rf"].map(|n| {
             format!(
                 "{}  /data/harmony/bin/{n}",

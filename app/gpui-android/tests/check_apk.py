@@ -1,4 +1,4 @@
-"""Check a signed suite APK against the same release pins used by desktop Setup.
+"""Check a signed suite APK against its selected runtime, including both firmware inventories.
 
 Run with Python 3.11+ after suite.ps1 verifies the signature and ZIP alignment.
 This independent readback never opens a network connection or writes to a Hub.
@@ -46,7 +46,37 @@ def native(data, abi):
     return segments
 
 
-def verify(path):
+def read_exact(data, pins):
+    """Read only names from source control, and never extract incoming paths."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        check(sorted(archive.namelist()) == sorted(pins), "Unexpected, duplicate or missing files")
+        for name, expected in pins.items():
+            item = archive.getinfo(name)
+            check(item.file_size <= 32 << 20 and sha(archive.read(name)) == expected,
+                  f"Unexpected firmware bytes in {name}")
+        return archive.read("remote.zip") if "remote.zip" in pins else None
+
+
+def payload(archive, desktop):
+    if desktop:
+        check(sha(archive) == "1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc",
+              "Expected the published desktop runtime")
+        runtime.unpack_remote(runtime.verify(archive), None)
+        return runtime.setup.HUB_VERSION, runtime.pins(), runtime.remote_pins(), runtime.REMOTE_SHA
+    root = APP / "firmware/v4.0.3"
+    review = json.loads((root / "review.json").read_bytes())
+    check(review["version"] == "4.0.3" and sha(archive) == review["runtime_sha256"],
+          "Expected the reviewed 4.0.3 runtime")
+    hub, remote = ({n: d for n, d in json.loads((root / (k + "-files.json")).read_bytes()).items()
+                    if not n.endswith(".py")} for k in ("hub", "remote"))
+    check(len(hub) == review["hub_files"] and len(remote) == review["touchscreen_files"],
+          "Unexpected inventory size")
+    touch = read_exact(archive, {**hub, "remote.zip": review["remote_sha256"]})
+    read_exact(touch, remote)
+    return review["version"], hub, remote, review["remote_sha256"]
+
+
+def verify(path, desktop=False):
     blob = path.read_bytes()
     expected = path.with_suffix(".apk.sha256").read_text().split()
     check(expected == [sha(blob), path.name], "APK digest or filename mismatch")
@@ -61,21 +91,27 @@ def verify(path):
         check({n for n in names if not n.startswith("META-INF/")} == allowed, "Unexpected application contents")
         check(not any("probe" in n.lower() for n in names) and b"Lproof/Probe;" not in z.read("classes.dex"),
               "Instrumented APK")
-        check(json.loads(z.read("assets/hub-pins.json")) == runtime.pins(), "Incorrect Hub inventory")
         archive = z.read("assets/hub.zip")
-        runtime.verify(archive)
-        with zipfile.ZipFile(io.BytesIO(archive)) as payload:
-            runtime.unpack_remote(payload.read("remote.zip"), None)
-            check(payload.read("VERSION").decode().strip() == runtime.setup.HUB_VERSION, "Wrong firmware version")
+        version, hub, remote, touch_digest = payload(archive, desktop)
+        check(json.loads(z.read("assets/hub-pins.json")) == hub, "Incorrect Hub inventory")
+        version_digest = sha((version + "\n").encode())
+        check(hub["VERSION"] == remote["VERSION"] == version_digest, "Mixed firmware versions")
         library = z.read(libs[0])
+        record = APP / ("firmware/desktop.json" if desktop else "firmware/v4.0.3/review.json")
+        record_bytes = record.read_bytes().replace(b"\r\n", b"\n")
+        check(hub["bin/hub_daemon"].encode() in library and touch_digest.encode() in library
+              and (record_bytes in library or record_bytes.replace(b"\n", b"\r\n") in library),
+              "Compiled Hub and touchscreen pins differ from the packaged assets")
         segments = native(library, abi)
     return dict(file=path.name, size=len(blob), sha256=sha(blob), abi=abi, native_sha256=sha(library),
-                aligned_segments=segments, version=runtime.setup.VERSION, firmware=runtime.setup.HUB_VERSION,
-                runtime_sha256=sha(archive), hub_files=len(runtime.pins()), touchscreen_files=len(runtime.remote_pins()))
+                aligned_segments=segments, version=runtime.setup.VERSION, firmware=version,
+                runtime_sha256=sha(archive), hub_files=len(hub), touchscreen_files=len(remote))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--desktop-runtime", action="store_true", help="Expect the 4.0.2 desktop bundle")
     parser.add_argument("apk", nargs="+", type=Path)
-    for apk in parser.parse_args().apk:
-        print(json.dumps(verify(apk), indent=2))
+    args = parser.parse_args()
+    for apk in args.apk:
+        print(json.dumps(verify(apk, args.desktop_runtime), indent=2))

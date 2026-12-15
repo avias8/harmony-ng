@@ -85,7 +85,8 @@ fn run(mut request: Request, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 .join("Simulated Hub");
             let captured = fixture::capture(fixture::Case::Good, &dir, &mut notify)
                 .map_err(|e| ToolFailure::Failed(Problem::Backup(e)));
-            #[cfg(all(target_os = "android", feature = "lab"))]
+            #[cfg(target_os = "android")]
+            #[cfg(feature = "lab")]
             let captured = captured.and_then(|receipt| {
                 if selected.rehearsal == Some(Rehearsal::MissingCleanup) {
                     Err(ToolFailure::SavedWithoutCleanup { path: receipt.path().to_owned() })
