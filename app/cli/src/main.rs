@@ -829,7 +829,7 @@ fn hub_firmware(command: &FirmwareCommand, json: bool) -> Result<(), Error> {
                 if !json {
                     if let Some(total) = total.filter(|&t| t > 0) {
                         let pct = ((got * 100) / total) as usize;
-                        if pct != last_pct && (pct == 100 || pct % 10 == 0) {
+                        if pct != last_pct && (pct == 100 || pct.is_multiple_of(10)) {
                             eprint!("\rDownloading {}: {pct}%", dest.display());
                             let _ = io::stderr().flush();
                             last_pct = pct;
@@ -875,7 +875,7 @@ fn hub_firmware(command: &FirmwareCommand, json: bool) -> Result<(), Error> {
                     FlashStage::ResettingFs => eprintln!("Resetting USB filesystem..."),
                     FlashStage::Writing { image, sent, total } => {
                         let pct = sent * 100 / total.max(1);
-                        if pct != last_pct && (pct == 100 || pct % 10 == 0) {
+                        if pct != last_pct && (pct == 100 || pct.is_multiple_of(10)) {
                             eprint!("\rWriting {image}: {pct}%");
                             let _ = io::stderr().flush();
                             last_pct = pct;

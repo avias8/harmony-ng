@@ -49,6 +49,15 @@ def walkthrough(binary, output, case=None):
                         ["tesseract", path, "stdout", "--psm", "11"], text=True, timeout=12,
                         stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
                     found = words(page)
+                    if "simulatedhub" not in found:
+                        # The 12px amber preview pill in the top bar can be missed on dense
+                        # full-page OCR passes; upscale the header strip before checking it.
+                        header = subprocess.check_output(
+                            ["convert", path, "-crop", "904x80+0+0", "+repage", "-resize", "200%", "png:-"],
+                            timeout=10)
+                        found += words(subprocess.check_output(
+                            ["tesseract", "-", "stdout", "--psm", "11"], input=header, timeout=12,
+                            stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).decode())
                     if "simulatedhub" in found and all(words(text) in found for text in needles):
                         return found
                     assert time.monotonic() < until, f"Missing preview or text on {name}: {needles}\n{page}"
