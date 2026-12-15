@@ -64,6 +64,8 @@ typedef struct bt_ack_link {
 int bt_ack_start(const char *path);
 /* 1 while the running hub_btstack answers requests (it said HELLO and its process is alive) */
 int bt_ack_active(void);
+/* Live socket only, waits for the stack to apply the pairing mode. HTTP worker only. */
+bt_ack_state_t bt_ack_pairing(const char *device, const char *cmd);
 /* Called with every host's link on each change, from the reader thread; alive 0: hub_btstack
  * is gone (every bt_link device is unknown, API.md 13.2) */
 typedef void (*bt_ack_links_fn)(const bt_ack_link_t *links, int n, int alive);

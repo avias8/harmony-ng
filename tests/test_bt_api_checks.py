@@ -220,6 +220,8 @@ def main():
             st2, sv = hub.http_get("/api/services")
             check(st == 200 and os.path.exists(flag) and sv.get("bt_enabled") is False,
                   "off writes the supervisor's flag file and reports disabled", "%s %s" % (r, sv))
+            st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3"})
+            check(st == 503 and not r.get("pairing"), "disabled Bluetooth cannot report pairing success")
             st, r = hub.http_post("/api/bt-toggle", {"enable": True})
             st2, sv = hub.http_get("/api/services")
             check(st == 200 and not os.path.exists(flag) and sv.get("bt_enabled") is True,

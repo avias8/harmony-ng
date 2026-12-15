@@ -12,6 +12,9 @@ extern "C" {
 #endif
 
 const hci_transport_t * hci_transport_linux_instance(void);
+/* The controller's Command Complete reports the opcode and status, not the
+ * scan mask. Remember the actual write, which may lag the GAP request. */
+extern uint8_t hci_linux_scan_mask;
 void log_msg(const char *msg);
 void hub_bt_log_debug(const char *msg);
 bool is_debug_log_enabled(void);

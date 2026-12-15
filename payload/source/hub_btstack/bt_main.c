@@ -181,7 +181,6 @@ static void iac_send_if_pending(void) {
 
 static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     UNUSED(channel);
-    UNUSED(size);
     if (packet_type != HCI_EVENT_PACKET) return;
 
     /* the IAC write waits for a free command slot; any event may bring one */
@@ -189,10 +188,26 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
     uint8_t event = hci_event_packet_get_type(packet);
     switch (event) {
+        case HCI_EVENT_COMMAND_COMPLETE:
+            if (size >= 6 && hci_event_command_complete_get_command_opcode(packet) == HCI_OPCODE_HCI_WRITE_SCAN_ENABLE) {
+                bt_pair_scan_complete(hci_linux_scan_mask, packet[5]);
+            }
+            break;
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 log_msg("BTstack HCI state: WORKING");
                 s_iac_pending = true;
+                /* Controller initialization turns inquiry scan off. Never
+                 * inherit an old pairing window across an HCI restart. */
+                if (g_host_pairing) {
+                    pairing_timeout_cancel();
+                    bt_pin_pairing_end();
+                    g_host_pairing = false;
+                    g_pairing_new_key_valid = false;
+                    bt_pair_device[0] = 0;
+                    g_pairing_pages = BT_PAGES_ALL;
+                    bt_set_pairing_profile(BT_PROFILE_KEYBOARD);
+                }
 
                 // Classic GAP configuration: the served records' name and class (keyboard +
                 // pointing device with every page), set again on a controller that (re)started
@@ -673,18 +688,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                              bd_addr_to_str(conn_addr), cid);
                     log_msg(msg);
 
-                    FILE *pf = new_pairing ? fopen("/tmp/bt_pending_pair_device", "r") : NULL;
-                    if (pf) {
-                        char link_dev_id[64] = {0};
-                        if (fgets(link_dev_id, sizeof(link_dev_id), pf)) {
-                            char *nl = strpbrk(link_dev_id, "\r\n");
-                            if (nl) *nl = 0;
-                            if (link_dev_id[0]) {
-                                link_bt_device_to_addr(link_dev_id, bd_addr_to_str(conn_addr));
-                            }
-                        }
-                        fclose(pf);
-                        unlink("/tmp/bt_pending_pair_device");
+                    if (new_pairing && bt_pair_device[0]) {
+                        link_bt_device_to_addr(bt_pair_device, bd_addr_to_str(conn_addr));
+                        bt_pair_device[0] = 0;
                     }
 
                     /* every connection used to append the same address to the key file again */

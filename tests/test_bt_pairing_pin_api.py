@@ -8,11 +8,12 @@ Issue 294, hub_daemon's side of PIN pairing and the PS3 profile:
   nothing are 400); 503 while hub_btstack is not running; with it running "pin_reply <digits>"
   and {"cancel": true} "pin_cancel" are sent; a PIN while bt-status says no request waits is 409
 - a device command PS3:<hex> becomes PS3_DOWN / RELEASE / PS3 lines on the key pipe
-The daemon runs with --dry-run (its hub_btstack commands are printed). A short lived process
+The daemon runs with --dry-run and a private socket for pairing acknowledgements. A short lived process
 named hub_btstack stands in for a running one (hub_daemon finds it in /proc).
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
+from test_bt_ack import FakeBtstack as PairSocket  # noqa: E402
 from test_bt_api_checks import PIPE, open_pipe_reader, read_pipe  # noqa: E402
 from bt_status_seed import BT_STATUS_FILE, sample_text, remove_status  # noqa: E402
 
@@ -82,8 +84,14 @@ def log_len(log_path):
 def main():
     cfg = config_dir()
     log_path = os.path.join(cfg, "hub.log")
+    cmd, reply = os.path.join(cfg, "cmd.sock"), os.path.join(cfg, "reply.sock")
+    fake = PairSocket(cmd, reply)
+    fake.pair_answer = "ACK %s -"
     try:
-        with HubHarness(port=PORT, config_dir=cfg, log_path=log_path) as hub:
+        with HubHarness(port=PORT, config_dir=cfg, log_path=log_path,
+                        env={"HARMONY_TEST_BTSTACK_SOCK": cmd}, args=["--bt-reply-socket", reply]) as hub:
+            fake.hello(os.getpid())
+            time.sleep(0.1)
             print("[-] POST /api/bt-pairing profile")
             mark = log_len(log_path)
             st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "profile": "ps3"})
@@ -97,6 +105,7 @@ def main():
             check(st == 400, "an unknown profile: 400", str(st))
             time.sleep(0.3)
             sent = sent_since(log_path, mark)
+            sent.extend(s.split("\n", 1)[1].strip() for s in fake.take_cmds() if s.startswith("pair_req "))
             check("pair_host_on profile=ps3 Harmony Keyboard" in sent, "ps3: pair_host_on profile=ps3 <name>", str(sent))
             check("pair_host_on Living Room" in sent, "the keyboard keeps the old line", str(sent))
             check("pair_host_on Box pair_host_off" in sent and "pair_host_off" not in sent,
@@ -124,6 +133,7 @@ def main():
             check(st == 400, "connect with an unknown page: 400", str(st))
             time.sleep(0.3)
             sent = sent_since(log_path, mark)
+            sent.extend(s.split("\n", 1)[1].strip() for s in fake.take_cmds() if s.startswith("pair_req "))
             check("pair_host_on pages=media+mouse Den" in sent, "pair_host_on pages=media+mouse <name>", str(sent))
             check("pair_host_on Hall" in sent, "every page keeps the old line", str(sent))
             check("pair_host_on profile=keyboard pages=kbd+media+mouse pages=x TV" in sent,
@@ -177,6 +187,14 @@ def main():
                       "GET /api/remote-status reads the same long file (state %s, not idle)" % big["state"], "%s %s" % (st, r.get("state")))
                 remove_status()
 
+            stale = {"pid": 2147483647, "state": "ready", "host": {"pairing": True}, "pairing": True}
+            with open(BT_STATUS_FILE, "w") as f:
+                json.dump(stale, f)
+            st, r = hub.http_get("/api/bt-status")
+            check(st == 200 and r.get("state") == "stopped" and not r.get("running") and
+                  not r.get("pairing") and not r["host"]["pairing"], "dead stack cannot remain discoverable", str(r))
+            remove_status()
+
             print("[-] device command PS3:<hex>")
             # the key pipe, as test_bt_api_checks.py reads it (the mock root may hold it too)
             mock_pipe = os.path.join(hub.mock_dir, "bthid_input")
@@ -194,7 +212,7 @@ def main():
                             body["action"] = action
                         hub.http_post("/api/ir-send", body)
                         lines += read_pipe(fd, 0.4) + (read_pipe(mock_fd, 0.05) if mock_fd is not None else "")
-                    check(("TARGET %s\nPS3_DOWN 43\n" % PS3) in lines, "PS press: PS3_DOWN 43", repr(lines))
+                    check(re.search(r"TARGET %s req=[1-9][0-9]*\nPS3_DOWN 43\n" % PS3, lines), "PS press: PS3_DOWN 43", repr(lines))
                     check("RELEASE\n" in lines, "PS release: RELEASE", repr(lines))
                     check("PS3 5C\n" in lines, "Triangle (ps3:5c) tap: PS3 5C", repr(lines))
                     check("PS3 5C\n" in lines and "KEY Bad\n" in lines, "PS3:5cx is no code: sent by name", repr(lines))
@@ -205,6 +223,7 @@ def main():
                         os.close(mock_fd)
                         os.unlink(mock_pipe)
     finally:
+        fake.close()
         shutil.rmtree(cfg, ignore_errors=True)
     if failed:
         print("[-] test_bt_pairing_pin_api: %d failed" % failed)

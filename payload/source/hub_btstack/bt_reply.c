@@ -70,6 +70,13 @@ static void brq_reply_send(const char *line) {
     }
 }
 
+/* Independent of the current key-pipe request, including a retained wake key. */
+void bt_reply_pairing(uint32_t id, bool applied) {
+    char line[64];
+    snprintf(line, sizeof(line), applied ? "ACK %u -" : "NACK %u refused", (unsigned)id);
+    brq_reply_send(line);
+}
+
 unsigned bt_reply_sent_count(void) { return s_brq_sent; }
 unsigned bt_reply_lost_count(void) { return s_brq_lost; }
 

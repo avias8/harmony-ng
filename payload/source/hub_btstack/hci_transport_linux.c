@@ -91,6 +91,7 @@ static btstack_data_source_t hci_transport_linux_data_source;
 static uint8_t hci_packet_with_pre_buffer[HCI_INCOMING_PRE_BUFFER_SIZE + HCI_INCOMING_PACKET_BUFFER_SIZE + 1];
 static uint8_t * hci_packet = &hci_packet_with_pre_buffer[HCI_INCOMING_PRE_BUFFER_SIZE];
 static int hci_socket = -1;
+uint8_t hci_linux_scan_mask;
 
 static const hci_transport_config_linux_t * hci_transport_config_linux;
 
@@ -268,6 +269,10 @@ static int hci_transport_linux_send_packet(uint8_t packet_type, uint8_t * packet
         if (select(hci_socket + 1, NULL, &wfds, NULL, &tv) > 0) {
             written = write(hci_socket, buffer, buffer_size);
         }
+    }
+    if (written == (int)buffer_size && packet_type == HCI_COMMAND_DATA_PACKET && size == 4 &&
+        little_endian_read_16(packet, 0) == HCI_OPCODE_HCI_WRITE_SCAN_ENABLE) {
+        hci_linux_scan_mask = packet[3];
     }
     if (written < 0) {
         fprintf(stderr, "[hci_transport_linux] Write failed (type=%u, len=%d): %s\n",

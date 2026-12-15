@@ -5,6 +5,7 @@
 #include "ha_bridge.h"
 #include "config_store.h"
 #include "bt_common.h"
+#include "bt_ack.h"
 #include "hub_mqtt.h"
 #include "cJSON.h"
 #include "remote_slots.h"
@@ -1101,8 +1102,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             cJSON *jt = cJSON_GetObjectItem(params, "targetDev");
             if (!jt) jt = cJSON_GetObjectItem(params, "deviceId");
             if (jt) {
-                if (cJSON_IsString(jt) && jt->valuestring[0]) strncpy(target_dev, jt->valuestring, sizeof(target_dev) - 1);
-                else if (cJSON_IsNumber(jt)) snprintf(target_dev, sizeof(target_dev), "%ld", (long)jt->valuedouble);
+                if (cJSON_IsString(jt) && strlen(jt->valuestring) < sizeof(target_dev)) {
+                    strcpy(target_dev, jt->valuestring);
+                } else if (cJSON_IsNumber(jt)) snprintf(target_dev, sizeof(target_dev), "%ld", (long)jt->valuedouble);
             }
             cJSON_Delete(params);
         }
@@ -1125,14 +1127,15 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
-        if (enable && target_dev[0]) {
-            FILE *pf = fopen("/tmp/bt_pending_pair_device", "w");
-            if (pf) {
-                fprintf(pf, "%s\n", target_dev);
-                fclose(pf);
-            }
-        } else if (!enable) {
-            unlink("/tmp/bt_pending_pair_device");
+        if (!hub_bt_pipe_value_ok(target_dev)) {
+            send_json_error(client_fd, 400, "Invalid Bluetooth pairing target");
+            close(client_fd);
+            return 1;
+        }
+        if (access(config_store_path("bt_disabled.conf"), F_OK) == 0) {
+            send_json_error(client_fd, 503, "Bluetooth is disabled. Enable it before pairing.");
+            close(client_fd);
+            return 1;
         }
         char pipe_cmd[160];
         /* hub_btstack reads each option once before the name: a name that starts like one
@@ -1145,7 +1148,26 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         else if (enable && pages_rc > 0 && pages_bits != 7) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on pages=%s %s\n", pages, name);
         else if (enable) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on %s\n", name);
         else snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_off\n");
-        hub_send_btstack_cmd(pipe_cmd);
+        int simulate = g_dry_run;
+#ifdef TEST_HARNESS
+        /* Only the host harness can route live requests to its private test socket. */
+        const char *test_socket = getenv("HARMONY_TEST_BTSTACK_SOCK");
+        if (test_socket && test_socket[0]) simulate = 0;
+#endif
+        if (simulate) {
+            send_json_error(client_fd, 503, "Bluetooth pairing is unavailable in dry run.");
+            close(client_fd);
+            return 1;
+        }
+        bt_ack_state_t result = bt_ack_pairing(enable ? target_dev : "", pipe_cmd);
+        if (result != BT_ACK_ACKED) {
+            send_json_error(client_fd, 503,
+                result == BT_ACK_PENDING ? "Bluetooth did not confirm pairing mode. Refresh Bluetooth status." :
+                result == BT_ACK_NACKED ? "Bluetooth radio is not ready. Retry after it starts." :
+                "BTstack is unavailable. Check Bluetooth status and the Hub daemon log.");
+            close(client_fd);
+            return 1;
+        }
         cJSON *st = cJSON_CreateObject();
         cJSON_AddBoolToObject(st, "ok", 1);
         cJSON_AddBoolToObject(st, "pairing", enable);

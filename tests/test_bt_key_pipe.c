@@ -242,6 +242,8 @@ void bt_bdr_pair_start(void) { record("bdr_pair"); }
 void bt_bdr_forget(void) { record("bdr_forget"); }
 #include "../payload/source/hub_btstack/bt_ps3.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
+#define HCI_STATE_WORKING 2
+static int hci_get_state(void) { return HCI_STATE_WORKING; }
 #include "../payload/source/hub_btstack/bt_cmd.c"
 #include "../payload/source/hub_btstack/bt_reply.c"
 

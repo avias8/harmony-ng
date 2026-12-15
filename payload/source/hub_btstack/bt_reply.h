@@ -64,6 +64,7 @@ extern void (*bt_reply_log)(const char *msg);
 void bt_reply_init(void);
 /* link_sync from hub_daemon: HELLO with every host's link as last sent */
 void bt_reply_hello(void);
+void bt_reply_pairing(uint32_t id, bool applied);
 
 /* The limits of BT_REQ_MAX_MS and BT_REQ_WAKE_MAX_MS: run from the 100 ms command poll timer */
 void bt_req_tick(void);

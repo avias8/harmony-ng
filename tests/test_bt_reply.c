@@ -434,6 +434,53 @@ static void test_replies(void) {
     bt_reply_clock = bt_reply_mono_ms;
 }
 
+static void test_pairing_requests(void) {
+    char got[2048];
+    rx_all(got, sizeof(got));
+    bt_reply_clock = fake_clock;
+    s_clock_ms = 1000;
+    char expired[] = "pair_req 21 900 3\npair_host_on Harmony Keyboard\n";
+    char starting[] = "pair_req 22 2000 3\npair_host_on Harmony Keyboard\n";
+    char start[] = "pair_req 23 2000 3\npair_host_on Harmony Keyboard\n";
+    char stop[] = "pair_req 24 2000 \npair_host_off\n";
+    pairing_request(expired);
+    fake_hci_state = HCI_STATE_WORKING + 1;
+    pairing_request(starting);
+    rx_all(got, sizeof(got));
+    CHECK(strstr(got, "NACK 21 refused") && strstr(got, "NACK 22 refused") &&
+          !g_host_pairing && !bt_pair_device[0], "late or pre-HCI commands cannot open a pairing window");
+    fake_hci_state = HCI_STATE_WORKING;
+    char refused[] = "pair_req 25 2000 3\npair_host_on Probe\n";
+    pairing_request(refused);
+    bt_pair_scan_complete(3, 0x0c);
+    rx_all(got, sizeof(got));
+    CHECK(strstr(got, "NACK 25 refused") && !g_host_pairing && !bt_pair_device[0],
+          "controller refusal closes the pairing window and rejects the request");
+    pairing_request(start);
+    bt_pair_scan_complete(2, 0);
+    rx_all(got, sizeof(got));
+    CHECK(!bt_pair_confirmed() && !strstr(got, "ACK 23"), "no early ACK on the wrong scan mask");
+    bt_pair_scan_complete(3, 0);
+    rx_all(got, sizeof(got));
+    CHECK(strstr(got, "ACK 23 -") && g_host_pairing && !strcmp(bt_pair_device, "3"),
+          "live pairing ACK has the device in the same request");
+    pairing_request(stop);
+    bt_pair_scan_complete(2, 0);
+    rx_all(got, sizeof(got));
+    CHECK(strstr(got, "ACK 24 -") && !g_host_pairing && !bt_pair_device[0], "stop ACK clears the target");
+    char stalled[] = "pair_req 26 2000 7\npair_host_on Stall\n";
+    pairing_request(stalled);
+    s_clock_ms = 2100;
+    btstack_timer_source_t timer = {0};
+    cmd_poll_timeout(&timer);
+    btstack_run_loop_remove_timer(&timer);
+    bt_pair_scan_complete(3, 0);
+    rx_all(got, sizeof(got));
+    CHECK(strstr(got, "NACK 26 refused") && !bt_pair_confirmed() && !bt_pair_device[0],
+          "a missing controller reply rolls back and a late completion cannot reopen the window");
+    bt_reply_clock = bt_reply_mono_ms;
+}
+
 static void test_links(void) {
     char got[2048];
     printf("[-] link events\n");
@@ -557,6 +604,7 @@ int main(void) {
     rx_open();
     poll_bthid_fifo(); /* opens the pipe */
     test_replies();
+    test_pairing_requests();
     test_links();
     test_no_daemon();
     rx_close();

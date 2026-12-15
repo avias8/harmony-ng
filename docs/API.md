@@ -2432,6 +2432,26 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
 - **Error `400`**: `"enable": true` without a target device
   (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`
   and `ps3`, or `pages` that is not a non-empty array of `keyboard`, `media`, `mouse`.
+- **Error `503`** when Bluetooth is disabled, the stack is unavailable, the controller
+  is still starting, or a mode change fails or goes unconfirmed. Refresh `GET /api/bt-status`
+  before retrying. A stopped stack reports pairing off even if its last status file said otherwise.
+
+The fork's 4.0.4 pairing path sends the target and command together over the live socket.
+A mode change waits for the controller's Write Scan Enable completion. An expired request
+cannot open a pairing window after a stack restart. Success confirms pairing mode only.
+Check the host list to see whether the intended host completed pairing.
+
+#### Diagnosing a missing Harmony Keyboard
+
+1. Select the intended device and the keyboard profile. Start an accessory search on the
+   host, enable pairing and refresh Bluetooth status during the 180-second window.
+2. If `running` is false, check `GET /api/services` for `bt_enabled`. When enabled, look
+   for the latest Bluetooth lines in `GET /api/logs?source=daemon`. They distinguish a missing
+   radio response at both speeds, missing factory files, unavailable Wi-Fi address, failed
+   settings load, serial attachment failure and a missing `hci0` after attachment.
+3. If the stack runs but pairing fails, check `GET /api/logs?source=btstack` for controller
+   errors. If pairing is active, scan from a second device without pairing it. Record which
+   devices see the keyboard. Share only relevant log lines with addresses and names removed.
 
 ### 6.2a Pairing PIN
 #### `POST /api/bt-pairing-pin`

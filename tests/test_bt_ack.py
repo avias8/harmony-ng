@@ -70,6 +70,7 @@ class FakeBtstack:
         self.out = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.lines = []
         self.cmds = []
+        self.pair_answer = None
         self.answer = None  # function(req_id, target, line) -> reply line or None
         self.seq = 0
         self.stop = False
@@ -96,6 +97,8 @@ class FakeBtstack:
                 data, _ = self.cmd.recvfrom(512)
                 with self.lock:
                     self.cmds.append(data.decode())
+                if data.startswith(b"pair_req ") and self.pair_answer:
+                    self.send(self.pair_answer % data.split()[1].decode())
             except (socket.timeout, OSError):
                 pass
             if self.pipe_fd is None:
@@ -291,6 +294,9 @@ def main():
         check("bt_ack" in snap.get("hub", {}).get("capabilities", []), "and in the snapshot's hub.capabilities")
         ws.close()
 
+        pairing = {"enable": True, "deviceId": "3"}
+        st, r = hub.http_post("/api/bt-pairing", pairing)
+        check(st == 503 and not r.get("pairing"), "no live stack: no pairing success", str(r))
         print("[-] an older hub_btstack (no HELLO)")
         time.sleep(0.3)
         check("link_sync" in fake.take_cmds(), "hub_daemon asks a running hub_btstack for its links at start")
@@ -502,6 +508,24 @@ def main():
         fake.link_gone(BOX)
         e = wait_power(hub, "unknown", 2)
         check(e and e.get("power") == "unknown", "LINK_GONE (the host forgotten): unknown", str(e))
+        st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3\npair_host_off"})
+        check(st == 400, "a line break in the target is refused")
+        st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3" * 64})
+        check(st == 400, "an overlong device ID cannot silently select another target")
+        fake.pair_answer = "NACK %s refused"
+        st, r = hub.http_post("/api/bt-pairing", pairing)
+        check(st == 503 and not r.get("pairing"), "HCI not ready: no pairing success", str(r))
+        fake.pair_answer = None
+        st, r = hub.http_post("/api/bt-pairing", pairing)
+        check(st == 503 and not r.get("pairing"), "no reply: no pairing success", str(r))
+        fake.pair_answer = "ACK %s -"
+        st, r = hub.http_post("/api/bt-pairing", pairing)
+        check(st == 200 and r.get("pairing") and any(
+            s.endswith(" 3\npair_host_on Harmony Keyboard\n") for s in fake.take_cmds()),
+            "pairing acknowledged with its target and name", str(r))
+        st, r = hub.http_post("/api/bt-pairing", {"enable": False})
+        check(st == 200 and r.get("pairing") is False, "pairing stop acknowledged", str(r))
+
         hub.stop()
     finally:
         if fake:

@@ -92,6 +92,41 @@ void pairing_timeout_cancel(void) {
     btstack_run_loop_remove_timer(&g_pairing_timer);
 }
 
+char bt_pair_device[64];
+static uint32_t s_pair_req, s_pair_deadline_ms;
+static bool s_pair_enabling;
+
+bool bt_pair_confirmed(void) {
+    return g_host_pairing && !s_pair_req;
+}
+
+static void finish_pair_request(bool success) {
+    uint32_t id = s_pair_req;
+    if (!id) return;
+    s_pair_req = 0;
+    if (!success && s_pair_enabling && g_host_pairing) {
+        pairing_mode_off("controller did not confirm inquiry scan");
+    } else if (success && s_pair_enabling) {
+        update_status(app_state == APP_READY ? "ready" : "standby");
+        update_bthid_status();
+    }
+    bt_reply_pairing(id, success);
+}
+
+/* BTstack's synthetic scan-mode event also fires for a failed write. Only
+ * Command Complete confirms that the controller accepted the requested bits. */
+void bt_pair_scan_complete(uint8_t mask, uint8_t status) {
+    if (!s_pair_req || ((mask & 1) != 0) != s_pair_enabling) return;
+    bool ok = status == 0 && (!s_pair_enabling || (mask & 2)) &&
+              g_host_pairing == s_pair_enabling && (int32_t)(s_pair_deadline_ms - bt_reply_clock()) > 0;
+    if (status) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "HCI Write Scan Enable (0x%02x) failed: status 0x%02x", mask, status);
+        log_msg(msg);
+    }
+    finish_pair_request(ok);
+}
+
 /* Leave pairing mode: not discoverable, drop the pending device link, and reconnect the
  * host that pairing mode disconnected if an activity is running. */
 void pairing_mode_off(const char *reason) {
@@ -102,7 +137,7 @@ void pairing_mode_off(const char *reason) {
     g_pairing_pages = BT_PAGES_ALL;
     bt_set_pairing_profile(BT_PROFILE_KEYBOARD);
     /* A pairing that never happened must not link its device to the next host that connects */
-    unlink("/tmp/bt_pending_pair_device");
+    bt_pair_device[0] = 0;
     char msg[128];
     snprintf(msg, sizeof(msg), "Classic HID Host pairing disabled (%s)", reason);
     log_msg(msg);
@@ -661,6 +696,7 @@ void execute_btstack_cmd(const char *cmd_in) {
         while (*addr_str == ' ') addr_str++;
         start_user_pair(addr_str);
     } else if (strncasecmp(cmd, "pair_host_on", 12) == 0) {
+        bt_pair_device[0] = 0;
         stop_host_reconnect();
         /* Disconnect the hosts the way disconnect_host does: close the HID channels and let the
          * close events update g_hosts[]. Tearing the ACL link down at once (gap_disconnect) and
@@ -913,6 +949,40 @@ void execute_btstack_cmd(const char *cmd_in) {
     }
 }
 
+/* pair_req <id> <monotonic deadline ms> <device>\n<command>. Only the
+ * datagram socket accepts these. A restart cannot replay a file or inherit
+ * a target belonging to an earlier pairing. */
+static void pairing_request(char *buf) {
+    unsigned id, deadline;
+    int offset = 0;
+    if (sscanf(buf, "pair_req %u %u%n", &id, &deadline, &offset) != 2 || !id || buf[offset] != ' ') return;
+    char *device = buf + offset + 1;
+    char *cmd = strchr(device, '\n');
+    if (!cmd) return;
+    *cmd++ = 0;
+    bool enable = strncmp(cmd, "pair_host_on ", 13) == 0;
+    if ((enable ? !device[0] : strcmp(cmd, "pair_host_off\n") != 0) ||
+        strlen(device) >= sizeof(bt_pair_device) || strlen(cmd) >= 128 ||
+        (int32_t)(deadline - bt_reply_clock()) <= 0 || hci_get_state() != HCI_STATE_WORKING) {
+        bt_reply_pairing(id, false);
+        return;
+    }
+    if (s_pair_req) {
+        bt_reply_pairing(id, false);
+        return;
+    }
+    /* GAP does not send a second Write Scan Enable for an unchanged mode. */
+    bool changed = g_host_pairing != enable;
+    if (changed) {
+        s_pair_req = id;
+        s_pair_enabling = enable;
+        s_pair_deadline_ms = deadline;
+    }
+    execute_btstack_cmd(cmd);
+    if (enable && g_host_pairing) strcpy(bt_pair_device, device);
+    if (!changed) bt_reply_pairing(id, g_host_pairing == enable);
+}
+
 static void cmd_sock_process(btstack_data_source_t *ds, btstack_data_source_callback_type_t callback_type) {
     (void)ds;
     if (callback_type == DATA_SOURCE_CALLBACK_READ && g_cmd_sock_fd >= 0) {
@@ -920,7 +990,8 @@ static void cmd_sock_process(btstack_data_source_t *ds, btstack_data_source_call
         ssize_t n = recvfrom(g_cmd_sock_fd, buf, sizeof(buf) - 1, 0, NULL, NULL);
         if (n > 0) {
             buf[n] = 0;
-            execute_btstack_cmd(buf);
+            if (strncmp(buf, "pair_req ", 9) == 0) pairing_request(buf);
+            else execute_btstack_cmd(buf);
         }
     }
 }
@@ -1006,6 +1077,10 @@ void cmd_poll_timeout(btstack_timer_source_t *ts) {
     }
     bt_bdr_poll();
     check_command_file();
+    if (s_pair_req && (int32_t)(s_pair_deadline_ms - bt_reply_clock()) <= 0) {
+        log_msg("Timed out waiting for HCI Write Scan Enable");
+        finish_pair_request(false);
+    }
     bt_req_tick(); /* the time limits of the requests (bt_reply.h) */
     btstack_run_loop_remove_timer(ts);
     btstack_run_loop_set_timer(ts, 100);

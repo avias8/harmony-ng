@@ -2675,7 +2675,7 @@ paths:
               profile: keyboard
       responses:
         '200':
-          description: Pairing mode toggled
+          description: Pairing mode confirmed by the live Bluetooth stack. The host still needs to pair.
           content:
             application/json:
               example:
@@ -2684,6 +2684,8 @@ paths:
                 profile: keyboard
         '400':
           description: enable true without a device (Target device is required for Bluetooth pairing), a profile other than keyboard and ps3, or pages not a non-empty array of keyboard, media, mouse
+        '503':
+          description: Bluetooth is disabled or unavailable, or the controller did not confirm the mode change. Refresh Bluetooth status before retrying.
 
   /api/bt-bd-remote:
     post:

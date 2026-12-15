@@ -10,6 +10,10 @@ extern "C" {
 
 extern btstack_timer_source_t cmd_poll_timer;
 
+/* Owned by the run loop, only used on a new pairing. */
+extern char bt_pair_device[64];
+void bt_pair_scan_complete(uint8_t mask, uint8_t status);
+bool bt_pair_confirmed(void);
 void execute_btstack_cmd(const char *cmd_in);
 void poll_bthid_fifo(void);
 void init_cmd_socket(void);

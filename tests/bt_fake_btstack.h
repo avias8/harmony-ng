@@ -238,7 +238,8 @@ uint8_t hid_device_connect(uint8_t *addr, uint16_t *cid) {
     *cid = 0x50;
     return s_connect_status;
 }
-int hci_get_state(void) { return HCI_STATE_WORKING; }
+static int fake_hci_state = HCI_STATE_WORKING;
+int hci_get_state(void) { return fake_hci_state; }
 const char *bd_addr_to_str(const uint8_t *a) {
     static char b[4][18];
     static int i;

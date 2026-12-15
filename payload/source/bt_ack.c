@@ -264,20 +264,44 @@ static const char *btstack_sock_path(void) {
     return HUB_BTSTACK_SOCK;
 }
 
+static int send_live(const char *line) {
+    int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return 0;
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    strncpy(sun.sun_path, btstack_sock_path(), sizeof(sun.sun_path) - 1);
+    size_t len = strlen(line);
+    ssize_t sent = sendto(s, line, len, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&sun, sizeof(sun));
+    close(s);
+    return sent == (ssize_t)len;
+}
+
 /* link_sync to hub_btstack: HELLO with every host's link comes back. Reader thread only, never
  * under s_lock. A send that fails (its socket full or not there) keeps the wish: it is tried again
  * a second later. */
 static void send_sync(long long now) {
     s_sync_ms = now;
-    int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    if (s < 0) return;
-    struct sockaddr_un sun;
-    memset(&sun, 0, sizeof(sun));
-    sun.sun_family = AF_UNIX;
-    strncpy(sun.sun_path, btstack_sock_path(), sizeof(sun.sun_path) - 1);
-    /* an older hub_btstack ignores the word */
-    if (sendto(s, "link_sync", 9, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&sun, sizeof(sun)) == 9) s_sync_wanted = 0;
-    close(s);
+    if (send_live("link_sync")) s_sync_wanted = 0;
+}
+
+/* The device and command travel together, never via the file fallback. The
+ * deadline prevents a stalled command loop from opening a late pairing window. */
+bt_ack_state_t bt_ack_pairing(const char *device, const char *cmd) {
+    bt_ack_track_begin();
+    uint32_t id = bt_ack_begin("pairing", 0);
+    bt_ack_track_end();
+    if (!id) return BT_ACK_GONE;
+    char line[256];
+    int len = snprintf(line, sizeof(line), "pair_req %u %u %s\n%s", (unsigned)id,
+                       (unsigned)(mono_ms() + 1000), device, cmd);
+    if (len <= 0 || len >= (int)sizeof(line) || !send_live(line)) {
+        bt_ack_cancel(id);
+        return BT_ACK_GONE;
+    }
+    bt_ack_state_t state = bt_ack_wait(id, 1250, NULL);
+    bt_ack_release(id);
+    return state;
 }
 
 static int end_code(const char *s) {

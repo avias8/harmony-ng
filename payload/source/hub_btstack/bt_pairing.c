@@ -343,7 +343,7 @@ void update_bthid_status(void) {
     cJSON_AddNumberToObject(root, "pid", (double)getpid());
     cJSON_AddNumberToObject(root, "updated", (double)time(NULL));
     bool any_conn = is_any_host_connected();
-    cJSON_AddStringToObject(root, "state", any_conn ? "listening" : (g_host_pairing ? "pairing" : "waiting_host"));
+    cJSON_AddStringToObject(root, "state", any_conn ? "listening" : (bt_pair_confirmed() ? "pairing" : "waiting_host"));
     host_conn_t *ah = (g_active_host_idx >= 0 && g_active_host_idx < MAX_HOST_CONNS) ? &g_hosts[g_active_host_idx] : NULL;
     /* hub_daemon and bt_reconnect.sh read "listening" plus a matching "target" as "this host is
      * connected", so name the chosen host only while it really is */
@@ -389,7 +389,7 @@ void update_status(const char *state_str) {
     snprintf(v.host_addr, sizeof(v.host_addr), "%s",
              ah ? bd_addr_to_str(ah->addr) : (g_host_connected ? bd_addr_to_str(g_host_addr) : ""));
     v.host_name = (ah && ah->name[0]) ? ah->name : g_host_name;
-    v.host_pairing = g_host_pairing;
+    v.host_pairing = bt_pair_confirmed();
     v.pin_state = pin_state_name(pin_state());
     v.pin_name = "";
     v.pin_reason = pin_reason_name(pin_state_reason());

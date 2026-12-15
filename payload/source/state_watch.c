@@ -262,6 +262,16 @@ void bt_status_normalize(cJSON *bt) {
         }
         cJSON_AddBoolToObject(bt, "connected", connected);
     }
+    /* A killed stack can leave the last pairing window in its status file.
+     * Clients read both the nested and the top-level indicator. */
+    if (cJSON_IsFalse(cJSON_GetObjectItem(bt, "running"))) {
+        cJSON_DeleteItemFromObject(bt, "state");
+        cJSON_AddStringToObject(bt, "state", "stopped");
+        cJSON_DeleteItemFromObject(bt, "pairing");
+        cJSON_AddBoolToObject(bt, "pairing", 0);
+        cJSON *last = cJSON_GetObjectItem(bt, "host");
+        if (cJSON_GetObjectItem(last, "pairing")) cJSON_ReplaceItemInObject(last, "pairing", cJSON_CreateFalse());
+    }
     if (!cJSON_GetObjectItem(bt, "pairing")) {
         cJSON_AddBoolToObject(bt, "pairing", cJSON_IsTrue(cJSON_GetObjectItem(host, "pairing")));
     }
