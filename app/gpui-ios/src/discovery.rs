@@ -6,11 +6,11 @@
 //! steps each run against a deadline, driven by `poll` on the service socket.
 
 use std::collections::HashMap;
-#[cfg(any(not(target_os = "android"),test))]
+#[cfg(target_vendor = "apple")]
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-#[cfg(any(not(target_os = "android"),test))]
+#[cfg(target_vendor = "apple")]
 use std::net::Ipv4Addr;
-#[cfg(any(not(target_os = "android"),test))]
+#[cfg(target_vendor = "apple")]
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -43,7 +43,7 @@ pub fn identity(value: &str) -> bool {
 }
 
 impl MemoryHint {
-    #[cfg(any(not(target_os = "android"),test))]
+    #[cfg(any(target_vendor = "apple", test))]
     fn new(txt: &HashMap<String, String>, now: Instant) -> Self {
         Self {
             id: txt.get("id").filter(|v| identity(v)).cloned(),
@@ -179,11 +179,36 @@ pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
     }).collect())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(any(target_vendor = "apple", test))]
+/// TXT rdata: length-prefixed `key=value` strings (RFC 6763 section 6).
+pub(crate) fn parse_txt(mut bytes: &[u8]) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    while let Some((&len, rest)) = bytes.split_first() {
+        if len as usize > rest.len() {
+            map.remove("ram_mb");
+            map.remove("id");
+            break;
+        }
+        let len = len as usize;
+        let (entry, tail) = rest.split_at(len);
+        bytes = tail;
+        let entry = String::from_utf8_lossy(entry);
+        let (k, v) = entry.split_once('=').unwrap_or((&entry, ""));
+        if !k.is_empty() {
+            let key = k.to_ascii_lowercase();
+            if matches!(key.as_str(), "ram_mb" | "id") && map.contains_key(&key) {
+                map.insert(key, String::new());
+                continue;
+            }
+            map.entry(key).or_insert_with(|| v.to_string());
+        }
+    }
+    map
+}
+
+#[cfg(target_vendor = "apple")]
 pub use bonjour::discover;
-#[cfg(any(not(target_os = "android"),test))]
-pub(crate) use bonjour::parse_txt;
-#[cfg(any(not(target_os = "android"),test))]
+#[cfg(target_vendor = "apple")]
 mod bonjour {
 use super::*;
 type DNSServiceRef = *mut c_void;
@@ -394,32 +419,6 @@ extern "C" fn on_addr(
         let sin = unsafe { &*(addr as *const libc::sockaddr_in) };
         *state = Some(Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr)));
     }
-}
-
-/// TXT rdata: length-prefixed `key=value` strings (RFC 6763 section 6).
-pub(crate) fn parse_txt(mut bytes: &[u8]) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    while let Some((&len, rest)) = bytes.split_first() {
-        if len as usize > rest.len() {
-            map.remove("ram_mb");
-            map.remove("id");
-            break;
-        }
-        let len = len as usize;
-        let (entry, tail) = rest.split_at(len);
-        bytes = tail;
-        let entry = String::from_utf8_lossy(entry);
-        let (k, v) = entry.split_once('=').unwrap_or((&entry, ""));
-        if !k.is_empty() {
-            let key = k.to_ascii_lowercase();
-            if matches!(key.as_str(), "ram_mb" | "id") && map.contains_key(&key) {
-                map.insert(key, String::new());
-                continue;
-            }
-            map.entry(key).or_insert_with(|| v.to_string());
-        }
-    }
-    map
 }
 
 /// Browses `_harmony-ng._tcp` for most of `timeout`, then resolves each Hub found.

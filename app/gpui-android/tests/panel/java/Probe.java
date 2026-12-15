@@ -4,6 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.provider.MediaStore;
+import android.net.Uri;
 import android.graphics.Bitmap;
 import android.os.*;
 import android.view.*;
@@ -18,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 /** A separate, locally signed test APK. Capture the panel only, never headset passthrough. */
 public final class Probe extends Instrumentation {
     private Bundle args;
+    private Uri testDocument;
+    private ActivityMonitor picker;
     @Override public void onCreate(Bundle b) { args = b; start(); }
 
     @Override public void onStart() {
@@ -42,6 +49,16 @@ public final class Probe extends Instrumentation {
                     case "tab": sendKeyDownUpSync(KeyEvent.KEYCODE_TAB); Thread.sleep(380); break;
                     case "enter": sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER); Thread.sleep(380); break;
                     case "vault": verifyVault(a); break;
+                    case "document": document(a, parts[1]); break;
+                    case "picked":
+                        if (picker == null || picker.getHits() != 1) throw new IOException("No picker request");
+                        removeMonitor(picker);
+                        picker = null;
+                        java.lang.reflect.Field pending = a.getClass().getDeclaredField("document");
+                        pending.setAccessible(true);
+                        for (int i=0; i<50 && pending.getLong(a)!=0; i++) Thread.sleep(100);
+                        if (pending.getLong(a)!=0) throw new IOException("Picker result did not arrive");
+                        break;
                     case "text": edit(a,parts[1]); break;
                     case "tap": gesture(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), 0, 0); break;
                     case "drag": gesture(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
@@ -50,22 +67,67 @@ public final class Probe extends Instrumentation {
                     default: throw new IllegalArgumentException("Unknown step");
                 }
             }
+            deleteDocument();
             finish(Activity.RESULT_OK, result);
         } catch (Throwable e) {
+            deleteDocument();
             result.putString("Error", android.util.Log.getStackTraceString(e));
             finish(Activity.RESULT_CANCELED, result);
         }
     }
 
-    private static View labeled(View view, String label) {
+    private void deleteDocument() {
+        if (testDocument != null) {
+            getTargetContext().getContentResolver().delete(testDocument, null, null);
+            testDocument = null;
+        }
+    }
+
+    // Stub only the picker UI. The app still has to issue a storage access intent,
+    // read the resulting content URI, validate bytes and ask for confirmation.
+    private void document(Activity a, String fixture) throws Exception {
+        if (!a.getPackageName().endsWith(".lab") || picker != null)
+            throw new IOException("Document test is lab-only");
+        boolean save = fixture.equals("save");
+        boolean restore = fixture.equals("restore");
+        if (!restore) {
+            deleteDocument();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, "hng-lab-" + java.util.UUID.randomUUID()
+                + (save ? ".zip" : ".json"));
+            values.put(MediaStore.MediaColumns.MIME_TYPE, save ? "application/zip" : "application/json");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            ContentResolver resolver = a.getContentResolver();
+            testDocument = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (testDocument == null) throw new IOException("No local document");
+            if (!save) {
+                String json = fixture.equals("ir")
+                    ? "{\"commands\":[{\"name\":\"Power\",\"raw\":\"0000 006d 0000 0001 0015 00ad\",\"plugin\":\"ignored\",\"deviceId\":\"9\"},"
+                        + "{\"name\":\"Mute\",\"raw\":\"0000 006D 0001 0000 0010 0020\"},"
+                        + "{\"name\":\"Bad\",\"raw\":\"1234\"}]}" : "{";
+                try (OutputStream output = resolver.openOutputStream(testDocument)) {
+                    output.write(json.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+        }
+        if (testDocument == null) throw new IOException("No saved test document");
+        IntentFilter filter = new IntentFilter(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        picker = addMonitor(filter, new ActivityResult(Activity.RESULT_OK,
+            new Intent().setData(testDocument)), true);
+    }
+
+    private static View labeled(View view, String label, boolean exact) {
         CharSequence name = view.getContentDescription();
         if (view.isShown() && view.getWidth() > 0 && name != null
+                && (!exact || name.length() == label.length())
                 && name.toString().toLowerCase(java.util.Locale.ROOT)
                     .startsWith(label.toLowerCase(java.util.Locale.ROOT))) return view;
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i=0; i<group.getChildCount(); i++) {
-                View result = labeled(group.getChildAt(i), label);
+                View result = labeled(group.getChildAt(i), label, exact);
                 if (result != null) return result;
             }
         }
@@ -78,7 +140,8 @@ public final class Probe extends Instrumentation {
         boolean[] ok = new boolean[1];
         for (int attempt=0; attempt<48; attempt++) {
             runOnMainSync(() -> {
-                View target = labeled(a.getWindow().getDecorView(), label);
+                View target = labeled(a.getWindow().getDecorView(), label, true);
+                if (target == null) target = labeled(a.getWindow().getDecorView(), label, false);
                 if (target == null || !a.hasWindowFocus()) return;
                 android.view.accessibility.AccessibilityNodeInfo info = target.createAccessibilityNodeInfo();
                 if (!info.isVisibleToUser()) return;
@@ -119,6 +182,9 @@ public final class Probe extends Instrumentation {
             case "search": text = "Home"; break;
             case "apple": text = "Apple"; break;
             case "pin": text = "1234"; break;
+            case "player": text = "192.0.2.45"; break;
+            case "matter": text = "MT:Y.K9042C00KA0648G00"; break;
+            case "name": text = "Fictional player"; break;
             case "unicode": text = "Café こんにちは"; break;
             case "user": text = "alex"; break;
             case "fixture": text = "demo"; break;

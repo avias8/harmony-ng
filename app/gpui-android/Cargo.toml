@@ -39,6 +39,14 @@ hng-companion = { path = "companion", optional = true }
 gpui_platform = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
 gpui_platform_android = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
 
+[target.'cfg(not(target_os = "android"))'.dev-dependencies]
+hng-remotes = { path = "../remotes" }
+hng-input-editor = { path = "../input-editor" }
+log = "0.4"
+async-channel = "2"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+ureq = { version = "3.6", default-features = false, features = ["json"] }
+
 [profile.dev]
 debug = 0
 strip = "debuginfo"

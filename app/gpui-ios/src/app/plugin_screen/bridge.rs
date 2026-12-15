@@ -174,7 +174,11 @@ impl Recovery {
         let no_codes = hng_plugins::text::no_codes(hng_plugins::text::Device::Phone);
         card()
             .child(row_title(hng_plugins::text::SETUP_CODE))
-            .child(ui::subtitle(no_codes.detail))
+            .child(ui::subtitle(if cfg!(target_os = "android") {
+                "In Harmony-NG Setup, open Matter for this Hub using its owner key. Setup shows the QR and manual codes.".to_owned()
+            } else {
+                no_codes.detail.to_string()
+            }))
             .child(ui::subtitle(
                 if cfg!(target_os = "android") {
                     "Enter the bridge setup text (MT:…) to see the QR and manual codes, or enter the 11-digit code."

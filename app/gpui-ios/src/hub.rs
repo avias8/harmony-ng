@@ -95,6 +95,10 @@ pub struct Hub {
 #[path = "../../gpui-android/companion/access.rs"]
 mod android_access;
 
+#[cfg(any(target_os = "android", all(test, not(target_vendor = "apple"))))]
+#[path = "../../gpui-android/companion/updates.rs"]
+mod android_updates;
+
 #[path = "../../companion_ram.rs"]
 mod ram;
 
@@ -792,6 +796,10 @@ impl UpdateStatus {
 
     /// A release this phone can install: newer by the Hub's rule, and an online update.
     pub fn installable(&self) -> bool {
+        #[cfg(target_os = "android")]
+        if !self.android_forward() || self.state() != "idle" {
+            return false;
+        }
         self.update_available && self.ota_installable && !self.updating
     }
 
@@ -854,6 +862,7 @@ fn yes() -> bool {
     true
 }
 
+#[path = "hub/activities.rs"]
 mod activities;
 pub use activities::{Activity, ActivityList, sorted_activities};
 use activities::{id, optional_id};

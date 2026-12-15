@@ -164,10 +164,10 @@ public final class HarmonyActivity extends NativeActivity {
                         complete(request, new byte[0]);
                         return;
                     }
-                    startActivityForResult(pick, PICK);
                     export = save ? new File(new String(data, StandardCharsets.UTF_8)) : null;
                     importing = !save;
                     document = request;
+                    startActivityForResult(pick, PICK);
                     return;
                 }
                 if (mode.startsWith("file:")) {
@@ -180,13 +180,20 @@ public final class HarmonyActivity extends NativeActivity {
                         complete(request, new byte[0]);
                         return;
                     }
-                    startActivityForResult(pick, PICK);
                     document = request;
+                    startActivityForResult(pick, PICK);
                     return;
                 }
                 edit(request, mode, label, data);
             } catch (RuntimeException e) {
-                complete(request, null);
+                if (document == request) {
+                    document = 0;
+                    export = null;
+                    importing = false;
+                    complete(request, new byte[0]);
+                } else {
+                    complete(request, null);
+                }
             } finally {
                 Arrays.fill(data, (byte) 0);
             }

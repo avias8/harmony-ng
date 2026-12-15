@@ -87,10 +87,15 @@ pub fn android_main(app: gpui_platform_android::AndroidApp) {
             .run(|cx: &mut App| {
                 hng_companion::bind_keys(cx);
                 hng_setup::bind_keys(cx);
-                cx.open_window(WindowOptions::default(), |window, cx| {
-                    cx.new(|cx| Suite::new(window, cx))
-                })
-                .detach_and_log_err(cx);
+                // An Android document picker or keyboard can briefly take focus.
+                // GPUI's demand-driven Android backend has no schedule_frame()
+                // retry for throttled frames. Paint results on the first wake.
+                let options = WindowOptions {
+                    inactive_frame_interval: None,
+                    ..WindowOptions::default()
+                };
+                cx.open_window(options, |window, cx| cx.new(|cx| Suite::new(window, cx)))
+                    .detach_and_log_err(cx);
                 cx.activate(true);
             })
     });

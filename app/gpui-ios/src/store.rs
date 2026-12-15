@@ -444,13 +444,18 @@ fn delete_login(origin: &str) -> bool {
 
 /// A name for the access token, so the Hub's token list says which device holds it.
 pub fn device_name() -> String {
-    if cfg!(target_os = "android") {
-        return "Harmony-NG for Android".into();
-    }
-    if cfg!(target_os = "ios") {
-        // UIDevice.name is generic since iOS 16 without an entitlement.
-        return "iPhone or iPad".into();
-    }
+    #[cfg(target_os = "android")]
+    return "Harmony-NG for Android".into();
+    #[cfg(target_os = "ios")]
+    return "iPhone or iPad".into();
+    #[cfg(target_os = "macos")]
+    return mac_name();
+    #[cfg(not(any(target_os = "android", target_vendor = "apple")))]
+    "Harmony-NG Companion".into()
+}
+
+#[cfg(target_os = "macos")]
+fn mac_name() -> String {
     let mut buf = [0u8; 256];
     let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
     let name = if ok {

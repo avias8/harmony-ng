@@ -2,6 +2,7 @@
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 import base64
+import copy
 import hashlib
 import importlib.util
 import json
@@ -22,12 +23,44 @@ model.routes["auth/me"].update(role="admin", username="alex",
 model.bt.update(snapshot["remote"])
 model.routes["update-status"] = dict(current_version="4.0.2", remote_version="4.0.2",
     update_available=False, ota_installable=True, state="idle", channel="stable")
-model.routes["plugins"] = snapshot["plugins"]
+offers = json.loads((APP / "plugins/plugins.json").read_text(encoding="utf-8"))
+offers.append(dict(id="roku-ecp", name="Roku", version="1.0.0", kind="device",
+    description="Control Roku TVs and players on your network.", unpacked_bytes=48000,
+    download_url="https://example.invalid/roku", sha256="a"*64))
+
+
+def installed(key):
+    """Model the Hub's response. Never download or execute a plugin."""
+    if key == "ps3-bd-remote":
+        manifest = json.loads((APP.parent / "plugins/ps3-bd-remote/manifest.json").read_text(encoding="utf-8"))
+        return dict(id=key, name="PS3 Blu-ray remote", version=manifest["version"],
+                    enabled=True, running=True, manifest=manifest)
+    offer = next(row for row in offers if row["id"] == key)
+    entry = dict(id=key, name=offer["name"], version=offer["version"], enabled=True,
+                 running=True, size_bytes=offer["unpacked_bytes"], rss_kb=768)
+    manifest = dict(kind="device", fork_source=True)
+    if key == "apple-tv":
+        manifest.update(json.loads((APP / "desktop/assets/apple-tv-preview.json").read_text(encoding="utf-8")))
+    if key == "roku-ecp":
+        manifest.update(device_definition=dict(display_name="Roku", config_fields=[
+            dict(key="host", label="Roku address")], default_commands=[dict(name="Play", raw="Play")]))
+    entry.update(manifest=manifest, device_definition=manifest.get("device_definition"))
+    return entry
+
+
+plugins = [installed("ps3-bd-remote"), installed("harmony-matter")]
+model.routes["plugins"] = dict(plugins=plugins, platform="v4", ipv6_available=True,
+    storage=dict(total_bytes=8388608, free_bytes=5120000), bundled=["ps3-bd-remote"],
+    mem_total_kb=65536, mem_available_kb=18432)
+model.routes["plugins/marketplace"] = dict(marketplace=[offers[-1]])
+model.routes["devices"] = model.routes["inventory"]
+model.routes["system-info"] = dict(mem_total_kb=65536, mem_available_kb=18432)
 model.routes["remote-mapping"] = snapshot["map"]
 for slot in model.routes["rf/status"]["slots"]:
     model.routes["rf-mapping?slot=" + str(slot["slot"])] = {"activities": {"-1": {}}}
     slot["rf_address"] = "0102030" + str(slot["slot"])
 model.devices.extend(snapshot["devices"])
+base_inventory = copy.deepcopy(model.devices)
 events = []
 lock = threading.Lock()
 epoch = 0
@@ -76,6 +109,25 @@ class AndroidHub(model.Hub):
             with lock:
                 events.clear()
                 auth_events.update({key: 0 for key in auth_events})
+            return self.reply({"ok": True})
+        if self.path in {"/api/test/baseline", "/api/test/apple-ir"}:
+            model.devices[:] = copy.deepcopy(base_inventory)
+            if self.path.endswith("apple-ir"):
+                model.devices.append(dict(id="ir-box", name="Apple TV Bedroom", type="IR",
+                    manufacturer="Apple", model="Apple TV", controlPort=7,
+                    commands=[dict(name="OK", id="ok-original", raw="0000 006D 0001 0000 0010 0020"),
+                              dict(name="Learned", id="learned", raw="0000 006D 0001 0000 0010 0030")]))
+            return self.reply({"ok": True})
+        if self.path.startswith("/api/test/plugins-"):
+            state = self.path.removeprefix("/api/test/plugins-")
+            if state not in {"empty", "ready", "full", "crowded"}:
+                return self.reply({}, 404)
+            plugins[:] = [installed("ps3-bd-remote")]
+            if state in {"ready", "full"}:
+                plugins.append(installed("harmony-matter"))
+            if state == "full":
+                plugins.append(installed("apple-tv"))
+            model.routes["plugins"]["storage"]["free_bytes"] = 120000 if state == "crowded" else 5120000
             return self.reply({"ok": True})
         if self.path == "/api/test/operator":
             model.status.update(role="user")
@@ -155,6 +207,66 @@ class AndroidHub(model.Hub):
             if self.path.startswith(("/api/remote-mapping-save", "/api/rf-mapping-save")):
                 auth_events["save_attempts"] += 1
         allowed = self.authorized()
+        if allowed and self.path.startswith("/api/plugins/"):
+            if model.status["role"] != "admin" or self.lifecycle_denied(write=True):
+                if model.status["role"] != "admin":
+                    return self.reply({}, 403)
+                return
+            row = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            action = self.path[13:]
+            key = row.get("id")
+            if action == "install":
+                key = next((offer["id"] for offer in offers if row == dict(
+                    url=offer["download_url"], sha256=offer["sha256"])), None)
+                if row == {"bundled": "ps3-bd-remote"}:
+                    key = "ps3-bd-remote"
+                if not key:
+                    return self.reply({}, 400)
+                plugins[:] = [p for p in plugins if p["id"] != key] + [installed(key)]
+            elif action == "uninstall":
+                if any(d.get("plugin") == key for d in model.devices):
+                    return self.reply({"error": "A device still uses this plugin."}, 409)
+                plugins[:] = [p for p in plugins if p["id"] != key]
+            elif action == "pair":
+                if row.get("action") not in {"start", "cancel", "submit", "pin"}:
+                    return self.reply({}, 400)
+                if row.get("action") in {"submit", "pin"} and row.get("pin") != "1234":
+                    return self.reply({}, 400)
+            elif action != "action" or row.get("action") not in {"restart", "enable"}:
+                return self.reply({}, 400)
+            with lock:
+                events.append(dict(transport="http", command="plugins/" + action,
+                                   plugin=key, action=row.get("action")))
+            if action == "pair":
+                return self.reply(dict(ok=True, stage="pin" if row["action"] == "start" else "done"))
+            return self.reply({"ok": True})
+        if allowed and self.path == "/api/device-delete":
+            row = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if row.get("deviceId") in ("1", "2", "3", "4"):
+                return self.reply({"error": "In use by an activity."}, 409)
+            model.devices[:] = [d for d in model.devices if d["id"] != row.get("deviceId")]
+            with lock:
+                events.append(dict(transport="http", command="device-delete"))
+            return self.reply({"ok": True})
+        if allowed and self.path in ("/api/device-save", "/api/commands-batch"):
+            with lock:
+                events.append(dict(transport="http", command=self.path[5:]))
+            if self.path == "/api/device-save":
+                row = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                key = row.pop("deviceId", None)
+                if key is None:
+                    key = str(max((int(d["id"]) for d in model.devices if d["id"].isdecimal()), default=0) + 1)
+                    device = dict(id=key)
+                    model.devices.append(device)
+                else:
+                    device = next((d for d in model.devices if d["id"] == key), None)
+                    if not device:
+                        return self.reply({}, 404)
+                row.pop("expectedPairHost", None)
+                device.update(row)
+                return self.reply({"ok": True, "deviceId": key})
+        if allowed and self.path == "/api/update-check":
+            return self.reply(model.routes["update-status"])
         if allowed and self.path.startswith(("/api/remote-mapping-save", "/api/rf-mapping-save")):
             if model.status["role"] != "admin":
                 return self.reply({}, 403)

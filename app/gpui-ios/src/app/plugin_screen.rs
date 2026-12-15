@@ -597,6 +597,7 @@ impl HngApp {
                             ),
                     )
                     .id("hub-usage")
+                    .children(crate::platform_actions::control(if p.show_usage { "Hide details" } else { "Hub details" }, crate::platform_actions::Control::Button))
                     .active(|v| v.opacity(0.8))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.plugins.show_usage = !this.plugins.show_usage;
@@ -836,10 +837,11 @@ fn stop_with_request(error: &PluginError, doing: &str, request: &str) -> (Stop, 
 }
 
 fn heading(title: impl Into<SharedString>, help: impl Into<SharedString>) -> Div {
-    div().flex().flex_col().gap_3().child(
+    div().flex().flex_col().gap_3().when(cfg!(target_os = "android"), |d| d.flex_none()).child(
         div()
             .flex()
             .flex_col()
+            .when(cfg!(target_os = "android"), |d| d.flex_none())
             .gap_1()
             .pb_2()
             .child(ui::screen_title(title))

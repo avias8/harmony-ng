@@ -883,10 +883,11 @@ impl Panel {
             ))
             .child(self.name.clone());
         if p.skipped != 0 {
-            out = out.child(note(format!(
-                "{} unsupported or repeated entries skipped.",
-                p.skipped
-            )))
+            out = out.child(note(if p.skipped == 1 {
+                "Skipped one unsupported or repeated entry.".to_owned()
+            } else {
+                format!("Skipped {} unsupported or repeated entries.", p.skipped)
+            }))
         }
         let mut bar = row().child(title(format!("{count} of {} commands", selected.len())));
         for (label, value) in [("Select all", true), ("Clear", false)] {

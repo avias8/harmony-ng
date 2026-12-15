@@ -400,7 +400,11 @@ impl HngApp {
                     ui::hub_panel(0x175672)
                         .child(
                             div().flex_1().min_w_0().text_size(px(size::BODY)).child(
-                                "Enter the address shown in Harmony-NG Setup on your computer.",
+                                if cfg!(target_os = "android") {
+                                    "Enter the local address shown in Harmony-NG Setup."
+                                } else {
+                                    "Enter the address shown in Harmony-NG Setup on your computer."
+                                },
                             ),
                         )
                         .child(ui::hub_art(84.)),
@@ -666,6 +670,11 @@ impl HngApp {
 
     /// The first tap asks; the second starts the Hub's own update.
     fn apply_update(&mut self, cx: &mut Context<Self>) {
+        if self.hubs.busy.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        let Some(reviewed) = self.hubs.update.clone().filter(|status| status.installable()) else { return };
         if !self.hubs.confirming("update") {
             return self.hubs.ask("update", cx);
         }
@@ -678,7 +687,12 @@ impl HngApp {
         let before = h.update.as_ref().and_then(|u| u.current_version.clone());
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
-            let started = cx.background_spawn(async move { hub.update_apply() }).await;
+            let started = cx.background_spawn(async move {
+                #[cfg(target_os = "android")]
+                return hub.apply_reviewed(&reviewed);
+                #[cfg(not(target_os = "android"))]
+                hub.update_apply()
+            }).await;
             this.update(cx, |this, cx| {
                 let h = &mut this.hubs;
                 h.busy = None;
@@ -1157,6 +1171,13 @@ impl HngApp {
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::platform_actions::open(cx, &url))),
                 );
             }
+        } else if cfg!(target_os = "android") && u.update_available {
+            card = card
+                .child(title("alert", theme::warning(), "Check this release in Setup".to_string()))
+                .child(ui::subtitle(format!(
+                    "This Hub reports {current}. The offered release ({}) could not be verified as a newer online update. Keep the current version until you can confirm compatibility.",
+                    u.remote_version.as_deref().unwrap_or("unknown")
+                )));
         } else if u.update_available {
             card = card
                 .child(title(

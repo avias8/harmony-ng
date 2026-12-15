@@ -2426,15 +2426,20 @@ dependencies = [
 name = "hng-quest"
 version = "0.60.0"
 dependencies = [
+ "async-channel",
  "gpui",
  "gpui_platform",
  "gpui_platform_android",
  "hng-android-platform",
  "hng-companion",
+ "hng-input-editor",
  "hng-plugins",
+ "hng-remotes",
  "hng-setup",
+ "log",
  "serde",
  "serde_json",
+ "tungstenite",
  "ureq",
 ]
 
