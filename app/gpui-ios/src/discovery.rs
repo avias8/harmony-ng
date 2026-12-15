@@ -153,7 +153,8 @@ pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
     if cfg!(feature = "lab") {
         return Ok(vec![DiscoveredHub {
             id: "12345678901234-123456".into(),
-            name: "Studio · Test Hub".into(),
+            // Same as the sample inventory, including the first launch before a saved name.
+            name: "Living Room".into(),
             origin: "http://127.0.0.1:18189".into(),
             version: None,
             auth: true,

@@ -1040,6 +1040,7 @@ impl HngApp {
             .border_color(theme::border());
         let title = |icon: &'static str, color: Hsla, text: String| {
             div()
+                .children(android_node(&text, AndroidRole::Heading))
                 .flex()
                 .items_center()
                 .gap_3()
@@ -1183,6 +1184,7 @@ impl HngApp {
                 card = card.child(
                     div()
                         .id("release-notes")
+                        .children(android_node("What's new", AndroidRole::Button))
                         .text_size(px(size::SUBTITLE))
                         .text_color(theme::accent())
                         .child("What's new")
@@ -1210,6 +1212,16 @@ impl HngApp {
                     "It runs {current}. This release is installed with the Harmony-NG Setup app \
                      on a Mac or PC, not online."
                 )));
+        } else if cfg!(target_os = "android") {
+            // GET /api/update-status defaults the remote version to the
+            // installed version, even on an offline Hub that has never checked.
+            card = card
+                .child(title(
+                    "download",
+                    theme::accent(),
+                    format!("Harmony-NG {current} installed"),
+                ))
+                .when_some(u.message.clone(), |d, m| d.child(ui::subtitle(m)));
         } else {
             card = card
                 .child(title(
@@ -1279,6 +1291,7 @@ fn details(facts: Vec<(&str, String)>) -> Div {
     for (i, (label, value)) in facts.into_iter().enumerate() {
         card = card.child(
             div()
+                .children(android_node(&format!("{label}. {value}"), AndroidRole::Text))
                 .flex()
                 .items_center()
                 .gap_3()

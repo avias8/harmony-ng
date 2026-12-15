@@ -174,8 +174,8 @@ impl HngApp {
                 d.child(
                     div()
                         .flex()
-                        .gap_2()
-                        .items_center()
+                        .flex_col()
+                        .min_w_0()
                         .rounded(px(14.))
                         .p_3()
                         .bg(theme::power())

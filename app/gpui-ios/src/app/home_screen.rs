@@ -617,6 +617,10 @@ impl HngApp {
                 let n = a.device_ids.len();
                 let detail = if on {
                     "Now playing".into()
+                } else if cfg!(target_os = "android") && n == 0 {
+                    // Older configurations can have command sequences with
+                    // devices but no deviceIds list.
+                    "Start activity".into()
                 } else if n == 1 {
                     "1 device".into()
                 } else {
