@@ -2993,6 +2993,34 @@ const nb: Catalog = {
     keys_hint:
       'Pilene, velg, tilbake, hjem, sifrene og fargetastene følger bildet. Tilordne de andre tastene her.',
   },
+  input_switching: {
+    title: 'Inngangsbytte',
+    mode: 'Slik velger enheten en inngang',
+    off: 'Av',
+    mode_direct: 'Direkte inngangskommandoer',
+    mode_current: 'Menyen åpnes på gjeldende inngang og går rundt',
+    mode_fixed: 'Menyen åpnes alltid på første element',
+    mode_cycle: 'Én knapp blar gjennom inngangene',
+    order_label: 'Innganger',
+    order:
+      'List opp alle valgbare elementer i rekkefølge, ett per linje. For en fast meny starter du med det markerte elementet.',
+    discrete: 'Velg kommandoene som bytter direkte til en inngang.',
+    open: 'Åpne menyen',
+    next: 'Neste inngang',
+    previous: 'Forrige inngang (valgfritt)',
+    confirm: 'Bekreft (valgfritt)',
+    wait: 'Ventetid for menyen (ms)',
+    gap: 'Ventetid etter hver tast (ms)',
+    sync: 'Synkroniser gjeldende inngang',
+    sync_hint:
+      'Velg inngangen som vises på TV-en etter en omstart av huben eller en manuell endring. Synkronisering sender ingen kommandoer. Bruk denne modusen bare hvis TV-en husker inngangen når den slås av og på.',
+    unknown: 'Ukjent inngang',
+    save: 'Lagre inngangsinnstillingene',
+    saved:
+      'Lagret. Velg målet ved siden av denne enheten i hver aktivitet. Fjern eventuelle gamle inngangstrinn.',
+    invalid: 'Sjekk kommandovalgene, unike inngangsnavn og ventetidene (100–5000 ms).',
+    failed: 'Kunne ikke lagre inngangsinnstillingene: {error}',
+  },
 };
 
 export default nb;

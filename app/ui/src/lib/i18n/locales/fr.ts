@@ -2780,6 +2780,34 @@ const fr: Catalog = {
     keys_hint:
       'Ses flèches, sélection, retour, accueil, chiffres et touches de couleur suivent l’image. Affectez ses autres touches ici.',
   },
+  input_switching: {
+    title: 'Changement de source',
+    mode: 'Comment l’appareil choisit une source',
+    off: 'Désactivé',
+    mode_direct: 'Commandes directes de source',
+    mode_current: 'Le menu s’ouvre sur la source actuelle et revient au début après la dernière',
+    mode_fixed: 'Le menu s’ouvre toujours sur le premier élément',
+    mode_cycle: 'Une touche fait défiler les sources',
+    order_label: 'Sources',
+    order:
+      'Saisissez tous les choix dans l’ordre, un par ligne. Si le départ est fixe, commencez par l’élément en surbrillance.',
+    discrete: 'Choisissez les commandes qui sélectionnent directement une source.',
+    open: 'Ouvrir le menu',
+    next: 'Source suivante',
+    previous: 'Source précédente (facultatif)',
+    confirm: 'Valider (facultatif)',
+    wait: 'Attente du menu (ms)',
+    gap: 'Pause après chaque touche (ms)',
+    sync: 'Synchroniser la source',
+    sync_hint:
+      'Après un redémarrage du Hub ou un changement manuel, sélectionnez la source affichée sur le téléviseur. La synchronisation n’envoie aucune commande. Utilisez ce mode uniquement si le téléviseur garde la source en mémoire après extinction.',
+    unknown: 'Source inconnue',
+    save: 'Enregistrer les sources',
+    saved:
+      'Enregistré. Choisissez la source à côté de cet appareil dans chaque activité et supprimez les anciennes étapes de sélection.',
+    invalid: 'Vérifiez les commandes, les noms de source uniques et les délais (100–5000 ms).',
+    failed: 'Impossible d’enregistrer les sources : {error}',
+  },
   b25: {
     status: 'Télécommande',
     not_paired: 'Non appairée',

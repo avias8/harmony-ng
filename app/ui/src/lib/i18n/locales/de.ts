@@ -2798,6 +2798,34 @@ const de: Catalog = {
     keys_hint:
       'Pfeile, Auswahl, Zurück, Home, Ziffern und Farbtasten folgen dem Bild. Belege ihre anderen Tasten hier.',
   },
+  input_switching: {
+    title: 'Eingangswechsel',
+    mode: 'Wie das Gerät einen Eingang wählt',
+    off: 'Aus',
+    mode_direct: 'Direkte Eingangsbefehle',
+    mode_current: 'Menü startet beim aktuellen Eingang und springt vom Ende zum Anfang',
+    mode_fixed: 'Menü startet immer beim ersten Eintrag',
+    mode_cycle: 'Eine Taste schaltet die Eingänge der Reihe nach durch',
+    order_label: 'Eingänge',
+    order:
+      'Alle wählbaren Einträge der Reihe nach angeben, einen pro Zeile. Bei festem Start mit dem markierten Eintrag beginnen.',
+    discrete: 'Befehle auswählen, die direkt zum Eingang wechseln.',
+    open: 'Menü öffnen',
+    next: 'Nächster Eingang',
+    previous: 'Vorheriger Eingang (optional)',
+    confirm: 'Bestätigen (optional)',
+    wait: 'Wartezeit fürs Menü (ms)',
+    gap: 'Pause nach jeder Taste (ms)',
+    sync: 'Eingang abgleichen',
+    sync_hint:
+      'Nach einem Hub-Neustart oder einem manuellen Wechsel den am Fernseher angezeigten Eingang auswählen. Beim Abgleich werden keine Befehle gesendet. Nur verwenden, wenn der Fernseher den Eingang beim Ausschalten speichert.',
+    unknown: 'Eingang unbekannt',
+    save: 'Eingänge speichern',
+    saved:
+      'Gespeichert. In jeder Aktion den Eingang beim Gerät auswählen und alte Eingangsschritte entfernen.',
+    invalid: 'Befehle, eindeutige Eingangsnamen und Pausen (100–5000 ms) prüfen.',
+    failed: 'Eingänge konnten nicht gespeichert werden: {error}',
+  },
   b25: {
     status: 'Fernbedienung',
     not_paired: 'Nicht gekoppelt',

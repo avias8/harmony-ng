@@ -2757,6 +2757,34 @@ const es: Catalog = {
     keys_hint:
       'Sus flechas, selección, atrás, inicio, números y teclas de color siguen la imagen. Asigna aquí sus otras teclas.',
   },
+  input_switching: {
+    title: 'Cambio de entrada',
+    mode: 'Cómo elige el dispositivo una entrada',
+    off: 'Desactivado',
+    mode_direct: 'Comandos directos de entrada',
+    mode_current: 'El menú se abre en la entrada actual y vuelve al inicio al llegar al final',
+    mode_fixed: 'El menú siempre se abre en la primera opción',
+    mode_cycle: 'Un botón recorre las entradas',
+    order_label: 'Entradas',
+    order:
+      'Escribe todas las opciones en orden, una por línea. Si el inicio es fijo, empieza por la opción resaltada.',
+    discrete: 'Elige los comandos que cambian directamente a una entrada.',
+    open: 'Abrir menú',
+    next: 'Entrada siguiente',
+    previous: 'Entrada anterior (opcional)',
+    confirm: 'Confirmar (opcional)',
+    wait: 'Espera del menú (ms)',
+    gap: 'Espera tras cada tecla (ms)',
+    sync: 'Sincronizar entrada',
+    sync_hint:
+      'Tras reiniciar el Hub o cambiar la entrada manualmente, selecciona la que muestra el televisor. Sincronizar no envía comandos. Usa este modo solo si el televisor conserva la entrada al apagarlo.',
+    unknown: 'Entrada desconocida',
+    save: 'Guardar entradas',
+    saved:
+      'Guardado. Elige la entrada junto a este dispositivo en cada actividad y elimina los pasos de entrada anteriores.',
+    invalid: 'Revisa los comandos, los nombres únicos de las entradas y las esperas (100–5000 ms).',
+    failed: 'No se pudieron guardar las entradas: {error}',
+  },
   b25: {
     status: 'Mando',
     not_paired: 'No emparejado',

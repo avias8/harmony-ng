@@ -38,6 +38,7 @@ function setup(
   id: string,
   post: (path: string, body: never) => Promise<unknown> = async () => ({ ok: true }),
   edit: (device: Device) => Device = (device) => device,
+  capabilities: string[] = [],
 ) {
   const devices: Device[] = [...inventoryFixture.devices, plugged].map((device) =>
     device.id === id ? edit({ ...device }) : { ...device },
@@ -63,7 +64,10 @@ function setup(
   );
   const router = createRouter();
   const snackbar = { show: vi.fn(() => 1) };
-  const hub = { btStatus: null as BtStatusEvent | null };
+  const hub = {
+    btStatus: null as BtStatusEvent | null,
+    snapshot: (capabilities.length ? { hub: { capabilities } } : null) as never,
+  };
   render(DeviceSettingsScreen, {
     props: { params: { id }, inventory: tab.inventory, hub, http, snackbar },
     context: routerContext(router),
@@ -526,6 +530,77 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       btReconnectDelaySec: 5,
       btTriggerDeviceId: '2001',
       btTriggerCommandName: 'PowerOn',
+    });
+  });
+
+  describe('input switching', () => {
+    function withPosition() {
+      const positions: unknown[] = [];
+      const view = setup(
+        '2001',
+        async (path, body: { input?: string }) => {
+          if (path !== '/api/input-position') return { ok: true };
+          positions.push(body);
+          return { ok: true, input: body.input ?? '' };
+        },
+        undefined,
+        ['input_switching'],
+      );
+      return { ...view, positions };
+    }
+
+    it('saves a menu profile at once, then syncs the input the TV shows', async () => {
+      const { http, devices, positions } = withPosition();
+      const section = within(await screen.findByRole('region', { name: 'Input switching' }));
+      await userEvent.selectOptions(
+        section.getByLabelText('How the device selects an input'),
+        'current',
+      );
+      await userEvent.type(section.getByLabelText('Inputs'), 'TV{Enter}HDMI 1{Enter}HDMI 2');
+      await userEvent.selectOptions(section.getByLabelText('Open menu'), 'PowerOn');
+      await userEvent.selectOptions(section.getByLabelText('Next input'), 'Input HDMI 1');
+      await userEvent.click(section.getByRole('button', { name: 'Save input settings' }));
+
+      await waitFor(() =>
+        expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+          deviceId: '2001',
+          inputSwitching: {
+            mode: 'current',
+            inputs: ['TV', 'HDMI 1', 'HDMI 2'],
+            stepDelayMs: 250,
+            next: 'Input HDMI 1',
+            open: 'PowerOn',
+            menuDelayMs: 600,
+          },
+        }),
+      );
+      expect(devices[0]?.inputSwitching?.mode).toBe('current');
+      expect(await section.findByText(/^Saved\./)).toBeInTheDocument();
+      // The main Save bar has nothing to save.
+      expect(save()).toBeDisabled();
+
+      await userEvent.selectOptions(await section.findByLabelText('Sync current input'), 'HDMI 1');
+      await userEvent.click(section.getByRole('button', { name: 'Sync current input' }));
+      expect(positions.at(-1)).toEqual({ deviceId: '2001', input: 'HDMI 1' });
+      expect(await section.findByText('HDMI 1', { selector: '[role=status]' })).toBeInTheDocument();
+    });
+
+    it('refuses a profile the Hub would not take', async () => {
+      const { http } = withPosition();
+      const section = within(await screen.findByRole('region', { name: 'Input switching' }));
+      await userEvent.selectOptions(
+        section.getByLabelText('How the device selects an input'),
+        'direct',
+      );
+      await userEvent.click(section.getByRole('button', { name: 'Save input settings' }));
+      expect(section.getByRole('status')).toHaveTextContent(/Check the command choices/);
+      expect(http.post).not.toHaveBeenCalledWith('/api/device-save', expect.anything());
+    });
+
+    it('is absent on Hubs that do not report it', async () => {
+      setup('2001');
+      await screen.findByRole('textbox', { name: 'Name' });
+      expect(screen.queryByRole('region', { name: 'Input switching' })).toBeNull();
     });
   });
 });

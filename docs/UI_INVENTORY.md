@@ -215,6 +215,7 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
 | 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ lot 09: waits for the phase 3 engine (roadmap 3.2, 3.10), whose preview the simulator shows |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
+| 6.18 | Input at activity start beside each device with input switching (`inputTargets`, up to eight) | `input_switching.js` `activityInputPicker` | ❌ | 7.4 editor | ☑ #17 |
 
 ## 7. Devices setup (Device Studio)
 
@@ -254,6 +255,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.15 | Delete device; "device in use" dialog lists the activities, keys, slots and B25 keys that use it | `#btnDeleteCurrentDevice`, `decision_dialogs.js` | ✅ `components/hub-decisions.js` | 7.5 | ☑ #539 |
 | 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
 | 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #648 |
+| 7.2.18 | Input switching (docs/API.md 4.6a): mode (direct, menu on the current input, menu on the first item, one button cycles), inputs in order, open, next, previous, confirm, delays; saved at once; sync the current input | `input_switching.js` `renderInputSwitching` | ❌ | 7.5 | ☑ #17 |
 
 ### 7.3 Commands of a device
 

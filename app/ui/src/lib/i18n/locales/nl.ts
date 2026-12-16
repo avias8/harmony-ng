@@ -2775,6 +2775,35 @@ const nl: Catalog = {
     keys_hint:
       'Pijlen, selecteren, terug, home, cijfers en kleurtoetsen volgen de afbeelding. Wijs de andere toetsen hier toe.',
   },
+  input_switching: {
+    title: 'Ingang wisselen',
+    mode: 'Hoe het apparaat een ingang kiest',
+    off: 'Uit',
+    mode_direct: 'Directe ingangsopdrachten',
+    mode_current:
+      'Het menu opent op de huidige ingang en springt na de laatste terug naar de eerste',
+    mode_fixed: 'Het menu opent altijd op de eerste optie',
+    mode_cycle: 'Eén knop doorloopt de ingangen',
+    order_label: 'Ingangen',
+    order:
+      'Vul alle opties in volgorde in, één per regel. Begin bij een vast startpunt met de gemarkeerde optie.',
+    discrete: 'Kies de opdrachten die direct naar een ingang schakelen.',
+    open: 'Menu openen',
+    next: 'Volgende ingang',
+    previous: 'Vorige ingang (optioneel)',
+    confirm: 'Bevestigen (optioneel)',
+    wait: 'Wachttijd voor menu (ms)',
+    gap: 'Wachttijd na elke toets (ms)',
+    sync: 'Ingang synchroniseren',
+    sync_hint:
+      'Kies na een herstart van de Hub of een handmatige wijziging de ingang die de tv aangeeft. Synchroniseren stuurt geen opdrachten. Gebruik dit alleen als de tv de ingang onthoudt bij uitschakelen.',
+    unknown: 'Onbekende ingang',
+    save: 'Ingangen opslaan',
+    saved:
+      'Opgeslagen. Kies in elke activiteit de ingang naast dit apparaat en verwijder oude stappen voor ingangsselectie.',
+    invalid: 'Controleer de opdrachten, unieke ingangsnamen en wachttijden (100–5000 ms).',
+    failed: 'Kan de ingangen niet opslaan: {error}',
+  },
   b25: {
     status: 'Afstandsbediening',
     not_paired: 'Niet gekoppeld',

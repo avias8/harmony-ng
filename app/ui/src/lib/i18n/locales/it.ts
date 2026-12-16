@@ -2754,6 +2754,34 @@ const it: Catalog = {
     keys_hint:
       'Frecce, selezione, indietro, home, numeri e tasti colorati seguono l’immagine. Assegna qui gli altri tasti.',
   },
+  input_switching: {
+    title: 'Cambio ingresso',
+    mode: 'Come il dispositivo sceglie un ingresso',
+    off: 'Disattivato',
+    mode_direct: 'Comandi diretti degli ingressi',
+    mode_current: 'Il menu si apre sull’ingresso attuale e torna all’inizio dopo l’ultimo',
+    mode_fixed: 'Il menu si apre sempre sulla prima voce',
+    mode_cycle: 'Un tasto scorre gli ingressi',
+    order_label: 'Ingressi',
+    order:
+      'Elenca tutte le voci selezionabili in ordine, una per riga. Con un punto di partenza fisso, inizia dalla voce evidenziata.',
+    discrete: 'Scegli i comandi che selezionano direttamente un ingresso.',
+    open: 'Apri menu',
+    next: 'Ingresso successivo',
+    previous: 'Ingresso precedente (facoltativo)',
+    confirm: 'Conferma (facoltativo)',
+    wait: 'Attesa menu (ms)',
+    gap: 'Attesa dopo ogni tasto (ms)',
+    sync: 'Sincronizza ingresso',
+    sync_hint:
+      'Dopo il riavvio dell’Hub o un cambio manuale, seleziona l’ingresso indicato sul televisore. La sincronizzazione non invia comandi. Usa questa modalità solo se il televisore ricorda l’ingresso dopo lo spegnimento.',
+    unknown: 'Ingresso sconosciuto',
+    save: 'Salva ingressi',
+    saved:
+      'Salvato. Scegli l’ingresso accanto al dispositivo in ogni attività e rimuovi i vecchi passaggi di selezione.',
+    invalid: 'Verifica i comandi, i nomi univoci degli ingressi e le attese (100–5000 ms).',
+    failed: 'Impossibile salvare gli ingressi: {error}',
+  },
   b25: {
     status: 'Telecomando',
     not_paired: 'Non associato',

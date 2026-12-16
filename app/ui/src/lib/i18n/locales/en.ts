@@ -2713,6 +2713,34 @@ const en = {
     keys_hint:
       'Its arrows, select, back, home, digits and colour keys follow the picture. Map its other keys here.',
   },
+  input_switching: {
+    title: 'Input switching',
+    mode: 'How the device selects an input',
+    off: 'Off',
+    mode_direct: 'Direct input commands',
+    mode_current: 'Menu opens on the current input and wraps',
+    mode_fixed: 'Menu always opens on the first item',
+    mode_cycle: 'One button cycles through inputs',
+    order_label: 'Inputs',
+    order:
+      'List every selectable item in order, one per line. For a fixed menu, start with the highlighted item.',
+    discrete: 'Choose the commands that switch directly to an input.',
+    open: 'Open menu',
+    next: 'Next input',
+    previous: 'Previous input (optional)',
+    confirm: 'Confirm (optional)',
+    wait: 'Menu wait (ms)',
+    gap: 'Wait after each key (ms)',
+    sync: 'Sync current input',
+    sync_hint:
+      'Select the input showing on the TV after a Hub restart or a manual change. Sync sends no commands. Use this mode only if the TV remembers its input across power cycles.',
+    unknown: 'Unknown input',
+    save: 'Save input settings',
+    saved:
+      'Saved. Choose the target beside this device in each activity. Remove any old input steps.',
+    invalid: 'Check the command choices, unique input names and delays (100–5000 ms).',
+    failed: 'Could not save the input settings: {error}',
+  },
   b25: {
     status: 'Remote',
     not_paired: 'Not paired',

@@ -748,6 +748,8 @@ export interface Device {
   isPowerAlwaysOn?: boolean;
   hideOnRemote?: boolean;
   hideInDevicesTab?: boolean;
+  /** How the Hub selects an input of this device (docs/API.md 4.6a). */
+  inputSwitching?: InputSwitching | null;
   powerOnSequence?: ActivityStep[];
   powerOffSequence?: ActivityStep[];
   /** `commands` entries are objects on current firmware; the legacy client also accepts names. */
@@ -862,6 +864,19 @@ export interface Activity {
   startSequence: StoredSequence;
   stopSequence: StoredSequence;
   [key: string]: unknown;
+}
+
+/** A device's input switching profile (docs/API.md 4.6a). */
+export interface InputSwitching {
+  mode: 'direct' | 'fixed' | 'current' | 'cycle';
+  /** In menu order; for `direct`, the commands that select an input. */
+  inputs: string[];
+  open?: string;
+  next?: string;
+  previous?: string;
+  confirm?: string;
+  menuDelayMs?: number;
+  stepDelayMs: number;
 }
 
 /** docs/API.md 4.1. `currentId` is `"-1"` when no activity runs. */

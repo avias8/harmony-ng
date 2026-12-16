@@ -7,7 +7,11 @@
     deviceInput,
     draftDevices,
     inputCommands,
+    inputTarget,
+    MAX_INPUT_TARGETS,
+    profileInputs,
     withDeviceInput,
+    withInputTarget,
     type ActivityDraft,
   } from '../draft';
 
@@ -24,28 +28,50 @@
 
   const NONE = '';
   const chosen = $derived(draftDevices(draft, devices));
-  const withInputs = $derived(chosen.filter((device) => inputCommands(device).length > 0));
-  const withoutInputs = $derived(chosen.filter((device) => inputCommands(device).length === 0));
+  const hasInputs = (device: Device) =>
+    profileInputs(device).length > 0 || inputCommands(device).length > 0;
+  const withInputs = $derived(chosen.filter(hasInputs));
+  const withoutInputs = $derived(chosen.filter((device) => !hasInputs(device)));
+  const targets = $derived(chosen.filter((device) => inputTarget(draft, device) !== null).length);
 </script>
 
 <div class="inputs-step">
   {#each withInputs as device (device.id)}
     <div class="device">
       <SectionLabel label={device.name} level={3} />
-      <RadioGroup
-        label={device.name}
-        value={deviceInput(draft, device) ?? NONE}
-        options={[
-          { value: NONE, label: t('activity_editor.no_input') },
-          ...inputCommands(device).map((input) => ({ value: input, label: input })),
-        ]}
-        onchange={(value) =>
-          (draft.startSequence = withDeviceInput(
-            draft.startSequence,
-            device,
-            value === NONE ? null : String(value),
-          ))}
-      />
+      {#if profileInputs(device).length > 0}
+        <!-- Input switching (docs/API.md 4.6a): the Hub selects it after the turn-on steps. -->
+        {@const current = inputTarget(draft, device)}
+        <RadioGroup
+          label={device.name}
+          value={current ?? NONE}
+          options={[
+            { value: NONE, label: t('activity_editor.no_input') },
+            ...profileInputs(device).map((input) => ({
+              value: input,
+              label: input,
+              disabled: current === null && targets >= MAX_INPUT_TARGETS,
+            })),
+          ]}
+          onchange={(value) =>
+            (draft = withInputTarget(draft, device, value === NONE ? null : String(value)))}
+        />
+      {:else}
+        <RadioGroup
+          label={device.name}
+          value={deviceInput(draft, device) ?? NONE}
+          options={[
+            { value: NONE, label: t('activity_editor.no_input') },
+            ...inputCommands(device).map((input) => ({ value: input, label: input })),
+          ]}
+          onchange={(value) =>
+            (draft.startSequence = withDeviceInput(
+              draft.startSequence,
+              device,
+              value === NONE ? null : String(value),
+            ))}
+        />
+      {/if}
     </div>
   {:else}
     <p class="note">{t('activity_editor.no_inputs_at_all')}</p>

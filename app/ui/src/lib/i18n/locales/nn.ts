@@ -2996,6 +2996,34 @@ const nn: Catalog = {
     keys_hint:
       'Pilene, vel, tilbake, heim, siffera og fargetastane følgjer biletet. Tilordne dei andre tastane her.',
   },
+  input_switching: {
+    title: 'Inngangsbyte',
+    mode: 'Slik vel eininga ein inngang',
+    off: 'Av',
+    mode_direct: 'Direkte inngangskommandoar',
+    mode_current: 'Menyen opnar seg på gjeldande inngang og går rundt',
+    mode_fixed: 'Menyen opnar seg alltid på første element',
+    mode_cycle: 'Éin knapp blar gjennom inngangane',
+    order_label: 'Inngangar',
+    order:
+      'List opp alle elementa som kan veljast, i rekkjefølgje, eitt per linje. For ein fast meny byrjar du med det markerte elementet.',
+    discrete: 'Vel kommandoane som byter direkte til ein inngang.',
+    open: 'Opne menyen',
+    next: 'Neste inngang',
+    previous: 'Førre inngang (valfritt)',
+    confirm: 'Stadfest (valfritt)',
+    wait: 'Ventetid for menyen (ms)',
+    gap: 'Ventetid etter kvar tast (ms)',
+    sync: 'Synkroniser gjeldande inngang',
+    sync_hint:
+      'Vel inngangen som blir vist på TV-en etter ein omstart av huben eller ei manuell endring. Synkronisering sender ingen kommandoar. Bruk denne modusen berre viss TV-en hugsar inngangen når han blir slått av og på.',
+    unknown: 'Ukjend inngang',
+    save: 'Lagre inngangsinnstillingane',
+    saved:
+      'Lagra. Vel målet ved sida av denne eininga i kvar aktivitet. Fjern eventuelle gamle inngangssteg.',
+    invalid: 'Sjekk kommandovala, unike inngangsnamn og ventetidene (100–5000 ms).',
+    failed: 'Kunne ikkje lagre inngangsinnstillingane: {error}',
+  },
 };
 
 export default nn;
