@@ -8,7 +8,7 @@ use gpui::{
 };
 use hng_core::hub::{
     account::{self, Access, App, Attempt, Error, Mode, Profile, Target},
-    discover::FoundHub,
+    find::FoundHub,
 };
 use zeroize::Zeroizing;
 

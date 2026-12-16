@@ -1,7 +1,7 @@
 //! Closed set of Harmony-NG operations. No agent-supplied hosts, paths or request bodies.
 use crate::policy::Hub;
 use hng_core::{
-    hub::{discover, plugins, remotes},
+    hub::{find, plugins, remotes},
     net::{self, Host, Request},
 };
 use serde_json::{json, Value};
@@ -58,7 +58,7 @@ impl Api for Lan {
     }
 }
 
-pub fn advertised(hub: &Hub, found: &discover::FoundHub) -> bool {
+pub fn advertised(hub: &Hub, found: &find::FoundHub) -> bool {
     found.address == hub.address && hub.matches_serial(&found.id)
 }
 
@@ -69,7 +69,7 @@ pub fn run(hub: &Hub, op: Operation<'_>) -> Reply {
         None => None,
         Some(key) => {
             // Do not send a bearer credential blindly to an old DHCP lease.
-            let found = discover::discover(discover::LISTEN);
+            let found = find::discover(find::LISTEN);
             if !found.iter().any(|f| advertised(hub, f))
                 || found
                     .iter()

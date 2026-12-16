@@ -3,7 +3,7 @@
 use crate::model::{Command, Hub, State};
 use hng_core::hub::{
     account::{self, Access, App as ClientApp},
-    discover::FoundHub,
+    find::FoundHub,
 };
 use hng_core::net::{Host, API_PORT};
 use hng_desktop::account_form::Selection;

@@ -75,6 +75,8 @@ hng version
 hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
+hng hub discover
+hng --json hub discover --wait 5
 hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
 hng hub ssh-key <file.pub>
 hng hub root --yes [--pubkey <file.pub>] [--ip <addr>] [--no-reboot]
@@ -87,6 +89,14 @@ hng hub rollback <addr> [--yes] [--backup <dir>] [--factory-fresh] [--key <priva
 hng hub restore-stock <addr> [--yes] [--backup <tar>] [--stock-resources <tar>] [--pure-stock] [--key <private key>]
 hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
 ```
+
+`hng hub discover` lists the Harmony-NG Hubs that answer on the local network
+over mDNS (`_harmony-ng._tcp`, `docs/API.md` 1.11): name, unit id, addresses,
+port and the values of their TXT record. It listens for `--wait` seconds (1 to
+60, default 3), and finding no Hub is not an error: the list is empty. A Hub on
+stock firmware, or with mDNS off, does not answer. TXT keys this version does
+not know are kept in `other_txt`. On macOS the tool needs the Local Network
+permission of the app that runs it (Terminal, for example) to see any answer.
 
 `hng hub status --usb` reads the first Hub on USB (a micro-USB data cable to
 the computer). It only reads: the Wi-Fi status file, and on a stock Hub the

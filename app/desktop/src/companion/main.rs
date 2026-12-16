@@ -23,7 +23,7 @@ use gpui::{
 use hng_core::hub::account::ram::Confirmed;
 use hng_core::hub::{
     account,
-    discover::{self, FoundHub},
+    find::{self, FoundHub},
     remotes::{self, Lights},
 };
 use hng_desktop::account_form::{self, Choice, Form, Selection, SignIn, Submission};
@@ -479,7 +479,7 @@ impl Companion {
             let (hubs, preferred) = cx
                 .background_executor()
                 .spawn(async move {
-                    let found = discover::discover(discover::LISTEN);
+                    let found = find::discover(find::LISTEN);
                     let preferred = if startup {
                         account_form::accounts(CLIENT).startup_hub(&found)
                     } else {

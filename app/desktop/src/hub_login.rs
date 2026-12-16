@@ -5,7 +5,7 @@ use super::*;
 use crate::install::Stop;
 use hng_core::hub::{
     account::{self, App as ClientApp, Attempt as Fence, DeviceGrant, Mode, Profile},
-    discover::FoundHub,
+    find::FoundHub,
     plugins::{self as service, Auth, Entry, OnHub, Session},
     remotes::{self as radio, Remotes},
 };

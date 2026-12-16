@@ -163,7 +163,7 @@ pub fn discover(timeout: Duration) -> Result<Vec<DiscoveredHub>, String> {
     }
     // Ask from an ephemeral port. Hubs send unicast replies, so no privileged
     // multicast lock or platform-specific Bonjour symbols are required.
-    Ok(hng_core::hub::discover::discover(timeout).into_iter().filter_map(|hub| {
+    Ok(hng_core::hub::find::discover(timeout).into_iter().filter_map(|hub| {
         if !identity(&hub.id) || !(hub.address.is_private() || hub.address.is_link_local()) {
             return None;
         }

@@ -1,7 +1,7 @@
 //! The `hng` command-line tool.
 //!
 //! The tool shares every device operation with the desktop app through
-//! `hng-core`. Milestone M1: `hub status --usb` reads a Hub over USB; from
+//! `hng-core`. `hub discover` finds Hubs on the network. Milestone M1: `hub status --usb` reads a Hub over USB; from
 //! M2, `hub wifi` sets its Wi-Fi, `hub ssh-key` installs an SSH key and
 //! `hub root` roots a stock Hub, all over USB, `hub backup` saves a rooted
 //! stock Hub over SSH and `hub system` switches it to the Linux 6.18 system. The other device commands report
@@ -9,9 +9,11 @@
 
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hng_core::error::Error;
+use hng_core::hub;
 use hng_core::hub::ssh_key::PublicKey;
 use hng_core::hub::wifi::{Credentials, Encryption};
 use hng_core::output::{Output, OutputFormat};
@@ -425,6 +427,18 @@ enum HubCommand {
         #[command(subcommand)]
         command: FirmwareCommand,
     },
+
+    /// List the Harmony-NG Hubs that answer on the local network (mDNS).
+    Discover {
+        /// How long to listen for answers, in seconds.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 3,
+            value_parser = clap::value_parser!(u64).range(1..=60)
+        )]
+        wait: u64,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -548,6 +562,9 @@ fn first_error_line(error: &clap::Error) -> String {
 fn run(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
         Command::Version => print_result(&VersionInfo::current(), cli.json),
+        Command::Hub {
+            command: HubCommand::Discover { wait },
+        } => print_result(&hub::discover(Duration::from_secs(*wait))?, cli.json),
         Command::Release {
             command:
                 ReleaseCommand::Verify {

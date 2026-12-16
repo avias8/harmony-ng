@@ -5,7 +5,7 @@
 use super::*;
 use crate::maintain::{self, BackupChoice, HubInfo, Job};
 use hng_core::hub::account;
-use hng_core::hub::discover::FoundHub;
+use hng_core::hub::find::FoundHub;
 use hng_core::hub::reset_auth::ResetAction;
 use hng_core::hub::system::Mode;
 

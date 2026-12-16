@@ -17,7 +17,7 @@ use hng_core::usb::device::Model;
 use hng_core::usb::UsbError;
 
 use crate::wifi_scan::{self, Scan, Security};
-use hng_core::hub::discover::{self, FoundHub};
+use hng_core::hub::find::{self, FoundHub};
 
 /// How long the Hub may take to join a network, as `hng hub wifi --wait` and the root tool.
 pub const WIFI_WAIT: Duration = Duration::from_secs(40);
@@ -128,7 +128,7 @@ impl Backend {
     /// Simulated: two made-up Hubs.
     pub fn find_hubs(self) -> Vec<FoundHub> {
         match self {
-            Self::Usb => discover::discover(discover::LISTEN),
+            Self::Usb => find::discover(find::LISTEN),
             Self::Simulated => {
                 std::thread::sleep(Duration::from_millis(800));
                 let hub = |id: &str, name: &str, last| FoundHub {

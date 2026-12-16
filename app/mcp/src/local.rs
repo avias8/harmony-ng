@@ -1,7 +1,7 @@
 //! Local, read-only diagnostics and the same setup data used by the apps.
 use crate::{api::Reply, policy::Config};
 use hng_core::hub::{
-    backup, deploy, discover,
+    backup, deploy, find,
     plugins::{
         self,
         devices::Thing,
@@ -35,7 +35,7 @@ pub fn discovery(cfg: &Config) -> Reply {
     if cfg.hubs.is_empty() {
         return Ok(json!({"hubs":[]}));
     }
-    let found = discover::discover(discover::LISTEN);
+    let found = find::discover(find::LISTEN);
     let hubs = cfg
         .hubs
         .iter()

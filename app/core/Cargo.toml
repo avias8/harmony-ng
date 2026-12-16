@@ -24,6 +24,7 @@ base64.workspace = true
 ed25519-compact.workspace = true
 getrandom.workspace = true
 hng-remotes.workspace = true
+mdns-sd.workspace = true
 serde.workspace = true
 # `preserve_order` keeps the fields of an event and of a journal line in the
 # order of the contract (`run`, `seq`, `type` first) through the redaction,
