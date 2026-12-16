@@ -904,9 +904,7 @@ impl Companion {
             .help
             .as_ref()
             // Sending the commands again puts the Hub back in its starting phase.
-            .is_some_and(|h| {
-                hub.state.activity != h.activity || !matches!(hub.state.phase, 1 | 2)
-            })
+            .is_some_and(|h| hub.state.activity != h.activity || !matches!(hub.state.phase, 1 | 2))
         {
             self.help = None;
         }

@@ -920,7 +920,11 @@ pub(crate) mod tests {
         let unsupported = Err(Error::Validation(hng_desktop::inputs::UNSUPPORTED));
         for (replies, posts, expected) in [
             (vec![OLD, CAN, TV, CAN, ACK, CAN, NEW], 1, Some(Ok(()))),
-            (vec![OLD, CAN, TV, CAN, ACK, CAN, OLD], 1, Some(Err(Error::SaveUnconfirmed))),
+            (
+                vec![OLD, CAN, TV, CAN, ACK, CAN, OLD],
+                1,
+                Some(Err(Error::SaveUnconfirmed)),
+            ),
             (vec![OLD, CANNOT], 0, Some(unsupported)),
             (vec![OLD, CAN, PLAIN], 0, None),
             (vec![OLD, CAN, TV, USER], 0, Some(Err(Error::Rejected))),

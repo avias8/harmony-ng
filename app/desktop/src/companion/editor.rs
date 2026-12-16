@@ -431,10 +431,9 @@ impl Companion {
             .rounded(px(9.))
             .bg(theme::nav())
             .hover(|s| s.bg(theme::key()))
-            .child(div().flex_1().truncate().child(small(label.clone()).when(
-                chosen.is_some(),
-                |v| v.text_color(theme::live()),
-            )))
+            .child(div().flex_1().truncate().child(
+                small(label.clone()).when(chosen.is_some(), |v| v.text_color(theme::live())),
+            ))
             .child(icons::glyph(
                 if open { "DirectionUp" } else { "DirectionDown" },
                 icons::MUTED,
@@ -827,11 +826,7 @@ pub fn input_warning(activity: &serde_json::Value, d: &model::Device) -> Option<
     if !inputs::names(&d.raw).contains(&target) {
         return Some(format!("“{target}” isn’t one of the inputs set up for {}. Choose another input, or add it in Input switching.", d.name));
     }
-    inputs::conflict_text(&inputs::conflicts(
-        activity,
-        &d.id,
-        inputs::profile(&d.raw),
-    ))
+    inputs::conflict_text(&inputs::conflicts(activity, &d.id, inputs::profile(&d.raw)))
 }
 
 fn toggle_row(
