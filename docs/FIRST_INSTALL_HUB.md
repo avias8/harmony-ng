@@ -359,6 +359,11 @@ On stock-kernel Hubs, the web UI's "Revert to Stock Firmware" and `python tools/
 It removes harmony-ng's data only. The stock firmware's own data stays (`/data/resources` with the devices and activities of the Logitech era, unless it was emptied as described under the stock import, the account ids in `/data/luaworks`), and so do a few harmony-ng leftovers without secrets (`/cache/bin`, `/cache/modules`, `/etc/TZ`, `/etc/ntp.conf`). Use the hardware reset below to wipe everything, for example before the Hub changes hands.
 
 ### Hardware Factory Reset (Zero-Disassembly Method)
+
+**Before resetting a Linux 6.18 Hub**, keep its original stock backup, including `root.bin`. Older kernels erase the Logitech Bluetooth defaults along with the user data. An application update alone does not change the reset code in the kernel. If the radio already reports a missing `csr8811-*.psr` file, another reset cannot bring it back.
+
+A kernel built with the Bluetooth preservation fix saves the three stock CSR8811 defaults from flash in RAM, erases the data partition, then writes the available defaults back to `/kernel6/firmware`. It does not restore pairing keys, networks, accounts or plugins. Keep power connected throughout the reset. Missing or damaged defaults, an interrupted reset or a failed write can still require recovery from the original stock backup.
+
 1. **Unplug the micro-USB cable** from the back of the Hub.
 2. **Press and hold the Pair/Reset button** on the rear of the Hub.
 3. While holding the button, **plug the micro-USB cable into your PC**.
