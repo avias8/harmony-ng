@@ -456,20 +456,26 @@ export class HubStore {
 
   // Delay only file reloads. Live feedback, session changes and activity state
   // must continue while a field has focus. Merge files but count every event.
-  private pendingFiles = new Set<ConfigFileName>();
-  private pendingEvents: ConfigChangedEvent[] = [];
+  private pendingFiles: ConfigFileName[] = [];
+  private pendingEvent?: ConfigChangedEvent;
+  private pendingRevisions: Partial<Record<ConfigFileName, number>> = {};
   private refreshTimer?: ReturnType<typeof setTimeout>;
 
   private cancelPendingRefresh() {
     clearTimeout(this.refreshTimer);
     this.refreshTimer = undefined;
-    this.pendingEvents = [];
-    this.pendingFiles.clear();
+    this.pendingEvent = undefined;
+    this.pendingFiles = [];
+    this.pendingRevisions = {};
   }
 
   private deferRefresh(files: readonly ConfigFileName[], event?: ConfigChangedEvent) {
-    if (event) this.pendingEvents.push(event);
-    else for (const file of files) this.pendingFiles.add(file);
+    if (event) {
+      this.pendingEvent = event;
+      for (const file of files)
+        this.pendingRevisions[file] = (this.pendingRevisions[file] ?? 0) + 1;
+    } else
+      for (const file of files) if (!this.pendingFiles.includes(file)) this.pendingFiles.push(file);
     if (this.refreshTimer !== undefined) return;
     this.flushRefresh();
   }
@@ -484,18 +490,17 @@ export class HubStore {
       this.refreshTimer = setTimeout(() => this.flushRefresh(), 150);
       return;
     }
-    if (this.pendingFiles.size)
-      this.staleFiles = [...new Set([...this.staleFiles, ...this.pendingFiles])];
-    const last = this.pendingEvents.at(-1);
-    if (last) {
+    if (this.pendingFiles.length)
+      this.staleFiles = [
+        ...this.staleFiles,
+        ...this.pendingFiles.filter((f) => !this.staleFiles.includes(f)),
+      ];
+    if (this.pendingEvent) {
+      const files = Object.keys(this.pendingRevisions) as ConfigFileName[];
       const revisions = { ...this.configRevisions };
-      const files = new Set<ConfigFileName>();
-      for (const item of this.pendingEvents)
-        for (const file of item.files) {
-          files.add(file);
-          revisions[file] = (revisions[file] ?? 0) + 1;
-        }
-      this.configChanged = { ...last, files: [...files] };
+      for (const file of files)
+        revisions[file] = (revisions[file] ?? 0) + (this.pendingRevisions[file] ?? 0);
+      this.configChanged = { ...this.pendingEvent, files };
       this.configRevisions = revisions;
     }
     this.cancelPendingRefresh();

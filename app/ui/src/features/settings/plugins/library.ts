@@ -1,17 +1,3 @@
-const artwork = new Map([
-  ['apple-tv', 'streamer'],
-  ['roku-ecp', 'stick'],
-  ['ps3-bd-remote', 'remote'],
-  ['lg-webos', 'television'],
-  ['sony-bravia', 'television'],
-  ['android-tv', 'television'],
-  ['samsung-tv', 'television'],
-  ['ps5-remote', 'gamepad'],
-  ['ps5-wake', 'gamepad'],
-  ['switch2-wake', 'gamepad'],
-  ['wol', 'wake'],
-]);
-
 const clean = (s: unknown) => (typeof s === 'string' ? s.trim() : '');
 
 const fold = (text: string) =>
@@ -52,7 +38,7 @@ export function pluginInfo(p: Entry) {
       .map(clean)
       .join(' '),
   );
-  return { title, kind, search, art: artwork.get(p.id) || 'package' };
+  return { kind, search };
 }
 
 export function matchesPlugin(p: Entry, kind: string, search: string) {
