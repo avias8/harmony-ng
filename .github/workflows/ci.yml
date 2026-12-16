@@ -46,7 +46,7 @@ jobs:
           fi
 
   ui-inventory:
-    # A pull request that changes the legacy UI changes its row of docs/UI_INVENTORY.md, the
+    # A pull request that changes the Svelte UI changes its row of docs/UI_INVENTORY.md, the
     # parity list of roadmap phase 5; one that changes no function carries no-inventory-change.
     name: UI Inventory
     if: github.event_name == 'pull_request'
@@ -66,12 +66,12 @@ jobs:
         run: |
           # the checkout is the merge of the pull request into main: its first parent is main
           files=$(git diff --name-only HEAD^1 HEAD)
-          grep -qE '^android-app/(src/|index\.html$)' <<< "$files" || exit 0
+          grep -qE '^app/ui/(src/|index\.html$)' <<< "$files" || exit 0
           grep -qx 'docs/UI_INVENTORY.md' <<< "$files" && exit 0
           # the labels as they are now, not as the event had them: a label set later counts on a re-run
           labels=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
           grep -qx 'no-inventory-change' <<< "$labels" && exit 0
-          echo "::error::This pull request changes android-app/src or android-app/index.html but not docs/UI_INVENTORY.md. Change the row of the function (or add one); if no function changed, say so in the pull request: a maintainer sets the label no-inventory-change and re-runs this job."
+          echo "::error::This pull request changes app/ui/src or app/ui/index.html but not docs/UI_INVENTORY.md. Change the row of the function (or add one); if no function changed, say so in the pull request: a maintainer sets the label no-inventory-change and re-runs this job."
           exit 1
 
   check-version-sync:
@@ -103,26 +103,17 @@ jobs:
         with:
           node-version: '26'
           cache: 'npm'
-          cache-dependency-path: 'android-app/package-lock.json'
+          cache-dependency-path: 'app/ui/package-lock.json'
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v15
         with:
           version: 6.0.13
-      - name: Build remote screen renderer (WebAssembly)
-        run: tools/remote_render/build.sh --wasm android-app/public/assets
-      - name: Install dependencies
-        working-directory: android-app
-        run: npm ci
-      - name: Compile frontend bundle
-        working-directory: android-app
-        run: npm run build
-      - name: Check the packed translations in a real build
-        run: node tests/test_webui_packed_locales.mjs
-      - name: Verify WebUI build output
+      - name: Package Svelte UI and remote screen renderer
         run: |
-          test -f android-app/dist/index.html
-          test -d android-app/dist/assets
-          test -f android-app/dist/assets/remote_render.wasm
+          python3 build/build_webui.py
+          test -f payload/www/index.html.gz
+          test -f payload/www/assets/remote_render.wasm.gz
+          test ! -e payload/www/app
 
   build-kernels:
     # the Hub and remote kernels with their out-of-tree drivers (build/kernel6/drivers is shared):

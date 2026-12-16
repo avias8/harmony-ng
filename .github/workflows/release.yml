@@ -126,26 +126,18 @@ jobs:
           node-version: '26'
           cache: 'npm'
           cache-dependency-path: |
-            android-app/package-lock.json
             app/ui/package-lock.json
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v15
         with:
           version: 6.0.13
-      - name: Build remote screen renderer (WebAssembly)
-        run: tools/remote_render/build.sh --wasm android-app/public/assets
-      - name: Build Web Bundle
-        working-directory: android-app
+      - name: Package Svelte UI and remote screen renderer
         run: |
-          npm ci
-          npm run build
-      - name: Sync to payload/www & Gzip
-        run: |
-          mkdir -p payload/www
-          cp -rf android-app/dist/* payload/www/
-          python build/gzip_assets.py payload/www
-      - name: Build the new app (served at /app/)
-        run: python build/build_webui.py --app-only
+          python3 build/build_webui.py
+          test -f payload/www/index.html.gz
+          test -f payload/www/assets/remote_render.wasm.gz
+          test ! -e payload/www/app
+
       - name: Archive WebUI artifact
         uses: actions/upload-artifact@v7
         with:

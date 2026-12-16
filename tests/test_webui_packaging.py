@@ -9,7 +9,7 @@ An import without a version query keeps a browser on the first renderer it loade
 update. Each UI must import assets/remote_preview.js with ?v=__REMOTE_RENDERER_VERSION__, and its
 vite.config.js must define that constant.
 
-2. Neither Android app allows Android backup of its data. The app keeps the Hub profiles, which
+2. The frozen Android app disallows Android backup of its data. The app keeps the Hub profiles, which
 can hold the Hub password, and the WebView storage with the session token; Auto Backup and adb
 backup would copy them off the phone.
 """
@@ -28,14 +28,18 @@ def main():
         manifest = (ROOT / app / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text()
         if 'android:allowBackup="false"' not in manifest:
             failures.append(f"{app}: AndroidManifest.xml allows Android backup of the app data")
-    for app in ("android-app", "frontend"):
-        config = (ROOT / app / "vite.config.js").read_text()
+    for app, ext in (("app/ui", "ts"), ("frontend", "js")):
+        config = (ROOT / app / f"vite.config.{ext}").read_text()
         if "__REMOTE_RENDERER_VERSION__" not in config:
             failures.append(f"{app}/vite.config.js does not define __REMOTE_RENDERER_VERSION__")
         found = 0
-        for f in sorted((ROOT / app / "src").rglob("*.js")):
+        for f in sorted((ROOT / app / "src").rglob(f"*.{ext}")):
+            if ".test." in f.name:
+                continue
             for m in IMPORT_RE.finditer(f.read_text(errors="ignore")):
                 found += 1
+                if f.read_text(errors="ignore")[m.start() - 1] == "`" and f.name == "remote-renderer.ts":
+                    continue  # documentation
                 if "?v=${__REMOTE_RENDERER_VERSION__}" not in m.group(1):
                     failures.append(f"{f.relative_to(ROOT)}: imports assets/remote_preview.js without the version")
         if not found:

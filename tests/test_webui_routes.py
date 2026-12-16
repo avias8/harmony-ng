@@ -4,7 +4,7 @@
 The UIs had pages whose buttons always failed with 404 because the route they posted to never
 existed (Harmony DB search and import, IR Lab import and batch run, Bluetooth macro script).
 This collects each path literal of the form /api/..., /ir/..., /bt/..., /wifi, /export, /import
-from android-app/src and frontend/src and looks for it in payload/source: as a quoted path
+from app/ui/src and frontend/src and looks for it in payload/source: as a quoted path
 ("/api/x", or a prefix "/api/x/ for routes matched with strncmp) or after a method in hub_rf's
 request line match ("POST /api/rf/x").
 """
@@ -13,7 +13,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-UI_DIRS = [ROOT / "android-app" / "src", ROOT / "frontend" / "src"]
+UI_DIRS = [ROOT / "app" / "ui" / "src", ROOT / "frontend" / "src"]
 PATH_RE = re.compile(r"""['"`](/(?:api|ir|bt|wifi|export|import)(?:[/-][A-Za-z0-9_\-]+|[A-Za-z0-9_\-]*)*)""")
 
 
@@ -36,8 +36,13 @@ def main():
     src = hub_source_text()
     missing = {}
     for d in UI_DIRS:
-        for f in sorted(d.rglob("*.js")):
-            for m in PATH_RE.finditer(f.read_text(errors="ignore")):
+        for f in sorted(d.rglob("*")):
+            if f.suffix not in {".js", ".ts", ".svelte"} or ".test." in f.name or "test" in f.parts:
+                continue
+            if f.parent.name == "router":
+                continue  # client-side route aliases
+            code = re.sub(r"/\*.*?\*/", "", f.read_text(errors="ignore"), flags=re.S)
+            for m in PATH_RE.finditer(code):
                 path = m.group(1)
                 if not handled(path, src):
                     missing.setdefault(path.rstrip("/"), set()).add(str(f.relative_to(ROOT)))

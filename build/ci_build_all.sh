@@ -34,16 +34,10 @@ export HARMONY_BUILD_KIND HARMONY_BUILD_REF
 # npm ci sees the tree unchanged (no APK is built).
 printf '%s\n' "$DEV_VERSION" > VERSION
 python3 scripts/bump_version.py --sync
-git checkout -- android-app/package.json android-app/package-lock.json 2>/dev/null || true
 
-# 2. Web UI with the remote screen renderer (WebAssembly), then the new app (/app/), as
-# release.yml builds them
-tools/remote_render/build.sh --wasm android-app/public/assets
-(cd android-app && npm ci && npm run build)
-mkdir -p payload/www
-cp -rf android-app/dist/* payload/www/
-python3 build/gzip_assets.py payload/www
-python3 build/build_webui.py --app-only
+# 2. Build the same root UI and renderer as a release.
+python3 build/build_webui.py
+test -f payload/www/assets/remote_render.wasm.gz
 
 # 3. Remote and Hub binaries (compile_all.sh syncs the version again from VERSION)
 chmod +x build/*.sh

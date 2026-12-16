@@ -4,8 +4,7 @@
 GET /api/logs (payload/source/http_api_system.c) knows a fixed set of source names and
 answers anything else with the hub_daemon log, labelled as what was asked for. The test
 reads that set from the C source and checks the option values of the log source lists
-in the new web UI (frontend/src/views/setup/system.js) and the legacy UI
-(android-app/index.html).
+in the frozen frontend and Svelte UI.
 """
 
 from __future__ import annotations
@@ -33,11 +32,10 @@ class WebUiLogSources(unittest.TestCase):
         self.assertTrue(values, "log source options not found")
         self.assertEqual(sorted(set(values) - hub_sources()), [], "options the Hub answers with the hub_daemon log")
 
-    def test_legacy_ui(self):
-        text = (REPO_DIR / "android-app" / "index.html").read_text()
-        block = text[text.index('id="sysLogSource"'):]
-        block = block[:block.index("</select>")]
-        values = re.findall(r'<option value="([^"]+)"', block)
+    def test_svelte_ui(self):
+        text = (REPO_DIR / "app/ui/src/lib/services/types.ts").read_text()
+        block = text.split("export const LOG_SOURCES = [", 1)[1].split("]", 1)[0]
+        values = re.findall(r"'([^']+)'", block)
         self.assertTrue(values)
         self.assertEqual(sorted(set(values) - hub_sources()), [])
 

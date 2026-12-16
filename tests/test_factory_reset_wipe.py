@@ -397,16 +397,15 @@ class WebUiText(unittest.TestCase):
     """The web UI's reset dialog says that the reset deletes, in every language"""
 
     def test_dialog_warns_instead_of_promising_safety(self):
-        html = (REPO_DIR / "android-app" / "index.html").read_text()
-        modal = html[html.index('id="resetModalStep1"'):html.index('id="resetModalStep2"')]
-        self.assertNotIn("remain safely stored", modal)
-        keys = re.findall(r'data-i18n="([^"]+)"', modal)
-        self.assertIn("revert_factory_warn_2", keys)
+        ui = REPO_DIR / "app/ui/src"
+        dialog = (ui / "features/settings/system/RevertSection.svelte").read_text(encoding="utf8")
         for lang in ("en", "de", "fr", "nl", "es", "it", "nb", "nn"):
-            text = (REPO_DIR / "android-app" / "src" / "i18n" / f"{lang}.js").read_text()
-            for key in keys:
-                self.assertRegex(text, rf'\n    "{key}": "', f"{key} missing in {lang}")
-            self.assertNotIn('"configs_are_safe"', text)
+            text = (ui / f"lib/i18n/locales/{lang}.ts").read_text(encoding="utf8")
+            block = text.split("  revert: {", 1)[1].split("\\n  },", 1)[0]
+            for key in ("warn_message", "confirm_message"):
+                self.assertIn(f"t('revert.{key}')", dialog)
+                self.assertIn(f"{key}:", block, lang)
+            self.assertNotIn("remain safely stored", block)
             front = (REPO_DIR / "frontend" / "src" / "i18n" / f"{lang}.js").read_text()
             self.assertNotIn('"configs_are_safe"', front, "no unused promise left in the new UI either")
 

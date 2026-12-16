@@ -3,8 +3,6 @@
 
 - A version file that moved, or whose version line changed, is an error (exit code 1), not
   a "[-]" line among "[+]" lines with exit code 0.
-- The root package's version in android-app/package-lock.json follows; dependency versions
-  do not change.
 - --next prints the next version and changes nothing, including the repository version.
 """
 
@@ -20,8 +18,6 @@ import unittest
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 FILES = ["VERSION", "payload/source/harmony_version.h", "docs/openapi.yaml",
-         "android-app/src/app/app_icons_ui.js", "android-app/package.json",
-         "android-app/package-lock.json",
          "scripts/bump_version.py"]
 
 
@@ -51,10 +47,10 @@ class BumpVersion(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
 
     def test_moved_file_is_an_error(self):
-        (self.root / "android-app/src/app/app_icons_ui.js").unlink()
+        (self.root / "docs/openapi.yaml").unlink()
         res = self.run_tool("--version", "9.9.9")
         self.assertNotEqual(res.returncode, 0, res.stdout)
-        self.assertIn("app_icons_ui.js", res.stdout)
+        self.assertIn("openapi.yaml", res.stdout)
         self.assertNotIn("Successfully", res.stdout)
 
     def test_changed_pattern_is_an_error(self):
@@ -62,18 +58,9 @@ class BumpVersion(unittest.TestCase):
         h.write_text(h.read_text().replace("#define HARMONY_VERSION ", "#define HARMONY_VER "))
         self.assertNotEqual(self.run_tool("--sync").returncode, 0)
 
-    def test_lockfile_root_version(self):
-        lock = self.root / "android-app/package-lock.json"
-        deps_before = re.findall(r'"node_modules/[^"]+":\s*\{\s*"version":\s*"[^"]+"', lock.read_text())
-        self.assertEqual(self.run_tool("--version", "9.9.9").returncode, 0)
-        text = lock.read_text()
-        self.assertRegex(text, r'\A\{\s*"name":\s*"[^"]*",\s*"version":\s*"9\.9\.9"')
-        self.assertRegex(text, r'"":\s*\{\s*"name":\s*"[^"]*",\s*"version":\s*"9\.9\.9"')
-        self.assertEqual(re.findall(r'"node_modules/[^"]+":\s*\{\s*"version":\s*"[^"]+"', text), deps_before)
-
     def test_crlf_checkout_stays_clean(self):
         # A Windows checkout (core.autocrlf) has CRLF line ends; the build syncs from WSL
-        crlf = ["VERSION", "docs/openapi.yaml", "android-app/src/app/app_icons_ui.js"]
+        crlf = ["VERSION", "docs/openapi.yaml"]
         for f in crlf:
             p = self.root / f
             p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))

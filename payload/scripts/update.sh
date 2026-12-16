@@ -511,6 +511,8 @@ flash_free_kb() {
 prune_www() {
   _pw=/cache/www/assets
   [ -d "$_pw" ] || return 0
+  # Svelte chunks can import further chunks. Only prune those during a full replacement.
+  [ -f /cache/www/theme-boot.js ] && return 0
   _pw_t=/tmp/prune_www.$$
   if [ -f /cache/www/index.html.gz ]; then
     gzip -dc /cache/www/index.html.gz > "$_pw_t" 2>/dev/null
@@ -585,7 +587,7 @@ www_room_bytes() {
       echo $(( _wn - _wo ))
     done
     if [ "$2" != over ]; then
-      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css*; do
+      for _wf in /cache/www/assets/*-*.js* /cache/www/assets/*-*.css*; do
         [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] || continue
         _ws=$(wc -c < "$_wf") || { echo x; continue; }
         _ws=${_ws##* }
@@ -1952,10 +1954,9 @@ do_apply() {
           rm -rf /data/harmony/www 2>/dev/null || true
         fi
         ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-        rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css* 2>/dev/null || true
+        rm -f /cache/www/assets/*-*.js* /cache/www/assets/*-*.css* 2>/dev/null || true
         rm -rf /cache/www/assets/icons 2>/dev/null || true
-        # the new app (/app/) comes whole with the web UI: its old hashed bundles go with the folder,
-        # and a web UI without it (an older version) leaves no app newer than itself
+        # Reclaim the old /app/ preview before installing Svelte at the root.
         rm -rf /cache/www/app 2>/dev/null || true
         if cp -rf "$TMPDIR/pkg/www/"* /cache/www/ 2>/dev/null; then
           # Prune raw uncompressed assets where .gz exists to save flash
@@ -2086,7 +2087,8 @@ do_apply() {
       mkdir -p /cache/www 2>/dev/null
       [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ] && rm -rf /data/harmony/www 2>/dev/null || true
       ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-      # the new app (/app/) comes whole with the web UI, as in the package (step E)
+      # This archive also replaces all hashed chunks and the old preview.
+      rm -f /cache/www/assets/*-*.js* /cache/www/assets/*-*.css* 2>/dev/null || true
       rm -rf /cache/www/app 2>/dev/null || true
       if $TAR -xzf "$TMPDIR/www.tar.gz" -C /cache/www/ 2>/dev/null; then
         echo "[+] WebUI bundle updated in /cache/www."

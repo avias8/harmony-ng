@@ -95,25 +95,25 @@ int main(int argc, char **argv) {
         static_cache_release(held);
         static_cache_flush();
 
-        /* Same for APP_PAGE when the 256 KB total cap keeps a smaller page streamed out of the cache. */
+        /* Same for the root when the 256 KB total cap keeps a smaller page streamed out of the cache. */
         for (int i = 0; i < 4; ++i) {
             char key[8];
             snprintf(key, sizeof(key), "/%d", i);
             static_cache_insert(key, 0, "text/plain", data, 65536, "bundle.js", &st);
         }
-        assert(mkdir("app", 0755) == 0);
-        f = fopen("app/index.html", "wb");
+        memset(g_page_stamps, 0, sizeof(g_page_stamps));
+        f = fopen("index.html", "wb");
         assert(f && fclose(f) == 0);
-        f = fopen("app/index.html.gz", "wb");
+        f = fopen("index.html.gz", "wb");
         assert(f && fwrite(data, 1, 40000, f) == 40000 && fclose(f) == 0);
-        assert(serve_static_file(-1, "GET /app/index.html HTTP/1.1\r\nAccept-Encoding: gzip\r\n\r\n", "/app/index.html", 0));
-        assert(!static_cache_find("/app/index.html", 1));
+        assert(serve_static_file(-1, "GET /index.html HTTP/1.1\r\nAccept-Encoding: gzip\r\n\r\n", "/index.html", 0));
+        assert(!static_cache_find("/index.html", 1));
         held = static_cache_find("/0", 0);
         assert(held);
         static_cache_release(held);
-        f = fopen("app/index.html.gz", "wb");
+        f = fopen("index.html.gz", "wb");
         assert(f && fwrite(data, 1, 40100, f) == 40100 && fclose(f) == 0);
-        assert(serve_static_file(-1, "GET /app/index.html HTTP/1.1\r\nAccept-Encoding: gzip\r\n\r\n", "/app/index.html", 0));
+        assert(serve_static_file(-1, "GET /index.html HTTP/1.1\r\nAccept-Encoding: gzip\r\n\r\n", "/index.html", 0));
         assert(!static_cache_find("/0", 0));
     }
     return 0;

@@ -5,10 +5,7 @@ bump_version.py - Single Source of Truth Version Management
 Synchronizes version number across:
   - VERSION (root file)
   - payload/source/harmony_version.h (HARMONY_VERSION)
-  - android-app/src/app/app_icons_ui.js (APP_VERSION)
   - docs/openapi.yaml (info.version)
-  - android-app/package.json ("version")
-  - android-app/package-lock.json (the root package's "version")
 
 A file that is missing or whose version line is not found is an error (exit code 1): it
 would otherwise keep its old version while CI's "--sync, then git diff" check sees no
@@ -25,9 +22,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO_ROOT / "VERSION"
 HARMONY_VERSION_H = REPO_ROOT / "payload" / "source" / "harmony_version.h"
 OPENAPI_YAML = REPO_ROOT / "docs" / "openapi.yaml"
-APP_JS = REPO_ROOT / "android-app" / "src" / "app" / "app_icons_ui.js"
-PACKAGE_JSON = REPO_ROOT / "android-app" / "package.json"
-PACKAGE_LOCK = REPO_ROOT / "android-app" / "package-lock.json"
 
 def get_current_version():
     if VERSION_FILE.exists():
@@ -103,33 +97,7 @@ def sync_all(new_version):
         f'#define HARMONY_VERSION "{new_version}"'
     )
 
-    # 3. app.js
-    update_file(
-        APP_JS,
-        r"export\s+const\s+APP_VERSION\s*=\s*'[^']+';",
-        f"export const APP_VERSION = '{new_version}';"
-    )
-
-    # 4. package.json
-    update_file(
-        PACKAGE_JSON,
-        r'"version"\s*:\s*"[^"]+"',
-        f'"version": "{new_version}"'
-    )
-
-    # 4b. package-lock.json: the root package (top level and packages[""]), not dependencies
-    update_file(
-        PACKAGE_LOCK,
-        r'\A(\{\s*"name"\s*:\s*"[^"]*",\s*"version"\s*:\s*)"[^"]+"',
-        rf'\g<1>"{new_version}"'
-    )
-    update_file(
-        PACKAGE_LOCK,
-        r'("packages"\s*:\s*\{\s*""\s*:\s*\{\s*"name"\s*:\s*"[^"]*",\s*"version"\s*:\s*)"[^"]+"',
-        rf'\g<1>"{new_version}"'
-    )
-
-    # 5. OpenAPI spec (info.version; tests/test_openapi.py checks it against the firmware version)
+    # 3. OpenAPI spec (info.version; tests/test_openapi.py checks it against the firmware version)
     update_file(
         OPENAPI_YAML,
         r'(?m)^(  version: )\S+(?=\r?$)',
