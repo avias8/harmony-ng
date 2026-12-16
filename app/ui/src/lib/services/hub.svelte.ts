@@ -31,6 +31,7 @@ import {
   type IrCaptureEvent,
   type IrReceivedEvent,
   type MqttStatusEvent,
+  type PairSessionEvent,
   type RfStatusEvent,
   type SendCommandRequest,
   type SleepTimerEvent,
@@ -90,6 +91,8 @@ export class HubStore {
   mqttStatus = $state<MqttStatusEvent | null>(null);
   irReceived = $state<IrReceivedEvent | null>(null);
   irCapture = $state<IrCaptureEvent | null>(null);
+  /** The network device pairing session at its last change (docs/API.md 10.13g). */
+  pairSession = $state<PairSessionEvent | null>(null);
   /** Device states (docs/API.md 13) by device id; empty for a Hub that publishes none. */
   deviceStates = $state.raw<DeviceStates>({});
   lastSeq = $state<number | null>(null);
@@ -170,6 +173,7 @@ export class HubStore {
     ws.on('ir_received', (event) => this.applyEvent(event));
     ws.on('ir_capture', (event) => this.applyEvent(event));
     ws.on('device_state', (event) => this.applyEvent(event));
+    ws.on('pair_session', (event) => this.applyEvent(event));
     return ws;
   }
 
@@ -246,6 +250,7 @@ export class HubStore {
     this.mqttStatus = null;
     this.irReceived = null;
     this.irCapture = null;
+    this.pairSession = null;
     this.deviceStates = {};
     this.lastSeq = null;
     this.resyncCount = 0;
@@ -500,6 +505,9 @@ export class HubStore {
         break;
       case 'device_state':
         this.deviceStates = applyDeviceStates(this.deviceStates, event);
+        break;
+      case 'pair_session':
+        this.pairSession = event;
         break;
     }
   }

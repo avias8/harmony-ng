@@ -424,6 +424,68 @@ export interface DeviceStateEvent extends HubEventEnvelope {
 }
 
 /** The pushed messages this client routes (docs/API.md 10.8 to 10.13f). */
+/** A device the pairing session found on the network (docs/API.md 3.11). */
+export interface PairCandidate {
+  index: number;
+  plugin: string;
+  plugin_name?: string;
+  name: string;
+  model?: string;
+  host?: string;
+  port?: number;
+  /** The Hub device it is already added as, `null` when none. */
+  device_id?: string | null;
+  device_name?: string;
+}
+
+/** An activity the paired device can join, and the device it would replace there. */
+export interface PairActivity {
+  id: string;
+  name: string;
+  uses?: string[];
+  suggest?: 'replace' | 'add' | 'keep' | string;
+  replaces?: string | null;
+}
+
+export type PairStage =
+  | 'idle'
+  | 'discovering'
+  | 'choose'
+  | 'pairing'
+  | 'pin_required'
+  | 'confirm_on_device'
+  | 'listening'
+  | 'paired'
+  | 'applying'
+  | 'done'
+  | 'error';
+
+/** The state of the Hub's network device pairing session (docs/API.md 3.11). */
+export interface PairSession {
+  ok?: boolean;
+  stage: PairStage | string;
+  plugin?: string;
+  plugin_name?: string;
+  host?: string;
+  port?: number;
+  candidates?: PairCandidate[];
+  pin_length?: number;
+  message?: string;
+  device_id?: string;
+  device_name?: string;
+  activities?: PairActivity[];
+  result?: unknown;
+  error?: string | null;
+  /** Who started it: `web`, `app`, `remote:<slot>`. */
+  started_by?: string;
+  updated?: number;
+}
+
+/** docs/API.md 10.13g: the pairing session at each change. */
+export interface PairSessionEvent extends PairSession, HubEventEnvelope {
+  type: 'pair_session';
+}
+
 export interface HubEventMap {
   activity_state: ActivityStateEvent;
   activity_progress: ActivityProgressEvent;
@@ -437,6 +499,7 @@ export interface HubEventMap {
   ir_received: IrReceivedEvent;
   ir_capture: IrCaptureEvent;
   device_state: DeviceStateEvent;
+  pair_session: PairSessionEvent;
 }
 
 export const HUB_EVENT_NAMES = [
@@ -452,6 +515,7 @@ export const HUB_EVENT_NAMES = [
   'ir_received',
   'ir_capture',
   'device_state',
+  'pair_session',
 ] as const;
 
 export type HubEventName = keyof HubEventMap;
