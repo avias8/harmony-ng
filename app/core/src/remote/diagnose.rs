@@ -312,7 +312,15 @@ fn describe_remote<R: Remote>(
             token
         }
         Err(code) => {
-            report.row("Model", "Could not be confirmed", false);
+            let value = match code {
+                "model_missing" => "No factory record found",
+                "model_device" => "The factory record has no device file",
+                "model_read" => "The factory record couldn't be read",
+                "identity" => "The factory record isn't a known kind",
+                "unsupported" => "Not a supported touchscreen remote",
+                _ => "The remote stopped answering",
+            };
+            report.row("Model", value, false);
             report.code = Some(code);
             return;
         }

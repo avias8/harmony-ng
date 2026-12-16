@@ -28,13 +28,29 @@ pub use self::diagnose::Condition;
 use self::usb_net::{UsbLinkState, REMOTE_IP};
 
 const CMD_TIMEOUT: Duration = Duration::from_secs(20);
-const MFG_READ_CMD: &str = concat!(
-    r#"for n in /sys/class/ubi/ubi*_*; do "#,
-    r#"if [ "$(cat "$n/name" 2>/dev/null)" = mfg ]; then dd if="/dev/$(basename "$n")" bs=4096 count=11 2>/dev/null; exit; fi; "#,
-    r#"done; "#,
-    r#"d=$(awk '/"mfg"/ {sub(":","",$1); print $1; exit}' /proc/mtd); "#,
-    r#"[ -n "$d" ] && dd if="/dev/$d" bs=4096 count=11 2>/dev/null"#,
-);
+const MFG_TIMEOUT: Duration = Duration::from_secs(60);
+const MFG_BYTES: usize = 11 * 4096;
+/// Finds the factory record and the device file it is read through. The stock system lacks `dd`
+/// and may lack device files for its flash volumes, so this uses shell builtins and `cat` alone.
+/// Sets `d` (the device file, empty without one) and `v` (its `major:minor`).
+const MFG_FIND: &str = r#"d=; v=; for n in /sys/class/ubi/ubi*_*; do
+if [ "$(cat "$n/name" 2>/dev/null)" = mfg ]; then v=$(cat "$n/dev" 2>/dev/null); d=/dev/${n##*/}; break; fi
+done
+if [ -z "$d" ]; then while read -r p s e l; do
+if [ "$l" = '"mfg"' ]; then p=${p%:}; i=${p#mtd}; v=90:$((i * 2)); d=/dev/$p; [ -e "$d" ] || [ ! -e "/dev/mtdblock$i" ] || d=/dev/mtdblock$i; break; fi
+done < /proc/mtd; fi
+[ -n "$d" ] || exit 3
+"#;
+/// Only reads. Exit 3: no factory record; 4: the remote has no device file for it.
+const MFG_READ: &str = r#"[ -e "$d" ] || exit 4
+if type dd >/dev/null 2>&1; then dd if="$d" bs=4096 count=11 2>/dev/null; else cat "$d" 2>/dev/null; fi"#;
+/// The same through our BusyBox (standard input) and a device file of our own, both in the
+/// remote's RAM and removed again. Nothing is written to its flash.
+const MFG_READ_STAGED: &str = r#"t=/tmp/hng-model-@ID@; mkdir -m 700 $t || exit 5
+trap 'rm -f $t/busybox $t/mfg; rmdir $t' EXIT
+cat > $t/busybox && chmod 700 $t/busybox || exit 5
+$t/busybox mknod $t/mfg c ${v%:*} ${v#*:} || exit 5
+$t/busybox dd if=$t/mfg bs=4096 count=11 2>/dev/null"#;
 const RUNTIME_STATE_CMD: &str = concat!(
     "if [ -e /data/remote_ui ] || [ -e /data/elite_ui ] || [ -e /data/codex_elite ]; then ",
     "echo update; ",
@@ -203,7 +219,8 @@ fn run_inner(
         other => other,
     })?;
 
-    let (model, token) = inspect_remote(&mut session)?;
+    let busybox_bytes = fs::read(bundle.busybox()).map_err(|_| "bundle")?;
+    let (model, token) = identify_remote(&mut session, &busybox_bytes)?;
     if (!target.is_empty() || current_action != "check") && target != token {
         return Err("changed");
     }
@@ -247,14 +264,13 @@ fn run_inner(
     }
 
     // Double-check identity before backup.
-    if inspect_remote(&mut session)? != (model.clone(), token.clone()) {
+    if identify_remote(&mut session, &busybox_bytes)? != (model.clone(), token.clone()) {
         return Err("changed");
     }
-    let busybox_bytes = fs::read(bundle.busybox()).map_err(|_| "bundle")?;
     backup::run_backup(&mut session, &busybox_bytes, &backup_dir)?;
 
     // Re-check identity and runtime state before deploying.
-    if inspect_remote(&mut session)? != (model.clone(), token.clone())
+    if identify_remote(&mut session, &busybox_bytes)? != (model.clone(), token.clone())
         || classify_runtime(&mut session)? != state
     {
         return Err("changed");
@@ -278,7 +294,7 @@ fn run_inner(
             Err("host_key") => return Err("host_key"),
             Err(_) => continue,
         };
-        match inspect_remote(&mut check_sess) {
+        match identify_remote(&mut check_sess, &busybox_bytes) {
             Ok(id) if id != (model.clone(), token.clone()) => return Err("changed"),
             Ok(_) => {}
             Err(_) => continue,
@@ -391,23 +407,56 @@ fn find_owner_private_key() -> Result<PathBuf, &'static str> {
 }
 
 /// Checks `uname -m` starts with `arm` and reads the factory `mfg` identity block over SSH.
+/// Only reads: `model_device` when the remote has no device file for that block.
 pub fn inspect_remote<R: Remote>(ssh: &mut R) -> Result<(String, String), &'static str> {
     let arch = ssh
         .exec("uname -m", b"", CMD_TIMEOUT)
-        .map_err(|_| "owner")?;
+        .map_err(|_| "unreachable")?;
     if !arch.success() {
-        return Err("owner");
+        return Err("model_read");
     }
     if !arch.stdout_text().trim().starts_with("arm") {
         return Err("identity");
     }
-    let mfg = ssh
-        .exec(MFG_READ_CMD, b"", CMD_TIMEOUT)
-        .map_err(|_| "owner")?;
-    if !mfg.success() {
-        return Err("owner");
+    read_model(ssh, &format!("{MFG_FIND}{MFG_READ}"), b"")
+}
+
+/// [`inspect_remote`], for a freshly converted remote too: without a device file for the factory
+/// block it reads through `busybox` (the verified bundle's) from the remote's RAM.
+fn identify_remote<R: Remote>(
+    ssh: &mut R,
+    busybox: &[u8],
+) -> Result<(String, String), &'static str> {
+    match inspect_remote(ssh) {
+        Err("model_device" | "model_read") => {
+            let mut rnd = [0u8; 8];
+            getrandom::fill(&mut rnd).map_err(|_| "model_read")?;
+            let id: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
+            let staged = MFG_READ_STAGED.replace("@ID@", &id);
+            read_model(ssh, &format!("{MFG_FIND}{staged}"), busybox)
+        }
+        result => result,
     }
-    identity::parse_mfg_identity(&mfg.stdout)
+}
+
+fn read_model<R: Remote>(
+    ssh: &mut R,
+    command: &str,
+    input: &[u8],
+) -> Result<(String, String), &'static str> {
+    let mfg = ssh
+        .exec(command, input, MFG_TIMEOUT)
+        .map_err(|_| "unreachable")?;
+    match mfg.status {
+        Some(0) => {}
+        Some(3) => return Err("model_missing"),
+        Some(4) => return Err("model_device"),
+        _ => return Err("model_read"),
+    }
+    if mfg.stdout.is_empty() {
+        return Err("model_read");
+    }
+    identity::parse_mfg_identity(&mfg.stdout[..mfg.stdout.len().min(MFG_BYTES)])
 }
 
 /// Classifies the remote as `Update` (existing/legacy Harmony-NG) or `FirstInstall` (stock rooted).
@@ -621,5 +670,166 @@ pub(crate) mod tests {
 
         ssh.arch = "mips\n".into();
         assert_eq!(inspect_remote(&mut ssh), Err("identity"));
+    }
+
+    /// Runs the real commands in `/bin/sh` on a made-up remote: `root` stands in for `/`, and
+    /// only `tools` are in the PATH, as on a stock remote.
+    #[cfg(unix)]
+    struct ShellRemote {
+        root: TempDir,
+        inputs: usize,
+    }
+
+    #[cfg(unix)]
+    impl ShellRemote {
+        fn new(tools: &[&str]) -> Self {
+            let root = TempDir::new().unwrap();
+            for dir in ["bin", "dev", "proc", "sys/class/ubi", "tmp"] {
+                fs::create_dir_all(root.path().join(dir)).unwrap();
+            }
+            for tool in tools {
+                let real = ["/bin", "/usr/bin"]
+                    .iter()
+                    .map(|d| Path::new(d).join(tool))
+                    .find(|p| p.exists())
+                    .unwrap();
+                std::os::unix::fs::symlink(real, root.path().join("bin").join(tool)).unwrap();
+            }
+            fs::write(
+                root.path().join("proc/mtd"),
+                "dev:    size   erasesize  name\n",
+            )
+            .unwrap();
+            Self { root, inputs: 0 }
+        }
+
+        fn put(&self, path: &str, data: &[u8]) {
+            let path = self.root.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, data).unwrap();
+        }
+
+        fn leftovers(&self) -> usize {
+            fs::read_dir(self.root.path().join("tmp")).unwrap().count()
+        }
+    }
+
+    #[cfg(unix)]
+    impl Remote for ShellRemote {
+        fn exec(&mut self, command: &str, input: &[u8], _: Duration) -> Result<Output, SshError> {
+            if command == "uname -m" {
+                return Ok(Output {
+                    status: Some(0),
+                    stdout: b"armv5tejl\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            self.inputs += input.len();
+            let root = self.root.path().to_str().unwrap();
+            let mut command = command.replace("/dev/null", "@NULL@");
+            for dir in ["/sys/class", "/proc/mtd", "/dev/", "/tmp/"] {
+                command = command.replace(dir, &format!("{root}{dir}"));
+            }
+            let command = command.replace("@NULL@", "/dev/null");
+            let mut child = std::process::Command::new("/bin/sh")
+                .args(["-c", &command])
+                .env_clear()
+                .env("PATH", self.root.path().join("bin"))
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let _ = child.stdin.take().unwrap().write_all(input);
+            let out = child.wait_with_output().unwrap();
+            Ok(Output {
+                status: out.status.code().map(|c| c as u32),
+                stdout: out.stdout,
+                stderr: out.stderr,
+            })
+        }
+
+        fn exec_to(
+            &mut self,
+            _: &str,
+            _: &mut dyn Write,
+            _: Duration,
+            _: &mut dyn FnMut(u64),
+        ) -> Result<(Option<u32>, Vec<u8>), SshError> {
+            unreachable!()
+        }
+
+        fn host(&self) -> &str {
+            "192.168.2.1"
+        }
+    }
+
+    /// No `dd`, `awk` or `basename`: the stock BusyBox has no `dd` (docs/FIRST_INSTALL_REMOTE.md).
+    #[cfg(unix)]
+    const STOCK_TOOLS: [&str; 5] = ["cat", "chmod", "mkdir", "rm", "rmdir"];
+
+    /// Stands in for our BusyBox: `mknod` checks the numbers and "opens" the block, `dd` reads it.
+    #[cfg(unix)]
+    fn busybox(root: &Path, numbers: &str) -> Vec<u8> {
+        format!(
+            "#!/bin/sh\ncase $1 in mknod) [ \"$3 $4 $5\" = \"c {numbers}\" ] && /bin/cp {}/block \"$2\" ;; dd) /bin/cat \"${{2#if=}}\" ;; esac\n",
+            root.display()
+        )
+        .into_bytes()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_model_is_read_without_dd() {
+        for tools in [&STOCK_TOOLS[..], &["cat", "dd"]] {
+            let mut ubi = ShellRemote::new(tools);
+            ubi.put("sys/class/ubi/ubi0_0/name", b"root\n");
+            ubi.put("sys/class/ubi/ubi0_3/name", b"mfg\n");
+            ubi.put("dev/ubi0_3", &mfg_block());
+            assert_eq!(inspect_remote(&mut ubi).unwrap().0, "Ultimate");
+
+            let table = b"dev:    size   erasesize  name\nmtd0: 00040000 00020000 \"uboot\"\nmtd2: 00040000 00020000 \"mfg\"\n";
+            for node in ["dev/mtd2", "dev/mtdblock2"] {
+                let mut mtd = ShellRemote::new(tools);
+                mtd.put("proc/mtd", table);
+                mtd.put(node, &mfg_block());
+                assert_eq!(inspect_remote(&mut mtd).unwrap().0, "Ultimate", "{node}");
+                assert_eq!(mtd.inputs, 0);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_without_device_files_is_read_from_ram_and_left_clean() {
+        let table: &[u8] = b"dev:    size   erasesize  name\nmtd2: 00040000 00020000 \"mfg\"\n";
+        for (ubi, numbers) in [(true, "252 4"), (false, "90 4")] {
+            let mut ssh = ShellRemote::new(&STOCK_TOOLS);
+            if ubi {
+                ssh.put("sys/class/ubi/ubi0_3/name", b"mfg\n");
+                ssh.put("sys/class/ubi/ubi0_3/dev", b"252:4\n");
+            } else {
+                ssh.put("proc/mtd", table);
+            }
+            ssh.put("block", &mfg_block());
+            assert_eq!(inspect_remote(&mut ssh), Err("model_device"));
+            let good = busybox(ssh.root.path(), numbers);
+            assert_eq!(identify_remote(&mut ssh, &good).unwrap().0, "Ultimate");
+            assert_eq!(ssh.leftovers(), 0);
+            let bad = busybox(ssh.root.path(), "1 1");
+            assert_eq!(identify_remote(&mut ssh, &bad), Err("model_read"));
+            assert_eq!(ssh.leftovers(), 0);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_model_is_not_blamed_on_the_owner_key() {
+        let mut ssh = ShellRemote::new(&STOCK_TOOLS);
+        assert_eq!(identify_remote(&mut ssh, b"unused"), Err("model_missing"));
+        assert_eq!(ssh.inputs, 0);
+        ssh.put("sys/class/ubi/ubi0_3/name", b"mfg\n");
+        ssh.put("dev/ubi0_3", b"not a factory block");
+        assert_eq!(identify_remote(&mut ssh, b"unused"), Err("identity"));
     }
 }

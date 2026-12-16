@@ -187,6 +187,7 @@ fn heading(code: &str) -> &'static str {
         "not_installed" => "The remote is ready for Harmony-NG",
         "partial" => "Harmony-NG is only partly installed",
         "not_running" => "Harmony-NG is installed but not running",
+        "model_missing" | "model_device" | "model_read" => "Setup couldn’t read the remote’s model",
         "unrecorded" => "Check this remote first",
         _ => "Check the remote",
     }
@@ -238,6 +239,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         "owner" if cfg!(feature = "owner-setup") => "Use the computer with your remote’s existing owner key and trusted USB host record. Check the USB network connection and try again.",
         "owner" => "Use the computer with your remote’s owner key. Make sure the remote’s USB network connection is active.",
         "root" => "Setup couldn’t switch the remote to USB network access. Keep it plugged in, wait for it to restart, then check again.",
+        "model_missing" | "model_device" | "model_read" => "The connection and your owner key work, but Setup couldn’t confirm which remote this is. No installation was started. Keep the remote as it is, then choose View connection details and share the result.",
         "identity" | "unsupported" => "Setup could not verify a supported touchscreen remote. Check the model and connect just one handset.",
         "changed" => "The handset changed. Connect the original remote and check it again.",
         "upgrade_only" => "This upgrade is for touchscreens already running Harmony-NG. Go back to continue without changing this remote.",
@@ -754,6 +756,7 @@ mod tests {
         for code in [
             "conflict", "address", "converted_address", "converted_waiting", "host_key",
             "unreachable", "not_installed", "partial", "not_running", "unrecorded",
+            "model_missing", "model_device", "model_read",
         ] {
             assert_ne!(help(code), help("unlisted"), "{code}");
             assert_ne!(heading(code), heading("unlisted"), "{code}");
