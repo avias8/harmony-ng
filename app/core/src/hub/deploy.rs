@@ -61,7 +61,7 @@ const SERVICES_WAIT: Duration = Duration::from_secs(60);
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const KERNEL_MARKS: &str = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry";
 
-const HASH_PATTERN: &str = "/data/harmony/bin/* /data/harmony/lib/* /data/harmony/* \
+pub(crate) const HASH_PATTERN: &str = "/data/harmony/bin/* /data/harmony/lib/* /data/harmony/* \
                             /data/harmony/config/* /cache/www/* /cache/www/assets/* \
                             /cache/www/assets/themes/* /cache/modules/* /cache/kernel6/busybox \
                             /cache/icons.tar.gz /etc/init.d/rcS.local";
@@ -250,6 +250,53 @@ impl Payload {
                 .collect(),
             Layout::Checkout => sorted_files(&self.folder.join("payload").join("lib")),
         }
+    }
+
+    /// The files a deploy sends and where they go, in its order, for a check before it starts.
+    pub(crate) fn destinations(&self) -> Vec<(PathBuf, String)> {
+        let mut out = Vec::new();
+        let mut add = |src: PathBuf, dst: String| {
+            if src.is_file() {
+                out.push((src, dst));
+            }
+        };
+        for program in [
+            "hub_util",
+            "hub_daemon",
+            "hub_fetch",
+            "hub_rf",
+            "hub_btstack",
+        ] {
+            add(
+                self.bin.join(program),
+                format!("/data/harmony/bin/{program}"),
+            );
+        }
+        if let Some(busybox) = self.rescue_busybox() {
+            add(busybox, "/cache/kernel6/busybox".to_owned());
+        }
+        for script in sorted_files(&self.scripts) {
+            let dst = format!("/data/harmony/{}", name_of(&script));
+            add(script, dst);
+        }
+        add(self.version.clone(), "/data/harmony/VERSION".to_owned());
+        for file in sorted_files(&self.config) {
+            let dst = format!("/data/harmony/config/{}", name_of(&file));
+            add(file, dst);
+        }
+        for lib in self.libs() {
+            let dst = format!("/data/harmony/lib/{}", name_of(&lib));
+            add(lib, dst);
+        }
+        add(
+            self.scripts.join("rcS.local"),
+            "/etc/init.d/rcS.local".to_owned(),
+        );
+        for (rel, path) in web_files(&self.www) {
+            add(path, format!("/cache/www/{rel}"));
+        }
+        add(self.icons.clone(), "/cache/icons.tar.gz".to_owned());
+        out
     }
 
     /// The static BusyBox for `/cache/kernel6`: `bin/busybox`, else `tools/bin/busybox`.
@@ -1501,7 +1548,7 @@ fn name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn md5_hex(data: &[u8]) -> String {
+pub(crate) fn md5_hex(data: &[u8]) -> String {
     hex(&Md5::digest(data))
 }
 
@@ -1992,6 +2039,33 @@ mod tests {
             ),
             "{error}"
         );
+    }
+
+    #[test]
+    fn the_room_check_knows_every_file_the_deploy_sends() {
+        let release = Release::new("destinations");
+        let mut hub = FakeHub::new(false);
+        run(&mut hub, &release, &request(false, None)).unwrap();
+        let listed: Vec<String> = release
+            .payload()
+            .destinations()
+            .into_iter()
+            .map(|(_, dst)| dst)
+            .collect();
+        let sent: Vec<String> = sent(&hub)
+            .into_iter()
+            .filter_map(|command| {
+                let path = command.strip_prefix("cat > '")?.strip_suffix("'")?;
+                Some(path.strip_suffix(".new")?.to_owned())
+            })
+            .collect();
+        assert!(sent.len() > 10, "{sent:?}");
+        for dst in &sent {
+            assert!(listed.contains(dst), "{dst} is not in {listed:?}");
+        }
+        for name in ["hub_daemon", "rcS.local", "icons.tar.gz", "index.html.gz"] {
+            assert!(listed.iter().any(|l| l.ends_with(name)), "{name}");
+        }
     }
 
     #[test]

@@ -50,6 +50,11 @@ tempfile = "3"
 # In-memory window and clipboard only. No desktop input, Hub or vault.
 gpui = { version = "0.3", features = ["test-support"] }
 
+# Renders screens without a window, for `screens` (src/screens.rs).
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform = { version = "0.3", features = ["font-kit", "test-support"] }
+gpui_platform_apple = "0.3"
+
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 

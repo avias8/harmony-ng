@@ -5,7 +5,6 @@
 //! the boot trigger `/tde/enable` is armed and the remote restarts. The owner key is found or
 //! made in-process (no `ssh-keygen`), and the old host key line is dropped (no `ssh-keygen -R`).
 
-use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
 pub use super::usb_info::stock_info;
@@ -16,7 +15,7 @@ use crate::usb::device;
 use crate::usb::UsbError;
 
 use super::identity;
-use super::usb_net::{self, REMOTE_IP, REMOTE_SSH_PORT};
+use super::usb_net::{self, REMOTE_IP};
 
 /// The remote's SSH server: static ARM Dropbear (`remote/bin`).
 pub const DROPBEAR: &[u8] = include_bytes!("../../../../remote/bin/dropbearmulti_musl");
@@ -92,8 +91,10 @@ pub fn build_payload(key: &PublicKey) -> Vec<u8> {
 }
 
 /// Converts this exact stock remote (`expected` factory token), then waits for its SSH server
-/// on the direct USB network route.
+/// on its own USB interface. Refuses before any write when this computer already uses the
+/// remote's network range for something else.
 pub fn root_stock_over_usb(expected: &str) -> Result<(), &'static str> {
+    usb_net::check_range_is_free()?;
     let ssh_dir = crate::owner_key::ssh_dir().map_err(|_| "owner")?;
     let owner = crate::owner_key::find_or_create(&ssh_dir).map_err(|_| "owner")?;
     {
@@ -124,25 +125,77 @@ pub fn root_stock_over_usb(expected: &str) -> Result<(), &'static str> {
     if let Some(hosts) = crate::hub_ssh::known_hosts_file() {
         let _ = crate::hub_ssh::remove_known_host(&REMOTE_IP.to_string(), &hosts);
     }
-    wait_for_ssh(REMOTE_IP, Duration::from_secs(15), Duration::from_secs(180))
+    std::thread::sleep(Duration::from_secs(15));
+    wait_for_ssh(
+        || usb_net::connect_remote(Duration::from_secs(1)).map(drop),
+        Duration::from_secs(1),
+        Duration::from_secs(180),
+    )
 }
 
-fn wait_for_ssh(ip: Ipv4Addr, settle: Duration, within: Duration) -> Result<(), &'static str> {
-    std::thread::sleep(settle);
+/// Waits for the converted remote. A remote that is back as a USB network device has converted:
+/// when only this computer's side is missing, say that instead of reporting a failed conversion.
+fn wait_for_ssh(
+    mut probe: impl FnMut() -> Result<(), &'static str>,
+    pause: Duration,
+    within: Duration,
+) -> Result<(), &'static str> {
+    // Long enough for DHCP, where a remote offers it, and for a network change to settle.
+    const STEADY: u32 = 25;
     let until = Instant::now() + within;
+    let (mut last, mut same) = ("root", 0);
     while Instant::now() < until {
-        if let (true, _) = usb_net::probe_tcp_route(ip, REMOTE_SSH_PORT, Duration::from_secs(1)) {
-            return Ok(());
+        match probe() {
+            Ok(()) => return Ok(()),
+            Err(code) if code == last => same += 1,
+            Err(code) => (last, same) = (code, 1),
         }
-        std::thread::sleep(Duration::from_secs(1));
+        if same >= STEADY && matches!(last, "address" | "conflict" | "multiple") {
+            break;
+        }
+        std::thread::sleep(pause);
     }
-    Err("root")
+    Err(match last {
+        "address" => "converted_address",
+        "conflict" | "multiple" => last,
+        "driver" | "unreachable" => "converted_waiting",
+        _ => "root",
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use sha2::{Digest as _, Sha256};
+
+    #[test]
+    fn a_converted_remote_is_not_reported_as_a_failed_conversion() {
+        let wait = |answers: &[&'static str]| {
+            let mut n = 0;
+            wait_for_ssh(
+                || {
+                    let code = answers[n.min(answers.len() - 1)];
+                    n += 1;
+                    if code.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(code)
+                    }
+                },
+                Duration::from_millis(1),
+                Duration::from_millis(400),
+            )
+        };
+        assert_eq!(
+            wait(&["usb", "driver", "address", "unreachable", ""]),
+            Ok(())
+        );
+        assert_eq!(wait(&["usb", "address"]), Err("converted_address"));
+        assert_eq!(wait(&["usb", "conflict"]), Err("conflict"));
+        assert_eq!(wait(&["usb", "unreachable"]), Err("converted_waiting"));
+        assert_eq!(wait(&["usb"]), Err("root"));
+        assert_eq!(wait(&["stock"]), Err("root"));
+    }
 
     #[test]
     fn dropbear_is_the_pinned_arm_build() {

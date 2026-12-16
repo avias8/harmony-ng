@@ -34,6 +34,8 @@ mod maintain;
 mod pebble;
 mod plugins;
 mod remotes;
+#[cfg(all(test, target_os = "macos"))]
+mod screens;
 mod stock_backup;
 mod stock_fw_ui;
 use hng_desktop::platform_actions::{control as android_node, Control as AndroidRole};

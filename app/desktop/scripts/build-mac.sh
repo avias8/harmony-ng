@@ -2,6 +2,7 @@
 # Builds the setup app as a macOS app bundle: target/release/Harmony-NG Setup.app.
 #
 #   scripts/build-mac.sh                       release build for host arch, signed ad hoc
+#   scripts/build-mac.sh --arch universal      factory Hubs and touchscreens too, both CPUs
 #   scripts/build-mac.sh --owner-setup --arch universal  existing owner keys, both CPUs
 #   scripts/build-mac.sh --arch x86_64         cross-compile / build Intel (x86_64) bundle
 #   scripts/build-mac.sh --into <dir>          and copies the bundle into a Harmony-NG folder
@@ -25,9 +26,7 @@ done
 case "$arch" in
   arm64) rust_target=aarch64-apple-darwin ;;
   x86_64) rust_target=x86_64-apple-darwin ;;
-  universal)
-    [ -n "$owner_setup" ] || { echo "Use --owner-setup for a universal build" >&2; exit 2; }
-    ;;
+  universal) ;;
   *) echo "unsupported macOS arch '$arch' (expected arm64, x86_64 or universal)" >&2; exit 2 ;;
 esac
 export MACOSX_DEPLOYMENT_TARGET=12.0

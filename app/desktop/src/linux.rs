@@ -439,6 +439,7 @@ mod tests {
             token: "0123456789abcdef".repeat(4),
             stock_version: Some("PRIVATE".into()),
             model: "Elite".into(),
+            ..hng_core::remote::Handset::default()
         };
         let data = remote_report(Ok(h));
         assert!(data.report.contains("Elite"));

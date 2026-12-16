@@ -1,7 +1,7 @@
 //! Touchscreen software is installed independently of RF pairing and Hub discovery.
 use super::*;
 use hng_core::hub::remotes::Model;
-use hng_core::remote::{Handset, State};
+use hng_core::remote::{diagnose::Report, AddressCheck, Condition, Handset, State};
 
 pub enum Page {
     Connect,
@@ -12,6 +12,8 @@ pub enum Page {
     Installing(String),
     Done(Handset),
     Problem(String, String),
+    /// The read-only diagnostic: `None` while it runs. The token is the last check's remote.
+    Diagnostic(Option<Report>, String),
 }
 
 /// A note about the last check from Start or the current Hub review. Never reuse a handset token
@@ -105,6 +107,12 @@ fn simulated(state: State) -> Handset {
         model: "Ultimate".to_owned(),
         token: "0".repeat(64),
         stock_version: (state == State::Stock).then(|| "4.15.330".into()),
+        condition: match state {
+            State::Stock => Condition::Stock,
+            State::FirstInstall => Condition::Converted,
+            _ => Condition::Running,
+        },
+        address: AddressCheck::Free,
         state,
     }
 }
@@ -125,12 +133,81 @@ pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, 
     let folder = hub.parent().ok_or("bundle")?;
     hng_core::remote::run(
         folder,
-        install::preview_version(),
+        install::remote_version(),
         Some(include_str!("../assets/remote-files.json")),
         action,
         token,
     )
 }
+
+#[cfg(not(target_os = "android"))]
+fn diagnose(hub: &std::path::Path) -> Report {
+    hng_core::remote::diagnose::run(
+        hub.parent().unwrap_or(hub),
+        install::remote_version(),
+        Some(include_str!("../assets/remote-files.json")),
+    )
+}
+
+fn simulated_report() -> Report {
+    use hng_core::remote::diagnose::Row;
+    let row = |label, value: &str, good| Row {
+        label,
+        value: value.into(),
+        good,
+    };
+    Report {
+        code: Some("not_installed"),
+        condition: Condition::Converted,
+        rows: vec![
+            row("Remote on USB", "Connected, network mode", Some(true)),
+            row("Network connection for the remote", "Present", Some(true)),
+            row("Private address for the remote", "Set", Some(true)),
+            row("Other connection using the remote's address range", "None", Some(true)),
+            row("Owner connection", "Trusted", Some(true)),
+            row("Model", "Ultimate", None),
+            row("Software", "Ready for Harmony-NG, not installed yet", Some(false)),
+            row("Free storage on the remote", "24576 KB", None),
+            row("Verified backups of this remote here", "0", None),
+            row("USB connection during this check", "Stayed the same", Some(true)),
+        ],
+    }
+}
+
+/// The heading over [`help`].
+fn heading(code: &str) -> &'static str {
+    match code {
+        "stock" if updates_only() => "This remote still runs Logitech software",
+        "conflict" | "route" => "Another network is using the remote’s address",
+        "address" => "Give the remote’s USB connection an address",
+        "converted_address" => "The remote switched over. One step left on this computer",
+        "converted_waiting" => "The remote switched over and is still starting",
+        "host_key" => "This isn’t the remote this computer knows",
+        "unreachable" => "The remote didn’t answer",
+        "not_installed" => "The remote is ready for Harmony-NG",
+        "partial" => "Harmony-NG is only partly installed",
+        "not_running" => "Harmony-NG is installed but not running",
+        "model_missing" | "model_device" | "model_read" => "Setup couldn’t read the remote’s model",
+        "unrecorded" => "Check this remote first",
+        _ => "Check the remote",
+    }
+}
+
+/// The manual address, for a remote whose stock USB network offers none.
+#[cfg(windows)]
+const ADDRESS_STEPS: [&str; 4] = [
+    "Open Settings, then Network & internet, then Ethernet. Choose the remote’s connection. Its description is usually USB Ethernet/RNDIS Gadget.",
+    "Next to IP assignment, choose Edit, then Manual. Turn on IPv4.",
+    "Enter IP address 192.168.2.2 and subnet mask 255.255.255.0 (or subnet prefix length 24). Leave Gateway and DNS empty, then choose Save.",
+    "Come back here and choose Check again.",
+];
+#[cfg(not(windows))]
+const ADDRESS_STEPS: [&str; 4] = [
+    "Open System Settings, then Network. Choose the remote’s connection, usually named RNDIS/Ethernet Gadget. If it’s off, turn it on.",
+    "Choose Details, then TCP/IP. Set Configure IPv4 to Manually.",
+    "Enter IP address 192.168.2.2 and subnet mask 255.255.255.0. Leave Router empty, then choose OK.",
+    "Come back here and choose Check again.",
+];
 
 pub(crate) fn help(code: &str) -> &'static str {
     match code {
@@ -155,11 +232,22 @@ pub(crate) fn help(code: &str) -> &'static str {
         #[cfg(target_os = "linux")]
         "driver" => "Check the remote’s USB Ethernet connection and connect only the remote with a data cable.",
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
-        "route" => "Another network is using the remote’s address. Disconnect the conflicting network and check again.",
+        "driver" => "The remote is on USB, but Windows has no working network driver for it. Open Device Manager. The remote may be listed under Other devices, or under Ports (COM & LPT) as a USB Serial Device. Update its driver to USB Ethernet/RNDIS Gadget, then check again.",
+        "conflict" | "route" => "Your Harmony remote uses a private USB network. Another connection on this computer is using the same address. Setup has paused to protect your remote and other devices. Turn off Wi-Fi, unplug Ethernet or disconnect the VPN that uses 192.168.2.x, then check again. Setup doesn’t need the internet for this remote. You can reconnect afterwards.",
+        "address" => "The remote is connected by USB, but this computer has no address on its private network. Set one for this connection only. Your Wi-Fi and Ethernet stay as they are.",
+        "converted_address" => "The remote restarted in USB network mode. It stays on the Harmony logo until Harmony-NG is installed. Don’t reset or convert it again. Set an address for this connection, then check again to continue.",
+        "converted_waiting" => "The remote restarted in USB network mode but isn’t ready yet. It stays on the Harmony logo until Harmony-NG is installed. Leave it plugged in for a minute, then check again. Don’t reset or convert it again.",
+        "host_key" => "The device on USB has a different identity key from the remote recorded at this address. Setup stopped before signing in and kept the record. Connect the original remote. If you own several, check that this is the right one.",
+        "unreachable" if cfg!(target_os = "macos") => "The USB connection is ready, but the remote didn’t answer. Wait a minute for it to start. In System Settings → Privacy & Security → Local Network, check that Harmony-NG Setup is allowed. Then check again.",
+        "unreachable" => "The USB connection is ready, but the remote didn’t answer. Wait a minute for it to start, then check again.",
+        "not_installed" => "The earlier switch to USB access worked. The Logitech interface no longer starts, so the remote stays on the Harmony logo. Choose Check remote to continue with the installation.",
+        "partial" => "An earlier installation stopped part way. Keep the remote plugged in and choose Check remote to review finishing it.",
+        "not_running" => "The files are on the remote, but its interface isn’t running. Choose Check remote to review a repair.",
+        "unrecorded" => "The remote is connected, but this computer has no identity record for it. Choose Check remote to confirm it. Nothing is installed by checking.",
         "owner" if cfg!(feature = "owner-setup") => "Use the computer with your remote’s existing owner key and trusted USB host record. Check the USB network connection and try again.",
         "owner" => "Use the computer with your remote’s owner key. Make sure the remote’s USB network connection is active.",
         "root" => "Setup couldn’t switch the remote to USB network access. Keep it plugged in, wait for it to restart, then check again.",
+        "model_missing" | "model_device" | "model_read" => "The connection and your owner key work, but Setup couldn’t confirm which remote this is. No installation was started. Keep the remote as it is, then choose View connection details and share the result.",
         "identity" | "unsupported" => "Setup could not verify a supported touchscreen remote. Check the model and connect just one handset.",
         "changed" => "The handset changed. Connect the original remote and check it again.",
         "upgrade_only" => "This upgrade is for touchscreens already running Harmony-NG. Go back to continue without changing this remote.",
@@ -203,6 +291,28 @@ impl Setup {
             "handset-done" => Page::Done(simulated(State::Installed)),
             "handset-owner" => Page::Problem("owner".into(), String::new()),
             "handset-stock" => Page::Ready(simulated(State::Stock)),
+            "handset-conflict" | "handset-address" | "handset-converted_address"
+            | "handset-host_key" | "handset-unreachable" => Page::Problem(
+                state.trim_start_matches("handset-").to_owned(),
+                String::new(),
+            ),
+            "handset-diagnostic" => Page::Diagnostic(Some(simulated_report()), String::new()),
+            "handset-stock-busy" | "handset-stock-elsewhere" => Page::Ready(Handset {
+                address: if state == "handset-stock-busy" {
+                    AddressCheck::InUse
+                } else {
+                    AddressCheck::AnsweredElsewhere
+                },
+                ..simulated(State::Stock)
+            }),
+            "handset-partial" | "handset-not_running" => Page::Ready(Handset {
+                condition: if state == "handset-partial" {
+                    Condition::Partial
+                } else {
+                    Condition::NotRunning
+                },
+                ..simulated(State::Update)
+            }),
             "handset-first-install" | "handset-ready" => {
                 Page::Ready(simulated(State::FirstInstall))
             }
@@ -224,7 +334,9 @@ impl Setup {
                 (action, h.token.clone(), next)
             }
             Some(Page::Connect) => ("check", String::new(), Page::Checking),
-            Some(Page::Problem(_, token)) => ("check", token.clone(), Page::Checking),
+            Some(Page::Problem(_, token) | Page::Diagnostic(Some(_), token)) => {
+                ("check", token.clone(), Page::Checking)
+            }
             _ => return,
         };
         let upgrading = updates_only() || self.upgrade.is_some();
@@ -290,6 +402,122 @@ impl Setup {
         .detach();
     }
 
+    /// Reads the connection and the remote without changing either. Never continues on its own.
+    #[cfg(not(target_os = "android"))]
+    fn diagnose_handset(&mut self, cx: &mut Context<Self>) {
+        let token = match &self.handset {
+            Some(Page::Problem(_, token) | Page::Diagnostic(Some(_), token)) => token.clone(),
+            Some(Page::Connect) => String::new(),
+            _ => return,
+        };
+        self.handset = Some(Page::Diagnostic(None, token));
+        let preview = self.backend == Backend::Simulated;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let report = cx
+                .background_executor()
+                .spawn(async move {
+                    if preview {
+                        return simulated_report();
+                    }
+                    hng_core::hub::backup::harmony_folder().map_or_else(
+                        || Report {
+                            code: Some("bundle"),
+                            ..Report::default()
+                        },
+                        |folder| diagnose(&folder),
+                    )
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(Page::Diagnostic(slot @ None, _)) = &mut this.handset {
+                    *slot = Some(report);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The diagnostic's entry points, and the steps some problems need on this computer.
+    fn handset_help(&self, page: &Page, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if cfg!(target_os = "android") {
+            return None;
+        }
+        let mut body = div().flex().flex_col().gap_3();
+        if let Page::Diagnostic(Some(report), _) = page {
+            let mut rows = div().flex().flex_col().gap_1().text_size(px(13.0));
+            for row in &report.rows {
+                rows = rows.child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_4()
+                        .child(div().text_color(theme::text_variant()).child(row.label))
+                        .child(
+                            div()
+                                .text_color(match row.good {
+                                    Some(true) => theme::live(),
+                                    Some(false) => theme::warning(),
+                                    None => theme::text(),
+                                })
+                                .child(row.value.clone()),
+                        ),
+                );
+            }
+            let text = report.text(env!("CARGO_PKG_VERSION"));
+            return Some(
+                body.child(rows)
+                    .child(div().flex().child(secondary_button(
+                        "remote-copy-diagnostic",
+                        "Copy diagnostic details",
+                        cx,
+                        move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+                        },
+                    )))
+                    .into_any_element(),
+            );
+        }
+        if cfg!(any(windows, target_os = "macos"))
+            && matches!(page, Page::Problem(code, _) if code.ends_with("address"))
+        {
+            let mut steps = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .text_size(px(13.0))
+                .line_height(px(20.0));
+            for (n, step) in ADDRESS_STEPS.iter().enumerate() {
+                steps = steps.child(format!("{}. {step}", n + 1));
+            }
+            body = body.child(steps).child(div().flex().child(secondary_button(
+                "remote-network-settings",
+                "Open Network settings",
+                cx,
+                |_, _, cx| {
+                    cx.open_url(if cfg!(windows) {
+                        "ms-settings:network-ethernet"
+                    } else {
+                        "x-apple.systempreferences:com.apple.Network-Settings.extension"
+                    })
+                },
+            )));
+        }
+        #[cfg(not(target_os = "android"))]
+        if matches!(page, Page::Connect | Page::Problem(..)) && !cfg!(feature = "existing-hub") {
+            body = body.child(div().flex().child(secondary_button(
+                "remote-diagnostic",
+                "View connection details",
+                cx,
+                |this, _, cx| this.diagnose_handset(cx),
+            )));
+            return Some(body.into_any_element());
+        }
+        None
+    }
+
     /// Convert a factory-stock remote to owner-authorized USB network access. Runs only from a
     /// Stock page the owner has just confirmed, and never installs or backs up: on success the
     /// remote re-identifies as the same unit in first-install state and the normal install path
@@ -343,7 +571,10 @@ impl Setup {
         let page = self.handset.as_ref().expect("visible handset page");
         let busy = matches!(
             page,
-            Page::Checking | Page::Converting(_) | Page::Installing(_)
+            Page::Checking
+                | Page::Converting(_)
+                | Page::Installing(_)
+                | Page::Diagnostic(None, _)
         );
         let done = matches!(page, Page::Done(_));
         let model = match page {
@@ -355,6 +586,11 @@ impl Setup {
         let review = self.flow == Some(Flow::Install);
         let standalone = self.flow.is_none();
         let stock = !updates_only() && matches!(page, Page::Ready(h) if h.state == State::Stock);
+        // A conversion would put the remote on an address this computer uses for something else.
+        let waiting =
+            stock && matches!(page, Page::Ready(h) if h.address == AddressCheck::InUse);
+        let paused =
+            waiting || matches!(page, Page::Problem(code, _) if code == "conflict");
         let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
             Page::Connect if cfg!(target_os = "android") => ("Update your touchscreen".to_owned(),
@@ -368,12 +604,17 @@ impl Setup {
             Page::Checking => ("Checking your remote".to_owned(),
                 "Setup is checking the model, USB connection and available space.", "Checking…"),
             Page::Ready(h) if updates_only() && h.state != State::Update => ("This remote needs Harmony-NG first".to_owned(),help("upgrade_only"),"Check again"),
+            Page::Ready(_) if waiting => (heading("conflict").to_owned(),help("conflict"),"Check again"),
             Page::Ready(h) if !updates_only() && h.state == State::Stock => (format!("Convert your Harmony {model}?"),
                 "This remote is in Logitech USB mode. To install Harmony-NG, Setup first switches it to owner-authorized USB network access. This changes the remote’s software and restarts it. No backup is taken by this step — the install afterwards saves and verifies one before it replaces the interface.", "Convert and continue"),
             Page::Converting(_) => ("Switching the remote to USB network access".to_owned(),
                 "Converting the remote and waiting for it to restart once. Leave Setup open, keep the cable connected and keep your computer awake.", "Converting…"),
             Page::Ready(h) if !updates_only() && h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
-                "This replaces the Logitech interface on the remote. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
+                "The remote is open for its owner and no longer starts the Logitech interface, so it stays on the Harmony logo until this step finishes. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
+            Page::Ready(h) if h.condition == Condition::Partial => (format!("Finish installing Harmony-NG on your {model}?"),
+                "An earlier installation stopped part way. Setup will save and verify a new backup, then install the complete software and restart the remote. Nothing changes until you continue.", "Back up and finish"),
+            Page::Ready(h) if h.condition == Condition::NotRunning => (format!("Repair Harmony-NG on your {model}?"),
+                "Harmony-NG is on the remote, but its interface isn’t running. Setup will save and verify a backup, install the software again and restart the remote. Nothing changes until you continue.", "Back up and repair"),
             Page::Ready(_) if cfg!(target_os = "android") => (format!("Update your Harmony {model}?"),
                 "Setup will verify a private backup on this device, install the matching software and restart the remote. Leave it connected until verification finishes.", "Back up and update"),
             Page::Ready(_) if self.upgrade.is_some() || updates_only() => (format!("Update your Harmony {model}?"),
@@ -390,11 +631,21 @@ impl Setup {
                 "Setup verified the remote software. You can now disconnect the remote. Keep the Hub connected and review its installation.", "Review Hub install"),
             Page::Done(_) => (format!("Harmony {model} is ready"),
                 "Setup verified the remote software. Press a button on the Remotes screen to test it. Choose Pair remote only if it isn’t already paired.", if standalone {"Choose a Hub"} else {"Test buttons"}),
-            Page::Problem(code, _) if code == "stock" && updates_only() => ("This remote still runs Logitech software".to_owned(),help(code),"Check again"),
-            Page::Problem(code, _) => ("Check the remote".to_owned(),help(code),"Check again"),
+            Page::Problem(code, _) => (heading(code).to_owned(),help(code),"Check again"),
+            Page::Diagnostic(None, _) => ("Reading connection details".to_owned(),
+                "Setup is looking at the USB connection and the remote. This changes nothing.", "Checking…"),
+            Page::Diagnostic(Some(report), _) => match report.code {
+                Some(code) => (heading(code).to_owned(),help(code),"Check remote"),
+                None if report.condition == Condition::Stock => ("The remote runs Logitech software".to_owned(),
+                    "The USB connection works. Nothing was changed.", "Check remote"),
+                None => ("No problem found".to_owned(),
+                    "The remote answers over its own USB connection and Harmony-NG is running. Nothing was changed.", "Check remote"),
+            },
         };
         let back = (!busy && (!done || standalone)).then(|| {
-            let label = if stock {
+            let label = if paused {
+                "Stop here"
+            } else if stock {
                 "Cancel"
             } else if done {
                 "Finish later"
@@ -421,7 +672,7 @@ impl Setup {
                         this.begin(Flow::Remotes, window, cx);
                     }
                     cx.notify();
-                } else if stock {
+                } else if stock && !waiting {
                     #[cfg(not(target_os = "android"))]
                     this.root_handset(cx);
                 } else {
@@ -446,7 +697,7 @@ impl Setup {
                 .gap_3()
                 .child(status_chip(
                     theme::primary(),
-                    &format!("Harmony-NG package  ·  {}", install::preview_version()),
+                    &format!("Remote software  ·  {}", install::remote_version()),
                     busy,
                 ))
                 .when_some(match page {
@@ -456,9 +707,13 @@ impl Setup {
                     theme::warning(), format!("Logitech firmware {version}"),
                     "Conversion from stock firmware is unverified. Setup won’t update older Logitech firmware first. If you depend on this remote, cancel and keep it and the Hub on Logitech software.",
                 )))
-                .when(stock, |v| v.child(
+                .when(stock && matches!(page, Page::Ready(h) if h.address == AddressCheck::AnsweredElsewhere), |v| v.child(
+                    notice_card(theme::primary(), "Another device answers at 192.168.2.1",
+                        "It may be your modem or router. Setup will only use the remote’s own USB connection, so you can continue. That device may be out of reach from this computer while the remote is plugged in.")))
+                .when(stock && !waiting, |v| v.child(
                     notice_card(theme::warning(), "This change happens before backup",
                         "Keep the cable connected. An interruption can leave the remote unable to start. The next step saves and verifies a backup before replacing the interface.")))
+                .children(self.handset_help(page, cx))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
@@ -506,6 +761,37 @@ mod tests {
                 matches!(run(std::path::Path::new(""), action, "x"), Err(e) if e == "upgrade_only")
             );
         }
+    }
+
+    #[test]
+    fn every_remote_code_has_its_own_words() {
+        for code in [
+            "conflict", "address", "converted_address", "converted_waiting", "host_key",
+            "unreachable", "not_installed", "partial", "not_running", "unrecorded",
+            "model_missing", "model_device", "model_read",
+        ] {
+            assert_ne!(help(code), help("unlisted"), "{code}");
+            assert_ne!(heading(code), heading("unlisted"), "{code}");
+        }
+        // Someone whose remote is stuck on its logo must not be told to start over.
+        for code in ["converted_address", "converted_waiting"] {
+            assert!(help(code).contains("Don’t reset or convert it again"));
+        }
+    }
+
+    #[test]
+    fn hub_and_remote_versions_are_separate() {
+        let pins: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../assets/remote-files.json")).unwrap();
+        let digest = |version: &str| {
+            hng_core::remote::identity::sha256_hex(format!("{version}\n").as_bytes())
+        };
+        // The pinned VERSION file is the label's only source of truth.
+        assert!(
+            pins["VERSION"] == digest(install::remote_version())
+                || pins["VERSION"]
+                    == hng_core::remote::identity::sha256_hex(install::remote_version().as_bytes())
+        );
     }
 
     #[test]
