@@ -191,6 +191,23 @@ describe('HubStore', () => {
     expect(store.activityState?.state).toBe(1);
   });
 
+  it('holds file reloads through editing and delivers every changed file on blur', () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    socket.message({ ...configChangedFixture, seq: 43 });
+    socket.message({ ...configChangedMultipleFixture, seq: 44 });
+    expect(store.configChanged).toBeNull();
+    field.remove();
+    vi.advanceTimersByTime(150);
+    expect(store.configChanged?.files).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+  });
+
   it('counts the config_changed events that named each file', () => {
     const { store } = createStore();
     store.start();
