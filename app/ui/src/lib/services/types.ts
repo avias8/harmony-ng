@@ -676,6 +676,7 @@ export interface MacroStep {
   plugin?: string;
   hold?: number;
   delay?: number;
+  stopOnError?: boolean;
 }
 
 export interface RemoteBindingAction {
@@ -1426,6 +1427,9 @@ export interface PluginDefaultCommand {
   name: string;
   keyCode?: string;
   raw?: string;
+  transport?: string;
+  commandClass?: CommandClass;
+  macroSteps?: MacroStep[];
   range?: number[];
   irKeyCode?: string;
   irWhen?: string;
