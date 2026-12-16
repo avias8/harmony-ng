@@ -254,7 +254,7 @@ static void test_remote_input(void) {
     assert(!plugin_mgr_is_running(PS3_ID) && installed_field(PS3_ID, "enabled") == 0);
     assert(plugin_mgr_set_enabled(PS3_ID, 1) == 0 && plugin_mgr_is_running(PS3_ID));
 
-    /* Another bluetooth-bd-v1 remote, with its own artwork: installed, then waits for the channel */
+    /* Another bluetooth-bd-v1 remote, with its own artwork: installed and queued for the channel */
     cJSON *other = cJSON_Duplicate(m, 1);
     cJSON_ReplaceItemInObject(other, "id", cJSON_CreateString("other-bd-remote"));
     cJSON *omapper = cJSON_GetObjectItem(cJSON_GetObjectItem(other, "remote_definition"), "mapper");
@@ -262,14 +262,18 @@ static void test_remote_input(void) {
         cJSON_CreateString("abababababababababababababababababababababababababababababababab"));
     assert(install_manifest(other, err, sizeof(err)) == 0);
     assert(!plugin_mgr_is_running("other-bd-remote") && installed_field("other-bd-remote", "running") == 0);
-    assert(plugin_mgr_start("other-bd-remote") != 0);
+    assert(plugin_mgr_start("other-bd-remote") == 0 && !plugin_mgr_is_running("other-bd-remote"));
+    /* an update of the queued remote is no failed start: no rollback, still queued */
+    cJSON_ReplaceItemInObject(other, "version", cJSON_CreateString("1.1.1"));
+    assert(install_manifest(other, err, sizeof(err)) == 0);
+    assert(manifest_has("other-bd-remote", "1.1.1") && !plugin_mgr_is_running("other-bd-remote"));
     plugin_mgr_watchdog_tick();
     assert(plugin_mgr_bd_remote(owner, sizeof(owner)) && !strcmp(owner, PS3_ID));
     /* the channel frees: the watchdog gives it to the waiting remote */
     assert(plugin_mgr_stop(PS3_ID) == 0);
     plugin_mgr_watchdog_tick();
     assert(plugin_mgr_is_running("other-bd-remote") && !plugin_mgr_is_running(PS3_ID));
-    assert(plugin_mgr_start(PS3_ID) != 0);
+    assert(plugin_mgr_start(PS3_ID) == 0 && !plugin_mgr_is_running(PS3_ID));
     /* stopping a remote that does not hold the channel leaves it alone */
     assert(plugin_mgr_stop(PS3_ID) == 0 && plugin_mgr_is_running("other-bd-remote"));
     assert(plugin_mgr_uninstall("other-bd-remote") == 0);

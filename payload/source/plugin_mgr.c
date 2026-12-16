@@ -836,7 +836,9 @@ static void ipv6_marker_refresh(void) {
 
 /* Start and stop with the plugin's busy flag held by the caller */
 /* The profile is the plugin. Never fork, even for a damaged on-disk manifest. One remote
- * plugin holds the BD channel at a time: another one starts once that one stops. */
+ * plugin holds the BD channel at a time. Another valid one is queued, not failed: its start
+ * succeeds without the channel (an install or update keeps it), it reports running false, and
+ * the watchdog gives it the channel once the holder stops. */
 static int start_bd_input(const char *plugin_id) {
     if (!is_plugin_enabled(plugin_id)) return -1;
     cJSON *m = installed_manifest(plugin_id);
@@ -848,19 +850,20 @@ static int start_bd_input(const char *plugin_id) {
     pthread_mutex_lock(&s_bd_lock);
     char owner[64];
     bd_owner(owner, sizeof(owner));
+    char marker[256];
+    stopped_marker_path(plugin_id, marker, sizeof(marker));
     if (owner[0] && strcmp(owner, plugin_id)) {
         pthread_mutex_unlock(&s_bd_lock);
-        printf("[!] Remote plugin '%s' not started: '%s' uses the Bluetooth remote channel\n",
+        unlink(marker);
+        printf("[*] Remote plugin '%s' waits: '%s' uses the Bluetooth remote channel\n",
                plugin_id, owner);
-        return -1;
+        return 0;
     }
     int rc = atomic_file_write(BD_INPUT_PATH, &profile, sizeof(profile)) == 0 &&
              atomic_file_write(BD_OWNER_PATH, plugin_id, strlen(plugin_id)) == 0 ? 0 : -1;
     if (rc) unlink(BD_INPUT_PATH);
     pthread_mutex_unlock(&s_bd_lock);
     if (rc) return -1;
-    char marker[256];
-    stopped_marker_path(plugin_id, marker, sizeof(marker));
     unlink(marker);
     return 0;
 }
