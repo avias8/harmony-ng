@@ -2752,7 +2752,7 @@ const it: Catalog = {
     paired: 'Telecomando Blu-ray PS3 associato.',
     not_found:
       'L’Hub non ha trovato il telecomando. Tieni premuti START e ENTER finché la sua luce lampeggia, tienilo vicino all’Hub e riprova.',
-    no_profile: 'Attiva il plugin PS3 BD Remote in Plugin, poi riprova.',
+    no_profile: 'Installa il plugin PS3 Blu-ray remote da Plugin, attivalo, poi riprova.',
     unsupported:
       'Questo Hub richiede una versione di Harmony-NG con supporto per il telecomando Blu-ray PS3.',
     failed: 'Impossibile raggiungere il telecomando: {error}',

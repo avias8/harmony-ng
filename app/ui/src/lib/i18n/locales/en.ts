@@ -2713,7 +2713,8 @@ const en = {
     paired: 'PS3 Blu-ray remote paired.',
     not_found:
       'The Hub did not find the remote. Hold START and ENTER until its light blinks, keep it close to the Hub, then try again.',
-    no_profile: 'Turn on the PS3 BD Remote plugin under Plugins, then try again.',
+    no_profile:
+      'Install the PS3 Blu-ray remote plugin from Plugins and turn it on, then try again.',
     unsupported: 'This Hub needs a Harmony-NG build with PS3 Blu-ray remote support.',
     failed: 'Could not reach the remote: {error}',
     forgotten: 'The remote was forgotten.',

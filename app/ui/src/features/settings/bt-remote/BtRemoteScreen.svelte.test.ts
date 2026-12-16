@@ -317,7 +317,9 @@ describe('BtRemoteScreen', () => {
       });
       await userEvent.click(await screen.findByRole('button', { name: 'Pair PS3 remote' }));
       expect(
-        await screen.findByText('Turn on the PS3 BD Remote plugin under Plugins, then try again.'),
+        await screen.findByText(
+          'Install the PS3 Blu-ray remote plugin from Plugins and turn it on, then try again.',
+        ),
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Try pairing again' })).toBeInTheDocument();
     });

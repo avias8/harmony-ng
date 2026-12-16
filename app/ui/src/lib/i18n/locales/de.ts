@@ -2796,7 +2796,8 @@ const de: Catalog = {
     paired: 'PS3-Blu-ray-Fernbedienung gekoppelt.',
     not_found:
       'Der Hub hat die Fernbedienung nicht gefunden. Halte START und ENTER, bis ihr Licht blinkt, halte sie nahe an den Hub und versuche es erneut.',
-    no_profile: 'Schalte unter Plugins das Plugin PS3 BD Remote ein und versuche es erneut.',
+    no_profile:
+      'Installiere unter Plugins das Plugin PS3 Blu-ray remote, schalte es ein und versuche es erneut.',
     unsupported:
       'Dieser Hub braucht einen Harmony-NG-Build mit Unterstützung für die PS3-Blu-ray-Fernbedienung.',
     failed: 'Fernbedienung nicht erreichbar: {error}',

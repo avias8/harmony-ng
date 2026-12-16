@@ -2779,7 +2779,8 @@ const fr: Catalog = {
     paired: 'Télécommande Blu-ray PS3 appairée.',
     not_found:
       'Le Hub n’a pas trouvé la télécommande. Maintenez START et ENTER jusqu’à ce que son voyant clignote, gardez-la près du Hub, puis réessayez.',
-    no_profile: 'Activez le plugin PS3 BD Remote dans Plugins, puis réessayez.',
+    no_profile:
+      'Installez le plugin PS3 Blu-ray remote depuis Plugins, activez-le, puis réessayez.',
     unsupported:
       'Ce Hub nécessite une version de Harmony-NG prenant en charge la télécommande Blu-ray PS3.',
     failed: 'Impossible de joindre la télécommande : {error}',

@@ -2774,7 +2774,8 @@ const nl: Catalog = {
     paired: 'PS3-Blu-ray-afstandsbediening gekoppeld.',
     not_found:
       'De Hub heeft de afstandsbediening niet gevonden. Houd START en ENTER ingedrukt tot het lampje knippert, houd hem dicht bij de Hub en probeer het opnieuw.',
-    no_profile: 'Zet de plug-in PS3 BD Remote aan bij Plug-ins en probeer het opnieuw.',
+    no_profile:
+      'Installeer de plug-in PS3 Blu-ray remote via Plug-ins, zet hem aan en probeer het opnieuw.',
     unsupported:
       'Deze Hub heeft een Harmony-NG-versie met ondersteuning voor de PS3-Blu-ray-afstandsbediening nodig.',
     failed: 'Kan de afstandsbediening niet bereiken: {error}',

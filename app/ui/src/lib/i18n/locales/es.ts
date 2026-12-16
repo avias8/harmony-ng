@@ -2755,7 +2755,8 @@ const es: Catalog = {
     paired: 'Mando Blu-ray de PS3 emparejado.',
     not_found:
       'El Hub no encontró el mando. Mantén START y ENTER hasta que su luz parpadee, acércalo al Hub y vuelve a intentarlo.',
-    no_profile: 'Activa el plugin PS3 BD Remote en Plugins y vuelve a intentarlo.',
+    no_profile:
+      'Instala el plugin PS3 Blu-ray remote desde Plugins, actívalo y vuelve a intentarlo.',
     unsupported:
       'Este Hub necesita una versión de Harmony-NG compatible con el mando Blu-ray de PS3.',
     failed: 'No se pudo contactar con el mando: {error}',

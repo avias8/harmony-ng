@@ -2992,7 +2992,8 @@ const nb: Catalog = {
     paired: 'PS3 Blu-ray-fjernkontrollen er paret.',
     not_found:
       'Huben fant ikke fjernkontrollen. Hold START og ENTER til lyset blinker, hold den nær huben, og prøv igjen.',
-    no_profile: 'Slå på utvidelsen PS3 BD Remote under Utvidelser, og prøv igjen.',
+    no_profile:
+      'Installer utvidelsen PS3 Blu-ray remote fra Utvidelser, slå den på, og prøv igjen.',
     unsupported:
       'Denne huben trenger en Harmony-NG-versjon med støtte for PS3 Blu-ray-fjernkontroll.',
     failed: 'Kunne ikke nå fjernkontrollen: {error}',
