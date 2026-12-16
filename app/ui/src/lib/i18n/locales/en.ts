@@ -55,6 +55,16 @@ const en = {
   dashboard: {
     ram: '{size} MB RAM',
   },
+  library: {
+    search: 'Search plugins',
+    devices: 'Devices',
+    remotes: 'Remotes',
+    none: 'No matching plugins',
+    reset: 'Clear filters',
+    all: 'All',
+    grid: 'Grid view',
+    list: 'List view',
+  },
   terms: {
     activity: 'Activity',
     device: 'Device',

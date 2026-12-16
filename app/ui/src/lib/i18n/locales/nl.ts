@@ -45,6 +45,16 @@ const nl: Catalog = {
   dashboard: {
     ram: '{size} MB RAM',
   },
+  library: {
+    search: 'Plugins zoeken',
+    devices: 'Apparaten',
+    remotes: 'Afstandsbedieningen',
+    none: 'Geen overeenkomende plugins',
+    reset: 'Filters wissen',
+    all: 'Alle',
+    grid: 'Rasterweergave',
+    list: 'Lijstweergave',
+  },
   terms: {
     activity: 'Activiteit',
     device: 'Apparaat',

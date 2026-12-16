@@ -45,6 +45,16 @@ const fr: Catalog = {
   dashboard: {
     ram: '{size} Mo de RAM',
   },
+  library: {
+    search: 'Rechercher des plugins',
+    devices: 'Appareils',
+    remotes: 'Télécommandes',
+    none: 'Aucun plugin correspondant',
+    reset: 'Effacer les filtres',
+    all: 'Tous',
+    grid: 'Vue en grille',
+    list: 'Vue en liste',
+  },
   terms: {
     activity: 'Activité',
     device: 'Appareil',

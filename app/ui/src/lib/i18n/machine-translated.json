@@ -2521,7 +2521,15 @@
     "learn_format.raw",
     "learn_format.hex",
     "learn_format.compact",
-    "dashboard.ram"
+    "dashboard.ram",
+    "library.search",
+    "library.devices",
+    "library.remotes",
+    "library.none",
+    "library.reset",
+    "library.all",
+    "library.grid",
+    "library.list"
   ],
   "es": [
     "terms.activity",
@@ -5046,7 +5054,15 @@
     "learn_format.raw",
     "learn_format.hex",
     "learn_format.compact",
-    "dashboard.ram"
+    "dashboard.ram",
+    "library.search",
+    "library.devices",
+    "library.remotes",
+    "library.none",
+    "library.reset",
+    "library.all",
+    "library.grid",
+    "library.list"
   ],
   "fr": [
     "terms.activity",
@@ -7572,7 +7588,15 @@
     "learn_format.raw",
     "learn_format.hex",
     "learn_format.compact",
-    "dashboard.ram"
+    "dashboard.ram",
+    "library.search",
+    "library.devices",
+    "library.remotes",
+    "library.none",
+    "library.reset",
+    "library.all",
+    "library.grid",
+    "library.list"
   ],
   "it": [
     "terms.activity",
@@ -10097,7 +10121,15 @@
     "learn_format.raw",
     "learn_format.hex",
     "learn_format.compact",
-    "dashboard.ram"
+    "dashboard.ram",
+    "library.search",
+    "library.devices",
+    "library.remotes",
+    "library.none",
+    "library.reset",
+    "library.all",
+    "library.grid",
+    "library.list"
   ],
   "nl": [
     "terms.activity",
@@ -12623,7 +12655,15 @@
     "learn_format.raw",
     "learn_format.hex",
     "learn_format.compact",
-    "dashboard.ram"
+    "dashboard.ram",
+    "library.search",
+    "library.devices",
+    "library.remotes",
+    "library.none",
+    "library.reset",
+    "library.all",
+    "library.grid",
+    "library.list"
   ],
   "nb": [
     "terms.activity",
@@ -15248,7 +15288,15 @@
     "learn_format.raw",
     "learn_format.hex",
     "learn_format.compact",
-    "dashboard.ram"
+    "dashboard.ram",
+    "library.search",
+    "library.devices",
+    "library.remotes",
+    "library.none",
+    "library.reset",
+    "library.all",
+    "library.grid",
+    "library.list"
   ],
   "nn": [
     "terms.activity",
@@ -17873,6 +17921,14 @@
     "learn_format.raw",
     "learn_format.hex",
     "learn_format.compact",
-    "dashboard.ram"
+    "dashboard.ram",
+    "library.search",
+    "library.devices",
+    "library.remotes",
+    "library.none",
+    "library.reset",
+    "library.all",
+    "library.grid",
+    "library.list"
   ]
 }

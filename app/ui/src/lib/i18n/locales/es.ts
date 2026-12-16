@@ -45,6 +45,16 @@ const es: Catalog = {
   dashboard: {
     ram: '{size} MB de RAM',
   },
+  library: {
+    search: 'Buscar complementos',
+    devices: 'Dispositivos',
+    remotes: 'Mandos',
+    none: 'No hay coincidencias',
+    reset: 'Quitar filtros',
+    all: 'Todos',
+    grid: 'Vista de cuadrícula',
+    list: 'Vista de lista',
+  },
   terms: {
     activity: 'Actividad',
     device: 'Dispositivo',

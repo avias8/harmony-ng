@@ -44,6 +44,16 @@ const nb: Catalog = {
   dashboard: {
     ram: '{size} MB RAM',
   },
+  library: {
+    search: 'Søk i tillegg',
+    devices: 'Enheter',
+    remotes: 'Fjernkontroller',
+    none: 'Ingen treff',
+    reset: 'Nullstill filtre',
+    all: 'Alle',
+    grid: 'Rutenett',
+    list: 'Listevisning',
+  },
   terms: {
     activity: 'Aktivitet',
     device: 'Enhet',

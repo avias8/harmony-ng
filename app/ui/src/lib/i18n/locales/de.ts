@@ -45,6 +45,16 @@ const de: Catalog = {
   dashboard: {
     ram: '{size} MB RAM',
   },
+  library: {
+    search: 'Plugins suchen',
+    devices: 'Geräte',
+    remotes: 'Fernbedienungen',
+    none: 'Keine passenden Plugins',
+    reset: 'Filter löschen',
+    all: 'Alle',
+    grid: 'Rasteransicht',
+    list: 'Listenansicht',
+  },
   terms: {
     activity: 'Aktion',
     device: 'Gerät',
