@@ -819,10 +819,13 @@ version = "0.1.0"
 dependencies = [
  "assert_cmd",
  "clap",
+ "flate2",
  "hng-core",
  "predicates",
  "rpassword",
  "serde_json",
+ "tar",
+ "tempfile",
 ]
 
 [[package]]
@@ -841,6 +844,7 @@ dependencies = [
  "md-5",
  "mdns-sd",
  "nusb",
+ "ring",
  "russh",
  "rustls",
  "serde",

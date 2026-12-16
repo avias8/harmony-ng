@@ -1,13 +1,15 @@
 //! The `hng` command-line tool.
 //!
 //! The tool shares every device operation with the desktop app through
-//! `hng-core`. `hub discover` finds Hubs on the network. Milestone M1: `hub status --usb` reads a Hub over USB; from
+//! `hng-core`. `hub discover` finds Hubs on the network
+//! and `release verify` checks releases. Milestone M1: `hub status --usb` reads a Hub over USB; from
 //! M2, `hub wifi` sets its Wi-Fi, `hub ssh-key` installs an SSH key and
 //! `hub root` roots a stock Hub, all over USB, `hub backup` saves a rooted
 //! stock Hub over SSH and `hub system` switches it to the Linux 6.18 system. The other device commands report
 //! themselves as not implemented yet.
 
 use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -17,6 +19,7 @@ use hng_core::hub;
 use hng_core::hub::ssh_key::PublicKey;
 use hng_core::hub::wifi::{Credentials, Encryption};
 use hng_core::output::{Output, OutputFormat};
+use hng_core::release::{self, Channel, Keys, Platform, Source, Verifier};
 use hng_core::version::VersionInfo;
 
 /// Install and manage Harmony-NG devices.
@@ -42,7 +45,7 @@ enum Command {
         command: HubCommand,
     },
 
-    /// Release files: check a download.
+    /// Release operations.
     Release {
         #[command(subcommand)]
         command: ReleaseCommand,
@@ -51,28 +54,49 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum ReleaseCommand {
-    /// Check a downloaded release file against the release's signed SHA-256 list.
+    /// Check a release's signature and files: an offline bundle, a downloaded
+    /// release file, a GitHub release, or the current release of an update channel.
     ///
-    /// Looks for sha256sums.txt and sha256sums.txt.sig next to the file:
-    /// download them from the same release. A list without a signature (a
-    /// release from before signed lists) shows the file is not damaged, not
-    /// who made it; the result says so.
+    /// A signed staging archive (ota-staging-v<version>.tar.gz) is checked by the
+    /// manifest inside it. Any other file, such as harmony-hub-v4.2.0.zip, is
+    /// checked against sha256sums.txt and sha256sums.txt.sig next to it: download
+    /// them from the same release. A list without a signature (a release from
+    /// before signed lists) shows the file is not damaged, not who made it; the
+    /// result says so.
     Verify {
-        /// The downloaded file, such as harmony-hub-v4.2.0.zip.
-        #[arg(value_name = "FILE")]
-        file: std::path::PathBuf,
+        /// The offline bundle or the downloaded file.
+        #[arg(value_name = "FILE", conflicts_with_all = ["release", "source", "platform"])]
+        file: Option<PathBuf>,
 
         /// The checksum list, when it is not next to the file.
-        #[arg(long, value_name = "PATH")]
-        sums: Option<std::path::PathBuf>,
+        #[arg(long, value_name = "PATH", requires = "file")]
+        sums: Option<PathBuf>,
 
         /// The signature, when it is not the list's path with .sig.
-        #[arg(long, value_name = "PATH")]
-        signature: Option<std::path::PathBuf>,
+        #[arg(long, value_name = "PATH", requires = "file")]
+        signature: Option<PathBuf>,
 
         /// Fail when the list is not signed.
-        #[arg(long)]
+        #[arg(long, requires = "file")]
         require_signature: bool,
+
+        /// Download this GitHub release, such as 4.0.0.
+        #[arg(long, value_name = "VERSION", conflicts_with_all = ["source", "platform"])]
+        release: Option<String>,
+
+        /// The update channel: stable, beta, nightly, pr:<number> or
+        /// branch:<name>.
+        #[arg(long, default_value = "stable", value_parser = parse::<Channel>)]
+        channel: Channel,
+
+        /// The platform whose release branch to download, and which the
+        /// release must be built for: v4 or v4-time64.
+        #[arg(long, default_value = "v4", value_parser = parse::<Platform>)]
+        platform: Platform,
+
+        /// A mirror of the release branches, as the update source setting.
+        #[arg(long, value_name = "URL")]
+        source: Option<String>,
     },
 }
 
@@ -505,6 +529,20 @@ impl From<EncryptionArg> for Encryption {
 /// The environment variable that may hold the Wi-Fi password.
 const PASSWORD_ENV: &str = "HNG_WIFI_PASSWORD";
 
+/// Reads an argument with the type's own parser, whose message names the
+/// valid values.
+fn parse<T: std::str::FromStr<Err = Error>>(value: &str) -> Result<T, String> {
+    value.parse().map_err(|error: Error| error.report().message)
+}
+
+/// Whether a file is named as a release's signed staging archive, which carries
+/// its own signed manifest.
+fn is_staging_archive(file: &std::path::Path) -> bool {
+    file.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("ota-staging-") && name.ends_with(".tar.gz"))
+}
+
 fn main() -> ExitCode {
     // `args_os` rather than `args`: a non-UTF-8 argument must reach clap, which
     // reports it as a usage error instead of panicking here.
@@ -565,23 +603,6 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Hub {
             command: HubCommand::Discover { wait },
         } => print_result(&hub::discover(Duration::from_secs(*wait))?, cli.json),
-        Command::Release {
-            command:
-                ReleaseCommand::Verify {
-                    file,
-                    sums,
-                    signature,
-                    require_signature,
-                },
-        } => {
-            let verified = hng_core::release::verify(&hng_core::release::Request {
-                asset: file.clone(),
-                sums: sums.clone(),
-                signature: signature.clone(),
-                require_signature: *require_signature,
-            })?;
-            print_result(&verified, cli.json)
-        }
         Command::Hub {
             command: HubCommand::Status { usb, ip },
         } => {
@@ -803,6 +824,51 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Hub {
             command: HubCommand::Firmware { command },
         } => hub_firmware(command, cli.json),
+        Command::Release {
+            command:
+                ReleaseCommand::Verify {
+                    file: Some(file),
+                    sums,
+                    signature,
+                    require_signature,
+                    ..
+                },
+        } if sums.is_some()
+            || signature.is_some()
+            || *require_signature
+            || !is_staging_archive(file) =>
+        {
+            let verified = release::sums::verify(&release::sums::Request {
+                asset: file.clone(),
+                sums: sums.clone(),
+                signature: signature.clone(),
+                require_signature: *require_signature,
+            })?;
+            print_result(&verified, cli.json)
+        }
+        Command::Release { command } => {
+            let ReleaseCommand::Verify {
+                file,
+                release,
+                channel,
+                platform,
+                source,
+                ..
+            } = command;
+            let verifier = Verifier::new(Keys::project(), channel.clone());
+            let work = std::env::temp_dir();
+            let verified = match (file, release) {
+                (Some(bundle), _) => verifier.open(bundle, &work)?,
+                (None, Some(version)) => {
+                    verifier.download(&Source::github_release(version)?, &work)?
+                }
+                (None, None) => {
+                    let source = Source::for_channel(channel, *platform, source.as_deref())?;
+                    verifier.download(&source, &work)?
+                }
+            };
+            print_result(&verified, cli.json)
+        }
     }
 }
 

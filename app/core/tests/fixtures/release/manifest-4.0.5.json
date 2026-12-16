@@ -1,0 +1,62 @@
+{
+  "version": "4.0.5",
+  "ota_installable": true,
+  "files": {
+    "bin/mips/hub_util": {
+      "size": 245104,
+      "md5": "802c52e12e6198759af8afafe5b83983",
+      "sha256": "779662718767ed682430eb6097e6972cdcb04f319a45170dd0be8cb7c308c40c"
+    },
+    "bin/mips/hub_daemon": {
+      "size": 958600,
+      "md5": "7780722c5c745c69aa09e92d36d2ea04",
+      "sha256": "5f640c6c30337e60feb1777d75beaa2ca1d5db96c8b67577d5dd61ee3c4da075"
+    },
+    "bin/mips/hub_fetch": {
+      "size": 26292,
+      "md5": "8a6be3c4d583312e88af7976366a2d19",
+      "sha256": "4a453d0832eb2cd8deb32aaf4108ec117ca3c5081f297672f7c2a9c3571a460b"
+    },
+    "bin/mips/hub_rf": {
+      "size": 320340,
+      "md5": "1c034feef6c7f7ecc7bd9c5ee974763e",
+      "sha256": "9f243b49e645db887adc8067a6395ba3151d9367c7aade08d7049e3e0dc41981"
+    },
+    "bin/mips/hub_btstack": {
+      "size": 338228,
+      "md5": "afd371143d9bee5338d161b1317d559b",
+      "sha256": "64ef260f3e19d1f43152431b851ecc9462c3e5e13164749ee1a92db6a09c1e8b"
+    },
+    "bin/mips/hub_sntp": {
+      "size": 245104,
+      "md5": "802c52e12e6198759af8afafe5b83983",
+      "sha256": "779662718767ed682430eb6097e6972cdcb04f319a45170dd0be8cb7c308c40c"
+    },
+    "lib/libbearssl.so.0": {
+      "size": 164268,
+      "md5": "c0463a65a53ac26c38d0fef0385c9300",
+      "sha256": "d3f65a2bbd37a030ac51d66a371ac01e3f18c92188ea3e14035b663d304b2b7f"
+    },
+    "bin/arm/remote_ui": {
+      "size": 548360,
+      "md5": "8881828a33ffdbe5898442e5cdab410c",
+      "sha256": "b693b243bc609cca3f9ac617c2d0e99c9066d1b0ecdbbdb9481fb1c215c344e0"
+    },
+    "bin/arm/remote_ui.ota.gz": {
+      "size": 812271,
+      "md5": "72a0702689bc7bd891248e5e1e8e0b84",
+      "sha256": "549da31daa1f98d73c9130a8234aef37a7a6bf72ff7db77f1b404a6443e50353"
+    },
+    "www.tar.gz": {
+      "size": 1240701,
+      "md5": "fb880a58a3e63aeaab489bf7c19637ad",
+      "sha256": "529549acf088a7d222eb6b3f1f0246ab0fe0abf3a65e4783b522a95856e9daf2"
+    },
+    "hub_ota.tar.gz": {
+      "size": 2323395,
+      "md5": "666e95953c9755b53b11082c9a823b0b",
+      "sha256": "1fadd8a61acfe9e37b44ff4aa4b88bd4c4d92b5ddf1e87498d4eaadc9307f2d6"
+    }
+  },
+  "platform": "v4"
+}

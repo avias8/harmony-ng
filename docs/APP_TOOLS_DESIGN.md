@@ -184,7 +184,7 @@ hng hub restore-setup <ip> [--backup <tar>] # a setup backup put back
 hng hub rollback <ip> --yes [--backup <dir>]
 hng hub restore-stock <ip> --yes [--backup <file>]   # the Hub must answer SSH: hng hub root first
 hng remote ...                              (second step)
-hng release verify <zip>
+hng release verify [<bundle> | --release <ver> | --channel <channel>]
 ```
 
 The output is plain text by default and JSON with `--json`, for scripts and CI. Errors go to stderr, as plain text or as one JSON object with `--json`, and the process exit code carries the outcome: 0 success, 2 invalid arguments, 3 not implemented yet, 4 I/O failure, 5 output serialization failure, and 6 to 11 reserved for the device flows (no Hub found, no permission on the USB device, device busy, precondition failed, verification failed, interrupted with a resume). `kind` and `exit_code` are the stable fields of the JSON error; `message` is for people and new fields may appear. A panic exits 101: a bug in the tool, not a device result.

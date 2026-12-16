@@ -2405,6 +2405,7 @@ dependencies = [
  "md-5",
  "mdns-sd",
  "nusb",
+ "ring",
  "russh",
  "rustls",
  "serde",

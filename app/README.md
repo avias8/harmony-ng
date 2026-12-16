@@ -88,6 +88,9 @@ hng hub restore-setup <addr> [--backup <tar>] [--dir <dir>] [--network] [--other
 hng hub rollback <addr> [--yes] [--backup <dir>] [--factory-fresh] [--key <private key>]
 hng hub restore-stock <addr> [--yes] [--backup <tar>] [--stock-resources <tar>] [--pure-stock] [--key <private key>]
 hng release verify <file> [--sums <path>] [--signature <path>] [--require-signature]
+hng release verify ota-staging-v4.0.5.tar.gz
+hng release verify --release 4.0.5
+hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
 ```
 
 `hng hub discover` lists the Harmony-NG Hubs that answer on the local network
@@ -97,6 +100,20 @@ port and the values of their TXT record. It listens for `--wait` seconds (1 to
 stock firmware, or with mDNS off, does not answer. TXT keys this version does
 not know are kept in `other_txt`. On macOS the tool needs the Local Network
 permission of the app that runs it (Terminal, for example) to see any answer.
+
+`hng release verify` checks a release as the Hub's updater does
+(`payload/source/ota_verify.c`): the Ed25519 signature of `manifest.json` with
+the project's keys, the channel rules, then the size and SHA-256 of every file
+the manifest lists. It takes an offline bundle (a release's signed staging
+archive, the asset `ota-staging-v<version>.tar.gz`), a GitHub release, or the
+current release of a channel's branch or of a mirror; a download must hold
+the version or the platform (`v4` by default) it asked for. It prints the
+version, the platform, the key that signed it and each file; a release that
+does not pass exits with code 10 (`verification_failed`). A mirror's user and
+password are never shown, not even when the mirror is refused. Only this fork's
+release key is trusted, as on its Hubs: a release signed by upstream is refused.
+Any other file, such as a release zip, is checked against the release's
+`sha256sums.txt` (see `hng release verify <file>` below).
 
 `hng hub status --usb` reads the first Hub on USB (a micro-USB data cable to
 the computer). It only reads: the Wi-Fi status file, and on a stock Hub the
@@ -373,7 +390,7 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 7 | No permission on the USB device |
 | 8 | Device busy (another program or another run holds it) |
 | 9 | Precondition failed |
-| 10 | Verification failed |
+| 10 | Verification failed (also a release that does not pass its check) |
 | 11 | Interrupted, can resume (step engine) |
 | 14 | The device refused (SSH: the device refused the key) |
 | 16 | SSH host key changed or unknown |
