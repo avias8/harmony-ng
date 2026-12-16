@@ -322,6 +322,13 @@
   background: rgba(255, 209, 102, 0.45) !important;
   box-shadow: 0 0 14px rgba(255, 209, 102, 0.8) !important;
 }
+/* Down on the physical remote now (the Hub's button event) */
+.remote-hotspot.live-pressed {
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+  box-shadow: 0 0 18px var(--accent-glow) !important;
+  transition: none;
+}
 .remote-hotspot.mapped {
   border-color: var(--success);
   background: rgba(6, 214, 160, 0.26);

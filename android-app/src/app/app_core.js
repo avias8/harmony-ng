@@ -386,6 +386,8 @@ export class HarmonyAppCore {
         this.onLiveState(data);
       } else if (data.type === 'pair_session') {
         this.onPairSession?.(data); /* app_netpair.js */
+      } else if (data.type === 'button') {
+        this.onRemoteButtonEvent?.(data); /* app_remotes_screen.js */
       }
     };
     this.client.onWsStatus = (online) => {

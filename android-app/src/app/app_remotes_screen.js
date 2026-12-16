@@ -439,6 +439,40 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     return { source: 'none', mapping: null };
   }
 
+  /* A physical key of the remote whose map is shown (the Hub's button event, docs/API.md 10.13):
+   * its hotspot lights while the key is down and a moment after, and, with no dialog open, it
+   * becomes the selected key, as on the Companion apps. The Hub sends the same event for every
+   * command a client sends (source "api"): only an RF key of the shown slot counts. */
+  onRemoteButtonEvent(ev) {
+    if (!ev || ev.source !== 'remote_rf' || typeof ev.button !== 'string' || !ev.button) return;
+    if (ev.slot !== (this.selectedRemoteSlot || 1)) return;
+    const wanted = ev.button.toLowerCase();
+    const spots = [...document.querySelectorAll('.remote-hotspot')]
+      .filter(b => (b.getAttribute('data-btn') || '').toLowerCase() === wanted);
+    if (!spots.length) return;
+    const btnId = spots[0].getAttribute('data-btn');
+    clearTimeout(this._livePressTimer);
+    const darken = (after) => {
+      this._livePressTimer = setTimeout(() => {
+        if (this._livePressKey !== btnId) return;
+        this._livePressKey = null;
+        document.querySelectorAll('.remote-hotspot.live-pressed').forEach(b => b.classList.remove('live-pressed'));
+      }, after);
+    };
+    if (ev.action === 'release') {
+      if (this._livePressKey === btnId) darken(320);
+      return;
+    }
+    document.querySelectorAll('.remote-hotspot.live-pressed').forEach(b => b.classList.remove('live-pressed'));
+    spots.forEach(b => b.classList.add('live-pressed'));
+    this._livePressKey = btnId;
+    // A press waits for its release (none comes for a held key's repeats); a tap is one blink
+    darken(ev.action === 'press' ? 10000 : 320);
+    const dialogOpen = [...document.querySelectorAll('.modal-sheet-backdrop')]
+      .some(m => m.style.display && m.style.display !== 'none');
+    if (!dialogOpen && spots[0].offsetParent !== null) this.selectRemoteButton(btnId, false);
+  }
+
   selectRemoteButton(btnId, openModal = false) {
     const isPhysNav = Boolean(this.remoteConfig?.physicalNavEnabled || this.remoteConfig?.physical_nav === 1 || this.remoteConfig?.physical_nav === true);
     const physNavKeys = new Set(['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']);
