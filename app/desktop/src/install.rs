@@ -523,7 +523,7 @@ impl Target {
     }
 }
 
-fn files_stop(reason: impl Into<String>) -> Stop {
+pub(crate) fn files_stop(reason: impl Into<String>) -> Stop {
     Stop::new(
         "Check the Harmony-NG release",
         format!(
