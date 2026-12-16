@@ -1,10 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { it, expect, vi } from 'vitest';
+import type { PairSessionHttp } from '../../../lib/services/pair-session';
 import { HubError } from '../../../lib/services/http';
 import NetworkPairScreen from './NetworkPairScreen.svelte';
 
-function open(get: ReturnType<typeof vi.fn>, post = vi.fn()) {
+function open(get: PairSessionHttp['get'], post = vi.fn()) {
   const result = render(NetworkPairScreen, { http: { get, post }, hub: { pairSession: null } });
   return { ...result, post };
 }
