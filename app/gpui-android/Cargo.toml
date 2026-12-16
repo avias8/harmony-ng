@@ -4,7 +4,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.dependencies]
-gpui = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
+gpui = { git = "https://github.com/theoparis/gpui", rev = "16dce0b1ea4dd2328a11deb06196217edac3b2a2", default-features = false }
 hng-android-platform = { path = "platform" }
 hng-core = { path = "../core", features = ["stock-export-preview", "remote-update-only"] }
 hng-desktop = { path = "desktop" }
@@ -24,8 +24,8 @@ crate-type = ["cdylib"]
 smoke = []
 runtime-403 = ["suite", "hng-android-platform/runtime-403"]
 lab = ["suite", "hng-setup/lab", "hng-companion/lab", "hng-android-platform/lab"]
-suite = ["dep:hng-android-platform", "dep:hng-setup", "dep:hng-companion"]
-companion-only = ["dep:hng-android-platform", "dep:hng-companion", "hng-companion/companion-only"]
+suite = ["dep:hng-android-platform", "dep:hng-desktop", "dep:hng-setup", "dep:hng-companion"]
+companion-only = ["dep:hng-android-platform", "dep:hng-desktop", "dep:hng-companion", "hng-companion/companion-only"]
 
 [dependencies]
 hng-plugins = { path = "../plugins" }
@@ -36,10 +36,11 @@ ureq = { version = "3", default-features = false }
 [target.'cfg(target_os = "android")'.dependencies]
 gpui.workspace = true
 hng-android-platform = { workspace = true, optional = true }
+hng-desktop = { workspace = true, optional = true }
 hng-setup = { path = "setup", optional = true }
 hng-companion = { path = "companion", optional = true }
-gpui_platform = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
-gpui_platform_android = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
+gpui_platform = { git = "https://github.com/theoparis/gpui", rev = "16dce0b1ea4dd2328a11deb06196217edac3b2a2", default-features = false }
+gpui_platform_android = { git = "https://github.com/theoparis/gpui", rev = "16dce0b1ea4dd2328a11deb06196217edac3b2a2", default-features = false }
 
 [target.'cfg(not(target_os = "android"))'.dev-dependencies]
 hng-remotes = { path = "../remotes" }

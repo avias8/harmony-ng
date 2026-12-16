@@ -95,6 +95,8 @@ pub fn android_main(app: gpui_platform_android::AndroidApp) {
         gpui_platform::application()
             .with_assets(hng_companion::Assets)
             .run(|cx: &mut App| {
+                // Bundled artwork is decoded lazily and needs the app's SVG renderer.
+                hng_desktop::use_app_svg_renderer(cx);
                 hng_companion::bind_keys(cx);
                 #[cfg(feature = "suite")]
                 hng_setup::bind_keys(cx);
