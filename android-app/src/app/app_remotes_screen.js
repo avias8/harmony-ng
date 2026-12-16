@@ -451,7 +451,6 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       .filter(b => (b.getAttribute('data-btn') || '').toLowerCase() === wanted);
     if (!spots.length) return;
     const btnId = spots[0].getAttribute('data-btn');
-    clearTimeout(this._livePressTimer);
     const darken = (after) => {
       this._livePressTimer = setTimeout(() => {
         if (this._livePressKey !== btnId) return;
@@ -460,9 +459,13 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       }, after);
     };
     if (ev.action === 'release') {
-      if (this._livePressKey === btnId) darken(320);
+      // An older key's release leaves the lit key and its timer as they are
+      if (this._livePressKey !== btnId) return;
+      clearTimeout(this._livePressTimer);
+      darken(320);
       return;
     }
+    clearTimeout(this._livePressTimer);
     document.querySelectorAll('.remote-hotspot.live-pressed').forEach(b => b.classList.remove('live-pressed'));
     spots.forEach(b => b.classList.add('live-pressed'));
     this._livePressKey = btnId;

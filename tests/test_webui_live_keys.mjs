@@ -52,9 +52,15 @@ await t.check('a press lights the key (any case) and selects it without its dial
 
 await t.check('a newer key takes the light; the older release leaves it', async () => {
   app.onRemoteButtonEvent(ev('VolumeUp', 'press'));
+  const upTimer = app._livePressTimer;
   assert.equal(mute.classList.contains('live-pressed'), false);
   assert.equal(up.classList.contains('live-pressed'), true);
+  const cleared = [];
+  const realClear = globalThis.clearTimeout;
+  globalThis.clearTimeout = (id) => { cleared.push(id); realClear(id); };
   app.onRemoteButtonEvent(ev('VolumeMute', 'release'));
+  globalThis.clearTimeout = realClear;
+  assert.equal(cleared.includes(upTimer), false, "the older key's release cleared the lit key's timer");
   await tick(350);
   assert.equal(up.classList.contains('live-pressed'), true);
 });
