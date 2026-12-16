@@ -14,7 +14,6 @@
  *     new remote's same key is a press, not a hold */
 #define TEST_DIR "/tmp/hng_bt_bd_remote_test"
 #include "bt_fake_btstack.h"
-#include "../plugins/ps3-bd-remote/bundled.h"
 
 /* bt_remote.c's dispatch_button_event: what the remote map would get */
 static char s_events[16][32];
@@ -57,10 +56,16 @@ static char *read_file(const char *path) {
     return buf;
 }
 
+/* ps3-bd-remote's manifest, as the plugin catalog publishes it */
 static void load_plugin(void) {
-    cJSON *m = cJSON_Parse(bundled_ps3_remote);
+    char path[512];
+    const char *tail = strstr(__FILE__, "tests/test_bt_bd_remote.c");
+    snprintf(path, sizeof(path), "%.*splugins/ps3-bd-remote/manifest.json",
+             tail ? (int)(tail - __FILE__) : 0, __FILE__);
+    char *text = read_file(path);
+    cJSON *m = text ? cJSON_Parse(text) : NULL;
     remote_input_t p;
-    CHECK(remote_input_parse(m, &p), "bundled remote profile is valid");
+    CHECK(m && remote_input_parse(m, &p), "ps3-bd-remote profile is valid");
     cJSON_Delete(m);
     CHECK(atomic_file_write(BD_INPUT_PATH, &p, sizeof(p)) == 0, "publish remote input");
 }

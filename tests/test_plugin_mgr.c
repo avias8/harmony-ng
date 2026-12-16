@@ -15,7 +15,6 @@
 
 #include "../payload/source/plugin_mgr.h"
 #include "../payload/source/remote_input.h"
-#include "../plugins/ps3-bd-remote/bundled.h"
 #include "../payload/source/tweetnacl.h"
 #include "../payload/source/cJSON.h"
 #include "../payload/source/http_util.h"
@@ -203,51 +202,107 @@ static int manifest_has(const char *id, const char *text) {
     return hit;
 }
 
-static void test_remote_input(void) {
-    char err[256];
-    assert(installed_field(BD_INPUT_ID, "running") == 1);
-    assert(installed_field(BD_INPUT_ID, "pid") == -2);
-    assert(plugin_mgr_is_running(BD_INPUT_ID));
-    assert(plugin_mgr_install_bundled("unknown", err, sizeof(err)) != 0);
-    assert(plugin_mgr_install_bundled(BD_INPUT_ID, err, sizeof(err)) != 0);
-    assert(plugin_mgr_stop(BD_INPUT_ID) == 0);
-    plugin_mgr_watchdog_tick();
-    assert(!plugin_mgr_is_running(BD_INPUT_ID));
-    assert(plugin_mgr_start(BD_INPUT_ID) == 0);
-    assert(plugin_mgr_restart(BD_INPUT_ID) == 0);
-    assert(plugin_mgr_set_enabled(BD_INPUT_ID, 0) == 0);
-    assert(plugin_mgr_start(BD_INPUT_ID) != 0);
-    assert(access(BD_INPUT_PATH, F_OK) != 0);
+/* ps3-bd-remote as the catalog publishes it: the firmware carries no copy */
+#define PS3_ID "ps3-bd-remote"
+static char *ps3_manifest(void) {
+    char path[512];
+    const char *tail = strstr(__FILE__, "tests/test_plugin_mgr.c");
+    assert(tail);
+    snprintf(path, sizeof(path), "%.*splugins/" PS3_ID "/manifest.json", (int)(tail - __FILE__), __FILE__);
+    size_t len = 0;
+    char *text = read_file_text_alloc(path, 32768, &len);
+    assert(text);
+    return text;
+}
+
+static int install_manifest(const cJSON *m, char *err, size_t cap) {
+    char *text = cJSON_PrintUnformatted(m);
     sh("rm -rf " SRC " && mkdir -p " SRC);
-    write_file(SRC "/manifest.json", bundled_ps3_remote, 0);
+    write_file(SRC "/manifest.json", text, 0);
+    free(text);
     sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json");
-    assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) == 0);
-    assert(!plugin_mgr_is_running(BD_INPUT_ID) && installed_field(BD_INPUT_ID, "enabled") == 0);
-    assert(plugin_mgr_set_enabled(BD_INPUT_ID, 1) == 0);
-    cJSON *m = cJSON_Parse(bundled_ps3_remote);
+    return plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, cap);
+}
+
+static void test_remote_input(void) {
+    char err[256], owner[64];
+    char *text = ps3_manifest();
+    cJSON *m = cJSON_Parse(text);
+    free(text);
+    /* Nothing is installed on its own, and the old firmware's removal marker goes */
+    write_file(ROOT "/plugins/.ps3-bd-remote.removed", "1", 0);
+    assert(plugin_mgr_init() == 0 && installed_field(PS3_ID, "enabled") == -1);
+    assert(access(ROOT "/plugins/.ps3-bd-remote.removed", F_OK) != 0);
+    assert(!plugin_mgr_bd_remote(owner, sizeof(owner)) && !owner[0]);
+
+    /* Installed from an archive like any catalog plugin: data only, never a process */
+    assert(install_manifest(m, err, sizeof(err)) == 0);
+    assert(installed_field(PS3_ID, "running") == 1);
+    assert(installed_field(PS3_ID, "pid") == -2);
+    assert(plugin_mgr_is_running(PS3_ID));
+    assert(plugin_mgr_bd_remote(owner, sizeof(owner)) && !strcmp(owner, PS3_ID));
+    assert(plugin_mgr_stop(PS3_ID) == 0);
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running(PS3_ID) && !plugin_mgr_bd_remote(owner, sizeof(owner)));
+    assert(plugin_mgr_start(PS3_ID) == 0);
+    assert(plugin_mgr_restart(PS3_ID) == 0);
+    assert(plugin_mgr_set_enabled(PS3_ID, 0) == 0);
+    assert(plugin_mgr_start(PS3_ID) != 0);
+    assert(access(BD_INPUT_PATH, F_OK) != 0);
+    /* An update keeps it off */
+    assert(install_manifest(m, err, sizeof(err)) == 0);
+    assert(!plugin_mgr_is_running(PS3_ID) && installed_field(PS3_ID, "enabled") == 0);
+    assert(plugin_mgr_set_enabled(PS3_ID, 1) == 0 && plugin_mgr_is_running(PS3_ID));
+
+    /* Another bluetooth-bd-v1 remote, with its own artwork: installed, then waits for the channel */
+    cJSON *other = cJSON_Duplicate(m, 1);
+    cJSON_ReplaceItemInObject(other, "id", cJSON_CreateString("other-bd-remote"));
+    cJSON *omapper = cJSON_GetObjectItem(cJSON_GetObjectItem(other, "remote_definition"), "mapper");
+    cJSON_ReplaceItemInObject(omapper, "image",
+        cJSON_CreateString("abababababababababababababababababababababababababababababababab"));
+    assert(install_manifest(other, err, sizeof(err)) == 0);
+    assert(!plugin_mgr_is_running("other-bd-remote") && installed_field("other-bd-remote", "running") == 0);
+    assert(plugin_mgr_start("other-bd-remote") != 0);
+    plugin_mgr_watchdog_tick();
+    assert(plugin_mgr_bd_remote(owner, sizeof(owner)) && !strcmp(owner, PS3_ID));
+    /* the channel frees: the watchdog gives it to the waiting remote */
+    assert(plugin_mgr_stop(PS3_ID) == 0);
+    plugin_mgr_watchdog_tick();
+    assert(plugin_mgr_is_running("other-bd-remote") && !plugin_mgr_is_running(PS3_ID));
+    assert(plugin_mgr_start(PS3_ID) != 0);
+    /* stopping a remote that does not hold the channel leaves it alone */
+    assert(plugin_mgr_stop(PS3_ID) == 0 && plugin_mgr_is_running("other-bd-remote"));
+    assert(plugin_mgr_uninstall("other-bd-remote") == 0);
+    assert(!plugin_mgr_bd_remote(owner, sizeof(owner)));
+    assert(plugin_mgr_start(PS3_ID) == 0 && plugin_mgr_is_running(PS3_ID));
+    cJSON_Delete(other);
+
     cJSON *def = cJSON_GetObjectItem(m, "remote_definition");
     cJSON *r = cJSON_GetObjectItem(def, "report");
     cJSON *buttons = cJSON_GetObjectItem(def, "buttons");
     remote_input_t profile;
     assert(remote_input_parse(m, &profile));
     cJSON *mapper = cJSON_GetObjectItem(def, "mapper");
+    char *image = strdup(cJSON_GetStringValue(cJSON_GetObjectItem(mapper, "image")));
     cJSON_DeleteItemFromObject(mapper, "image");
     /* Existing data still decodes, new installations require artwork. */
     assert(remote_input_parse(m, &profile));
-    for (int i = 0; i < 2; i++) {
-        if (i) cJSON_AddStringToObject(mapper, "image", "unregistered");
-        char *missing = cJSON_PrintUnformatted(m);
-        write_file(SRC "/manifest.json", missing, 0);
-        free(missing);
-        sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json");
-        assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) != 0);
-        assert(strstr(err, "remote image") && plugin_mgr_is_running(BD_INPUT_ID));
+    for (int i = 0; i < 3; i++) {
+        if (i == 1) cJSON_AddStringToObject(mapper, "image", "unregistered");
+        if (i == 2) cJSON_ReplaceItemInObject(mapper, "image",
+            cJSON_CreateString("ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB"));
+        assert(install_manifest(m, err, sizeof(err)) != 0);
+        assert(strstr(err, "remote image") && plugin_mgr_is_running(PS3_ID));
     }
     cJSON_DeleteItemFromObject(mapper, "image");
-    cJSON_AddStringToObject(mapper, "image", BD_IMAGE_SHA256);
+    cJSON_AddStringToObject(mapper, "image", image);
+    free(image);
     cJSON_AddStringToObject(m, "entrypoint", "anything");
     assert(!remote_input_parse(m, &profile));
     cJSON_DeleteItemFromObject(m, "entrypoint");
+    cJSON_ReplaceItemInObject(def, "transport", cJSON_CreateString("bluetooth-le-v1"));
+    assert(!remote_input_parse(m, &profile));
+    cJSON_ReplaceItemInObject(def, "transport", cJSON_CreateString(BD_TRANSPORT));
     cJSON_AddStringToObject(buttons, "54", "other");
     assert(!remote_input_parse(m, &profile));
     cJSON_DeleteItemFromObject(buttons, "54");
@@ -257,22 +312,21 @@ static void test_remote_input(void) {
     assert(remote_input_parse(m, &profile));
     cJSON_SetNumberValue(cJSON_GetObjectItem(r, "key_offset"), 13);
     assert(!remote_input_parse(m, &profile));
-    char *bad = cJSON_PrintUnformatted(m);
-    write_file(SRC "/manifest.json", bad, 0);
-    free(bad);
-    cJSON_Delete(m);
-    sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json");
-    assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) != 0);
-    assert(strstr(err, "remote input") && plugin_mgr_is_running(BD_INPUT_ID));
+    assert(install_manifest(m, err, sizeof(err)) != 0);
+    assert(strstr(err, "remote input") && plugin_mgr_is_running(PS3_ID));
+    cJSON_SetNumberValue(cJSON_GetObjectItem(r, "key_offset"), 5);
+
+    /* Removal keeps the pairing and the key map, and a restart installs nothing back */
     write_file(ROOT "/bt_bd_remote", "test", 0);
     write_file(ROOT "/bt_remote_map.json", "{}", 0);
-    assert(plugin_mgr_uninstall(BD_INPUT_ID) == 0);
-    assert(!plugin_mgr_is_running(BD_INPUT_ID));
+    assert(plugin_mgr_uninstall(PS3_ID) == 0);
+    assert(!plugin_mgr_is_running(PS3_ID));
     assert(access(ROOT "/bt_bd_remote", R_OK) == 0 && access(ROOT "/bt_remote_map.json", R_OK) == 0);
-    assert(plugin_mgr_init() == 0 && installed_field(BD_INPUT_ID, "enabled") == -1);
-    assert(plugin_mgr_install_bundled(BD_INPUT_ID, err, sizeof(err)) == 0);
-    assert(plugin_mgr_is_running(BD_INPUT_ID));
-    printf("[+] Remote profile install, stop, disabled update, validation, removal and restore passed.\n");
+    assert(plugin_mgr_init() == 0 && installed_field(PS3_ID, "enabled") == -1);
+    assert(install_manifest(m, err, sizeof(err)) == 0);
+    assert(plugin_mgr_is_running(PS3_ID));
+    cJSON_Delete(m);
+    printf("[+] Remote plugin install, stop, disabled update, one BD channel, validation, removal passed.\n");
 }
 #ifdef PLUGIN_UPDATE_TESTS
 #include "plugin_update_cases.h"
@@ -1369,9 +1423,8 @@ int main(void) {
     assert(last_pid > 1);
     test_remote_input();
     plugin_mgr_shutdown();
-    assert(!plugin_mgr_is_running(BD_INPUT_ID));
-    /* The scoped input fixture intentionally reinstalls the offline profile. */
-    assert(plugin_mgr_uninstall(BD_INPUT_ID) == 0);
+    assert(!plugin_mgr_is_running(PS3_ID));
+    assert(plugin_mgr_uninstall(PS3_ID) == 0);
     assert(pid_gone((pid_t)last_pid));
     assert(plugin_mgr_uninstall("test-roku") == 0);
     printf("[+] URL install SHA-256 checked, download failure reported, shutdown stops plugins.\n");

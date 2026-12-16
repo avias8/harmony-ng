@@ -96,8 +96,9 @@ Hub archive. Desktop builds verify and embed the reviewed image offline.
 The Hub checks the registered digest on new installs. Already installed
 PS3 1.0.0 profiles can still use the registered photo.
 
-Only ps3-bd-remote on bluetooth-bd-v1 is registered today. A new input needs
-a reviewed transport and artwork registration. The client chooses the
+Only the bluetooth-bd-v1 transport exists today; ps3-bd-remote (from the plugin
+catalog) is its one plugin. Another handset on that transport needs only a
+manifest and artwork; a new transport needs Hub support. The client chooses the
 binding namespace, actions and save route. Plugins cannot provide code or
 image URLs. The shared parser allows up to 64 unique events, labels of up
 to 64 UTF-8 bytes and six setup steps of up to 180 bytes each.
@@ -133,7 +134,7 @@ workspace crates, include the following inputs.
 - app/hub-account, app/apple-passwords, app/remotes, app/plugins and the
   desktop model, mapper, demo sources, fixtures and assets
 - app/gpui-ios/assets/products/*.png and plugins/ps3-bd-remote including
-  artwork.json, manifest.json, pack.py and bundled.h
+  artwork.json, manifest.json and pack.py
 - tests/fixtures including activity-reconnect.json and hub_ram.json
 
 Run these offline checks from the repository root after caching dependencies.

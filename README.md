@@ -234,7 +234,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 | **Activity-Scoped Connections** | Connects/disconnects network plugins (`connect: "activity"`) synchronously with activity start/stop | [`plugin_connect.c`](payload/source/plugin_connect.c) |
 | **Network Pairing Session API** | Adds `GET /api/pair-session/devices` & `/api/pair-session` (mDNS discovery, PIN/confirm pairing, activity/remote-key wiring) plus `expectedPairHost` race checks in `POST /api/device-save` | [`pair_session.c`](payload/source/pair_session.c), [`http_api_plugins.c`](payload/source/http_api_plugins.c), [`http_api_devices.c`](payload/source/http_api_devices.c) |
 | **Fork Catalog & Release Pinning** | `fork_format()` hardcodes `avias8/harmony-ng-plugins` (`apple-tv-v%s`) and `avias8/harmony-matter` (`v%s`); [`plugins.json`](app/plugins/plugins.json) pins Matter `0.3.1` & Apple TV `1.1.0` by SHA-256 and unpacked byte budget | [`plugin_mgr.c`](payload/source/plugin_mgr.c), [`app/plugins/plugins.json`](app/plugins/plugins.json) |
-| **Bundled Input Plugin (`ps3-bd-remote`)** | Embedded PS3 Blu-ray remote manifest, artwork, and `plugin_mgr_install_bundled()` | [`plugins/ps3-bd-remote`](plugins/ps3-bd-remote/manifest.json), [`remote_input.h`](payload/source/remote_input.h) |
+| **Remote Input Plugins (`ps3-bd-remote`)** | Any data-only `bluetooth-bd-v1` remote plugin from the catalog drives the Hub's BD channel; the firmware ships none. PS3 Blu-ray remote manifest and artwork for the apps | [`plugins/ps3-bd-remote`](plugins/ps3-bd-remote/manifest.json), [`remote_input.h`](payload/source/remote_input.h) |
 | **Shared Visual Plugin Library UI** | Searchable catalog, SVG artwork, update guard, and resource planning shared across WebUI, Android, Desktop, and Apple clients | [`plugin_library.mjs`](web-shared/plugin_library.mjs), [`plugin_update.mjs`](web-shared/plugin_update.mjs), [`docs/PLUGIN_LIBRARY.md`](docs/PLUGIN_LIBRARY.md) |
 
 <p align="center">
@@ -383,7 +383,7 @@ Open the file in your software installer, then launch **Harmony-NG Companion Pre
 
 - **Apple TV** — The [Apple TV 1.1.0 plugin](https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0) lets your Hub control an Apple TV over the network. The tvOS app above lets you control the Hub from Apple TV. Leave an existing plugin from an unknown source in place to protect its pairing data.
 - **Matter** — [Matter bridge 0.3.1](https://github.com/avias8/harmony-matter/releases/tag/v0.3.1) exposes activities to Apple Home and Google Home on compatible Hubs with IPv6. Keep pairing codes private.
-- **PS3 Blu-ray remote** — On compatible Hubs, use **Remotes** to pair the handset or restore its bundled profile offline. Find other [community plugins](docs/PLUGINS.md) in the Hub marketplace.
+- **PS3 Blu-ray remote** — On compatible Hubs, install the PS3 Blu-ray remote plugin from the Hub marketplace, then use **Remotes** to pair the handset. Find other [community plugins](docs/PLUGINS.md) in the Hub marketplace.
 
 <details>
 <summary>Already have an infrared Apple TV? See how to keep one device on your remote.</summary>

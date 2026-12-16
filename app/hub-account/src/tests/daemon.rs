@@ -45,17 +45,8 @@ impl Harness {
             "--security-opt",
             "no-new-privileges",
         ]);
-        for sub in [
-            "payload/source",
-            "tests",
-            "app/hub-account/src/tests",
-            "plugins/ps3-bd-remote/bundled.h",
-        ] {
+        for sub in ["payload/source", "tests", "app/hub-account/src/tests"] {
             let path = root.join(sub);
-            // Older branches predate the built-in input profile.
-            if sub.ends_with("bundled.h") && !path.exists() {
-                continue;
-            }
             cmd.arg("--mount").arg(format!(
                 "type=bind,source={},target=/test/{sub},readonly",
                 path.display()

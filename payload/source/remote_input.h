@@ -8,11 +8,16 @@
 #include <string.h>
 #include "cJSON.h"
 
-#define BD_INPUT_ID "ps3-bd-remote"
 #ifndef HARMONY_PLUGINS_RUN_DIR
 #define HARMONY_PLUGINS_RUN_DIR "/tmp/plugins"
 #endif
-#define BD_INPUT_PATH HARMONY_PLUGINS_RUN_DIR "/" BD_INPUT_ID ".input"
+/* The Hub has one Classic BD channel. Any installed remote plugin whose transport is
+ * "bluetooth-bd-v1" can publish its decoder there, one at a time. The firmware ships none:
+ * ps3-bd-remote comes from the plugin catalog like every other plugin. */
+#define BD_TRANSPORT "bluetooth-bd-v1"
+#define BD_INPUT_PATH HARMONY_PLUGINS_RUN_DIR "/bd-remote.input"
+/* The id of the plugin whose decoder BD_INPUT_PATH holds */
+#define BD_OWNER_PATH HARMONY_PLUGINS_RUN_DIR "/bd-remote.owner"
 #define INPUT_MAX_KEYS 64
 typedef struct {
     uint8_t id, length, key_offset, state_offset, down, no_key;
@@ -34,13 +39,17 @@ static inline int input_string_is(const cJSON *o, const char *field, const char 
 
 /* The only supported transport today is the existing Classic BD channel.
  * A manifest cannot claim a different channel, participant or pairing method. */
+static inline int remote_input_is_bd(const cJSON *m) {
+    return input_string_is(m, "kind", "remote") &&
+           input_string_is(cJSON_GetObjectItemCaseSensitive(m, "remote_definition"), "transport", BD_TRANSPORT);
+}
+
 static inline int remote_input_parse(const cJSON *m, remote_input_t *p) {
     const cJSON *d = cJSON_GetObjectItemCaseSensitive(m, "remote_definition");
     const cJSON *r = cJSON_GetObjectItemCaseSensitive(d, "report");
     const cJSON *buttons = cJSON_GetObjectItemCaseSensitive(d, "buttons");
     memset(p, 0, sizeof(*p));
-    if (!input_string_is(m, "kind", "remote") || !input_string_is(m, "id", BD_INPUT_ID) ||
-        !input_string_is(d, "transport", "bluetooth-bd-v1") ||
+    if (!remote_input_is_bd(m) || !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(m, "id")) ||
         cJSON_GetObjectItemCaseSensitive(m, "entrypoint") ||
         cJSON_GetObjectItemCaseSensitive(m, "device_definition") ||
         cJSON_GetObjectItemCaseSensitive(m, "needs") ||

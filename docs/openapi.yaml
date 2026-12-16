@@ -5312,7 +5312,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. The fork reports platform and ipv6_available. For Apple TV and Matter, manifest.fork_source indicates whether the recorded source matches the installed fork release. Admin role only. The bundled array lists plugin ids that can be restored offline. Remote profiles have kind remote and can be running without a pid. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. The fork reports platform and ipv6_available. For Apple TV and Matter, manifest.fork_source indicates whether the recorded source matches the installed fork release. Admin role only. Remote profiles have kind remote and can be running without a pid. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -5320,7 +5320,6 @@ paths:
             application/json:
               example:
                 ok: true
-                bundled: [ps3-bd-remote]
                 plugins:
                   - id: roku-ecp
                     kind: device
@@ -5497,13 +5496,12 @@ paths:
     post:
       tags:
         - Plugins
-      summary: Install from a URL, an uploaded archive or a bundled profile
+      summary: Install from a URL or an uploaded archive
       description: |
         Admin role only. Refused with 403 while authentication is off: a plugin runs as root.
 
         One of:
         - `url`: the Hub downloads the .tar.gz (at most 1 MB) and checks it against `sha256` (from the request, or from the marketplace entry of that URL). Without either the install is refused. With `dev: true` the URL is a raw manifest.json (or its folder) and the files the manifest lists are installed without an archive (development only); `sha256` is then refused, as raw files cannot be checked.
-        - `bundled`: restore a missing data-only plugin from the firmware by id. Send this field alone. The Hub advertises available ids in GET /api/plugins.
         - `archive_base64`: the .tar.gz archive itself, base64 encoded, at most 1 MB (an upload, or the browser download used when the Hub could not download the URL). It needs `sha256`, or `dev: true` for a local build.
 
         Release updates preserve plugin data. Uninstalling deletes it. The Hub refuses to switch a recorded repository during an update. Apple TV and Matter require matching fork release URLs and a known fork source when updating. A verified proxy upload can recover its source from the cached catalog by id, version and digest.
@@ -5525,9 +5523,6 @@ paths:
                   default: false
                 archive_base64:
                   type: string
-                bundled:
-                  type: string
-                  example: ps3-bd-remote
             example:
               url: https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.1.0/roku-ecp-plugin.tar.gz
       responses:
