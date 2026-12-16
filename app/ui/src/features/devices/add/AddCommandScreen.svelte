@@ -356,6 +356,7 @@
       {#if choice.transport === 'ir'}
         <SegmentedTabs
           id="ir-add"
+          wrap
           label={t('command_add.ir_views')}
           segments={[
             { id: 'learn', label: t('command_add.learn_tab') },
@@ -368,7 +369,7 @@
           onselect={(segment) => (irView = segment as IrView)}
           panelId={(id) => `ir-add-${id}`}
         />
-        <!-- Both stay drawn, hidden in turn: a learned code or a pick survives a switch of tab,
+        <!-- All stay drawn, hidden in turn: a learned code or a pick survives a switch of tab,
              which no leave guard sees since the address stays. -->
         <div
           class="panel"
@@ -456,7 +457,7 @@
           onselect={(segment) => (btView = segment as BtView)}
           panelId={(id) => `bt-add-${id}`}
         />
-        <!-- Both stay drawn, hidden in turn: a filter or a command being typed survives a switch
+        <!-- All stay drawn, hidden in turn: a filter or a command being typed survives a switch
              of tab, which no leave guard sees since the address stays. -->
         <div
           class="panel"
@@ -515,7 +516,7 @@
           onselect={(segment) => (pluginView = segment as PluginView)}
           panelId={(id) => `plugin-add-${id}`}
         />
-        <!-- Both stay drawn, hidden in turn, as the other creators' tabs. -->
+        <!-- All stay drawn, hidden in turn, as the other creators' tabs. -->
         <div
           class="panel"
           role="tabpanel"

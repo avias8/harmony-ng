@@ -8,11 +8,16 @@
   import type { ImportCode } from './add-command';
   import CodeImportList from './CodeImportList.svelte';
   import CreatorStatus from './CreatorStatus.svelte';
-  import { readReadyWare, readyWareFinder, ReadyWareError } from './readyware';
+  import {
+    readReadyWare,
+    readyWareFinder,
+    ReadyWareError,
+    READYWARE_FILE_LIMIT,
+  } from './readyware';
   import { CreatorRequest } from './request.svelte';
 
   /**
-   * ReadyWare's Remote Finder, as the Companion apps' device library offers it: opened in the
+   * ReadyWare's Remote Finder opens in the
    * browser to find the remote and download its HarmonyNG batch JSON, whose infrared commands
    * are then imported here (`CodeImportList`). The file is read in the page only.
    */
@@ -43,6 +48,8 @@
     void request.run(async () => {
       let found;
       try {
+        if (file.size > READYWARE_FILE_LIMIT)
+          throw new ReadyWareError('command_add.readyware_not_json');
         found = readReadyWare(await file.text());
       } catch (failure) {
         throw failure instanceof ReadyWareError ? new Error(t(failure.key)) : failure;
