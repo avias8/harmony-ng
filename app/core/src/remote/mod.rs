@@ -3,11 +3,14 @@
 
 pub mod backup;
 pub mod deploy;
+pub mod diagnose;
 pub mod identity;
 #[cfg(not(feature = "remote-update-only"))]
 pub mod root;
 #[cfg(any(target_os = "linux", not(feature = "remote-update-only")))]
 mod usb_info;
+#[cfg(target_os = "macos")]
+mod usb_macos;
 pub mod usb_net;
 
 use std::collections::HashMap;
@@ -17,10 +20,11 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::hub_ssh::{self, Remote, Session};
+use crate::hub_ssh::{self, Remote, Session, SshError};
 use crate::net::Host;
 use crate::owner_key;
 
+pub use self::diagnose::Condition;
 use self::usb_net::{UsbLinkState, REMOTE_IP};
 
 const CMD_TIMEOUT: Duration = Duration::from_secs(20);
@@ -55,6 +59,43 @@ pub struct Handset {
     pub stock_version: Option<String>,
     pub model: String,
     pub token: String,
+    /// What a check found beyond `state`: an installation that stopped part way is an `Update`
+    /// or a `FirstInstall` too, and needs other words.
+    #[serde(default)]
+    pub condition: Condition,
+    /// Before a conversion: whether the network range the remote will need is free.
+    #[serde(default)]
+    pub address: AddressCheck,
+}
+
+/// The remote always uses 192.168.2.1 on its own USB network.
+#[derive(Debug, Deserialize, Default, Copy, Clone, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AddressCheck {
+    #[default]
+    Free,
+    /// This computer is on that range through another connection: converting has to wait.
+    InUse,
+    /// Something further away answers at the address. Converting is safe, since the USB network
+    /// takes precedence while the remote is connected.
+    AnsweredElsewhere,
+}
+
+/// A session with the remote over its USB interface, never over another route. `existing`
+/// accepts only a remote already on record.
+fn connect(existing: bool) -> Result<Session, &'static str> {
+    let key = find_owner_private_key()?;
+    let known_hosts = hub_ssh::known_hosts_file().ok_or("owner")?;
+    let host = Host::parse(&REMOTE_IP.to_string()).map_err(|_| "route")?;
+    let socket = usb_net::connect_remote(Duration::from_secs(5))?;
+    Session::connect_bound(&host, socket, &key, &known_hosts, existing).map_err(|e| match e {
+        SshError::HostKeyChanged { .. } => "host_key",
+        SshError::KnownHostsFile { .. } if existing => "unrecorded",
+        SshError::Connect { .. } | SshError::Broken { .. } | SshError::Timeout { .. } => {
+            "unreachable"
+        }
+        _ => "owner",
+    })
 }
 
 /// Runs a touchscreen remote action (`bundle`, `bundle-full`, `usb-check`, `check`, `root`,
@@ -156,14 +197,11 @@ fn run_inner(
         usb_net::verify_usb_ethernet()?;
     }
 
-    let key = find_owner_private_key()?;
-    let known_hosts = hub_ssh::known_hosts_file().ok_or("owner")?;
-    let host = Host::parse(&REMOTE_IP.to_string()).map_err(|_| "route")?;
-    #[cfg(feature = "remote-update-only")]
-    let connect = Session::connect_trusted;
-    #[cfg(not(feature = "remote-update-only"))]
-    let connect = Session::connect;
-    let mut session = connect(&host, &key, &known_hosts).map_err(|_| "owner")?;
+    let trusted_only = cfg!(feature = "remote-update-only");
+    let mut session = connect(trusted_only).map_err(|code| match code {
+        "unrecorded" => "owner",
+        other => other,
+    })?;
 
     let (model, token) = inspect_remote(&mut session)?;
     if (!target.is_empty() || current_action != "check") && target != token {
@@ -197,11 +235,14 @@ fn run_inner(
         if action == "root" && state != State::FirstInstall {
             return Err("unconfirmed");
         }
+        let condition = diagnose::read_facts(&mut session)
+            .map_or(Condition::Unknown, |facts| facts.condition());
         return Ok(Handset {
             state,
-            stock_version: None,
             model,
             token,
+            condition,
+            ..Handset::default()
         });
     }
 
@@ -231,11 +272,11 @@ fn run_inner(
     let mut confirmed = false;
     for _ in 0..20 {
         std::thread::sleep(Duration::from_secs(3));
-        if usb_net::verify_usb_ethernet().is_err() {
-            continue;
-        }
-        let Ok(mut check_sess) = connect(&host, &key, &known_hosts) else {
-            continue;
+        // The host key was recorded or matched above, so only that remote can answer now.
+        let mut check_sess = match connect(true) {
+            Ok(session) => session,
+            Err("host_key") => return Err("host_key"),
+            Err(_) => continue,
         };
         match inspect_remote(&mut check_sess) {
             Ok(id) if id != (model.clone(), token.clone()) => return Err("changed"),
@@ -253,9 +294,10 @@ fn run_inner(
 
     Ok(Handset {
         state: State::Installed,
-        stock_version: None,
         model,
         token,
+        condition: Condition::Running,
+        ..Handset::default()
     })
 }
 
@@ -291,6 +333,14 @@ fn check_stock_hid(target: &str) -> Result<Handset, &'static str> {
         stock_version: Some(info.version),
         model: info.model,
         token: info.token,
+        condition: Condition::Stock,
+        address: if usb_net::check_range_is_free().is_err() {
+            AddressCheck::InUse
+        } else if usb_net::address_used_elsewhere() {
+            AddressCheck::AnsweredElsewhere
+        } else {
+            AddressCheck::Free
+        },
     })
 }
 
@@ -403,7 +453,7 @@ fn valid_token(token: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::hub_ssh::{Output, SshError};
     use std::io::Write;
@@ -442,6 +492,7 @@ mod tests {
         assert_eq!(describe_usb(UsbLinkState::Disconnected, ""), Err("usb"));
         let network = UsbLinkState::Ethernet {
             adapter: "fixture".into(),
+            index: 1,
             local_ip: std::net::Ipv4Addr::LOCALHOST,
         };
         assert_eq!(describe_usb(network, ""), Err("network"));
@@ -531,8 +582,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn inspect_classify_and_verify_installed_work_over_ssh_trait() {
+    /// A synthetic factory record of an Ultimate.
+    pub(super) fn mfg_block() -> Vec<u8> {
         let mut blob = vec![0u8; 0x9000];
         blob.extend_from_slice(b"harmony!");
         for item in [
@@ -544,9 +595,14 @@ mod tests {
             blob.extend_from_slice(&(item.len() as u32).to_be_bytes());
             blob.extend_from_slice(item);
         }
+        blob
+    }
+
+    #[test]
+    fn inspect_classify_and_verify_installed_work_over_ssh_trait() {
         let mut ssh = MockInspectRemote {
             arch: "armv5tejl\n".into(),
-            mfg: blob,
+            mfg: mfg_block(),
             state_out: "update\n".into(),
             verify_out: "aaaa  /data/remote_ui\nbbbb  /data/remote_sync\n".into(),
         };

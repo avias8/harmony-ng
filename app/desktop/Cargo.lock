@@ -2810,6 +2810,7 @@ name = "hng-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "core-foundation",
  "ed25519-compact",
  "flate2",
  "getrandom 0.4.4",
@@ -2825,6 +2826,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "socket2",
  "tar",
  "tempfile",
  "thiserror 2.0.21",

@@ -1,7 +1,14 @@
 //! Cross-platform USB network and HID link verification for Harmony touchscreen remotes.
 //!
-//! Uses OS kernel APIs (`libc`, `/sys`, `/proc/net/route` on Linux; `libc::getifaddrs` on macOS;
-//! Win32 IP Helper on Windows) — no external `ip` or `powershell` subprocesses.
+//! Uses OS kernel APIs (`libc`, `/sys`, `/proc/net/route` on Linux; the I/O Registry and
+//! `getifaddrs` on macOS; Win32 IP Helper on Windows) — no external `ip` or `powershell`
+//! subprocesses.
+//!
+//! 192.168.2.0/24 is an ordinary private range, so an answer at [`REMOTE_IP`] proves nothing.
+//! [`connect_remote`] is the only way to a remote's SSH server: it finds the USB interface again
+//! each time and binds the socket to it before connecting, so neither a route change nor another
+//! device with the same address can receive the connection. How each system ties the interface to
+//! the hardware, and what is still name-based on Windows: `docs/RNDIS_AND_NETWORK_SETUP.md`.
 
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::path::Path;
@@ -27,7 +34,12 @@ pub const RNDIS_VID_PIDS: &[(u16, u16)] = &[
 /// Detected USB link state for a touchscreen remote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UsbLinkState {
-    Ethernet { adapter: String, local_ip: Ipv4Addr },
+    Ethernet {
+        adapter: String,
+        /// The system's interface index.
+        index: u32,
+        local_ip: Ipv4Addr,
+    },
     Hid,
     Disconnected,
 }
@@ -47,20 +59,152 @@ pub fn udp_route_local_ip(target: Ipv4Addr, port: u16) -> Option<Ipv4Addr> {
     }
 }
 
-/// Probes whether TCP port `port` on `REMOTE_IP` connects and routes through `192.168.2.x`.
-pub fn probe_tcp_route(target: Ipv4Addr, port: u16, timeout: Duration) -> (bool, Option<Ipv4Addr>) {
-    let addr = SocketAddr::from((target, port));
-    let Ok(stream) = TcpStream::connect_timeout(&addr, timeout) else {
-        return (false, None);
-    };
-    let local_ip = match stream.local_addr() {
-        Ok(SocketAddr::V4(v4)) => *v4.ip(),
-        _ => return (false, None),
-    };
-    if is_usb_network_ip(target) && !is_usb_network_ip(local_ip) {
-        return (false, Some(local_ip));
+/// A network interface as the link check needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetInterface {
+    pub name: String,
+    pub index: u32,
+    pub up: bool,
+    /// IPv4 addresses with their prefix length.
+    pub addresses: Vec<(Ipv4Addr, u8)>,
+    /// The hardware behind it is a USB device with a touchscreen remote's identifiers.
+    pub remote_usb: bool,
+}
+
+impl NetInterface {
+    /// Shares the remote's range. A wider network that merely contains it (a /16) is left to the
+    /// route check: the remote's own /24 is more specific and wins.
+    pub fn overlaps_remote(&self) -> bool {
+        self.up
+            && self
+                .addresses
+                .iter()
+                .any(|(ip, prefix)| *prefix >= 24 && is_usb_network_ip(*ip))
     }
-    (true, None)
+}
+
+/// Chooses the remote's interface by its hardware, never by its address, and refuses anything
+/// ambiguous. `route_source` is the address the system would send from to [`REMOTE_IP`].
+/// `Ok(None)`: no remote has a network interface.
+pub fn choose_interface(
+    interfaces: &[NetInterface],
+    route_source: Option<Ipv4Addr>,
+) -> Result<Option<UsbLinkState>, &'static str> {
+    let mut remotes = interfaces.iter().filter(|i| i.remote_usb);
+    let Some(remote) = remotes.next() else {
+        return Ok(None);
+    };
+    if remotes.next().is_some() {
+        return Err("multiple");
+    }
+    if interfaces
+        .iter()
+        .any(|i| !i.remote_usb && i.overlaps_remote())
+    {
+        return Err("conflict");
+    }
+    let Some((local_ip, _)) = remote
+        .addresses
+        .iter()
+        .find(|(ip, _)| is_usb_network_ip(*ip) && *ip != REMOTE_IP)
+        .filter(|_| remote.up)
+    else {
+        return Err("address");
+    };
+    // A static or VPN route can still send the address elsewhere.
+    if route_source != Some(*local_ip) {
+        return Err("conflict");
+    }
+    Ok(Some(UsbLinkState::Ethernet {
+        adapter: remote.name.clone(),
+        index: remote.index,
+        local_ip: *local_ip,
+    }))
+}
+
+/// Connects to the remote's SSH port over its USB interface only, after finding that interface
+/// again. Sends nothing but the TCP handshake.
+pub fn connect_remote(timeout: Duration) -> Result<TcpStream, &'static str> {
+    match detect_usb_state()? {
+        UsbLinkState::Ethernet {
+            index, local_ip, ..
+        } => connect_from(
+            index,
+            local_ip,
+            SocketAddr::from((REMOTE_IP, REMOTE_SSH_PORT)),
+            timeout,
+        ),
+        UsbLinkState::Hid => Err("stock"),
+        UsbLinkState::Disconnected => Err("usb"),
+    }
+}
+
+/// A TCP connection that can only leave through `index` (macOS) with `local_ip` as its source
+/// (everywhere; Linux and Windows have just checked that this address owns the direct route).
+fn connect_from(
+    index: u32,
+    local_ip: Ipv4Addr,
+    target: SocketAddr,
+    timeout: Duration,
+) -> Result<TcpStream, &'static str> {
+    use socket2::{Domain, Protocol, Socket, Type};
+
+    let socket =
+        Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).map_err(|_| "unreachable")?;
+    let index = std::num::NonZeroU32::new(index).ok_or("driver")?;
+    #[cfg(target_os = "macos")]
+    socket
+        .bind_device_by_index_v4(Some(index))
+        .map_err(|_| "driver")?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = index;
+    socket
+        .bind(&SocketAddr::from((local_ip, 0)).into())
+        .map_err(|_| "address")?;
+    socket
+        .connect_timeout(&target.into(), timeout)
+        .map_err(|_| "unreachable")?;
+    Ok(socket.into())
+}
+
+/// Before a conversion, when the remote has no network interface yet: `Err("conflict")` when this
+/// computer is already on 192.168.2.0/24 through something else (a modem, a VPN, Internet
+/// Sharing), since the remote would then appear on an address that is taken.
+pub fn check_range_is_free() -> Result<(), &'static str> {
+    #[cfg(target_os = "macos")]
+    if super::usb_macos::interfaces()
+        .ok_or("driver")?
+        .iter()
+        .any(|i| !i.remote_usb && i.overlaps_remote())
+    {
+        return Err("conflict");
+    }
+    match udp_route_local_ip(REMOTE_IP, REMOTE_SSH_PORT) {
+        Some(source) if is_usb_network_ip(source) => Err("conflict"),
+        _ => Ok(()),
+    }
+}
+
+/// Whether some other device answers at the remote's address while the remote is still in
+/// Logitech mode, for example a modem behind the router. Not a local conflict: the USB network is
+/// more specific once it is up. Opens and closes TCP connections, and sends nothing on them.
+pub fn address_used_elsewhere() -> bool {
+    let probes: Vec<_> = [80, 443, REMOTE_SSH_PORT]
+        .into_iter()
+        .map(|port| {
+            std::thread::spawn(move || {
+                let target = SocketAddr::from((REMOTE_IP, port));
+                match TcpStream::connect_timeout(&target, Duration::from_millis(700)) {
+                    Ok(_) => true,
+                    Err(e) => e.kind() == std::io::ErrorKind::ConnectionRefused,
+                }
+            })
+        })
+        .collect();
+    probes
+        .into_iter()
+        .map(|probe| probe.join().unwrap_or(false))
+        .fold(false, |found, answered| found | answered)
 }
 
 /// Checks USB link readiness for SSH/deploy/backup (`Err("stock" | "driver" | "usb" | "route" | ...)`).
@@ -201,7 +345,7 @@ pub fn linux_direct_route(proc_route: &str, target: Ipv4Addr, expected_iface: &s
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn unix_ipv4_for_iface(target_iface: Option<&str>) -> Option<(String, Ipv4Addr)> {
     use std::ffi::CStr;
 
@@ -268,8 +412,12 @@ fn linux_detect_usb_state() -> Result<UsbLinkState, &'static str> {
         if udp_route_local_ip(REMOTE_IP, REMOTE_SSH_PORT) != Some(local_ip) {
             return Err("route");
         }
+        let index = std::ffi::CString::new(iface.as_str())
+            .map(|name| unsafe { libc::if_nametoindex(name.as_ptr()) })
+            .unwrap_or(0);
         return Ok(UsbLinkState::Ethernet {
             adapter: iface.clone(),
+            index,
             local_ip,
         });
     }
@@ -298,17 +446,23 @@ fn linux_detect_usb_state() -> Result<UsbLinkState, &'static str> {
 
 #[cfg(target_os = "macos")]
 fn macos_detect_usb_state() -> Result<UsbLinkState, &'static str> {
-    if let Some((adapter, local_ip)) = unix_ipv4_for_iface(None) {
-        if udp_route_local_ip(REMOTE_IP, REMOTE_SSH_PORT) != Some(local_ip) {
-            return Err("route");
-        }
-        return Ok(UsbLinkState::Ethernet { adapter, local_ip });
+    use super::usb_macos;
+
+    let gadgets = usb_macos::gadget_devices().ok_or("driver")?;
+    let hid = remote_hid_count().unwrap_or(0);
+    if gadgets + hid > 1 {
+        return Err("multiple");
     }
-    match remote_hid_count() {
-        Ok(0) => Ok(UsbLinkState::Disconnected),
-        Ok(1) => Ok(UsbLinkState::Hid),
-        Ok(_) => Err("multiple"),
-        Err(_) => Ok(UsbLinkState::Disconnected),
+    let interfaces = usb_macos::interfaces().ok_or("driver")?;
+    let source = udp_route_local_ip(REMOTE_IP, REMOTE_SSH_PORT);
+    if let Some(link) = choose_interface(&interfaces, source)? {
+        return Ok(link);
+    }
+    match (gadgets, hid) {
+        // On USB as a network gadget, but macOS gave it no interface.
+        (1, _) => Err("driver"),
+        (_, 1) => Ok(UsbLinkState::Hid),
+        _ => Ok(UsbLinkState::Disconnected),
     }
 }
 
@@ -411,7 +565,11 @@ fn windows_detect_usb_state() -> Result<UsbLinkState, &'static str> {
         if udp_route_local_ip(REMOTE_IP, REMOTE_SSH_PORT) != Some(local_ip) {
             return Err("route");
         }
-        return Ok(UsbLinkState::Ethernet { adapter, local_ip });
+        return Ok(UsbLinkState::Ethernet {
+            adapter,
+            index: if_index,
+            local_ip,
+        });
     }
 
     match remote_hid_count() {
@@ -439,6 +597,122 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    fn interface(name: &str, remote_usb: bool, addresses: &[([u8; 4], u8)]) -> NetInterface {
+        NetInterface {
+            name: name.into(),
+            index: 7,
+            up: true,
+            addresses: addresses
+                .iter()
+                .map(|(ip, prefix)| (Ipv4Addr::from(*ip), *prefix))
+                .collect(),
+            remote_usb,
+        }
+    }
+
+    const LAN: ([u8; 4], u8) = ([10, 0, 0, 5], 24);
+    const USB: ([u8; 4], u8) = ([192, 168, 2, 10], 24);
+    const USB_SOURCE: Option<Ipv4Addr> = Some(Ipv4Addr::new(192, 168, 2, 10));
+    const LAN_SOURCE: Option<Ipv4Addr> = Some(Ipv4Addr::new(10, 0, 0, 5));
+
+    #[test]
+    fn only_usb_hardware_makes_an_interface_the_remote() {
+        // A home network on 192.168.2.0/24 was taken for the remote before build 13.
+        let home = interface("en0", false, &[USB]);
+        assert_eq!(choose_interface(&[home], USB_SOURCE), Ok(None));
+        let lan = interface("en6", false, &[LAN]);
+        let remote = interface("en11", true, &[USB]);
+        assert_eq!(
+            choose_interface(&[lan, remote], USB_SOURCE),
+            Ok(Some(UsbLinkState::Ethernet {
+                adapter: "en11".into(),
+                index: 7,
+                local_ip: Ipv4Addr::new(192, 168, 2, 10),
+            }))
+        );
+    }
+
+    #[test]
+    fn a_remote_without_a_usable_address_is_not_reached_through_the_router() {
+        let lan = interface("en6", false, &[LAN]);
+        // macOS assigns a link-local address to a gadget that offers no DHCP.
+        for addresses in [
+            &[][..],
+            &[([169, 254, 10, 20], 16)],
+            // the remote's own address, set on the Mac by mistake
+            &[([192, 168, 2, 1], 24)],
+        ] {
+            let remote = interface("en11", true, addresses);
+            assert_eq!(
+                choose_interface(&[lan.clone(), remote], LAN_SOURCE),
+                Err("address")
+            );
+        }
+        let mut down = interface("en11", true, &[USB]);
+        down.up = false;
+        assert_eq!(choose_interface(&[lan, down], LAN_SOURCE), Err("address"));
+    }
+
+    #[test]
+    fn overlapping_networks_and_foreign_routes_stop_before_any_connection() {
+        let remote = interface("en11", true, &[USB]);
+        for other in [
+            interface("en0", false, &[([192, 168, 2, 40], 24)]),
+            // macOS Internet Sharing owns the remote's address on this Mac
+            interface("bridge100", false, &[([192, 168, 2, 1], 24)]),
+            interface("utun4", false, &[([192, 168, 2, 77], 32)]),
+        ] {
+            assert_eq!(
+                choose_interface(&[remote.clone(), other], USB_SOURCE),
+                Err("conflict")
+            );
+        }
+        // A static or VPN route to the address, with no overlapping interface address.
+        assert_eq!(
+            choose_interface(std::slice::from_ref(&remote), LAN_SOURCE),
+            Err("conflict")
+        );
+        assert_eq!(
+            choose_interface(std::slice::from_ref(&remote), None),
+            Err("conflict")
+        );
+        // A /16 that contains the range loses to the remote's /24; an inactive one is no conflict.
+        let wide = interface("en0", false, &[([192, 168, 7, 7], 16)]);
+        let mut off = interface("en8", false, &[([192, 168, 2, 40], 24)]);
+        off.up = false;
+        assert!(choose_interface(&[remote, wide, off], USB_SOURCE).is_ok_and(|l| l.is_some()));
+    }
+
+    #[test]
+    fn two_remotes_are_never_guessed_between() {
+        let one = interface("en11", true, &[USB]);
+        let two = interface("en12", true, &[]);
+        assert_eq!(choose_interface(&[one, two], USB_SOURCE), Err("multiple"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_socket_bound_to_one_interface_cannot_leave_through_another() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let target = listener.local_addr().unwrap();
+        let index = |name: &str| {
+            super::super::usb_macos::interfaces()
+                .unwrap()
+                .into_iter()
+                .find(|i| i.name == name)
+                .map_or(0, |i| i.index)
+        };
+        let wait = Duration::from_secs(2);
+        let connect = |index| connect_from(index, Ipv4Addr::LOCALHOST, target, wait);
+        assert!(connect(index("lo0")).is_ok());
+        assert_eq!(connect(0).map(|_| ()), Err("driver"));
+        // The same address is listening, but not on this interface.
+        let other = index("en0");
+        if other != 0 {
+            assert!(connect(other).is_err());
+        }
+    }
 
     #[test]
     fn linux_multiple_handsets_block_detection_but_hub_is_ignored() {

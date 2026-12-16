@@ -197,9 +197,8 @@ impl Session {
         Self::open(host, port, private_key, known_hosts, trust, None)
     }
 
-    /// The Android USB Ethernet route must be bound before TCP connects. Never
+    /// A remote's USB Ethernet route must be bound before TCP connects. Never
     /// reopen this connection through the default network, including on retry.
-    #[cfg(any(target_os = "android", test))]
     pub fn connect_bound(
         host: &Host,
         socket: std::net::TcpStream,

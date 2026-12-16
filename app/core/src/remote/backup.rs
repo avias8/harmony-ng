@@ -24,8 +24,9 @@ pub fn backup_folder(hub_folder: &Path, token: &str) -> Result<PathBuf, &'static
     Ok(dir)
 }
 
+/// The backup root and the remotes' folder in it.
 #[cfg(target_os = "linux")]
-fn resolve_backup_dir(_hub_folder: &Path, token: &str) -> Result<PathBuf, &'static str> {
+fn backup_base(_hub_folder: &Path) -> Result<(PathBuf, PathBuf), &'static str> {
     let base = match std::env::var_os("XDG_STATE_HOME").map(PathBuf::from) {
         Some(p) if p.is_absolute() => p,
         _ => {
@@ -36,16 +37,23 @@ fn resolve_backup_dir(_hub_folder: &Path, token: &str) -> Result<PathBuf, &'stat
         }
     }
     .join("harmony-ng/backups");
-    create_private_dir(&base)?;
     let remotes = base.join("remotes");
+    Ok((base, remotes))
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_backup_dir(hub_folder: &Path, token: &str) -> Result<PathBuf, &'static str> {
+    let (base, remotes) = backup_base(hub_folder)?;
+    create_private_dir(&base)?;
     create_private_dir(&remotes)?;
     let unit_dir = remotes.join(token);
     create_private_dir(&unit_dir)?;
     Ok(unit_dir)
 }
 
+/// The backup root and the remotes' folder in it.
 #[cfg(not(target_os = "linux"))]
-fn resolve_backup_dir(hub_folder: &Path, token: &str) -> Result<PathBuf, &'static str> {
+fn backup_base(hub_folder: &Path) -> Result<(PathBuf, PathBuf), &'static str> {
     let base = if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
         PathBuf::from(local).join("Harmony-NG/Backups")
     } else if cfg!(target_os = "macos") {
@@ -57,6 +65,12 @@ fn resolve_backup_dir(hub_folder: &Path, token: &str) -> Result<PathBuf, &'stati
         hub_folder.join("backups")
     };
     let remotes = base.join("Remotes");
+    Ok((base, remotes))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn resolve_backup_dir(hub_folder: &Path, token: &str) -> Result<PathBuf, &'static str> {
+    let (base, remotes) = backup_base(hub_folder)?;
     let unit_dir = remotes.join(token);
     fs::create_dir_all(&unit_dir).map_err(|_| "backup")?;
     for dir in [&base, &remotes, &unit_dir] {
@@ -66,6 +80,20 @@ fn resolve_backup_dir(hub_folder: &Path, token: &str) -> Result<PathBuf, &'stati
         }
     }
     Ok(unit_dir)
+}
+
+/// How many complete backups of this remote are on this computer. Creates nothing.
+pub fn verified_count(hub_folder: &Path, token: &str) -> usize {
+    let Ok((_, remotes)) = backup_base(hub_folder) else {
+        return 0;
+    };
+    fs::read_dir(remotes.join(token))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "tar") && verify_backup(path).is_ok())
+        .count()
 }
 
 #[cfg(target_os = "linux")]

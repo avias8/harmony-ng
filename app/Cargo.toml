@@ -42,6 +42,10 @@ hidapi = { version = "2.6", default-features = false, features = ["windows-nativ
 nusb = "0.2"
 
 libc = "0.2"
+# Ties the touchscreen remote's SSH connection to its USB interface (already in the build
+# through tokio and hidapi).
+socket2 = { version = "0.6", features = ["all"] }
+core-foundation = "0.10"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
