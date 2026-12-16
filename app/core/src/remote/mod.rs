@@ -30,13 +30,14 @@ use self::usb_net::{UsbLinkState, REMOTE_IP};
 const CMD_TIMEOUT: Duration = Duration::from_secs(20);
 const MFG_TIMEOUT: Duration = Duration::from_secs(60);
 const MFG_BYTES: usize = 11 * 4096;
-/// Finds the factory record and the device file it is read through. The stock system lacks `dd`
-/// and may lack device files for its flash volumes, so this uses shell builtins and `cat` alone.
-/// Sets `d` (the device file, empty without one) and `v` (its `major:minor`).
+/// Finds the factory record and the device file it is read through, with shell builtins and
+/// `cat` alone: a stock Elite (2.6.37) has no `dd` or `basename`, and no `/dev/ubi*` files, but
+/// shows each flash volume as an MTD device with one. Sets `d` (the device file, which may not
+/// exist) and `v` (its `major:minor`).
 const MFG_FIND: &str = r#"d=; v=; for n in /sys/class/ubi/ubi*_*; do
 if [ "$(cat "$n/name" 2>/dev/null)" = mfg ]; then v=$(cat "$n/dev" 2>/dev/null); d=/dev/${n##*/}; break; fi
 done
-if [ -z "$d" ]; then while read -r p s e l; do
+if [ ! -e "$d" ]; then while read -r p s e l; do
 if [ "$l" = '"mfg"' ]; then p=${p%:}; i=${p#mtd}; v=90:$((i * 2)); d=/dev/$p; [ -e "$d" ] || [ ! -e "/dev/mtdblock$i" ] || d=/dev/mtdblock$i; break; fi
 done < /proc/mtd; fi
 [ -n "$d" ] || exit 3
@@ -797,6 +798,39 @@ pub(crate) mod tests {
                 assert_eq!(mtd.inputs, 0);
             }
         }
+    }
+
+    /// The volumes and device files a converted Elite reported (kernel 2.6.37, 2026-12-15).
+    #[cfg(unix)]
+    #[test]
+    fn a_converted_elite_is_read_without_writing_anything() {
+        let mut ssh = ShellRemote::new(&["cat", "awk"]);
+        let names = ["kernel", "kernel2", "root", "data", "cache", "mfg", "log"];
+        let mut table = String::from(
+            "dev:    size   erasesize  name\nmtd0: 00020000 00020000 \"u-boot env\"\nmtd1: 000a0000 00020000 \"ubl\"\nmtd2: 00140000 00020000 \"u-boot\"\nmtd3: 07e00000 00020000 \"ubi\"\n",
+        );
+        for (i, name) in names.iter().enumerate() {
+            ssh.put(
+                &format!("sys/class/ubi/ubi0_{i}/name"),
+                format!("{name}\n").as_bytes(),
+            );
+            ssh.put(
+                &format!("sys/class/ubi/ubi0_{i}/dev"),
+                format!("252:{}\n", i + 1).as_bytes(),
+            );
+            let n = i + 4;
+            table.push_str(&format!("mtd{n}: 0003e000 0001f000 \"{name}\"\n"));
+            for node in [format!("dev/mtd{n}"), format!("dev/mtdblock{n}")] {
+                ssh.put(&node, b"another volume");
+            }
+        }
+        ssh.put("proc/mtd", table.as_bytes());
+        // the whole volume: longer than the record
+        let mut volume = mfg_block();
+        volume.resize(0x3e000, 0xff);
+        ssh.put("dev/mtd9", &volume);
+        assert_eq!(inspect_remote(&mut ssh).unwrap().0, "Ultimate");
+        assert_eq!((ssh.inputs, ssh.leftovers()), (0, 0));
     }
 
     #[cfg(unix)]
