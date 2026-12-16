@@ -66,6 +66,8 @@ tokio = { version = "1", features = ["rt", "net", "time", "fs", "io-util", "macr
 tar = { version = "0.4", default-features = false }
 # Unpacks .hfw2 stock firmware ZIP bundles (pure Rust inflate, no C compiler needed).
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# Reads Logitech's root file system image in a backup (pure Rust, decoder only, no dependencies).
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std"] }
 # HTTPS client for Logitech SUS stock firmware checks and .hfw2 downloads.
 # Uses ring (matching russh) with an explicit per-agent rustls ClientConfig so it never
 # conflicts with the desktop app's aws-lc-rs provider.
