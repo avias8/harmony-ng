@@ -106,6 +106,7 @@ describe('RemoteScreen', () => {
     // The devices line: the activity's devices by name, read from the inventory.
     expect(await within(card).findByText('TV')).toBeInTheDocument();
 
+    expect(screen.getByRole('link', { name: 'TV' })).toHaveAttribute('href', '#/devices/2001');
     await user.click(card);
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
