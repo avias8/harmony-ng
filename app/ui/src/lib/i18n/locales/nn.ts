@@ -1,6 +1,37 @@
 import type { Catalog } from './en';
 
 const nn: Catalog = {
+  pair: {
+    old_hub: 'Denne huben kan ikkje søkje på nettverket enno. Legg til eininga og vel «Par».',
+    title: 'Legg til nettverkseining',
+    failed: 'Paringa feila',
+    started_by: 'Starta frå {who}',
+    intro:
+      'Huben søkjer på nettverket etter einingar som ei installert utviding kan styre, til dømes Apple TV eller Roku.',
+    search: 'Søk på nettverket',
+    searching: 'Søkjer på nettverket …',
+    none: 'Fann ingen einingar. Er utvidinga installert og eininga slått på?',
+    search_again: 'Søk på nytt',
+    pick: 'Vel eininga du vil pare',
+    already: 'allereie lagd til som {name}',
+    connecting: 'Koplar til …',
+    enter_code: 'Skriv inn koden som blir vist på TV-en',
+    code_remote: 'Du kan òg bruke taltastane på ein fjernkontroll.',
+    send_code: 'Send kode',
+    confirm: 'Godta førespurnaden på eininga.',
+    name: 'Namn på eininga',
+    activities: 'Bruk eininga i desse aktivitetane',
+    replace: 'Byt ut den gamle eininga',
+    add: 'Legg til',
+    skip: 'Lat stå som ho er',
+    save: 'Lagre',
+    saving: 'Lagrar eininga, aktivitetane og knappane på fjernkontrollen …',
+    done: 'Eininga er lagd til.',
+    kept: 'Att på den gamle eininga fordi kommandoen manglar – {list}',
+    another: 'Legg til ei til',
+    try_again: 'Prøv på nytt',
+    find: 'Finn på nettverket',
+  },
   terms: {
     activity: 'Aktivitet',
     device: 'Eining',

@@ -1,6 +1,38 @@
 import type { Catalog } from './en';
 
 const it: Catalog = {
+  pair: {
+    old_hub:
+      'Questo Hub non può ancora cercare nella rete: aggiungi il dispositivo e usa il suo pulsante Associa.',
+    title: 'Aggiungi dispositivo di rete',
+    failed: 'Associazione non riuscita',
+    started_by: 'Avviato da {who}',
+    intro:
+      "L'Hub cerca nella rete i dispositivi che un plugin installato può controllare, come una Apple TV o un Roku.",
+    search: 'Cerca nella rete',
+    searching: 'Ricerca nella rete...',
+    none: 'Nessun dispositivo trovato. Il plugin è installato e il dispositivo acceso?',
+    search_again: 'Cerca di nuovo',
+    pick: 'Scegli il dispositivo da associare:',
+    already: 'già aggiunto come {name}',
+    connecting: 'Connessione...',
+    enter_code: 'Inserisci il codice mostrato sulla TV:',
+    code_remote: 'Puoi anche digitarlo con i tasti numerici di un telecomando.',
+    send_code: 'Invia codice',
+    confirm: 'Accetta la richiesta sul dispositivo.',
+    name: 'Nome del dispositivo',
+    activities: 'Usalo in queste attività',
+    replace: 'Sostituisci il vecchio dispositivo',
+    add: 'Aggiungilo',
+    skip: 'Lascia così',
+    save: 'Salva',
+    saving: 'Salvataggio di dispositivo, attività e tasti...',
+    done: 'Dispositivo aggiunto.',
+    kept: 'Lasciato sul vecchio dispositivo (nessun comando corrispondente): {list}',
+    another: 'Aggiungine un altro',
+    try_again: 'Riprova',
+    find: 'Cerca in rete',
+  },
   terms: {
     activity: 'Attività',
     device: 'Dispositivo',

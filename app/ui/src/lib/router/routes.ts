@@ -137,6 +137,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceWizard,
   },
   {
+    name: 'device-new-network',
+    pattern: '/devices/new/network',
+    tab: 'devices',
+    titleKey: 'pair.title',
+    subPage: true,
+    parent: '/devices/new',
+    adminOnly: true,
+    load: () => import('../../features/devices/network/NetworkPairScreen.svelte'),
+  },
+  {
     // From a plugin's card (docs/UI_INVENTORY.md 15.03): the plugin's device type.
     name: 'device-new-plugin',
     pattern: '/devices/new/plugin/:plugin',

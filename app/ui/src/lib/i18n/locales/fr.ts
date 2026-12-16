@@ -1,6 +1,38 @@
 import type { Catalog } from './en';
 
 const fr: Catalog = {
+  pair: {
+    old_hub:
+      "Ce Hub ne peut pas encore chercher sur le réseau : ajoutez l'appareil et utilisez son bouton Appairer.",
+    title: 'Ajouter un appareil réseau',
+    failed: "Échec de l'appairage",
+    started_by: 'Lancé depuis {who}',
+    intro:
+      "Le Hub cherche sur votre réseau les appareils qu'un plugin installé sait piloter, comme une Apple TV ou un Roku.",
+    search: 'Chercher sur le réseau',
+    searching: 'Recherche sur le réseau...',
+    none: "Aucun appareil trouvé. Le plugin est-il installé et l'appareil allumé ?",
+    search_again: 'Chercher à nouveau',
+    pick: "Choisissez l'appareil à appairer :",
+    already: 'déjà ajouté sous {name}',
+    connecting: 'Connexion...',
+    enter_code: 'Entrez le code affiché sur la TV :',
+    code_remote: "Vous pouvez aussi le taper sur les touches numériques d'une télécommande.",
+    send_code: 'Envoyer le code',
+    confirm: "Acceptez la demande sur l'appareil.",
+    name: "Nom de l'appareil",
+    activities: "L'utiliser dans ces activités",
+    replace: "Remplacer l'ancien appareil",
+    add: "L'ajouter",
+    skip: 'Laisser tel quel',
+    save: 'Enregistrer',
+    saving: "Enregistrement de l'appareil, des activités et des touches...",
+    done: 'Appareil ajouté.',
+    kept: "Laissé sur l'ancien appareil (pas de commande correspondante) : {list}",
+    another: 'En ajouter un autre',
+    try_again: 'Réessayer',
+    find: 'Rechercher sur le réseau',
+  },
   terms: {
     activity: 'Activité',
     device: 'Appareil',

@@ -12,6 +12,37 @@ export type PluralMessage = Partial<Record<Intl.LDMLPluralRule, string>> & { oth
 export type Message = string | PluralMessage;
 
 const en = {
+  pair: {
+    old_hub: 'This Hub cannot search the network yet: add the device and use its Pair button.',
+    title: 'Add network device',
+    failed: 'Pairing failed',
+    started_by: 'Started from {who}',
+    intro:
+      'The Hub looks for devices on your network that an installed plugin can control, such as an Apple TV or a Roku.',
+    search: 'Search the network',
+    searching: 'Searching the network...',
+    none: 'No devices found. Is the plugin installed and the device on?',
+    search_again: 'Search again',
+    pick: 'Pick the device to pair:',
+    already: 'already added as {name}',
+    connecting: 'Connecting...',
+    enter_code: 'Enter the code shown on the TV:',
+    code_remote: "You can also type it on any remote's number keys.",
+    send_code: 'Send code',
+    confirm: 'Accept the request on the device.',
+    name: 'Device name',
+    activities: 'Use it in these activities',
+    replace: 'Replace the old device',
+    add: 'Add it',
+    skip: 'Leave as is',
+    save: 'Save',
+    saving: 'Saving the device, activities and remote keys...',
+    done: 'Device added.',
+    kept: 'Left on the old device (no matching command): {list}',
+    another: 'Add another',
+    try_again: 'Try again',
+    find: 'Find on the network',
+  },
   terms: {
     activity: 'Activity',
     device: 'Device',

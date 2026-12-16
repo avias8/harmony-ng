@@ -1,6 +1,37 @@
 import type { Catalog } from './en';
 
 const nb: Catalog = {
+  pair: {
+    old_hub: 'Denne huben kan ikke søke på nettverket ennå. Legg til enheten og velg «Par».',
+    title: 'Legg til nettverksenhet',
+    failed: 'Paringen mislyktes',
+    started_by: 'Startet fra {who}',
+    intro:
+      'Huben søker på nettverket etter enheter som en installert utvidelse kan styre, for eksempel Apple TV eller Roku.',
+    search: 'Søk på nettverket',
+    searching: 'Søker på nettverket …',
+    none: 'Fant ingen enheter. Er utvidelsen installert og enheten slått på?',
+    search_again: 'Søk igjen',
+    pick: 'Velg enheten du vil pare',
+    already: 'allerede lagt til som {name}',
+    connecting: 'Kobler til …',
+    enter_code: 'Skriv inn koden som vises på TV-en',
+    code_remote: 'Du kan også bruke talltastene på en fjernkontroll.',
+    send_code: 'Send kode',
+    confirm: 'Godta forespørselen på enheten.',
+    name: 'Enhetsnavn',
+    activities: 'Bruk enheten i disse aktivitetene',
+    replace: 'Erstatt den gamle enheten',
+    add: 'Legg til',
+    skip: 'Behold som den er',
+    save: 'Lagre',
+    saving: 'Lagrer enheten, aktivitetene og knappene på fjernkontrollen …',
+    done: 'Enheten er lagt til.',
+    kept: 'Beholdt på den gamle enheten fordi kommandoen mangler – {list}',
+    another: 'Legg til en til',
+    try_again: 'Prøv igjen',
+    find: 'Finn på nettverket',
+  },
   terms: {
     activity: 'Aktivitet',
     device: 'Enhet',

@@ -1,6 +1,38 @@
 import type { Catalog } from './en';
 
 const nl: Catalog = {
+  pair: {
+    old_hub:
+      'Deze Hub kan het netwerk nog niet doorzoeken: voeg het apparaat toe en gebruik de knop Koppelen.',
+    title: 'Netwerkapparaat toevoegen',
+    failed: 'Koppelen mislukt',
+    started_by: 'Gestart vanaf {who}',
+    intro:
+      'De Hub zoekt op je netwerk naar apparaten die een geïnstalleerde plug-in kan bedienen, zoals een Apple TV of een Roku.',
+    search: 'Netwerk doorzoeken',
+    searching: 'Netwerk wordt doorzocht...',
+    none: 'Geen apparaten gevonden. Is de plug-in geïnstalleerd en staat het apparaat aan?',
+    search_again: 'Opnieuw zoeken',
+    pick: 'Kies het apparaat om te koppelen:',
+    already: 'al toegevoegd als {name}',
+    connecting: 'Verbinden...',
+    enter_code: 'Voer de code op de tv in:',
+    code_remote: 'Je kunt hem ook typen op de cijfertoetsen van een afstandsbediening.',
+    send_code: 'Code versturen',
+    confirm: 'Accepteer het verzoek op het apparaat.',
+    name: 'Apparaatnaam',
+    activities: 'Gebruik het in deze activiteiten',
+    replace: 'Oude apparaat vervangen',
+    add: 'Toevoegen',
+    skip: 'Laten zoals het is',
+    save: 'Opslaan',
+    saving: 'Apparaat, activiteiten en toetsen worden opgeslagen...',
+    done: 'Apparaat toegevoegd.',
+    kept: 'Bij het oude apparaat gelaten (geen passend commando): {list}',
+    another: 'Nog een toevoegen',
+    try_again: 'Opnieuw proberen',
+    find: 'Zoeken op het netwerk',
+  },
   terms: {
     activity: 'Activiteit',
     device: 'Apparaat',

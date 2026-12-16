@@ -1,6 +1,38 @@
 import type { Catalog } from './en';
 
 const es: Catalog = {
+  pair: {
+    old_hub:
+      'Este Hub aún no puede buscar en la red: añade el dispositivo y usa su botón Emparejar.',
+    title: 'Añadir dispositivo de red',
+    failed: 'Falló el emparejamiento',
+    started_by: 'Iniciado desde {who}',
+    intro:
+      'El Hub busca en tu red dispositivos que un plugin instalado puede controlar, como un Apple TV o un Roku.',
+    search: 'Buscar en la red',
+    searching: 'Buscando en la red...',
+    none: 'No se encontraron dispositivos. ¿Está instalado el plugin y encendido el dispositivo?',
+    search_again: 'Buscar de nuevo',
+    pick: 'Elige el dispositivo que emparejar:',
+    already: 'ya añadido como {name}',
+    connecting: 'Conectando...',
+    enter_code: 'Introduce el código que muestra la TV:',
+    code_remote: 'También puedes escribirlo con las teclas numéricas de un mando.',
+    send_code: 'Enviar código',
+    confirm: 'Acepta la solicitud en el dispositivo.',
+    name: 'Nombre del dispositivo',
+    activities: 'Usarlo en estas actividades',
+    replace: 'Sustituir el dispositivo antiguo',
+    add: 'Añadirlo',
+    skip: 'Dejar como está',
+    save: 'Guardar',
+    saving: 'Guardando el dispositivo, las actividades y las teclas...',
+    done: 'Dispositivo añadido.',
+    kept: 'Dejado en el dispositivo antiguo (sin comando equivalente): {list}',
+    another: 'Añadir otro',
+    try_again: 'Intentar de nuevo',
+    find: 'Buscar en la red',
+  },
   terms: {
     activity: 'Actividad',
     device: 'Dispositivo',

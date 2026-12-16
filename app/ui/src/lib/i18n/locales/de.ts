@@ -1,6 +1,38 @@
 import type { Catalog } from './en';
 
 const de: Catalog = {
+  pair: {
+    old_hub:
+      'Dieser Hub kann das Netzwerk noch nicht durchsuchen: Gerät hinzufügen und dessen Koppeln-Taste nutzen.',
+    title: 'Netzwerkgerät hinzufügen',
+    failed: 'Kopplung fehlgeschlagen',
+    started_by: 'Gestartet von {who}',
+    intro:
+      'Der Hub sucht in deinem Netzwerk nach Geräten, die ein installiertes Plugin steuern kann, etwa ein Apple TV oder ein Roku.',
+    search: 'Netzwerk durchsuchen',
+    searching: 'Netzwerk wird durchsucht...',
+    none: 'Keine Geräte gefunden. Ist das Plugin installiert und das Gerät an?',
+    search_again: 'Erneut suchen',
+    pick: 'Gerät zum Koppeln wählen:',
+    already: 'bereits hinzugefügt als {name}',
+    connecting: 'Verbinden...',
+    enter_code: 'Code vom Fernseher eingeben:',
+    code_remote: 'Du kannst ihn auch über die Zifferntasten einer Fernbedienung eingeben.',
+    send_code: 'Code senden',
+    confirm: 'Anfrage am Gerät bestätigen.',
+    name: 'Gerätename',
+    activities: 'In diesen Aktivitäten verwenden',
+    replace: 'Altes Gerät ersetzen',
+    add: 'Hinzufügen',
+    skip: 'Unverändert lassen',
+    save: 'Speichern',
+    saving: 'Gerät, Aktivitäten und Tasten werden gespeichert...',
+    done: 'Gerät hinzugefügt.',
+    kept: 'Beim alten Gerät belassen (kein passender Befehl): {list}',
+    another: 'Weiteres hinzufügen',
+    try_again: 'Erneut versuchen',
+    find: 'Im Netzwerk suchen',
+  },
   terms: {
     activity: 'Aktion',
     device: 'Gerät',
