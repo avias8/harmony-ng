@@ -150,10 +150,10 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 #### Wave 3 — Plugin Runtime, Network Pairing & Shared Library PRs
 - [ ] Upstream transactional low-space plugin staging (`plugin_stage.h`), versioned migrations (`plugin_migration.h`), activity-scoped plugin connections (`plugin_connect.c`), and `/api/pair-session` + `expectedPairHost` guards — **Achieves**: safe plugin upgrades on 32 MB Hubs and race-free Apple TV / Matter pairing.
-- [ ] Upstream bundled `ps3-bd-remote` and `web-shared/` visual plugin library UI, and publish signed `apple-tv` (`1.1.0+`) & `harmony-matter` (`0.3.1+`) packages to `iranl/harmony-ng-plugins` — **Achieves**: removes every `avias8` plugin repository pin from `fork_format()` and `app/plugins/plugins.json`.
+- [ ] Upstream the generic `bluetooth-bd-v1` remote plugin support (the firmware bundles no plugin; `ps3-bd-remote` is a catalog plugin), the `web-shared/` visual plugin library UI, and publish `ps3-bd-remote` and signed `apple-tv` (`1.1.0+`) & `harmony-matter` (`0.3.1+`) packages to `iranl/harmony-ng-plugins` — **Achieves**: removes every `avias8` plugin repository pin from `fork_format()` and `app/plugins/plugins.json`.
 
 <p align="center">
-  <a href=".github/images/rollout/remote-plugins.png"><img src=".github/images/rollout/remote-plugins.png" width="21%" alt="iPhone Remote plugins showing offline restore for the bundled PS3 Blu-ray remote"></a>
+  <a href=".github/images/rollout/remote-plugins.png"><img src=".github/images/rollout/remote-plugins.png" width="21%" alt="iPhone Remote plugins showing the PS3 Blu-ray remote plugin"></a>
   <a href=".github/images/rollout/device-plugins.png"><img src=".github/images/rollout/device-plugins.png" width="21%" alt="iPhone Device plugins showing Apple TV running, a receiver likely to fit and a player needing more space"></a>
   <a href=".github/images/rollout/plugin-usage.png"><img src=".github/images/rollout/plugin-usage.png" width="21%" alt="Expanded Hub details with storage, available memory and Apple TV plugin usage"></a>
 </p>
@@ -430,7 +430,7 @@ The manual workflow below describes the 4.0.0 source tree on `main`. [Upstream r
 | **Android Companion App** | [Download the upstream APK](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
 | **Web UI** | Pre-installed on Hub at `http://<hub-ip>:8089` | Modern web browser |
 | **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`) |
-| **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN) via 1-click marketplace |
+| **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN, PS3 Blu-ray remote) via 1-click marketplace |
 
 ### 3-Step Hub Setup Workflow
 
@@ -527,7 +527,7 @@ The table below details every major functional component for both the **Harmony 
 | **Smart Home & Automation** | **Cloud Skill & Deprecated XMPP**: Local XMPP blocked in firmware v4.15.206. Cloud skills face deprecation. | **Native Bidirectional MQTT**: Built-in MQTT client with Home Assistant MQTT Auto-Discovery (activity `select`, `sensor`, and `button` entities). Full REST & WebSocket API, mDNS discovery (`_harmony-ng._tcp`), and an optional Logitech protocol layer (port 8088 with SSDP). |
 | **C Library & Updates** | **uClibc 0.9.30.1**: Shared vendor C library; firmware updates from Logitech servers only. | **Shared C library**: the binaries link the root file system's shared uClibc-ng (1.0.59, Bootlin 2026.08-1 toolchain) instead of each carrying a static copy; BusyBox 1.36.1 in the root file system; Ed25519-signed OTA updates (stable and beta; nightly, pull request and branch builds signed with a development key). |
 | **Storage & Recovery** | **Flash Wear & Brick Risk**: Split 5MB `/data` and 5MB `/cache` partitions prone to exhaustion. Unmonitored writes to JFFS2 flash. | **Merged Partition, Optional USB Stick, Recovery**: Single merged ~10 MB storage partition. Runtime logs/PIDs in tmpfs. Optionally the Hub moves its data and cache to a USB stick (see below). Emergency mode (Wi-Fi and SSH only) after more than 5 failed boots, a fallback boot of the 6.18 system, factory reset with the Pair button held 5 s at boot, and the hardware watchdog. |
-| **Extensibility & Plugins** | **Zero / Closed**: No plugin or custom driver support. Restricted to stock cloud code sets. | **Plugin System & 1-Click Marketplace**: Supervised community micro-daemons (TV remotes, Roku ECP, PS5 and Switch 2 wake, Wake-on-LAN) run directly on the Hub with zero flash wear (UNIX domain socket IPC) and custom catalog support. See [Plugin Guide](docs/PLUGINS.md). |
+| **Extensibility & Plugins** | **Zero / Closed**: No plugin or custom driver support. Restricted to stock cloud code sets. | **Plugin System & 1-Click Marketplace**: Supervised community micro-daemons (TV remotes, Roku ECP, PS5 and Switch 2 wake, Wake-on-LAN) and data-only remote input plugins (PS3 Blu-ray remote) run directly on the Hub with zero flash wear (UNIX domain socket IPC) and custom catalog support. See [Plugin Guide](docs/PLUGINS.md). |
 
 ### Harmony Touchscreen Remotes
 
