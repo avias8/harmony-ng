@@ -52,8 +52,8 @@ extern "C" {
    hub_daemon, starts enabled plugins */
 int plugin_mgr_init(void);
 
-/* Restore a bundled data-only plugin without a network download. */
-int plugin_mgr_install_bundled(const char *id, char *err, size_t cap);
+/* The remote plugin whose decoder the Bluetooth BD channel uses: 1 and its id, 0 when none */
+int plugin_mgr_bd_remote(char *id, size_t cap);
 
 /* Stop every plugin this process started (SIGTERM to its process group, SIGKILL after 1 s) */
 void plugin_mgr_shutdown(void);

@@ -9,9 +9,9 @@ app is used. This page is the spec both follow. The Hub side is `docs/PLUGINS.md
 
 In desktop Setup, **Device plugins** control equipment and **Remote plugins**
 receive button presses. Matter has its own setup step. The PS3 Blu-ray remote
-is paired under **Remotes**. On firmware advertising the bundled input plugin,
-Setup can enable or restore it locally and checks that it is active. Previous
-firmware retains direct pairing. See [remote plugin lifecycle](PLUGINS.md#remote-input-plugins).
+is paired under **Remotes** once its remote plugin (`ps3-bd-remote`) is installed
+from the plugin catalog and turned on. The Hub firmware ships no plugins. Older
+firmware that advertised a `bundled` copy could restore it offline. See [remote plugin lifecycle](PLUGINS.md#remote-input-plugins).
 
 ## Shared code: `app/plugins` (crate `hng-plugins`)
 

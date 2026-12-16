@@ -1126,8 +1126,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
-        if (!forget && !plugin_mgr_is_running(BD_INPUT_ID)) {
-            send_json_error(client_fd, 409, "Install or enable the PS3 Blu-ray remote plugin before pairing");
+        char bd_plugin[64];
+        if (!forget && !plugin_mgr_bd_remote(bd_plugin, sizeof(bd_plugin))) {
+            send_json_error(client_fd, 409, "Install and turn on a Bluetooth remote plugin, such as PS3 Blu-ray remote, before pairing");
             close(client_fd);
             return 1;
         }

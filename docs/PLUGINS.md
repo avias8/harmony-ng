@@ -135,11 +135,11 @@ See [visual button mapping and plugin setup metadata](INPUT_MAPPER.md) and [the 
 
 A **device plugin** (`"kind": "device"`, the default) runs an executable process to control equipment. A **remote input plugin** (`"kind": "remote"`, `"platform": "any"`) is a data-only profile that lets a handset control the Hub: `entrypoint` is **forbidden** because the Hub compiles the manifest's `remote_definition` into a bounded lookup table in RAM and routes presses directly inside the Bluetooth process (`hub_btstack`). `GET /api/plugins` reports it as `running: true` without a PID.
 
-The first remote input plugin is the [PS3 Blu-ray remote](../plugins/ps3-bd-remote/manifest.json) (`ps3-bd-remote`). Firmware with this feature compiles its offline header ([`bundled.h`](../plugins/ps3-bd-remote/bundled.h)) into `plugin_mgr`, advertises `"bundled": ["ps3-bd-remote"]` in `GET /api/plugins`, and installs it automatically on first boot so existing remotes keep working. Setup and the web UI can also restore or re-enable it completely offline via `POST /api/plugins/install` with `{"bundled": "ps3-bd-remote"}` (admin role required). Community feeds cannot replace the bundled decoder, and Hubs that do not advertise `bundled` fall back to built-in pairing.
+The first remote input plugin is the [PS3 Blu-ray remote](../plugins/ps3-bd-remote/manifest.json) (`ps3-bd-remote`). The Hub firmware carries no copy: it is published in the plugin catalog ([avias8/harmony-ng-plugins](https://github.com/avias8/harmony-ng-plugins/tree/main/ps3-bd-remote)) and installed like any other plugin. The manifest here is the same file; keep the two identical. Firmware from before this change compiled a copy in, advertised `"bundled": ["ps3-bd-remote"]` and installed it on first boot. A Hub updated from such firmware keeps that copy as an ordinary installed plugin, so its paired remote keeps working, and a catalog update replaces it in place. `{"bundled": ...}` installs are now refused with HTTP 400.
 
 - **Lifecycle:** Removing or disabling the plugin stops button input, while the Hub retains the saved remote address and activity mappings (`Forget` clears registration).
 - **Capabilities:** The plugin defines the HID input report layout and up to 64 named buttons (51 for PS3). The Hub owns Bluetooth discovery, pairing, connection handling, and action dispatch (`ps3:<button>` scoped lookup when `bd_remote.scoped_mapping` is advertised). Controlling a PlayStation 3 console uses the separate PS3 host profile.
-- **Transport constraint:** Only `"transport": "bluetooth-bd-v1"` (`ps3-bd-remote`) is supported today. Other handsets need reviewed Hub transport support; older firmware that expects an executable `entrypoint` refuses data-only remote archives.
+- **Transport constraint:** Only `"transport": "bluetooth-bd-v1"` is supported today. Any plugin id may use it; one such plugin holds the Hub's BD channel at a time, and another one starts when it stops. Other handsets need reviewed Hub transport support; older firmware that expects an executable `entrypoint` refuses data-only remote archives.
 
 Example `remote_definition` structure (see [`plugins/ps3-bd-remote/manifest.json`](../plugins/ps3-bd-remote/manifest.json)):
 
@@ -195,19 +195,18 @@ Interactive button mapping in Setup, Companion (`app/desktop`, `app/gpui-ios`), 
 2. **Logical canvas & aspect ratio (`artwork.json`)**:
    - Declare integer `width` and `height` in `1..=4096` (e.g., `170 × 690` for `ps3-bd-remote`).
    - The PNG's actual pixel dimensions (from its IHDR chunk) must **exactly match** the declared aspect ratio: `png_width * height == png_height * width`.
-3. **Three-way SHA-256 image registration**:
-   - The lowercase 64-character hex SHA-256 of the PNG must match identically in three places:
+3. **SHA-256 image registration**:
+   - The lowercase 64-character hex SHA-256 of the PNG must match identically in two places:
      1. `artwork.json` → `"sha256"`
      2. `manifest.json` → `"remote_definition.mapper.image"`
-     3. Hub firmware's registered digest (`BD_IMAGE_SHA256` in `plugins/ps3-bd-remote/bundled.h`)
-   - `plugin_mgr.c` checks `mapper.version == 1` and `mapper.image == BD_IMAGE_SHA256` on new installs. Previously installed `1.0.0` profiles without `mapper` still use the registered offline image.
+   - `plugin_mgr.c` checks `mapper.version == 1` and that `mapper.image` is a lowercase 64-character hex SHA-256 on new installs; the apps show only artwork whose digest they embed. Previously installed `1.0.0` profiles without `mapper` still use the registered offline image.
 4. **Button hotspots (`artwork.json` → `"hotspots"`)**:
    - Keys must match the values of `remote_definition.buttons` **1:1** (exact set equality and identical count — no missing or extra button events).
    - Each coordinate `[x, y]` is the integer button center from the upper-left corner on the logical canvas, strictly inside bounds (`0 < x < width` and `0 < y < height`), with no two buttons sharing the same `[x, y]` coordinate.
 5. **Two-artifact packaging & verification (`pack.py`)**:
    - After editing `manifest.json`, `artwork.json`, or the PNG, run:
-     - `python plugins/ps3-bd-remote/pack.py --refresh` — validates the PNG, digest, canvas, and hotspots, then regenerates `bundled.h`.
-     - `python plugins/ps3-bd-remote/pack.py --output build/output` — verifies `bundled.h` is up to date, builds a deterministic USTAR archive `ps3-bd-remote-<version>.tar.gz` (manifest only, prints its SHA-256), and writes the verified offline artwork bundle (`remote.png` + `artwork.json`) under `build/output/desktop/<id>/`. Pass `--image path/to/remote.png` if overriding the default PNG (`app/gpui-ios/assets/products/ps3-bd.png`).
+     - `python plugins/ps3-bd-remote/pack.py` — validates the PNG, digest, canvas, and hotspots.
+     - `python plugins/ps3-bd-remote/pack.py --output build/output` — also builds a deterministic USTAR archive `ps3-bd-remote-<version>.tar.gz` (manifest only, prints its SHA-256), and writes the verified offline artwork bundle (`remote.png` + `artwork.json`) under `build/output/desktop/<id>/`. Pass `--image path/to/remote.png` if overriding the default PNG (`app/gpui-ios/assets/products/ps3-bd.png`).
 6. **Security & client boundary**:
    - Remote plugins cannot supply executable code, external image URLs, or custom write endpoints; clients own the binding namespace, actions, and save verification ([`INPUT_MAPPER.md#save-protection`](INPUT_MAPPER.md#save-protection)).
 
@@ -289,7 +288,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
 | `platform` | `string` | *(Optional)* The platform the plugin's binaries were built for: `"v4"` (Bootlin 2017.05, uClibc-ng 1.0.24, 32-bit `time_t`) or `"v4-time64"` (Bootlin 2026.08-1, uClibc-ng 1.0.59, 64-bit `time_t`); no field means `"v4"`. The Hub installs and starts only a plugin of its own platform, so after an update to the other platform an installed plugin is not started until it is updated. The marketplace offers the build for the Hub's platform as that update also at the same version, so a rebuild for the other platform needs no version bump. The 64-bit `time_t` is an ABI break the loader cannot catch (the library names are unchanged). A plugin with no binary of its own (shell script or remote input data) sets `"any"`. Put the field in the repository entry's release block too, with `min_harmony_version`: Hubs from before this field ignore it and check only the version. |
 
-The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, a device plugin missing a valid `entrypoint` in the archive (or a `"remote"` plugin that declares `entrypoint`), an invalid `remote_definition` or unmatching `mapper.image` SHA-256 (`BD_IMAGE_SHA256`), malformed `config_fields` or invalid `config_schema`/`config_migrations`, a `default_commands` or `optional_commands` range that is not two integers with `min <= max`, an invalid `irKeyCode`/`irWhen`, a `requires_libs` entry not in `/data/harmony/lib` (older firmware: update first), a `platform` other than the Hub's own (or `"any"`), or a `needs` entry the Hub does not provide.
+The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, a device plugin missing a valid `entrypoint` in the archive (or a `"remote"` plugin that declares `entrypoint`), an invalid `remote_definition` or a `mapper.image` that is not a lowercase hex SHA-256, malformed `config_fields` or invalid `config_schema`/`config_migrations`, a `default_commands` or `optional_commands` range that is not two integers with `min <= max`, an invalid `irKeyCode`/`irWhen`, a `requires_libs` entry not in `/data/harmony/lib` (older firmware: update first), a `platform` other than the Hub's own (or `"any"`), or a `needs` entry the Hub does not provide.
 
 #### Config Field Types
 
@@ -730,7 +729,7 @@ a different `version` than the entry's top level reads the size from the matchin
 See [Resource and RAM planning](PLUGIN_RESOURCE_PLANNING.md) for the fork’s estimates.
 
 - **`ram_required_kb`** *(optional, integer KiB)*: Conservative additional RAM forecast for a measured release under representative load, bound to its exact `version` and `sha256`. Clients warn on constrained 32 MB Hubs when known, and leave suitability unknown when absent rather than guessing from archive size.
-- **Release selection**: see [Which release gets installed](#which-release-gets-installed). Plugins reserved for this fork (`apple-tv`, `harmony-matter`) install only from their own fork release. Bundled remote input decoders such as `ps3-bd-remote` restore locally offline and cannot be replaced from a community feed.
+- **Release selection**: see [Which release gets installed](#which-release-gets-installed). Plugins reserved for this fork (`apple-tv`, `harmony-matter`) install only from their own fork release. Remote input plugins such as `ps3-bd-remote` come from a catalog like any other plugin; the firmware bundles none.
 
 **Releases for a newer Harmony-NG**: the top level of an entry is the release every Hub can run
 (Hubs on 3.0.0 and older read nothing else). A release that raises `min_harmony_version` goes
