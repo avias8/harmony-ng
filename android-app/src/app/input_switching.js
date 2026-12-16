@@ -57,8 +57,8 @@ export function renderInputSwitching(root, dev, client) {
       fixed: t('source_fixed'), cycle: t('source_cycle') };
     const select = key => `<label class="mini">${labels[key]}
       <select class="${control}" name="${key}"><option value="">—</option>${options(keys, profile[key])}</select></label>`;
-    const wait = (key, label, fallback) => `<label class="mini">${t(label)}
-      <input class="${control}" name="${key}" type="number" min="100" max="5000" value="${esc(profile[key] ?? fallback)}"></label>`;
+    const wait = (key, caption, ms) => `<label class="mini">${caption}
+      <input class="${control}" name="${key}DelayMs" type="number" min="100" max="5000" value="${esc(ms)}"></label>`;
     const tracked = ['cycle', 'current'].includes(profile.mode);
     editor.innerHTML = `
       ${tracked ? `<p class="mini muted">${t('source_sync_hint')}</p>
@@ -67,8 +67,8 @@ export function renderInputSwitching(root, dev, client) {
           <option value="">${t('source_unknown')}</option>${options(profile.inputs, estimate)}</select>
         <button type="button" class="btn btn-secondary btn-xs sync">${t('source_sync')}</button></div>` : ''}
       <select class="${control}" name="mode" style="margin:10px 0" aria-label="${t('source_setup')}">
-        ${Object.entries(modes).map(([m, label]) =>
-          `<option value="${m === 'off' ? '' : m}" ${m === profile.mode ? 'selected' : ''}>${label}</option>`).join('')}
+        ${Object.entries(modes).map(([m, caption]) =>
+          `<option value="${m === 'off' ? '' : m}" ${m === profile.mode ? 'selected' : ''}>${caption}</option>`).join('')}
       </select>
       <div class="discrete"><p class="mini muted">${t('source_discrete')}</p>
         <div style="max-height:180px;overflow:auto">${keys.map(k =>
@@ -79,10 +79,10 @@ export function renderInputSwitching(root, dev, client) {
       </label>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0">
         ${select('open')}${select('next')}${select('previous')}${select('confirm')}
-        ${wait('menuDelayMs', 'source_wait', 600)}${wait('stepDelayMs', 'source_gap', 250)}
+        ${wait('menu', t('source_wait'), profile.menuDelayMs ?? 600)}${wait('step', t('source_gap'), profile.stepDelayMs ?? 250)}
       </div>
       <button type="button" class="btn btn-secondary btn-xs save">${t('source_save')}</button>`;
-    const field = name => editor.querySelector(`[name="${name}"]`);
+    const field = key => editor.querySelector(`[name="${key}"]`);
     const mode = field('mode');
     function update() {
       const menu = ['current', 'fixed'].includes(mode.value);
