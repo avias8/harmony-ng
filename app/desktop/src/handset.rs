@@ -194,6 +194,14 @@ fn heading(code: &str) -> &'static str {
 }
 
 /// The manual address, for a remote whose stock USB network offers none.
+#[cfg(windows)]
+const ADDRESS_STEPS: [&str; 4] = [
+    "Open Settings, then Network & internet, then Ethernet. Choose the remote’s connection. Its description is usually USB Ethernet/RNDIS Gadget.",
+    "Next to IP assignment, choose Edit, then Manual. Turn on IPv4.",
+    "Enter IP address 192.168.2.2 and subnet mask 255.255.255.0 (or subnet prefix length 24). Leave Gateway and DNS empty, then choose Save.",
+    "Come back here and choose Check again.",
+];
+#[cfg(not(windows))]
 const ADDRESS_STEPS: [&str; 4] = [
     "Open System Settings, then Network. Choose the remote’s connection, usually named RNDIS/Ethernet Gadget. If it’s off, turn it on.",
     "Choose Details, then TCP/IP. Set Configure IPv4 to Manually.",
@@ -224,7 +232,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         #[cfg(target_os = "linux")]
         "driver" => "Check the remote’s USB Ethernet connection and connect only the remote with a data cable.",
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
+        "driver" => "The remote is on USB, but Windows has no working network driver for it. Open Device Manager. The remote may be listed under Other devices, or under Ports (COM & LPT) as a USB Serial Device. Update its driver to USB Ethernet/RNDIS Gadget, then check again.",
         "conflict" | "route" => "Your Harmony remote uses a private USB network. Another connection on this computer is using the same address. Setup has paused to protect your remote and other devices. Turn off Wi-Fi, unplug Ethernet or disconnect the VPN that uses 192.168.2.x, then check again. Setup doesn’t need the internet for this remote. You can reconnect afterwards.",
         "address" => "The remote is connected by USB, but this computer has no address on its private network. Set one for this connection only. Your Wi-Fi and Ethernet stay as they are.",
         "converted_address" => "The remote restarted in USB network mode. It stays on the Harmony logo until Harmony-NG is installed. Don’t reset or convert it again. Set an address for this connection, then check again to continue.",
@@ -472,7 +480,7 @@ impl Setup {
                     .into_any_element(),
             );
         }
-        if cfg!(target_os = "macos")
+        if cfg!(any(windows, target_os = "macos"))
             && matches!(page, Page::Problem(code, _) if code.ends_with("address"))
         {
             let mut steps = div()
@@ -489,7 +497,11 @@ impl Setup {
                 "Open Network settings",
                 cx,
                 |_, _, cx| {
-                    cx.open_url("x-apple.systempreferences:com.apple.Network-Settings.extension")
+                    cx.open_url(if cfg!(windows) {
+                        "ms-settings:network-ethernet"
+                    } else {
+                        "x-apple.systempreferences:com.apple.Network-Settings.extension"
+                    })
                 },
             )));
         }

@@ -197,7 +197,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--owner-setup", action="store_true", help="Windows or Mac owner-key installation and upgrades")
-    profile.add_argument("--full", action="store_true", help="Mac Setup with factory Hub and touchscreen installation")
+    profile.add_argument("--full", action="store_true", help="Windows or Mac Setup with factory Hub and touchscreen installation")
     parser.add_argument("--arch", choices=["arm64", "x86_64", "universal"], help="macOS target architecture")
     args = parser.parse_args()
     if (args.owner_setup or args.full) and args.command != "package":

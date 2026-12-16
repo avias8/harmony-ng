@@ -12,6 +12,8 @@ mod usb_info;
 #[cfg(target_os = "macos")]
 mod usb_macos;
 pub mod usb_net;
+#[cfg(windows)]
+mod usb_windows;
 
 use std::collections::HashMap;
 use std::fs;

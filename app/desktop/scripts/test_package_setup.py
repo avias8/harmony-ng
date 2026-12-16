@@ -91,10 +91,21 @@ class PairedReleaseTests(unittest.TestCase):
         self.assertIn(f"Touchscreen software  {setup.REMOTE_VERSION}", guide)
         self.assertIn("not notarized", guide)
         self.assertIn("Don't factory reset", guide)
+
+    def test_full_windows_download_is_unsigned_and_needs_the_checked_runtime(self):
+        guide = setup.full_guide(mac=False)
+        self.assertIn(f"Hub software          {setup.HUB_VERSION}", guide)
+        self.assertIn(f"Touchscreen software  {setup.REMOTE_VERSION}", guide)
+        self.assertIn("Unsigned", guide)
+        self.assertIn("USB Serial Device", guide)
+        for word in ("macOS", "Mac ", ".app", "notarized"):
+            self.assertNotIn(word, guide)
         with patch.object(setup.platform, "system", return_value="Windows"), \
                 patch.object(setup.platform, "machine", return_value="AMD64"):
-            with self.assertRaisesRegex(ValueError, "Mac download"):
-                setup.package(None, b"", full=True, upgrade_input=runtime.verify)
+            for options in ({}, {"upgrade_input": runtime.verify, "owner_setup": True},
+                            {"upgrade_input": runtime.verify, "signing": local}):
+                with self.assertRaisesRegex(ValueError, "verified runtime input"):
+                    setup.package(None, b"", full=True, **options)
 
     def update(self, folder, *, version=setup.HUB_VERSION, names=("VERSION", "bin/hub_util"), sign=True):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

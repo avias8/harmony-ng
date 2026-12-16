@@ -230,10 +230,30 @@ Image credits
 """
 
 
-def full_guide():
-    """Start Here for the Mac download that also sets up factory Hubs and touchscreens."""
-    return f"""Harmony-NG Setup {VERSION} for macOS (Apple silicon and Intel, build {mac_build()})
-Developer ID signed, not notarized. Keep macOS security settings enabled.
+def full_guide(mac=True):
+    """Start Here for the download that also sets up factory Hubs and touchscreens."""
+    if mac:
+        title = f"macOS (Apple silicon and Intel, build {mac_build()})"
+        signed = "Developer ID signed, not notarized. Keep macOS security settings enabled."
+        opening = """Keep Harmony-NG Setup.app, Hub files and Remote files together.
+  3. Control-click Harmony-NG Setup.app and choose Open. If macOS blocks it,
+     use System Settings > Privacy & Security > Open Anyway.
+  4. Allow Local Network access. Setup needs it to reach your Hub and remote."""
+        computer, untested = "Mac", "a physical Intel Mac"
+        driver = ""
+    else:
+        title = f"Windows x64 (build {mac_build()})"
+        signed = "Unsigned. Windows may warn about the publisher. Keep Windows protection on."
+        opening = """Keep Harmony-NG Setup.exe, Hub files and Remote files together.
+  3. Open Harmony-NG Setup.exe.
+  4. If Windows asks about network access, allow private networks only."""
+        computer, untested = "PC", "a second Windows PC"
+        driver = """
+  Windows may list a converted remote as a USB Serial Device. Setup then asks
+  for its network driver, USB Ethernet/RNDIS Gadget. Steps:
+  https://github.com/avias8/harmony-ng/blob/main/docs/RNDIS_AND_NETWORK_SETUP.md"""
+    return f"""Harmony-NG Setup {VERSION} for {title}
+{signed}
 
 Included software, each with its own version
   Hub software          {HUB_VERSION}
@@ -243,17 +263,14 @@ Included software, each with its own version
 Open Setup
   1. Compare the ZIP's SHA-256 with the supplied checksum.
   2. Extract the whole ZIP into a private, writable folder outside cloud sync.
-     Keep Harmony-NG Setup.app, Hub files and Remote files together.
-  3. Control-click Harmony-NG Setup.app and choose Open. If macOS blocks it,
-     use System Settings > Privacy & Security > Open Anyway.
-  4. Allow Local Network access. Setup needs it to reach your Hub and remote.
+     {opening}
 
 Already running Harmony-NG on a Hub
   Choose Upgrade Harmony-NG and enter the Hub's address. This works over Wi-Fi.
-  Use the Mac account that set up the Hub, because it holds the owner key.
+  Use the {computer} account that set up the Hub, because it holds the owner key.
   Setup checks memory and storage, saves a backup, installs {HUB_VERSION} and
   confirms that the Hub runs it. Settings, pairings and plugins are kept.
-  Keep the Hub powered and the Mac awake until Setup finishes.
+  Keep the Hub powered and the {computer} awake until Setup finishes.
 
 New Logitech Hub
   Connect one Hub by USB data cable and choose Set up Hub. Setup saves a
@@ -262,14 +279,14 @@ New Logitech Hub
 Touchscreen remote (Elite, Ultimate, 950, Touch, Pro 2400)
   Connect one charged remote by USB data cable. The remote uses a private USB
   network, 192.168.2.x. If another network uses the same addresses, Setup
-  pauses and explains what to disconnect.
+  pauses and explains what to disconnect.{driver}
   Remote stuck on the Harmony logo? Keep it plugged in. Don't factory reset it.
   Choose View connection details. This only reads, and tells you the next step.
   Copy diagnostic details leaves out keys, passwords and serial numbers.
 
 Not yet tested on hardware
   This build passed automated and simulated tests only. It has not been run
-  against a 32 MB Hub, a Harmony Elite or a physical Intel Mac.
+  against a 32 MB Hub, a Harmony Elite or {untested}.
 
 Keep every Hub files/backups folder when you move or replace this download.
 Never share keys, backups or pairing codes.
@@ -286,6 +303,7 @@ Image credits
 
 
 def mac_build():
+    """One build number for the Mac and Windows downloads of the same source."""
     return plistlib.loads((DESKTOP / "macos/Info.plist").read_bytes())["CFBundleVersion"]
 
 
@@ -302,8 +320,8 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
     mac = target.startswith("macos")
     if target == "macos-universal" and not (owner_setup or full):
         raise ValueError("Universal Setup requires --owner-setup or --full")
-    if full and (not mac or owner_setup or not upgrade_input):
-        raise ValueError("Full Setup is a Mac download made from the verified runtime input")
+    if full and (owner_setup or signing or not upgrade_input):
+        raise ValueError("Full Setup is an unsigned or Mac download made from the verified runtime input")
     if owner_setup and not upgrade_input:
         raise ValueError("Owner Setup requires the verified Windows runtime input shared with Mac Setup")
     if upgrade_input and ((mac and not (owner_setup or full)) or signing):
@@ -312,8 +330,8 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
         raise ValueError("Windows signing requires a Windows x64 host")
     name = f"Harmony-NG-Setup-{VERSION}-{target}"
     if full:
-        name = (f"Harmony-NG-Setup-{VERSION}-build{mac_build()}-macOS-"
-                f"{target.removeprefix('macos-')}-unnotarized")
+        name = f"Harmony-NG-Setup-{VERSION}-build{mac_build()}-" + (
+            f"macOS-{target.removeprefix('macos-')}-unnotarized" if mac else f"{target}-unsigned")
     warning = ""
     if signing:
         name += "-local-test"
@@ -345,7 +363,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
                         raise ValueError("Expected both Intel and Apple silicon Setup slices")
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            full_guide() if full else owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} and touchscreen {REMOTE_VERSION} (prerelease).\n\n"
+            full_guide(mac) if full else owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} and touchscreen {REMOTE_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"

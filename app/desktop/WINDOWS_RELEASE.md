@@ -74,6 +74,16 @@ python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source 
 python -B app/desktop/scripts/windows_release.py check --folder $download
 ```
 
+### Full Setup
+
+The download above needs existing owner access. To build the one that also converts factory Hubs and touchscreens, like the full Mac download with the same build number, leave out the `owner-setup` feature and use `--full`. No workflow builds or publishes it.
+
+```powershell
+cargo build --locked --release --manifest-path app/desktop/Cargo.toml
+python -B app/desktop/scripts/upgrade_runtime.py package --full --source $dest --output $download
+python -B app/desktop/scripts/windows_release.py check --full --folder $download
+```
+
 ## Release checklist
 
 1. Confirm the input, version, support scope, license notices and test results. Check a spare compatible Hub and remote before describing a build as hardware-tested. Never include personal pairing data in a release.

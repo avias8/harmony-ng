@@ -1,14 +1,15 @@
 //! Cross-platform USB network and HID link verification for Harmony touchscreen remotes.
 //!
 //! Uses OS kernel APIs (`libc`, `/sys`, `/proc/net/route` on Linux; the I/O Registry and
-//! `getifaddrs` on macOS; Win32 IP Helper on Windows) — no external `ip` or `powershell`
+//! `getifaddrs` on macOS; IP Helper and the device
+//! instance of each adapter on Windows) — no external `ip` or `powershell`
 //! subprocesses.
 //!
 //! 192.168.2.0/24 is an ordinary private range, so an answer at [`REMOTE_IP`] proves nothing.
 //! [`connect_remote`] is the only way to a remote's SSH server: it finds the USB interface again
 //! each time and binds the socket to it before connecting, so neither a route change nor another
 //! device with the same address can receive the connection. How each system ties the interface to
-//! the hardware, and what is still name-based on Windows: `docs/RNDIS_AND_NETWORK_SETUP.md`.
+//! the hardware: `docs/RNDIS_AND_NETWORK_SETUP.md`.
 
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::path::Path;
@@ -172,7 +173,11 @@ fn connect_from(
 /// Sharing), since the remote would then appear on an address that is taken.
 pub fn check_range_is_free() -> Result<(), &'static str> {
     #[cfg(target_os = "macos")]
-    if super::usb_macos::interfaces()
+    let interfaces = super::usb_macos::interfaces();
+    #[cfg(windows)]
+    let interfaces = super::usb_windows::interfaces();
+    #[cfg(any(windows, target_os = "macos"))]
+    if interfaces
         .ok_or("driver")?
         .iter()
         .any(|i| !i.remote_usb && i.overlaps_remote())
@@ -468,128 +473,43 @@ fn macos_detect_usb_state() -> Result<UsbLinkState, &'static str> {
 
 #[cfg(windows)]
 fn windows_detect_usb_state() -> Result<UsbLinkState, &'static str> {
-    use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
-    use windows_sys::Win32::NetworkManagement::IpHelper::{
-        GetAdaptersAddresses, GetBestRoute, GAA_FLAG_INCLUDE_PREFIX, IP_ADAPTER_ADDRESSES_LH,
-        MIB_IPFORWARDROW,
-    };
-    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    use super::usb_windows;
 
-    let mut size: u32 = 16 * 1024;
-    let mut buf = vec![0u8; size as usize];
-    for _ in 0..3 {
-        let rc = unsafe {
-            GetAdaptersAddresses(
-                u32::from(AF_INET),
-                GAA_FLAG_INCLUDE_PREFIX,
-                std::ptr::null_mut(),
-                buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH,
-                &mut size,
-            )
-        };
-        if rc == NO_ERROR {
-            break;
-        }
-        if rc == ERROR_BUFFER_OVERFLOW {
-            buf.resize(size as usize, 0);
-            continue;
-        }
-        return Err("driver");
+    let gadgets = usb_windows::gadget_devices().ok_or("driver")?;
+    let hid = remote_hid_count();
+    if gadgets + hid.as_ref().copied().unwrap_or(0) > 1 {
+        return Err("multiple");
     }
-
-    let mut usb_candidate: Option<(String, u32, bool, Option<Ipv4Addr>)> = None;
-    let mut ptr = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
-    while !ptr.is_null() {
-        let ad = unsafe { &*ptr };
-        ptr = ad.Next;
-
-        let friendly = wide_to_string(ad.FriendlyName);
-        let desc = wide_to_string(ad.Description);
-        let lower = format!("{friendly} {desc}").to_ascii_lowercase();
-        let is_rndis_desc = lower.contains("rndis")
-            || lower.contains("ethernet gadget")
-            || lower.contains("composite gadget")
-            || lower.contains("usb ethernet")
-            || lower.contains("harmony");
-        let is_up = ad.OperStatus == IfOperStatusUp;
-        let if_index = unsafe { ad.Anonymous1.Anonymous.IfIndex };
-
-        let mut usb_ip: Option<Ipv4Addr> = None;
-        let mut uptr = ad.FirstUnicastAddress;
-        while !uptr.is_null() {
-            let ua = unsafe { &*uptr };
-            uptr = ua.Next;
-            let sa = ua.Address.lpSockaddr;
-            if !sa.is_null() && unsafe { (*sa).sa_family } == AF_INET {
-                let sin = unsafe { &*(sa as *const SOCKADDR_IN) };
-                let bytes = unsafe { sin.sin_addr.S_un.S_un_b };
-                let ip = Ipv4Addr::new(bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4);
-                if is_usb_network_ip(ip) && ip != REMOTE_IP {
-                    usb_ip = Some(ip);
-                    break;
-                }
-            }
-        }
-
-        if is_up && usb_ip.is_some() && is_rndis_desc {
-            usb_candidate = Some((friendly, if_index, true, usb_ip));
-            break;
-        }
-        if is_up && usb_ip.is_some() && usb_candidate.is_none() {
-            usb_candidate = Some((friendly, if_index, true, usb_ip));
-        } else if is_rndis_desc && usb_candidate.is_none() {
-            usb_candidate = Some((friendly, if_index, is_up, usb_ip));
-        }
+    let interfaces = usb_windows::interfaces().ok_or("driver")?;
+    let source = udp_route_local_ip(REMOTE_IP, REMOTE_SSH_PORT);
+    if let Some(link) = choose_interface(&interfaces, source)? {
+        return Ok(link);
     }
-
-    if let Some((adapter, if_index, is_up, maybe_ip)) = usb_candidate {
-        let Some(local_ip) = maybe_ip else {
-            return Err("driver");
-        };
-        if !is_up {
-            return Err("driver");
-        }
-        // Verify direct route via GetBestRoute and UDP local socket address.
-        let mut row: MIB_IPFORWARDROW = unsafe { std::mem::zeroed() };
-        let dest_addr = u32::from_ne_bytes(REMOTE_IP.octets());
-        let src_addr = u32::from_ne_bytes(local_ip.octets());
-        let rc = unsafe { GetBestRoute(dest_addr, src_addr, &mut row) };
-        if rc != NO_ERROR || row.dwForwardIfIndex != if_index {
-            return Err("route");
-        }
-        // dwForwardType == 3 is MIB_IPROUTE_TYPE_DIRECT
-        if unsafe { row.Anonymous1.dwForwardType } != 3 {
-            return Err("route");
-        }
-        if udp_route_local_ip(REMOTE_IP, REMOTE_SSH_PORT) != Some(local_ip) {
-            return Err("route");
-        }
-        return Ok(UsbLinkState::Ethernet {
-            adapter,
-            index: if_index,
-            local_ip,
-        });
-    }
-
-    match remote_hid_count() {
-        Ok(0) => Ok(UsbLinkState::Disconnected),
-        Ok(1) => Ok(UsbLinkState::Hid),
-        Ok(_) => Err("multiple"),
-        Err(_) => Err("access"),
+    match (gadgets, hid) {
+        // On USB as a network gadget, but Windows has no network driver for it.
+        (1, _) => Err("driver"),
+        (_, Ok(1)) => Ok(UsbLinkState::Hid),
+        (_, Ok(_)) => Ok(UsbLinkState::Disconnected),
+        (_, Err(_)) => Err("access"),
     }
 }
 
-#[cfg(windows)]
-fn wide_to_string(ptr: *const u16) -> String {
-    if ptr.is_null() {
-        return String::new();
-    }
-    let mut len = 0;
-    while unsafe { *ptr.add(len) } != 0 {
-        len += 1;
-    }
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) })
+/// Whether a Windows device instance (`USB\VID_0525&PID_A4A2\...`) is a remote's USB network
+/// device. Serial numbers and other buses never match.
+#[cfg(any(windows, test))]
+pub(super) fn is_remote_instance(id: &str) -> bool {
+    let id = id.to_ascii_uppercase();
+    let Some(ids) = id.strip_prefix(r"USB\VID_") else {
+        return false;
+    };
+    let hex = |text: Option<&str>| text.and_then(|t| u16::from_str_radix(t, 16).ok());
+    let end = ids.as_bytes().get(13);
+    ids.get(4..9) == Some("&PID_")
+        && matches!(end, None | Some(b'\\' | b'&'))
+        && matches!(
+            (hex(ids.get(..4)), hex(ids.get(9..13))),
+            (Some(vendor), Some(product)) if RNDIS_VID_PIDS.contains(&(vendor, product))
+        )
 }
 
 #[cfg(test)]
@@ -631,6 +551,35 @@ mod tests {
                 local_ip: Ipv4Addr::new(192, 168, 2, 10),
             }))
         );
+    }
+
+    #[test]
+    fn windows_device_instances_name_the_remote_only_by_usb_ids() {
+        for id in [
+            r"USB\VID_0525&PID_A4A2\8&384b90af&0&2",
+            r"usb\vid_050d&pid_010d\0",
+            r"USB\VID_046D&PID_C12B&MI_00\7&1",
+            r"USB\VID_0525&PID_A4A2",
+        ] {
+            assert!(is_remote_instance(id), "{id}");
+        }
+        for id in [
+            // The Hub, a USB network card, built-in cards and virtual adapters.
+            r"USB\VID_046D&PID_C129&MI_01\9&1eb78c80&0&0001",
+            r"USB\VID_0BDA&PID_8156\401000001",
+            r"PCI\VEN_8086&DEV_2723&SUBSYS_00848086&REV_1A\6&741f672&0&0030000A",
+            r"ROOT\NET\0000",
+            r"BTH\MS_BTHPAN\9&2c6d7227&0&2",
+            // The remote's IDs anywhere but in their place.
+            r"USB\VID_0BDA&PID_8156\VID_0525&PID_A4A2",
+            r"USB\VID_0525&PID_A4A21\0",
+            r"ROOT\USB\VID_0525&PID_A4A2",
+            r"USB\VID_0525",
+            "USB\\VID_05é5&PID_A4A2",
+            "",
+        ] {
+            assert!(!is_remote_instance(id), "{id}");
+        }
     }
 
     #[test]

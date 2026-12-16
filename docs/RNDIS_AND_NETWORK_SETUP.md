@@ -143,13 +143,12 @@ network interface that belongs to the USB device, then binds the SSH socket to i
 | --- | --- | --- |
 | macOS | I/O Registry parent of the network interface (`usb_macos.rs`) | `IP_BOUND_IF` and the local address |
 | Linux | sysfs parent of the network interface | local address, after a route check |
-| Windows | adapter name, or else any adapter with a `192.168.2.x` address | local address, after a route check |
+| Windows | `PnPInstanceID` of the network connection in the registry (`usb_windows.rs`) | local address, after a route check |
 
-Windows does not tie the adapter to the USB vendor and product ID yet: a Wi-Fi or Ethernet adapter
-with a `192.168.2.x` address can be taken for the remote's, and only the host identity stands
-behind it. The
-shared decision (`choose_interface`) takes that as one flag (`remote_usb`), so a Windows
-implementation only has to supply the flag from the adapter's device instance.
+The shared decision (`choose_interface`) takes the hardware match as one flag (`remote_usb`), so a
+Wi-Fi or Ethernet adapter with a `192.168.2.x` address is a conflict, never the remote. On Windows,
+Setup also looks for the remote among the present USB devices. When it is there without a network
+adapter, for example bound as a USB Serial Device, Setup asks for the network driver.
 
 ---
 
