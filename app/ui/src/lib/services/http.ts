@@ -142,12 +142,12 @@ export class HubHttpClient {
     if (next === this.base) return;
     this.base = next;
     this.contextVersion += 1;
-    // Never carry an old grant across origins. Defer live reconnection until
-    // the caller supplies a new token or explicitly starts/retries the store.
+    // Never carry a bearer token across Hub origins. Defer token listeners until
+    // the caller supplies the new Hub's token or calls selectHub().
     this.bearerToken = null;
   }
 
-  /** Switch a running client atomically, including a switch to an open Hub. */
+  /** Switch a running client to another Hub atomically, including an open Hub (`token = null`). */
   selectHub(baseUrl: string, token: string | null = null): void {
     const previous = this.base;
     this.setBaseUrl(baseUrl);

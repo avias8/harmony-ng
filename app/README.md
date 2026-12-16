@@ -19,7 +19,7 @@ The owner can separately enable activity controls on enrolled Hubs.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, the upstream SSH client (`ssh`); fork device modules (`usb`, `hub::*`, `hub_ssh`, `net`, `owner_key`, `release`). Stub modules for `steps`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)); fork device modules (`usb`, `hub::*`, `hub_ssh`, `net`, `owner_key`, `release`, `remote`, `stock_fw`). |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -359,15 +359,24 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 3 | Not implemented yet |
 | 4 | I/O failure (also a device that refused a request or did not answer, kind `device`) |
 | 5 | Output serialization failure |
+| 6 | No Hub found |
+| 7 | No permission on the USB device |
+| 8 | Device busy (another program or another run holds it) |
+| 9 | Precondition failed |
+| 10 | Verification failed |
 | 11 | Interrupted, can resume (step engine) |
+| 14 | The device refused (SSH: the device refused the key) |
 | 16 | SSH host key changed or unknown |
+| 17 | Cancelled by the user at a prompt (step engine) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Code 11 is reserved for the device flows of M3 and documented in
-`core/src/error.rs`; `hng` does not return it yet. Code 101 is a panic: a bug
+Codes 12 to 15 are agreed for the device steps (`docs/APP_TOOLS_CONTRACTS.md`,
+section 7.4) and added with them. Codes 11 and 17 come from the step engine of
+`hng-core`; `hng` returns them once its commands run through it. All codes are
+documented in `core/src/error.rs`. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
 

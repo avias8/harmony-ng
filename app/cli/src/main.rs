@@ -761,7 +761,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
             if change.succeeded() {
                 print_result(&change, cli.json)
             } else {
-                Err(Error::VerificationFailed {
+                Err(Error::CheckFailed {
                     message: change.render_text(),
                 })
             }
@@ -970,21 +970,21 @@ fn hub_root(
             match wait {
                 SshWait::Up => {}
                 SshWait::NeverWentDown => {
-                    return Err(Error::VerificationFailed {
+                    return Err(Error::CheckFailed {
                         message: format!(
                             "port 22 at {host} stayed open: the Hub did not seem to restart. \
                              Is that the Hub's address?"
                         ),
-                    })
+                    });
                 }
                 SshWait::NotUp => {
-                    return Err(Error::VerificationFailed {
+                    return Err(Error::CheckFailed {
                         message: format!(
                             "the Hub restarted but SSH did not answer at {host}: give it a \
                              minute more and try `ssh root@{host}`; if it stays closed, the \
                              stock system did not run the payload"
                         ),
-                    })
+                    });
                 }
             }
         }
@@ -1000,7 +1000,7 @@ fn private_key(key: Option<&std::path::Path>) -> Result<std::path::PathBuf, Erro
     let owner = hng_core::owner_key::find(&hng_core::owner_key::ssh_dir()?)?;
     owner
         .map(|k| k.private_path)
-        .ok_or_else(|| Error::PreconditionFailed {
+        .ok_or_else(|| Error::NotReady {
             message: "no harmony_owner key in ~/.ssh: the Hub was rooted with another key; \
                       name its private key with --key"
                 .to_owned(),
@@ -1035,7 +1035,7 @@ fn hub_deploy(
     let folder = from
         .map(std::path::Path::to_owned)
         .or_else(hng_core::hub::backup::harmony_folder)
-        .ok_or_else(|| Error::PreconditionFailed {
+        .ok_or_else(|| Error::NotReady {
             message: "the Harmony-NG folder was not found (from here or from hng's own folder): \
                       run from it, or name it with --from"
                 .to_owned(),
@@ -1127,7 +1127,7 @@ fn hub_restore_setup(
             setup_restore::setup_backups(&dir, Some(&tag))
                 .into_iter()
                 .next()
-                .ok_or_else(|| Error::PreconditionFailed {
+                .ok_or_else(|| Error::NotReady {
                     message: format!(
                         "no setup backup of this Hub ({tag}) in {}: name one with --backup",
                         dir.display()
@@ -1195,11 +1195,11 @@ fn run_system(
         (Some(files), folder) => Files::in_dir(files, folder),
         (None, Some(folder)) => Files::in_folder(folder),
         (None, None) => {
-            return Err(Error::PreconditionFailed {
+            return Err(Error::NotReady {
                 message: "the Harmony-NG folder was not found (from here or from hng's own \
                           folder): run from it, or name the system's files with --files"
                     .to_owned(),
-            })
+            });
         }
     };
     let images = files.load()?;
@@ -1243,7 +1243,7 @@ fn run_system(
     let icons = if use_icon_space && yes {
         let unit =
             hng_core::hub::unit_id::UnitId::from_session(&mut session)?.ok_or_else(|| {
-                Error::PreconditionFailed {
+                Error::NotReady {
                     message: "Cannot verify Hub identity".into(),
                 }
             })?;
@@ -1360,18 +1360,18 @@ fn hub_update(
         match system::detect_mode(&kernel, &mtd)? {
             Mode::Current => {}
             Mode::Stock => {
-                return Err(Error::PreconditionFailed {
+                return Err(Error::NotReady {
                     message: "the Hub runs the stock firmware: there is no Harmony-NG to update \
                               (install it with `hng hub system` and `hng hub deploy`)"
                         .to_owned(),
-                })
+                });
             }
             Mode::OldLayout => {
-                return Err(Error::PreconditionFailed {
+                return Err(Error::NotReady {
                     message: "the Hub has the old flash layout: move it to one data partition \
                               with `hng hub system` first"
                         .to_owned(),
-                })
+                });
             }
         }
     }
@@ -1387,13 +1387,11 @@ fn hub_update(
     }
     {
         let host = hng_core::net::Host::parse(ip)?;
-        let folder =
-            hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::PreconditionFailed {
-                message:
-                    "the Harmony-NG folder was not found (from here or from hng's own folder): \
+        let folder = hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::NotReady {
+            message: "the Harmony-NG folder was not found (from here or from hng's own folder): \
                       run from it"
-                        .to_owned(),
-            })?;
+                .to_owned(),
+        })?;
         let key_path = private_key(key)?;
         let known_hosts = known_hosts()?;
         note(json, "Backing up the Hub's setup");
@@ -1444,13 +1442,11 @@ fn hub_rollback(
     use hng_core::hub_ssh::{Remote, Session};
 
     let host = hng_core::net::Host::parse(ip)?;
-    let folder =
-        hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::PreconditionFailed {
-            message:
-                "the Harmony-NG folder was not found (from here or from hng's own folder): run \
+    let folder = hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::NotReady {
+        message: "the Harmony-NG folder was not found (from here or from hng's own folder): run \
                   from it (its kernel6/static/hub_util writes the partitions)"
-                    .to_owned(),
-        })?;
+            .to_owned(),
+    })?;
     let backups = folder.join(hng_core::hub::backup::BACKUP_DIR);
     let backup = match backup {
         Some(dir) => dir.to_owned(),
@@ -1458,7 +1454,7 @@ fn hub_rollback(
             .into_iter()
             .next()
             .map(|b| b.dir)
-            .ok_or_else(|| Error::PreconditionFailed {
+            .ok_or_else(|| Error::NotReady {
                 message: format!(
                     "no complete switch backup of {} in {}: name one with --backup",
                     host.as_str(),
@@ -1533,7 +1529,7 @@ fn hub_restore_stock(
     let backup = match backup {
         Some(path) => path.to_owned(),
         None => restore_stock::default_backup(&backups, Some(host.as_str())).ok_or_else(|| {
-            Error::PreconditionFailed {
+            Error::NotReady {
                 message: format!(
                     "no stock backup in {}: name one with --backup",
                     backups.display()

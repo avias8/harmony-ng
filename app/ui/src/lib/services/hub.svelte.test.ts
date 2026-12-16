@@ -721,7 +721,7 @@ describe('second review regressions', () => {
 describe('third review regressions', () => {
   describe.each([null, 'rejected-token'])('with token %s', (token) => {
     it.each(['retry', 'start'] as const)(
-      'allows %s to switch Hubs without carrying a rejected credential',
+      'allows %s to switch Hubs from unauthorized without carrying over the old token',
       async (action) => {
         vi.useFakeTimers();
         const http = new HubHttpClient({
@@ -749,6 +749,7 @@ describe('third review regressions', () => {
         const socket = FakeWebSocket.instances[2];
         const url = new URL(socket.url);
         expect(url.origin).toBe('ws://hub-b:8089');
+        // Switching origins clears the previous Hub's bearer token so it never leaks to Hub B.
         expect(url.searchParams.get('token')).toBeNull();
         socket.open();
         socket.message(snapshotFixture);

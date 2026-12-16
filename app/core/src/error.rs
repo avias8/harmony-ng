@@ -9,29 +9,38 @@
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
 //! | 2 | Invalid arguments | [`Error::InvalidArguments`], [`Error::InvalidKey`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`], [`Error::Device`], [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
+//! | 4 | I/O failure | [`Error::Io`], [`Error::Device`], and the SSH errors: [`Error::SshConnection`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
 //! | 6 | No Hub found | [`Error::NoHub`] |
 //! | 7 | No permission on the USB device | [`Error::UsbPermission`] |
 //! | 8 | Device busy | [`Error::DeviceBusy`] |
-//! | 9 | Precondition failed | [`Error::PreconditionFailed`] |
-//! | 10 | Verification failed | [`Error::VerificationFailed`] |
+//! | 9 | Precondition failed | [`Error::PreconditionFailed`], [`Error::NotReady`] |
+//! | 10 | Verification failed | [`Error::VerificationFailed`], [`Error::CheckFailed`] |
 //! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
+//! | 14 | The device refused | [`Error::SshAuthentication`] |
 //! | 16 | SSH host key changed or unknown | [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`] |
+//! | 17 | Cancelled by the user at a prompt | [`Error::Cancelled`] |
 //! | 101 | Internal error (panic) | none, a bug in `hng` |
 //!
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
 //!
-//! Codes 6 to 10 are reserved for the device flows of the later milestones so
-//! the contract stays stable, and Code 11 is the interrupted run
-//! (`docs/APP_TOOLS_CONTRACTS.md`, sections 2.2 and 4); the SSH calls return
-//! it when the user cancels them.
+//! Codes 6 and 7 come from the USB transport and the Hub lookup. Codes 8 to 11
+//! and 17 come from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4),
+//! 8 also from the USB transport, and 9 and 10 also from the device modules,
+//! whose errors are sentences rather than message keys ([`Error::NotReady`]
+//! and [`Error::CheckFailed`]); the SSH calls also return 11 when the user
+//! cancels them. Codes 12 to 15 are agreed for the device steps (section 7.4)
+//! and added with them; 14 already covers a login the device refuses (7.7.13).
 //!
 //! Code 16 is the host key check of `docs/APP_TOOLS_CONTRACTS.md` (section 4
 //! and 7.4): the user has to look at the device before anything goes on. The
 //! other SSH errors share code 4 with [`Error::Io`] until they move to the
 //! codes 7.4 gives them; a script tells them apart by `kind`.
+//!
+//! An error raised inside a step reaches the caller as [`Error::StepFailed`],
+//! which keeps the kind and the code of the step's error and adds the step's
+//! id to the JSON report.
 //!
 //! Code 101 is Rust's panic exit code: a bug in the tool, never a device or an
 //! argument result, and not part of the JSON error contract.
@@ -40,6 +49,8 @@ use std::fmt;
 
 use serde::Serialize;
 use thiserror::Error;
+
+use crate::steps::Message;
 
 /// The exit code of a successful command.
 pub const EXIT_SUCCESS: u8 = 0;
@@ -82,17 +93,10 @@ pub enum Error {
         message: String,
     },
 
-    /// A Hub is there, but another program holds it.
-    #[error("{message}")]
-    DeviceBusy {
-        /// Which program to close.
-        message: String,
-    },
-
     /// The device cannot do what was asked as it is, such as a Hub that offers
     /// no Wi-Fi setup over USB.
     #[error("{message}")]
-    PreconditionFailed {
+    NotReady {
         /// What is missing.
         message: String,
     },
@@ -100,7 +104,7 @@ pub enum Error {
     /// The device did what was asked, but the check after it failed, such as
     /// a Hub that did not join the network.
     #[error("{message}")]
-    VerificationFailed {
+    CheckFailed {
         /// What the check found.
         message: String,
     },
@@ -115,6 +119,28 @@ pub enum Error {
     /// A result could not be rendered as JSON.
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+
+    /// The device is busy: another run, of this tool or of the app, or another
+    /// program holds it.
+    #[error("device busy: {reason}")]
+    DeviceBusy {
+        /// What holds the device.
+        reason: String,
+    },
+
+    /// A step's precondition is not met: the step changed nothing.
+    #[error("precondition failed: {unmet}")]
+    PreconditionFailed {
+        /// The precondition that is not met, as a message key.
+        unmet: Message,
+    },
+
+    /// A step ran but its check found that it did not work.
+    #[error("verification failed: {mismatch}")]
+    VerificationFailed {
+        /// What the check found, as a message key.
+        mismatch: Message,
+    },
 
     /// An SSH key file cannot be used: not an OpenSSH private key, not
     /// Ed25519, or protected by a passphrase.
@@ -229,6 +255,28 @@ pub enum Error {
         /// Why the run stopped and, when it applies, what to do next.
         reason: String,
     },
+
+    /// The user declined a prompt, such as cancelling an `action` prompt: the
+    /// run ends `cancelled`. A cancel at a safe point stays [`Error::Interrupted`].
+    #[error("cancelled: {reason}")]
+    Cancelled {
+        /// Which prompt the user declined.
+        reason: String,
+    },
+
+    /// An error raised inside a step, as the engine recorded it.
+    ///
+    /// The engine keeps the redacted report it wrote to the journal and the
+    /// redacted text, not the step's error itself, so the error a caller
+    /// prints cannot carry a secret of the run either
+    /// (`docs/APP_TOOLS_CONTRACTS.md`, section 5.2).
+    #[error("{text}")]
+    StepFailed {
+        /// The step's error report, with `step` set.
+        report: ErrorReport,
+        /// The plain-text form of the step's error, with the step's id.
+        text: String,
+    },
 }
 
 impl Error {
@@ -249,7 +297,6 @@ impl Error {
             Self::Io(_)
             | Self::Device { .. }
             | Self::SshConnection { .. }
-            | Self::SshAuthentication { .. }
             | Self::HostKeyUnsupported { .. }
             | Self::Transfer { .. }
             | Self::Timeout { .. } => 4,
@@ -257,10 +304,13 @@ impl Error {
             Self::NoHub { .. } => 6,
             Self::UsbPermission { .. } => 7,
             Self::DeviceBusy { .. } => 8,
-            Self::PreconditionFailed { .. } => 9,
-            Self::VerificationFailed { .. } => 10,
+            Self::PreconditionFailed { .. } | Self::NotReady { .. } => 9,
+            Self::VerificationFailed { .. } | Self::CheckFailed { .. } => 10,
             Self::Interrupted { .. } => 11,
+            Self::SshAuthentication { .. } => 14,
             Self::HostKeyChanged { .. } | Self::HostKeyUnknown { .. } => 16,
+            Self::Cancelled { .. } => 17,
+            Self::StepFailed { report, .. } => report.exit_code,
         }
     }
 
@@ -273,10 +323,9 @@ impl Error {
             Self::Json(_) => "json",
             Self::NoHub { .. } => "no_hub",
             Self::UsbPermission { .. } => "usb_permission",
-            Self::DeviceBusy { .. } => "device_busy",
             Self::Device { .. } => "device",
-            Self::PreconditionFailed { .. } => "precondition_failed",
-            Self::VerificationFailed { .. } => "verification_failed",
+            Self::NotReady { .. } => "precondition_failed",
+            Self::CheckFailed { .. } => "verification_failed",
             Self::InvalidKey { .. } => "invalid_key",
             Self::SshConnection { .. } => "ssh_connection",
             Self::SshAuthentication { .. } => "ssh_authentication",
@@ -286,15 +335,24 @@ impl Error {
             Self::Transfer { .. } => "transfer_failed",
             Self::Timeout { .. } => "timeout",
             Self::Interrupted { .. } => "interrupted",
+            Self::DeviceBusy { .. } => "device_busy",
+            Self::PreconditionFailed { .. } => "precondition_failed",
+            Self::VerificationFailed { .. } => "verification_failed",
+            Self::Cancelled { .. } => "cancelled",
+            Self::StepFailed { report, .. } => report.kind,
         }
     }
 
     /// Builds the machine-readable report printed with `--json`.
     pub fn report(&self) -> ErrorReport {
-        ErrorReport {
-            kind: self.kind(),
-            message: self.message(),
-            exit_code: self.exit_code(),
+        match self {
+            Self::StepFailed { report, .. } => report.clone(),
+            _ => ErrorReport {
+                kind: self.kind(),
+                message: self.message(),
+                exit_code: self.exit_code(),
+                step: None,
+            },
         }
     }
 
@@ -310,10 +368,9 @@ impl Error {
             Self::Json(error) => error.to_string(),
             Self::NoHub { message }
             | Self::UsbPermission { message }
-            | Self::DeviceBusy { message }
             | Self::Device { message }
-            | Self::PreconditionFailed { message }
-            | Self::VerificationFailed { message } => message.clone(),
+            | Self::NotReady { message }
+            | Self::CheckFailed { message } => message.clone(),
             Self::InvalidKey { .. }
             | Self::SshConnection { .. }
             | Self::SshAuthentication { .. }
@@ -323,6 +380,11 @@ impl Error {
             | Self::Transfer { .. }
             | Self::Timeout { .. } => self.to_string(),
             Self::Interrupted { reason } => reason.clone(),
+            Self::DeviceBusy { reason } => reason.clone(),
+            Self::PreconditionFailed { unmet } => unmet.to_string(),
+            Self::VerificationFailed { mismatch } => mismatch.to_string(),
+            Self::Cancelled { reason } => reason.clone(),
+            Self::StepFailed { report, .. } => report.message.clone(),
         }
     }
 }
@@ -332,10 +394,10 @@ impl From<crate::release::VerifyError> for Error {
         use crate::release::VerifyError;
         let message = error.to_string();
         if error.is_verification_failure() {
-            return Self::VerificationFailed { message };
+            return Self::CheckFailed { message };
         }
         match error {
-            VerifyError::NoSums(_) => Self::PreconditionFailed { message },
+            VerifyError::NoSums(_) => Self::NotReady { message },
             _ => Self::InvalidArguments { message },
         }
     }
@@ -363,10 +425,10 @@ impl From<crate::hub::ssh_key::KeyError> for Error {
     fn from(error: crate::hub::ssh_key::KeyError) -> Self {
         use crate::hub::ssh_key::KeyError;
         match error {
-            KeyError::Stock | KeyError::Refused(_) => Self::PreconditionFailed {
+            KeyError::Stock | KeyError::Refused(_) => Self::NotReady {
                 message: error.to_string(),
             },
-            KeyError::NotInstalled => Self::VerificationFailed {
+            KeyError::NotInstalled => Self::CheckFailed {
                 message: error.to_string(),
             },
             KeyError::Usb(usb) => usb.into(),
@@ -379,7 +441,7 @@ impl From<crate::hub::root::RootError> for Error {
         use crate::hub::root::RootError;
         match error {
             RootError::HarmonyNg | RootError::Unknown | RootError::Refused { .. } => {
-                Self::PreconditionFailed {
+                Self::NotReady {
                     message: error.to_string(),
                 }
             }
@@ -400,10 +462,10 @@ impl From<crate::hub::wifi::WifiError> for Error {
     fn from(error: crate::hub::wifi::WifiError) -> Self {
         use crate::hub::wifi::WifiError;
         match error {
-            WifiError::NotOffered(_) | WifiError::Rejected(_) => Self::PreconditionFailed {
+            WifiError::NotOffered(_) | WifiError::Rejected(_) => Self::NotReady {
                 message: error.to_string(),
             },
-            WifiError::NotJoined { .. } => Self::VerificationFailed {
+            WifiError::NotJoined { .. } => Self::CheckFailed {
                 message: error.to_string(),
             },
             WifiError::Usb(usb) => usb.into(),
@@ -418,7 +480,7 @@ impl From<crate::usb::UsbError> for Error {
         match error {
             UsbError::NotFound => Self::NoHub { message },
             UsbError::PermissionDenied { .. } => Self::UsbPermission { message },
-            UsbError::Busy { .. } => Self::DeviceBusy { message },
+            UsbError::Busy { .. } => Self::DeviceBusy { reason: message },
             UsbError::Gone
             | UsbError::Os { .. }
             | UsbError::Refused { .. }
@@ -432,7 +494,7 @@ impl From<crate::usb::UsbError> for Error {
 /// A machine-readable description of an [`Error`].
 ///
 /// `kind` and `exit_code` are stable; `message` is for people and its wording
-/// may change.
+/// may change. `step` is there only for an error raised inside a step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ErrorReport {
     /// Stable `snake_case` error kind.
@@ -441,6 +503,9 @@ pub struct ErrorReport {
     pub message: String,
     /// Process exit code returned by the command.
     pub exit_code: u8,
+    /// The id of the step that failed, absent outside a step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
 }
 
 impl ErrorReport {
@@ -460,10 +525,8 @@ impl From<crate::hub_ssh::SshError> for Error {
                     "{message}. Is the Hub rooted (SSH open), and this computer on its network?"
                 ),
             },
-            SshError::HostKeyChanged { .. } => Self::VerificationFailed { message },
-            SshError::NotAuthorized { .. } | SshError::Key { .. } => {
-                Self::PreconditionFailed { message }
-            }
+            SshError::HostKeyChanged { .. } => Self::CheckFailed { message },
+            SshError::NotAuthorized { .. } | SshError::Key { .. } => Self::NotReady { message },
             SshError::KnownHostsFile { .. } => Self::InvalidArguments { message },
             SshError::Broken { .. } | SshError::Timeout { .. } => Self::Device { message },
             SshError::Local(error) => Self::Io(error),
@@ -480,9 +543,9 @@ impl From<crate::hub::backup::BackupError> for Error {
             BackupError::NotStock { .. }
             | BackupError::NoBusybox
             | BackupError::BusyboxFile { .. }
-            | BackupError::BusyboxDoesNotRun { .. } => Self::PreconditionFailed { message },
+            | BackupError::BusyboxDoesNotRun { .. } => Self::NotReady { message },
             BackupError::Empty { .. } | BackupError::NoEntries | BackupError::Damaged(_) => {
-                Self::VerificationFailed { message }
+                Self::CheckFailed { message }
             }
             BackupError::CheckIncomplete(_) | BackupError::Staging(_) | BackupError::Tar { .. } => {
                 Self::Device { message }
@@ -505,15 +568,13 @@ impl From<crate::hub::system::SystemError> for Error {
             | SystemError::NotStock { .. }
             | SystemError::UpdateRunning
             | SystemError::NoPskey
-            | SystemError::Room(_) => Self::PreconditionFailed { message },
+            | SystemError::Room(_) => Self::NotReady { message },
             SystemError::Command { .. }
             | SystemError::NoPartition(_)
             | SystemError::Mismatch(_)
             | SystemError::KernelNotWritten { .. }
             | SystemError::KernelIncomplete { .. } => Self::Device { message },
-            SystemError::NotBack | SystemError::BackWrong { .. } => {
-                Self::VerificationFailed { message }
-            }
+            SystemError::NotBack | SystemError::BackWrong { .. } => Self::CheckFailed { message },
         }
     }
 }
@@ -526,7 +587,7 @@ impl From<crate::hub::config_backup::ConfigBackupError> for Error {
             ConfigBackupError::Ssh(ssh) => ssh.into(),
             ConfigBackupError::Local { error, .. } => Self::Io(error),
             ConfigBackupError::NotAHub { .. } | ConfigBackupError::NoTar => {
-                Self::PreconditionFailed { message }
+                Self::NotReady { message }
             }
             ConfigBackupError::Rolling { .. } => Self::Device { message },
         }
@@ -542,7 +603,7 @@ impl From<crate::hub::rollback::RollbackError> for Error {
             RollbackError::Local { error, .. } => Self::Io(error),
             e if e.flash_changed() => Self::Device { message },
             RollbackError::Command { .. } | RollbackError::Mismatch(_) => Self::Device { message },
-            _ => Self::PreconditionFailed { message },
+            _ => Self::NotReady { message },
         }
     }
 }
@@ -557,7 +618,7 @@ impl From<crate::hub::restore_stock::RestoreError> for Error {
                 changed: Changed::Nothing,
             } => error.into(),
             RestoreError::Local { error, .. } => Self::Io(error),
-            e if e.changed() == Changed::Nothing => Self::PreconditionFailed { message },
+            e if e.changed() == Changed::Nothing => Self::NotReady { message },
             _ => Self::Device { message },
         }
     }
@@ -571,16 +632,16 @@ impl From<crate::hub::setup_restore::RestoreError> for Error {
             RestoreError::Ssh(ssh) => ssh.into(),
             RestoreError::Local { error, .. } => Self::Io(error),
             RestoreError::BackupFirst(backup) => match Self::from(backup) {
-                Self::PreconditionFailed { .. } => Self::PreconditionFailed { message },
+                Self::NotReady { .. } => Self::NotReady { message },
                 Self::Device { .. } => Self::Device { message },
                 other => other,
             },
             RestoreError::NotASetupBackup { .. }
             | RestoreError::OtherHub { .. }
             | RestoreError::NoHarmonyNg { .. }
-            | RestoreError::Room { .. } => Self::PreconditionFailed { message },
+            | RestoreError::Room { .. } => Self::NotReady { message },
             RestoreError::NotSent | RestoreError::Extract { .. } => Self::Device { message },
-            RestoreError::NotBack { .. } => Self::VerificationFailed { message },
+            RestoreError::NotBack { .. } => Self::CheckFailed { message },
         }
     }
 }
@@ -593,7 +654,7 @@ impl From<crate::hub::deploy::DeployError> for Error {
             DeployError::Ssh(ssh) => ssh.into(),
             DeployError::Local { error, .. } => Self::Io(error),
             DeployError::Backup(backup) => match Self::from(backup) {
-                Self::PreconditionFailed { .. } => Self::PreconditionFailed { message },
+                Self::NotReady { .. } => Self::NotReady { message },
                 Self::Device { .. } => Self::Device { message },
                 other => other,
             },
@@ -604,11 +665,11 @@ impl From<crate::hub::deploy::DeployError> for Error {
             | DeployError::NoPlatform { .. }
             | DeployError::PlatformUnread
             | DeployError::PlatformDiffers { .. }
-            | DeployError::SystemDiffers { .. } => Self::PreconditionFailed { message },
+            | DeployError::SystemDiffers { .. } => Self::NotReady { message },
             DeployError::NotAllDeployed { .. } | DeployError::EndedEarly { .. } => {
                 Self::Device { message }
             }
-            DeployError::ServicesNotBack { .. } => Self::VerificationFailed { message },
+            DeployError::ServicesNotBack { .. } => Self::CheckFailed { message },
         }
     }
 }
@@ -633,6 +694,46 @@ mod tests {
         serde_json::from_str::<serde_json::Value>("{").expect_err("invalid JSON")
     }
 
+    fn busy() -> Error {
+        Error::DeviceBusy {
+            reason: "another run holds device unit-1".to_owned(),
+        }
+    }
+
+    fn unmet() -> Error {
+        Error::PreconditionFailed {
+            unmet: Message::new("hub.wifi_down"),
+        }
+    }
+
+    fn mismatch() -> Error {
+        Error::VerificationFailed {
+            mismatch: Message::new("backup.checksum_differs").with("name", "mtd4"),
+        }
+    }
+
+    fn interrupted() -> Error {
+        Error::Interrupted {
+            reason: "cancelled".to_owned(),
+        }
+    }
+
+    fn cancelled() -> Error {
+        Error::Cancelled {
+            reason: "the user cancelled prompt plug".to_owned(),
+        }
+    }
+
+    /// Wraps an error the way the engine does for a step, without redaction.
+    fn in_step(error: Error) -> Error {
+        let mut report = error.report();
+        report.step = Some("stock_backup".to_owned());
+        Error::StepFailed {
+            text: format!("step stock_backup: {error}"),
+            report,
+        }
+    }
+
     #[test]
     fn exit_codes_are_stable() {
         let invalid = Error::InvalidArguments {
@@ -649,6 +750,12 @@ mod tests {
         assert_eq!(missing.exit_code(), 3);
         assert_eq!(io.exit_code(), 4);
         assert_eq!(json.exit_code(), 5);
+        assert_eq!(busy().exit_code(), 8);
+        assert_eq!(unmet().exit_code(), 9);
+        assert_eq!(mismatch().exit_code(), 10);
+        assert_eq!(interrupted().exit_code(), 11);
+        assert_eq!(cancelled().exit_code(), 17);
+        assert_eq!(in_step(mismatch()).exit_code(), 10);
     }
 
     #[test]
@@ -666,6 +773,26 @@ mod tests {
         assert_eq!(missing.kind(), "not_implemented");
         assert_eq!(io.kind(), "io");
         assert_eq!(json.kind(), "json");
+        assert_eq!(busy().kind(), "device_busy");
+        assert_eq!(unmet().kind(), "precondition_failed");
+        assert_eq!(mismatch().kind(), "verification_failed");
+        assert_eq!(interrupted().kind(), "interrupted");
+        assert_eq!(cancelled().kind(), "cancelled");
+        assert_eq!(in_step(interrupted()).kind(), "interrupted");
+    }
+
+    #[test]
+    fn a_step_error_adds_the_step_to_the_json_report() {
+        let error = in_step(mismatch());
+
+        assert_eq!(
+            error.report().to_json().expect("report serializes"),
+            r#"{"kind":"verification_failed","message":"backup.checksum_differs (name=\"mtd4\")","exit_code":10,"step":"stock_backup"}"#
+        );
+        assert_eq!(
+            error.to_string(),
+            r#"step stock_backup: verification failed: backup.checksum_differs (name="mtd4")"#
+        );
     }
 
     #[test]
@@ -725,7 +852,7 @@ mod tests {
                     fingerprint: text(),
                 },
                 "ssh_authentication",
-                4,
+                14,
             ),
             (
                 Error::HostKeyChanged {
