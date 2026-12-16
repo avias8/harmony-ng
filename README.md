@@ -262,7 +262,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 - **Rust device core & CLI**: [`app/core`](app/core/src/lib.rs) and [`app/cli`](app/cli/src/main.rs) implement USB HID, `russh` SSH, root, stock backup + native-only local TAR (`stock_export.rs`), kernel 6.18 switch/rollback, deploy, restore-stock, `reset-auth`, and signed release verification.
 - **GPUI, Apple & MCP clients**: [`app/desktop`](app/desktop/README.md) (Setup `0.60.0` & Companion), `app/gpui-ios`, `app/apple-shared`, `app/macos-companion`, `app/tvos`, `app/watchos`, `app/visionos`, `app/input-editor`, `app/remotes`, `app/device-library`, `app/shell`, and [`app/mcp`](app/mcp/README.md).
-- **Web UI & Android**: Packed Norwegian locales ([`pack_locales.mjs`](build/pack_locales.mjs), [`check_browser_size.py`](build/check_browser_size.py)), responsive idle activity launcher, shared map-identity guard ([`map_guard.mjs`](web-shared/map_guard.mjs)), and network pairing / plugin library screens in `frontend/` and `android-app/`.
+- The [Svelte Hub UI](app/ui/README.md) provides the activity launcher, network pairing, plugin library and eight languages. The fork uses GPUI for native Android development.
 - **Host tooling**: [`backup_stock.py`](tools/backup_stock.py), [`backup_stock_native.py`](tools/backup_stock_native.py), `--start-fresh` / `--import-stock-setup` in [`deploy_hub.py`](build/deploy_hub.py), offline remote-backup icon extraction in [`harmony_firmware.py`](tools/harmony_firmware.py), PS3 BD migration in [`migrate_hub_configs.py`](tools/migrate_hub_configs.py), and [`review_daemon_update.py`](tools/review_daemon_update.py) / [`daemon_transaction.sh`](tools/daemon_transaction.sh).
 
 <p align="center">
