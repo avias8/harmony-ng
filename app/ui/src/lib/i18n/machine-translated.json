@@ -2480,7 +2480,13 @@
     "input_switching.save",
     "input_switching.saved",
     "input_switching.invalid",
-    "input_switching.failed"
+    "input_switching.failed",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "es": [
     "terms.activity",
@@ -4964,7 +4970,13 @@
     "input_switching.save",
     "input_switching.saved",
     "input_switching.invalid",
-    "input_switching.failed"
+    "input_switching.failed",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "fr": [
     "terms.activity",
@@ -7449,7 +7461,13 @@
     "input_switching.save",
     "input_switching.saved",
     "input_switching.invalid",
-    "input_switching.failed"
+    "input_switching.failed",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "it": [
     "terms.activity",
@@ -9933,7 +9951,13 @@
     "input_switching.save",
     "input_switching.saved",
     "input_switching.invalid",
-    "input_switching.failed"
+    "input_switching.failed",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "nl": [
     "terms.activity",
@@ -12418,7 +12442,13 @@
     "input_switching.save",
     "input_switching.saved",
     "input_switching.invalid",
-    "input_switching.failed"
+    "input_switching.failed",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "nb": [
     "terms.activity",
@@ -15002,7 +15032,13 @@
     "input_switching.save",
     "input_switching.saved",
     "input_switching.invalid",
-    "input_switching.failed"
+    "input_switching.failed",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "nn": [
     "terms.activity",
@@ -17586,6 +17622,12 @@
     "input_switching.save",
     "input_switching.saved",
     "input_switching.invalid",
-    "input_switching.failed"
+    "input_switching.failed",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ]
 }
