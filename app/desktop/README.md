@@ -266,11 +266,11 @@ the workflow. From `app/desktop`, run the following. The script verifies the dow
 against its pinned SHA-256 before unpacking `Hub files` and `Remote files`.
 
 ```sh
-gh release download setup-runtime-v4.0.2 --repo avias8/harmony-ng --pattern setup-runtime-v4.0.2.zip
+gh release download setup-runtime-v4.0.5 --repo avias8/harmony-ng --pattern setup-runtime-v4.0.5.zip
 python3 -B scripts/windows_release.py photos --folder target/remote-photos
 export HNG_REMOTE_PHOTOS="$PWD/target/remote-photos"
 cargo build --release --features owner-setup,companion --bins --locked
-python linux/package.py package setup-runtime-v4.0.2.zip
+python linux/package.py package setup-runtime-v4.0.5.zip
 linux/check-packages.sh target/downloads
 ```
 
@@ -644,7 +644,7 @@ cargo build --release  # target/release/harmony-ng-setup(.exe), no console windo
 ### macOS
 
 For a local universal owner build, use the pinned setup runtime directory
-containing `setup-runtime-v4.0.2.zip`, Xcode and Python 3.11 or later.
+containing `setup-runtime-v4.0.5.zip`, Xcode and Python 3.11 or later.
 Run the following from `app/desktop` with both Rust Mac targets installed.
 Leave signing credentials unset for an ad hoc local build.
 

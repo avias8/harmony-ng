@@ -266,7 +266,7 @@ fn execute(action: &str, expected: &str) -> Result<Handset> {
                 state: State::Installed,
                 model: checked.model,
                 token: checked.token,
-                stock_version: None,
+                ..Handset::default()
             });
         }
         if !expected.is_empty() && expected != checked.token {
@@ -287,7 +287,7 @@ fn execute(action: &str, expected: &str) -> Result<Handset> {
                         state: State::Installed,
                         model: approved.model,
                         token: approved.token,
-                        stock_version: None,
+                        ..Handset::default()
                     })
                 }
                 Err("changed") => return Err("changed"),
@@ -300,6 +300,6 @@ fn execute(action: &str, expected: &str) -> Result<Handset> {
         state: State::Update,
         model: result.model,
         token: result.token,
-        stock_version: None,
+        ..Handset::default()
     })
 }

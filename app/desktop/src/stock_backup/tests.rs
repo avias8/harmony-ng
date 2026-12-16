@@ -656,7 +656,7 @@ fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
     );
 }
 
-#[cfg(all(debug_assertions, target_os = "macos"))]
+#[cfg(all(debug_assertions, target_os = "macos", desktop_owner))]
 #[test]
 fn consent_and_install_stay_separate_across_window_and_display_changes() {
     use gpui::VisualTestContext;
@@ -722,7 +722,7 @@ fn consent_and_install_stay_separate_across_window_and_display_changes() {
         }
         assert!(install.bottom() <= px(height) && stop.bottom() <= px(height));
         assert!(!install.intersects(&stop) && !install.intersects(&start));
-        assert!(!install.intersects(&allow));
+        assert!(!install.intersects(&allow), "{width}x{height} {install:?} {allow:?}");
         screen.simulate_keystrokes("enter enter");
         win.update(&mut app, |v, w, cx| {
             v.on_submit(&Submit, w, cx);

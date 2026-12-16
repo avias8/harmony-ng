@@ -22,6 +22,7 @@ use hng_core::hub::backup;
 use hng_core::hub::config_backup;
 use hng_core::hub::deploy::{self, StockSetup};
 use hng_core::hub::reset_auth::{self, ResetAction, ResetAuthError};
+use hng_core::hub::readiness::{self, Snapshot};
 use hng_core::hub::restore_stock;
 use hng_core::hub::rollback::{self, RollbackError};
 use hng_core::hub::setup_restore::{self, RestoreError};
@@ -104,6 +105,10 @@ pub struct HubInfo {
     pub kernel: String,
     /// Harmony-NG's version; `None` when it is not installed.
     pub version: Option<String>,
+    /// Its memory, storage, services and radios, when it runs the 6.18 system.
+    pub health: Option<Snapshot>,
+    /// Why this release does not fit on it now.
+    pub no_room: Option<String>,
 }
 
 impl HubInfo {
@@ -206,6 +211,8 @@ pub fn look(
             platform: "v4".into(),
             kernel: "6.18.65-harmony".to_owned(),
             version: Some("4.0.0".to_owned()),
+            health: Some(simulated_health("4.0.0", false)),
+            no_room: None,
         });
     }
     #[cfg(desktop_owner)]
@@ -245,6 +252,13 @@ pub fn look(
     };
     let tag = config_backup::hub_tag(&mut session)
         .map_err(|e| Stop::new("The Hub did not answer", format!("{e}.")))?;
+    // For the screen: the update itself reads them again and stops on an error.
+    let health = (mode == Mode::Current)
+        .then(|| Snapshot::read(&mut session).ok())
+        .flatten();
+    let no_room = health
+        .as_ref()
+        .and_then(|health| no_room(&mut session, health).ok().flatten());
     Ok(HubInfo {
         #[cfg(desktop_owner)]
         access: Some(setup),
@@ -255,7 +269,54 @@ pub fn look(
         platform,
         kernel,
         version,
+        health,
+        no_room,
     })
+}
+
+/// A 32 MB Hub as the simulation shows it.
+pub(crate) fn simulated_health(version: &str, bluetooth: bool) -> Snapshot {
+    let space = |total_kb, free_kb| readiness::Space { total_kb, free_kb };
+    Snapshot {
+        version: Some(version.to_owned()),
+        mem_total_kb: Some(27_476),
+        mem_available_kb: Some(11_316),
+        swap_total_kb: Some(6_868),
+        swap_free_kb: Some(6_100),
+        space: [
+            ("/tmp".to_owned(), space(13_736, 13_500)),
+            ("/data".to_owned(), space(22_528, 3_276)),
+            ("/cache".to_owned(), space(22_528, 3_276)),
+        ]
+        .into(),
+        services: ["hub_daemon", "hub_rf"]
+            .into_iter()
+            .chain(bluetooth.then_some("hub_btstack"))
+            .map(str::to_owned)
+            .collect(),
+        hci0: bluetooth,
+        ..Snapshot::default()
+    }
+}
+
+/// Whether this release fits on the Hub as it is now. Only reads.
+fn no_room(session: &mut dyn Remote, health: &Snapshot) -> Result<Option<String>, Stop> {
+    let Some(folder) = backup::harmony_folder() else {
+        return Ok(None);
+    };
+    match readiness::room(session, &deploy::Payload::in_folder(&folder), health) {
+        Ok(_) => Ok(None),
+        Err(readiness::RoomError::Blocked(why)) => Ok(Some(format!("{why}."))),
+        Err(readiness::RoomError::Ssh(e)) => Err(install::ssh_stop(&e)),
+        Err(error @ readiness::RoomError::Local { .. }) => Err(install::files_stop(error.to_string())),
+    }
+}
+
+fn room_stop(why: String) -> Stop {
+    Stop::new(
+        "The Hub isn’t ready for this update",
+        format!("{why} Nothing on the Hub was changed."),
+    )
 }
 
 fn backup_path(_folder: &Path) -> Option<PathBuf> {
@@ -467,9 +528,15 @@ pub fn run(
         Phase::SystemUpdate => update_system(target, progress),
         Phase::Update => update_harmony(target, progress),
         Phase::Check => {
-            let checked = install::check_at(&target.address, target.job == Job::Update)?;
+            let mut checked = install::check_at(&target.address, target.job == Job::Update)?;
             if target.job == Job::Update {
                 verify_fork(target)?;
+                // A radio that does not start is said, and does not undo a verified update.
+                if let Ok(health) = target.connect().and_then(|(mut session, _)| {
+                    Snapshot::read(&mut session).map_err(|e| install::ssh_stop(&e))
+                }) {
+                    checked.summary = with_radios(&checked.summary, &health);
+                }
             }
             Ok(checked)
         }
@@ -482,6 +549,18 @@ pub fn run(
             format!("\"{}\" belongs to the install.", other.title()),
         )),
     }
+}
+
+fn with_radios(summary: &str, health: &Snapshot) -> String {
+    let remotes = if health.running("hub_rf") {
+        "remote radio running"
+    } else {
+        "remote radio not running yet"
+    };
+    format!(
+        "{summary}, {remotes}, Bluetooth: {}",
+        health.bluetooth().to_lowercase()
+    )
 }
 
 #[cfg(desktop_owner)]
@@ -576,6 +655,15 @@ fn reach(target: &Target) -> Result<Ran, Stop> {
         {
             return Err(Stop::new("This Hub cannot use this upgrade", reason));
         }
+        if let Some(why) = info.no_room {
+            return Err(room_stop(why));
+        }
+        if info.health.is_none() {
+            return Err(Stop::new(
+                "The Hub’s memory and storage couldn’t be read",
+                "Nothing was changed. Check the Hub’s connection and try again.",
+            ));
+        }
     }
     if matches!(target.job, Job::RestoreStock { .. }) {
         return match info.mode {
@@ -622,11 +710,24 @@ fn back_up_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
+    let dir = writable_backups(&setup.folder)?;
+    if target.job == Job::Update {
+        progress("saving the Hub's logs on this computer".to_owned());
+        // The restart can lose them. A Hub that cannot give them can still be updated.
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let _ = readiness::save_evidence(
+            &mut session,
+            &dir.join("private-logs"),
+            &format!("hub-before-update-{seconds}.txt"),
+        );
+    }
     progress("copying to this computer".to_owned());
     let done = config_backup::back_up(
         &mut session,
         &config_backup::Request {
-            dir: writable_backups(&setup.folder)?,
+            dir,
             busybox: backup::find_stock_busybox(Some(&setup.folder)),
         },
         &mut |bytes| progress(format!("{} KB copied", bytes / 1024)),
@@ -752,6 +853,12 @@ fn update_harmony(target: &Target, progress: &mut dyn FnMut(String)) -> Result<R
     let (mut session, setup) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
+    }
+    // Again now: the system update or the Hub itself may have used memory or storage since.
+    progress("checking memory and storage".to_owned());
+    let health = Snapshot::read(&mut session).map_err(|e| install::ssh_stop(&e))?;
+    if let Some(why) = no_room(&mut session, &health)? {
+        return Err(room_stop(why));
     }
     let payload = deploy::Payload::in_folder(&setup.folder);
     let request = deploy::Request {
@@ -1070,6 +1177,10 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
     let mut ran = Ran::done(summary);
     if phase == Phase::Check {
         ran = install::check_simulated(&target.address);
+        if target.job == Job::Update {
+            let health = simulated_health(install::preview_version(), true);
+            ran.summary = with_radios(&ran.summary, &health);
+        }
     }
     Ok(ran)
 }
@@ -1136,6 +1247,8 @@ mod tests {
             platform: "v4".into(),
             kernel: String::new(),
             version: Some(install::preview_version().into()),
+            health: None,
+            no_room: None,
         };
         let release = Some(install::preview_version());
         assert!(hub.upgrade_issue(Backend::Usb, release).is_some());

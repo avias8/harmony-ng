@@ -150,7 +150,8 @@ def stage_desktop(temp, version, hub, remote):
     (temp / "scripts").mkdir()
     (temp / "assets").mkdir()
     shutil.copyfile(DESKTOP / "Cargo.toml", temp / "Cargo.toml")
-    (temp / "assets/hub-version.txt").write_bytes(f"{version}\n".encode())
+    for kind in ("hub", "remote"):
+        (temp / f"assets/{kind}-version.txt").write_bytes(f"{version}\n".encode())
     for kind, pair, module, field in (("hub", hub, "package_setup.py", "HUB_SHA"),
                                       ("remote", remote, "upgrade_runtime.py", "REMOTE_SHA")):
         raw, files = pair

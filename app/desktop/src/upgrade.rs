@@ -85,7 +85,7 @@ impl Guide {
         format!(
             "{} · {}",
             self.updated.join(", "),
-            install::preview_version()
+            install::remote_version()
         )
     }
 }
@@ -155,10 +155,12 @@ impl Setup {
     ) -> AnyElement {
         let version = install::preview_version();
         let current = info.version.as_deref().unwrap_or("Unknown");
-        let issue=match info.mode {
-            Mode::Stock=>Some("This Hub runs Logitech software. Return to the start screen and choose Set up Hub."),
-            Mode::OldLayout=>Some("This Hub uses the older partition layout. This guided upgrade cannot migrate it."),
-            Mode::Current=>info.upgrade_issue(self.backend,self.maintain.release.as_deref()),
+        let issue: Option<SharedString> = match info.mode {
+            Mode::Stock=>Some("This Hub runs Logitech software. Return to the start screen and choose Set up Hub.".into()),
+            Mode::OldLayout=>Some("This Hub uses the older partition layout. This guided upgrade cannot migrate it.".into()),
+            Mode::Current=>info.upgrade_issue(self.backend,self.maintain.release.as_deref())
+                .map(SharedString::from)
+                .or_else(|| info.no_room.clone().map(SharedString::from)),
         };
         let versions = if issue.is_some() || cfg!(target_os = "android") {
             format!("Hub {current}  ·  Setup includes {version}")
@@ -167,7 +169,7 @@ impl Setup {
         };
         let mut body = div().flex().flex_col().gap_2()
             .child(status_chip(theme::primary(), &versions, false));
-        if let Some(reason) = issue {
+        if let Some(reason) = issue.clone() {
             body = body.child(notice_card(theme::warning(), "Upgrade unavailable", reason));
         } else {
             body = body
@@ -184,8 +186,11 @@ impl Setup {
                 .child(item(
                     "3",
                     "Match your remotes",
-                    "Update touchscreens by USB and test your buttons.",
+                    "This step leaves touchscreens as they are. You can check them next.",
                 ));
+        }
+        if let Some(health) = &info.health {
+            body = body.child(self.hub_details(health, cx));
         }
         step_layout(
             self.narrow,
@@ -221,6 +226,54 @@ impl Setup {
                 )),
         )
         .into_any_element()
+    }
+
+    /// What the Hub reported, and the summary to share. Closed until asked for.
+    fn hub_details(
+        &self,
+        health: &hng_core::hub::readiness::Snapshot,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let text = health.text(env!("CARGO_PKG_VERSION"));
+        let open = self.maintain.details;
+        let mut view = div().flex().flex_col().gap_2().child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(secondary_button(
+                    "hub-details",
+                    if open { "Hide Hub details" } else { "View Hub details" },
+                    cx,
+                    |this, _, cx| {
+                        this.maintain.details = !this.maintain.details;
+                        cx.notify();
+                    },
+                ))
+                .child(secondary_button(
+                    "hub-copy-diagnostic",
+                    "Copy diagnostic details",
+                    cx,
+                    move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+                    },
+                )),
+        );
+        if open {
+            let mut rows = div().flex().flex_col().gap_1().text_size(px(13.));
+            for (label, value) in health.rows() {
+                rows = rows.child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_4()
+                        .child(div().text_color(theme::text_variant()).child(label))
+                        .child(value),
+                );
+            }
+            view = view.child(rows);
+        }
+        view.into_any_element()
     }
 
     pub(super) fn enter_upgrade(&mut self, cx: &mut Context<Self>) {
@@ -364,9 +417,9 @@ impl Setup {
                                 "upgrade-usb",
                                 "Touchscreen with Harmony-NG",
                                 if cfg!(target_os = "android") {
-                                    format!("Back up and install avias8 {version} over USB Ethernet with your existing owner key.")
+                                    format!("Back up and install avias8 {} over USB Ethernet with your existing owner key.", install::remote_version())
                                 } else {
-                                    format!("Back up and install avias8 {version} over USB. Use the computer with the remote’s owner key.")
+                                    format!("Back up and install avias8 {} over USB. Use the computer with the remote’s owner key.", install::remote_version())
                                 },
                                 cx,
                                 |this, _, cx| this.open_handset(cx),
@@ -410,6 +463,8 @@ mod tests {
             platform: "v4".into(),
             kernel: String::new(),
             version: Some("4.0.0".into()),
+            health: None,
+            no_room: None,
         };
         let mut result = install::check_simulated(address).installed.unwrap();
         let mut guide = Guide::new(&info, &result).unwrap();

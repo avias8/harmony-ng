@@ -125,6 +125,33 @@ sudo networksetup -setdhcp "RNDIS/Ethernet Gadget"
 
 ---
 
+### If 192.168.2.x is already in use
+
+The remote always uses `192.168.2.1`, and Setup cannot move it to another range before
+Harmony-NG is installed. Setup stops before any change when another connection of the computer uses
+`192.168.2.0/24`, or when a VPN or route would send `192.168.2.1` elsewhere. Disconnect that
+connection for the installation, or change the other network's range. Setup never changes
+addresses, routes, Wi-Fi or Ethernet itself.
+
+### How Setup finds the remote's connection
+
+An answer at `192.168.2.1` proves nothing: many modems and routers use it. Setup first finds the
+network interface that belongs to the USB device, then binds the SSH socket to it
+(`app/core/src/remote/usb_net.rs`), and the saved host identity is still checked after that.
+
+| System | Interface tied to the USB device by | Socket bound by |
+| --- | --- | --- |
+| macOS | I/O Registry parent of the network interface (`usb_macos.rs`) | `IP_BOUND_IF` and the local address |
+| Linux | sysfs parent of the network interface | local address, after a route check |
+| Windows | `PnPInstanceID` of the network connection in the registry (`usb_windows.rs`) | local address, after a route check |
+
+The shared decision (`choose_interface`) takes the hardware match as one flag (`remote_usb`), so a
+Wi-Fi or Ethernet adapter with a `192.168.2.x` address is a conflict, never the remote. On Windows,
+Setup also looks for the remote among the present USB devices. When it is there without a network
+adapter, for example bound as a USB Serial Device, Setup asks for the network driver.
+
+---
+
 ## 3. Verifying Connectivity
 
 ### Test Ping:

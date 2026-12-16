@@ -85,8 +85,11 @@ foreach ($path in ($env:HNG_CHECK_FILES -split "\n")) {
     subprocess.run([tool, "-NoProfile", "-NonInteractive", "-Command", script], env=env, check=True, timeout=60)
 
 
-def check(folder):
+def check(folder, full=False):
+    """`full` is the download that also converts factory Hubs and touchscreens."""
     name = f"Harmony-NG-Setup-{setup.VERSION}-windows-x64"
+    if full:
+        name = f"Harmony-NG-Setup-{setup.VERSION}-build{setup.mac_build()}-windows-x64-unsigned"
     archive = folder / f"{name}.zip"
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if (folder / f"{name}.zip.sha256").read_bytes() != f"{digest}  {archive.name}\n".encode():
@@ -104,11 +107,12 @@ def check(folder):
     with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory() as tmp:
         if sorted(z.namelist()) != sorted(f"{name}/{p}" for p in files) or z.testzip():
             raise ValueError("Unexpected ZIP contents")
-        if z.read(f"{name}/Start Here.txt").decode("utf8").replace("\r\n", "\n") != setup.owner_guide():
+        if z.read(f"{name}/Start Here.txt").decode("utf8").replace("\r\n", "\n") != (
+                setup.full_guide(mac=False) if full else setup.owner_guide()):
             raise ValueError("Missing or incorrect owner key and unsigned preview notices")
         if z.read(f"{name}/LICENSE") != (setup.DESKTOP.parents[1] / "LICENSE").read_bytes():
             raise ValueError("Missing or altered project license")
-        verify_public_setup(z.read(f"{name}/{exes[0]}"))
+        (verify_photos if full else verify_public_setup)(z.read(f"{name}/{exes[0]}"))
         for p, expected in pins.items():
             if hashlib.sha256(z.read(f"{name}/Hub files/{p}")).hexdigest() != expected:
                 raise ValueError(f"Wrong payload at {p}")
@@ -128,11 +132,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["plan", "photos", "check"])
     parser.add_argument("--folder", type=Path, default=Path("download"))
+    parser.add_argument("--full", action="store_true", help="check the full Setup download")
     args = parser.parse_args()
     if args.action == "photos":
         stage_photos(args.folder.resolve())
         raise SystemExit(0)
-    result = plan(os.environ["GITHUB_REF"]) if args.action == "plan" else check(args.folder)
+    result = plan(os.environ["GITHUB_REF"]) if args.action == "plan" else check(args.folder, args.full)
     for key, value in result.items():
         print(f"{key}={value}")
         if os.getenv("GITHUB_OUTPUT"):

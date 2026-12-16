@@ -495,6 +495,8 @@ impl Setup {
                 platform: String::new(),
                 kernel: String::new(),
                 version: None,
+                health: None,
+                no_room: None,
             };
             self.hub_found(Ok((info, (vec![], vec![], vec![], None))), cx);
         }

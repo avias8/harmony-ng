@@ -21,7 +21,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.60.0</string>
 	<key>CFBundleVersion</key>
-	<string>12</string>
+	<string>14</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -29,6 +29,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Harmony-NG Setup talks to your Harmony Hub on this network to install, update and recover it.</string>
+	<string>Harmony-NG Setup talks to your Harmony Hub on this network and to a touchscreen remote on its USB network to install, update and recover them.</string>
 </dict>
 </plist>

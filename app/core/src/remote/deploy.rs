@@ -357,6 +357,18 @@ pub fn remote_hashes<R: Remote>(ssh: &mut R) -> Result<HashMap<String, String>, 
     Ok(map)
 }
 
+/// How many of the bundle's files the remote already has, and of how many.
+pub fn matching_files(
+    bundle: &Bundle,
+    hashes: &HashMap<String, String>,
+) -> Result<(usize, usize), &'static str> {
+    let mut same = 0;
+    for file in &bundle.files {
+        same += usize::from(hashes.get(&file.remote) == Some(&local_md5(&file.local)?));
+    }
+    Ok((same, bundle.files.len()))
+}
+
 fn local_md5(path: &Path) -> Result<String, &'static str> {
     Ok(md5_hex(&fs::read(path).map_err(|_| "bundle")?))
 }

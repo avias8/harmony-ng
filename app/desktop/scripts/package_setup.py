@@ -18,9 +18,10 @@ DESKTOP = Path(__file__).resolve().parents[1]
 RELEASE = DESKTOP / "target/release"
 VERSION = tomllib.loads((DESKTOP / "Cargo.toml").read_text("utf8"))["package"]["version"]
 HUB_VERSION = (DESKTOP / "assets/hub-version.txt").read_text("ascii").strip()
+REMOTE_VERSION = (DESKTOP / "assets/remote-version.txt").read_text("ascii").strip()
 HUB_URL = (f"https://github.com/avias8/harmony-ng/releases/download/hub-v{HUB_VERSION}/"
            f"harmony-hub-v{HUB_VERSION}.zip")
-HUB_SHA = "b5f837ded4f04d8d2ac54fc436016550e70a5eaef80efd51a1a952fad08e9b57"
+HUB_SHA = "27ea55d037fbc636e817e7c10e71de4714d9bd983cd389b51cf02a2d3ecd3e35"
 APP = "Harmony-NG Setup"
 MAC_EXE = Path(APP + ".app/Contents/MacOS/harmony-ng-setup")
 WIN_EXE = Path(APP + ".exe")
@@ -62,7 +63,7 @@ def copy_app(folder, mac):
         raise ValueError("Update macos/Info.plist to match Cargo.toml")
 
 
-def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner_setup=False):
+def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner_setup=False, full=False):
     dest = work / "extracted"
     dest.mkdir()
     root = dest / name
@@ -79,7 +80,9 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
     for var in ("HARMONY_NG_FOLDER", "HNG_STOCK_BUSYBOX"):
         env.pop(var, None)
     check = [root / (MAC_EXE if mac else WIN_EXE), "--check-bundle"]
-    if owner_setup:
+    if full:
+        check.append("--require-stock-hub")
+    elif owner_setup:
         check.append("--require-owner-setup")
     elif upgrade_only:
         check.append("--require-upgrade-only")
@@ -98,7 +101,7 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
         raise RuntimeError("Setup accepted a different Hub RF binary")
     rf.write_bytes(original)
     helper = root / "Hub files/tools/bin/busybox"
-    if owner_setup:
+    if owner_setup or full:
         damaged = bytearray(helper.read_bytes())
         damaged[-1] ^= 1
         helper.write_bytes(damaged)
@@ -113,7 +116,7 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
 def upgrade_guide(label="Unsigned preview"):
     return (
         f"Harmony-NG Setup {VERSION} for Windows x64 | {label}\n"
-        f"Includes the avias8 Hub and touchscreen updates for {HUB_VERSION}.\n\n"
+        f"Includes avias8 Hub software {HUB_VERSION} and touchscreen software {REMOTE_VERSION}.\n\n"
         "Only for existing Harmony-NG devices. This cannot convert Logitech firmware.\n"
         "Use a spare v4 Hub on Harmony-NG 4.x no newer than the included update.\n"
         "This build has not been validated on hardware. Windows may warn about the\n"
@@ -168,7 +171,7 @@ def owner_guide(mac=False, target=None):
     )
     demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
     return f"""Harmony-NG Setup {VERSION} for {platform_label}
-Includes Hub and supported touchscreen software {HUB_VERSION} from avias8.
+Includes Hub software {HUB_VERSION} and touchscreen software {REMOTE_VERSION} from avias8.
 
 Before you start
   A Logitech Hub must already accept your owner key over SSH.
@@ -227,8 +230,85 @@ Image credits
 """
 
 
-def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False, target_arch=None,
-            remote_data=None):
+def full_guide(mac=True):
+    """Start Here for the download that also sets up factory Hubs and touchscreens."""
+    if mac:
+        title = f"macOS (Apple silicon and Intel, build {mac_build()})"
+        signed = "Developer ID signed, not notarized. Keep macOS security settings enabled."
+        opening = """Keep Harmony-NG Setup.app, Hub files and Remote files together.
+  3. Control-click Harmony-NG Setup.app and choose Open. If macOS blocks it,
+     use System Settings > Privacy & Security > Open Anyway.
+  4. Allow Local Network access. Setup needs it to reach your Hub and remote."""
+        computer, untested = "Mac", "a physical Intel Mac"
+        driver = ""
+    else:
+        title = f"Windows x64 (build {mac_build()})"
+        signed = "Unsigned. Windows may warn about the publisher. Keep Windows protection on."
+        opening = """Keep Harmony-NG Setup.exe, Hub files and Remote files together.
+  3. Open Harmony-NG Setup.exe.
+  4. If Windows asks about network access, allow private networks only."""
+        computer, untested = "PC", "a second Windows PC"
+        driver = """
+  Windows may list a converted remote as a USB Serial Device. Setup then asks
+  for its network driver, USB Ethernet/RNDIS Gadget. Steps:
+  https://github.com/avias8/harmony-ng/blob/main/docs/RNDIS_AND_NETWORK_SETUP.md"""
+    return f"""Harmony-NG Setup {VERSION} for {title}
+{signed}
+
+Included software, each with its own version
+  Hub software          {HUB_VERSION}
+  Touchscreen software  {REMOTE_VERSION}
+  Updating a Hub never changes a touchscreen remote.
+
+Open Setup
+  1. Compare the ZIP's SHA-256 with the supplied checksum.
+  2. Extract the whole ZIP into a private, writable folder outside cloud sync.
+     {opening}
+
+Already running Harmony-NG on a Hub
+  Choose Upgrade Harmony-NG and enter the Hub's address. This works over Wi-Fi.
+  Use the {computer} account that set up the Hub, because it holds the owner key.
+  Setup checks memory and storage, saves a backup, installs {HUB_VERSION} and
+  confirms that the Hub runs it. Settings, pairings and plugins are kept.
+  Keep the Hub powered and the {computer} awake until Setup finishes.
+
+New Logitech Hub
+  Connect one Hub by USB data cable and choose Set up Hub. Setup saves a
+  verified backup before it replaces the Logitech firmware.
+
+Touchscreen remote (Elite, Ultimate, 950, Touch, Pro 2400)
+  Connect one charged remote by USB data cable. The remote uses a private USB
+  network, 192.168.2.x. If another network uses the same addresses, Setup
+  pauses and explains what to disconnect.{driver}
+  Remote stuck on the Harmony logo? Keep it plugged in. Don't factory reset it.
+  Choose View connection details. This only reads, and tells you the next step.
+  Copy diagnostic details leaves out keys, passwords and serial numbers.
+
+Not yet tested on hardware
+  This build passed automated and simulated tests only. It has not been run
+  against a 32 MB Hub, a Harmony Elite or {untested}.
+
+Keep every Hub files/backups folder when you move or replace this download.
+Never share keys, backups or pairing codes.
+
+Guide: https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md
+Releases: https://github.com/avias8/harmony-ng/releases
+
+Image credits
+  Harmony handset images from Logitech Harmony support. Smart Control product
+  photograph from Newegg. PS3 Bluetooth remote photo by Evan-Amos. These images
+  are credited separately from the project's software license.
+  https://github.com/avias8/harmony-ng/blob/69616092/app/gpui-ios/README.md#product-images
+"""
+
+
+def mac_build():
+    """One build number for the Mac and Windows downloads of the same source."""
+    return plistlib.loads((DESKTOP / "macos/Info.plist").read_bytes())["CFBundleVersion"]
+
+
+def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False, full=False,
+            target_arch=None, remote_data=None):
     host = platform.system()
     arch = target_arch.lower() if (host == "Darwin" and target_arch) else platform.machine().lower()
     target = {("Windows", "amd64"): "windows-x64",
@@ -238,15 +318,20 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
     if not target:
         raise ValueError("Build on Windows x64 or macOS (arm64 or x86_64)")
     mac = target.startswith("macos")
-    if target == "macos-universal" and not owner_setup:
-        raise ValueError("Universal Setup requires --owner-setup")
+    if target == "macos-universal" and not (owner_setup or full):
+        raise ValueError("Universal Setup requires --owner-setup or --full")
+    if full and (owner_setup or signing or not upgrade_input):
+        raise ValueError("Full Setup is an unsigned or Mac download made from the verified runtime input")
     if owner_setup and not upgrade_input:
         raise ValueError("Owner Setup requires the verified Windows runtime input shared with Mac Setup")
-    if upgrade_input and ((mac and not owner_setup) or signing):
+    if upgrade_input and ((mac and not (owner_setup or full)) or signing):
         raise ValueError("Upgrade downloads require the unsigned Windows build")
     if signing and mac:
         raise ValueError("Windows signing requires a Windows x64 host")
     name = f"Harmony-NG-Setup-{VERSION}-{target}"
+    if full:
+        name = f"Harmony-NG-Setup-{VERSION}-build{mac_build()}-" + (
+            f"macOS-{target.removeprefix('macos-')}-unnotarized" if mac else f"{target}-unsigned")
     warning = ""
     if signing:
         name += "-local-test"
@@ -278,7 +363,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
                         raise ValueError("Expected both Intel and Apple silicon Setup slices")
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
+            full_guide(mac) if full else owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} and touchscreen {REMOTE_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"
@@ -310,7 +395,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
                 if file.is_file():
                     package_zip.write(file, file.relative_to(work))
         # The signed local test is an upgrade-only build. Prove it before it leaves scratch.
-        smoke_test(archive, work, name, mac, signing, bool(upgrade_input or signing), owner_setup)
+        smoke_test(archive, work, name, mac, signing, bool(upgrade_input or signing), owner_setup, full)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         checksum = work / (archive.name + ".sha256")
         checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")

@@ -73,6 +73,8 @@ pub struct MaintainStep {
     /// Why the look at the Hub failed.
     pub problem: Option<install::Stop>,
     pub info: Option<HubInfo>,
+    /// The Hub's figures are shown under the update's summary.
+    pub details: bool,
     /// The release this app brings.
     pub release: Option<String>,
     pub recovery: Option<Recovery>,
@@ -102,6 +104,7 @@ impl MaintainStep {
             looking: false,
             problem: None,
             info: None,
+            details: false,
             release: None,
             recovery: None,
             setup_backups: Vec::new(),
@@ -1831,6 +1834,19 @@ impl Setup {
             "update-newer" if backend == Backend::Simulated => {
                 if let Some(info) = self.maintain.info.as_mut() {
                     info.version = maintain::newer_preview_version();
+                }
+            }
+            "update-details" => self.maintain.details = true,
+            "update-no-room" if backend == Backend::Simulated => {
+                if let Some(info) = self.maintain.info.as_mut() {
+                    info.no_room = Some(
+                        hng_core::hub::readiness::Blocked::Memory {
+                            available_kb: 2_900,
+                            needed_kb: hng_core::hub::readiness::MIN_MEMORY_KB,
+                        }
+                        .to_string()
+                            + ".",
+                    );
                 }
             }
             "update-run" if self.backend == Backend::Simulated => self.start_job(cx),

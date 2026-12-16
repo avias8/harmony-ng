@@ -7,7 +7,7 @@
 | Your equipment | What to choose |
 | --- | --- |
 | Supported Logitech Hub that accepts this PC’s owner key | **Set up Hub** over a USB data cable. Confirm the target and Wi-Fi, choose whether to import devices and activities, then review the installation. Choose **Back up settings**, open the verified file location, then **Stop here** to keep the copy. Only **Continue installation** can proceed to firmware installation. |
-| Compatible v4 Hub already on Harmony-NG 4.x through 4.0.2 | **Upgrade Harmony-NG** over the same local network with the owner key. Choose **Manage a Hub** to skip firmware changes. |
+| Compatible v4 Hub already on Harmony-NG 4.x through 4.0.5 | **Upgrade Harmony-NG** over the same local network with the owner key. Choose **Manage a Hub** to skip firmware changes. |
 | Touchscreen already on Harmony-NG | **Update a remote** with the remote’s owner key, USB networking and OpenSSH Client. Hub installation never updates a remote. |
 | Companion or Smart Control | Pair and test buttons directly in **Remotes**. No touchscreen update is required. |
 
@@ -46,13 +46,15 @@ X.Y.Z is the **desktop** version from Cargo.toml and N is a positive integer. Re
 
 The build downloads one public runtime archive from a dedicated GitHub prerelease on the same fork. Prepare it once per firmware version on a trusted machine from the reviewed Hub and remote archives. Keep the output outside the repository. The preparation step checks both source hashes and emits a filtered Hub inventory and the pinned remote payload. Each build independently checks every name and hash. No firmware signing key is required on GitHub.
 
+A Hub release published only as a signed update needs its archive composed first. Put `hub_ota.tar.gz`, `manifest.json`, `manifest.json.sig` and the reviewed `harmony-hub-v4.0.2.zip` in `$source` and run `upgrade_runtime.py compose --source $source --output $source` (requires `cryptography`). It verifies the release signature, keeps the kernel, root file system and recovery tools of the reviewed archive, and prints the digest for `HUB_SHA`. Copy `hub-files.json` to `assets` after review.
+
 From the repository root, with `$source` containing both reviewed firmware ZIPs and `$dest` a clean output directory, run
 
 ```powershell
 python -B app/desktop/scripts/upgrade_runtime.py prepare --source $source --output $dest
 ```
 
-For 4.0.2 the expected asset is `setup-runtime-v4.0.2.zip` under `setup-runtime-v4.0.2`. After explicit owner approval for this input, attach it to a non-latest prerelease with that name. Clearly label it as a build input. Never upload the source installation archives, a working Hub folder, backups or signing material in its place. Publish this input before the first workflow run. Missing or altered inputs stop the build.
+The Hub and touchscreen packages have separate versions and digests. The runtime is named after its Hub version, and a Hub release never changes the touchscreen pin. For Hub 4.0.5 with touchscreen 4.0.2 the expected asset is `setup-runtime-v4.0.5.zip` under `setup-runtime-v4.0.5`. After explicit owner approval for this input, attach it to a non-latest prerelease with that name. Clearly label it as a build input. Never upload the source installation archives, a working Hub folder, backups or signing material in its place. Publish this input before the first workflow run. Missing or altered inputs stop the build.
 
 ## Local rehearsal
 
@@ -70,6 +72,16 @@ cargo clippy @flags --all-targets -- -D warnings
 cargo build @flags
 python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source $dest --output $download
 python -B app/desktop/scripts/windows_release.py check --folder $download
+```
+
+### Full Setup
+
+The download above needs existing owner access. To build the one that also converts factory Hubs and touchscreens, like the full Mac download with the same build number, leave out the `owner-setup` feature and use `--full`. No workflow builds or publishes it.
+
+```powershell
+cargo build --locked --release --manifest-path app/desktop/Cargo.toml
+python -B app/desktop/scripts/upgrade_runtime.py package --full --source $dest --output $download
+python -B app/desktop/scripts/windows_release.py check --full --folder $download
 ```
 
 ## Release checklist
