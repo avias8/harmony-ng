@@ -2748,6 +2748,33 @@ const nl: Catalog = {
     log_remote_connected: 'Bluetooth-afstandsbediening verbonden',
     log_remote_disconnected: 'Bluetooth-afstandsbediening losgekoppeld',
   },
+  ps3_remote: {
+    title: 'PS3-Blu-ray-afstandsbediening',
+    not_paired: 'Niet gekoppeld',
+    registered: 'Geregistreerd',
+    connected: 'Verbonden',
+    hint: 'Houd START en ENTER tegelijk ingedrukt tot het lampje knippert en kies dan Koppelen.',
+    keep_holding: 'Blijf START en ENTER ingedrukt houden bij de Hub.',
+    searching: 'Zoeken… {seconds} s',
+    checking: 'Registratie controleren…',
+    paired: 'PS3-Blu-ray-afstandsbediening gekoppeld.',
+    not_found:
+      'De Hub heeft de afstandsbediening niet gevonden. Houd START en ENTER ingedrukt tot het lampje knippert, houd hem dicht bij de Hub en probeer het opnieuw.',
+    no_profile: 'Zet de plug-in PS3 BD Remote aan bij Plug-ins en probeer het opnieuw.',
+    unsupported:
+      'Deze Hub heeft een Harmony-NG-versie met ondersteuning voor de PS3-Blu-ray-afstandsbediening nodig.',
+    failed: 'Kan de afstandsbediening niet bereiken: {error}',
+    forgotten: 'De afstandsbediening is vergeten.',
+    pair: 'PS3-afstandsbediening koppelen',
+    pair_again: 'Opnieuw koppelen',
+    forget: 'Vergeten',
+    forget_title: 'PS3-afstandsbediening vergeten?',
+    forget_message:
+      'De toetsen werken pas weer als je hem opnieuw koppelt. De toetstoewijzing blijft.',
+    keys: 'Toetsen van de PS3-afstandsbediening',
+    keys_hint:
+      'Pijlen, selecteren, terug, home, cijfers en kleurtoetsen volgen de afbeelding. Wijs de andere toetsen hier toe.',
+  },
   b25: {
     status: 'Afstandsbediening',
     not_paired: 'Niet gekoppeld',

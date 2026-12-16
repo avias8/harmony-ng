@@ -2727,6 +2727,33 @@ const it: Catalog = {
     log_remote_connected: 'Telecomando Bluetooth connesso',
     log_remote_disconnected: 'Telecomando Bluetooth disconnesso',
   },
+  ps3_remote: {
+    title: 'Telecomando Blu-ray PS3',
+    not_paired: 'Non associato',
+    registered: 'Registrato',
+    connected: 'Connesso',
+    hint: 'Tieni premuti START e ENTER insieme finché la luce lampeggia, poi scegli Associa.',
+    keep_holding: 'Continua a tenere premuti START e ENTER vicino all’Hub.',
+    searching: 'Ricerca… {seconds} s',
+    checking: 'Verifica della registrazione…',
+    paired: 'Telecomando Blu-ray PS3 associato.',
+    not_found:
+      'L’Hub non ha trovato il telecomando. Tieni premuti START e ENTER finché la sua luce lampeggia, tienilo vicino all’Hub e riprova.',
+    no_profile: 'Attiva il plugin PS3 BD Remote in Plugin, poi riprova.',
+    unsupported:
+      'Questo Hub richiede una versione di Harmony-NG con supporto per il telecomando Blu-ray PS3.',
+    failed: 'Impossibile raggiungere il telecomando: {error}',
+    forgotten: 'Il telecomando è stato dimenticato.',
+    pair: 'Associa telecomando PS3',
+    pair_again: 'Riprova l’associazione',
+    forget: 'Dimentica',
+    forget_title: 'Dimenticare il telecomando PS3?',
+    forget_message:
+      'I suoi tasti smettono di funzionare finché non lo associ di nuovo. L’assegnazione dei tasti resta.',
+    keys: 'Tasti del telecomando PS3',
+    keys_hint:
+      'Frecce, selezione, indietro, home, numeri e tasti colorati seguono l’immagine. Assegna qui gli altri tasti.',
+  },
   b25: {
     status: 'Telecomando',
     not_paired: 'Non associato',

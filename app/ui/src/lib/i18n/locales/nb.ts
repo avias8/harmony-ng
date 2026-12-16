@@ -2967,6 +2967,32 @@ const nb: Catalog = {
     sign_out: 'Logg ut',
     auth_off: 'Denne huben krever ikke innlogging.',
   },
+  ps3_remote: {
+    title: 'PS3 Blu-ray-fjernkontroll',
+    not_paired: 'Ikke paret',
+    registered: 'Registrert',
+    connected: 'Tilkoblet',
+    hint: 'Hold START og ENTER inne samtidig til lyset blinker, og velg deretter Par.',
+    keep_holding: 'Fortsett å holde START og ENTER nær huben.',
+    searching: 'Søker … {seconds} s',
+    checking: 'Sjekker registreringen …',
+    paired: 'PS3 Blu-ray-fjernkontrollen er paret.',
+    not_found:
+      'Huben fant ikke fjernkontrollen. Hold START og ENTER til lyset blinker, hold den nær huben, og prøv igjen.',
+    no_profile: 'Slå på utvidelsen PS3 BD Remote under Utvidelser, og prøv igjen.',
+    unsupported:
+      'Denne huben trenger en Harmony-NG-versjon med støtte for PS3 Blu-ray-fjernkontroll.',
+    failed: 'Kunne ikke nå fjernkontrollen: {error}',
+    forgotten: 'Fjernkontrollen ble glemt.',
+    pair: 'Par PS3-fjernkontroll',
+    pair_again: 'Prøv å pare igjen',
+    forget: 'Glem',
+    forget_title: 'Glemme PS3-fjernkontrollen?',
+    forget_message: 'Tastene slutter å virke til du parer den igjen. Tastetilordningen beholdes.',
+    keys: 'Taster på PS3-fjernkontrollen',
+    keys_hint:
+      'Pilene, velg, tilbake, hjem, sifrene og fargetastene følger bildet. Tilordne de andre tastene her.',
+  },
 };
 
 export default nb;

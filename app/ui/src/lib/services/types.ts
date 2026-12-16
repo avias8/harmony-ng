@@ -146,6 +146,17 @@ export interface BtStatus {
   host?: BtHost | null;
   pin?: BtPin;
   hosts: BtHost[];
+  /** The PlayStation 3's BD Remote as an input, once one is registered or searched for (6.2b). */
+  bd_remote?: BdRemote;
+}
+
+export interface BdRemote {
+  /** '' or all zeros: none registered. */
+  addr?: string;
+  /** Its link is up, which it is only around a key press. */
+  connected?: boolean;
+  /** A search for it is running. */
+  pairing?: boolean;
 }
 
 export interface BtStatusEvent extends BtStatus, HubEventEnvelope {

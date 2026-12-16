@@ -45,10 +45,12 @@
   import B25PairingSection from './B25PairingSection.svelte';
   import BtServiceBanner from '../bluetooth/BtServiceBanner.svelte';
   import B25Picture from './B25Picture.svelte';
+  import Ps3RemoteSection from './Ps3RemoteSection.svelte';
 
   /**
    * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): the Homatics B25's status and
-   * pairing, and the map of its 38 keys for each activity, edited here and saved as a whole.
+   * pairing, and the map of its 38 keys for each activity, edited here and saved as a whole; the
+   * PlayStation 3's BD Remote, which shares that map, beside it.
    */
   interface Props {
     http?: BtRemoteHttp;
@@ -228,6 +230,16 @@
     />
   </div>
 
+  <div class="ps3">
+    <Ps3RemoteSection
+      {http}
+      {status}
+      {describe}
+      onpick={(key) => (picked = key)}
+      onrefresh={readStatus}
+    />
+  </div>
+
   <div class="context">
     <SectionLabel label={t('b25.mapping')} />
     {#if loadError}
@@ -304,12 +316,16 @@
 <style>
   .layout {
     display: grid;
-    grid-template-areas: 'pairing' 'context' 'picture' 'auto';
+    grid-template-areas: 'pairing' 'ps3' 'context' 'picture' 'auto';
     gap: var(--space-6);
   }
 
   .pairing {
     grid-area: pairing;
+  }
+
+  .ps3 {
+    grid-area: ps3;
   }
 
   .context {
@@ -327,9 +343,9 @@
   /* The picture beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
   @media (min-width: 840px) {
     .layout {
-      grid-template-areas: 'pairing picture' 'context picture' 'auto picture';
+      grid-template-areas: 'pairing picture' 'ps3 picture' 'context picture' 'auto picture';
       grid-template-columns: minmax(0, 1fr) 320px;
-      grid-template-rows: auto auto 1fr;
+      grid-template-rows: auto auto auto 1fr;
     }
   }
 

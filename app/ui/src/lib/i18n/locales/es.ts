@@ -2730,6 +2730,33 @@ const es: Catalog = {
     log_remote_connected: 'Mando Bluetooth conectado',
     log_remote_disconnected: 'Mando Bluetooth desconectado',
   },
+  ps3_remote: {
+    title: 'Mando Blu-ray de PS3',
+    not_paired: 'Sin emparejar',
+    registered: 'Registrado',
+    connected: 'Conectado',
+    hint: 'Mantén START y ENTER a la vez hasta que la luz parpadee y luego elige Emparejar.',
+    keep_holding: 'Sigue manteniendo START y ENTER cerca del Hub.',
+    searching: 'Buscando… {seconds} s',
+    checking: 'Comprobando el registro…',
+    paired: 'Mando Blu-ray de PS3 emparejado.',
+    not_found:
+      'El Hub no encontró el mando. Mantén START y ENTER hasta que su luz parpadee, acércalo al Hub y vuelve a intentarlo.',
+    no_profile: 'Activa el plugin PS3 BD Remote en Plugins y vuelve a intentarlo.',
+    unsupported:
+      'Este Hub necesita una versión de Harmony-NG compatible con el mando Blu-ray de PS3.',
+    failed: 'No se pudo contactar con el mando: {error}',
+    forgotten: 'Se olvidó el mando.',
+    pair: 'Emparejar mando de PS3',
+    pair_again: 'Volver a emparejar',
+    forget: 'Olvidar',
+    forget_title: '¿Olvidar el mando de PS3?',
+    forget_message:
+      'Sus teclas dejan de funcionar hasta que lo vuelvas a emparejar. La asignación de teclas se conserva.',
+    keys: 'Teclas del mando de PS3',
+    keys_hint:
+      'Sus flechas, selección, atrás, inicio, números y teclas de color siguen la imagen. Asigna aquí sus otras teclas.',
+  },
   b25: {
     status: 'Mando',
     not_paired: 'No emparejado',

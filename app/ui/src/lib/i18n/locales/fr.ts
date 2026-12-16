@@ -2753,6 +2753,33 @@ const fr: Catalog = {
     log_remote_connected: 'Télécommande Bluetooth connectée',
     log_remote_disconnected: 'Télécommande Bluetooth déconnectée',
   },
+  ps3_remote: {
+    title: 'Télécommande Blu-ray PS3',
+    not_paired: 'Non appairée',
+    registered: 'Enregistrée',
+    connected: 'Connectée',
+    hint: 'Maintenez START et ENTER ensemble jusqu’à ce que le voyant clignote, puis choisissez Appairer.',
+    keep_holding: 'Continuez à maintenir START et ENTER près du Hub.',
+    searching: 'Recherche… {seconds} s',
+    checking: 'Vérification de l’enregistrement…',
+    paired: 'Télécommande Blu-ray PS3 appairée.',
+    not_found:
+      'Le Hub n’a pas trouvé la télécommande. Maintenez START et ENTER jusqu’à ce que son voyant clignote, gardez-la près du Hub, puis réessayez.',
+    no_profile: 'Activez le plugin PS3 BD Remote dans Plugins, puis réessayez.',
+    unsupported:
+      'Ce Hub nécessite une version de Harmony-NG prenant en charge la télécommande Blu-ray PS3.',
+    failed: 'Impossible de joindre la télécommande : {error}',
+    forgotten: 'La télécommande a été oubliée.',
+    pair: 'Appairer la télécommande PS3',
+    pair_again: 'Réessayer l’appairage',
+    forget: 'Oublier',
+    forget_title: 'Oublier la télécommande PS3 ?',
+    forget_message:
+      'Ses touches ne fonctionnent plus tant que vous ne l’appairez pas de nouveau. L’affectation des touches est conservée.',
+    keys: 'Touches de la télécommande PS3',
+    keys_hint:
+      'Ses flèches, sélection, retour, accueil, chiffres et touches de couleur suivent l’image. Affectez ses autres touches ici.',
+  },
   b25: {
     status: 'Télécommande',
     not_paired: 'Non appairée',

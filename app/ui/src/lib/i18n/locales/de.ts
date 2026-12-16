@@ -2771,6 +2771,33 @@ const de: Catalog = {
     log_remote_connected: 'Bluetooth-Fernbedienung verbunden',
     log_remote_disconnected: 'Bluetooth-Fernbedienung getrennt',
   },
+  ps3_remote: {
+    title: 'PS3-Blu-ray-Fernbedienung',
+    not_paired: 'Nicht gekoppelt',
+    registered: 'Registriert',
+    connected: 'Verbunden',
+    hint: 'Halte START und ENTER gleichzeitig, bis das Licht blinkt, und wähle dann Koppeln.',
+    keep_holding: 'Halte START und ENTER weiter nahe am Hub.',
+    searching: 'Suche… {seconds} s',
+    checking: 'Registrierung wird geprüft…',
+    paired: 'PS3-Blu-ray-Fernbedienung gekoppelt.',
+    not_found:
+      'Der Hub hat die Fernbedienung nicht gefunden. Halte START und ENTER, bis ihr Licht blinkt, halte sie nahe an den Hub und versuche es erneut.',
+    no_profile: 'Schalte unter Plugins das Plugin PS3 BD Remote ein und versuche es erneut.',
+    unsupported:
+      'Dieser Hub braucht einen Harmony-NG-Build mit Unterstützung für die PS3-Blu-ray-Fernbedienung.',
+    failed: 'Fernbedienung nicht erreichbar: {error}',
+    forgotten: 'Die Fernbedienung wurde entfernt.',
+    pair: 'PS3-Fernbedienung koppeln',
+    pair_again: 'Erneut koppeln',
+    forget: 'Entfernen',
+    forget_title: 'PS3-Fernbedienung entfernen?',
+    forget_message:
+      'Ihre Tasten funktionieren erst wieder, wenn du sie neu koppelst. Die Tastenbelegung bleibt.',
+    keys: 'Tasten der PS3-Fernbedienung',
+    keys_hint:
+      'Pfeile, Auswahl, Zurück, Home, Ziffern und Farbtasten folgen dem Bild. Belege ihre anderen Tasten hier.',
+  },
   b25: {
     status: 'Fernbedienung',
     not_paired: 'Nicht gekoppelt',
