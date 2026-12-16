@@ -227,7 +227,7 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
   await page.getByRole('button', { name: 'Stop the scan' }).click();
   await expect(page.getByText('1 remote found: choose it, then pair.')).toBeVisible();
   await page.getByRole('radio', { name: 'B25 · 11:22:33:44:55:66 · -58 dBm' }).check();
-  await page.getByRole('button', { name: 'Pair' }).click();
+  await page.getByRole('button', { name: 'Pair', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Remote' })).toContainText('Connected');
 
   // The film activity: auto-map the box, then the volume keys to the amplifier.
