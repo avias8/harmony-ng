@@ -598,8 +598,7 @@ class HubDeployer:
         held, as before this order); after that the old page has no bundle until a deploy gets
         through, and the output says so."""
         if not (self.www_dir / APP_WWW).is_dir():
-            # the app comes whole with the web UI (update.sh's step E too): a web UI without it, an
-            # older build or a failed app build, leaves no app older or newer than it at /app/
+            # Reclaim the old preview on small Hubs before uploading the root bundle.
             if self.dry_run:
                 print(f"    -> Would remove the obsolete /cache/www/{APP_WWW} preview")
             else:

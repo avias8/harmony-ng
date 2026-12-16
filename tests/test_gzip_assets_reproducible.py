@@ -38,7 +38,7 @@ def run_script(www: pathlib.Path) -> dict[str, bytes]:
          mock.patch.object(sys, "argv", ["gzip_assets.py", str(www)]), \
          contextlib.redirect_stdout(io.StringIO()):
         mod.main()
-    return {str(p.relative_to(www)): p.read_bytes() for p in sorted(www.rglob("*.gz"))}
+    return {p.relative_to(www).as_posix(): p.read_bytes() for p in sorted(www.rglob("*.gz"))}
 
 
 def make_www(base: pathlib.Path) -> pathlib.Path:
@@ -46,6 +46,8 @@ def make_www(base: pathlib.Path) -> pathlib.Path:
     (www / "assets").mkdir(parents=True)
     (www / "index.html").write_text("<html><body>Harmony</body></html>\n")
     (www / "assets" / "app.js").write_text("console.log('x');\n" * 50)
+    (www / "assets/themes").mkdir()
+    (www / "assets/themes/dark.tar").write_bytes(b"theme" + bytes(1024))
     return www
 
 
@@ -55,7 +57,8 @@ class GzipAssetsReproducible(unittest.TestCase):
             first = run_script(make_www(pathlib.Path(a)))
             time.sleep(1.1)
             second = run_script(make_www(pathlib.Path(b)))
-        self.assertEqual(sorted(first), ["assets/app.js.gz", "index.html.gz"])
+        self.assertEqual(sorted(first), ["assets/app.js.gz", "assets/themes/dark.tar.gz", "index.html.gz"])
+        self.assertEqual(gzip.decompress(first["assets/themes/dark.tar.gz"]), b"theme" + bytes(1024))
         for name, data in first.items():
             self.assertEqual(data[4:8], b"\0\0\0\0", f"{name}: build time in the gzip header")
             self.assertEqual(data, second[name], f"{name}: two builds of the same file differ")
