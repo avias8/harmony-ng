@@ -85,7 +85,7 @@ impl Guide {
         format!(
             "{} · {}",
             self.updated.join(", "),
-            install::preview_version()
+            install::remote_version()
         )
     }
 }

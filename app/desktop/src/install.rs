@@ -1144,6 +1144,16 @@ fn verify_version(actual: Option<&str>, expected: &str) -> Result<(), Stop> {
     Ok(())
 }
 
+/// The touchscreen software in this package. It is released on its own: a newer Hub version says
+/// nothing about it.
+pub(crate) fn remote_version() -> &'static str {
+    #[cfg(target_os = "android")]
+    return hng_android_platform::handset::RELEASE;
+    #[cfg(not(target_os = "android"))]
+    include_str!("../assets/remote-version.txt").trim()
+}
+
+/// The Hub release in this package.
 pub(crate) fn preview_version() -> &'static str {
     #[cfg(target_os = "android")]
     return hng_android_platform::handset::RELEASE;

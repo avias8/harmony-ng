@@ -198,7 +198,7 @@ impl Setup {
                 } else {
                     format!("Setup can run a verified backup utility (BusyBox) once in the memory of the Hub at {address}. It will save your settings, remove the utility and check that it’s gone. An interruption could leave the utility in memory. This won’t install firmware or change your configuration.")
                 };
-                let body = div().flex().flex_col().gap_3()
+                let body = div().flex().flex_col().gap_2()
                     .child(notice_card(theme::warning(), "Temporary tool • one backup", text))
                     // Keep consent away from both Back up and Continue in the footer.
                     .child(div().flex().flex_wrap().gap_2()
