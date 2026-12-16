@@ -146,7 +146,8 @@ describe('RemoteScreen', () => {
     setup({ activities: [], admin: false });
 
     expect(await screen.findByText('No activities yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Create an activity' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'TV' })).toHaveAttribute('href', '#/devices/2001');
   });
 
   it('offers admins a first device before an activity on an empty Hub', async () => {

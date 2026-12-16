@@ -461,8 +461,11 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one translation), under 700 KiB for the whole app with
-  every translation, which the Hub stores gzipped on its flash.
+  load (the page, what it loads and one translation), under 768 KiB for the whole app with
+  every translation, which the Hub stores gzipped on its flash. The proposed 4.0.6 cap
+  reserves 68 KiB more for the eight catalogs and new views. Retiring the 526 KiB legacy
+  page leaves about 458 KiB of net headroom at that cap. Account separately for the
+  shared on-demand remote renderer and themes. Keep the IR archive on demand.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.
