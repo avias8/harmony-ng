@@ -804,6 +804,12 @@ const de: Catalog = {
     clear_map_title: 'Belegung von Slot {slot} löschen?',
     clear_map_message:
       'Alle Tasten, Bildschirmtasten, Favoriten und Ebenen dieses Slots werden im Editor entfernt. Der Hub behält seine Belegung bis zum Speichern; Zurücksetzen holt sie zurück.',
+    action_matter: 'Matter-Taste',
+    matter_target: 'Taste',
+    matter_button: 'Taste {number}',
+    matter_help: 'Wähle eine Taste und lege dann ihre Automation in deiner Home-App fest.',
+    matter_unavailable:
+      'Prüfe, ob die Matter-Bridge läuft und Fernbedienungstasten hat, und öffne die Fernbedienung dann erneut.',
     slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',

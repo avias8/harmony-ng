@@ -793,6 +793,12 @@ const en = {
     clear_map_title: 'Clear the map of slot {slot}?',
     clear_map_message:
       'Every key, screen button, favourite and layer of this slot is removed in the editor. The Hub keeps its map until you save; Revert brings it back.',
+    action_matter: 'Matter button',
+    matter_target: 'Button',
+    matter_button: 'Button {number}',
+    matter_help: 'Choose a button, then set its automation in your home app.',
+    matter_unavailable:
+      'Check that the Matter bridge is running and has remote buttons, then reopen the remote.',
     slot: 'Remote slot',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',

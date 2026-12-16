@@ -793,6 +793,12 @@ const es: Catalog = {
     clear_map_title: '¿Borrar el mapa del slot {slot}?',
     clear_map_message:
       'Todas las teclas, botones en pantalla, favoritos y capas de este slot se quitan en el editor. El Hub conserva su mapa hasta que guardes; Revertir lo recupera.',
+    action_matter: 'Botón Matter',
+    matter_target: 'Botón',
+    matter_button: 'Botón {number}',
+    matter_help: 'Elige un botón y después configura su automatización en tu app de casa.',
+    matter_unavailable:
+      'Comprueba que el puente Matter está en marcha y tiene botones de mando, y vuelve a abrir el mando.',
     slot: 'Ranura del mando',
     no_remote_paired:
       'No hay ningún mando emparejado con el Hub. Aun así puede configurar las teclas de cualquier ranura: un mando emparejado allí más tarde las usará.',

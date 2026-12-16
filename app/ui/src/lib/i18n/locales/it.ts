@@ -794,6 +794,12 @@ const it: Catalog = {
     clear_map_title: 'Cancellare la mappa dello slot {slot}?',
     clear_map_message:
       'Tutti i tasti, i pulsanti a schermo, i preferiti e i livelli di questo slot vengono rimossi nell’editor. L’Hub tiene la sua mappa finché non salvi; Ripristina la riporta.',
+    action_matter: 'Pulsante Matter',
+    matter_target: 'Pulsante',
+    matter_button: 'Pulsante {number}',
+    matter_help: 'Scegli un pulsante, poi imposta la sua automazione nell’app Casa.',
+    matter_unavailable:
+      'Controlla che il bridge Matter sia attivo e abbia pulsanti del telecomando, poi riapri il telecomando.',
     slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",

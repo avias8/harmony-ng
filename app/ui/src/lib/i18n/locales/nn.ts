@@ -798,6 +798,12 @@ const nn: Catalog = {
     clear_map_title: 'Tømme tilordninga for plass {slot}?',
     clear_map_message:
       'Alle tastar, skjermknappar, favorittar og lag på denne plassen blir fjerna i redigeringa. Huben beheld tilordninga si til du lagrar; Tilbakestill hentar henne tilbake.',
+    action_matter: 'Matter-knapp',
+    matter_target: 'Knapp',
+    matter_button: 'Knapp {number}',
+    matter_help: 'Vel ein knapp, og set opp automasjonen i heimeappen din.',
+    matter_unavailable:
+      'Sjekk at Matter-brua køyrer og har fjernkontrollknappar, og opne fjernkontrollen på nytt.',
     slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er para med huben. Du kan likevel setje opp tastane på kva plass som helst: ein fjernkontroll som blir para der seinare, brukar dei.',

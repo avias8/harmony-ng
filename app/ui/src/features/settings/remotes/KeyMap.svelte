@@ -8,6 +8,7 @@
     Activity,
     ButtonEvent,
     Device,
+    InstalledPlugin,
     RemoteKeyBinding,
     RemoteSlotConfig,
     RemoteSlotMap,
@@ -15,6 +16,7 @@
   } from '../../../lib/services/types';
   import BindingEditor from './BindingEditor.svelte';
   import BindingList from './BindingList.svelte';
+  import { isMatter, matterOffer } from './matter';
   import {
     holdsOnly,
     inheritedBinding,
@@ -84,6 +86,8 @@
     activityId?: string;
     /** The Hub's last button event (docs/API.md 10.13). */
     button?: ButtonEvent | null;
+    /** The Hub's plugins, for the Matter bridge's state; empty when they could not be read. */
+    plugins?: readonly Partial<InstalledPlugin>[];
   }
 
   let {
@@ -96,7 +100,12 @@
     loadRenderer,
     activityId = $bindable(OFF_ID),
     button = null,
+    plugins = [],
   }: Props = $props();
+
+  /** A Matter device's buttons are picked as Matter buttons, never as a device's commands. */
+  const controlled = $derived(devices.filter((device) => !isMatter(device)));
+  const matter = $derived(matterOffer(devices, plugins));
 
   let scope = $state<MappingScope>('activity');
   let deviceId = $state('');
@@ -154,8 +163,8 @@
     if (screenless && scope === 'device') scope = 'activity';
   });
   $effect(() => {
-    if (!devices.some((device) => String(device.id) === deviceId)) {
-      deviceId = String(devices[0]?.id ?? '');
+    if (!controlled.some((device) => String(device.id) === deviceId)) {
+      deviceId = String(controlled[0]?.id ?? '');
     }
   });
   $effect(() => {
@@ -257,7 +266,7 @@
   bind:deviceId
   bind:layer
   activities={startableActivities(activities)}
-  devices={[...devices]}
+  devices={[...controlled]}
   {layerNames}
   {screenless}
   oncreatelayer={createLayer}
@@ -341,9 +350,9 @@
       <ScreenButtonList
         bind:map
         at={screenAt}
-        {devices}
+        devices={controlled}
         {names}
-        deviceId={newButtonDevice(activityId, activities, devices)}
+        deviceId={newButtonDevice(activityId, activities, controlled)}
         onmultipress={screenAt.scope === 'activity'
           ? (index) =>
               (editing = {
@@ -384,13 +393,14 @@
       : null}
     {scope}
     {screenless}
-    devices={[...devices]}
+    devices={[...controlled]}
     {activities}
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
     inherited={inherited?.binding ?? null}
     {none}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
+    {matter}
     onapply={apply}
     onclose={() => (editing = null)}
   />
@@ -403,7 +413,7 @@
     own={keyMapOf(map, at)}
     fixedDevice={scope === 'device' ? deviceId : null}
     initialDevice={String(
-      (preset === 'numbers' ? numbersDevice(devices) : undefined)?.id ?? devices[0]?.id ?? '',
+      (preset === 'numbers' ? numbersDevice(controlled) : undefined)?.id ?? controlled[0]?.id ?? '',
     )}
     onapply={applyPreset}
     onclose={() => (preset = null)}

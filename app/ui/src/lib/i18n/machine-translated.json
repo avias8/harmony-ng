@@ -2422,7 +2422,12 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.action_matter",
+    "remote_map.matter_target",
+    "remote_map.matter_button",
+    "remote_map.matter_help",
+    "remote_map.matter_unavailable"
   ],
   "es": [
     "terms.activity",
@@ -4848,7 +4853,12 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.action_matter",
+    "remote_map.matter_target",
+    "remote_map.matter_button",
+    "remote_map.matter_help",
+    "remote_map.matter_unavailable"
   ],
   "fr": [
     "terms.activity",
@@ -7275,7 +7285,12 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.action_matter",
+    "remote_map.matter_target",
+    "remote_map.matter_button",
+    "remote_map.matter_help",
+    "remote_map.matter_unavailable"
   ],
   "it": [
     "terms.activity",
@@ -9701,7 +9716,12 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.action_matter",
+    "remote_map.matter_target",
+    "remote_map.matter_button",
+    "remote_map.matter_help",
+    "remote_map.matter_unavailable"
   ],
   "nl": [
     "terms.activity",
@@ -12128,7 +12148,12 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.action_matter",
+    "remote_map.matter_target",
+    "remote_map.matter_button",
+    "remote_map.matter_help",
+    "remote_map.matter_unavailable"
   ],
   "nb": [
     "terms.activity",
@@ -14638,6 +14663,11 @@
     "remote_map.clear_map",
     "remote_map.clear_map_title",
     "remote_map.clear_map_message",
+    "remote_map.action_matter",
+    "remote_map.matter_target",
+    "remote_map.matter_button",
+    "remote_map.matter_help",
+    "remote_map.matter_unavailable",
     "plugins.fit_needs_space",
     "auth.account",
     "auth.switch_hub",
@@ -17164,6 +17194,11 @@
     "remote_map.clear_map",
     "remote_map.clear_map_title",
     "remote_map.clear_map_message",
+    "remote_map.action_matter",
+    "remote_map.matter_target",
+    "remote_map.matter_button",
+    "remote_map.matter_help",
+    "remote_map.matter_unavailable",
     "plugins.fit_needs_space",
     "auth.account",
     "auth.switch_hub",

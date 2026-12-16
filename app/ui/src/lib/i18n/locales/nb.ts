@@ -794,6 +794,12 @@ const nb: Catalog = {
     clear_map_title: 'Tømme tilordningen for plass {slot}?',
     clear_map_message:
       'Alle taster, skjermknapper, favoritter og lag på denne plassen fjernes i redigeringen. Huben beholder tilordningen sin til du lagrer; Tilbakestill henter den tilbake.',
+    action_matter: 'Matter-knapp',
+    matter_target: 'Knapp',
+    matter_button: 'Knapp {number}',
+    matter_help: 'Velg en knapp, og sett opp automasjonen i hjemappen din.',
+    matter_unavailable:
+      'Sjekk at Matter-broen kjører og har fjernkontrollknapper, og åpne fjernkontrollen på nytt.',
     slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er paret med huben. Du kan likevel sette opp tastene på hvilken som helst plass: en fjernkontroll som pares der senere, bruker dem.',

@@ -8,6 +8,7 @@ import type {
   RemoteKeyBinding,
   RemoteSlotMap,
 } from '../../../lib/services/types';
+import { isMatter, matterKey, matterTitle, type MatterOffer } from './matter';
 import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
 /**
@@ -27,7 +28,8 @@ export type ActionKind =
   | 'help'
   | 'sleep_timer'
   | 'layer_toggle'
-  | 'script';
+  | 'script'
+  | 'matter';
 
 /** The activity, device or layer whose bindings the page shows. */
 export interface MapContext {
@@ -132,6 +134,7 @@ function describeAction(a: RemoteBindingAction | undefined, names: Names): strin
   if (is(a, 'help')) return t('remotes.action_help');
   if (a.command) {
     const device = deviceById(names.devices, a.deviceId ?? a.targetDevice ?? '');
+    if (device && isMatter(device)) return `Matter · ${matterTitle(device, a.command)}`;
     return device ? `${device.name} › ${a.command}` : a.command;
   }
   return a.action ?? a.type ?? null;
@@ -209,6 +212,8 @@ export interface ActionForm {
   layerOnCommand: string;
   layerOffDevice: string;
   layerOffCommand: string;
+  /** The Matter button ({@link matterKey}) an activity's key sends. */
+  matterKey: string;
   confirm: boolean;
   longMs: string;
   doubleMs: string;
@@ -219,13 +224,18 @@ export function formFor(
   stage: StageKey,
   devices: readonly Device[],
   activities: readonly Activity[],
+  matter: MatterOffer | null = null,
 ): ActionForm {
   const target = stageTarget(draft, stage);
+  const onMatter =
+    target?.command !== undefined &&
+    matter !== null &&
+    matter.ids.includes(String(target.deviceId ?? target.targetDevice ?? ''));
   const deviceId = target?.deviceId ?? target?.targetDevice ?? String(devices[0]?.id ?? '');
   const commands = commandsOf(deviceById(devices, deviceId) ?? devices[0]);
   const index = target?.command ? commandIndex(commands, target) : commands.length ? 0 : -1;
   return {
-    action: actionKindOf(target),
+    action: onMatter ? 'matter' : actionKindOf(target),
     deviceId,
     commandIndex: index >= 0 ? String(index) : '',
     activityId:
@@ -238,6 +248,9 @@ export function formFor(
     layerOnCommand: target?.on?.command ?? '',
     layerOffDevice: target?.off?.deviceId ?? '',
     layerOffCommand: target?.off?.command ?? '',
+    matterKey: onMatter
+      ? matterKey(String(target.deviceId ?? target.targetDevice), target.command!)
+      : (matter?.buttons[0]?.key ?? ''),
     confirm: Boolean(draft.confirm),
     longMs: draft.longPressMs ? String(draft.longPressMs) : '',
     doubleMs: draft.doublePressMs ? String(draft.doublePressMs) : '',
@@ -284,8 +297,11 @@ export function buildAction(
     existing,
     ignoreDefault = false,
     nothing = NOTHING,
+    matter = null,
   }: {
     devices: readonly Device[];
+    /** The Matter buttons on offer; a Matter binding not among them is kept as stored. */
+    matter?: MatterOffer | null;
     /** The stage's action before the edit: a script binding is kept as it is. */
     existing: RemoteBindingAction | null;
     /** None stores `nothing`, so the key does not take the fallback entry's press. */
@@ -355,6 +371,11 @@ export function buildAction(
       };
     case 'script':
       return existing ? { ...existing } : null;
+    case 'matter': {
+      const button = matter?.buttons.find((b) => b.key === form.matterKey);
+      if (button) return { ...button.action };
+      return existing ? storedAction(existing) : null;
+    }
     default:
       return null;
   }

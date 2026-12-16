@@ -794,6 +794,12 @@ const nl: Catalog = {
     clear_map_title: 'Indeling van slot {slot} wissen?',
     clear_map_message:
       'Alle toetsen, schermknoppen, favorieten en lagen van dit slot worden in de editor verwijderd. De Hub houdt zijn indeling tot je opslaat; Terugzetten haalt hem terug.',
+    action_matter: 'Matter-knop',
+    matter_target: 'Knop',
+    matter_button: 'Knop {number}',
+    matter_help: 'Kies een knop en stel daarna de automatisering in je woning-app in.',
+    matter_unavailable:
+      'Controleer of de Matter-bridge draait en afstandsbedieningsknoppen heeft, en open de afstandsbediening opnieuw.',
     slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',

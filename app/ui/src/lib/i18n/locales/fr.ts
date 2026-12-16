@@ -803,6 +803,12 @@ const fr: Catalog = {
     clear_map_title: 'Effacer la carte du slot {slot} ?',
     clear_map_message:
       'Toutes les touches, boutons à l’écran, favoris et layers de ce slot sont retirés dans l’éditeur. Le Hub garde sa carte jusqu’à l’enregistrement ; Annuler la rétablit.',
+    action_matter: 'Bouton Matter',
+    matter_target: 'Bouton',
+    matter_button: 'Bouton {number}',
+    matter_help: 'Choisissez un bouton, puis réglez son automatisation dans votre app Maison.',
+    matter_unavailable:
+      'Vérifiez que le pont Matter fonctionne et a des boutons de télécommande, puis rouvrez la télécommande.',
     slot: 'Emplacement de télécommande',
     no_remote_paired:
       "Aucune télécommande n'est appairée au Hub. Vous pouvez quand même régler les touches de chaque emplacement : une télécommande appairée ensuite les utilisera.",
