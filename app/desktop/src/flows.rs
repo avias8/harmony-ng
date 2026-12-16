@@ -61,6 +61,8 @@ pub enum Recovery {
     LogitechSetup,
     /// Reset or turn off web UI sign-in over SSH (`hub_user.sh`).
     ResetLogin,
+    /// The Bluetooth settings files back, from the system saved at the install.
+    Bluetooth,
 }
 
 pub struct MaintainStep {
@@ -81,6 +83,9 @@ pub struct MaintainStep {
     pub setup_backups: Vec<BackupChoice>,
     pub switch_backups: Vec<BackupChoice>,
     pub stock_backups: Vec<BackupChoice>,
+    pub bluetooth_backups: Vec<BackupChoice>,
+    /// Why the `root.bin` the owner chose cannot be used.
+    pub bluetooth_problem: Option<String>,
     /// The backup chosen in the recovery's list.
     pub picked: usize,
     /// The setup restore puts the network settings back too.
@@ -110,6 +115,8 @@ impl MaintainStep {
             setup_backups: Vec::new(),
             switch_backups: Vec::new(),
             stock_backups: Vec::new(),
+            bluetooth_backups: Vec::new(),
+            bluetooth_problem: None,
             picked: 0,
             network: false,
             reset_disable: true,
@@ -136,6 +143,10 @@ impl MaintainStep {
             return Vec::new();
         };
         let mut found = Vec::new();
+        // First: it is what is wrong with this Hub. Offered without a backup too, to choose one.
+        if info.bluetooth_files_missing() {
+            found.push(Recovery::Bluetooth);
+        }
         if info.mode == Mode::Current && info.runs_harmony_ng() && !self.setup_backups.is_empty() {
             found.push(Recovery::SetupBackup);
         }
@@ -157,6 +168,7 @@ impl MaintainStep {
             Recovery::LogitechFirmware => &self.switch_backups,
             Recovery::LogitechSetup => &self.stock_backups,
             Recovery::ResetLogin => &[],
+            Recovery::Bluetooth => &self.bluetooth_backups,
         }
     }
 
@@ -179,6 +191,7 @@ impl MaintainStep {
                     },
                     Recovery::LogitechFirmware => Job::Rollback { backup },
                     Recovery::LogitechSetup => Job::RestoreStock { backup },
+                    Recovery::Bluetooth => Job::Bluetooth { backup },
                     Recovery::ResetLogin => unreachable!(),
                 })
             }
@@ -1037,6 +1050,7 @@ impl Setup {
                             maintain::setup_backups(backend, &info),
                             maintain::switch_backups(backend, &info),
                             maintain::stock_backups(backend, &info),
+                            maintain::bluetooth_backups(backend, &info),
                             maintain::release_version(backend),
                         );
                         (info, lists)
@@ -1074,6 +1088,7 @@ impl Setup {
                     Vec<BackupChoice>,
                     Vec<BackupChoice>,
                     Vec<BackupChoice>,
+                    Vec<BackupChoice>,
                     Option<String>,
                 ),
             ),
@@ -1084,7 +1099,7 @@ impl Setup {
         let m = &mut self.maintain;
         m.looking = false;
         match found {
-            Ok((info, (setup, switch, stock, release))) => {
+            Ok((info, (setup, switch, stock, bluetooth, release))) => {
                 #[cfg(target_os = "android")]
                 {
                     self.mobile.recovery_message = None;
@@ -1094,6 +1109,8 @@ impl Setup {
                 m.setup_backups = setup;
                 m.switch_backups = switch;
                 m.stock_backups = stock;
+                m.bluetooth_backups = bluetooth;
+                m.bluetooth_problem = None;
                 m.release = release;
                 m.run = InstallStep::default();
                 m.job = None;
@@ -1275,6 +1292,7 @@ impl Setup {
             Some(Job::Rollback { .. }) => "Going back to the Logitech firmware",
             Some(Job::RestoreStock { .. }) => "Putting the Logitech setup back",
             Some(Job::ResetLogin { .. }) => "Resetting Hub web UI sign-in",
+            Some(Job::Bluetooth { .. }) => "Putting the Bluetooth settings back",
             None => "Working",
         };
 
@@ -1437,6 +1455,13 @@ impl Setup {
                     "Locked out after setting a password? Turn sign-in off or set a new admin \
                      account and password over SSH.",
                 ),
+                Recovery::Bluetooth => (
+                    "recover-bluetooth",
+                    "Put back its Bluetooth settings files",
+                    "Bluetooth can't start: files from the Logitech firmware are missing, as after \
+                     a factory reset. Copies them from the system saved when Harmony-NG was \
+                     installed. Nothing else changes.",
+                ),
             };
             let chosen = m.recovery == Some(*recovery);
             let pick = *recovery;
@@ -1447,6 +1472,16 @@ impl Setup {
                 this.maintain.recovery = Some(pick);
                 this.maintain.reset_problem = None;
             }));
+        }
+        if let Some(problem) = m
+            .bluetooth_problem
+            .clone()
+            .filter(|_| m.recovery == Some(Recovery::Bluetooth))
+        {
+            content = content.child(problem_card(
+                "This backup cannot be used".to_owned(),
+                problem,
+            ));
         }
         if !recoveries.is_empty() {
             content = content.child(ways);
@@ -1503,8 +1538,11 @@ impl Setup {
             } else {
                 let backups = m.backups(recovery);
                 content = content.child(field_label(match recovery {
+                    Recovery::Bluetooth if backups.is_empty() => "",
                     Recovery::SetupBackup => "Which backup?",
-                    Recovery::LogitechFirmware => "The system saved at the install",
+                    Recovery::LogitechFirmware | Recovery::Bluetooth => {
+                        "The system saved at the install"
+                    }
                     Recovery::LogitechSetup => "Which stock backup?",
                     Recovery::ResetLogin => "",
                 }));
@@ -1513,13 +1551,19 @@ impl Setup {
                     list = list.child(choice_row(
                         ("backup", i),
                         backup.label.clone(),
-                        if i == 0 { "The newest." } else { "" },
+                        if i == 0 && recovery != Recovery::Bluetooth {
+                            "The newest."
+                        } else {
+                            ""
+                        },
                         m.picked == i,
                         cx,
                         move |this, _| this.maintain.picked = i,
                     ));
                 }
-                content = content.child(list);
+                if !backups.is_empty() {
+                    content = content.child(list);
+                }
                 content = match recovery {
                     Recovery::SetupBackup => content.child(switch(
                         "restore-network",
@@ -1544,6 +1588,7 @@ impl Setup {
                          server stays, so Harmony-NG can be installed again from this app.",
                     )),
                     Recovery::ResetLogin => content,
+                    Recovery::Bluetooth => self.bluetooth_choice(content, cx),
                 };
             }
         }
@@ -1554,10 +1599,15 @@ impl Setup {
                 "Reconnect with the existing owner key before starting recovery.".into()));
             None
         } else if self.mobile.busy { None } else { job };
+        // No saved system found: the way on is to choose it, not a button that does nothing.
+        let choose = cfg!(not(target_os = "android"))
+            && m.recovery == Some(Recovery::Bluetooth)
+            && m.bluetooth_backups.is_empty();
         let start_label = match m.recovery {
             Some(Recovery::LogitechFirmware) => "Go back",
             Some(Recovery::ResetLogin) if m.reset_disable => "Turn sign-in off",
             Some(Recovery::ResetLogin) => "Reset sign-in",
+            _ if choose => "Choose root.bin…",
             _ => "Put it back",
         };
         step_layout(
@@ -1592,18 +1642,102 @@ impl Setup {
             content.when(job.is_some(), |c| c.child(phase_list(preview, false))),
             footer(
                 back,
-                primary_button("start", start_label, job.is_some(), cx, |this, _, cx| {
+                primary_button("start", start_label, job.is_some() || choose, cx, move |this, _, cx| {
                     #[cfg(target_os = "android")]
                     if !this.mobile.busy {
                         this.mobile.review_recovery = true;
                         cx.notify();
                     }
                     #[cfg(not(target_os = "android"))]
-                    this.start_job(cx)
+                    if choose {
+                        this.choose_bluetooth_backup(cx)
+                    } else {
+                        this.start_job(cx)
+                    }
                 }),
             ),
         )
         .into_any_element()
+    }
+
+    /// Where the backup can be when it is not in this Setup's folder, and the way to choose it.
+    fn bluetooth_choice(&self, content: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        let m = &self.maintain;
+        let content = content
+            .when(m.bluetooth_backups.is_empty(), |c| {
+                c.child(notice_card(
+                    theme::primary(),
+                    "No saved system was found for this Hub",
+                    if cfg!(target_os = "android") {
+                        "Use Setup on the computer that first installed Harmony-NG."
+                    } else {
+                        "Choose root.bin from the first install. It is in the folder you installed \
+                         from, under backups, in the folder named after the Hub's address and date."
+                    },
+                ))
+            });
+        #[cfg(not(target_os = "android"))]
+        let content = content.when(!m.bluetooth_backups.is_empty(), |c| {
+            c.child(div().flex().child(secondary_button(
+                "bluetooth-choose",
+                "Choose another root.bin…",
+                cx,
+                |this, _, cx| this.choose_bluetooth_backup(cx),
+            )))
+        });
+        #[cfg(target_os = "android")]
+        let _ = cx;
+        content
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn choose_bluetooth_backup(&mut self, cx: &mut Context<Self>) {
+        if self.backend == Backend::Simulated {
+            return;
+        }
+        let address = self.maintain.info.as_ref().map(|i| i.address.clone());
+        let choice = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Use this backup".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = choice.await else {
+                return;
+            };
+            let [path] = paths.as_slice() else {
+                return;
+            };
+            let path = path.clone();
+            let checked = cx
+                .background_executor()
+                .spawn(async move { maintain::chosen_bluetooth_backup(path) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let m = &mut this.maintain;
+                // Another Hub or another screen since: the choice was not for it.
+                if this.flow != Some(Flow::Recover)
+                    || this.step != WORK
+                    || m.run.running
+                    || m.recovery != Some(Recovery::Bluetooth)
+                    || m.info.as_ref().map(|i| &i.address) != address.as_ref()
+                {
+                    return;
+                }
+                match checked {
+                    Ok(backup) => {
+                        m.bluetooth_backups.retain(|b| b.path != backup.path);
+                        m.bluetooth_backups.insert(0, backup);
+                        m.picked = 0;
+                        m.bluetooth_problem = None;
+                    }
+                    Err(problem) => m.bluetooth_problem = Some(problem),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Show the actual archive and effect before a recovery can change the
@@ -1639,6 +1773,11 @@ impl Setup {
                 "Set password",
                 "Set the administrator password for the selected account and keep sign-in enabled.",
                 None,
+            ),
+            Job::Bluetooth { backup } => (
+                "Confirm restore",
+                "Copy the missing Bluetooth settings files to the Hub. Nothing else changes.",
+                Some(backup),
             ),
             Job::Update => unreachable!(),
         };
@@ -1694,7 +1833,12 @@ impl Setup {
             }
         }
         let backup_label = |path: &std::path::Path| {
-            [&m.setup_backups, &m.switch_backups, &m.stock_backups]
+            [
+                &m.setup_backups,
+                &m.switch_backups,
+                &m.stock_backups,
+                &m.bluetooth_backups,
+            ]
                 .iter()
                 .flat_map(|l| l.iter())
                 .find(|b| b.path == path)
@@ -1751,6 +1895,16 @@ impl Setup {
                 "Existing account hashes remain saved. Turn sign-in back on in Setup or the \
                  web UI when ready.",
             ),
+            Some(Job::Bluetooth { backup }) => {
+                rows.push(("From the backup", backup_label(backup)));
+                if let Some(PhaseState::Done(summary)) = m.run.phases.last() {
+                    rows.push(("Result", summary.clone()));
+                }
+                (
+                    "Your Hub's Bluetooth settings files are back",
+                    "Keep this backup: a factory reset erases the files again.",
+                )
+            }
             None => ("Done", ""),
         };
         step_layout(
@@ -1822,6 +1976,7 @@ impl Setup {
                 maintain::setup_backups(backend, &info),
                 maintain::switch_backups(backend, &info),
                 maintain::stock_backups(backend, &info),
+                maintain::bluetooth_backups(backend, &info),
                 maintain::release_version(backend),
             );
             (info, lists)
@@ -1851,6 +2006,17 @@ impl Setup {
             }
             "update-run" if self.backend == Backend::Simulated => self.start_job(cx),
             "recover-firmware" => self.maintain.recovery = Some(Recovery::LogitechFirmware),
+            "recover-bluetooth" | "recover-bluetooth-none" if backend == Backend::Simulated => {
+                let m = &mut self.maintain;
+                if let Some(health) = m.info.as_mut().and_then(|i| i.health.as_mut()) {
+                    health.bluetooth_files_missing =
+                        hng_core::hub::system::STOCK_FIRMWARE.to_vec();
+                }
+                if state.ends_with("-none") {
+                    m.bluetooth_backups.clear();
+                }
+                m.recovery = m.recoveries().first().copied();
+            }
             "update-running" | "update-restarting" | "update-stopped" | "recover-running" => {
                 if state == "recover-running" {
                     self.maintain.recovery = Some(Recovery::LogitechFirmware);

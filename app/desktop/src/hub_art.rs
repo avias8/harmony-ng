@@ -73,7 +73,7 @@ impl HubLook {
             Phase::Key | Phase::Root | Phase::ResetLogin => HubLook::Working,
             Phase::Backup | Phase::SetupBackup => HubLook::Saving,
             Phase::System | Phase::SystemUpdate | Phase::Rollback => HubLook::Writing,
-            Phase::Deploy | Phase::Update | Phase::Restore | Phase::StockRestore => {
+            Phase::Deploy | Phase::Update | Phase::Restore | Phase::StockRestore | Phase::Bluetooth => {
                 HubLook::Sending
             }
         }

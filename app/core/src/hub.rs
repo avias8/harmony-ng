@@ -13,6 +13,7 @@
 
 pub mod account;
 pub mod backup;
+pub mod bt_firmware;
 pub mod config_backup;
 pub mod deploy;
 mod discover;

@@ -189,6 +189,13 @@ impl Setup {
                     "This step leaves touchscreens as they are. You can check them next.",
                 ));
         }
+        if info.bluetooth_files_missing() && !cfg!(feature = "existing-hub") {
+            body = body.child(notice_card(
+                theme::warning(),
+                "Bluetooth can’t start on this Hub",
+                "Settings files from the Logitech firmware are missing, and an upgrade doesn’t have them. Use Recover on the start screen to put them back from the backup of your first install.",
+            ));
+        }
         if let Some(health) = &info.health {
             body = body.child(self.hub_details(health, cx));
         }

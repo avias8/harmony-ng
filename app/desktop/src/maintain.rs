@@ -7,6 +7,8 @@
 //!   (`hng_core::hub::system::install`), Harmony-NG brought to this release
 //!   (`hng_core::hub::deploy`, only the files that differ) and the check that it answers.
 //! - Put back a setup backup (`hng_core::hub::setup_restore`).
+//! - Put back the Bluetooth settings files a factory reset erased, from the Logitech system the
+//!   switch saved (`hng_core::hub::bt_firmware`).
 //! - Back to the Logitech firmware, from the partitions the switch saved
 //!   (`hng_core::hub::rollback`).
 //! - The Logitech setup put back on a Hub on the Logitech firmware that still answers SSH (one
@@ -19,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use hng_core::hub::backup;
+use hng_core::hub::bt_firmware::{self, Bluetooth};
 use hng_core::hub::config_backup;
 use hng_core::hub::deploy::{self, StockSetup};
 use hng_core::hub::reset_auth::{self, ResetAction, ResetAuthError};
@@ -54,6 +57,11 @@ pub enum Job {
     ResetLogin {
         action: ResetAction,
     },
+    /// Put the radio's missing settings files back from this backup of the Logitech system:
+    /// its folder, or its `root.bin`.
+    Bluetooth {
+        backup: PathBuf,
+    },
 }
 
 pub const UPDATE: [Phase; 5] = [
@@ -67,6 +75,7 @@ pub const RESTORE: [Phase; 3] = [Phase::Reach, Phase::Restore, Phase::Check];
 pub const ROLLBACK: [Phase; 2] = [Phase::Reach, Phase::Rollback];
 pub const STOCK: [Phase; 2] = [Phase::Reach, Phase::StockRestore];
 pub const RESET_LOGIN: [Phase; 2] = [Phase::Reach, Phase::ResetLogin];
+pub const BLUETOOTH: [Phase; 2] = [Phase::Reach, Phase::Bluetooth];
 
 impl Job {
     pub fn phases(&self) -> &'static [Phase] {
@@ -76,6 +85,7 @@ impl Job {
             Self::Rollback { .. } => &ROLLBACK,
             Self::RestoreStock { .. } => &STOCK,
             Self::ResetLogin { .. } => &RESET_LOGIN,
+            Self::Bluetooth { .. } => &BLUETOOTH,
         }
     }
 }
@@ -150,6 +160,16 @@ impl HubInfo {
             return Some("This Hub is newer than the bundled release. Use a newer Setup download to avoid a downgrade.");
         }
         None
+    }
+
+    /// Bluetooth cannot start: the radio's settings files are not all on the Hub.
+    pub fn bluetooth_files_missing(&self) -> bool {
+        self.mode == Mode::Current
+            && self.runs_harmony_ng()
+            && self
+                .health
+                .as_ref()
+                .is_some_and(|h| !h.bluetooth_files_missing.is_empty())
     }
 
     pub fn runs_harmony_ng(&self) -> bool {
@@ -403,6 +423,35 @@ pub fn switch_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
         .collect()
 }
 
+/// The saved systems of this Hub that have the Bluetooth settings files, newest first; only
+/// looked for when the Hub misses one.
+pub fn bluetooth_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
+    if backend == Backend::Simulated {
+        return switch_backups(backend, info);
+    }
+    let backups = backup::harmony_folder().and_then(|dir| backup_path(&dir));
+    let (true, Some(backups), Some(unit)) = (info.bluetooth_files_missing(), backups, info.unit)
+    else {
+        return Vec::new();
+    };
+    bt_firmware::backups_with_files(&backups, unit)
+        .into_iter()
+        .map(|b| BackupChoice {
+            label: date_label(&b.date.replace('-', "_")),
+            path: b.dir,
+        })
+        .collect()
+}
+
+/// A `root.bin` the owner chose, such as one of the command line install, checked.
+#[cfg(not(target_os = "android"))]
+pub fn chosen_bluetooth_backup(path: PathBuf) -> Result<BackupChoice, String> {
+    bt_firmware::read_backup(&path, &system::STOCK_FIRMWARE).map_err(|e| format!("{e}."))?;
+    // Its folder has the Hub's address and the date in its name.
+    let label = path.parent().map_or_else(|| file_name(&path), file_name);
+    Ok(BackupChoice { path, label })
+}
+
 /// The stock backups for this Hub (the newest first, then the first one), on a Hub on the
 /// Logitech firmware.
 pub fn stock_backups(backend: Backend, info: &HubInfo) -> Vec<BackupChoice> {
@@ -544,6 +593,7 @@ pub fn run(
         Phase::Rollback => roll_back(target, progress),
         Phase::StockRestore => restore_stock(target, progress),
         Phase::ResetLogin => reset_login(target, progress),
+        Phase::Bluetooth => restore_bluetooth(target, progress),
         other => Err(Stop::new(
             "This step is not part of the update or the recovery",
             format!("\"{}\" belongs to the install.", other.title()),
@@ -691,7 +741,7 @@ fn reach(target: &Target) -> Result<Ran, Stop> {
     }
     if matches!(
         target.job,
-        Job::RestoreSetup { .. } | Job::ResetLogin { .. }
+        Job::RestoreSetup { .. } | Job::ResetLogin { .. } | Job::Bluetooth { .. }
     ) && !info.runs_harmony_ng()
     {
         return Err(Stop::new(
@@ -977,6 +1027,57 @@ fn reset_login(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran,
     Ok(Ran::done(summary))
 }
 
+/// The settings files the Hub's Bluetooth radio needs, from a backup of its Logitech system.
+fn restore_bluetooth(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
+    let Job::Bluetooth { backup } = &target.job else {
+        return Err(Stop::new("No backup was chosen", "Go back and choose one."));
+    };
+    let (mut session, _) = target.connect()?;
+    if Some(recovery_unit(&mut session)?) != target.unit {
+        return Err(install::identity_stop());
+    }
+    let done = bt_firmware::restore(
+        &mut session,
+        backup,
+        &mut std::thread::sleep,
+        &mut |stage| {
+            progress(match stage {
+                bt_firmware::Stage::Checking => "checking the backup and the Hub".to_owned(),
+                bt_firmware::Stage::Writing(name) => format!("copying {name}"),
+                bt_firmware::Stage::Starting => {
+                    "waiting for Bluetooth to start, up to 3 minutes".to_owned()
+                }
+            })
+        },
+    )
+    .map_err(|e| match e {
+        bt_firmware::RestoreError::Ssh(ssh) => install::ssh_stop(&ssh),
+        other => Stop::new(
+            "The Bluetooth settings files were not put back",
+            format!("{other}."),
+        ),
+    })?;
+    let files = match done.files.len() {
+        0 => "no file was missing".to_owned(),
+        1 => "1 file put back".to_owned(),
+        n => format!("{n} files put back"),
+    };
+    match done.bluetooth {
+        Bluetooth::Running => Ok(Ran::done(format!("{files}, Bluetooth: running"))),
+        Bluetooth::Off => Ok(Ran::done(format!(
+            "{files}, Bluetooth: turned off in the Hub's settings"
+        ))),
+        Bluetooth::NotStarted(reason) => Err(Stop::new(
+            "Bluetooth has not started yet",
+            format!(
+                "The settings files are on the Hub.{} Unplug the Hub's power for 30 seconds, plug \
+                 it in again, wait three minutes, then press Try again.",
+                reason.map_or_else(String::new, |r| format!(" Its log says: {r}."))
+            ),
+        )),
+    }
+}
+
 /// The partitions the switch saved, written back by the Hub's rescue tool; then the wait for
 /// the Logitech firmware (about 15 minutes).
 fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
@@ -1151,6 +1252,10 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
             "written; the Hub restarts",
         ],
         Phase::ResetLogin => &["updating Hub sign-in over SSH"],
+        Phase::Bluetooth => &[
+            "copying csr8811-a08.psr",
+            "waiting for Bluetooth to start, up to 3 minutes",
+        ],
         _ => &[],
     };
     for words in steps {
@@ -1172,6 +1277,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
             } => format!("admin account '{}' updated", username.trim()),
             _ => "sign-in turned off".to_owned(),
         },
+        Phase::Bluetooth => "3 files put back, Bluetooth: running".to_owned(),
         _ => "done".to_owned(),
     };
     let mut ran = Ran::done(summary);
@@ -1327,6 +1433,54 @@ mod tests {
             action: ResetAction::DisableAuth,
         };
         assert_eq!(reset.phases(), &RESET_LOGIN);
+        let bluetooth = Job::Bluetooth {
+            backup: PathBuf::new(),
+        };
+        assert_eq!(bluetooth.phases(), &BLUETOOTH);
+    }
+
+    #[test]
+    fn a_chosen_backup_must_have_the_bluetooth_files() {
+        use hng_core::squashfs::fixture::firmware_image;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("192.0.2.1-20261210-194844");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join(bt_firmware::ROOT_IMAGE);
+        std::fs::write(&path, b"not an image").unwrap();
+        assert!(chosen_bluetooth_backup(path.clone()).is_err());
+        let files = system::STOCK_FIRMWARE.map(|name| (name, &b"&01ea = 0001 c200\n"[..]));
+        std::fs::write(&path, firmware_image(&files)).unwrap();
+        let choice = chosen_bluetooth_backup(path.clone()).unwrap();
+        assert_eq!(choice.path, path);
+        assert_eq!(choice.label, "192.0.2.1-20261210-194844");
+    }
+
+    /// The screen's own calls on a real Hub, from the look to the last phase:
+    /// `HNG_TEST_BT_HUB` (address) and `HNG_TEST_BT_BACKUP` (folder or `root.bin`).
+    #[cfg(not(desktop_owner))]
+    #[test]
+    #[ignore = "writes to the real Hub named in the environment"]
+    fn live_bluetooth_restore() {
+        let address = std::env::var("HNG_TEST_BT_HUB").unwrap();
+        let backup = std::env::var_os("HNG_TEST_BT_BACKUP").unwrap().into();
+        let info = look(Backend::Usb, &address).unwrap_or_else(|e| panic!("{e:?}"));
+        println!("before: {}", info.health.as_ref().unwrap().text("test"));
+        println!("offered: {}", info.bluetooth_files_missing());
+        println!("found: {}", bluetooth_backups(Backend::Usb, &info).len());
+        let target = Target {
+            unit: info.unit,
+            address,
+            job: Job::Bluetooth { backup },
+        };
+        for &phase in target.job.phases() {
+            let start = Instant::now();
+            let ran = run(Backend::Usb, phase, &target, &mut |w| println!("  {w}"))
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            println!("{}: {} ({:?})", phase.title(), ran.summary, start.elapsed());
+        }
+        let after = look(Backend::Usb, &target.address).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(!after.bluetooth_files_missing());
+        println!("after: {}", after.health.unwrap().text("test"));
     }
 }
 
