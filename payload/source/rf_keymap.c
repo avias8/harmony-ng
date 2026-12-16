@@ -858,7 +858,7 @@ bool rf_keymap_device_key_command(cJSON *map, const char *dev_id, const char *ke
     out[0] = '\0';
     char cid[32], tr[16], plug[64];
     if (lookup_device_fallback_cmd_ref(map, dev_id, key, out, out_len, cid, sizeof(cid), tr, sizeof(tr),
-                                       plug, sizeof(plug)))
+                                       plug, sizeof(plug), NULL, 0))
         return true;
     return lookup_device_cache_cmd(dev_id, key, out, out_len);
 }
