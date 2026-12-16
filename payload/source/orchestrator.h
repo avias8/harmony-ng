@@ -32,6 +32,7 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    char value[33]; /* STEP_VALUE_MAX (step_value.h): the step's fixed value (12.4), "" none */
     char pronto_hex[512];
     uint8_t ir_ports;
     uint8_t ir_repeats;
@@ -40,6 +41,7 @@ typedef struct {
     char description[128];
     unsigned input_revision; /* generated input commands only */
     int input_end;           /* final command carries the one-based destination */
+    uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
 } orch_step_t;
 
 typedef struct {
