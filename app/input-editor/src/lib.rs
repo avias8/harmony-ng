@@ -144,7 +144,6 @@ fn render(v: &Value) -> Result<Value, String> {
         s["map"]
     ]);
     let guard = format!("{:x}", Sha256::digest(fingerprint.to_string()));
-    let photo = photos::Photo::for_model(remote.model).ok_or(INVALID)?;
     let mut d = Draft::open(remote, source, s["map"].clone(), &h).map_err(|e| e.message())?;
     d.plugins = plugins;
     let active = d.plugins.matter_ready;
@@ -204,8 +203,34 @@ fn render(v: &Value) -> Result<Value, String> {
         changes.push(change);
     }
     d.scope = scope(v["scope"].as_str().unwrap_or(""), &h, &d)?;
+    // (path, width, height, centres). Without the plugin's layout the PS3 remote has no path: the
+    // editor draws its keys from their size and label.
+    let (path, width, height, centres) = if slot == 0 {
+        match d.layout() {
+            Some((at, keys)) => ("products/ps3-bd.png", at.width.into(), at.height.into(), keys
+                .into_iter()
+                .map(|(k, x, y)| (k, f32::from(x), f32::from(y)))
+                .collect()),
+            None => {
+                let design = d.remote.model.design();
+                let keys: Vec<_> = design
+                    .keys
+                    .iter()
+                    .map(|k| (k.names[0], k.rect.x + k.rect.w / 2., k.rect.y + k.rect.h / 2.))
+                    .collect();
+                ("", design.width, design.height, keys)
+            }
+        }
+    } else {
+        let photo = photos::Photo::for_model(d.remote.model).ok_or(INVALID)?;
+        (photo.path, f32::from(photo.width), f32::from(photo.height), photo
+            .keys
+            .iter()
+            .map(|&(k, x, y)| (k, f32::from(x), f32::from(y)))
+            .collect())
+    };
     let mut spots = vec![];
-    for &(key, x, y) in photo.keys {
+    for (key, x, y) in centres {
         if !d.allows(key) {
             continue;
         }
@@ -225,7 +250,13 @@ fn render(v: &Value) -> Result<Value, String> {
                 "selectbutton" => "Select",
                 _ => key,
             });
-        spots.push(json!({"id":key,"name":name,"x":x,"y":y,"bound":d.binding(key).is_object(),"summary":describe(&d,&h,key)}));
+        let mut spot = json!({"id":key,"name":name,"x":x,"y":y,"bound":d.binding(key).is_object(),"summary":describe(&d,&h,key)});
+        if let Some(k) = d.remote.model.design().key_for(key).filter(|_| path.is_empty()) {
+            spot["w"] = json!(k.rect.w);
+            spot["h"] = json!(k.rect.h);
+            spot["label"] = json!(k.label);
+        }
+        spots.push(spot);
     }
     if spots.is_empty() || slot == 0 && spots.len() != 51 {
         return Err(INVALID.into());
@@ -263,9 +294,9 @@ fn render(v: &Value) -> Result<Value, String> {
         .map(|a| json!({"id":a.id,"name":a.name}))
         .collect();
     let mut result = json!({"guard":guard,"name":d.remote.name,"legacy":d.legacy(),"dirty":d.dirty(),"map":d.map.to_string(),"changes":changes,
-        "buttons":spots,"commands":options,"activities":acts,"screens":screens,"width":photo.width,"height":photo.height});
-    if v["image"] == true {
-        macro_rules! picture {($($file:literal),*)=>{match photo.path{$(concat!("products/",$file)=>include_bytes!(concat!("../../gpui-ios/assets/products/",$file)).as_slice(),)* _=>return Err(INVALID.into())}}}
+        "buttons":spots,"commands":options,"activities":acts,"screens":screens,"width":width,"height":height});
+    if v["image"] == true && !path.is_empty() {
+        macro_rules! picture {($($file:literal),*)=>{match path{$(concat!("products/",$file)=>include_bytes!(concat!("../../gpui-ios/assets/products/",$file)).as_slice(),)* _=>return Err(INVALID.into())}}}
         let bytes = picture!(
             "ps3-bd.png",
             "harmony-elite.png",
@@ -339,9 +370,7 @@ mod apple {
     use super::*;
     fn fixture() -> Value {
         let s: Value = serde_json::from_str(include_str!("../fixture.json")).unwrap();
-        let plugin: Value =
-            serde_json::from_str(include_str!("../../../plugins/ps3-bd-remote/manifest.json"))
-                .unwrap();
+        let plugin = hng_remotes::input::sample_ps3();
         let mut v = json!({"snapshot":s,"ops":[],"scope":"","image":false});
         v["snapshot"]["plugins"]["plugins"]
             .as_array_mut()
@@ -394,6 +423,30 @@ mod apple {
         }
     }
     #[test]
+    fn plugin_layout_uses_the_photo_and_others_use_the_drawing() {
+        let mut v = fixture();
+        v["image"] = json!(true);
+        let drawn = render(&v).unwrap();
+        assert!(drawn.get("image").is_none());
+        assert_eq!(drawn["width"], 100.0);
+        assert!(drawn["buttons"].as_array().unwrap().iter().all(|b| {
+            b["w"].as_f64().unwrap() > 0. && b["h"].as_f64().unwrap() > 0. && b["label"].is_string()
+        }));
+        let spots: serde_json::Map<_, _> = drawn["buttons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b["id"].as_str().unwrap().into(), json!([i + 1, 7])))
+            .collect();
+        v["snapshot"]["plugins"]["plugins"][1]["manifest"]["remote_definition"]["mapper"] = json!({
+            "version":1,"image":input_art::HASH,"layout":{"width":170,"height":690,"hotspots":spots}});
+        let photo = render(&v).unwrap();
+        assert!(photo["image"].is_string());
+        assert_eq!((&photo["width"], &photo["buttons"][3]["x"]), (&json!(170.0), &json!(4.0)));
+        assert!(photo["buttons"][0].get("w").is_none());
+    }
+    #[test]
     fn builtin_without_plugin_service() {
         let mut v = fixture();
         v["snapshot"]["plugins"] = json!({"plugins":[],"unsupported":true});
@@ -404,7 +457,7 @@ mod apple {
         let mut v = fixture();
         let path = "/snapshot/plugins/plugins/1/manifest/remote_definition/mapper";
         *v.pointer_mut(path).unwrap() = json!({"version":1,"image":"b".repeat(64)});
-        assert!(render(&v).is_err());
+        assert!(render(&v).unwrap()["buttons"][0]["label"].is_string());
         v["snapshot"]["plugins"]["plugins"][1]["manifest"]["remote_definition"]
             .as_object_mut()
             .unwrap()

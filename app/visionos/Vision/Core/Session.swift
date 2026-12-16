@@ -46,6 +46,7 @@ final class Session: ObservableObject {
     @Published private(set) var remembered = false
     @Published private(set) var feedback: String?
     @Published private(set) var bluetoothMap = RemoteMapping()
+    @Published private(set) var ps3: RemoteInput?
     private var feedbackTimer: Task<Void, Never>?
     private var client: HubClient?
     private let defaults: UserDefaults
@@ -181,6 +182,8 @@ final class Session: ObservableObject {
                 let bt = try await optionalRead { try await client.bluetooth() }
                 let btLayout = bt?.paired == true && info.isAdmin ?
                     try await optionalRead { try await client.bluetoothMapping() } : nil
+                let input = bt?.paired == true && info.isAdmin ?
+                    try await optionalRead { try await client.remoteInput("ps3-bd-remote") } : nil
                 var layout: RemoteMapping?
                 if let slot = slots?.first(where: \.hasScreen) ?? slots?.first {
                     layout = try await optionalRead { try await client.mapping(slot: slot.id) }
@@ -189,6 +192,7 @@ final class Session: ObservableObject {
                 remotes = slots ?? []
                 bluetooth = bt
                 bluetoothMap = btLayout ?? RemoteMapping()
+                ps3 = input ?? nil
                 mapping = layout
             } catch {
                 guard self.client === client else { return }
@@ -212,6 +216,7 @@ final class Session: ObservableObject {
         let old = remembered ? nil : client
         remembered = false
         bluetoothMap = RemoteMapping()
+        ps3 = nil
         feedbackTimer?.cancel()
         feedback = nil
         client = nil

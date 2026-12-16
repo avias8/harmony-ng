@@ -8,6 +8,9 @@ struct InputPage: Decodable {
     let id, name, summary: String
     let x, y: CGFloat
     let bound: Bool
+    // Only on a drawn remote, which has no photo.
+    let w, h: CGFloat?
+    let label: String?
   }
   struct Item: Decodable, Identifiable { let id, name: String }
   struct Command: Decodable {

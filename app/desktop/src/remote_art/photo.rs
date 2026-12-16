@@ -45,13 +45,8 @@ impl Photo {
                 756,
                 SMART_CONTROL,
             ),
-            Ps3 => (
-                product!("ps3-bd.png"),
-                crate::input_art::WIDTH,
-                crate::input_art::HEIGHT,
-                PS3,
-            ),
-            Bluetooth | Unknown | SmartKeyboard => return None,
+            // Its key centres come with the plugin, so feedback uses the drawing.
+            Ps3 | Bluetooth | Unknown | SmartKeyboard => return None,
         };
         Some(Self {
             image,
@@ -209,8 +204,6 @@ const SMART_CONTROL: &[(&str, u16, u16)] = &[
     ("NumberPlus", 59, 595), ("Number0", 126, 595), ("NumberEnter", 193, 595),
 ];
 
-use crate::input_art::PS3;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,7 +268,7 @@ mod tests {
             let Some(photo) = Photo::for_model(model) else {
                 assert!(matches!(
                     model,
-                    Model::Bluetooth | Model::Unknown | Model::SmartKeyboard
+                    Model::Ps3 | Model::Bluetooth | Model::Unknown | Model::SmartKeyboard
                 ));
                 continue;
             };

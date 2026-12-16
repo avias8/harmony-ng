@@ -502,10 +502,7 @@ impl Link {
                     }
                     "/api/plugins" => return Ok(json!({"plugins":plugins})),
                     "/api/plugins/marketplace" => {
-                        let sony: Value = serde_json::from_str(include_str!(
-                            "../../../../plugins/ps3-bd-remote/manifest.json"
-                        ))
-                        .map_err(|_| CHECK)?;
+                        let sony = r::input::sample_ps3();
                         return Ok(json!({"marketplace":[
                             {"id":"roku-ecp","name":"Roku","version":"1.0.0","description":"Control Roku TVs and players on your Wi-Fi network.","download_url":"https://example.invalid/roku","sha256":"a".repeat(64)},
                             {"id":p::PS3_BD_REMOTE_ID,"kind":"remote","name":"PS3 Blu-ray remote","version":sony["version"],"description":sony["description"],"download_url":"https://example.invalid/ps3-bd-remote","sha256":"b".repeat(64)},
@@ -612,10 +609,7 @@ fn sample(key: &str) -> Option<Value> {
             json!({"id":key,"version":"1.1.2","name":"Apple TV","enabled":true,"running":true,"manifest":apple,"device_definition":apple["device_definition"]})
         }
         p::PS3_BD_REMOTE_ID => {
-            let m: Value = serde_json::from_str(include_str!(
-                "../../../../plugins/ps3-bd-remote/manifest.json"
-            ))
-            .ok()?;
+            let m = r::input::sample_ps3();
             json!({"id":key,"version":m["version"],"name":"PS3 Blu-ray remote","enabled":true,"running":true,"manifest":m})
         }
         p::PS3_OUTPUT_ID => {

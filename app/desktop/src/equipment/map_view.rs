@@ -118,22 +118,65 @@ impl Panel {
             }
             root = root.child(pages);
         }
+        // Each key's centre and size on a photo, or on the drawing if the plugin has no layout.
+        type Spot = (&'static str, f32, f32, f32, f32);
+        let spread = |keys: &[(&'static str, u16, u16)]| -> Vec<Spot> {
+            keys.iter()
+                .map(|&(key, x, y)| {
+                    // Never cover a neighbour's centre, even on the tight transport rows.
+                    let delta = keys
+                        .iter()
+                        .filter(|(name, _, _)| *name != key)
+                        .map(|(_, a, b)| f32::from(a.abs_diff(x).max(b.abs_diff(y))))
+                        .fold(32., f32::min);
+                    (key, x.into(), y.into(), delta, delta)
+                })
+                .collect()
+        };
+        let design = d.remote.model.design();
         let (image, width, height, keys) = if d.remote.kind == r::Kind::Ps3 {
-            (art::image(), art::WIDTH, art::HEIGHT, art::PS3)
+            match d.layout() {
+                Some((at, keys)) => {
+                    let keys = keys
+                        .into_iter()
+                        .map(|(key, x, y)| {
+                            let (w, h) = if y >= 330 { (40., 28.) } else { (27., 20.) };
+                            (key, x.into(), y.into(), w, h)
+                        })
+                        .collect();
+                    (Some(art::image()), at.width.into(), at.height.into(), keys)
+                }
+                None => {
+                    let keys: Vec<Spot> = design
+                        .keys
+                        .iter()
+                        .map(|k| {
+                            let r = k.rect;
+                            (k.names[0], r.x + r.w / 2., r.y + r.h / 2., r.w, r.h)
+                        })
+                        .collect();
+                    (None, design.width, design.height, keys)
+                }
+            }
         } else {
             #[cfg(remote_photos)]
             {
                 let Some(art) = remote_art::Photo::for_model(d.remote.model) else {
                     return root.child(note("No matching photo for this remote."));
                 };
-                (art.image.clone(), art.width, art.height, art.keys)
+                (
+                    Some(art.image.clone()),
+                    f32::from(art.width),
+                    f32::from(art.height),
+                    spread(art.keys),
+                )
             }
             #[cfg(not(remote_photos))]
             return root.child(note("No matching photo for this remote."));
         };
         if compact && e.page == Page::Keys {
             let mut keys_view = row();
-            for (i, &(key, _, _)) in keys.iter().enumerate().filter(|(_, (k, _, _))| d.allows(k)) {
+            for (i, &(key, ..)) in keys.iter().enumerate().filter(|(_, (k, ..))| d.allows(k)) {
                 keys_view = keys_view.child(self.button(
                     format!("physical-{i}"),
                     e.label(key),
@@ -155,37 +198,29 @@ impl Panel {
                     .child(keys_view),
             );
         }
-        let scale = if compact {
-            (252. / f32::from(width)).clamp(1.0, 1.60)
-        } else {
-            ((self.height - 114.) / f32::from(height)).clamp(0.96, 1.45)
-        };
+        // The drawing's units are larger than a photo's. Show it as tall as the PS3 photo.
+        let unit = if image.is_some() { 1. } else { 690. / height };
+        let scale = unit
+            * if compact {
+                (252. / (width * unit)).clamp(1.0, 1.60)
+            } else {
+                ((self.height - 114.) / (height * unit)).clamp(0.96, 1.45)
+            };
         let mut photo = div()
             .relative()
             .flex_none()
-            .w(px(width as f32 * scale))
-            .h(px(height as f32 * scale))
-            .child(img(image).size_full());
-        for (i, &(key, x, y)) in keys.iter().enumerate() {
+            .w(px(width * scale))
+            .h(px(height * scale))
+            .child(match image {
+                Some(image) => img(image).size_full().into_any_element(),
+                None => remote_art::remote_drawing(design, height * scale, |_| false, 0., false)
+                    .into_any_element(),
+            });
+        for (i, &(key, x, y, w, h)) in keys.iter().enumerate() {
             if !d.allows(key) {
                 continue;
             }
             let selected = d.selected == key;
-            let (w, h) = if d.remote.kind == r::Kind::Ps3 {
-                if y >= 330 {
-                    (40., 28.)
-                } else {
-                    (27., 20.)
-                }
-            } else {
-                // Never cover a neighbour's centre, even on the tight transport rows.
-                let delta = keys
-                    .iter()
-                    .filter(|(name, _, _)| *name != key)
-                    .map(|(_, a, b)| f32::from(a.abs_diff(x).max(b.abs_diff(y))))
-                    .fold(32., f32::min);
-                (delta, delta)
-            };
             let name = format!("{} · {}", e.label(key), e.describe(key));
             let mut spot = div()
                 .id(("input-key", i))
@@ -193,8 +228,8 @@ impl Panel {
                 .role(Role::Button)
                 .aria_label(name.clone())
                 .children(android_node(&name, if self.busy.is_none() && !e.blocked { AndroidRole::Button } else { AndroidRole::Disabled }))
-                .left(px((x as f32 - w / 2.) * scale))
-                .top(px((y as f32 - h / 2.) * scale))
+                .left(px((x - w / 2.) * scale))
+                .top(px((y - h / 2.) * scale))
                 .w(px(w * scale))
                 .h(px(h * scale))
                 .rounded(px(6.))

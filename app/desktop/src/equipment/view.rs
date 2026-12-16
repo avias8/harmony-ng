@@ -240,13 +240,7 @@ impl Panel {
                             0.,
                             false,
                         ))
-                        .child(remote_art::remote_image(
-                            r::Model::Ps3,
-                            118.,
-                            |_| false,
-                            0.,
-                            false,
-                        )),
+                        .child(crate::input_art::thumbnail(118.)),
                 )
             });
         }
