@@ -42,6 +42,9 @@ const es: Catalog = {
     hex: 'Código hexadecimal NEC',
     compact: 'Código compacto de Harmony',
   },
+  dashboard: {
+    ram: '{size} MB de RAM',
+  },
   terms: {
     activity: 'Actividad',
     device: 'Dispositivo',

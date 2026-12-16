@@ -52,6 +52,9 @@ const en = {
     hex: 'NEC Hex Code',
     compact: 'Harmony Compact Code',
   },
+  dashboard: {
+    ram: '{size} MB RAM',
+  },
   terms: {
     activity: 'Activity',
     device: 'Device',

@@ -534,6 +534,16 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☑ #507 (the Hub checks its update source; the app asks it) |
 | 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☑ #485 |
 
+### Fork additions
+
+| ID | Feature | Legacy entry | Frozen UI | Design | Svelte |
+| --- | --- | --- | --- | --- | --- |
+| 19.05 | Illustrated activity launcher and visible device shortcuts | launcher.js | — | 7.3 | ☑ #17 |
+| 19.06 | Plugin library search, categories, archive upload, storage and development download | app_plugins.js | — | 7.6 | ☐ parts: filters |
+| 19.07 | Blocking Hub update progress through restart and reconnect | app_core.js | — | 7.6 | ☑ #17 (UpdateLayer) |
+| 19.08 | Login gate with error handling and session renewal | app_auth_users.js | — | 7.7 | ☑ #17 (SignInCard) |
+| 19.09 | Hub RAM class on the settings dashboard | hub_ram.mjs | — | 7.6 | ☑ #17 |
+
 ## 20. API calls only the legacy UI makes
 
 Endpoints the legacy UI calls and `frontend/` never does. Each one is a function above that

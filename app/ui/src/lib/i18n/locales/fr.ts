@@ -42,6 +42,9 @@ const fr: Catalog = {
     hex: 'Code hexadécimal NEC',
     compact: 'Code compact Harmony',
   },
+  dashboard: {
+    ram: '{size} Mo de RAM',
+  },
   terms: {
     activity: 'Activité',
     device: 'Appareil',

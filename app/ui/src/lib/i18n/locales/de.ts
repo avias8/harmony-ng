@@ -42,6 +42,9 @@ const de: Catalog = {
     hex: 'NEC Hex-Code',
     compact: 'Harmony Kompakt-Code',
   },
+  dashboard: {
+    ram: '{size} MB RAM',
+  },
   terms: {
     activity: 'Aktion',
     device: 'Gerät',

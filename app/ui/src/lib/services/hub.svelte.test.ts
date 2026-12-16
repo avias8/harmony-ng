@@ -192,6 +192,7 @@ describe('HubStore', () => {
   });
 
   it('holds file reloads through editing and delivers every changed file on blur', () => {
+    vi.useFakeTimers();
     const { store } = createStore();
     store.start();
     const socket = FakeWebSocket.instances[0];

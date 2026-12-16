@@ -2520,7 +2520,8 @@
     "learn_format.nec",
     "learn_format.raw",
     "learn_format.hex",
-    "learn_format.compact"
+    "learn_format.compact",
+    "dashboard.ram"
   ],
   "es": [
     "terms.activity",
@@ -5044,7 +5045,8 @@
     "learn_format.nec",
     "learn_format.raw",
     "learn_format.hex",
-    "learn_format.compact"
+    "learn_format.compact",
+    "dashboard.ram"
   ],
   "fr": [
     "terms.activity",
@@ -7569,7 +7571,8 @@
     "learn_format.nec",
     "learn_format.raw",
     "learn_format.hex",
-    "learn_format.compact"
+    "learn_format.compact",
+    "dashboard.ram"
   ],
   "it": [
     "terms.activity",
@@ -10093,7 +10096,8 @@
     "learn_format.nec",
     "learn_format.raw",
     "learn_format.hex",
-    "learn_format.compact"
+    "learn_format.compact",
+    "dashboard.ram"
   ],
   "nl": [
     "terms.activity",
@@ -12618,7 +12622,8 @@
     "learn_format.nec",
     "learn_format.raw",
     "learn_format.hex",
-    "learn_format.compact"
+    "learn_format.compact",
+    "dashboard.ram"
   ],
   "nb": [
     "terms.activity",
@@ -15242,7 +15247,8 @@
     "learn_format.nec",
     "learn_format.raw",
     "learn_format.hex",
-    "learn_format.compact"
+    "learn_format.compact",
+    "dashboard.ram"
   ],
   "nn": [
     "terms.activity",
@@ -17866,6 +17872,7 @@
     "learn_format.nec",
     "learn_format.raw",
     "learn_format.hex",
-    "learn_format.compact"
+    "learn_format.compact",
+    "dashboard.ram"
   ]
 }
