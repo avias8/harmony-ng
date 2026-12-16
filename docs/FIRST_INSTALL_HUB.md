@@ -48,9 +48,8 @@ tar -xJf mips32--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 #    hub_btstack, and the deploy then installs no Bluetooth daemon). Fetches BTstack with git.
 ./build/compile_all.sh
 
-# 2. Compile WebUI bundle (deploy_hub.py runs "npm run build" again itself, so npm and
-#    "npm install" are needed in any case)
-cd android-app && npm install && npm run build && cd ..
+# 2. Package Svelte. Install Emscripten to include the remote screen preview.
+python3 build/build_webui.py
 ```
 
 > [!NOTE]
@@ -201,7 +200,7 @@ python deploy_hub.py <YOUR_HUB_IP>
 
 Add `--dry-run` (or `-n`) to see what a deployment would change without changing anything: it reads the Hub's checksums, lists the files it would upload or purge and the steps it would run (backup, service stop, restart or reboot), and leaves the Hub and the local tree as they are. It does not build the web UI; from the repository it compares the files already in `payload/www`.
 
-Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--ui legacy|new` (the web UI a git checkout builds and deploys; default `legacy`), `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed and `npm install` done in `android-app/` (or `frontend/` for `--ui new`).
+Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed. The build installs dependencies in `app/ui/` automatically.
 
 **A second-hand Hub**: the first deployment brings the Logitech setup already on the Hub (its
 devices and activities) into Harmony-NG, and names the activities it brings in. When they are
@@ -318,26 +317,14 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
 
 ---
 
-## 5. Accessing the Web Console & Android App
+## 5. Accessing the web console
 
-1. In your browser or companion app, navigate to:
-   ```text
-   http://<YOUR_HUB_IP>:8089
-   ```
-2. Use the header language selector for English, Deutsch, Français, Nederlands, Español, or Italiano.
-3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) to control devices and activities directly from your phone.
-4. If authentication is on, log in once in the app. The app does not save your password: it creates a
-   personal access token named "Android app (<phone model>, <date>)" for your account and keeps only
-   that token. Log out in the app deletes the token on the Hub; an admin can also delete it in the
-   token list (User Accounts & Access Control), where each token shows its owner. A new password
-   does not log the app out: to lock out a lost phone, delete its token there. An operator account
-   can hold 10 tokens; logging in again replaces the app's own token. If the app reports that
-   `config/tokens.json` cannot be read, an admin moves it aside with `POST /api/auth/tokens-reset`
-   (`{"confirm": true}`, see API.md 11.1); every token then has to be created again. The old file
-   stays as `config/tokens.json.bad` until the next reset; delete it over SSH once looked at.
+Open `http://<YOUR_HUB_IP>:8089/` on your computer or phone. In 4.0.6 this
+opens the Svelte UI. Old `/app/` bookmarks redirect to the same site. Choose
+a language in Settings → App. Sign in if you have enabled authentication.
 
 > [!IMPORTANT]
-> **Authentication is off after install.** Until you turn it on, every device on your network is admin on the Hub's API and web UI (port 8089): it can change the configuration, install updates and send any command. Turn it on in the web UI: **System** page, **User Accounts & Access Control**, enter an admin user name and password, tick **Require authentication** and save. Then use a personal access token for Home Assistant and scripts (`docs/API.md`, section 11). Commands sent over MQTT always run as admin, so the MQTT broker must be protected too (`docs/API.md`, section 8.1), and the Logitech protocol port 8088 (off by default) has no authentication at all.
+> **Authentication is off after install.** Until you turn it on, every device on your network is admin on the Hub's API and web UI (port 8089): it can change the configuration, install updates and send any command. Turn it on in the web UI: **Settings → Users and access**, enter an admin user name and password, tick **Require authentication** and save. Then use a personal access token for Home Assistant and scripts (`docs/API.md`, section 11). Commands sent over MQTT always run as admin, so the MQTT broker must be protected too (`docs/API.md`, section 8.1), and the Logitech protocol port 8088 (off by default) has no authentication at all.
 
 ### Hub on no network
 When the Hub cannot join its Wi-Fi any more (a new router, a changed password) and the web UI is out

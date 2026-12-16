@@ -427,7 +427,7 @@ The manual workflow below describes the 4.0.0 source tree on `main`. [Upstream r
 | **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable, or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
-| **Android Companion App** | [Download the upstream APK](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
+| **Hub web UI** | Open `http://<YOUR_HUB_IP>:8089/` | Firmware 4.0.6 serves Svelte. This fork has retired the Capacitor client. |
 | **Web UI** | Pre-installed on Hub at `http://<hub-ip>:8089` | Modern web browser |
 | **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`) |
 | **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN, PS3 Blu-ray remote) via 1-click marketplace |
@@ -661,7 +661,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 
 ```text
 .
-├── android-app/            # Legacy web UI (served by the Hub) & Android Capacitor project
+├── app/ui/                 # Svelte 5 web UI served at / from Hub firmware 4.0.6
 ├── frontend/               # Second web UI (frozen, see ROADMAP phase 5)
 ├── build/                  # Cross-compilation toolchains, build, and deploy scripts
 │   ├── kernel6/            # Linux 6.18 LTS port: Device Tree, drivers, config, scripts
@@ -776,10 +776,9 @@ LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
 bash build/build_bluez_tools.sh && bash build/build_e2fsprogs.sh
 bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 
-# 5. The web UI into payload/www and the new app (app/ui, served at /app/) into payload/www/app,
-#    gzipped as the Hub serves them (legacy = android-app/, the default; new = frontend/). The
-#    packages are installed when missing (npm ci; the new app needs Node ^22.22.2, ^24.15.0 or >=26)
-python3 build/build_webui.py --ui legacy
+# 5. Package the Svelte web UI at /, including remote preview when emcc is installed.
+#    npm ci installs missing packages. Use Node ^22.22.2, ^24.15.0 or >=26.
+python3 build/build_webui.py
 ```
 
 The host tools (`build/deploy_hub.py`, `remote/setup_remote.py`, `remote/deploy_remote.py` and the Python tools in `tools/`) need Python 3.13 or newer and stop with a message on an older one.
@@ -788,7 +787,7 @@ Deploy to Hub over SSH:
 ```bash
 python build/deploy_hub.py <HUB_IP>
 ```
-Options: `--ui legacy|new` (default `legacy`), `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`.
+Options: `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`.
 
 `deploy_hub.py` does not deploy to a Hub on the stock kernel: it offers to run `tools/install_kernel6.py` first. It compares the Hub's kernel and root file system with the local images (`--skip-kernel-check` skips that).
 
@@ -826,7 +825,7 @@ python tools/harmony_firmware.py extract-icons --out-dir data/remote_icons/extra
 # Use a firmware bundle you already have instead of downloading one:
 python tools/harmony_firmware.py extract-icons --firmware path/to/remote.hfw2 --archive build/icons.tar.gz
 ```
-Without `--firmware` the tool uses the newest remote `.hfw2` bundle in `firmware/` and downloads one only when there is none. `--android` also copies the PNGs into `android-app/public/assets/icons/`.
+Without `--firmware` the tool uses the newest remote `.hfw2` bundle in `firmware/` and downloads one only when there is none.
 
 ---
 

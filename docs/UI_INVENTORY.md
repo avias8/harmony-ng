@@ -1,8 +1,10 @@
-# Legacy UI inventory
+# Hub UI inventory
 
-What the legacy web UI (`android-app/`) does, screen by screen, and whether `frontend/` has it.
-It is the parity checklist of roadmap phase 5 (discussion #314): the legacy UI stays the default
-until the new app has every function listed here (task 5.10), then both old UIs are retired.
+Harmony-NG 4.0.6 serves Svelte at the Hub root. The final column tracks parity
+with the former web page. The only deferred web row is **6.16**, which needs
+the phase 3 transition engine. The six native rows (2.3.01–04, 3.01 and 16.20)
+belong to the retired Capacitor client. Historical source links refer to the
+last tree before removal (`b1c856818`). The frozen column remains a snapshot.
 
 ## How to use this list
 
@@ -14,11 +16,9 @@ until the new app has every function listed here (task 5.10), then both old UIs 
   for example `☑ #412`. A row with several parts (such as 14.01) is ticked once the new app has
   every part; until then each PR that brings a part names it in the cell, for example
   `☐ media keys: #412`.
-- **Keep the list true until task 5.10**: a PR that adds, changes or removes a function of the
-  legacy UI changes its row (or adds one) in the same PR. The UI Inventory check of CI fails a PR
-  that changes `android-app/src/` or `android-app/index.html` and not this file. When a PR changes
-  no function (a fix, a refactor), its author says so in the PR; a maintainer sets the label
-  `no-inventory-change` and re-runs the check.
+- **Inventory updates** accompany Svelte feature changes in `app/ui/src/` or
+  `app/ui/index.html`. A maintainer can label a non-feature change
+  `no-inventory-change` and re-run the check.
 - **`frontend/`**: ✅ has every part of the row, 🟡 has part of it (the cell says what is
   missing), ❌ does not have it. `frontend/` gets no more changes; the column says what can be
   carried over from it.
@@ -213,7 +213,7 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☑ #616 |
 | 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
 | 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
-| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ lot 09: waits for the phase 3 engine (roadmap 3.2, 3.10), whose preview the simulator shows |
+| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ deferred for 4.0.6 by agreement, pending the phase 3 engine (3.2, 3.10) |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 | 6.18 | Input at activity start beside each device with input switching (`inputTargets`, up to eight) | `input_switching.js` `activityInputPicker` | ❌ | 7.4 editor | ☑ #17 |
 
@@ -539,7 +539,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | ID | Feature | Legacy entry | Frozen UI | Design | Svelte |
 | --- | --- | --- | --- | --- | --- |
 | 19.05 | Illustrated activity launcher and visible device shortcuts | launcher.js | — | 7.3 | ☑ #17 |
-| 19.06 | Plugin library search, categories, archive upload, storage and development download | app_plugins.js | — | 7.6 | ☐ parts: filters |
+| 19.06 | Plugin library search, categories, archive upload, storage and development download | app_plugins.js | — | 7.6 | ☑ #17 |
 | 19.07 | Blocking Hub update progress through restart and reconnect | app_core.js | — | 7.6 | ☑ #17 (UpdateLayer) |
 | 19.08 | Login gate with error handling and session renewal | app_auth_users.js | — | 7.7 | ☑ #17 (SignInCard) |
 | 19.09 | Hub RAM class on the settings dashboard | hub_ram.mjs | — | 7.6 | ☑ #17 |

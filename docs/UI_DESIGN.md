@@ -487,8 +487,10 @@ need USB or SSH and exist only in the desktop app.
    Python scripts into the Rust library one at a time, each tested on a Hub and a remote before
    its script is retired.
 
-The legacy web UI stays the default until the new app has every function it has, then it and
-`frontend/` are retired.
+In fork 4.0.6 the Hub serves Svelte at `/`. Old `/app/` links redirect there, preserving
+hash routes. The vanilla page and Capacitor client are retired. The frozen frontend
+stays out of firmware. Inventory 6.16 is the agreed exception. The transition
+simulator needs the phase 3 engine to produce an accurate preview.
 
 ## 18. Do and don't
 
