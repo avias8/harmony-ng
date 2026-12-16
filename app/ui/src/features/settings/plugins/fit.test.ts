@@ -19,9 +19,9 @@ describe('pluginStorageFit', () => {
     expect(pluginStorageFit({ unpacked_bytes: 500_000 }, storageWithFree(exactFree + 1))).toBe(
       'fits',
     );
-    expect(pluginStorageFit({ unpacked_bytes: 0 }, storageWithFree(PLUGIN_FLASH_RESERVE_BYTES))).toBe(
-      'fits',
-    );
+    expect(
+      pluginStorageFit({ unpacked_bytes: 0 }, storageWithFree(PLUGIN_FLASH_RESERVE_BYTES)),
+    ).toBe('fits');
   });
 
   it('returns needs_space when unpacked_bytes + reserve exceeds free_bytes', () => {
@@ -40,14 +40,24 @@ describe('pluginStorageFit', () => {
     expect(
       pluginStorageFit(
         { unpacked_bytes: 2_000_000 },
-        { ...base, reserve_bytes: 256 * 1024, reuse_unchanged: true, update_window_bytes: 32 * 1024 },
+        {
+          ...base,
+          reserve_bytes: 256 * 1024,
+          reuse_unchanged: true,
+          update_window_bytes: 32 * 1024,
+        },
         { mode: 'update' },
       ),
     ).toBe('fits');
     expect(
       pluginStorageFit(
         { unpacked_bytes: 2_000_000 },
-        { ...base, reserve_bytes: 256 * 1024, reuse_unchanged: true, update_window_bytes: 64 * 1024 },
+        {
+          ...base,
+          reserve_bytes: 256 * 1024,
+          reuse_unchanged: true,
+          update_window_bytes: 64 * 1024,
+        },
         { mode: 'update' },
       ),
     ).toBe('needs_space');
