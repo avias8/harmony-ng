@@ -245,7 +245,8 @@ system. After a backup and verified kernel write, the test set the same reset fl
 that holding Pair sets and rebooted. The data partition was wiped. All three PSR
 files matched the original SHA-256 hashes. After installing only the owner SSH key
 and the 4.0.5 runtime, the A08 file loaded, HCI reached WORKING and pairing mode
-opened. No PSR or saved pairing was copied back from the backup.
+opened. A new host paired successfully on the second window (status 0x00).
+BTstack saved its link key and reported a connected HID host. No PSR or saved
+pairing was copied back from the backup.
 
-Still to verify: the physical button sequence, a successful new host bond, the
-complete 4.0.6 image and the same test on a 32 MB Hub.
+Still to verify: the physical button sequence, the complete 4.0.6 image and the same test on a 32 MB Hub.
