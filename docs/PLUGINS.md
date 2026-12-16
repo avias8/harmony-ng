@@ -185,6 +185,30 @@ Example `remote_definition` structure (see [`plugins/ps3-bd-remote/manifest.json
 - **`buttons`**: Up to 64 entries mapping two-digit lowercase hex HID codes to button event names of 1 to 23 characters (`[a-z0-9_-]`).
 - **`mapper` parser bounds**: `version` must be `1`, `labels` values may be up to 64 UTF-8 bytes each, and `setup_steps` may hold at most 6 strings of up to 180 UTF-8 bytes each.
 
+### Output plugins
+
+An output plugin is the other half of a remote input plugin: a data-only **device** whose commands
+the Hub sends on a transport it implements itself. `bluetooth-bd-v1` is the only one: the Hub
+pairs with a PlayStation 3 as Sony's BD Remote Control (`hub_btstack` `bt_ps3.c`, pairing profile
+`ps3`) and each command is a key code `PS3:<2 hex digits>`. The catalog's
+[`ps3`](https://github.com/avias8/harmony-ng-plugins/tree/main/ps3) plugin is one.
+
+```json
+{
+  "id": "ps3", "version": "1.0.0", "kind": "device", "platform": "any",
+  "output_definition": { "transport": "bluetooth-bd-v1", "pairing_profile": "ps3" },
+  "device_definition": { "device_type": "ps3", "display_name": "PlayStation 3",
+    "default_commands": [ { "name": "PS", "keyCode": "PS3:43" }, { "name": "DirectionUp", "keyCode": "PS3:54" } ] }
+}
+```
+
+The Hub refuses an output plugin with another transport, an `entrypoint`, `files`, `needs`,
+`requires_libs`, a `remote_definition`, `optional_commands`, a command whose `keyCode` is not
+`PS3:<2 hex digits>`, or any file but `manifest.json` in its archive. Nothing runs: an enabled
+output plugin reports `running: true` with no `pid`, and stop, start and disable work as for any
+plugin. Input and output plugins on one transport share its code space, so a BD remote can be
+passed straight through to a PS3 device, key for key ([API.md 6.2c](API.md)).
+
 #### Remote Artwork & Image Requirements
 
 Interactive button mapping in Setup, Companion (`app/desktop`, `app/gpui-ios`), and Apple apps requires every remote input plugin to pair its `manifest.json` with a **reviewed offline product PNG** and an **`artwork.json`** hotspot map ([PS3 example](../plugins/ps3-bd-remote/artwork.json)):

@@ -122,6 +122,15 @@ const char *bt_bdr_button_name(uint8_t code) {
     return profile_ready() ? input_name(code) : NULL;
 }
 
+int bt_bdr_button_code(const char *name) {
+    if (!name || !profile_ready()) return -1;
+    for (int i = 0; i < INPUT_MAX_KEYS && s_profile.keys[i].name[0]; i++) {
+        if (memchr(s_profile.keys[i].name, 0, sizeof(s_profile.keys[i].name)) &&
+            strcmp(s_profile.keys[i].name, name) == 0) return s_profile.keys[i].code;
+    }
+    return -1;
+}
+
 static void button(const char *btn, int is_press) {
     if (s_on_button) s_on_button(btn, is_press);
 }

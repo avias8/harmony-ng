@@ -1796,6 +1796,33 @@ int hw_device_command_ha_check_ref(const char *target, int match_mode,
     return rc;
 }
 
+int hw_device_command_for_keycode(const char *target, const char *keycode,
+                                  char *name, size_t name_len, char *id, size_t id_len) {
+    if (name_len) name[0] = '\0';
+    if (id_len) id[0] = '\0';
+    if (!target || !target[0] || !keycode || !keycode[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int found = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, 1, NULL, 0) : NULL;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL) {
+        const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "keyCode"));
+        if (!k || !k[0]) k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "raw"));
+        const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
+        if (!k || !n || !n[0] || strcasecmp(k, keycode) != 0) continue;
+        snprintf(name, name_len, "%s", n);
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+        if (cid) snprintf(id, id_len, "%s", cid);
+        found = 1;
+        break;
+    }
+    release_device_list(&snap);
+    return found;
+}
+
 int hw_device_command_ha_class_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id_filter,

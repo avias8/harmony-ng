@@ -577,6 +577,20 @@ static int installed_remote(const char *plugin_id) {
     return remote;
 }
 
+static int is_plugin_enabled(const char *plugin_id);
+
+/* An output plugin is data only too: a device the Hub drives on its own transport (remote_input.h) */
+static int is_output_manifest(const cJSON *m) {
+    return cJSON_GetObjectItemCaseSensitive(m, "output_definition") != NULL;
+}
+
+static int installed_output(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int output = m && is_output_manifest(m);
+    cJSON_Delete(m);
+    return output;
+}
+
 /* The plugin whose decoder holds the Hub's one Bluetooth BD channel, "" when none does */
 static pthread_mutex_t s_bd_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -598,6 +612,7 @@ static int bd_owned_by(const char *plugin_id) {
 int plugin_mgr_is_running(const char *plugin_id) {
     if (!is_safe_plugin_id(plugin_id)) return 0;
     if (installed_remote(plugin_id)) return bd_owned_by(plugin_id);
+    if (installed_output(plugin_id)) return is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id);
     return running_pid(plugin_id) > 0;
 }
 
@@ -935,6 +950,14 @@ static int do_start(const char *plugin_id) {
         mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
         return start_bd_input(plugin_id);
     }
+    if (installed_output(plugin_id)) {
+        /* nothing runs: on, its device's commands go out */
+        if (!is_plugin_enabled(plugin_id)) return -1;
+        char marker[256];
+        stopped_marker_path(plugin_id, marker, sizeof(marker));
+        unlink(marker);
+        return 0;
+    }
     if (running_pid(plugin_id) > 0) return 0;
     /* what an earlier instance left: else each restart of a plugin that forks added a copy */
     sweep_leftovers(plugin_id, 0);
@@ -1110,6 +1133,7 @@ static int do_stop(const char *plugin_id) {
     if (pid <= 0 && access(plug_dir, F_OK) != 0) return PLUGIN_ERR_NOT_FOUND;
     write_stopped_marker(plugin_id);
     if (installed_remote(plugin_id)) return stop_bd_input(plugin_id);
+    if (installed_output(plugin_id)) return 0;
 
     char sock_path[128];
     snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
@@ -1734,7 +1758,9 @@ cJSON *plugin_mgr_get_installed_json(void) {
 
         pid_t pid = running_pid(de->d_name);
         int input = is_remote_manifest(manifest);
-        int running = input ? bd_owned_by(de->d_name) : (pid > 0);
+        int output = is_output_manifest(manifest);
+        int running = input ? bd_owned_by(de->d_name)
+                    : output ? enabled && !is_stopped_by_request(de->d_name) : (pid > 0);
         cJSON_AddStringToObject(p_obj, "kind", input ? "remote" : "device");
         cJSON_AddBoolToObject(p_obj, "running", running);
         cJSON_AddBoolToObject(p_obj, "stopped", is_stopped_by_request(de->d_name));
@@ -1898,6 +1924,29 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
             closedir(dir);
             if (extra) {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "Remote input plugins contain only manifest.json");
+                return -1;
+            }
+        }
+        return 0;
+    }
+    if (is_output_manifest(m)) {
+        const char *why = NULL;
+        if (!output_definition_ok(m, &why)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "%s", why);
+            return -1;
+        }
+        if (src_dir) {
+            DIR *dir = opendir(src_dir);
+            if (!dir) return -1;
+            struct dirent *de;
+            int extra = 0;
+            while ((de = readdir(dir))) {
+                if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
+                    strcmp(de->d_name, "manifest.json")) extra = 1;
+            }
+            closedir(dir);
+            if (extra) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Output plugins contain only manifest.json");
                 return -1;
             }
         }

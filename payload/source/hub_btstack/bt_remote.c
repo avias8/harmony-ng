@@ -1,6 +1,7 @@
 #include "bt_remote.h"
 #include "bt_pairing.h"
 #include "bt_hid.h"
+#include "bt_bdr.h"
 #include "bt_listen.h"
 #include "../net_device.h"
 #include "../cmd_class.h"
@@ -617,6 +618,26 @@ fail:
     cJSON_Delete(req);
 }
 
+/* "ps3:*": the BD remote passed straight through to a PlayStation 3 device. The key's code goes
+ * out as it is (same bluetooth-bd-v1 code space), to the device's command with keyCode
+ * "PS3:<code>", holds included. */
+static void bd_press_code(const char *target, int code) {
+    char keycode[8];
+    snprintf(keycode, sizeof(keycode), "PS3:%02X", code & 0xFF);
+    cJSON *req = cJSON_CreateObject();
+    char check[352];
+    if (!req || !cJSON_AddStringToObject(req, "deviceId", target) ||
+        !cJSON_AddStringToObject(req, "keyCode", keycode) ||
+        !cJSON_AddStringToObject(req, "action", "release") ||
+        !cJSON_AddBoolToObject(req, "live", 1) ||
+        !cJSON_PrintPreallocated(req, check, sizeof(check), 0)) {
+        cJSON_Delete(req);
+        return;
+    }
+    bd_held = req;
+    bd_send_device(1);
+}
+
 static void dispatch_input(const char *btn, int is_press, bool bd) {
     if (!btn || !btn[0]) return;
     if (is_press == 1) {
@@ -705,6 +726,15 @@ static void dispatch_input(const char *btn, int is_press, bool bd) {
         char key[32];
         int len = snprintf(key, sizeof(key), "ps3:%s", btn);
         if (len > 0 && (size_t)len < sizeof(key)) btn_obj = binding_for(activities, act_id, key);
+        /* no binding of its own: the activity's passthrough, when it has one */
+        cJSON *pass = btn_obj ? NULL : binding_for(activities, act_id, "ps3:*");
+        const char *pass_act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "action"));
+        const char *pass_dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "deviceId"));
+        int code = bt_bdr_button_code(btn);
+        if (pass_act && !strcmp(pass_act, "passthrough") && pass_dev && pass_dev[0] && code >= 0) {
+            if (is_press == 1) bd_press_code(pass_dev, code);
+            return;
+        }
     }
     if (btn_obj) {
         /* A scoped PS3 assignment owns this key, including an explicit empty binding.

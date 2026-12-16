@@ -2876,6 +2876,30 @@ RETURN key, which steps back in a disc's own menus. Admin only.
   `bd_remote` of `GET /api/bt-status`
 - **Error `400`**: another `action`; **`503`**: Bluetooth is off
 
+### 6.2c BD Remote passed through to a PlayStation 3
+
+The Hub also speaks the BD Remote protocol the other way: paired with a PlayStation 3 as Sony's
+BD Remote Control (`POST /api/bt-pairing` with `"profile": "ps3"`), a device command whose code is
+`PS3:<hex>` goes to the console as that key, held while the key is held. The `ps3` output plugin
+from the catalog (docs/PLUGINS.md "Output plugins") gives such a device every BD remote key.
+
+Input and output plugins on `bluetooth-bd-v1` share one code space, so an activity can pass the
+BD remote straight through: a binding `"ps3:*"` in the remote map
+
+```json
+{"activities": {"4": {"ps3:*": {"action": "passthrough", "deviceId": "12"}}}}
+```
+
+sends each BD remote key that has no `ps3:<button>` binding of its own to device `12` as its own
+code: press, hold and release go to `POST /api/ir-send` with `"keyCode": "PS3:<code>"` (below)
+instead of a command name. Like `ps3:<button>`, `ps3:*` in activity `-1` is the default for every
+activity; an activity's own wins. A key the input plugin does not name, or a code the device has
+no command for (`404`), sends nothing. The BLE remote is not affected.
+
+`POST /api/ir-send` takes `"keyCode"` in place of `"command"` and `"commandId"`: the device's
+command whose `keyCode` (or `raw`) is that code, any case. With no such command the answer is
+`404` "The device has no command with that keyCode".
+
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`
 Connects to a paired Bluetooth host MAC address. Without `bdaddr`: the default host (the host

@@ -2372,6 +2372,7 @@ paths:
                 deviceId: {type: string, description: "Device id (also accepted as device_id, device or id)"}
                 command: {type: string, description: "One command name (also accepted as name); a list answers 400"}
                 commandId: {type: string, description: "Optional stable command ID; may be passed without command"}
+                keyCode: {type: string, description: "In place of command and commandId: the device's command whose keyCode (or raw) is this code, any case, e.g. PS3:54 (a BD remote key passed through, docs/API.md 6.2c). 404 when the device has none."}
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Optional transport selector on a Combined device"}
                 plugin: {type: string, description: "Optional plugin selector on a multi-plugin Combined device"}
                 action:

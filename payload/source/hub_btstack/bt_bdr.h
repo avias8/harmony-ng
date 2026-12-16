@@ -48,6 +48,9 @@ bool bt_bdr_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size);
  * select, back, home, 0-9...; back is BACK, the Circle key), the key's own name in lower case for
  * the others (return, play, triangle, topmenu...); NULL for none */
 const char *bt_bdr_button_name(uint8_t code);
+/* The other way: the key code of a button name of the input plugin, -1 for none. All
+ * bluetooth-bd-v1 plugins share one code space, so a PS3 output device takes it as it is. */
+int bt_bdr_button_code(const char *name);
 
 /* Status (bt_status_json): the remote's address ("" none), its link, a registration running */
 const char *bt_bdr_addr_str(void);

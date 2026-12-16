@@ -332,6 +332,57 @@ static void test_remote_input(void) {
     cJSON_Delete(m);
     printf("[+] Remote plugin install, stop, disabled update, one BD channel, validation, removal passed.\n");
 }
+/* A data-only output plugin (ps3, from the catalog): a device the Hub drives over bluetooth-bd-v1 */
+static void test_output_plugin(void) {
+    char err[256];
+    cJSON *m = cJSON_Parse("{\"id\":\"ps3\",\"name\":\"PlayStation 3\",\"version\":\"1.0.0\",\"kind\":\"device\","
+        "\"platform\":\"any\",\"output_definition\":{\"transport\":\"bluetooth-bd-v1\",\"pairing_profile\":\"ps3\"},"
+        "\"device_definition\":{\"device_type\":\"ps3\",\"display_name\":\"PlayStation 3\",\"default_commands\":["
+        "{\"name\":\"DirectionUp\",\"keyCode\":\"PS3:54\"},{\"name\":\"PS\",\"keyCode\":\"ps3:43\"}]}}");
+    assert(m && install_manifest(m, err, sizeof(err)) == 0);
+    /* nothing runs: on is running, no process, no BD channel */
+    assert(plugin_mgr_is_running("ps3") && installed_field("ps3", "running") == 1 &&
+           installed_field("ps3", "pid") == -2);
+    char owner[64];
+    assert(!plugin_mgr_bd_remote(owner, sizeof(owner)) || strcmp(owner, "ps3"));
+    assert(plugin_mgr_stop("ps3") == 0 && !plugin_mgr_is_running("ps3"));
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ps3"));
+    assert(plugin_mgr_start("ps3") == 0 && plugin_mgr_is_running("ps3"));
+    assert(plugin_mgr_set_enabled("ps3", 0) == 0 && !plugin_mgr_is_running("ps3") && plugin_mgr_start("ps3") != 0);
+    assert(plugin_mgr_set_enabled("ps3", 1) == 0 && plugin_mgr_is_running("ps3"));
+    /* refused: another transport, a program, a command that is no key code, a file */
+    const char *bad[][2] = {
+        { "output_definition", "{\"transport\":\"bluetooth-le-v1\"}" },
+        { "entrypoint", "\"bin/x\"" },
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        cJSON *b = cJSON_Duplicate(m, 1);
+        cJSON_DeleteItemFromObject(b, bad[i][0]);
+        cJSON_AddItemToObject(b, bad[i][0], cJSON_Parse(bad[i][1]));
+        assert(install_manifest(b, err, sizeof(err)) != 0 && strstr(err, "utput plugin"));
+        cJSON_Delete(b);
+    }
+    const char *codes[] = { "PLUGIN:ps3:Up", "PS3:5", "PS3:5G", "PS3:543" };
+    for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+        cJSON *b = cJSON_Duplicate(m, 1);
+        cJSON *c = cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetObjectItem(b, "device_definition"), "default_commands"), 0);
+        cJSON_ReplaceItemInObject(c, "keyCode", cJSON_CreateString(codes[i]));
+        assert(install_manifest(b, err, sizeof(err)) != 0 && strstr(err, "key codes"));
+        cJSON_Delete(b);
+    }
+    char *text = cJSON_PrintUnformatted(m);
+    sh("rm -rf " SRC " && mkdir -p " SRC);
+    write_file(SRC "/manifest.json", text, 0);
+    write_file(SRC "/extra.sh", "echo", 1);
+    free(text);
+    sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json extra.sh");
+    assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) != 0 &&
+           strstr(err, "only manifest.json"));
+    assert(plugin_mgr_is_running("ps3") && plugin_mgr_uninstall("ps3") == 0 && !plugin_mgr_is_running("ps3"));
+    cJSON_Delete(m);
+    printf("[+] Output plugin: data only, on without a process, stop/start/disable, refusals.\n");
+}
 #ifdef PLUGIN_UPDATE_TESTS
 #include "plugin_update_cases.h"
 #endif
@@ -1426,6 +1477,7 @@ int main(void) {
     int last_pid = installed_field("test-roku", "pid");
     assert(last_pid > 1);
     test_remote_input();
+    test_output_plugin();
     plugin_mgr_shutdown();
     assert(!plugin_mgr_is_running(PS3_ID));
     assert(plugin_mgr_uninstall(PS3_ID) == 0);
