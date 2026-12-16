@@ -169,22 +169,22 @@ int main(void) {
     dispatch_bd_button_event("home", 1);
     dispatch_bd_button_event("home", 0);
     dispatch_bd_button_event("stop", 1);
-    wait_requests(15);
-    const char *bd = find_body("/api/ir-send", 2);
+    wait_requests(19);
+    const char *bd = find_body("/api/ir-send", 4);
     CHECK(bd && strstr(bd, "\"deviceId\":\"8\"") && strstr(bd, "\"commandId\":\"up2\"") &&
         strstr(bd, "\"plugin\":\"player\"") && strstr(bd, "\"transport\":\"ip\""),
         "PS3 sends the selected network device and command selectors");
-    CHECK(find_body("/api/ir-send", 3) && strstr(find_body("/api/ir-send", 3), "\"release\"") &&
-        strstr(find_body("/api/ir-send", 3), "\"deviceId\":\"8\""),
+    CHECK(find_body("/api/ir-send", 5) && strstr(find_body("/api/ir-send", 5), "\"release\"") &&
+        strstr(find_body("/api/ir-send", 5), "\"deviceId\":\"8\""),
         "PS3 releases its original device after a map change");
-    CHECK(find_body("/api/ir-send", 4) && strstr(find_body("/api/ir-send", 4), "\"63\""),
+    CHECK(find_body("/api/ir-send", 6) && strstr(find_body("/api/ir-send", 6), "\"63\""),
         "the BLE remote still controls its own device");
     CHECK(find_body("/api/activity-start", 0) && strstr(find_body("/api/activity-start", 0), "\"4\"") &&
         !find_body("/api/activity-start", 1) && find_body("/api/activity-stop", 0),
         "Sony buttons start and stop activities only on press");
     dispatch_bd_button_event("left", 1);
-    wait_requests(16);
-    CHECK(!find_body("/api/ir-send", 5), "unassigned buttons never send a command");
+    wait_requests(20);
+    CHECK(!find_body("/api/ir-send", 7), "unassigned buttons never send a command");
     bt_remote_invalidate_map();
     shutdown(s_listen_fd, SHUT_RDWR);
     close(s_listen_fd);
