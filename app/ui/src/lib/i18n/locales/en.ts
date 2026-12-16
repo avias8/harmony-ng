@@ -43,6 +43,15 @@ const en = {
     try_again: 'Try again',
     find: 'Find on the network',
   },
+  learn_format: {
+    format: 'Encoding Format',
+    auto: 'Auto Detect',
+    keycode: 'Harmony Keycode',
+    nec: 'NEC 32-bit Code',
+    raw: 'Raw Timing',
+    hex: 'NEC Hex Code',
+    compact: 'Harmony Compact Code',
+  },
   terms: {
     activity: 'Activity',
     device: 'Device',

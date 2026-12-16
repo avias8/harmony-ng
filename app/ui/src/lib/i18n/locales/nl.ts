@@ -33,6 +33,15 @@ const nl: Catalog = {
     try_again: 'Opnieuw proberen',
     find: 'Zoeken op het netwerk',
   },
+  learn_format: {
+    format: 'Coderingsformaat',
+    auto: 'Automatisch detecteren',
+    keycode: 'Harmony-toetscode',
+    nec: 'NEC 32-bit code',
+    raw: 'Ruwe timing',
+    hex: 'NEC Hex-code',
+    compact: 'Harmony compacte code',
+  },
   terms: {
     activity: 'Activiteit',
     device: 'Apparaat',

@@ -33,6 +33,15 @@ const fr: Catalog = {
     try_again: 'Réessayer',
     find: 'Rechercher sur le réseau',
   },
+  learn_format: {
+    format: "Format d'encodage",
+    auto: 'Détection automatique',
+    keycode: 'Code de touche Harmony',
+    nec: 'Code NEC 32 bits',
+    raw: 'Timing brut',
+    hex: 'Code hexadécimal NEC',
+    compact: 'Code compact Harmony',
+  },
   terms: {
     activity: 'Activité',
     device: 'Appareil',

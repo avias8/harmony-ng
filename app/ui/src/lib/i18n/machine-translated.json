@@ -2513,7 +2513,14 @@
     "pair.kept",
     "pair.another",
     "pair.try_again",
-    "pair.find"
+    "pair.find",
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact"
   ],
   "es": [
     "terms.activity",
@@ -5030,7 +5037,14 @@
     "pair.kept",
     "pair.another",
     "pair.try_again",
-    "pair.find"
+    "pair.find",
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact"
   ],
   "fr": [
     "terms.activity",
@@ -7548,7 +7562,14 @@
     "pair.kept",
     "pair.another",
     "pair.try_again",
-    "pair.find"
+    "pair.find",
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact"
   ],
   "it": [
     "terms.activity",
@@ -10065,7 +10086,14 @@
     "pair.kept",
     "pair.another",
     "pair.try_again",
-    "pair.find"
+    "pair.find",
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact"
   ],
   "nl": [
     "terms.activity",
@@ -12583,7 +12611,14 @@
     "pair.kept",
     "pair.another",
     "pair.try_again",
-    "pair.find"
+    "pair.find",
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact"
   ],
   "nb": [
     "terms.activity",
@@ -15200,7 +15235,14 @@
     "pair.kept",
     "pair.another",
     "pair.try_again",
-    "pair.find"
+    "pair.find",
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact"
   ],
   "nn": [
     "terms.activity",
@@ -17817,6 +17859,13 @@
     "pair.kept",
     "pair.another",
     "pair.try_again",
-    "pair.find"
+    "pair.find",
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact"
   ]
 }
