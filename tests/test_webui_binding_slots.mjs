@@ -45,6 +45,15 @@ globalThis.fetch = async (url, opts = {}) => {
   const path = String(url).replace(/^https?:\/\/[^/]+/, '');
   if (opts.method === 'POST') posts.push(path);
   if (path.startsWith('/api/inventory')) return new Response(JSON.stringify({ devices: [HUB_TV] }), { status: 200 });
+  // what the map guard (web-shared/map_guard.mjs) reads before it opens or saves a map
+  if (path.startsWith('/api/status')) return new Response('{"ok":true,"hub_id":"hub-1","role":"admin"}', { status: 200 });
+  if (path.startsWith('/api/bt-status')) return new Response('{"ok":true,"running":true,"remote":{"addr":"02:00:00:00:00:01"}}', { status: 200 });
+  if (path.startsWith('/api/activities')) return new Response('{"activities":[{"id":"10","name":"Watch TV"}]}', { status: 200 });
+  if (path.startsWith('/api/plugins')) return new Response('{"plugins":[]}', { status: 200 });
+  if (path.startsWith('/api/remote-mapping-save')) {
+    btMapReply = { status: 200, body: JSON.parse(opts.body) };
+    return new Response('{"ok":true}', { status: 200 });
+  }
   if (path.startsWith('/api/remote-mapping')) return new Response(JSON.stringify(btMapReply.body), { status: btMapReply.status });
   return new Response('{"ok":true}', { status: 200 });
 };
