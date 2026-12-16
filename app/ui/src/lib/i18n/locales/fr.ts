@@ -879,6 +879,10 @@ const fr: Catalog = {
     slot: 'Emplacement de télécommande',
     no_remote_paired:
       "Aucune télécommande n'est appairée au Hub. Vous pouvez quand même régler les touches de chaque emplacement : une télécommande appairée ensuite les utilisera.",
+    no_buttons: 'Aucune touche attribuée.',
+    setup_here: 'Aucune touche attribuée. Attribuez des touches ci-dessous.',
+    setup_empty:
+      'Aucune touche attribuée. Copiez les touches d’un autre emplacement ou configurez-les ici.',
     slot_empty:
       "Pas encore de télécommande dans l'emplacement {slot} : ces touches s'appliqueront à celle qui y sera appairée.",
     load_failed: "La carte des touches de l'emplacement n'a pas pu être lue : {error}",
@@ -2914,6 +2918,11 @@ const fr: Catalog = {
     unnamed: 'Télécommande Bluetooth',
     pair: 'Appairer',
     pairing_with: 'Appairage avec {addr} : la télécommande a 2 minutes pour se joindre.',
+    unpair: 'Désappairer',
+    unpair_title: 'Désappairer {name} ?',
+    unpair_message:
+      'Le Hub oublie cette télécommande jusqu’au prochain appairage. L’affectation de ses touches est conservée.',
+    unpaired: 'Télécommande désappairée : le Hub l’a oubliée.',
     failed: 'Télécommande Bluetooth : {error}',
     mapping: 'Affectation des touches',
     load_failed: 'Impossible de lire l’affectation des touches : {error}',

@@ -18,6 +18,7 @@
     saveBtRemoteMap,
     startBtRemoteScan,
     stopBtRemoteScan,
+    unpairBtRemote,
     type BtRemoteHttp,
   } from '../../../lib/services/bt-remote';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
@@ -39,6 +40,7 @@
     keyState,
     type KeyState,
     withBinding,
+    withoutAddress,
     withoutBindings,
   } from './b25-map';
   import { pinnedAddress } from './b25-status';
@@ -80,12 +82,14 @@
   let note = $state<string | null>(null);
   let saving = $state(false);
   let confirmClear = $state(false);
+  let confirmUnpair = $state(false);
   let autoDevice = $state('');
   let timer: ReturnType<typeof setInterval> | undefined;
 
   const devices = $derived(inventory.devices ?? []);
   const dirty = $derived(saved !== null && JSON.stringify(draft) !== JSON.stringify(saved));
   const pinned = $derived(pinnedAddress(status, saved));
+  const remoteName = $derived(status?.name ?? saved?.remote?.name ?? t('bt.ble_remote_model'));
 
   // The screen follows the list it opened with: the shell never passes another one.
   // svelte-ignore state_referenced_locally
@@ -180,6 +184,17 @@
     void act(() => pairBtRemote(http, addr));
   }
 
+  /** The Hub took the address out of its map file: the editor's copies lose it too. */
+  function unpair(): void {
+    confirmUnpair = false;
+    void act(async () => {
+      await unpairBtRemote(http);
+      if (saved) saved = withoutAddress(saved);
+      draft = withoutAddress(draft);
+      note = t('b25.unpaired');
+    });
+  }
+
   function apply(binding: BtKeyBinding | null): void {
     draft = withBinding(draft, context, picked!.id, binding);
     picked = null;
@@ -228,12 +243,13 @@
   <div class="pairing">
     <B25PairingSection
       {status}
-      name={status?.name ?? saved?.remote?.name ?? t('bt.ble_remote_model')}
+      name={remoteName}
       {pinned}
       {note}
       onscan={scan}
       onstop={() => void act(() => stopBtRemoteScan(http))}
       onpair={pair}
+      onunpair={() => (confirmUnpair = true)}
     />
   </div>
 
@@ -317,6 +333,19 @@
       snackbar.show(t('b25.cleared'));
     }}
     oncancel={() => (confirmClear = false)}
+  />
+{/if}
+
+{#if confirmUnpair}
+  <Dialog
+    open
+    title={t('b25.unpair_title', { name: remoteName })}
+    message={t('b25.unpair_message')}
+    confirmLabel={t('b25.unpair')}
+    cancelLabel={t('actions.cancel')}
+    destructive
+    onconfirm={unpair}
+    oncancel={() => (confirmUnpair = false)}
   />
 {/if}
 

@@ -872,6 +872,9 @@ const nn: Catalog = {
     slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er para med huben. Du kan likevel setje opp tastane på kva plass som helst: ein fjernkontroll som blir para der seinare, brukar dei.',
+    no_buttons: 'Ingen tastar er tilordna.',
+    setup_here: 'Ingen tastar er tilordna. Tilordne tastar nedanfor.',
+    setup_empty: 'Ingen tastar er tilordna. Kopier frå ein annan plass eller set opp tastar her.',
     slot_empty:
       'Ingen fjernkontroll på plass {slot} enno: desse tastane gjeld fjernkontrollen som blir para der.',
     load_failed: 'Tastetilordninga for plassen kunne ikkje lesast: {error}',
@@ -2821,6 +2824,11 @@ const nn: Catalog = {
     unnamed: 'Bluetooth-fjernkontroll',
     pair: 'Par',
     pairing_with: 'Parar med {addr}: fjernkontrollen har 2 minutt på å kople seg til.',
+    unpair: 'Opphev paring',
+    unpair_title: 'Oppheve paringa med {name}?',
+    unpair_message:
+      'Huben gløymer denne fjernkontrollen til han blir para igjen. Tastetilordninga blir verande.',
+    unpaired: 'Paringa er oppheva: huben har gløymt fjernkontrollen.',
     failed: 'Bluetooth-fjernkontroll: {error}',
     mapping: 'Tastetilordning',
     load_failed: 'Kunne ikkje lese tastetilordninga: {error}',

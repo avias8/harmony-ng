@@ -868,6 +868,9 @@ const es: Catalog = {
     slot: 'Ranura del mando',
     no_remote_paired:
       'No hay ningún mando emparejado con el Hub. Aun así puede configurar las teclas de cualquier ranura: un mando emparejado allí más tarde las usará.',
+    no_buttons: 'No hay botones asignados.',
+    setup_here: 'No hay botones asignados. Asigne botones a continuación.',
+    setup_empty: 'No hay botones asignados. Copie los de otra ranura o configúrelos aquí.',
     slot_empty:
       'Todavía no hay mando en la ranura {slot}: estas teclas se aplican al mando que se empareje allí.',
     load_failed: 'No se pudo leer el mapa de teclas de la ranura: {error}',
@@ -2890,6 +2893,11 @@ const es: Catalog = {
     unnamed: 'Mando Bluetooth',
     pair: 'Emparejar',
     pairing_with: 'Emparejando con {addr}: el mando tiene 2 minutos para unirse.',
+    unpair: 'Desemparejar',
+    unpair_title: '¿Desemparejar {name}?',
+    unpair_message:
+      'El Hub olvida este mando hasta que se vuelva a emparejar. Su asignación de teclas se conserva.',
+    unpaired: 'Mando desemparejado: el Hub lo ha olvidado.',
     failed: 'Mando Bluetooth: {error}',
     mapping: 'Asignación de teclas',
     load_failed: 'No se pudo leer la asignación de teclas: {error}',

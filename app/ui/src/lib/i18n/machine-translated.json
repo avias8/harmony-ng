@@ -2529,7 +2529,14 @@
     "library.reset",
     "library.all",
     "library.grid",
-    "library.list"
+    "library.list",
+    "b25.unpair",
+    "b25.unpair_title",
+    "b25.unpair_message",
+    "b25.unpaired",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty"
   ],
   "es": [
     "terms.activity",
@@ -5062,7 +5069,14 @@
     "library.reset",
     "library.all",
     "library.grid",
-    "library.list"
+    "library.list",
+    "b25.unpair",
+    "b25.unpair_title",
+    "b25.unpair_message",
+    "b25.unpaired",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty"
   ],
   "fr": [
     "terms.activity",
@@ -7596,7 +7610,14 @@
     "library.reset",
     "library.all",
     "library.grid",
-    "library.list"
+    "library.list",
+    "b25.unpair",
+    "b25.unpair_title",
+    "b25.unpair_message",
+    "b25.unpaired",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty"
   ],
   "it": [
     "terms.activity",
@@ -10129,7 +10150,14 @@
     "library.reset",
     "library.all",
     "library.grid",
-    "library.list"
+    "library.list",
+    "b25.unpair",
+    "b25.unpair_title",
+    "b25.unpair_message",
+    "b25.unpaired",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty"
   ],
   "nl": [
     "terms.activity",
@@ -12663,7 +12691,14 @@
     "library.reset",
     "library.all",
     "library.grid",
-    "library.list"
+    "library.list",
+    "b25.unpair",
+    "b25.unpair_title",
+    "b25.unpair_message",
+    "b25.unpaired",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty"
   ],
   "nb": [
     "terms.activity",
@@ -15296,7 +15331,14 @@
     "library.reset",
     "library.all",
     "library.grid",
-    "library.list"
+    "library.list",
+    "b25.unpair",
+    "b25.unpair_title",
+    "b25.unpair_message",
+    "b25.unpaired",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty"
   ],
   "nn": [
     "terms.activity",
@@ -17929,6 +17971,13 @@
     "library.reset",
     "library.all",
     "library.grid",
-    "library.list"
+    "library.list",
+    "b25.unpair",
+    "b25.unpair_title",
+    "b25.unpair_message",
+    "b25.unpaired",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty"
   ]
 }

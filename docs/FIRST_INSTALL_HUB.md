@@ -347,7 +347,7 @@ It removes harmony-ng's data only. The stock firmware's own data stays (`/data/r
 
 ### Hardware Factory Reset (Zero-Disassembly Method)
 
-**Before resetting a Linux 6.18 Hub**, keep its original stock backup, including `root.bin`. Older kernels erase the Logitech Bluetooth defaults along with the user data. An application update alone does not change the reset code in the kernel. If the radio already reports a missing `csr8811-*.psr` file, another reset cannot bring it back.
+**Before resetting a Linux 6.18 Hub**, keep its original stock backup, including `root.bin`. Older kernels erase the Logitech Bluetooth defaults along with the user data. An application update alone does not change the reset code in the kernel. If the radio already reports a missing `csr8811-*.psr` file, another reset cannot bring it back. If the stock file is missing, the startup script tries basic settings for a supported chip. This fallback lacks the manufacturer's patches.
 
 The 4.0.6 kernel (a Web UI or daemon update alone is insufficient) saves the three stock CSR8811 defaults from flash in RAM, erases the data partition, then writes the available defaults back to `/kernel6/firmware`. It does not restore pairing keys, networks, accounts or plugins. Keep power connected throughout the reset. The copy uses at most 3 × 32 KiB plus allocation overhead, without reserving flash. Missing or damaged defaults, an interrupted reset or a failed write can still require recovery. In Setup choose **Put back its Bluetooth settings files** with the original stock backup containing `root.bin`. See [Bluetooth after reset](BLUETOOTH_HID_CODES.md#bluetooth-after-reset).
 
