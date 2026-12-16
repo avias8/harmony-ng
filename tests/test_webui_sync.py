@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""build/build_webui.py, build_apk.py and deploy_hub.py share one web UI packaging step.
+"""build/build_webui.py and deploy_hub.py share one web UI packaging step.
 
 - payload/www is replaced as a whole: old hashed bundles, a theme removed from the project
   and the other UI's files do not stay next to the new build;
 - a failed gzip, WebAssembly or theme step is a failure, not "built successfully";
-- building the APK leaves payload/www (the Hub's web UI) alone;
 - the new app (app/ui) is built into payload/www/app after the web UI, which empties payload/www,
   by build_webui.py and, with the same command, by the release and development builds; a failed
   app build leaves no payload/www/app.
@@ -26,7 +25,6 @@ from unittest import mock
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "build"))
 
-import build_apk  # noqa: E402
 import build_webui  # noqa: E402
 
 
@@ -136,21 +134,6 @@ class WebuiSync(unittest.TestCase):
                 text = (REPO_DIR / script).read_text(encoding="utf-8")
                 legacy = text.index("build/gzip_assets.py payload/www\n")
                 self.assertGreater(text.find("build/build_webui.py --app-only\n"), legacy)
-
-    def test_apk_build_leaves_payload_www(self):
-        app = self.root / "android-app"
-        shutil.copytree(self.dist, app / "dist")
-        apk_dir = app / "android" / "app" / "build" / "outputs" / "apk" / "debug"
-        apk_dir.mkdir(parents=True)
-        (apk_dir / "app-debug.apk").write_bytes(b"apk")
-        (app / "android" / "gradlew").write_text("")
-        before = self.files()
-        with mock.patch.object(build_apk.subprocess, "run",
-                               side_effect=lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 0, "", "")), \
-             contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(build_apk.build_apk(repo_root=self.root))
-        self.assertEqual(self.files(), before, "building the APK changed the Hub's web UI")
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

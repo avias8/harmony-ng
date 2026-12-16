@@ -24,7 +24,7 @@ IMPORT_RE = re.compile(r"assets/remote_preview\.js([^'\"`)]*)")
 def main():
     print("[-] Web UI packaging")
     failures = []
-    for app in ("android-app", "frontend"):
+    for app in ("frontend",):
         manifest = (ROOT / app / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text()
         if 'android:allowBackup="false"' not in manifest:
             failures.append(f"{app}: AndroidManifest.xml allows Android backup of the app data")
@@ -45,7 +45,7 @@ def main():
     if failures:
         return 1
     print("    ok   both UIs import the renderer with its content hash")
-    print("    ok   neither Android app allows backup of its data")
+    print("    ok   the frozen app does not allow backup of its data")
     return 0
 
 

@@ -6,7 +6,7 @@ on:
     branches: ['main']
     paths:
       - 'app/desktop/**'
-      - 'android-app/android/app/src/main/res/mipmap-*/ic_launcher.png'
+      - 'app/desktop/assets/launcher/*.png'
       - 'app/core/**'
       - 'app/plugins/**'
       - 'app/remotes/**'

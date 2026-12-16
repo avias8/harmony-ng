@@ -9,7 +9,6 @@ Synchronizes version number across:
   - docs/openapi.yaml (info.version)
   - android-app/package.json ("version")
   - android-app/package-lock.json (the root package's "version")
-  - android-app/android/app/build.gradle (versionName, versionCode)
 
 A file that is missing or whose version line is not found is an error (exit code 1): it
 would otherwise keep its old version while CI's "--sync, then git diff" check sees no
@@ -29,7 +28,6 @@ OPENAPI_YAML = REPO_ROOT / "docs" / "openapi.yaml"
 APP_JS = REPO_ROOT / "android-app" / "src" / "app" / "app_icons_ui.js"
 PACKAGE_JSON = REPO_ROOT / "android-app" / "package.json"
 PACKAGE_LOCK = REPO_ROOT / "android-app" / "package-lock.json"
-BUILD_GRADLE = REPO_ROOT / "android-app" / "android" / "app" / "build.gradle"
 
 def get_current_version():
     if VERSION_FILE.exists():
@@ -87,7 +85,7 @@ def update_file(path: Path, pattern: str, replacement: str, count_max: int = 0):
         print(f"[=] {path.relative_to(REPO_ROOT)} already up to date")
     return True
 
-def sync_all(new_version, increment_vc=False):
+def sync_all(new_version):
     print(f"[*] Synchronizing project version to {new_version}...")
 
     # 1. Root VERSION (its line end kept)
@@ -138,24 +136,6 @@ def sync_all(new_version, increment_vc=False):
         rf'\g<1>{new_version}'
     )
 
-    # 6. build.gradle (versionName & optional versionCode increment)
-    if not BUILD_GRADLE.exists():
-        print(f"[-] Missing file: {BUILD_GRADLE}")
-        FAILURES.append(str(BUILD_GRADLE))
-    else:
-        content = read_file(BUILD_GRADLE)
-        vc_match = re.search(r'versionCode\s+(\d+)', content)
-        new_vc = 1
-        if vc_match:
-            cur_vc = int(vc_match.group(1))
-            new_vc = cur_vc + 1 if increment_vc else cur_vc
-        content = re.sub(r'versionCode\s+\d+', f'versionCode {new_vc}', content)
-        content = re.sub(r'versionName\s+"[^"]+"', f'versionName "{new_version}"', content)
-        if write_if_changed(BUILD_GRADLE, content):
-            print(f"[+] Updated {BUILD_GRADLE.relative_to(REPO_ROOT)} (versionName='{new_version}', versionCode={new_vc})")
-        else:
-            print(f"[=] {BUILD_GRADLE.relative_to(REPO_ROOT)} already up to date")
-
     if FAILURES:
         print(f"[-] Version NOT updated in: {', '.join(FAILURES)}")
         sys.exit(1)
@@ -177,21 +157,17 @@ def main():
     cur = get_current_version()
     print(f"[*] Current repository version: {cur}")
 
-    increment = False
     if args.version:
         target = args.version.lstrip("v")
-        increment = True
     elif args.bump:
         target = bump_semver(cur, args.bump)
-        increment = True
     elif args.sync:
         target = cur
-        increment = False
     else:
         parser.print_help()
         sys.exit(1)
 
-    sync_all(target, increment_vc=increment)
+    sync_all(target)
 
 if __name__ == "__main__":
     main()

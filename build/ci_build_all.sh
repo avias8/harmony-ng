@@ -34,7 +34,7 @@ export HARMONY_BUILD_KIND HARMONY_BUILD_REF
 # npm ci sees the tree unchanged (no APK is built).
 printf '%s\n' "$DEV_VERSION" > VERSION
 python3 scripts/bump_version.py --sync
-git checkout -- android-app/package.json android-app/package-lock.json android-app/android/app/build.gradle 2>/dev/null || true
+git checkout -- android-app/package.json android-app/package-lock.json 2>/dev/null || true
 
 # 2. Web UI with the remote screen renderer (WebAssembly), then the new app (/app/), as
 # release.yml builds them

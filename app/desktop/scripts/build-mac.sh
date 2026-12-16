@@ -69,9 +69,9 @@ work=$(mktemp -d)
 iconset="$work/AppIcon.iconset"
 mkdir "$iconset"
 for s in 16 32 128 256 512; do
-  sips -z $s $s ../../android-app/icon.png --out "$iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $s $s assets/launcher/icon.png --out "$iconset/icon_${s}x${s}.png" >/dev/null
   d=$((s * 2))
-  [ $d -le 512 ] && sips -z $d $d ../../android-app/icon.png --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+  [ $d -le 512 ] && sips -z $d $d assets/launcher/icon.png --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 rm -rf "$work"
