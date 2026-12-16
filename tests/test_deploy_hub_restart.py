@@ -100,7 +100,9 @@ class DeployHubRestart(unittest.TestCase):
 
         out = io.StringIO()
         result: object = None
-        with mock.patch.object(deploy_hub.subprocess, "run", side_effect=fake_run), \
+        # Never replace a real payload/www if a developer already built app/ui/dist.
+        with mock.patch("build_webui.sync_dist_to_www", return_value=True), \
+             mock.patch.object(deploy_hub.subprocess, "run", side_effect=fake_run), \
              mock.patch.object(deploy_hub.shutil, "which", return_value=None), \
              mock.patch.object(deploy_hub.time, "sleep", self.clock.sleep), \
              mock.patch.object(deploy_hub.time, "monotonic", self.clock.monotonic), \

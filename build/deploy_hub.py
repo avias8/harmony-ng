@@ -543,8 +543,7 @@ class HubDeployer:
         return next((p for p in (self.bin_dir / "busybox", base / "tools" / "bin" / "busybox") if p.is_file()), None)
 
     def purge_obsolete_assets(self) -> None:
-        """Remove the Hub's web UI assets, the legacy UI's and the new app's, that the build being
-        deployed no longer has."""
+        """Remove assets absent from this build, including old preview bundles."""
         for assets in ("assets", f"{APP_WWW}/assets"):
             remote_assets_res = self.run_ssh(
                 f"for f in /cache/www/{assets}/*; do [ -f \"$f\" ] && echo \"${{f##*/}}\"; done; true")
@@ -609,7 +608,7 @@ class HubDeployer:
         files = sorted(
             (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
             key=lambda w: w.relative_to(self.www_dir).as_posix())
-        # the legacy UI's page and the new app's (www/app): each names the bundle uploaded first
+        # Upload each index last, including the second page in older release bundles.
         is_page = lambda w: w.parent in (self.www_dir, self.www_dir / APP_WWW) and w.name.startswith("index.html")
         remote = lambda w: f"/cache/www/{w.relative_to(self.www_dir).as_posix()}"
         purged = False
