@@ -2420,7 +2420,16 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "es": [
     "terms.activity",
@@ -4844,7 +4853,16 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "fr": [
     "terms.activity",
@@ -7269,7 +7287,16 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "it": [
     "terms.activity",
@@ -9693,7 +9720,16 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "nl": [
     "terms.activity",
@@ -12118,7 +12154,16 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "nb": [
     "terms.activity",
@@ -14642,7 +14687,16 @@
     "auth.failed",
     "auth.signed_in_as",
     "auth.sign_out",
-    "auth.auth_off"
+    "auth.auth_off",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "nn": [
     "terms.activity",
@@ -17166,6 +17220,15 @@
     "auth.failed",
     "auth.signed_in_as",
     "auth.sign_out",
-    "auth.auth_off"
+    "auth.auth_off",
+    "remote_map.no_buttons",
+    "remote_map.setup_here",
+    "remote_map.setup_empty",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ]
 }
