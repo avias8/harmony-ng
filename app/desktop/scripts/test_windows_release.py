@@ -144,7 +144,7 @@ class ReleaseTests(unittest.TestCase):
                     setup.package(folder, b"", owner_setup=True)
                 setup.package(folder, b"checked input", upgrade_input=filtered, owner_setup=True)
                 smoke.assert_called_once()
-                self.assertTrue(smoke.call_args.args[-1])
+                self.assertEqual(smoke.call_args.args[-2:], (True, False))
             name = f"Harmony-NG-Setup-{setup.VERSION}-macos-arm64"
             with zipfile.ZipFile(folder / (name + ".zip")) as archive:
                 self.assertEqual(archive.read(f"{name}/Remote files/bin/remote_ui"), b"arm-ui")

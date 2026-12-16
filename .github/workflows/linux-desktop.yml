@@ -71,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download setup-runtime-v4.0.2 --repo "$GITHUB_REPOSITORY" --pattern setup-runtime-v4.0.2.zip --dir "$RUNNER_TEMP"
+          gh release download setup-runtime-v4.0.5 --repo "$GITHUB_REPOSITORY" --pattern setup-runtime-v4.0.5.zip --dir "$RUNNER_TEMP"
       - name: Run native core, installer and Companion tests
         run: |
           cargo test --locked --manifest-path ../Cargo.toml -p hng-core -p hng-plugins -p hng-remotes -p hng-hub-account --lib
@@ -94,7 +94,7 @@ jobs:
       - name: Build both apps and package the native downloads
         run: |
           cargo build --locked --release --features companion --bins
-          python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.2.zip"
+          python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.5.zip"
       - name: Verify packages, X11, native Wayland and loopback control
         run: |
           HNG_TEST_NO_USB=1 linux/check-packages.sh target/downloads

@@ -4,6 +4,7 @@
 # Usage:
 #   sh app/desktop/scripts/release-mac.sh [options]
 #     --arch <both|universal|arm64|x86_64>   Target macOS architectures (default: both)
+#     --full                       Factory Hub and touchscreen installation too (default: owner key only)
 #     --output <dir>               Destination directory for ZIP + .sha256 (default: app/desktop/dist)
 #     --runtime <dir>              Directory holding setup-runtime-v<HUB_VERSION>.zip
 #                                  (default: download from setup-runtime-v<HUB_VERSION> release via gh)
@@ -23,15 +24,17 @@ ARCH_MODE=both
 OUT_DIR="$DESKTOP_DIR/dist"
 RUNTIME_DIR=
 NOTARY_PROFILE=
+PROFILE=--owner-setup
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch) ARCH_MODE=${2:?missing --arch value}; shift 2 ;;
+    --full) PROFILE=--full; shift ;;
     --output) OUT_DIR=${2:?missing --output value}; shift 2 ;;
     --runtime) RUNTIME_DIR=${2:?missing --runtime value}; shift 2 ;;
     --notarize) NOTARY_PROFILE=${2:?missing --notarize profile}; shift 2 ;;
     -h|--help)
-      sed -n '2,17p' "$0"
+      sed -n '2,18p' "$0"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -93,12 +96,20 @@ for arch in $ARCHS; do
     rustup target list --installed | grep -qx "$target" || rustup target add "$target"
   done
 
-  sh "$SCRIPT_DIR/build-mac.sh" --owner-setup --arch "$arch"
+  if [ "$PROFILE" = --full ]; then
+    sh "$SCRIPT_DIR/build-mac.sh" --arch "$arch"
+  else
+    sh "$SCRIPT_DIR/build-mac.sh" --owner-setup --arch "$arch"
+  fi
 
   "$PYTHON" -B "$SCRIPT_DIR/upgrade_runtime.py" package \
-    --owner-setup --source "$RUNTIME_DIR" --output "$OUT_DIR" --arch "$arch"
+    "$PROFILE" --source "$RUNTIME_DIR" --output "$OUT_DIR" --arch "$arch"
 
   ZIP_PATH="$OUT_DIR/Harmony-NG-Setup-${VERSION}-macos-${arch}.zip"
+  if [ "$PROFILE" = --full ]; then
+    BUILD=$(plutil -extract CFBundleVersion raw "$DESKTOP_DIR/macos/Info.plist")
+    ZIP_PATH="$OUT_DIR/Harmony-NG-Setup-${VERSION}-build${BUILD}-macOS-${arch}-unnotarized.zip"
+  fi
   if [ -n "$NOTARY_PROFILE" ]; then
     echo "==> Submitting $ZIP_PATH to Apple notarization ($NOTARY_PROFILE)..."
     xcrun notarytool submit "$ZIP_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
@@ -107,4 +118,4 @@ done
 
 echo ""
 echo "==> Packaged macOS Setup artifacts in $OUT_DIR:"
-ls -lh "$OUT_DIR"/Harmony-NG-Setup-"${VERSION}"-macos-*.zip*
+ls -lh "$OUT_DIR"/Harmony-NG-Setup-"${VERSION}"-*.zip*

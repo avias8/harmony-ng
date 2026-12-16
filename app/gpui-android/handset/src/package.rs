@@ -223,7 +223,7 @@ mod tests {
         assert!(include_str!("../../../desktop/scripts/upgrade_runtime.py")
             .contains(report["remote_sha256"].as_str().unwrap()));
         assert_eq!(
-            include_str!("../../../desktop/assets/hub-version.txt").trim(),
+            include_str!("../../../desktop/assets/remote-version.txt").trim(),
             RELEASE
         );
     }

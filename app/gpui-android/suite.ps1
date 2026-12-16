@@ -121,7 +121,7 @@ try {
     if ($DesktopRuntime) {
         $pins = '../desktop/assets'
         $version = (Get-Content "$pins/hub-version.txt" -Raw).Trim()
-        if ($version -ne '4.0.2') { throw 'Review the new desktop runtime and its digests first.' }
+        if ($version -ne '4.0.5') { throw 'Review the new desktop runtime and its digests first.' }
         $review = Get-Content 'firmware/desktop.json' -Raw | ConvertFrom-Json
     } else {
         $pins = 'firmware/v4.0.3'
@@ -133,7 +133,8 @@ try {
     }
     $expected = $review.runtime_sha256
     $touchDigest = $review.remote_sha256
-    if ($review.version -ne $version -or $expected -cnotmatch '^[a-f0-9]{64}$' -or $touchDigest -cnotmatch '^[a-f0-9]{64}$') {
+    $reviewed = if ($DesktopRuntime) { $review.hub_version } else { $review.version }
+    if ($reviewed -ne $version -or $expected -cnotmatch '^[a-f0-9]{64}$' -or $touchDigest -cnotmatch '^[a-f0-9]{64}$') {
         throw 'Invalid firmware review record.'
     }
     if (!$Runtime) {

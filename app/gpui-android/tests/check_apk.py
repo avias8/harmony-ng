@@ -59,8 +59,9 @@ def read_exact(data, pins):
 
 def payload(archive, desktop):
     if desktop:
-        check(sha(archive) == "1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc",
-              "Expected the published desktop runtime")
+        review = json.loads((APP / "firmware/desktop.json").read_bytes())
+        check(review["hub_version"] == runtime.setup.HUB_VERSION and sha(archive) == review["runtime_sha256"],
+              "Expected the reviewed desktop runtime")
         runtime.unpack_remote(runtime.verify(archive), None)
         return runtime.setup.HUB_VERSION, runtime.pins(), runtime.remote_pins(), runtime.REMOTE_SHA
     root = APP / "firmware/v4.0.3"

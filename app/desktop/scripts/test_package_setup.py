@@ -1,7 +1,9 @@
 """Run directly with Python. No downloads or real devices."""
 import hashlib
 import io
+import json
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 import unittest.mock
@@ -73,6 +75,65 @@ class PackagingTests(unittest.TestCase):
             self.assertTrue((dest2 / (setup.APP + ".app/Contents/embedded.provisionprofile")).is_file())
 
 
+class PairedReleaseTests(unittest.TestCase):
+    """The Hub and the touchscreen have their own versions, digests and inventories."""
+
+    def test_versions_come_from_their_own_inventory(self):
+        hub, remote = runtime.pins(), runtime.remote_pins()
+        for version, pins in ((setup.HUB_VERSION, hub), (setup.REMOTE_VERSION, remote)):
+            self.assertEqual(hashlib.sha256(f"{version}\n".encode()).hexdigest(), pins["VERSION"])
+        self.assertIn(setup.HUB_VERSION, runtime.RUNTIME)
+        self.assertIn(f"harmony-remote-v{setup.REMOTE_VERSION}.zip", runtime.REMOTE_URL)
+
+    def test_full_mac_download_names_both_versions_and_stays_unnotarized(self):
+        guide = setup.full_guide()
+        self.assertIn(f"Hub software          {setup.HUB_VERSION}", guide)
+        self.assertIn(f"Touchscreen software  {setup.REMOTE_VERSION}", guide)
+        self.assertIn("not notarized", guide)
+        self.assertIn("Don't factory reset", guide)
+        with patch.object(setup.platform, "system", return_value="Windows"), \
+                patch.object(setup.platform, "machine", return_value="AMD64"):
+            with self.assertRaisesRegex(ValueError, "Mac download"):
+                setup.package(None, b"", full=True, upgrade_input=runtime.verify)
+
+    def update(self, folder, *, version=setup.HUB_VERSION, names=("VERSION", "bin/hub_util"), sign=True):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key = Ed25519PrivateKey.generate()
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as archive:
+            for name in names:
+                entry = tarfile.TarInfo(name)
+                entry.size = 4
+                archive.addfile(entry, io.BytesIO(b"test"))
+        manifest = json.dumps({"version": version, "platform": "v4", "files": {
+            runtime.UPDATE: {"sha256": hashlib.sha256(data.getvalue()).hexdigest()}}}).encode()
+        (folder / runtime.UPDATE).write_bytes(data.getvalue())
+        (folder / "manifest.json").write_bytes(manifest)
+        (folder / "manifest.json.sig").write_text(key.sign(manifest).hex())
+        return [key.public_key().public_bytes_raw()] if sign else runtime.release_keys()
+
+    def test_only_the_signed_update_for_this_version_is_used(self):
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            self.skipTest("cryptography is needed to prepare a release, not to build one")
+        self.assertEqual([len(key) for key in runtime.release_keys()], [32])
+        cases = (({}, None), ({"sign": False}, "not signed"), ({"version": "4.0.4"}, "Expected the Hub"),
+                 ({"names": ("../escape",)}, "Unexpected update entry"))
+        for options, error in cases:
+            with self.subTest(options), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                with patch.object(runtime, "release_keys", return_value=self.update(folder, **options)):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            runtime.signed_update(folder)
+                        continue
+                    self.assertEqual(runtime.signed_update(folder)["bin/hub_sntp"], b"test")
+                    (folder / runtime.UPDATE).write_bytes(b"replaced")
+                    with self.assertRaisesRegex(ValueError, "signed manifest"):
+                        runtime.signed_update(folder)
+
+
 class WindowsTestSigningTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -116,7 +177,7 @@ class WindowsTestSigningTests(unittest.TestCase):
         signer.build.side_effect = lambda root: (root / setup.WIN_EXE).write_bytes(b"app")
         seen = {}
 
-        def smoke(archive, work, name, mac, signing, upgrade_only, owner_setup):
+        def smoke(archive, work, name, mac, signing, upgrade_only, owner_setup, full):
             seen.update(name=name, signing=signing, upgrade_only=upgrade_only, owner=owner_setup,
                         guide=(work / name / "Start Here.txt").read_text("utf8"))
 
