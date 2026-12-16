@@ -1,7 +1,7 @@
 //! Shared GPUI fields for *existing* Hub accounts. No creation, Wi-Fi or
 //! device pairing screen owns these entities or receives their contents.
 use crate::{text_field::TextField, theme};
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "macos")))]
 use gpui::ClipboardItem;
 use gpui::{
     div, prelude::*, px, Context, Div, Entity, Focusable, FontWeight, Role, Window,
