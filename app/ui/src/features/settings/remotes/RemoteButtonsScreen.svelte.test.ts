@@ -36,6 +36,7 @@ const ampMute = { type: 'command', action: 'device_cmd', deviceId: '2', command:
 
 function setup({
   slot = '1',
+  activity = undefined as string | undefined,
   map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
   config = {} as Record<string, unknown>,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
@@ -69,9 +70,9 @@ function setup({
   const snackbar = { show: vi.fn() };
   const loadRenderer = vi.fn();
   const router = createRouter();
-  render(RemoteButtonsScreen, {
+  const { rerender } = render(RemoteButtonsScreen, {
     props: {
-      params: { slot },
+      params: { slot, ...(activity && { activity }) },
       http: http as unknown as HubHttpClient,
       hub,
       inventory: { devices, follow: () => undefined },
@@ -80,7 +81,7 @@ function setup({
     },
     context: routerContext(router),
   });
-  return { http, posts, hub, snackbar, loadRenderer, hubMap, router };
+  return { http, posts, hub, snackbar, loadRenderer, hubMap, router, rerender };
 }
 
 const key = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}:`) });
@@ -109,6 +110,50 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(save()).toBeDisabled();
+  });
+
+  it('opens on the activity the address names, as an activity’s Buttons entry asks', async () => {
+    setup({
+      activity: '100',
+      map: { activities: { '-1': { VolumeMute: ampMute }, '100': { VolumeMute: tvMute } } },
+    });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
+  });
+
+  it('keeps the activity when another slot is picked', async () => {
+    const { router } = setup({ activity: '100' });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await ready();
+
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/100');
+
+    await pickActivity('Off / Idle (Default)');
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenLastCalledWith('/settings/remotes/2/buttons');
+  });
+
+  it('follows the address when only its activity changes', async () => {
+    const { rerender } = setup({ activity: '100' });
+    await ready();
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+
+    await rerender({ params: { slot: '1', activity: '-1' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+    await rerender({ params: { slot: '1', activity: '100' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    await rerender({ params: { slot: '1', activity: '999' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+  });
+
+  it('opens on Off for an activity the Hub no longer has', async () => {
+    setup({ activity: '999' });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
   });
 
   it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {
@@ -766,6 +811,34 @@ describe('RemoteButtonsScreen', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Copy to slot 2' });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
     expect(posts[0]).toMatchObject({ body: { targetHasScreen: false } });
+  });
+
+  it('binds the gestures of a running activity on a remote that has the gesture screen', async () => {
+    const rfStatus = structuredClone(rfStatusFixture) as RfStatusEvent;
+    rfStatus.slots[0]!.gestures = true;
+    const { posts } = setup({ rfStatus, map: { activities: { '-1': {}, '100': {} } } });
+    await ready();
+    // Not in Off / idle, where a binding would act unseen in every activity.
+    expect(screen.queryByRole('group', { name: 'Gestures' })).toBeNull();
+
+    await pickActivity('Watch TV');
+    const pad = within(screen.getByRole('group', { name: 'Gestures' }));
+    for (const name of ['Swipe up', 'Swipe down', 'Swipe left', 'Swipe right', 'Tap']) {
+      expect(pad.getByRole('button', { name: new RegExp(`^${name}:`) })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/has no gesture screen yet/)).toBeNull();
+
+    await userEvent.click(pad.getByRole('button', { name: /^Swipe up:/ }));
+    const editor = await screen.findByRole('dialog', { name: /Swipe up/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
+    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'TV');
+    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+
+    const [{ body }] = posts as unknown as [{ body: RemoteSlotMap }];
+    expect(body.activities['100']?.['SwipeUp']).toMatchObject({ command: 'Mute' });
+    expect(body.activities['-1']).not.toHaveProperty('SwipeUp');
   });
 
   it('shows the number pad and the gesture note of a running activity on a touch remote', async () => {
