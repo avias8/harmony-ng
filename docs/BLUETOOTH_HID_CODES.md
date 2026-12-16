@@ -236,3 +236,16 @@ reset. At boot Harmony-NG selects A06, A08, or A08-PB1 (A08 on board revision 00
 and adds the local address in RAM. Pair devices again after setup. The firmware contains
 no Logitech settings files. If the log reports a missing file, use Setup with that Hub's
 original installation backup as described in [First install](FIRST_INSTALL_HUB.md).
+
+### Reset verification on 2026-12-16
+
+On a 64 MB Hub over powered USB, the test used the installed 4.0.2 kernel sources
+with the 4.0.6 initramfs reset code. All 91 modules matched the existing root file
+system. After a backup and verified kernel write, the test set the same reset flag
+that holding Pair sets and rebooted. The data partition was wiped. All three PSR
+files matched the original SHA-256 hashes. After installing only the owner SSH key
+and the 4.0.5 runtime, the A08 file loaded, HCI reached WORKING and pairing mode
+opened. No PSR or saved pairing was copied back from the backup.
+
+Still to verify: the physical button sequence, a successful new host bond, the
+complete 4.0.6 image and the same test on a 32 MB Hub.
