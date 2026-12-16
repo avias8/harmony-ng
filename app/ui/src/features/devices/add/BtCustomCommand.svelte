@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import type { BtHub } from '../../../lib/services/bluetooth';
+  import { deviceHost } from '../../remote/bt-keys';
+  import { BtMacroRun, DEFAULT_GAP_MS, parseBtScript } from '../tools/bt-macro.svelte';
+  import { describe } from '../tools/script-error';
   import Button from '../../../lib/components/Button.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import type { CommandFields } from '../../../lib/services/commands';
@@ -20,13 +25,14 @@
    * tried on the host and saved.
    */
   interface Props {
+    ws: BtHub;
     device: Device;
     choice: TransportChoice;
     test: (code: string) => Promise<string>;
     add: (fields: CommandFields) => Promise<string>;
   }
 
-  let { device, choice, test, add }: Props = $props();
+  let { ws, device, choice, test, add }: Props = $props();
 
   const SCRIPT = 'BT:SCRIPT:';
   const REFERENCE = 'https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md';
@@ -38,6 +44,31 @@
   const request = new CreatorRequest();
   const router = getRouter();
   const script = $derived(cleanCode(code).startsWith(SCRIPT));
+  const raw = $derived(script ? code.trim() : cleanCode(code));
+  const run = new BtMacroRun(untrack(() => ws));
+  $effect(() => () => run.stop());
+  async function testScript(value: string) {
+    const parsed = parseBtScript(value.slice(SCRIPT.length));
+    if (!Array.isArray(parsed)) throw new Error(describe(parsed));
+    await run.start(parsed, DEFAULT_GAP_MS, deviceHost(device));
+    const result = run.outcome;
+    if (!result || result.kind === 'stopped') return t('bt_tool.run_stopped');
+    if (result.kind === 'done') return t('bt_tool.run_done');
+    if (result.kind === 'blocked') {
+      const keys = {
+        not_connected: 'bt_tool.run_not_connected',
+        no_keyboard: 'bt_tool.run_no_keyboard',
+        ps3: 'bt_tool.run_ps3',
+      } as const;
+      throw new Error(t(keys[result.reason], { host: device.name }));
+    }
+    throw new Error(
+      t(result.kind === 'failed' ? 'bt_tool.run_failed' : 'bt_tool.run_unsure', {
+        step: result.step,
+        error: result.error,
+      }),
+    );
+  }
   const nameProblem = $derived.by((): MessageKey | null => {
     if (!checked) return null;
     if (nameKey(name) === '') return 'commands.name_required';
@@ -58,13 +89,13 @@
   function tryCode(): void {
     checked = true;
     if (codeProblem) return;
-    void request.run(() => test(cleanCode(code)));
+    void request.run(() => (script ? testScript(raw) : test(raw)));
   }
 
   async function save(): Promise<void> {
     checked = true;
     if (nameProblem || codeProblem) return;
-    if (await request.run(() => add({ name: name.trim(), raw: cleanCode(code) }))) {
+    if (await request.run(() => add({ name: name.trim(), raw }))) {
       name = code = '';
       checked = false;
       // Leaving was asked for while the save ran: nothing is unsaved any more.
@@ -92,7 +123,8 @@
   />
   <TextField
     label={t('command_add.bt_code')}
-    hint={script ? t('command_add.bt_script_hint') : t('command_add.bt_code_hint')}
+    rows={3}
+    hint={script ? t('bt_tool.script_hint') : t('command_add.bt_code_hint')}
     error={codeProblem ? t(codeProblem) : undefined}
     code
     autocomplete="off"
@@ -103,9 +135,12 @@
   </a>
   <CreatorStatus {request} />
   <div class="actions">
-    <Button variant="outlined" disabled={request.busy || script} onclick={tryCode}>
+    <Button variant="outlined" disabled={request.busy} onclick={tryCode}>
       {t('commands.test')}
     </Button>
+    {#if run.running}<Button variant="outlined" onclick={() => run.stop()}>
+        {t('bt_tool.stop')}
+      </Button>{/if}
     <Button type="submit" loading={request.busy}>{t('actions.save')}</Button>
   </div>
 </form>

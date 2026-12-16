@@ -603,7 +603,6 @@ const nn: Catalog = {
     suggestions: 'Forslag',
     bt_code: 'HID-kode eller skript',
     bt_code_hint: 'HID:<page>:<usage>, PS3:<code>, eit tastenamn, eller BT:SCRIPT: og eit skript.',
-    bt_script_hint: 'Eit skript blir lagra slik det er: Test sender berre enkelttastar.',
     bt_reference: 'Referanse for Bluetooth HID-kodar',
     mqtt_actions: 'Vanlege kommandoar',
     mqtt_topic: 'Emne',

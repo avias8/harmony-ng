@@ -875,7 +875,7 @@ describe('AddCommandScreen', () => {
       expect(status()).toHaveTextContent('Subtitles added.');
     });
 
-    it('starts from a suggestion and tests it, but not a script', async () => {
+    it('starts from a suggestion and tests both the key and a script', async () => {
       const { hub } = await openCustom();
       await userEvent.click(screen.getByRole('button', { name: 'Search' }));
       expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue('Search');
@@ -889,11 +889,17 @@ describe('AddCommandScreen', () => {
       });
 
       await userEvent.clear(screen.getByLabelText('HID code or script'));
-      await userEvent.type(screen.getByLabelText('HID code or script'), 'BT:SCRIPT:TEXT hello');
-      expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
-      expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
-        'A script is saved as it is: Test sends single keys only.',
+      await userEvent.type(
+        screen.getByLabelText('HID code or script'),
+        'BT:SCRIPT:KEY enter{Enter}WAIT 1{Enter}KEY space',
       );
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      await waitFor(() => expect(status()).toHaveTextContent('Macro finished'));
+      expect(hub.sendAction).toHaveBeenLastCalledWith('bt_key', {
+        key: 'space',
+        keyAction: 'tap',
+        target: 'AA:BB:CC:DD:EE:FF',
+      });
     });
 
     it('lets the user leave once a save asked to leave during is done', async () => {

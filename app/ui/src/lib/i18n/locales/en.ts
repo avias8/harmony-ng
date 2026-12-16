@@ -603,7 +603,6 @@ const en = {
     suggestions: 'Suggestions',
     bt_code: 'HID code or script',
     bt_code_hint: 'HID:<page>:<usage>, PS3:<code>, a key name, or BT:SCRIPT: and a script.',
-    bt_script_hint: 'A script is saved as it is: Test sends single keys only.',
     bt_reference: 'Bluetooth HID code reference',
     mqtt_actions: 'Common commands',
     mqtt_topic: 'Topic',

@@ -601,7 +601,6 @@ const es: Catalog = {
     suggestions: 'Sugerencias',
     bt_code: 'Código HID o script',
     bt_code_hint: 'HID:<página>:<uso>, PS3:<código>, un nombre de tecla o BT:SCRIPT: y un script.',
-    bt_script_hint: 'Un script se guarda tal cual: Probar solo envía teclas sueltas.',
     bt_reference: 'Referencia de códigos HID Bluetooth',
     mqtt_actions: 'Comandos habituales',
     mqtt_topic: 'Topic',
