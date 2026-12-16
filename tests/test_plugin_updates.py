@@ -95,15 +95,21 @@ class PluginUpdate(unittest.TestCase):
         self.add_device({"inpt": "Keep", "preset": 1})
         before = self.get("devices")["devices"]
         entry, body = package("1.1.0", 1)
-        for repos in [(REPO, "https://mirror.invalid/list.json"),
-                      ("https://mirror.invalid/list.json", REPO)]:
+        for repos in [("https://mirror.invalid/list.json", "https://other.invalid/list.json"),
+                      ("https://other.invalid/list.json", "https://mirror.invalid/list.json")]:
             self.cache.write_text(json.dumps([dict(entry, repository=r) for r in repos]))
             status, _ = self.hub.http_post("/api/plugins/install", body, headers=self.owner, timeout=10)
             self.assertEqual(status, 400)
             self.assertEqual(self.get("devices")["devices"], before)
             active = next(p for p in self.get("plugins")["plugins"] if p["id"] == PLUGIN)
             self.assertEqual(active["version"], "1.0.0")
-        self.install((entry, body))
+        # With its own repository among the mirrors, that one is the source.
+        self.cache.write_text(json.dumps([dict(entry, repository=r) for r in
+                                          ("https://mirror.invalid/list.json", REPO)]))
+        status, result = self.hub.http_post("/api/plugins/install", body, headers=self.owner, timeout=10)
+        self.assertEqual(status, 200, result)
+        source = json.loads((self.path / ".source.json").read_text())
+        self.assertEqual(source["repository"], REPO)
         self.assertEqual(self.get("devices")["devices"][0]["config"]["input"], "Keep")
 
     def test_update_as_owner(self):
