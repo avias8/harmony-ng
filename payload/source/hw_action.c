@@ -1807,8 +1807,9 @@ int hw_device_command_for_keycode(const char *target, const char *keycode,
     int found = 0;
     const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
     const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, 1, NULL, 0) : NULL;
+    const cJSON *cmds = dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
     const cJSON *c;
-    cJSON_ArrayForEach(c, dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL) {
+    cJSON_ArrayForEach(c, cmds) {
         const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "keyCode"));
         if (!k || !k[0]) k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "raw"));
         const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
