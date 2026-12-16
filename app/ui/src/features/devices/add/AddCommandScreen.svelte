@@ -49,6 +49,7 @@
   import IrLearn from './IrLearn.svelte';
   import IrPaste from './IrPaste.svelte';
   import HarmonyArchive from './HarmonyArchive.svelte';
+  import ReadyWareImport from './ReadyWareImport.svelte';
   import CommunityIr from './CommunityIr.svelte';
   import { choicePlugin, creatableChoices, newCommandFields } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
@@ -74,6 +75,8 @@
     archive?: Pick<Archive, 'manufacturers' | 'models' | 'device' | 'codeset'>;
     /** The community infrared databases, read on the Internet when asked. */
     community?: Pick<Community, 'files' | 'commands'>;
+    /** Opens ReadyWare's Remote Finder in the browser; a test passes its own. */
+    openUrl?: (url: string) => void;
   }
 
   let {
@@ -83,12 +86,13 @@
     http = appHubHttp,
     archive = appHarmonyArchive(),
     community = appCommunityIr(),
+    openUrl,
   }: Props = $props();
 
   const PATH = '/devices/:id/commands/add/:transport';
   type BtView = 'keys' | 'custom';
   type PluginView = 'catalogue' | 'custom';
-  type IrView = 'learn' | 'paste' | 'archive' | 'community';
+  type IrView = 'learn' | 'paste' | 'archive' | 'community' | 'readyware';
 
   const router = getRouter();
   // svelte-ignore state_referenced_locally
@@ -305,6 +309,7 @@
             { id: 'paste', label: t('command_add.paste_tab') },
             { id: 'archive', label: t('command_add.archive_tab') },
             { id: 'community', label: t('command_add.community_tab') },
+            { id: 'readyware', label: t('command_add.readyware_tab') },
           ]}
           selected={irView}
           onselect={(segment) => (irView = segment as IrView)}
@@ -367,6 +372,21 @@
             {device}
             {choice}
             {community}
+            test={(code) => blast(device, code)}
+            addAll={(all) => addAll(device, choice, all)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="ir-add-readyware"
+          aria-labelledby={segmentTabId('ir-add', 'readyware')}
+          hidden={irView !== 'readyware'}
+        >
+          <ReadyWareImport
+            {device}
+            {choice}
+            {openUrl}
             test={(code) => blast(device, code)}
             addAll={(all) => addAll(device, choice, all)}
           />
