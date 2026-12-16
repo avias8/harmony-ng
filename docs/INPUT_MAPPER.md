@@ -92,8 +92,8 @@ mapper field under remote_definition looks like this, with every button listed.
 ~~~
 
 The image field is the photo's lowercase SHA-256 digest. App builds check and
-embed that photo offline, and never fetch one. The Hub checks the registered
-digest on new installs. PS3 1.0.0 profiles have no mapper field and use the drawing.
+embed that photo offline, and never fetch one. The Hub checks
+only that it is a SHA-256. PS3 1.0.0 profiles have no mapper field and use the drawing.
 
 Only the bluetooth-bd-v1 transport exists today; ps3-bd-remote (from the plugin
 catalog) is its one plugin. Another handset on that transport needs only a
