@@ -363,17 +363,23 @@ class HubDeployer:
         except OSError as e:
             print(f"[!] Could not record the Hub's Ed25519 host key: {e}")
 
-    def stock_activity_names(self) -> list[str]:
+    def stock_activity_names(self) -> list[str] | None:
         """The activities of the Logitech setup on the Hub (not PowerOff), in the stock order, to
-        show what is brought in or left out. Empty when the list cannot be read."""
+        show what is brought in or left out. Returns None when the list cannot be read."""
         res = self.run_ssh("cat /data/resources/ActivityList.json 2>/dev/null")
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return None
         try:
-            stock = json.loads(res.stdout or "null")
+            stock = json.loads(res.stdout)
         except ValueError:
-            return []
+            return None
+        if not isinstance(stock, (dict, list)):
+            return None
         arr = stock.get("Activities") if isinstance(stock, dict) else stock
+        if not isinstance(arr, list):
+            return None
         found = []
-        for entry in arr if isinstance(arr, list) else []:
+        for entry in arr:
             a = entry.get("Activity") if isinstance(entry, dict) and "Activity" in entry else entry
             if not isinstance(a, dict) or str(a.get("Id-") or a.get("Id") or "").strip() in ("", "0", "-1"):
                 continue
@@ -385,6 +391,50 @@ class HubDeployer:
             found.append((order, len(found), str(a.get("Name") or "Activity")))
         return [name for _, _, name in sorted(found)]
 
+    def _devices_json_is_empty(self) -> bool:
+        """True when /data/harmony/config/devices.json parses as an explicit empty device list."""
+        res = self.run_ssh("cat /data/harmony/config/devices.json 2>/dev/null")
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return False
+        try:
+            data = json.loads(res.stdout)
+        except ValueError:
+            return False
+        if isinstance(data, list):
+            return len(data) == 0
+        if isinstance(data, dict) and isinstance(data.get("devices"), list):
+            return len(data["devices"]) == 0
+        return False
+
+    def _has_own_activities(self) -> bool:
+        """True when /data/harmony/config/activities.json exists and has at least one activity
+        (or cannot be parsed as an empty list)."""
+        has_act = self.run_ssh("[ -f /data/harmony/config/activities.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if not has_act:
+            return False
+        res = self.run_ssh("cat /data/harmony/config/activities.json 2>/dev/null")
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return True
+        try:
+            data = json.loads(res.stdout)
+        except ValueError:
+            return True
+        if isinstance(data, list):
+            return len(data) > 0
+        if isinstance(data, dict) and isinstance(data.get("activities"), list):
+            return len(data["activities"]) > 0
+        return True
+
+    def _stock_retry_hint(self) -> str:
+        if self.import_stock_setup:
+            return "Run again with --import-stock-setup to retry."
+        return "The next deploy imports it again."
+
+    def _stock_import_failure(self) -> str:
+        if self.import_stock_setup:
+            return "stock configuration (not imported: run again with --import-stock-setup to retry)"
+        return self.STOCK_IMPORT_FAILED
+
     def stock_setup_step(self) -> None:
         """Bring the Logitech setup already on the Hub (its devices and activities) into Harmony-NG,
         or, with --start-fresh, leave it out: a second-hand Hub carries its previous owner's setup
@@ -395,22 +445,45 @@ class HubDeployer:
         them)."""
         has_dev = self.run_ssh("[ -f /data/harmony/config/devices.json ] && echo 1 || echo 0").stdout.strip() == "1"
         if has_dev:
+            if self.import_stock_setup and self._devices_json_is_empty():
+                has_dev = False
+        has_setup = has_dev or self._has_own_activities()
+        if has_setup:
             if self.start_fresh:
                 print("[*] This Hub already has a Harmony-NG setup: --start-fresh changes nothing "
                       "(remove devices and activities in the web UI)")
+            elif self.import_stock_setup:
+                print("[*] This Hub already has a Harmony-NG setup: --import-stock-setup changes nothing "
+                      "(only runs while the Hub has no devices or activities of its own yet).")
             elif self.dry_run:
                 print("    [dry-run] /data/harmony/config/devices.json exists: stock config would not be imported")
             return
         has_stock = self.run_ssh("[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0").stdout.strip() == "1"
         if not has_stock:
+            if self.import_stock_setup:
+                print("[*] No stock Logitech setup found on this Hub: --import-stock-setup has nothing to import.")
             return
         names = self.stock_activity_names()
-        shown = ", ".join(names) if names else "none"
+        if names is None:
+            shown = "could not be read"
+        elif names:
+            shown = ", ".join(names)
+        else:
+            shown = "none"
         if self.start_fresh:
+            if self.dry_skip(f"mark the stock setup as left out ({STOCK_LEFT_OUT_MARK})"):
+                print(f"[*] Starting fresh: the setup already on this Hub is left out (activities: {shown}).")
+                print("    To bring it in later, deploy again with --import-stock-setup.")
+                return
+            mark_res = self.run_ssh(f"mkdir -p /data/harmony/config && : > {STOCK_LEFT_OUT_MARK}")
+            if mark_res.returncode != 0:
+                err = (mark_res.stderr or "").strip() or f"ssh exit {mark_res.returncode}"
+                print(f"[-] Could not mark the stock setup as left out ({STOCK_LEFT_OUT_MARK}): {err}",
+                      file=sys.stderr)
+                self.deploy_failures.append(f"could not write {STOCK_LEFT_OUT_MARK}")
+                return
             print(f"[*] Starting fresh: the setup already on this Hub is left out (activities: {shown}).")
             print("    To bring it in later, deploy again with --import-stock-setup.")
-            if not self.dry_skip(f"mark the stock setup as left out ({STOCK_LEFT_OUT_MARK})"):
-                self.run_ssh(f"mkdir -p /data/harmony/config && : > {STOCK_LEFT_OUT_MARK}")
             return
         left_out = self.run_ssh(f"[ -f {STOCK_LEFT_OUT_MARK} ] && echo 1 || echo 0").stdout.strip() == "1"
         if left_out and not self.import_stock_setup:
@@ -428,7 +501,7 @@ class HubDeployer:
         if not mig_script:
             print("[-] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.",
                   file=sys.stderr)
-            self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+            self.deploy_failures.append(self._stock_import_failure())
         elif self.dry_run:
             print("    [dry-run] would migrate stock configuration and upload")
         else:
@@ -446,8 +519,8 @@ class HubDeployer:
                 if pull_res.returncode != 0:
                     print("[-] Stock configuration not imported: copying /data/resources from the Hub failed "
                           f"({pull_res.stderr.strip() or f'scp exit {pull_res.returncode}'}). "
-                          "The next deploy imports it again.", file=sys.stderr)
-                    self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+                          f"{self._stock_retry_hint()}", file=sys.stderr)
+                    self.deploy_failures.append(self._stock_import_failure())
                 else:
                     mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
                     if (out_dir / "config" / "devices.json").is_file():
@@ -456,8 +529,8 @@ class HubDeployer:
                             self.run_ssh(f"rm -f {STOCK_LEFT_OUT_MARK}")
                     else:
                         print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
-                              "The next deploy imports it again.", file=sys.stderr)
-                        self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+                              f"{self._stock_retry_hint()}", file=sys.stderr)
+                        self.deploy_failures.append(self._stock_import_failure())
 
     def dry_skip(self, msg: str) -> bool:
         if self.dry_run:
@@ -597,14 +670,21 @@ class HubDeployer:
         checked, then renamed, so a cut copy leaves no empty devices.json that would skip the next
         import. config/devices.json goes last and the first failed copy ends the upload: a Hub
         without it imports again on the next deploy. False when a copy failed."""
-        uploads = [(f, f"/data/harmony/config/{f.name}") for f in sorted((out_dir / "config").glob("*.json"))]
+        has_settings = self.run_ssh("[ -f /data/harmony/config/settings.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if has_settings:
+            print("[*] Keeping existing /data/harmony/config/settings.json on the Hub.")
+        uploads = [
+            (f, f"/data/harmony/config/{f.name}")
+            for f in sorted((out_dir / "config").glob("*.json"))
+            if not (has_settings and f.name == "settings.json")
+        ]
         uploads += [(f, f"/data/harmony/{f.name}") for f in sorted(out_dir.glob("*.json"))]
         uploads.sort(key=lambda u: u[1] == "/data/harmony/config/devices.json")
         for src, dst in uploads:
             if not self.deploy_file_if_changed(src, dst, "644"):
-                print(f"[-] Stock configuration not imported: {dst} was not uploaded. The next deploy imports it again.",
+                print(f"[-] Stock configuration not imported: {dst} was not uploaded. {self._stock_retry_hint()}",
                       file=sys.stderr)
-                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+                self.deploy_failures.append(self._stock_import_failure())
                 return False
         return True
 

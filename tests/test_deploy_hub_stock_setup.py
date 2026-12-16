@@ -122,7 +122,73 @@ class StockSetup(unittest.TestCase):
     def test_an_unreadable_activity_list_still_works(self):
         hub = stock_hub()
         hub.files["/data/resources/ActivityList.json"] = "not json"
-        self.assertIn("(activities: none)", deploy(hub, start_fresh=True))
+        self.assertIn("(activities: could not be read)", deploy(hub, start_fresh=True))
+
+    def test_start_fresh_records_failure_when_mark_cannot_be_written(self):
+        hub = stock_hub()
+        orig = hub.run_ssh
+        def fail_mark(cmd: str) -> subprocess.CompletedProcess[str]:
+            if cmd == f"mkdir -p /data/harmony/config && : > {MARK}":
+                return subprocess.CompletedProcess(cmd, 1, "", "No space left on device")
+            return orig(cmd)
+        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", start_fresh=True)
+        d.run_ssh = fail_mark
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            d.stock_setup_step()
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("Could not mark the stock setup as left out", err.getvalue())
+        self.assertTrue(d.deploy_failures)
+        self.assertNotIn(MARK, hub.files)
+
+    def test_import_stock_setup_reports_when_devices_exist_and_allows_empty_list(self):
+        hub = stock_hub()
+        hub.files["/data/harmony/config/devices.json"] = json.dumps({"devices": [{"id": "1"}]})
+        out = deploy(hub, import_stock_setup=True)
+        self.assertIn("already has a Harmony-NG setup: --import-stock-setup changes nothing", out)
+
+        hub.files["/data/harmony/config/devices.json"] = json.dumps({"devices": []})
+        out_empty = deploy(hub, dry_run=True, import_stock_setup=True)
+        self.assertIn("Bringing in the setup already on this Hub", out_empty)
+        self.assertIn("would migrate stock configuration", out_empty)
+
+    def test_import_stock_setup_refuses_when_hub_has_own_activities(self):
+        hub = stock_hub()
+        hub.files["/data/harmony/config/devices.json"] = json.dumps({"devices": []})
+        hub.files["/data/harmony/config/activities.json"] = json.dumps([{"id": "1", "name": "Movie"}])
+        out = deploy(hub, import_stock_setup=True)
+        self.assertIn("already has a Harmony-NG setup: --import-stock-setup changes nothing", out)
+        self.assertNotIn("Bringing in", out)
+
+        hub.files["/data/harmony/config/activities.json"] = json.dumps({"activities": []})
+        out_empty = deploy(hub, dry_run=True, import_stock_setup=True)
+        self.assertIn("Bringing in the setup already on this Hub", out_empty)
+
+    def test_push_migrated_config_keeps_existing_settings_json_and_retry_hint(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = pathlib.Path(tmp) / "out"
+            (out_dir / "config").mkdir(parents=True)
+            for name in ("activities.json", "devices.json", "settings.json"):
+                (out_dir / "config" / name).write_text("{}")
+            hub = FakeHub({"/data/harmony/config/settings.json": '{"hub_name": "Living Room"}'})
+            d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", import_stock_setup=True)
+            d.run_ssh = hub.run_ssh
+            uploaded: list[str] = []
+            def fake_deploy_file(src, dst, mode):
+                uploaded.append(dst)
+                return dst != "/data/harmony/config/devices.json"
+            d.deploy_file_if_changed = fake_deploy_file
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                ok = d.push_migrated_config(out_dir)
+            self.assertFalse(ok)
+            self.assertNotIn("/data/harmony/config/settings.json", uploaded)
+            self.assertIn("/data/harmony/config/activities.json", uploaded)
+            self.assertIn("/data/harmony/config/devices.json", uploaded)
+            self.assertIn("Keeping existing /data/harmony/config/settings.json", out.getvalue())
+            self.assertIn("--import-stock-setup", err.getvalue())
+            self.assertNotIn("next deploy imports it again", err.getvalue())
 
     def test_the_flags_exclude_each_other(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
