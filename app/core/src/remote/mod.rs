@@ -730,7 +730,8 @@ pub(crate) mod tests {
             self.inputs += input.len();
             let root = self.root.path().to_str().unwrap();
             let mut command = command.replace("/dev/null", "@NULL@");
-            for dir in ["/sys/class", "/proc/mtd", "/dev/", "/tmp/"] {
+            // "/tmp/" first: on Linux `root` is itself in /tmp.
+            for dir in ["/tmp/", "/sys/class", "/proc/mtd", "/dev/"] {
                 command = command.replace(dir, &format!("{root}{dir}"));
             }
             let command = command.replace("@NULL@", "/dev/null");
