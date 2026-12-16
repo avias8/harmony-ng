@@ -16,7 +16,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIRS = [os.path.join(ROOT, "android-app", "src"), os.path.join(ROOT, "frontend", "src")]
+DIRS = [os.path.join(ROOT, "frontend", "src")]
 NAMEISH = re.compile(r"\b(name|names|label|model|manufacturer|title|path|alias|desc|description|command|cmd|text|username|devName|devLabel|addr|host|message)\b")
 SAFE = re.compile(r"^\s*(escapeHtml|this\.escapeHtml|tfHtml|encodeURIComponent|Number|parseInt|String\(\s*\w+\s*\)\.length)\s*\(")
 # a translated text without values: t('key') or t('key', 'fallback')

@@ -30,33 +30,5 @@ await t.check('new UI: codesetToBatch sends no port', async () => {
   assert.equal('port' in batch[0], false, JSON.stringify(batch));
 });
 
-const { HarmonyClient } = await import('../android-app/src/api.js');
-
-await t.check('legacy UI: the inventory keeps a command port only when the Hub sends one', async () => {
-  const inv = await new HarmonyClient().getInventory();
-  const cmds = inv.devices[0].commands;
-  assert.equal(cmds.find(c => c.name === 'PowerOn').port, undefined);
-  assert.equal(cmds.find(c => c.name === 'VolumeUp').port, 2);
-});
-
-await t.check('legacy UI: the IR Lab import sends no port', async () => {
-  const { HarmonyAppLab } = await import('../android-app/src/app/app_lab.js');
-  const app = Object.create(HarmonyAppLab.prototype);
-  app.client = new HarmonyClient();
-  app.inventory = INVENTORY;
-  app.labQueue = [{ name: 'LabKey', raw: 'R9' }];
-  const sel = document.createElement('select'); sel.setAttribute('id', 'labDevice');
-  const o = document.createElement('option'); o.value = '1'; sel.appendChild(o); sel.value = '1';
-  body.appendChild(sel);
-  const cb = document.createElement('input'); cb.className = 'lab-pick'; cb.checked = true;
-  cb.setAttribute('data-index', '0'); body.appendChild(cb);
-  globalThis.alert = () => {};
-  calls.length = 0;
-  await app.importLabSelected();
-  const req = calls.find(c => c.path.startsWith('/api/commands-batch'));
-  assert.ok(req, JSON.stringify(calls.map(c => c.path)));
-  assert.doesNotMatch(String(req.body), /"port"/, String(req.body));
-});
-
 console.warn = quietWarn;
 t.finish();

@@ -220,9 +220,6 @@ await t.check('new UI: of two names for one key the first of the list wins', asy
   store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
 });
 
-// ── Legacy UI (android-app/src/app/app_remotes_screen.js) ──
-const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
-
 function el(tag, id) {
   let n = document.getElementById(id);
   if (!n) {
@@ -232,35 +229,6 @@ function el(tag, id) {
   }
   return n;
 }
-
-function legacyApp() {
-  const app = Object.create(HarmonyAppRemotesScreen.prototype);
-  app.selectedRemoteSlot = 1;
-  app.remoteContextMode = 'activity';
-  app.remoteSelectedActivityId = '10';
-  app.remoteIsScreenless = false;
-  app.remoteMapData = { activities: {}, devices: {} };
-  app.inventory = { devices: DEVICES };
-  return app;
-}
-
-await t.check('legacy UI: the pad panel shows for an activity of a touchscreen remote only', async () => {
-  const panel = el('div', 'remoteNumpadPanel');
-  const app = legacyApp();
-  app.updateRemoteButtonStates();
-  assert.equal(panel.style.display, '', 'not shown for the activity');
-  app.remoteSelectedActivityId = '-1';
-  app.updateRemoteButtonStates();
-  assert.equal(panel.style.display, 'none', 'shown without an activity');
-  app.remoteSelectedActivityId = '10';
-  app.remoteContextMode = 'device';
-  app.updateRemoteButtonStates();
-  assert.equal(panel.style.display, 'none', 'shown for a device');
-  app.remoteContextMode = 'activity';
-  app.remoteIsScreenless = true;
-  app.updateRemoteButtonStates();
-  assert.equal(panel.style.display, 'none', 'shown for a remote without a screen');
-});
 
 function deviceSelect(id, value) {
   const sel = el('select', id);
@@ -272,77 +240,6 @@ function deviceSelect(id, value) {
   sel.value = value;
   return sel;
 }
-
-await t.check('legacy UI: Auto-Map Standard Keys leaves the number keys alone', async () => {
-  deviceSelect('remotePresetDevice', '3');
-  const app = legacyApp();
-  app.autoMapRemotePreset();
-  const act = app.remoteMapData.activities['10'];
-  assert.equal(act.VolumeUp?.command, 'VolumeUp', 'the standard keys are not mapped');
-  assert.ok(!act.Number1 && !act.NumberEnter, 'a number key was mapped by the standard keys');
-});
-
-await t.check('legacy UI: Auto-Map Number Keys binds them to the device picked for them', async () => {
-  deviceSelect('remotePresetDevice', '7');
-  deviceSelect('remoteNumpadPresetDevice', '3');
-  const app = legacyApp();
-  app.autoMapRemoteNumbers();
-  const act = app.remoteMapData.activities['10'];
-  assert.equal(act.Number1?.command, '1');
-  assert.equal(act.Number9?.command, '9');
-  assert.equal(act.Number0?.command, '0');
-  assert.equal(act.NumberEnter?.command, 'Enter');
-  assert.equal(act.NumberPlus?.command, 'Dash');
-  assert.equal(act.Number1.deviceId, '3');
-  assert.ok(!act.VolumeUp, 'a standard key was mapped by the number keys');
-  app.remoteContextMode = 'device';
-  app.remoteMapData = { activities: {}, devices: {} };
-  app.autoMapRemoteNumbers();
-  assert.deepEqual(app.remoteMapData, { activities: {}, devices: {} }, 'number keys mapped in device scope');
-});
-
-await t.check('legacy UI: Auto-Map Number Keys takes the stock names of the dash and Enter keys', async () => {
-  for (const [devId, plus, enter] of [['5', ' - ', '#'], ['6', '.', 'ENT']]) {
-    deviceSelect('remoteNumpadPresetDevice', devId);
-    const app = legacyApp();
-    app.autoMapRemoteNumbers();
-    const act = app.remoteMapData.activities['10'];
-    assert.equal(act.NumberPlus?.command, plus);
-    assert.equal(act.NumberEnter?.command, enter);
-    assert.equal(Object.keys(act).length, 12, 'not all twelve keys');
-  }
-});
-
-await t.check('legacy UI: in Off / Idle a touch remote has no Auto-Map Number Keys (its pad is hidden)', async () => {
-  const row = el('div', 'remoteNumpadPresetRow');
-  deviceSelect('remoteNumpadPresetDevice', '3');
-  const app = legacyApp();
-  app.remoteSelectedActivityId = '-1';
-  app.updateRemoteButtonStates();
-  assert.equal(row.style.display, 'none', 'the row is shown in Off / Idle');
-  app.autoMapRemoteNumbers();
-  assert.deepEqual(app.remoteMapData, { activities: {}, devices: {} }, 'number keys written to Off / Idle');
-  app.remoteSelectedActivityId = '10';
-  app.updateRemoteButtonStates();
-  assert.equal(row.style.display, '', 'the row is hidden for an activity');
-  app.remoteSelectedActivityId = '-1';
-  app.remoteIsScreenless = true; // a remote with real number keys: Off / Idle binds them
-  app.updateRemoteButtonStates();
-  assert.equal(row.style.display, '', 'the row is hidden for a remote with number keys');
-});
-
-await t.check('both UIs: the dash key of the pad has one name in every language', async () => {
-  const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
-  const panel = html.slice(html.indexOf('id="remoteNumpadPanel"'), html.indexOf('id="remoteScreenViewBar"'));
-  assert.match(panel, /data-btn="NumberPlus" title="Dash \(-\)" data-i18n-title="numpad_dash_title">-</);
-  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn']) {
-    const legacy = (await import(`../android-app/src/i18n/${lang}.js`)).default;
-    const fresh = (await import(`../frontend/src/i18n/${lang}.js`)).default;
-    assert.ok(legacy.numpad_dash_title, `${lang}: no numpad_dash_title`);
-    assert.equal(legacy.numpad_dash_title, fresh.rkey_number_dash, lang);
-  }
-});
 
 console.warn = quietWarn;
 t.finish();

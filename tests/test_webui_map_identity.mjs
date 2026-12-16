@@ -4,11 +4,10 @@ import { allowJsonImports, installFakeDom } from './webui_fake_dom.mjs';
 import { mapFixture } from './map_fixture.mjs';
 installFakeDom();
 await allowJsonImports();
-const { HarmonyClient: Legacy } = await import('../android-app/src/api.js');
 const { HarmonyClient: Modular } = await import('../frontend/src/api/index.js');
 
 let cases = 0;
-for (const Client of [Legacy, Modular]) {
+for (const Client of [Modular]) {
   for (const rf of [true, false]) {
     for (const fault of ['none', 'switch', 'role', 'handset', 'map', 'plugins', 'inventory',
       'activities', 'number', 'string', 'lost', 'partial', 'after']) {

@@ -31,15 +31,14 @@ def main():
     for app, ext in (("app/ui", "ts"), ("frontend", "js")):
         config = (ROOT / app / f"vite.config.{ext}").read_text()
         if "__REMOTE_RENDERER_VERSION__" not in config:
-            failures.append(f"{app}/vite.config.js does not define __REMOTE_RENDERER_VERSION__")
+            failures.append(f"{app}/vite.config.{ext} does not define __REMOTE_RENDERER_VERSION__")
         found = 0
         for f in sorted((ROOT / app / "src").rglob(f"*.{ext}")):
             if ".test." in f.name:
                 continue
-            for m in IMPORT_RE.finditer(f.read_text(errors="ignore")):
+            code = re.sub(r"/\*.*?\*/", "", f.read_text(errors="ignore"), flags=re.S)
+            for m in IMPORT_RE.finditer(code):
                 found += 1
-                if f.read_text(errors="ignore")[m.start() - 1] == "`" and f.name == "remote-renderer.ts":
-                    continue  # documentation
                 if "?v=${__REMOTE_RENDERER_VERSION__}" not in m.group(1):
                     failures.append(f"{f.relative_to(ROOT)}: imports assets/remote_preview.js without the version")
         if not found:

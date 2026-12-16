@@ -183,28 +183,6 @@ await t.check('filter and layout changes preserve controls and clear on Hub swit
   assert(controls.hidden);
 });
 
-await t.check('legacy marketplace clears stale offers and stops when inventory fails', async () => {
-  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
-  const market = make(''), installed = make('');
-  market.id = 'marketplaceCatalogList';
-  installed.id = 'installedPluginsList';
-  body.append(market, installed);
-  const view = Object.create(HarmonyAppPlugins.prototype);
-  const client = { getPlugins: async () => ({ ok: false }) };
-  let fetched = false;
-  Object.assign(view, { client, activePluginTab: 'marketplace', refreshMarketplace() { fetched = true; } });
-  market.append(make('pl-card'));
-  await view.reloadPluginTab();
-  assert(!fetched);
-  assert.equal(market.querySelector('.pl-card'), null);
-  assert.match(market.innerHTML, /role="alert"/);
-  client.getPlugins = async () => { client.hub = {}; return { plugins: [device] }; };
-  await view.reloadPluginTab();
-  assert(!fetched);
-  market.remove();
-  installed.remove();
-});
-
 await t.check('modular UI drops old inventory after a later response or a Hub switch', async () => {
   const { api } = await import('../frontend/src/api/index.js');
   const { createView } = await import('../frontend/src/views/setup/plugins.js');
@@ -258,14 +236,13 @@ const installOptions = {
 };
 const failed = status => Object.assign(new Error('refused'), { status });
 
-await t.check('both API clients pass the published digest for URL and relayed downloads', async () => {
-  const { HarmonyClientSystemRemotes } = await import('../android-app/src/api/api_system_remotes.js');
+await t.check('the modular API client passes the published digest for URL and relayed downloads', async () => {
   const { createSystemApi } = await import('../frontend/src/api/system.js');
   const stub = { postJson: (path, data) => {
     assert.equal(path, '/api/plugins/install');
     return data;
   } };
-  for (const client of [Object.assign(Object.create(HarmonyClientSystemRemotes.prototype), stub), createSystemApi(stub)]) {
+  for (const client of [createSystemApi(stub)]) {
     assert.deepEqual(await client.installPlugin(release.download_url, false, release.sha256),
       { url: release.download_url, dev: false, sha256: release.sha256 });
     assert.deepEqual(await client.installPlugin('YQ==', false, release.sha256),
@@ -378,51 +355,6 @@ await t.check('recovery retains the details and hides all plugin actions', async
   assert.equal(card.querySelector('.btn-plugin-start'), null);
   assert.equal(card.querySelector('.btn-danger'), null);
   assert.equal(card.querySelector('.pl-warning').textContent, 'Use recovery');
-});
-
-await t.check('both real views use the selected checksum and the refreshed inventory', async () => {
-  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
-  const { api } = await import('../frontend/src/api/index.js');
-  const { createView } = await import('../frontend/src/views/setup/plugins.js');
-  let posts = 0, reads = 0;
-  const old = { ...release, name: 'Studio', version: '1' };
-  const client = {
-    getPlugins: async () => {
-      reads++;
-      return { plugins: [posts ? release : old] };
-    },
-    getPluginMarketplace: async () => ({ marketplace: [release] }),
-    installPlugin: async (...args) => {
-      assert.deepEqual(args, [release.download_url, false, release.sha256]);
-      posts++;
-      return { ok: true };
-    },
-  };
-  const legacy = Object.assign(Object.create(HarmonyAppPlugins.prototype), {
-    client, updateDeviceStudioPluginTypes() {},
-  });
-  assert.equal(await legacy.installPluginWithFallback(release.download_url, release.id, release.sha256, release.version), '');
-  assert.equal(legacy.installedPlugins[0].version, release.version);
-  assert.equal(posts, 1);
-  assert.equal(reads, 1);
-  posts = 0;
-  Object.assign(api, client);
-  const view = createView();
-  await tick();
-  await [...view.walk()].find(n => n.tagName === 'button' && /Marketplace/.test(n.textContent)).click();
-  await tick();
-  const before = reads;
-  const update = [...view.walk()].find(n => n.tagName === 'button' && /^Update/.test(n.textContent));
-  const selected = api.hub;
-  api.hub = {};
-  await update.click();
-  assert.equal(posts, 0);
-  api.hub = selected;
-  await update.click();
-  await tick();
-  assert.equal(posts, 1);
-  assert.equal(reads, before + 1);
-  assert(![...view.walk()].some(n => n.tagName === 'button' && /^Update/.test(n.textContent)));
 });
 
 t.finish();

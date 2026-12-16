@@ -42,15 +42,6 @@ for (const [given, want] of [[0, 0], [1, 1], [3, 3], [undefined, undefined], [nu
   });
 }
 
-const { HarmonyClient } = await import('../android-app/src/api.js');
-for (const [given, want] of [[0, 0], [2, 2], [undefined, undefined], ['', undefined]]) {
-  await t.check(`legacy UI: pressMinRepeats ${JSON.stringify(given)} sends repeats ${want}`, async () => {
-    calls.length = 0;
-    await new HarmonyClient().sendDirectPronto(PRONTO, 7, given);
-    assert.equal(sent().repeats, want);
-  });
-}
-
 function input(id, value) {
   const el = document.createElement('input');
   el.setAttribute('id', id);
@@ -61,59 +52,6 @@ function input(id, value) {
 
 const INVENTORY = { devices: [{ id: '5', name: 'Sky', type: 'IR', pressMinRepeats: 0, controlPort: 2, commands: [] },
                               { id: '6', name: 'TV', type: 'IR', commands: [] }] };
-
-await t.check('legacy UI: Test pasted Pronto sends the selected device\'s pressMinRepeats', async () => {
-  const { HarmonyAppEventsActions } = await import('../android-app/src/app/app_events_actions.js');
-  const app = Object.create(HarmonyAppEventsActions.prototype);
-  app.client = new HarmonyClient();
-  app.inventory = INVENTORY;
-  const btn = document.createElement('button');
-  btn.setAttribute('id', 'btnTestPastedPronto');
-  body.appendChild(btn);
-  input('irdbPaste', PRONTO);
-  const sel = input('manageDeviceSelect', '5');
-  try {
-    app.bindIrAndSettingsEvents();
-  } catch (err) {
-    // later bindings of the method need more of the app; the button's is the first
-    if (!(btn.listeners.click || []).length) throw err;
-  }
-  calls.length = 0;
-  await btn.click();
-  assert.equal(sent().repeats, 0, 'device 5 is at pressMinRepeats 0');
-  assert.equal(sent().port, 2, 'device 5 sends on its controlPort');
-  sel.value = '6';
-  calls.length = 0;
-  await btn.click();
-  assert.equal(sent().repeats, undefined, 'device 6 has none');
-  assert.equal(sent().port, 7, 'device 6 has no controlPort: all ports');
-});
-
-await t.check('legacy UI: the command editor\'s Test sends the device\'s pressMinRepeats', async () => {
-  const { HarmonyAppEventsNav } = await import('../android-app/src/app/app_events_nav.js');
-  const app = Object.create(HarmonyAppEventsNav.prototype);
-  app.client = new HarmonyClient();
-  app.inventory = INVENTORY;
-  const btn = document.createElement('button');
-  btn.setAttribute('id', 'btnCmdEditTest');
-  body.appendChild(btn);
-  input('editCmdDevId', '5');
-  input('editCmdPayload', PRONTO);
-  try {
-    app.bindNavigationAndDeviceEvents();
-  } catch (err) {
-    // other bindings of the method may need more of the app than this stand-in has
-    if (!(btn.listeners.click || []).length) throw err;
-  }
-  calls.length = 0;
-  await btn.click();
-  assert.equal(sent().repeats, 0);
-  assert.equal(sent().port, 2, 'on the device\'s controlPort');
-  input('editCmdPort', '4');
-  calls.length = 0;
-  await btn.click();
-  assert.equal(sent().port, 4, 'the command\'s own Emitter Port comes first');
-});
 
 console.warn = quietWarn;
 t.finish();

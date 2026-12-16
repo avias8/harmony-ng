@@ -1,4 +1,4 @@
-"""Local post-build size check for the two independent Hub browser distributions."""
+"""Local post-build size check for the Hub browser distribution."""
 from pathlib import Path
 from shutil import copytree
 import subprocess
@@ -9,8 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Review thresholds for this candidate, not measurements of free flash or RAM.
 # Include copied binary assets as well as compressed UI files.
 LIMITS = {
-    "android-app": (530 * 1024, 242 * 1024),
-    "frontend": (276 * 1024, 143 * 1024),
+    "app/ui": (768 * 1024, 250 * 1024),
 }
 
 

@@ -14,7 +14,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 UI_DIRS = [ROOT / "app" / "ui" / "src", ROOT / "frontend" / "src"]
-PATH_RE = re.compile(r"""['"`](/(?:api|ir|bt|wifi|export|import)(?:[/-][A-Za-z0-9_\-]+|[A-Za-z0-9_\-]*)*)""")
+PATH_RE = re.compile(r"""['"`](/(?:api|ir|bt|wifi|export|import)[A-Za-z0-9_/-]*)""")
 
 
 def hub_source_text():
