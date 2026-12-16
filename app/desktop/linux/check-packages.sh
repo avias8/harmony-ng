@@ -11,8 +11,8 @@ deb="$out/harmony-ng-desktop-$(dpkg --print-architecture).deb"
 dpkg-deb --extract "$deb" deb
 test "$(dpkg-deb --field "$deb" Architecture)" = "$(dpkg --print-architecture)"
 version=$(dpkg-deb --field "$deb" Version)
-dpkg --compare-versions "$version" gt '0.60.0~preview2'
-dpkg --compare-versions "$version" lt '0.60.0~preview3'
+dpkg --compare-versions "$version" gt '0.60.0~preview3'
+dpkg --compare-versions "$version" lt '0.60.0~preview4'
 depends=$(dpkg-deb --field "$deb" Depends)
 if grep -Eq 'openssh-client|iproute2|python' <<<"$depends"; then
     echo "Unexpected external tool dependency in $depends" >&2

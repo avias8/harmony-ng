@@ -28,9 +28,9 @@ BRANCH = "beta"
 def versions(preview, revision=None):
     """A candidate must never replace an installed preview of the same version."""
     if revision:
-        if (VERSION, preview, revision) != ("0.60.0", "2", "1"):
-            raise ValueError("Unexpected unified Preview 2 revision")
-        return VERSION + "-preview.2", VERSION + "~preview2-1"
+        if (VERSION, preview, revision) != ("0.60.0", "3", "1"):
+            raise ValueError("Unexpected unified Preview 3 revision")
+        return VERSION + "-preview.3", VERSION + "~preview3-1"
     if not preview:
         return VERSION, VERSION + "~dev"
     if not re.fullmatch(r"[1-9][0-9]*", preview):

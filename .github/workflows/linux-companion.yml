@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       unified_preview:
-        description: Build 0.60.0 Preview 2 revision 1 without publishing
+        description: Build 0.60.0 Preview 3 revision 1 without publishing
         type: boolean
         default: false
   pull_request:
@@ -111,7 +111,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_TARGET_DIR: ${{ github.workspace }}/app/desktop/target
       HNG_GIT_DESCRIBE_OVERRIDE: ${{ github.sha }}
-      HNG_COMPANION_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.unified_preview && '2' || needs.plan.outputs.preview }}
+      HNG_COMPANION_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.unified_preview && '3' || needs.plan.outputs.preview }}
       HNG_UNIFIED_REVISION: ${{ github.event_name == 'workflow_dispatch' && inputs.unified_preview && '1' || '' }}
       RUSTUP_TOOLCHAIN: 1.100.1
       PYTHONDONTWRITEBYTECODE: '1'

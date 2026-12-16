@@ -21,7 +21,7 @@ import upgrade_runtime as runtime
 
 RUNTIME_SHA256 = "f830bb1ca2957068af65081aa2df86eef1bd3931f4d5e95a5eeee4d9abd7e516"
 NAMES = ("harmony-ng-setup", "harmony-ng-companion")
-VERSION = runtime.setup.VERSION + "~preview2-2"
+VERSION = runtime.setup.VERSION + "~preview3-1"
 RULE = "70-harmony-ng.rules"
 
 

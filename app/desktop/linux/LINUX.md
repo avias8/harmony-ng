@@ -1,8 +1,8 @@
-# Harmony-NG for Linux 0.60.0 · Preview 2 · revision 2
+# Harmony-NG for Linux 0.60.0 · Preview 3
 
-This download includes **Setup** and **Companion**. Setup is a pure-Rust unified end-to-end installer for standard Logitech Harmony Hubs (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG 4.0.2 deployment), plus upgrades and management for existing Harmony-NG v4 Hubs. See the [visual walkthrough](https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md). Companion controls an existing Harmony-NG Hub over your local network.
+This download includes **Setup** and **Companion**. Setup is a pure-Rust unified end-to-end installer for standard Logitech Harmony Hubs (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG 4.0.5 deployment), plus upgrades and management for existing Harmony-NG v4 Hubs. See the [visual walkthrough](https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md). Companion controls an existing Harmony-NG Hub over your local network.
 
-The bundled runtime is 4.0.2 even though the repository firmware is 4.0.3. Leave newer Hubs on their current version. Setup and Companion remember sign-ins separately using Linux Secret Service. If secure storage is unavailable, use one-time sign-in.
+The bundled Hub runtime is 4.0.5 and the touchscreen runtime is 4.0.2. Leave newer Hubs on their current version. Setup and Companion remember sign-ins separately using Linux Secret Service. If secure storage is unavailable, use one-time sign-in.
 
 **Hardware testing preview.** Linux USB detection has been exercised with virtual devices. First installs, upgrades, migration and recovery still need physical testing. Start with a spare Hub or remote, keep a private backup and leave equipment you rely on unchanged. Converting stock firmware can leave a device unable to start. A successful USB check only confirms communication.
 
@@ -15,7 +15,7 @@ Use a graphical Linux desktop with X11 or Wayland, glibc 2.39 or later and a wor
 | x86_64 (Intel or AMD) | `harmony-ng-desktop-amd64.deb` | `Harmony-NG-Linux-x86_64.tar.gz` |
 | aarch64 (64-bit Arm) | `harmony-ng-desktop-arm64.deb` | `Harmony-NG-Linux-aarch64.tar.gz` |
 
-Download your file and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2). From that folder run `sha256sum --ignore-missing -c SHA256SUMS.txt` and check that your file shows **OK**. These preview packages are unsigned.
+Download your file and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.3). From that folder run `sha256sum --ignore-missing -c SHA256SUMS.txt` and check that your file shows **OK**. These preview packages are unsigned.
 
 ### Install the desktop launchers
 
