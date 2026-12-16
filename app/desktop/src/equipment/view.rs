@@ -538,10 +538,18 @@ impl Panel {
         let sony = p::PS3_BD_REMOTE_ID;
         if !device && cat.installed.bundled_action(sony).is_some() {
             let action = cat.installed.bundled_action(sony).unwrap();
-            let label = if action == p::BundledAction::Restore {
-                "Restore plugin"
+            let (label, badge, detail) = if action == p::BundledAction::Restore {
+                (
+                    "Restore plugin",
+                    "Bundled input",
+                    "Enable the Hub’s built-in remote profile before pairing.",
+                )
             } else {
-                "Enable plugin"
+                (
+                    "Enable plugin",
+                    "Turned off",
+                    "Turn this plugin on before pairing the remote.",
+                )
             };
             list = list.child(
                 card()
@@ -549,11 +557,9 @@ impl Panel {
                         row()
                             .child(icon("remote"))
                             .child("PS3 Blu-ray remote")
-                            .child(tag("Bundled input", false)),
+                            .child(tag(badge, false)),
                     )
-                    .child(note(
-                        "Enable the Hub’s built-in remote profile before pairing.",
-                    ))
+                    .child(note(detail))
                     .child(row().child(self.button(
                         "restore",
                         label,
@@ -705,7 +711,12 @@ impl Panel {
                     .when(self.show_usage && !advice.detail.is_empty(), |v| {
                         v.child(note(advice.detail))
                     })
-                    .when(!detail.is_empty(), |v| v.child(note(detail.to_owned()))),
+                    .when(!detail.is_empty(), |v| v.child(note(detail.to_owned())))
+                    .children(
+                        installed
+                            .and_then(|i| i.output_hint())
+                            .map(|hint| note(hint.to_owned())),
+                    ),
             );
         }
         if !device
@@ -719,7 +730,7 @@ impl Panel {
             count += 1;
             list = list.child(row().child(self.button(
                 "legacy-sony",
-                "Pair PS3 remote · built in",
+                "Pair PS3 remote",
                 Style::Selected,
                 cx,
                 |s, cx| s.confirm(Action::Pair(true), cx),
@@ -986,7 +997,7 @@ impl Panel {
  Action::Unpair(r,..)=>(format!("Unpair {}?",r.name),"The remote will stop controlling this Hub until you pair it again. Its plugin stays installed.","Unpair remote",true),
  Action::Install(e)=>(format!("Install {} on this Hub?",e.name()),"Plugins run code on your Hub. Only continue if you trust the source. Pairing is a separate step.","Install plugin",false),
  Action::Remove(e)=>(format!("Remove the {} plugin?",e.name()),"This can erase saved settings and pairings. Remove dependent devices or unpair the remote first. Reinstalling may require setup again.","Remove plugin",true),
- Action::Activate(_)=>("Enable the PS3 Blu-ray remote?".into(),"This uses the bundled input plugin on this Hub. You can pair the remote afterwards.","Enable plugin",false),
+ Action::Activate(_)=>("Enable the PS3 Blu-ray remote?".into(),"This uses the input plugin already on this Hub. You can pair the remote afterwards.","Enable plugin",false),
  Action::Pair(true)=>("Pair a PS3 Blu-ray remote".into(),"Start pairing, then hold START and ENTER together on the Sony remote until the Hub detects it.","Start pairing",false),
  Action::Pair(false)=>("Pair a Harmony remote".into(),"Keep the remote close to this Hub. After starting, hold Menu and Mute together or open RF Pairing in the touchscreen settings. Touchscreen handsets need compatible firmware.","Start pairing",false),
  };

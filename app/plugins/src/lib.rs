@@ -75,6 +75,8 @@ pub enum Kind {
 
 /// The PS3 Blu-ray remote is an input even when a Hub omits its metadata.
 pub const PS3_BD_REMOTE_ID: &str = "ps3-bd-remote";
+/// The console itself, driven over the Hub's Bluetooth.
+pub const PS3_OUTPUT_ID: &str = "ps3";
 
 /// The parts of a plugin's manifest the apps read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -91,9 +93,28 @@ pub struct Manifest {
     pub homepage: Option<String>,
     #[serde(default)]
     pub author: Option<String>,
+    /// A device the Hub drives on its own Bluetooth, such as a PlayStation 3.
+    #[serde(default)]
+    pub output_definition: Option<Output>,
+}
+
+/// The part of an output plugin the apps read: how to pair the Hub with the device.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Output {
+    #[serde(default)]
+    pub pairing_hint: Option<String>,
 }
 
 impl Installed {
+    /// How to pair the Hub with the device of an output plugin. It has no address or code to type.
+    pub fn output_hint(&self) -> Option<&str> {
+        let hint = self.manifest.as_ref()?.output_definition.as_ref()?;
+        hint.pairing_hint
+            .as_deref()
+            .map(str::trim)
+            .filter(|h| !h.is_empty() && h.len() <= 512 && !h.chars().any(char::is_control))
+    }
+
     /// Its pairing, when it has one the apps can run.
     pub fn pairing(&self) -> Option<&pair::PairSpec> {
         self.manifest
@@ -128,7 +149,8 @@ pub struct OnHub {
     pub ipv6_available: bool,
     #[serde(deserialize_with = "installed_plugins")]
     pub plugins: Vec<Installed>,
-    /// Plugin ids available offline from this firmware, including removed ones.
+    /// Plugin ids an older firmware carries a copy of, including removed ones. Newer
+    /// firmware ships no plugins and leaves this out: they come from the catalog.
     #[serde(default)]
     pub bundled: Vec<String>,
     #[serde(default)]
@@ -154,18 +176,25 @@ fn installed_plugins<'de, D: serde::Deserializer<'de>>(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BundledAction {
+    /// Put back the copy in an older firmware.
     Restore,
+    /// Turn on the copy already installed, wherever it came from.
     Enable,
 }
 
 impl OnHub {
     pub fn bundled_action(&self, id: &str) -> Option<BundledAction> {
-        if !self.bundled.iter().any(|s| s == id) {
-            return None;
-        }
+        let bundled = self.bundled.iter().any(|s| s == id);
         match self.plugins.iter().find(|p| p.id == id) {
-            None => Some(BundledAction::Restore),
-            Some(p) if p.compatible && (!p.enabled || !p.running) => Some(BundledAction::Enable),
+            None if bundled => Some(BundledAction::Restore),
+            // A catalog install can be stopped too, on firmware without a copy of its own.
+            Some(p)
+                if (bundled || id == PS3_BD_REMOTE_ID)
+                    && p.compatible
+                    && (!p.enabled || !p.running) =>
+            {
+                Some(BundledAction::Enable)
+            }
             _ => None,
         }
     }
@@ -639,6 +668,12 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
             offer.compatible = false;
             offer.incompatible_reason = Some(reason);
         }
+        // Firmware that still carries its own PS3 remote cannot run output plugins.
+        if offer.id == PS3_OUTPUT_ID && on_hub.bundled.iter().any(|id| id == PS3_BD_REMOTE_ID) {
+            offer.compatible = false;
+            offer.incompatible_reason =
+                Some("This plugin needs newer Hub firmware. Check for a Hub update first".into());
+        }
         if entries.iter().any(|e| e.id() == offer.id) {
             continue;
         }
@@ -882,6 +917,74 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn ps3_plugins_install_from_the_catalog_once_the_firmware_ships_none() {
+        use serde_json::json;
+        let row = |id: &str, version: &str, kind: &str| {
+            json!({"id":id,"name":id,"version":version,"kind":kind,"platform":"any","compatible":true,
+                "repository":api::PREVIEW_CATALOG,"sha256":"a".repeat(64),
+                "homepage":format!("https://github.com/avias8/harmony-ng-plugins/tree/main/{id}"),
+                "download_url":format!("https://github.com/avias8/harmony-ng-plugins/releases/download/{id}-v{version}/{id}-plugin.tar.gz")})
+        };
+        let body = json!({"marketplace":[
+            row(PS3_BD_REMOTE_ID, "1.1.0", "remote"), row("ps3", "1.0.0", "device")
+        ]})
+        .to_string();
+        let market = api::read_marketplace(200, body.as_bytes()).unwrap();
+        let find = |hub: &OnHub, id: &str| {
+            release_library(market.clone(), hub)
+                .into_iter()
+                .find(|e| e.id() == id)
+        };
+        let mut hub: OnHub = serde_json::from_value(json!({"platform":"v4","plugins":[]})).unwrap();
+        let input = find(&hub, PS3_BD_REMOTE_ID).unwrap();
+        assert!(input.can_install());
+        assert_eq!(input.kind(), Some(Kind::Remote));
+        assert_eq!(hub.bundled_action(PS3_BD_REMOTE_ID), None);
+        let console = find(&hub, "ps3").unwrap();
+        assert!(console.can_install());
+        assert_eq!(console.kind(), Some(Kind::Device));
+        // The copy an older firmware installed takes the catalog's update.
+        let mut old = installed(PS3_BD_REMOTE_ID, "1.0.0");
+        hub.plugins.push(old.clone());
+        assert!(matches!(
+            find(&hub, PS3_BD_REMOTE_ID).unwrap().state(),
+            State::UpdateAvailable { .. }
+        ));
+        old.running = false;
+        hub.plugins = vec![old];
+        assert_eq!(
+            hub.bundled_action(PS3_BD_REMOTE_ID),
+            Some(BundledAction::Enable)
+        );
+        // Firmware with its own copy restores that one: it refuses the catalog's.
+        hub.plugins.clear();
+        hub.bundled.push(PS3_BD_REMOTE_ID.into());
+        assert!(find(&hub, PS3_BD_REMOTE_ID).is_none());
+        assert_eq!(
+            hub.bundled_action(PS3_BD_REMOTE_ID),
+            Some(BundledAction::Restore)
+        );
+        let console = find(&hub, PS3_OUTPUT_ID).unwrap();
+        assert!(!console.can_install());
+        assert!(console.offer.unwrap().incompatible_reason.is_some());
+    }
+
+    #[test]
+    fn an_output_plugin_says_how_to_pair_and_needs_no_address() {
+        let hub: OnHub = serde_json::from_value(serde_json::json!({"plugins":[{
+            "id":"ps3","name":"PlayStation 3","version":"1.0.0","enabled":true,"running":true,
+            "manifest":{"kind":"device","output_definition":{"transport":"bluetooth-bd-v1","pairing_hint":"On the PS3: register the Hub."}},
+            "device_definition":{"device_type":"ps3","display_name":"PlayStation 3","default_commands":[{"name":"Play","keyCode":"PS3:32"}]}
+        }]}))
+        .unwrap();
+        let entries = library(vec![], vec![], &hub);
+        let (plugin, definition) = entries[0].device_setup().unwrap();
+        assert_eq!(plugin.output_hint(), Some("On the PS3: register the Hub."));
+        assert!(pair::required(definition, plugin.pairing()).is_empty());
+        assert_eq!(installed("roku-ecp", "1").output_hint(), None);
+    }
+
+    #[test]
     fn apple_tv_fork_upgrade_keeps_public_lineage_and_protects_private_pairing() {
         let mut hub: OnHub = serde_json::from_value(serde_json::json!({
             "platform":"v4", "plugins":[{
@@ -891,16 +994,17 @@ pub(crate) mod tests {
         }))
         .unwrap();
         let catalog = serde_json::json!({"marketplace":[{
-            "id":"apple-tv","name":"Apple TV","version":"1.1.1","homepage":APPLE_TV_FORK,
+            "id":"apple-tv","name":"Apple TV","version":"1.1.3","homepage":APPLE_TV_FORK,
             "repository":api::PREVIEW_CATALOG,"platform":"v4","kind":"device","compatible":true,
             "unpacked_bytes":59000,"sha256":"a".repeat(64),
-            "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.1/apple-tv-plugin.tar.gz"
+            "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin.tar.gz"
         }]});
         let offers = api::read_marketplace(200, catalog.to_string().as_bytes()).unwrap();
         let pinned = release_library(offers.clone(), &hub);
         let apple = pinned.iter().find(|e| e.id() == "apple-tv").unwrap();
-        assert_eq!(apple.offer.as_ref().unwrap().version, "1.1.0");
-        assert!(!apple.can_install());
+        assert_eq!(apple.offer.as_ref().unwrap().version, "1.1.2");
+        // 1.1.0 named the original project's page and still updates to the fork's release.
+        assert!(apple.can_install());
         let entry = |h: &OnHub| {
             library(built_in(), offers.clone(), h)
                 .into_iter()
@@ -935,7 +1039,7 @@ pub(crate) mod tests {
             assert!(entry(&hub).device_setup().is_none());
         }
         hub.plugins[0].manifest.as_mut().unwrap().homepage = Some(APPLE_TV_FORK.into());
-        hub.plugins[0].version = "1.1.1".into();
+        hub.plugins[0].version = "1.1.3".into();
         let offline = library(built_in(), vec![], &hub);
         assert_eq!(
             offline
