@@ -36,10 +36,11 @@
     devicesLine: (activity: Activity) => string | undefined;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
+    timer?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     sender?: CommandSender;
-    /** More keys beside the keypad, from 1100 px (section 6.1). */
+    /** More keys beside the keypad, from 768 px (section 6.1). */
     wide?: { readonly current: boolean };
     /** Editing the on-screen buttons is for admins: the Hub keeps the layouts (API.md 11.5). */
     canEdit?: boolean;
@@ -51,6 +52,7 @@
     inventory,
     devicesLine,
     notice,
+    timer,
     http = appHubHttp,
     sender = new CommandSender(http),
     wide = wideWindow(),
@@ -98,21 +100,24 @@
         <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
       </p>
     </div>
-    {#if canEdit}
+    <div class="tools">
+      {@render timer?.()}
+      {#if canEdit}
+        <IconButton
+          aria-label={t('remote_edit.open')}
+          icon={editGlyph}
+          disabled={editing}
+          onclick={() => (editing = true)}
+        />
+      {/if}
       <IconButton
-        aria-label={t('remote_edit.open')}
-        icon={editGlyph}
+        class="power"
+        aria-label={t('terms.turn_off')}
+        icon={powerGlyph}
         disabled={editing}
-        onclick={() => (editing = true)}
+        onclick={() => void control.powerOff()}
       />
-    {/if}
-    <IconButton
-      class="power"
-      aria-label={t('terms.turn_off')}
-      icon={powerGlyph}
-      disabled={editing}
-      onclick={() => void control.powerOff()}
-    />
+    </div>
   </header>
 
   {@render notice?.()}
@@ -162,12 +167,23 @@
 
   .head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+    gap: var(--space-2);
+    max-width: 100%;
   }
 
   .titles {
+    flex: 1 1 10rem;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -177,7 +193,8 @@
   .title {
     margin: 0;
     font-size: var(--size-remote-title);
-    font-weight: 500;
+    font-weight: 650;
+    letter-spacing: -0.025em;
   }
 
   .title:focus {
@@ -200,7 +217,20 @@
     cursor: pointer;
   }
 
+  @media (max-width: 399px) {
+    .title {
+      font-size: var(--size-sheet-title);
+    }
+    .switch {
+      gap: var(--space-1);
+    }
+    .tools {
+      gap: var(--space-1);
+    }
+  }
+
   .switch span {
+    min-width: 0;
     overflow-wrap: anywhere;
   }
 

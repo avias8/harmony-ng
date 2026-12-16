@@ -365,9 +365,10 @@
   .keypad {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: clamp(12px, 2.5svh, 24px);
     width: 100%;
     max-width: 440px;
+    container-type: inline-size;
     margin-inline: auto;
     border-radius: var(--radius-card);
   }
@@ -407,8 +408,24 @@
     color: var(--on-primary-container);
     font: inherit;
     font-size: var(--size-caption);
+    overflow-wrap: anywhere;
     font-weight: 500;
     cursor: pointer;
+  }
+
+  /* A fifth cell must not squeeze a translated label or the four icon targets. */
+  @container (width < 20rem) {
+    .transport {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .transport .more {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      gap: var(--space-2);
+    }
+    .dpad {
+      width: min(100%, 240px);
+    }
   }
 
   .more:focus-visible {
@@ -426,12 +443,18 @@
       / 1fr 1.3fr 1fr;
     align-self: center;
     /* The ring takes what the height leaves: a phone shows the whole keypad without scrolling. */
-    width: min(100%, 18rem, 34svh);
-    min-width: 12rem;
+    width: min(100%, 280px, max(184px, 31svh));
+    min-width: min(100%, 184px);
     aspect-ratio: 1;
     overflow: hidden;
     border-radius: var(--radius-full);
-    background: var(--key);
+    background: radial-gradient(
+      circle,
+      var(--card) 0 31%,
+      var(--key) 31.5% 68%,
+      var(--key-raised) 70%
+    );
+    border: 1px solid var(--divider);
   }
 
   .dpad > div {
@@ -463,14 +486,31 @@
   }
 
   .ok > :global(.remote-key) {
-    background: var(--key-raised);
+    min-width: 0;
+    min-height: 0;
+    padding: 2px;
+    overflow-wrap: anywhere;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 700;
     font-size: var(--size-row);
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 24%, transparent);
+  }
+
+  .ok > :global(.remote-key:enabled:is(:hover, .pressed)) {
+    background: var(--on-primary-container);
+    color: var(--primary-container);
+  }
+
+  .dpad > div > :global(.remote-key:focus-visible) {
+    outline: 3px solid var(--text);
+    outline-offset: -4px;
   }
 
   .lower {
     display: grid;
-    grid-template-columns: 4rem 1fr 4rem;
-    gap: var(--space-3);
+    grid-template-columns: minmax(56px, 1fr) minmax(120px, 2.6fr) minmax(56px, 1fr);
+    gap: var(--space-2);
   }
 
   .rocker {
@@ -486,6 +526,7 @@
   }
 
   .overline {
+    overflow-wrap: anywhere;
     color: var(--text-variant);
     font-size: var(--size-overline);
     font-weight: 600;
@@ -496,7 +537,7 @@
 
   .middle {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
   }
 </style>

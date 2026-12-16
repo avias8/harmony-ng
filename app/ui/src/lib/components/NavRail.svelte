@@ -18,7 +18,7 @@
 
 <nav class="nav-rail" aria-label={ariaLabel}>
   {#if mark}
-    <div class="nav-rail__mark" aria-hidden="true">{@render mark()}</div>
+    <div class="nav-rail__mark" aria-hidden="true">{@render mark()}<span>Harmony-NG</span></div>
   {/if}
   <div class="nav-rail__items">
     {#each items as item (item.id)}
@@ -68,6 +68,48 @@
     height: 100%;
   }
 
+  .nav-rail__mark span {
+    display: none;
+  }
+
+  @media (min-width: 1280px) {
+    .nav-rail {
+      --nav-rail-width: 216px;
+      padding-inline: var(--space-4);
+      align-items: stretch;
+    }
+    .nav-rail__mark {
+      width: auto;
+      justify-content: flex-start;
+      padding-inline: var(--space-3);
+      gap: var(--space-2);
+    }
+    .nav-rail__mark span {
+      display: block;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      color: var(--text);
+    }
+    .nav-rail__mark :global(svg) {
+      width: 30px;
+      height: 30px;
+    }
+    .nav-rail .nav-rail__item {
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: var(--space-3);
+      font-size: var(--size-row);
+      padding: 12px;
+    }
+    .nav-rail .nav-rail__label {
+      text-align: start;
+      min-width: 0;
+    }
+    .nav-rail__icon {
+      flex-shrink: 0;
+    }
+  }
   .nav-rail__items {
     display: flex;
     flex-direction: column;

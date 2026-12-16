@@ -46,7 +46,9 @@ test('a failed step offers Retry, Fix and Stop; Power Off acts at once', async (
   const hub = await fakeHub(page);
   await page.goto('/#/remote');
 
-  await banner(page).getByRole('button', { name: 'Watch TV' }).click();
+  await cards(page)
+    .getByRole('button', { name: /Watch TV/ })
+    .click();
   hub.send(
     activityState('-1', 1),
     step('1001', 1, 2, 'Living Room TV PowerOn'),
@@ -74,14 +76,14 @@ test('a failed step offers Retry, Fix and Stop; Power Off acts at once', async (
   hub.send(activityState('1001', 3), step('-1', 1, 1, 'Living Room TV PowerOff'));
   hub.send(activityState('-1', 0), completed('-1'));
   await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
-  await expect(banner(page).getByRole('button', { name: 'Power Off' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Power Off' })).toHaveCount(0);
 });
 
 test('sets, shows and cancels the sleep timer of the running activity', async ({ page }) => {
   const hub = await fakeHub(page, activityState('1001', 2));
   await page.goto('/#/remote');
 
-  await banner(page).getByRole('button', { name: 'Sleep timer' }).click();
+  await page.getByRole('button', { name: 'Sleep timer' }).click();
   await page.getByRole('menuitem', { name: '30 minutes' }).click();
   await expect
     .poll(() => hub.posts.at(-1))
@@ -97,7 +99,7 @@ test('sets, shows and cancels the sleep timer of the running activity', async ({
     reason: 'started',
   };
   hub.send(timer);
-  await banner(page).getByRole('button', { name: 'Off in 30 minutes' }).click();
+  await page.getByRole('button', { name: 'Off in 30 minutes' }).click();
   await page.getByRole('menuitem', { name: 'Cancel the timer' }).click();
   await expect
     .poll(() => hub.posts.at(-1))
@@ -115,12 +117,12 @@ test('a Hub out of reach leaves the state unknown and the controls disabled, the
   await expect(page.getByRole('heading', { name: 'State unknown' })).toBeVisible();
   await expect(page.getByText('Hub unreachable')).toBeVisible({ timeout: 20_000 });
   await expect(cards(page).getByRole('button', { name: /Watch TV/ })).toBeDisabled();
-  await expect(banner(page).getByRole('button', { name: 'Power Off' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Power Off' })).toHaveCount(0);
 
   hub.restore(activityState('1002', 2));
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByRole('heading', { name: 'Listen to Music' })).toBeVisible();
-  await expect(banner(page).getByRole('button', { name: 'Power Off' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Turn off' })).toBeEnabled();
 });
 
 test('keeps the Remote state across tabs and Back, without reading it again', async ({ page }) => {
@@ -306,3 +308,59 @@ test('edits the on-screen buttons of the running activity and saves them to the 
   await editor.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
 });
+
+for (const [width, height] of [
+  [320, 640],
+  [360, 800],
+  [390, 844],
+  [768, 1024],
+  [820, 1080],
+  [840, 900],
+  [1024, 768],
+  [1440, 900],
+]) {
+  test(`Remote at ${width}px gives each action one home and keeps the keypad usable`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const hub = await fakeHub(page);
+    await page.goto('/#/remote');
+    await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Watch TV/ })).toHaveCount(1);
+    await expect(banner(page)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Living Room TV' })).toHaveAttribute(
+      'href',
+      '#/devices/2001',
+    );
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    hub.send(activityState('1001', 2));
+    await expect(keypad(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Sleep timer' })).toHaveCount(1);
+    await expect(banner(page)).toHaveCount(0);
+    const panel = page.getByRole('complementary', { name: 'More keys' });
+    await expect(panel).toHaveCount(width >= 768 ? 1 : 0);
+    await expect(keypad(page).getByRole('button', { name: 'More keys' })).toHaveCount(
+      width < 768 ? 1 : 0,
+    );
+    if (width >= 360 && width < 768) {
+      const pad = await keypad(page).boundingBox();
+      const nav = await page.getByRole('navigation', { name: 'Primary' }).boundingBox();
+      expect(pad!.y + pad!.height).toBeLessThanOrEqual(nav!.y);
+    }
+    for (const size of ['100%', '200%']) {
+      await page.addStyleTag({ content: 'html{font-size:' + size + '}' });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBe(width);
+      const clipped = await keypad(page)
+        .getByRole('button')
+        .evaluateAll((buttons) =>
+          buttons
+            .filter((b) => b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1)
+            .map((b) => b.getAttribute('aria-label') || b.textContent),
+        );
+      expect(clipped).toEqual([]);
+    }
+  });
+}

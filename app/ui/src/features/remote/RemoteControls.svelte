@@ -36,7 +36,7 @@
     layoutKey: string;
     http: Pick<HubHttpClient, 'get'>;
     sender: CommandSender;
-    /** More keys beside the keypad, from 1100 px (section 6.1). */
+    /** More keys beside the keypad, from 768 px (section 6.1). */
     wide: { readonly current: boolean };
     /** A key of the keypad that a default layout left in its slot: not an on-screen button. */
     keypadCell?: (button: LayoutButton, slot: number) => boolean;
@@ -168,7 +168,22 @@
     text-align: center;
   }
 
+  .wide .keypad-column {
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: var(--radius-card);
+    padding: clamp(14px, 2vw, 24px);
+  }
+
+  @media (min-height: 840px) {
+    .wide .keypad-column {
+      position: sticky;
+      top: var(--space-4);
+    }
+  }
+
   .panel {
+    border: 1px solid var(--divider);
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
@@ -183,6 +198,6 @@
   .panel h2 {
     margin: 0;
     font-size: var(--size-sheet-title);
-    font-weight: 500;
+    font-weight: 650;
   }
 </style>

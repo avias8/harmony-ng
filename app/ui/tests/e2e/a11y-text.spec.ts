@@ -8,6 +8,7 @@ import { a11yHub } from './support/a11y-hub.ts';
  * or puts one past the screen's edge.
  */
 const screens = [
+  '/remote',
   '/activities',
   '/activities/1001/edit',
   '/activities/new',

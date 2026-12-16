@@ -166,6 +166,12 @@
     background: var(--key-raised);
   }
 
+  .remote-key.pressed:enabled {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: inset 0 0 0 2px var(--primary);
+  }
+
   .remote-key:disabled {
     opacity: 0.35;
     cursor: default;
@@ -218,7 +224,8 @@
 
   /* A long caption ("Enregistrements") breaks between syllables, with a hyphen, not anywhere. */
   .caption {
-    overflow-wrap: break-word;
+    min-width: 0;
+    overflow-wrap: anywhere;
     hyphens: auto;
     text-align: center;
   }
