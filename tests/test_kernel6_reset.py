@@ -43,6 +43,7 @@ static int mount_flash(void) {
     return getenv("FAIL_MOUNT") ? -1 : 0;
 }
 static ssize_t test_write(int fd, const void *p, size_t n) {
+    if (getenv("CHUNKED")) return write(fd, p, 1);
     return write(fd, p, getenv("SHORT_WRITE") ? n-1 : n);
 }
 #define write test_write
@@ -136,6 +137,16 @@ class ResetTests(unittest.TestCase):
     def test_mount_failure_does_not_restore(self):
         (self.fw / NAMES[0]).write_bytes(self.psr)
         self.assertEqual(self.reset(FAIL_MOUNT="1"), {})
+
+    def test_short_transfers_complete(self):
+        (self.fw / NAMES[1]).write_bytes(self.psr)
+        self.assertEqual(self.reset(CHUNKED="1"), {"upper/kernel6/firmware/" + NAMES[1]: self.psr})
+
+    def test_repeat_reset(self):
+        (self.fw / NAMES[0]).write_bytes(self.psr)
+        first = self.reset()
+        (self.root / "old").rename(self.root / "first")
+        self.assertEqual(self.reset(), first)
 
     def test_short_write_leaves_no_partial_file(self):
         (self.fw / NAMES[0]).write_bytes(self.psr)

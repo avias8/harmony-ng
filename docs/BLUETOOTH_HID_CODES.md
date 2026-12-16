@@ -227,4 +227,10 @@ in `/data/harmony/bt_host_profiles`: `<addr> <paired pages> [<pages on>]`, for e
 For the usage definitions of the two pages the Hub sends (Keyboard `07` and Consumer `0C`, in the ranges given at the top) and of all other pages, consult the official standard:
 - [USB Implementers Forum: HID Usage Tables v1.5](https://usb.org/document-library/hid-usage-tables-15)
 
+## Bluetooth after reset
 
+The Linux 6.18 initramfs keeps only the Hub's stock CSR8811 defaults during a Pair-button
+reset. At boot Harmony-NG selects A06, A08, or A08-PB1 (A08 on board revision 00.40)
+and adds the local address in RAM. Pair devices again after setup. The firmware contains
+no Logitech settings files. If the log reports a missing file, use Setup with that Hub's
+original installation backup as described in [First install](FIRST_INSTALL_HUB.md).

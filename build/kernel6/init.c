@@ -207,6 +207,18 @@ static int radio_directory(void) {
     return fd;
 }
 
+/* Flash I/O may return a short count. Never accept a truncated settings file. */
+static int radio_io(int fd, char *data, size_t size, int writing) {
+    while (size) {
+        ssize_t n = writing ? write(fd, data, size) : read(fd, data, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        size -= n;
+        data += n;
+    }
+    return 0;
+}
+
 static void save_radio_default(int dir, struct radio_default *file) {
     struct stat st;
     /* Reject links, device nodes, empty and oversized files. Stock files are
@@ -219,7 +231,7 @@ static void save_radio_default(int dir, struct radio_default *file) {
     int fd = openat(dir, file->name, O_RDONLY | O_NOFOLLOW);
     size_t n = st.st_size;
     char *data = malloc(n + 1);
-    if (fd >= 0 && data && read(fd, data, n) == (ssize_t)n) {
+    if (fd >= 0 && data && radio_io(fd, data, n, 0) == 0) {
         data[n] = 0;
         /* Only PSR text with a setting, never a NUL-containing binary. */
         if (!memchr(data, 0, n) && (data[0] == '&' || strstr(data, "\n&")) && strchr(data, '=')) {
@@ -240,7 +252,7 @@ static void restore_radio_default(int dir, const struct radio_default *file) {
         msg("factory reset: cannot create", file->name, errno);
         return;
     }
-    int ok = write(fd, file->data, file->size) == (ssize_t)file->size && fsync(fd) == 0;
+    int ok = radio_io(fd, file->data, file->size, 1) == 0 && fsync(fd) == 0;
     if (close(fd) != 0) ok = 0;
     if (!ok || renameat(dir, ".psr.tmp", dir, file->name) != 0) {
         msg("factory reset: cannot restore", file->name, errno);
