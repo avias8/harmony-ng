@@ -288,6 +288,29 @@ describe('BtRemoteScreen', () => {
       );
     });
 
+    it('maps its keys under ps3: on a Hub that maps the remote apart', async () => {
+      const { hub } = setup({
+        status: {
+          ...paired,
+          bd_remote: { addr: '01:23:45:67:89:AB', connected: false, scoped_mapping: true },
+        },
+        map: { activities: { '-1': { play: { action: 'activity_stop' } } } },
+      });
+      // The shared key still answers until the PS3 key has a binding of its own.
+      const play = await waitFor(() => ps3().getByRole('button', { name: /^▶: .*Turn off/ }));
+      await userEvent.click(ps3().getByRole('button', { name: '△: not mapped' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Key: △' }));
+      await userEvent.selectOptions(sheet.getByLabelText('Action'), 'activity_stop');
+      await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+      expect(play).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() =>
+        expect(hub.map.activities?.['-1']?.['ps3:triangle']).toEqual({ action: 'activity_stop' }),
+      );
+      expect(hub.map.activities?.['-1']?.['triangle']).toBeUndefined();
+    });
+
     it('says when the PS3 profile plugin is not running', async () => {
       setup({}, undefined, () => {
         throw new HubError('http', 'Conflict', { status: 409 });

@@ -37,6 +37,7 @@
     bindingOf,
     DEFAULT_CONTEXT,
     keyState,
+    type KeyState,
     withBinding,
     withoutBindings,
   } from './b25-map';
@@ -46,6 +47,7 @@
   import BtServiceBanner from '../bluetooth/BtServiceBanner.svelte';
   import B25Picture from './B25Picture.svelte';
   import Ps3RemoteSection from './Ps3RemoteSection.svelte';
+  import { PS3_SCOPE } from './ps3-keys';
 
   /**
    * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): the Homatics B25's status and
@@ -116,8 +118,13 @@
   }
 
   /** A key unmapped in an activity is described by the default it falls back to. */
-  function describe(key: B25Key) {
+  function describe(key: B25Key): { state: KeyState; action: string | null } {
     const state = keyState(draft, context, key.id);
+    // A PS3 key mapped apart falls back to the shared key when it has no binding of its own.
+    if (state === 'unmapped' && key.id.startsWith(PS3_SCOPE)) {
+      const shared = describe({ ...key, id: key.id.slice(PS3_SCOPE.length) });
+      return shared.state === 'unmapped' ? shared : { state: 'inherited', action: shared.action };
+    }
     const from = state === 'inherited' ? DEFAULT_CONTEXT : context;
     return { state, action: actionText(bindingOf(draft, from, key.id)) };
   }

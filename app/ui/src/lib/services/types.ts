@@ -157,6 +157,8 @@ export interface BdRemote {
   connected?: boolean;
   /** A search for it is running. */
   pairing?: boolean;
+  /** The Hub maps it apart, as `ps3:<key>` before the shared key (docs/API.md 6.2b). */
+  scoped_mapping?: boolean;
 }
 
 export interface BtStatusEvent extends BtStatus, HubEventEnvelope {

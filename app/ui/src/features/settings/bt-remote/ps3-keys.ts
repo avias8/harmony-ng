@@ -40,6 +40,9 @@ const KEYS: readonly [id: string, printed: string][] = [
   ['stepforward', '|▶'],
 ];
 
+/** The prefix of a key mapped for the PS3 remote alone, which the Hub reads before the shared key. */
+export const PS3_SCOPE = 'ps3:';
+
 /** As the B25's keys, so that its key sheet edits them; they have no place on its picture. */
 export const PS3_KEYS: readonly B25Key[] = KEYS.map(([id, text]) => ({
   id,
@@ -47,6 +50,15 @@ export const PS3_KEYS: readonly B25Key[] = KEYS.map(([id, text]) => ({
   shape: 'rect',
   box: [0, 0, 0, 0],
 }));
+
+/**
+ * The keys as the map names them: under `ps3:` on a Hub that maps the remote apart, as the desktop
+ * mapper does, since such a Hub reads a `ps3:` binding first and an edit of the shared key would not
+ * change what the remote does.
+ */
+export function ps3Keys(scoped: boolean): readonly B25Key[] {
+  return scoped ? PS3_KEYS.map((key) => ({ ...key, id: PS3_SCOPE + key.id })) : PS3_KEYS;
+}
 
 /** The registered remote's address, '' when none is. */
 export function bdAddress(remote: BdRemote | undefined): string {

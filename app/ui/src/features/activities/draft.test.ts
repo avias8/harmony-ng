@@ -201,6 +201,18 @@ describe('input switching targets', () => {
     expect(saveRequest(cleared)).toMatchObject({ inputTargets: {} });
   });
 
+  it('drop the targets of devices the activity no longer has', () => {
+    const draft = {
+      ...draftFromActivity(stored),
+      rest: { inputTargets: { '3': 'InputHdmi1', '99': 'Game' } },
+    };
+    expect(draft.deviceIds).toContain('3');
+    expect(draft.deviceIds).not.toContain('99');
+    const next = withInputTarget(draft, switching, 'InputHdmi2');
+    expect(saveRequest(next)).toMatchObject({ inputTargets: { '3': 'InputHdmi2' } });
+    expect(Object.keys(next.rest['inputTargets'] as object)).toEqual(['3']);
+  });
+
   it('are never proposed as input steps', () => {
     const draft = { ...newDraft([]), deviceIds: ['3', '1'] };
     expect(proposeInputs(draft, [switching, receiver]).startSequence).toEqual([

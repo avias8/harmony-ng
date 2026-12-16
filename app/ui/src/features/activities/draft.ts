@@ -149,14 +149,17 @@ export function inputTarget(draft: ActivityDraft, device: Device): string | null
 
 /**
  * The draft with the device's target set, or removed: the old way, an input step of the turn-on
- * sequence, goes, since the Hub would switch twice.
+ * sequence, goes, since the Hub would switch twice. Targets of devices the activity no longer has
+ * go too: the Hub counts them against its eight before it drops them, and would refuse the save.
  */
 export function withInputTarget(
   draft: ActivityDraft,
   device: Device,
   input: string | null,
 ): ActivityDraft {
-  const targets = { ...targetsOf(draft) };
+  const targets = Object.fromEntries(
+    Object.entries(targetsOf(draft)).filter(([id]) => draft.deviceIds.includes(id)),
+  );
   if (input === null) delete targets[device.id];
   else targets[device.id] = input;
   return {

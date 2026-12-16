@@ -12,7 +12,7 @@
   import { errorMessage } from '../../../lib/util/errors';
   import { keyName, type B25Key } from './b25-keys';
   import type { KeyState } from './b25-map';
-  import { bdAddress, PAIR_LIMIT_MS, PS3_KEYS, SEARCH_MS } from './ps3-keys';
+  import { bdAddress, PAIR_LIMIT_MS, ps3Keys, SEARCH_MS } from './ps3-keys';
 
   /**
    * The PlayStation 3's BD Remote as a second Bluetooth input (docs/API.md 6.2b), as the
@@ -39,6 +39,7 @@
 
   const remote = $derived(status?.bd_remote);
   const addr = $derived(bdAddress(remote));
+  const keys = $derived(ps3Keys(remote?.scoped_mapping === true));
   const running = $derived(status?.running !== false);
   const searching = $derived(started !== null);
   const left = $derived(started === null ? 0 : Math.max(0, SEARCH_MS - (now - started)));
@@ -144,7 +145,7 @@
   {#if addr}
     <p class="hint">{t('ps3_remote.keys_hint')}</p>
     <ul class="keys" aria-label={t('ps3_remote.keys')}>
-      {#each PS3_KEYS as key (key.id)}
+      {#each keys as key (key.id)}
         {@const shown = describe(key)}
         <li>
           <button
