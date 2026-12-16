@@ -356,7 +356,7 @@ The 4.0.6 kernel (a Web UI or daemon update alone is insufficient) saves the thr
 3. While holding the button, **plug the micro-USB cable into your PC**.
 4. Keep holding for **15–20 seconds** until the front LED flashes red rapidly, then release.
 5. On a stock-kernel Hub, the Hub formats the writable overlay (`/data` and `/cache`) and reboots to pristine stock SquashFS firmware (~30–45s); the front LED pulses red slowly.
-6. On a Linux 6.18 Hub, the Hub erases the whole `data` partition (`/data` and `/cache`, including Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi config, and SSH keys) and boots into the Linux 6.18 base system with USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) active. To get back in over SSH:
+6. On a Linux 6.18 Hub, **leave USB connected after releasing Pair**. The Hub erases the `data` partition, including `/data` and `/cache`. This removes Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi settings and SSH keys. The 4.0.6 kernel restores the available Bluetooth defaults and boots the Linux 6.18 base system. USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) come back automatically. On a 64 MB Hub running 4.0.6 this took about two minutes from disconnection. To regain SSH access and reinstall the application, follow these steps.
    - Install your SSH public key (and optionally Wi-Fi) over USB: `python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub`
    - Connect via `ssh root@192.168.7.1` to re-deploy Harmony-NG (`python build/deploy_hub.py 192.168.7.1`) or revert to stock (`python tools/rollback_kernel6.py 192.168.7.1 <backup-dir>`).
 

@@ -249,4 +249,19 @@ opened. A new host paired successfully on the second window (status 0x00).
 BTstack saved its link key and reported a connected HID host. No PSR or saved
 pairing was copied back from the backup.
 
-Still to verify: the physical button sequence, the complete 4.0.6 image and the same test on a 32 MB Hub.
+After a second backup, the same Hub received the full 4.0.6 build
+(`09d8a6ae5`). The owner held Pair while reconnecting USB and released it
+when the LED flashed red rapidly. The Hub came back over USB in about two
+minutes. The reset cleared the old application, configuration and SSH keys.
+After installing only the owner SSH public key, we verified that the kernel
+and root filesystem matched the build and that all three PSRs matched the
+backup by SHA-256. These checks ran before redeploying the application.
+
+After a fresh deployment of the 4.0.6 application, the Hub loaded
+`csr8811-a08.psr` automatically. BTstack reached `WORKING` and reported
+zero saved pairings. After one failed authentication attempt, a Windows PC
+paired over Classic Bluetooth (status `0x00`). BTstack saved a new link key
+and logged a connected HID host. Windows also reported the connection.
+The Bluetooth recovery action was never needed.
+
+The reset has not been tested on a 32 MB Hub.
