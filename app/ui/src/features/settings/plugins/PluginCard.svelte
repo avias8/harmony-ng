@@ -28,9 +28,11 @@
     /** Pulling the files again needs sign-in on, as an install does. */
     canInstall: boolean;
     onchanged: () => Promise<void>;
+    /** Shows this plugin in the marketplace, where its build for this Hub is offered. */
+    onupdate?: () => void;
   }
 
-  let { http, plugin, canInstall, onchanged }: Props = $props();
+  let { http, plugin, canInstall, onchanged, onupdate }: Props = $props();
 
   const states: Record<PluginState, { tone: StatusTone; key: MessageKey }> = {
     running: { tone: 'live', key: 'plugins.state_running' },
@@ -111,6 +113,11 @@
   />
 
   {#snippet actions()}
+    {#if plugin.compatible === false && onupdate}
+      <Button size="small" variant="filled" disabled={busy} onclick={onupdate}>
+        {t('plugins.update_build')}
+      </Button>
+    {/if}
     {#if plugin.running}
       <Button size="small" variant="tonal" disabled={busy} onclick={() => lifecycle('stop')}>
         {t('plugins.stop')}

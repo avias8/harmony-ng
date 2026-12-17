@@ -1176,6 +1176,7 @@ const nl: Catalog = {
     state_stopped: 'Gestopt',
     state_disabled: 'Uitgeschakeld',
     state_incompatible: 'Update nodig',
+    update_build: 'Bijwerken',
     version: 'Versie {version}',
     restarts: {
       one: '{count} keer herstart',

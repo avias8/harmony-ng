@@ -1161,6 +1161,7 @@ const en = {
     state_stopped: 'Stopped',
     state_disabled: 'Disabled',
     state_incompatible: 'Needs an update',
+    update_build: 'Update',
     version: 'Version {version}',
     restarts: {
       one: 'restarted {count} time',

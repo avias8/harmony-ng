@@ -1169,6 +1169,7 @@ const nb: Catalog = {
     state_stopped: 'Stoppet',
     state_disabled: 'Av',
     state_incompatible: 'Må oppdateres',
+    update_build: 'Oppdater',
     version: 'Versjon {version}',
     restarts: {
       one: 'startet på nytt {count} gang',

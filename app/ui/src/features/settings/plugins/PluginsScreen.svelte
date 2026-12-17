@@ -70,6 +70,14 @@
     void load();
   });
 
+  // A plugin whose build this Hub can't run: the marketplace offers the build for this Hub
+  // (marketplaceOffer), so its card opens the marketplace on that plugin.
+  function showInMarketplace(plugin: InstalledPlugin): void {
+    kind = '';
+    query = plugin.name;
+    tab = 'marketplace';
+  }
+
   async function installed(): Promise<void> {
     await load();
     tab = 'installed';
@@ -157,7 +165,13 @@
       {#if !matches.length}<p role="status">{t('library.none')}</p>{/if}
       <div class="cards" class:compact>
         {#each matches as plugin (plugin.id)}
-          <PluginCard {http} {plugin} {canInstall} onchanged={load} />
+          <PluginCard
+            {http}
+            {plugin}
+            {canInstall}
+            onchanged={load}
+            onupdate={() => showInMarketplace(plugin)}
+          />
         {/each}
       </div>
     {/if}

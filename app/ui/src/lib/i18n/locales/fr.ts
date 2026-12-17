@@ -1183,6 +1183,7 @@ const fr: Catalog = {
     state_stopped: 'Arrêté',
     state_disabled: 'Désactivé',
     state_incompatible: 'Mise à jour requise',
+    update_build: 'Mettre à jour',
     version: 'Version {version}',
     restarts: {
       one: 'redémarré {count} fois',
