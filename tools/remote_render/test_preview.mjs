@@ -23,7 +23,13 @@ renderer.FS.writeFile('/r/data/remote_rf_config.json', JSON.stringify({
 globalThis.ImageData ??= class {
   constructor(data, width, height) { this.data = data; this.width = width; this.height = height; }
 };
-const ctx = { putImageData(image) { assert.equal(image.data.length, 240 * 320 * 4); } };
+let pixels;
+const ctx = {
+  putImageData(image) {
+    assert.equal(image.data.length, 240 * 320 * 4);
+    pixels = image.data;
+  },
+};
 const canvas = { getContext() { return ctx; } };
 const draw = view => render(renderer, canvas, { view, active: '1', layout: 'list' });
 const hit = y => hitTest(renderer, 120, y);
@@ -49,4 +55,15 @@ draw('devices');
 assert.deepEqual(hit(60), { device: 0 });
 draw('activities');
 assert.deepEqual(hit(60), { activity: '1' });
-console.log('Preview hit tests passed for the list, activity overview, gesture handle and overlays.');
+// A saved type size changes the rows, a language switch changes the title.
+const normal = pixels;
+const pitch = 240 * 4;
+const changed = (first, end) =>
+  pixels.subarray(first * pitch, end * pitch).some((v, i) => v !== normal[first * pitch + i]);
+render(renderer, canvas, { view: 'activities', active: '1', layout: 'list', fontSize: 'large' });
+assert.ok(changed(40, 320), 'text size must reach the activity list');
+render(renderer, canvas, { view: 'activities', active: '1', layout: 'list', language: 'de' });
+assert.ok(changed(0, 35), 'language must reach the heading');
+draw('activities');
+assert.ok(!changed(0, 320), 'the default settings must restore the original frame');
+console.log('Preview checks passed for hit targets, overlays, type size and language.');
