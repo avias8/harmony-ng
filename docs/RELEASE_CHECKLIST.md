@@ -1,6 +1,6 @@
 # Hub release checks
 
-Use a separate result sheet for each build and setup. The 4.0.8 candidate has local
+Use a separate result sheet for each build and setup. The 4.0.9 candidate has local
 automated coverage. All hardware checks below are pending for this build. The earlier
 [64 MB reset result](BLUETOOTH_HID_CODES.md#bluetooth-after-reset) applies to 09d8a6ae5 only.
 
