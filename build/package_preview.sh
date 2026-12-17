@@ -12,7 +12,7 @@ version=$(tr -d '\r\n' < VERSION)
 [ "$(cat build/output/platform)" = v4 ]
 # A successful Vite build alone omits the web remote's downloadable themes.
 # Prepare them with tools/remote_render/build_theme.py --tar before npm run build.
-for asset in remote_render.wasm remote_render.js remote_preview.js themes/index.json themes/{colourful,dark,light}.tar; do
+for asset in remote_render.wasm remote_render.js remote_preview.js themes/index.json themes/{aurora,colourful,dark,dusk,light,tide}.tar; do
     test -s "$web/assets/$asset" || { echo "Missing web asset $asset" >&2; exit 1; }
 done
 echo "818d31f11fca6e11204092167288cf814e53277418f48152cbbb4adf9a2f7464  $base" | sha256sum -c -
