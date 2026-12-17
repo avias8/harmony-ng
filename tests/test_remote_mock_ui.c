@@ -458,6 +458,7 @@ int main(void) {
     g_rf_link_connected = false;
     link_quality(T, &lq);
     assert(lq.state == LINK_NO_HUB);
+    g_is_syncing_config = false; /* the device list chunk above started a sync */
     header_layout(&hl);
     assert(hl.badge_w > 0 && hl.badge_x + hl.badge_w < FB_WIDTH / 2);
     tap(FB_WIDTH / 2, 26);
@@ -470,7 +471,6 @@ int main(void) {
 
     /* 11. Help: listed in the menu only while an activity runs; follows the Hub's
        status frames, ignores repeats and frames after it closed */
-    g_is_syncing_config = false; /* the device list chunk above started a sync */
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     g_current_view = VIEW_ACTIVITIES;
     ui_menu_open();
