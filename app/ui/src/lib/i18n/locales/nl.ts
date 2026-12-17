@@ -1177,6 +1177,9 @@ const nl: Catalog = {
     state_disabled: 'Uitgeschakeld',
     state_incompatible: 'Update nodig',
     update_build: 'Bijwerken',
+    updated_build: '{name} bijgewerkt voor deze Hub',
+    update_build_failed:
+      'Bijwerken vanuit de repository lukte niet ({error}): kies hem in de marktplaats',
     version: 'Versie {version}',
     restarts: {
       one: '{count} keer herstart',

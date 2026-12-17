@@ -1185,6 +1185,9 @@ const de: Catalog = {
     state_disabled: 'Deaktiviert',
     state_incompatible: 'Update nötig',
     update_build: 'Aktualisieren',
+    updated_build: '{name} für diesen Hub aktualisiert',
+    update_build_failed:
+      'Aktualisierung aus dem Repository nicht möglich ({error}): im Marktplatz auswählen',
     version: 'Version {version}',
     restarts: {
       one: '{count}-mal neu gestartet',

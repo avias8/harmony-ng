@@ -1170,6 +1170,8 @@ const nb: Catalog = {
     state_disabled: 'Av',
     state_incompatible: 'Må oppdateres',
     update_build: 'Oppdater',
+    updated_build: '{name} oppdatert for denne huben',
+    update_build_failed: 'Kunne ikke oppdatere fra kilden ({error}): velg den i markedsplassen',
     version: 'Versjon {version}',
     restarts: {
       one: 'startet på nytt {count} gang',
