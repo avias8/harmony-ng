@@ -28,6 +28,15 @@ The WebAssembly build is the same code with `remote_render_wasm.c` as its entry 
 (cd build/tmp/remote-render/web && python3 -m http.server 8765)    # open http://localhost:8765
 ```
 
+To check hit targets in the compiled preview, use the default WebAssembly build and Node.js. The test supplies a sample configuration and a canvas stub. It runs the actual preview module offline.
+
+```sh
+tools/remote_render/build.sh --wasm
+node tools/remote_render/test_preview.mjs
+```
+
+If the module was written to a different directory, pass that directory to the test as its first argument.
+
 ## Filesystem root
 
 The renderer reads files as the remote does, under `--root`:
