@@ -230,7 +230,7 @@ Image credits
 """
 
 
-def full_guide(mac=True):
+def full_guide(mac=True, notarized=False):
     """Start Here for the download that also sets up factory Hubs and touchscreens."""
     if mac:
         title = f"macOS (Apple silicon and Intel, build {mac_build()})"
@@ -238,6 +238,12 @@ def full_guide(mac=True):
         opening = """Keep Harmony-NG Setup.app, Hub files and Remote files together.
   3. Control-click Harmony-NG Setup.app and choose Open. If macOS blocks it,
      use System Settings > Privacy & Security > Open Anyway.
+  4. Allow Local Network access. Setup needs it to reach your Hub and remote."""
+        if notarized:
+            signed = "Developer ID signed and notarized by Apple. Keep macOS security settings enabled."
+            opening = """Keep Harmony-NG Setup.app, Hub files and Remote files together.
+  3. Open Harmony-NG Setup.app. If macOS asks you to confirm the first time,
+     choose Open.
   4. Allow Local Network access. Setup needs it to reach your Hub and remote."""
         computer, untested = "Mac", "a physical Intel Mac"
         driver = ""

@@ -92,6 +92,12 @@ class PairedReleaseTests(unittest.TestCase):
         self.assertIn("not notarized", guide)
         self.assertIn("Don't factory reset", guide)
 
+    def test_notarized_mac_guide_drops_the_gatekeeper_workaround(self):
+        guide = setup.full_guide(notarized=True)
+        self.assertIn("signed and notarized", guide)
+        for text in ("not notarized", "Control-click", "Open Anyway"):
+            self.assertNotIn(text, guide)
+
     def test_full_windows_download_is_unsigned_and_needs_the_checked_runtime(self):
         guide = setup.full_guide(mac=False)
         self.assertIn(f"Hub software          {setup.HUB_VERSION}", guide)
