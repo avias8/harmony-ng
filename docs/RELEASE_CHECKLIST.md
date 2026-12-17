@@ -1,6 +1,6 @@
 # Hub release checks
 
-Use a separate result sheet for each build and setup. The 4.0.7 candidate has local
+Use a separate result sheet for each build and setup. The 4.0.8 candidate has local
 automated coverage. All hardware checks below are pending for this build. The earlier
 [64 MB reset result](BLUETOOTH_HID_CODES.md#bluetooth-after-reset) applies to 09d8a6ae5 only.
 
@@ -12,6 +12,7 @@ automated coverage. All hardware checks below are pending for this build. The ea
 | Reset and Bluetooth | `tests/test_kernel6_reset.py`, `tests/test_init_bt_reattach.py` | On a designated reset unit, confirm original radio defaults survive and pairings clear. Check BTstack reaches WORKING and a new pairing sends a key and moves a pointer. |
 | Web delivery | `tests/test_webui_packaging.py`, `tests/test_webui_routes.py` | Open the Hub root and an old /app/ bookmark. Confirm both reach Svelte without stale chunks after upgrade. |
 | Remote | `app/ui/tests/e2e/remote.spec.ts`, `a11y-text.spec.ts` in the same directory | Check a touch phone, portrait tablet and desktop with long labels, large text and dark mode. Try switch, timer, held keys, More keys and Turn off. |
+| IR control panels | `app/ui/src/features/devices/equipment-panel.test.ts`, `app/ui/tests/e2e/equipment.spec.ts` | On an AVR, check discrete inputs, sound modes, volume release and zone isolation. On a projector or disc player, try picture or menu keys. Check a newly learned device, a long list and a custom layout. Verify output on the target itself. |
 | Physical remotes | `tests/test_rf_keymap_long_double.c`, `tests/test_remote_power_paths.c` | Pair an Elite or Ultimate and a screenless remote. Verify key highlighting, short, long and double presses and a complete power cycle. |
 | Device control | `tests/test_ir_hold.py`, `tests/test_input_switching.py`, `tests/test_bt_hid_queue.c` | Confirm an IR hold stops on release, the TV reaches the requested input, and a Bluetooth target receives keyboard and mouse input. Test installed plugins and Matter actions where configured. |
 

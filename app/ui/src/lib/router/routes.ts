@@ -198,6 +198,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceScreen,
   },
   {
+    name: 'device-controls',
+    pattern: '/devices/:id/controls',
+    tab: 'devices',
+    titleKey: 'screen.device',
+    subPage: true,
+    wide: true,
+    parent: '/devices',
+    load: loadDeviceScreen,
+  },
+  {
     // The device page on its Commands tab.
     name: 'device-commands',
     pattern: '/devices/:id/commands',

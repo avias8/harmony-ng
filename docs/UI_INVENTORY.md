@@ -172,7 +172,7 @@ Legacy: `#view-control`, `renderControlView`. `frontend/`: `views/devices.js`.
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☑ list and device page: #508; the device-scoped remote: #639 |
+| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☑ list and device page: #508; the device-scoped remote: #639. Adaptive IR controls and unknown-model defaults in fork #17 (4.0.8) |
 | 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☑ #508 |
 | 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☑ Commands with search: #508; Remote, its number pad (the legacy Keypad, in More keys as on the activity remote), Keyboard and Touchpad: #639, with the components of #617 |
 
@@ -213,7 +213,7 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☑ #616 |
 | 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
 | 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
-| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ deferred through 4.0.7 by agreement, pending the phase 3 engine (3.2, 3.10) |
+| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ deferred through 4.0.8 by agreement, pending the phase 3 engine (3.2, 3.10) |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 | 6.18 | Input at activity start beside each device with input switching (`inputTargets`, up to eight) | `input_switching.js` `activityInputPicker` | ❌ | 7.4 editor | ☑ #17 |
 
@@ -539,7 +539,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 
 | ID | Feature | Legacy entry | Frozen UI | Design | Svelte |
 | --- | --- | --- | --- | --- | --- |
-| 19.10 | Illustrated activity launcher and visible device shortcuts | launcher.js | — | 7.1 | ☑ #17 |
+| 19.10 | Illustrated launcher and device shortcuts from standby and a running activity | launcher.js | — | 7.1 | ☑ #17 |
 | 19.11 | Plugin library search, categories, archive upload, storage and development download | app_plugins.js | — | 7.6 | ☑ #17 |
 | 19.12 | Blocking Hub update progress through restart and reconnect | app_core.js | — | 7.6 | ☑ #17 (UpdateLayer) |
 | 19.13 | Login gate with error handling and session renewal | app_auth_users.js | — | 7.7 | ☑ #17 (SignInCard) |

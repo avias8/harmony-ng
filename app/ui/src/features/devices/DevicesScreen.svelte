@@ -18,7 +18,7 @@
   import { t } from '../../lib/i18n/index.svelte';
   import { deviceIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
-  import { fillPattern } from '../../lib/router/match';
+  import { equipmentPath } from './equipment-panel';
   import { getRouter } from '../../lib/router/router.svelte';
   import { appInventory, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
@@ -190,7 +190,7 @@
     title={device.name}
     subtitle={deviceSubtitle(device, shownState(hub, device.id))}
     badge={transportBadge(device)}
-    href={`#${fillPattern('/devices/:id', { id: device.id })}`}
+    href={`#${equipmentPath(device)}`}
     chevron
   >
     {#snippet leading()}

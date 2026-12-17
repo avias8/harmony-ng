@@ -34,7 +34,7 @@ describe('DevicesScreen', () => {
       'Receiver Example AV-1 · 2 commands Network · IR',
       'Lamp 1 command Home Assistant',
     ]);
-    expect(rows[0]).toHaveAttribute('href', '#/devices/2001');
+    expect(rows[0]).toHaveAttribute('href', '#/devices/2001/controls');
     // The stored keyword's icon, as the remote draws it: a TV, then a light for Home Assistant.
     const firstPath = (row: HTMLElement) => row.querySelector('svg path')?.getAttribute('d');
     expect(firstPath(rows[0])).toBe(phosphorPaths(television)[0]);
