@@ -257,30 +257,78 @@ int activity_pages(int *current) {
     return ui_top_nav_pages(NULL, 0, current);
 }
 
-int page_dots_x(const header_layout_t *l, int pages) {
-    /* centred in the room between the gear and the leftmost element at the right */
+/* Left edge of the leftmost element at the right of the status bar */
+static int header_right_edge(const header_layout_t *l) {
     int right = l->link_x;
     if (l->sleep_x >= 0 && l->sleep_x < right) right = l->sleep_x;
     if (l->nav_x >= 0 && l->nav_x < right) right = l->nav_x;
     if (l->update_x >= 0 && l->update_x < right) right = l->update_x;
+    return right;
+}
+
+/* The middle of the room between the gear and the elements at the right, where the page title
+   and the dots under it are centred */
+static int header_centre_x(const header_layout_t *l) {
+    return (HDR_GEAR_W + header_right_edge(l)) / 2;
+}
+
+int page_dots_x(const header_layout_t *l, int pages) {
+    /* centred in the room between the gear and the leftmost element at the right */
+    int right = header_right_edge(l);
     int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
     int w = (pages - 1) * pitch + PAGE_DOT_SIZE;
     if (right - HDR_GEAR_W < w + 8) return -1;
-    int x = FB_WIDTH / 2 - w / 2;
-    if (x < HDR_GEAR_W + 4) x = HDR_GEAR_W + 4;
-    if (x + w > right - 4) x = right - 4 - w;
-    return x;
+    return header_centre_x(l) - w / 2;
 }
 
-/* Primary page dots in the middle of the status bar */
+int page_dots_y(bool titled) {
+    return titled ? PAGE_TITLE_Y + 20 : HDR_Y + 8 - PAGE_DOT_SIZE / 2;
+}
+
+const char *ui_page_title(void) {
+    if (!is_remote_paired()) return NULL;
+    if (ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active()) return NULL;
+    switch (g_current_view) {
+        case VIEW_ACTIVITIES:     return tr(STR_ACTIVITIES);
+        case VIEW_DEVICE_BROWSER: return tr(STR_DEVICES);
+        case VIEW_SETTINGS:       return tr(STR_SETTINGS);
+        case VIEW_DEVICES:
+        case VIEW_GESTURES:
+        case VIEW_NUMPAD:
+        case VIEW_FAVORITES: {
+            /* the running activity's own pages: its name, as the stock remote showed it (the number
+               pad and favorites have their own heading under the status bar) */
+            const rf_activity_t *act = remote_activity_running() ? rf_activity_by_id(g_active_activity_id) : NULL;
+            return act && act->name[0] ? act->name : tr(STR_COMMANDS);
+        }
+        default: return NULL;
+    }
+}
+
+/* The page title in the middle of the status bar, with the primary page dots under it */
 void render_activity_page_dots(const header_layout_t *l) {
     int cur = 0;
     int pages = activity_pages(&cur);
+    const char *title = ui_page_title();
+    int left = HDR_GEAR_W + 4, right = header_right_edge(l) - 6;
+    bool titled = false;
+    if (title && title[0] && right - left > 24) {
+        /* The status bar's font, which does not grow with the list font size, like the clock */
+        const font_aa_t *font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+        char fitted[96];
+        const char *text = fb_fit_text_aa(fitted, sizeof(fitted), title, font, right - left);
+        int w = fb_text_width_aa(text, font);
+        int x = header_centre_x(l) - w / 2;
+        if (x + w > right) x = right - w;
+        if (x < left) x = left;
+        fb_draw_text_aa(x, pages >= 2 ? PAGE_TITLE_Y : HDR_Y, text, RGB_WHITE, font);
+        titled = pages >= 2;
+    }
     if (pages < 2) return;
     int x = page_dots_x(l, pages);
     if (x < 0) return;
     int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
-    int y = HDR_Y + 8 - PAGE_DOT_SIZE / 2;
+    int y = page_dots_y(titled);
     for (int i = 0; i < pages; i++, x += pitch) {
         if (i == cur) fb_fill_rect(x, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, RGB_TEAL);
         else fb_draw_rect(x, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, RGB_TEXT_MUTED);

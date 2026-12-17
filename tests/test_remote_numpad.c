@@ -445,10 +445,32 @@ int main(void) {
     g_current_view = VIEW_NUMPAD;
     render_header();
     int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
-    int dot_y = 9 + 8; /* the middle of the dots: HDR_Y + 8 */
+    int dot_y = page_dots_y(true) + PAGE_DOT_SIZE / 2; /* the middle of the dots, under the page title */
     int x2 = dx + pitch + PAGE_DOT_SIZE / 2, x1 = dx + PAGE_DOT_SIZE / 2;
     CHECK(g_backbuffer[dot_y * FB_WIDTH + x2] == RGB_TEAL && g_backbuffer[dot_y * FB_WIDTH + x1] != RGB_TEAL,
           "on the number pad the second dot is filled, the first is not");
+
+
+    /* The page title in the status bar: the activity's name on its pages, the page's name elsewhere */
+    const rf_activity_t *running = rf_activity_by_id(g_active_activity_id);
+    const char *title_want = running && running->name[0] ? running->name : tr(STR_COMMANDS);
+    CHECK(ui_page_title() && strcmp(ui_page_title(), title_want) == 0,
+          "on the number pad the status bar shows the running activity's name (COMMANDS when it is not listed)");
+    g_current_view = VIEW_ACTIVITIES;
+    CHECK(ui_page_title() && strcmp(ui_page_title(), tr(STR_ACTIVITIES)) == 0, "the activities page is titled ACTIVITIES");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    CHECK(ui_page_title() && strcmp(ui_page_title(), tr(STR_DEVICES)) == 0, "the device list is titled DEVICES");
+    ui_sleep_open();
+    CHECK(ui_page_title() == NULL, "no page title over the Sleep Timer");
+    ui_sleep_close();
+    g_current_view = VIEW_DEVICE_BROWSER;
+    memset(g_backbuffer, 0, FB_SIZE);
+    render_header();
+    int lit = 0;
+    for (int y = PAGE_TITLE_Y; y < PAGE_TITLE_Y + 15; y++)
+        for (int x = HDR_GEAR_W + 4; x < hl.link_x; x++)
+            if (g_backbuffer[y * FB_WIDTH + x] == RGB_WHITE) lit++;
+    CHECK(lit > 20, "the title is drawn between the gear and the link bars");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

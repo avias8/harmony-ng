@@ -53,6 +53,12 @@ int ui_list_row_pitch(void);
 int ui_list_page_size(void);
 /* Where the first dot goes, -1 when the status bar has no room left for them */
 int page_dots_x(const header_layout_t *l, int pages);
+/* The name of the page shown, for the middle of the status bar like the stock "ACTIVITIES" and
+ * "DEVICES" headers: NULL on screens without one, and over Help, the Sleep Timer or pairing */
+const char *ui_page_title(void);
+/* Top row of the page dots: below the page title when there is one, else in the status bar's middle */
+int page_dots_y(bool titled);
+#define PAGE_TITLE_Y 3
 void render_activity_page_dots(const header_layout_t *l);
 void render_key_hint(void);
 void render_charging_page(void);
