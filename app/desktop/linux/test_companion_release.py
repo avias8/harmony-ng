@@ -72,8 +72,8 @@ class PlanningTests(unittest.TestCase):
                 self.assertEqual(info["CFBundleShortVersionString"], setup)
 
     def test_unified_preview_revision(self):
-        self.assertEqual(package.versions("2", "1"), ("0.60.0-preview.2", "0.60.0~preview2-1"))
-        for args in [("", "1"), ("1", "1"), ("2", "01"), ("2", "2")]:
+        self.assertEqual(package.versions("1", "1"), ("0.61.0-preview.1", "0.61.0~preview1-1"))
+        for args in [("", "1"), ("2", "1"), ("1", "01"), ("1", "2")]:
             with self.assertRaises(ValueError):
                 package.versions(*args)
 

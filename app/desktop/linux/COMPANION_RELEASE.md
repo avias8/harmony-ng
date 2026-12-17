@@ -13,8 +13,8 @@ Hub firmware, device updates and store accounts have separate release processes.
 
 ## Rebuild the unified release
 
-Dispatch on `main` with `unified_preview=true` to build 0.60.0 Preview 2 revision 1.
-This produces `0.60.0~preview2-1` Debian packages and beta Flatpaks. The manual run
+Dispatch on `main` with `unified_preview=true` to build 0.61.0 Preview 1 revision 1.
+This produces `0.61.0~preview1-1` Debian packages and beta Flatpaks. The manual run
 attests the four files and checksum manifest only on main. Verify against the exact
 run commit and `refs/heads/main`. This option never creates a tag or publishes files.
 

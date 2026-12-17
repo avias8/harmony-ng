@@ -256,7 +256,7 @@ usable.
   state the subtitle starts with it ("On · HDMI 1").
 - **Device page.** Use the top bar for settings and power. The device picker switches
   equipment. The state strip shows only what the Hub can report.
-- **Controls.** In 4.0.8, an infrared device opens at `#/devices/<id>/controls` from Devices,
+- **Controls.** In 4.0.6, an infrared device opens at `#/devices/<id>/controls` from Devices,
   the standby launcher or the running activity. The panel rebuilds from the current inventory.
   Choose a source, sound mode, picture setting, disc menu or zone directly. A pair of level
   commands makes a minus/plus control. A complete set of directions and OK makes a directional

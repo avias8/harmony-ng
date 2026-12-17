@@ -41,7 +41,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 > [!NOTE]
 > **Upstream snapshot · 15 December 2026**
 >
-> Fork main includes [`iranl/harmony-ng` through `bc0c4d79`](https://github.com/iranl/harmony-ng/commit/bc0c4d79) (roadmap 0.66), including our merged low-space plugin staging PR ([#561](https://github.com/iranl/harmony-ng/pull/561)) and the physical-Hub-verified UTF-8 boundary fix ([#592](https://github.com/iranl/harmony-ng/pull/592)). The [upstream roadmap](docs/ROADMAP.md) is at 0.66. The downloadable fork builds are **0.60.0 Preview 2**.
+> Fork main includes [`iranl/harmony-ng` through `42d05c93`](https://github.com/iranl/harmony-ng/commit/42d05c93) (roadmap 0.66), including our merged low-space plugin staging PR ([#561](https://github.com/iranl/harmony-ng/pull/561)) and the physical-Hub-verified UTF-8 boundary fix ([#592](https://github.com/iranl/harmony-ng/pull/592)). The [upstream roadmap](docs/ROADMAP.md) is at 0.66. The downloadable fork builds are **0.60.0 Preview 2**.
 >
 > [Compare the current branches](https://github.com/iranl/harmony-ng/compare/main...avias8:main) to check for newer commits.
 >
