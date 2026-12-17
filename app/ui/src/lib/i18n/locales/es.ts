@@ -1407,6 +1407,8 @@ const es: Catalog = {
     locked: 'Bloqueado mientras se actualiza el mando de la ranura {slot}.',
     update: 'Actualizar',
     update_available: 'Hay una actualización disponible.',
+    update_kernel6:
+      'Este mando necesita primero su nuevo sistema Linux 6.18: conéctelo por USB a un ordenador y páselo con Harmony-NG Setup; después las actualizaciones llegan por RF.',
     update_usb:
       'Anterior a 2.4.0: instala una actualización por USB; las siguientes llegan por RF.',
     update_same_build:

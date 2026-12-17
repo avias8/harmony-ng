@@ -7,6 +7,7 @@ pub mod diagnose;
 pub mod identity;
 #[cfg(not(feature = "remote-update-only"))]
 pub mod root;
+pub mod system;
 #[cfg(any(target_os = "linux", not(feature = "remote-update-only")))]
 mod usb_info;
 #[cfg(target_os = "macos")]
@@ -20,7 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::hub_ssh::{self, Remote, Session, SshError};
 use crate::net::Host;
@@ -85,6 +86,10 @@ pub struct Handset {
     /// Before a conversion: whether the network range the remote will need is free.
     #[serde(default)]
     pub address: AddressCheck,
+    /// The remote runs a kernel this runtime cannot run on (the stock 2.6.37 kernel and a
+    /// `v4-time64` runtime): its next step is the move to Linux 6.18 (`kernel6`), not `install`.
+    #[serde(default)]
+    pub needs_kernel6: bool,
 }
 
 /// The remote always uses 192.168.2.1 on its own USB network.
@@ -129,7 +134,235 @@ pub fn run(
     action: &str,
     target: &str,
 ) -> Result<Handset, String> {
+    if action == "kernel6" {
+        return kernel6(folder, version, pins_json, target, &mut |_| {}).map_err(|e| e.code);
+    }
     run_inner(folder, version, pins_json, action, target).map_err(str::to_owned)
+}
+
+/// Where [`kernel6`] is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kernel6Stage {
+    Checking,
+    /// The stock-kernel part of the 6.18 runtime (SSH tools, scripts, BusyBox).
+    Preparing,
+    /// The switch or update itself.
+    System(system::Stage),
+    /// The 6.18 runtime (`remote_ui`, themes), then its restart.
+    Deploying,
+    WaitingForUi,
+}
+
+/// What stopped [`kernel6`]: a code for the apps' words, and the details.
+#[derive(Debug, Clone)]
+pub struct Kernel6Error {
+    pub code: String,
+    pub detail: String,
+}
+
+impl Kernel6Error {
+    fn code(code: &str) -> Self {
+        Self {
+            code: code.to_owned(),
+            detail: String::new(),
+        }
+    }
+}
+
+impl From<&'static str> for Kernel6Error {
+    fn from(code: &'static str) -> Self {
+        Self::code(code)
+    }
+}
+
+impl From<system::SystemError> for Kernel6Error {
+    fn from(e: system::SystemError) -> Self {
+        Self {
+            code: e.code().to_owned(),
+            detail: e.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for Kernel6Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.detail.is_empty() {
+            f.write_str(&self.code)
+        } else {
+            write!(f, "{}: {}", self.code, self.detail)
+        }
+    }
+}
+
+/// What the remote on USB runs and whether [`kernel6`] can move it, without changing anything.
+#[derive(Debug, Clone, Serialize)]
+pub struct Kernel6Check {
+    pub model: String,
+    pub token: String,
+    /// `uname -r`.
+    pub release: String,
+    pub mode: system::Mode,
+}
+
+/// The remote folder holds a `v4-time64` runtime and the 6.18 system's files.
+pub fn kernel6_bundle(
+    folder: &Path,
+    version: &str,
+    pins_json: Option<&str>,
+) -> Result<(deploy::Bundle, system::Files), Kernel6Error> {
+    let remote_dir = resolve_remote_dir(folder, pins_json.is_some()).ok_or("bundle")?;
+    let bundle = deploy::check_bundle(&remote_dir, version, pins_json)?;
+    if bundle.platform != "v4-time64" {
+        return Err(Kernel6Error::code("kernel6_bundle"));
+    }
+    let files = system::Files::find(&remote_dir);
+    files.check()?;
+    Ok((bundle, files))
+}
+
+/// Reads the remote on USB (model, unit, kernel) for [`kernel6`]: only reads.
+pub fn kernel6_check(
+    folder: &Path,
+    version: &str,
+    pins_json: Option<&str>,
+) -> Result<Kernel6Check, Kernel6Error> {
+    let (bundle, files) = kernel6_bundle(folder, version, pins_json)?;
+    let mut session = usb_session()?;
+    let (model, token, release) = identify_for(&mut session, &bundle)?;
+    let mode = system::plan(&mut session, &files)?;
+    Ok(Kernel6Check {
+        model,
+        token,
+        release,
+        mode,
+    })
+}
+
+fn usb_session() -> Result<Session, Kernel6Error> {
+    if !matches!(usb_net::detect_usb_state()?, UsbLinkState::Ethernet { .. }) {
+        usb_net::verify_usb_ethernet()?;
+    }
+    // Only a remote this computer already knows: the switch is for one with Harmony-NG on it.
+    Ok(connect(true).map_err(|code| match code {
+        "unrecorded" => "owner",
+        other => other,
+    })?)
+}
+
+/// The model, unit and kernel, the factory record read with a BusyBox that runs on that kernel.
+fn identify_for(
+    session: &mut Session,
+    bundle: &deploy::Bundle,
+) -> Result<(String, String, String), Kernel6Error> {
+    let release = session
+        .exec("uname -r", b"", CMD_TIMEOUT)
+        .map_err(|_| "unreachable")?
+        .stdout_text()
+        .trim()
+        .to_owned();
+    let bb = if bundle.kernel_too_old(&release) {
+        bundle.for_stock_kernel()?.busybox()
+    } else {
+        bundle.busybox()
+    };
+    let bb = fs::read(bb).map_err(|_| "bundle")?;
+    let (model, token) = identify_remote(session, &bb)?;
+    Ok((model, token, release))
+}
+
+/// Moves the Harmony-NG remote on USB (`target`: its unit token from a check) to the Linux 6.18
+/// system and installs the `v4-time64` runtime of the remote folder, as
+/// `remote/deploy_remote.py` (stock-kernel part), `tools/install_remote_kernel6.py` and
+/// `remote/deploy_remote.py` (again) do in turn. A remote on 6.18 already gets the system's
+/// update and the runtime. The switch's backup of every UBI volume goes in the remote's backup
+/// folder (`remote-<date>/`). The caller has shown [`system::WARNING`].
+pub fn kernel6(
+    folder: &Path,
+    version: &str,
+    pins_json: Option<&str>,
+    target: &str,
+    progress: &mut dyn FnMut(Kernel6Stage),
+) -> Result<Handset, Kernel6Error> {
+    if !valid_token(target) {
+        return Err("request".into());
+    }
+    progress(Kernel6Stage::Checking);
+    let (bundle, files) = kernel6_bundle(folder, version, pins_json)?;
+    let mut session = usb_session()?;
+    let (model, token, release) = identify_for(&mut session, &bundle)?;
+    if token != target {
+        return Err("changed".into());
+    }
+    if classify_runtime(&mut session)? != State::Update {
+        // a remote without Harmony-NG goes through the first install
+        return Err("changed".into());
+    }
+    let backup_dir = backup::backup_folder(&folder.join("Hub files"), &token)?;
+
+    if bundle.kernel_too_old(&release) {
+        // what the switch needs on the stock kernel: /data/busybox with ubiupdatevol, the
+        // scripts that know 6.18; the stock-kernel runtime keeps running
+        progress(Kernel6Stage::Preparing);
+        let prepare = bundle.for_stock_kernel()?;
+        let hashes = deploy::remote_hashes(&mut session)?;
+        deploy::preflight(&mut session, &prepare, &hashes)?;
+        deploy::deploy(&mut session, &prepare)?;
+    }
+
+    let mut reconnect = || -> Option<Box<dyn Remote>> {
+        let session = connect(true).ok()?;
+        Some(Box::new(session))
+    };
+    let installed = system::install(
+        &mut session,
+        &files,
+        &backup_dir,
+        &mut reconnect,
+        system::Wait::default(),
+        &mut |stage| progress(Kernel6Stage::System(stage)),
+    )?;
+    drop(session);
+
+    progress(Kernel6Stage::Deploying);
+    let mut session = connect(true).map_err(Kernel6Error::code)?;
+    let bb = fs::read(bundle.busybox()).map_err(|_| "bundle")?;
+    if identify_remote(&mut session, &bb)? != (model.clone(), token.clone()) {
+        return Err("changed".into());
+    }
+    let hashes = deploy::remote_hashes(&mut session)?;
+    deploy::preflight(&mut session, &bundle, &hashes)?;
+    deploy::deploy(&mut session, &bundle)?;
+    drop(session);
+
+    progress(Kernel6Stage::WaitingForUi);
+    let ui = deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_ui")).map_err(|_| "bundle")?);
+    let sync =
+        deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_sync")).map_err(|_| "bundle")?);
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_secs(3));
+        let Ok(mut check) = connect(true) else {
+            continue;
+        };
+        if identify_remote(&mut check, &bb).is_ok_and(|id| id != (model.clone(), token.clone())) {
+            return Err("changed".into());
+        }
+        if verify_installed(&mut check, &ui, &sync) {
+            return Ok(Handset {
+                state: State::Installed,
+                model,
+                token,
+                condition: Condition::Running,
+                ..Handset::default()
+            });
+        }
+    }
+    Err(Kernel6Error {
+        code: "unconfirmed".into(),
+        detail: format!(
+            "the remote runs {} but its remote_ui did not start",
+            installed.release
+        ),
+    })
 }
 
 fn run_inner(
@@ -141,7 +374,7 @@ fn run_inner(
 ) -> Result<Handset, &'static str> {
     // Enforce the public channel independently of the UI.
     #[cfg(feature = "remote-update-only")]
-    if !matches!(action, "check" | "install" | "bundle") {
+    if !matches!(action, "check" | "install" | "bundle" | "kernel6") {
         return Err("upgrade_only");
     }
 
@@ -222,6 +455,21 @@ fn run_inner(
         other => other,
     })?;
 
+    // A v4-time64 runtime does not run on the stock kernel: such a remote is only read here, with
+    // the runtime's stock-kernel BusyBox, and its next step is the move to 6.18 (`kernel6`).
+    let release = session
+        .exec("uname -r", b"", CMD_TIMEOUT)
+        .map_err(|_| "unreachable")?
+        .stdout_text();
+    let needs_kernel6 = bundle.kernel_too_old(&release);
+    let bundle = if needs_kernel6 {
+        if current_action != "check" {
+            return Err("kernel6");
+        }
+        bundle.for_stock_kernel()?
+    } else {
+        bundle
+    };
     let busybox_bytes = fs::read(bundle.busybox()).map_err(|_| "bundle")?;
     let (model, token) = identify_remote(&mut session, &busybox_bytes)?;
     if (!target.is_empty() || current_action != "check") && target != token {
@@ -262,6 +510,7 @@ fn run_inner(
             model,
             token,
             condition,
+            needs_kernel6,
             ..Handset::default()
         });
     }
@@ -360,6 +609,7 @@ fn check_stock_hid(target: &str) -> Result<Handset, &'static str> {
         } else {
             AddressCheck::Free
         },
+        needs_kernel6: false,
     })
 }
 

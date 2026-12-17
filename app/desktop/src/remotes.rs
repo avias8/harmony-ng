@@ -37,11 +37,13 @@ pub(crate) struct FirmwareNotice {
 /// Recompute from the Hub snapshot, including after a sleeping remote wakes.
 /// Never infer a missing install from the battery, connection state or activity sync.
 pub(crate) fn firmware_notice(remotes: &Remotes) -> Option<FirmwareNotice> {
-    use TouchscreenFirmware::{NeedsUsbUpdate, Unconfirmed};
-    let mut pending = remotes
-        .rf
-        .iter()
-        .filter(|r| matches!(r.touchscreen, Some(Unconfirmed | NeedsUsbUpdate)));
+    use TouchscreenFirmware::{NeedsKernel6, NeedsUsbUpdate, Unconfirmed};
+    let mut pending = remotes.rf.iter().filter(|r| {
+        matches!(
+            r.touchscreen,
+            Some(Unconfirmed | NeedsUsbUpdate | NeedsKernel6)
+        )
+    });
     let first = pending.next()?;
     let multiple = pending.next().is_some();
     let title = if multiple {
@@ -57,6 +59,12 @@ pub(crate) fn firmware_notice(remotes: &Remotes) -> Option<FirmwareNotice> {
         .any(|r| r.touchscreen == Some(Unconfirmed))
     {
         "Each touchscreen remote needs its own Harmony-NG firmware to work. Wake it to check again. If it still runs Logitech software, it needs a separate installation."
+    } else if remotes
+        .rf
+        .iter()
+        .any(|r| r.touchscreen == Some(NeedsKernel6))
+    {
+        "The Hub’s remote software needs the remote’s new Linux 6.18 system. Connect the remote to this computer by USB and choose Set up a touchscreen remote: Setup moves it, then wireless updates work."
     } else {
         "The Hub reports older Harmony-NG firmware. Update the remote once by USB before using wireless updates."
     };
@@ -932,6 +940,7 @@ fn remote_card(
             match remote.touchscreen {
                 Some(TouchscreenFirmware::Unconfirmed) => Some("Firmware unconfirmed"),
                 Some(TouchscreenFirmware::NeedsUsbUpdate) => Some("USB update needed"),
+                Some(TouchscreenFirmware::NeedsKernel6) => Some("Move to new system by USB"),
                 _ => None,
             },
             |card, label| {
@@ -1400,6 +1409,10 @@ mod tests {
         status["slots"][1]["sw_version"] = serde_json::json!("4.0.2");
         list.apply_rf_status(&status);
         assert!(firmware_notice(&list).unwrap().detail.contains("USB"));
+        status["slots"][2]["needs_kernel6"] = serde_json::json!(true);
+        list.apply_rf_status(&status);
+        assert!(firmware_notice(&list).unwrap().detail.contains("Linux 6.18"));
+        status["slots"][2]["needs_kernel6"] = serde_json::json!(false);
         status["slots"][2]["needs_usb"] = serde_json::json!(false);
         list.apply_rf_status(&status);
         assert!(firmware_notice(&list).is_none());

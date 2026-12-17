@@ -71,11 +71,25 @@ const MIGRATE_CODEX: &str = concat!(
 );
 
 /// Finalize: the sed pattern holds a real carriage return, as the Python tool's string does.
-const POST: &str = concat!(
+/// A stock-only install leaves the stock programs' modes and `/data/platform` as they are.
+fn post(bundle: &Bundle) -> String {
+    let neuter = if bundle.stock_only {
+        String::new()
+    } else {
+        format!(
+            "{STOCK_NEUTER}printf '%s\\n' '{}' > /data/platform 2>/dev/null || true; ",
+            bundle.platform
+        )
+    };
+    format!("{POST_HEAD}{neuter}{POST_TAIL}")
+}
+
+const STOCK_NEUTER: &str = "chmod -x /usr/bin/watchdog /usr/bin/usbhid /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; ";
+const POST_HEAD: &str = concat!(
     "sed -i 's/\r$//' /etc/init.d/rcS.local /data/*.sh 2>/dev/null || true; ",
     "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /etc/init.d/rcS.local 2>/dev/null || true; ",
-    "chmod -x /usr/bin/watchdog /usr/bin/usbhid /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; ",
-    "printf '%s\\n' 'v4' > /data/platform 2>/dev/null || true; ",
+);
+const POST_TAIL: &str = concat!(
     "[ -e /data/sync ] || ln -sf /data/remote_sync /data/sync 2>/dev/null || true; ",
     "[ -e /usr/bin/sync ] || ln -sf /data/remote_sync /usr/bin/sync 2>/dev/null || true; ",
     "[ -L /usr/sbin/dropbear ] || ln -sf /data/dropbear /usr/sbin/dropbear 2>/dev/null || true; ",
@@ -111,12 +125,85 @@ pub struct Bundle {
     pub files: Vec<DeployFile>,
     pub themes: Vec<PathBuf>,
     pub rcs_local: PathBuf,
+    /// `bin/platform`: `v4` (32-bit time, runs on the stock kernel) or `v4-time64` (64-bit time:
+    /// the Linux 6.18 system only).
+    pub platform: String,
+    /// The part of a `v4-time64` runtime a remote on the stock kernel can take: the SSH tools,
+    /// the scripts and `bin/busybox_stock` as `/data/busybox` (what the switch to 6.18 needs),
+    /// no `remote_ui`, `remote_sync` or themes, no restart (`deploy_remote.py`'s `STOCK_ONLY`).
+    pub stock_only: bool,
 }
 
+/// The stock-kernel BusyBox of a `v4-time64` runtime (2017.05 toolchain, 32-bit time).
+pub const STOCK_BUSYBOX: &str = "bin/busybox_stock";
+/// What a stock-only install leaves out (`deploy_remote.py`).
+const STOCK_ONLY_SKIP: [&str; 5] = [
+    "remote_ui",
+    "remote_sync",
+    "busybox",
+    "remote_bidi_v1",
+    "remote_fonts_v1.bin",
+];
+
 impl Bundle {
+    /// The BusyBox this install puts on the remote (and stages for its checks).
     pub fn busybox(&self) -> PathBuf {
-        self.dir.join("bin/busybox")
+        if self.stock_only {
+            self.dir.join(STOCK_BUSYBOX)
+        } else {
+            self.dir.join("bin/busybox")
+        }
     }
+
+    /// The remote's kernel (`uname -r`) cannot run this runtime: a `v4-time64` build needs
+    /// release 5 or newer (`deploy_remote.py`'s `kernel_too_old`). Unknown releases fail closed.
+    pub fn kernel_too_old(&self, release: &str) -> bool {
+        kernel_too_old(release, &self.platform)
+    }
+
+    /// [`Bundle::stock_only`]'s install of this runtime; `Err("bundle")` without
+    /// `bin/busybox_stock`.
+    pub fn for_stock_kernel(&self) -> Result<Bundle, &'static str> {
+        let bb = self.dir.join(STOCK_BUSYBOX);
+        if !fs::metadata(&bb).is_ok_and(|m| m.is_file() && m.len() > 0)
+            || elf_machine(&bb).is_some_and(|m| m != ELF_MACHINE_ARM)
+        {
+            return Err("bundle");
+        }
+        let mut files = vec![DeployFile {
+            local: bb,
+            remote: "/data/busybox".into(),
+            perm: "755",
+        }];
+        files.extend(
+            self.files
+                .iter()
+                .filter(|f| {
+                    let name = f.local.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    !(f.local.parent() == Some(&self.dir.join("bin"))
+                        && STOCK_ONLY_SKIP.contains(&name))
+                })
+                .cloned(),
+        );
+        Ok(Bundle {
+            files,
+            themes: Vec::new(),
+            stock_only: true,
+            ..self.clone()
+        })
+    }
+}
+
+pub fn kernel_too_old(release: &str, platform: &str) -> bool {
+    if platform == "v4" {
+        return false;
+    }
+    release
+        .trim()
+        .split('.')
+        .next()
+        .and_then(|m| m.parse::<u32>().ok())
+        .is_none_or(|major| major < 5)
 }
 
 /// Checks the runtime folder: pinned inventory (when given), version, platform, ARM binaries.
@@ -130,7 +217,8 @@ pub fn check_bundle(
     }
     let read = |p: &str| fs::read_to_string(dir.join(p)).map(|s| s.trim().to_owned());
     let version = read("VERSION").map_err(|_| "bundle")?;
-    if version != expected_version || read("bin/platform").map_err(|_| "bundle")? != "v4" {
+    let platform = read("bin/platform").map_err(|_| "bundle")?;
+    if version != expected_version || !matches!(platform.as_str(), "v4" | "v4-time64") {
         return Err("bundle");
     }
     let skip_text =
@@ -187,6 +275,8 @@ pub fn check_bundle(
         files,
         themes,
         rcs_local,
+        platform,
+        stock_only: false,
     })
 }
 
@@ -567,9 +657,15 @@ pub fn deploy<R: Remote>(ssh: &mut R, bundle: &Bundle) -> Result<bool, &'static 
         return Err("deploy");
     }
 
-    let _ = ssh.exec("rm -f /data/remote_ui.static 2>/dev/null || true", b"", RUN);
-    if !ssh.exec(POST, b"", RUN).is_ok_and(|o| o.success()) {
+    if !bundle.stock_only {
+        let _ = ssh.exec("rm -f /data/remote_ui.static 2>/dev/null || true", b"", RUN);
+    }
+    if !ssh.exec(&post(bundle), b"", RUN).is_ok_and(|o| o.success()) {
         return Err("deploy");
+    }
+    if bundle.stock_only {
+        // the runtime that runs now (stock UI, or an older remote_ui) stays: no restart
+        return Ok(false);
     }
     let _ = ssh.exec("touch /data/force_sync 2>/dev/null || true", b"", RUN);
     if !ssh
@@ -632,6 +728,50 @@ pub(crate) mod tests {
         }
         fs::write(dir.join("bin/themes/dark/theme.json"), "{}").unwrap();
         fs::write(dir.join("bin/themes/dark/icons/a.png"), "png").unwrap();
+    }
+
+    #[test]
+    fn a_time64_runtime_has_a_stock_kernel_part() {
+        let tmp = TempDir::new().unwrap();
+        make_bundle(tmp.path());
+        fs::write(tmp.path().join("bin/platform"), "v4-time64\n").unwrap();
+        let bundle = check_bundle(tmp.path(), "4.0.2", None).unwrap();
+        assert_eq!(bundle.platform, "v4-time64");
+        assert!(post(&bundle).contains("'v4-time64' > /data/platform"));
+        assert!(post(&bundle).contains("chmod -x /usr/bin/watchdog"));
+        assert!(bundle.kernel_too_old("2.6.37-ge384483"));
+        assert!(!bundle.kernel_too_old("6.18.65-harmony"));
+        assert!(bundle.kernel_too_old("odd"));
+        // without busybox_stock there is no stock-kernel part
+        assert_eq!(bundle.for_stock_kernel().err(), Some("bundle"));
+        fs::write(tmp.path().join(STOCK_BUSYBOX), arm_elf(b"bb32")).unwrap();
+        let stock = bundle.for_stock_kernel().unwrap();
+        assert!(stock.stock_only && stock.themes.is_empty());
+        assert_eq!(stock.busybox(), tmp.path().join(STOCK_BUSYBOX));
+        let remote: Vec<&str> = stock.files.iter().map(|f| f.remote.as_str()).collect();
+        assert_eq!(remote[0], "/data/busybox");
+        assert_eq!(stock.files[0].local, tmp.path().join(STOCK_BUSYBOX));
+        for gone in ["/data/remote_ui", "/data/remote_sync"] {
+            assert!(!remote.contains(&gone), "{remote:?}");
+        }
+        for kept in [
+            "/data/dropbear",
+            "/data/scp",
+            "/data/init.sh",
+            "/data/factory_reset.sh",
+        ] {
+            assert!(remote.contains(&kept), "{remote:?}");
+        }
+        // the stock programs and the platform stay as they are
+        assert!(!post(&stock).contains("/data/platform"));
+        assert!(!post(&stock).contains("chmod -x"));
+        let v4 = {
+            fs::write(tmp.path().join("bin/platform"), "v4\n").unwrap();
+            check_bundle(tmp.path(), "4.0.2", None).unwrap()
+        };
+        assert!(!v4.kernel_too_old("2.6.37"));
+        fs::write(tmp.path().join("bin/platform"), "mips\n").unwrap();
+        assert!(check_bundle(tmp.path(), "4.0.2", None).is_err());
     }
 
     pub(crate) fn pins_for(dir: &Path) -> String {

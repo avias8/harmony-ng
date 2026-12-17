@@ -1429,6 +1429,8 @@ const de: Catalog = {
     locked: 'Gesperrt, solange die Fernbedienung in Slot {slot} aktualisiert wird.',
     update: 'Aktualisieren',
     update_available: 'Eine Aktualisierung ist verfügbar.',
+    update_kernel6:
+      'Diese Fernbedienung braucht zuerst ihr neues Linux-6.18-System: per USB an einen Computer anschließen und mit Harmony-NG Setup umstellen, danach kommen die Aktualisierungen per RF.',
     update_usb:
       'Älter als 2.4.0: Einmal per USB aktualisieren, danach kommen die Aktualisierungen per RF.',
     update_same_build:

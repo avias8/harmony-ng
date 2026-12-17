@@ -50,6 +50,33 @@ enum Command {
         #[command(subcommand)]
         command: ReleaseCommand,
     },
+
+    /// Touchscreen remote operations, over its USB network.
+    Remote {
+        #[command(subcommand)]
+        command: RemoteCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum RemoteCommand {
+    /// Move the Harmony-NG remote on USB (Elite, Ultimate, Touch) from the stock 2.6.37 kernel
+    /// to the Linux 6.18 system and install the 6.18 runtime, or update a remote on 6.18.
+    ///
+    /// On the stock kernel: the runtime's stock-kernel part (SSH tools, scripts, a BusyBox for
+    /// that kernel), a backup of every flash volume, the stock kernel kept on the remote and in
+    /// "kernel2", the 6.18 files staged, the kernel written, the restart, the new system
+    /// confirmed, then the 6.18 runtime and its restart. The remote must stay on USB throughout.
+    /// Without --yes it only checks.
+    Kernel6 {
+        /// The folder with "Remote files" (Setup's) or a checkout with remote/ and the 6.18
+        /// build (build/output/kernel6_remote); default: the Harmony-NG folder.
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// Go ahead (the remote restarts on the new kernel).
+        #[arg(long, short)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -638,6 +665,9 @@ fn run(cli: &Cli) -> Result<(), Error> {
                     yes,
                 },
         } => hub_root(pubkey.as_deref(), ip.as_deref(), *no_reboot, *yes, cli.json),
+        Command::Remote {
+            command: RemoteCommand::Kernel6 { folder, yes },
+        } => remote_kernel6(folder.as_deref(), *yes, cli.json),
         Command::Hub {
             command:
                 HubCommand::Backup {
@@ -1414,6 +1444,102 @@ fn run_system(
             Ok(true)
         }
     }
+}
+
+/// `hng remote kernel6`.
+fn remote_kernel6(folder: Option<&std::path::Path>, yes: bool, json: bool) -> Result<(), Error> {
+    use hng_core::remote::{self, system, Kernel6Stage};
+
+    let folder = match folder {
+        Some(f) => f.to_owned(),
+        None => hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::NotReady {
+            message: "the Harmony-NG folder was not found: run from it, or name it with --folder"
+                .to_owned(),
+        })?,
+    };
+    let remote_dir = ["Remote files", "remote"]
+        .iter()
+        .map(|d| folder.join(d))
+        .find(|d| d.is_dir())
+        .ok_or_else(|| Error::NotReady {
+            message: format!(
+                "{} has no \"Remote files\" or remote/ folder",
+                folder.display()
+            ),
+        })?;
+    let version = std::fs::read_to_string(remote_dir.join("VERSION"))
+        .map(|v| v.trim().to_owned())
+        .map_err(|_| Error::NotReady {
+            message: format!("{} has no VERSION", remote_dir.display()),
+        })?;
+    let failed = |e: remote::Kernel6Error| Error::NotReady {
+        message: format!("remote: {e}"),
+    };
+
+    note(json, "Checking the remote on USB");
+    let check = remote::kernel6_check(&folder, &version, None).map_err(failed)?;
+    let what = match check.mode {
+        system::Mode::Stock => "switch it to the Linux 6.18 system",
+        system::Mode::Current => "update its Linux 6.18 system",
+    };
+    if !yes {
+        let line = format!(
+            "{} {} runs kernel {}: this would {what} and install the {version} runtime. {} \
+             Run again with --yes to go ahead",
+            check.model,
+            &check.token[..8],
+            check.release,
+            system::WARNING
+        );
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"check": check, "runtime": version, "next": line})
+            );
+        } else {
+            println!("{line}");
+        }
+        return Ok(());
+    }
+    let mut last = String::new();
+    let mut progress = |stage: Kernel6Stage| {
+        let words = match stage {
+            Kernel6Stage::Checking => "Checking the remote".to_owned(),
+            Kernel6Stage::Preparing => "Installing the stock-kernel part of the runtime".to_owned(),
+            Kernel6Stage::System(s) => match s {
+                system::Stage::Checking => "Checking for the switch".to_owned(),
+                system::Stage::BackingUp { volume, .. } => {
+                    format!("Backing up the {volume} volume")
+                }
+                system::Stage::KeepingStockKernel => "Keeping the stock kernel".to_owned(),
+                system::Stage::Sending { what, sent, total } => {
+                    format!("Copying {what}: {}%", sent * 100 / total.max(1) / 25 * 25)
+                }
+                system::Stage::WritingKernel => {
+                    "Writing the 6.18 kernel (keep the remote on USB)".to_owned()
+                }
+                system::Stage::Restarting => "Restarting the remote".to_owned(),
+                system::Stage::Waiting => "Waiting for the remote on its new system".to_owned(),
+            },
+            Kernel6Stage::Deploying => "Installing the 6.18 runtime".to_owned(),
+            Kernel6Stage::WaitingForUi => "Waiting for the remote's screen to start".to_owned(),
+        };
+        if words != last {
+            note(json, &words);
+            last = words;
+        }
+    };
+    let done =
+        remote::kernel6(&folder, &version, None, &check.token, &mut progress).map_err(failed)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({"model": done.model, "token": done.token, "installed": version})
+        );
+    } else {
+        println!("{} is on Linux 6.18 with the {version} runtime", done.model);
+    }
+    Ok(())
 }
 
 /// `hng hub update`: the setup backed up, the system updated where it differs, the deploy.

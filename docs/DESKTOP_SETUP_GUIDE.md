@@ -217,6 +217,17 @@ To update a touchscreen that already runs Harmony-NG later, use the same **Set u
 
 If the Remotes screen shows **Check your *model*** with *Each touchscreen remote needs its own Harmony-NG firmware to work*, wake the remote so the Hub can check again. If it still runs Logitech software, it needs the install above.
 
+#### Move a touchscreen remote to Linux 6.18
+
+From 4.0.8 the remote software is built for the remote's **Linux 6.18** system, and a remote that still runs its original kernel can't run it: the Hub won't offer it a wireless update, and the Remotes screen shows **Move to new system by USB**. When Setup's remote software is a 6.18 build, **Set up a remote** checks the remote and asks **Move your *model* to the new system?** Choose **Back up and move**. Setup then:
+
+1. installs the parts of the new software the original kernel can run (SSH tools, scripts, a BusyBox),
+2. backs up every flash volume of the remote on this computer (`remote-<date>/` in the remote's backup folder),
+3. keeps the original kernel on the remote and in its second kernel slot, so the remote can still start it,
+4. installs the new system and restarts the remote, confirms it's back on 6.18, then installs the remote software and checks that its screen starts.
+
+Keep the remote on USB and don't press its buttons until Setup says it's done (a few minutes). If the new system doesn't start, the remote goes back to its previous one at its next restart. A remote already on 6.18 gets the same steps without the backup, as an update. The CLI does the same: `hng remote kernel6` checks, `hng remote kernel6 --yes` moves it.
+
 ### Unpair a remote
 
 On the **Remotes** screen, uncheck **Listening** on the remote's card and confirm. The Hub stops listening to it until you pair it again.
@@ -234,6 +245,7 @@ hng hub wifi --ssid "MyHomeWiFi"          # Configure 2.4 GHz Wi-Fi over USB
 hng hub root --yes                        # Enable SSH over USB HID
 hng hub backup <HUB_IP>                   # Save verified stock /cache + /data backup
 hng hub system <HUB_IP> --yes             # Switch to Linux 6.18
+hng remote kernel6 --yes                  # Move the touchscreen remote on USB to Linux 6.18
 hng hub deploy <HUB_IP>                   # Deploy Harmony-NG + import Logitech setup
 ```
 

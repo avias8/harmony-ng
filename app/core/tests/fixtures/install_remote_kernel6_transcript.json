@@ -1,0 +1,2117 @@
+{
+ "bundle": {
+  "kernel6/harmony-remote.uImage": "270519560000000000000000000001f4000000000000000000000000050202004c696e75782d362e31382e36352d6861726d6f6e7900000000000000000000006e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+  "kernel6/harmony-remote-rootfs.sqfs": "6873717372727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272727272",
+  "kernel6/init": "23212f62696e2f73680d0a2320696e69740d0a65786563202f7362696e2f696e69740d0a",
+  "kernel6/usb_gadget.sh": "23212f62696e2f73680d0a23207573625f6761646765740d0a",
+  "bin/busybox": "7f454c462062757379626f78",
+  "bin/dropbearmulti_musl": "7f454c462064726f70626561726d756c7469",
+  "bin/remote_ui": "7f454c46207374617469632072656d6f74655f7569",
+  "factory_reset.sh": "23212f62696e2f73680d0a232072657365740d0a"
+ },
+ "stock": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "2.6.37-ge384483\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox ubiupdatevol --help >/dev/null 2>&1 && /data/busybox stat / >/dev/null 2>&1 && echo ok; true",
+    "ok\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) $(cat $v/dev)\"; done 2>/dev/null; true",
+    "ubi0_0 kernel 1024 253:1\nubi0_1 kernel2 1024 253:2\nubi0_2 rootfs 512 253:3\nubi0_3 mfg 256 253:4\nubi0_4 data 512 253:5\nubi0_5 log 256 253:6\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f '/kernel6/rootfs.unconfirmed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/rootfs.sqfs.failed' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "f=/home/root/.ssh/authorized_keys; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '^[[:blank:]]*\\(ssh-\\|ecdsa-\\|sk-\\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' | grep -q '^\\([[:blank:]]*\\([^[:blank:]\"]\\|\"[^\"]*\"\\)\\{1,\\}[[:blank:]]\\)\\{0,1\\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\\{43\\}\\( \\|$\\)' && echo yes || echo no",
+    "yes\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox df -k /mnt/data | sed -n 2p; true",
+    "ubi0:data 50000 1000 100000 2% /mnt/data\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do n=/dev/${v##*/}; [ -c $n ] || { /data/busybox mknod $n c $(sed 's/:/ /' $v/dev) && echo $n >> /tmp/k6_made_nodes; }; done",
+    "",
+    0
+   ],
+   [
+    "run",
+    "cat /kernel6/stock.release 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "uname -r",
+    "2.6.37-ge384483\n",
+    0
+   ],
+   [
+    "run",
+    "cat /proc/mounts",
+    "ubi0:rootfs / ubifs ro 0 0\nubi0:data /mnt/data ubifs rw 0 0\nubi0:log /var/log ubifs rw 0 0\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_0'",
+    "2705195600000000000000000000012c000000000000000000000000050202004c696e75782d322e362e33372d67653338343438330000000000000000000000737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_0'",
+    "1aa3f2b3c2401856e6e8a255e5694ed8  /dev/ubi0_0\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_1'",
+    "6b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65726e656c326b65"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_1'",
+    "1d932da4c3c2b8459521ac559d16ac32  /dev/ubi0_1\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_2'",
+    "726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_2'",
+    "ebcf19c6bf0fe82010b32fe8b5602a61  /dev/ubi0_2\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_3'",
+    "6d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_3'",
+    "851d04de85eed92cfd7698197efdd439  /dev/ubi0_3\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_4'",
+    "6461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_4'",
+    "2d947ff41ac62a3cbdf2e464dfa40cda  /dev/ubi0_4\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_5'",
+    "6c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_5'",
+    "d52cf6da1b9f23db71b3a0bec3a6b105  /dev/ubi0_5\n",
+    0
+   ],
+   [
+    "run",
+    "uname -r",
+    "2.6.37-ge384483\n",
+    0
+   ],
+   [
+    "run",
+    "mkdir -p '/kernel6'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/stock.uImage' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/stock.uImage.tmp'",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    364
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/stock.uImage.tmp'",
+    "6ac38c578c97f897832ae4b6d8e343e9  /kernel6/stock.uImage.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/kernel6/stock.uImage.tmp' && mv -f '/kernel6/stock.uImage.tmp' '/kernel6/stock.uImage'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/stock.uImage.md5' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/stock.uImage.md5.tmp'",
+    "533f57e87709ff0ba7a1d60d9ea3a025",
+    32
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/stock.uImage.md5.tmp'",
+    "533f57e87709ff0ba7a1d60d9ea3a025  /kernel6/stock.uImage.md5.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/kernel6/stock.uImage.md5.tmp' && mv -f '/kernel6/stock.uImage.md5.tmp' '/kernel6/stock.uImage.md5'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/stock.release' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/stock.release.tmp'",
+    "bffc46830455715e8723f0eadef75506",
+    15
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/stock.release.tmp'",
+    "bffc46830455715e8723f0eadef75506  /kernel6/stock.release.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/kernel6/stock.release.tmp' && mv -f '/kernel6/stock.release.tmp' '/kernel6/stock.release'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "cat /kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox wc -c < /kernel6/stock.uImage 2>/dev/null; true",
+    "364\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox dd if=/dev/ubi0_1 bs=364 count=1 2>/dev/null | /data/busybox md5sum",
+    "82669809c092eb06ec37a8529816471d  -\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox ubiupdatevol /dev/ubi0_1 /kernel6/stock.uImage 2>&1; echo \"rc=$?\"",
+    "rc=0\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox dd if=/dev/ubi0_1 bs=364 count=1 2>/dev/null | /data/busybox md5sum",
+    "6ac38c578c97f897832ae4b6d8e343e9  -\n",
+    0
+   ],
+   [
+    "run",
+    "mkdir -p '/kernel6'; rm -f '/kernel6'/*.tmp '/kernel6/rootfs.sqfs.failed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/init' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe",
+    33
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe  /kernel6/init.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/init.tmp' && mv -f '/kernel6/init.tmp' '/kernel6/init'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/usb_gadget.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69",
+    23
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69  /kernel6/usb_gadget.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/usb_gadget.sh.tmp' && mv -f '/kernel6/usb_gadget.sh.tmp' '/kernel6/usb_gadget.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/busybox' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4",
+    12
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4  /kernel6/busybox.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/busybox.tmp' && mv -f '/kernel6/busybox.tmp' '/kernel6/busybox'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/dropbearmulti' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f  /kernel6/dropbearmulti.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/dropbearmulti.tmp' && mv -f '/kernel6/dropbearmulti.tmp' '/kernel6/dropbearmulti'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/data/factory_reset.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3  /data/factory_reset.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/data/factory_reset.sh.tmp' && mv -f '/data/factory_reset.sh.tmp' '/data/factory_reset.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/ui-upgrade-pending' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/ui-upgrade-pending.tmp'",
+    "e0eb29f1ca0046536885642a3e3807a8",
+    55
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/ui-upgrade-pending.tmp'",
+    "e0eb29f1ca0046536885642a3e3807a8  /kernel6/ui-upgrade-pending.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/kernel6/ui-upgrade-pending.tmp' && mv -f '/kernel6/ui-upgrade-pending.tmp' '/kernel6/ui-upgrade-pending'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "rm -f '/kernel6/rootfs.sqfs.old'; rm -f '/kernel6/rootfs.sqfs'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/rootfs.sqfs.new' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a",
+    704
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a  /kernel6/rootfs.sqfs.new.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/kernel6/rootfs.sqfs.new.tmp' && mv -f '/kernel6/rootfs.sqfs.new.tmp' '/kernel6/rootfs.sqfs.new'",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9",
+    564
+   ],
+   [
+    "run",
+    "md5sum '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9  /tmp/k6.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox ubiupdatevol /dev/ubi0_0 /tmp/k6.uImage 2>&1; echo \"rc=$?\"",
+    "rc=0\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox dd if=/dev/ubi0_0 bs=564 count=1 2>/dev/null | /data/busybox md5sum",
+    "b74aae8b7610ae4dc58be9f6b69299a9  -\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /tmp/k6.uImage; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "[ -f /tmp/k6_made_nodes ] && rm -f $(cat /tmp/k6_made_nodes) /tmp/k6_made_nodes; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox sync; /bin/sh -c true && (/data/busybox setsid /data/busybox sh -c 'sleep 2; /data/busybox reboot' >/dev/null 2>&1 </dev/null &)",
+    "",
+    0
+   ],
+   [
+    "restart"
+   ],
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c '^overlay / overlay' /proc/mounts; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "done",
+    true
+   ]
+  ]
+ },
+ "stock-rerun": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "2.6.37-ge384483\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox ubiupdatevol --help >/dev/null 2>&1 && /data/busybox stat / >/dev/null 2>&1 && echo ok; true",
+    "ok\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) $(cat $v/dev)\"; done 2>/dev/null; true",
+    "ubi0_0 kernel 1024 253:1\nubi0_1 kernel2 1024 253:2\nubi0_2 rootfs 512 253:3\nubi0_3 mfg 256 253:4\nubi0_4 data 512 253:5\nubi0_5 log 256 253:6\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f '/kernel6/rootfs.unconfirmed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/rootfs.sqfs.failed' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "f=/home/root/.ssh/authorized_keys; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '^[[:blank:]]*\\(ssh-\\|ecdsa-\\|sk-\\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' | grep -q '^\\([[:blank:]]*\\([^[:blank:]\"]\\|\"[^\"]*\"\\)\\{1,\\}[[:blank:]]\\)\\{0,1\\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\\{43\\}\\( \\|$\\)' && echo yes || echo no",
+    "yes\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox df -k /mnt/data | sed -n 2p; true",
+    "ubi0:data 50000 1000 100000 2% /mnt/data\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do n=/dev/${v##*/}; [ -c $n ] || { /data/busybox mknod $n c $(sed 's/:/ /' $v/dev) && echo $n >> /tmp/k6_made_nodes; }; done",
+    "",
+    0
+   ],
+   [
+    "run",
+    "cat /kernel6/stock.release 2>/dev/null; true",
+    "2.6.37-ge384483",
+    0
+   ],
+   [
+    "run",
+    "uname -r",
+    "2.6.37-ge384483\n",
+    0
+   ],
+   [
+    "run",
+    "cat /kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/stock.uImage' 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9  /kernel6/stock.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "cat /proc/mounts",
+    "ubi0:rootfs / ubifs ro 0 0\nubi0:data /mnt/data ubifs rw 0 0\nubi0:log /var/log ubifs rw 0 0\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/kernel6/stock.uImage'",
+    "2705195600000000000000000000012c000000000000000000000000050202004c696e75782d322e362e33372d67653338343438330000000000000000000000737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373"
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/stock.uImage'",
+    "6ac38c578c97f897832ae4b6d8e343e9  /kernel6/stock.uImage\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_1'",
+    "2705195600000000000000000000012c000000000000000000000000050202004c696e75782d322e362e33372d67653338343438330000000000000000000000737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373737373"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_1'",
+    "6ac38c578c97f897832ae4b6d8e343e9  /dev/ubi0_1\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_2'",
+    "726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f6f746673726f"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_2'",
+    "ebcf19c6bf0fe82010b32fe8b5602a61  /dev/ubi0_2\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_3'",
+    "6d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d66676d"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_3'",
+    "851d04de85eed92cfd7698197efdd439  /dev/ubi0_3\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_4'",
+    "6461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461646174616461746164617461"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_4'",
+    "2d947ff41ac62a3cbdf2e464dfa40cda  /dev/ubi0_4\n",
+    0
+   ],
+   [
+    "read",
+    "cat '/dev/ubi0_5'",
+    "6c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c6f676c"
+   ],
+   [
+    "run",
+    "md5sum '/dev/ubi0_5'",
+    "d52cf6da1b9f23db71b3a0bec3a6b105  /dev/ubi0_5\n",
+    0
+   ],
+   [
+    "run",
+    "cat /kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox wc -c < /kernel6/stock.uImage 2>/dev/null; true",
+    "364\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox dd if=/dev/ubi0_1 bs=364 count=1 2>/dev/null | /data/busybox md5sum",
+    "6ac38c578c97f897832ae4b6d8e343e9  -\n",
+    0
+   ],
+   [
+    "run",
+    "mkdir -p '/kernel6'; rm -f '/kernel6'/*.tmp '/kernel6/rootfs.sqfs.failed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/init' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe",
+    33
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe  /kernel6/init.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/init.tmp' && mv -f '/kernel6/init.tmp' '/kernel6/init'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/usb_gadget.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69",
+    23
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69  /kernel6/usb_gadget.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/usb_gadget.sh.tmp' && mv -f '/kernel6/usb_gadget.sh.tmp' '/kernel6/usb_gadget.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/busybox' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4",
+    12
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4  /kernel6/busybox.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/busybox.tmp' && mv -f '/kernel6/busybox.tmp' '/kernel6/busybox'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/dropbearmulti' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f  /kernel6/dropbearmulti.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/kernel6/dropbearmulti.tmp' && mv -f '/kernel6/dropbearmulti.tmp' '/kernel6/dropbearmulti'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/data/factory_reset.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3  /data/factory_reset.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/data/factory_reset.sh.tmp' && mv -f '/data/factory_reset.sh.tmp' '/data/factory_reset.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/ui-upgrade-pending' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/ui-upgrade-pending.tmp'",
+    "e0eb29f1ca0046536885642a3e3807a8",
+    55
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/ui-upgrade-pending.tmp'",
+    "e0eb29f1ca0046536885642a3e3807a8  /kernel6/ui-upgrade-pending.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/kernel6/ui-upgrade-pending.tmp' && mv -f '/kernel6/ui-upgrade-pending.tmp' '/kernel6/ui-upgrade-pending'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "rm -f '/kernel6/rootfs.sqfs.old'; rm -f '/kernel6/rootfs.sqfs'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox md5sum '/kernel6/rootfs.sqfs.new' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a",
+    704
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a  /kernel6/rootfs.sqfs.new.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/kernel6/rootfs.sqfs.new.tmp' && mv -f '/kernel6/rootfs.sqfs.new.tmp' '/kernel6/rootfs.sqfs.new'",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9",
+    564
+   ],
+   [
+    "run",
+    "md5sum '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9  /tmp/k6.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox ubiupdatevol /dev/ubi0_0 /tmp/k6.uImage 2>&1; echo \"rc=$?\"",
+    "rc=0\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox dd if=/dev/ubi0_0 bs=564 count=1 2>/dev/null | /data/busybox md5sum",
+    "b74aae8b7610ae4dc58be9f6b69299a9  -\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /tmp/k6.uImage; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "[ -f /tmp/k6_made_nodes ] && rm -f $(cat /tmp/k6_made_nodes) /tmp/k6_made_nodes; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox sync; /bin/sh -c true && (/data/busybox setsid /data/busybox sh -c 'sleep 2; /data/busybox reboot' >/dev/null 2>&1 </dev/null &)",
+    "",
+    0
+   ],
+   [
+    "restart"
+   ],
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c '^overlay / overlay' /proc/mounts; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "done",
+    true
+   ]
+  ]
+ },
+ "stock-rsa": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "2.6.37-ge384483\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox ubiupdatevol --help >/dev/null 2>&1 && /data/busybox stat / >/dev/null 2>&1 && echo ok; true",
+    "ok\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) $(cat $v/dev)\"; done 2>/dev/null; true",
+    "ubi0_0 kernel 1024 253:1\nubi0_1 kernel2 1024 253:2\nubi0_2 rootfs 512 253:3\nubi0_3 mfg 256 253:4\nubi0_4 data 512 253:5\nubi0_5 log 256 253:6\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f '/kernel6/rootfs.unconfirmed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/kernel6/rootfs.sqfs.failed' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "f=/home/root/.ssh/authorized_keys; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '^[[:blank:]]*\\(ssh-\\|ecdsa-\\|sk-\\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' | grep -q '^\\([[:blank:]]*\\([^[:blank:]\"]\\|\"[^\"]*\"\\)\\{1,\\}[[:blank:]]\\)\\{0,1\\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\\{43\\}\\( \\|$\\)' && echo yes || echo no",
+    "no\n",
+    0
+   ],
+   [
+    "error",
+    "Error: /home/root/.ssh/authorized_keys on the remote holds no Ed25519 key. The Linux 6.18 root file system's SSH server takes Ed25519 keys only (no RSA or ECDSA), so the remote would not be reachable over SSH after the restart. Add one first, for example:"
+   ]
+  ]
+ },
+ "stock-old-init": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "2.6.37-ge384483\n",
+    0
+   ],
+   [
+    "run",
+    "/data/busybox ubiupdatevol --help >/dev/null 2>&1 && /data/busybox stat / >/dev/null 2>&1 && echo ok; true",
+    "ok\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "0\n",
+    0
+   ],
+   [
+    "error",
+    "Error: /data/init.sh is from an older Harmony-NG: a factory reset started on 6.18 would not finish on the stock system, and a later update would then reset without asking. Update it first (remote/deploy_remote.py). Nothing was changed."
+   ]
+  ]
+ },
+ "update": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) $(cat $v/dev)\"; done 2>/dev/null; true",
+    "ubi0_0 kernel 1024 253:1\nubi0_1 kernel2 1024 253:2\nubi0_2 rootfs 512 253:3\nubi0_3 mfg 256 253:4\nubi0_4 data 512 253:5\nubi0_5 log 256 253:6\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs.failed' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "f=/home/root/.ssh/authorized_keys; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '^[[:blank:]]*\\(ssh-\\|ecdsa-\\|sk-\\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' | grep -q '^\\([[:blank:]]*\\([^[:blank:]\"]\\|\"[^\"]*\"\\)\\{1,\\}[[:blank:]]\\)\\{0,1\\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\\{43\\}\\( \\|$\\)' && echo yes || echo no",
+    "yes\n",
+    0
+   ],
+   [
+    "run",
+    "df -k /mnt/data | sed -n 2p; true",
+    "ubi0:data 50000 1000 100000 2% /mnt/data\n",
+    0
+   ],
+   [
+    "run",
+    "cat /mnt/data/kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/stock.uImage' 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9  /mnt/data/kernel6/stock.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "cat /mnt/data/kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "wc -c < /mnt/data/kernel6/stock.uImage 2>/dev/null; true",
+    "364\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/dev/ubi0_1 bs=364 count=1 2>/dev/null | md5sum",
+    "6ac38c578c97f897832ae4b6d8e343e9  -\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/data/remote_ui bs=1024 count=1 2>/dev/null | grep -c ld-uClibc; true",
+    "0\n",
+    0
+   ],
+   [
+    "run",
+    "mkdir -p '/mnt/data/kernel6'; rm -f '/mnt/data/kernel6'/*.tmp '/mnt/data/kernel6/rootfs.sqfs.failed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/init' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe",
+    33
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe  /mnt/data/kernel6/init.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/init.tmp' && mv -f '/mnt/data/kernel6/init.tmp' '/mnt/data/kernel6/init'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/usb_gadget.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69",
+    23
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69  /mnt/data/kernel6/usb_gadget.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/usb_gadget.sh.tmp' && mv -f '/mnt/data/kernel6/usb_gadget.sh.tmp' '/mnt/data/kernel6/usb_gadget.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/busybox' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4",
+    12
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4  /mnt/data/kernel6/busybox.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/busybox.tmp' && mv -f '/mnt/data/kernel6/busybox.tmp' '/mnt/data/kernel6/busybox'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/dropbearmulti' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f  /mnt/data/kernel6/dropbearmulti.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/dropbearmulti.tmp' && mv -f '/mnt/data/kernel6/dropbearmulti.tmp' '/mnt/data/kernel6/dropbearmulti'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3  /data/factory_reset.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/data/factory_reset.sh.tmp' && mv -f '/data/factory_reset.sh.tmp' '/data/factory_reset.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "18e14104890fbbe2f7e83ad73fa048c4  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs.new' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a",
+    704
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs.new.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/mnt/data/kernel6/rootfs.sqfs.new.tmp' && mv -f '/mnt/data/kernel6/rootfs.sqfs.new.tmp' '/mnt/data/kernel6/rootfs.sqfs.new'",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9",
+    564
+   ],
+   [
+    "run",
+    "md5sum '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9  /tmp/k6.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "ubiupdatevol /dev/ubi0_0 /tmp/k6.uImage 2>&1; echo \"rc=$?\"",
+    "rc=0\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/dev/ubi0_0 bs=564 count=1 2>/dev/null | md5sum",
+    "b74aae8b7610ae4dc58be9f6b69299a9  -\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /tmp/k6.uImage; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "sync; /bin/sh -c true && (setsid sh -c 'sleep 2; reboot' >/dev/null 2>&1 </dev/null &)",
+    "",
+    0
+   ],
+   [
+    "restart"
+   ],
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c '^overlay / overlay' /proc/mounts; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "done",
+    false
+   ]
+  ]
+ },
+ "update-current": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) $(cat $v/dev)\"; done 2>/dev/null; true",
+    "ubi0_0 kernel 1024 253:1\nubi0_1 kernel2 1024 253:2\nubi0_2 rootfs 512 253:3\nubi0_3 mfg 256 253:4\nubi0_4 data 512 253:5\nubi0_5 log 256 253:6\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs.failed' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "f=/home/root/.ssh/authorized_keys; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '^[[:blank:]]*\\(ssh-\\|ecdsa-\\|sk-\\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' | grep -q '^\\([[:blank:]]*\\([^[:blank:]\"]\\|\"[^\"]*\"\\)\\{1,\\}[[:blank:]]\\)\\{0,1\\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\\{43\\}\\( \\|$\\)' && echo yes || echo no",
+    "yes\n",
+    0
+   ],
+   [
+    "run",
+    "df -k /mnt/data | sed -n 2p; true",
+    "ubi0:data 50000 1000 100000 2% /mnt/data\n",
+    0
+   ],
+   [
+    "run",
+    "cat /mnt/data/kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/stock.uImage' 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9  /mnt/data/kernel6/stock.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "cat /mnt/data/kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "wc -c < /mnt/data/kernel6/stock.uImage 2>/dev/null; true",
+    "364\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/dev/ubi0_1 bs=364 count=1 2>/dev/null | md5sum",
+    "bbdd674bf8b422fd646a48b079146faf  -\n",
+    0
+   ],
+   [
+    "run",
+    "ubiupdatevol /dev/ubi0_1 /mnt/data/kernel6/stock.uImage 2>&1; echo \"rc=$?\"",
+    "rc=0\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/dev/ubi0_1 bs=364 count=1 2>/dev/null | md5sum",
+    "6ac38c578c97f897832ae4b6d8e343e9  -\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/data/remote_ui bs=1024 count=1 2>/dev/null | grep -c ld-uClibc; true",
+    "0\n",
+    0
+   ],
+   [
+    "run",
+    "mkdir -p '/mnt/data/kernel6'; rm -f '/mnt/data/kernel6'/*.tmp '/mnt/data/kernel6/rootfs.sqfs.failed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/init' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe",
+    33
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe  /mnt/data/kernel6/init.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/init.tmp' && mv -f '/mnt/data/kernel6/init.tmp' '/mnt/data/kernel6/init'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/usb_gadget.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69",
+    23
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69  /mnt/data/kernel6/usb_gadget.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/usb_gadget.sh.tmp' && mv -f '/mnt/data/kernel6/usb_gadget.sh.tmp' '/mnt/data/kernel6/usb_gadget.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/busybox' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4",
+    12
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4  /mnt/data/kernel6/busybox.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/busybox.tmp' && mv -f '/mnt/data/kernel6/busybox.tmp' '/mnt/data/kernel6/busybox'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/dropbearmulti' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f  /mnt/data/kernel6/dropbearmulti.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/dropbearmulti.tmp' && mv -f '/mnt/data/kernel6/dropbearmulti.tmp' '/mnt/data/kernel6/dropbearmulti'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3  /data/factory_reset.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/data/factory_reset.sh.tmp' && mv -f '/data/factory_reset.sh.tmp' '/data/factory_reset.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f '/mnt/data/kernel6/rootfs.sqfs.new'; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9",
+    564
+   ],
+   [
+    "run",
+    "md5sum '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9  /tmp/k6.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "ubiupdatevol /dev/ubi0_0 /tmp/k6.uImage 2>&1; echo \"rc=$?\"",
+    "rc=0\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/dev/ubi0_0 bs=564 count=1 2>/dev/null | md5sum",
+    "b74aae8b7610ae4dc58be9f6b69299a9  -\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /tmp/k6.uImage; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "sync; /bin/sh -c true && (setsid sh -c 'sleep 2; reboot' >/dev/null 2>&1 </dev/null &)",
+    "",
+    0
+   ],
+   [
+    "restart"
+   ],
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c '^overlay / overlay' /proc/mounts; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "done",
+    false
+   ]
+  ]
+ },
+ "update-shared-ui": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) $(cat $v/dev)\"; done 2>/dev/null; true",
+    "ubi0_0 kernel 1024 253:1\nubi0_1 kernel2 1024 253:2\nubi0_2 rootfs 512 253:3\nubi0_3 mfg 256 253:4\nubi0_4 data 512 253:5\nubi0_5 log 256 253:6\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs.failed' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "f=/home/root/.ssh/authorized_keys; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '^[[:blank:]]*\\(ssh-\\|ecdsa-\\|sk-\\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' | grep -q '^\\([[:blank:]]*\\([^[:blank:]\"]\\|\"[^\"]*\"\\)\\{1,\\}[[:blank:]]\\)\\{0,1\\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\\{43\\}\\( \\|$\\)' && echo yes || echo no",
+    "yes\n",
+    0
+   ],
+   [
+    "run",
+    "df -k /mnt/data | sed -n 2p; true",
+    "ubi0:data 50000 1000 100000 2% /mnt/data\n",
+    0
+   ],
+   [
+    "run",
+    "cat /mnt/data/kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/stock.uImage' 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9  /mnt/data/kernel6/stock.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "cat /mnt/data/kernel6/stock.uImage.md5 2>/dev/null; true",
+    "6ac38c578c97f897832ae4b6d8e343e9",
+    0
+   ],
+   [
+    "run",
+    "wc -c < /mnt/data/kernel6/stock.uImage 2>/dev/null; true",
+    "364\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/dev/ubi0_1 bs=364 count=1 2>/dev/null | md5sum",
+    "6ac38c578c97f897832ae4b6d8e343e9  -\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/data/remote_ui bs=1024 count=1 2>/dev/null | grep -c ld-uClibc; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "[ -x /data/remote_ui.static ] && echo yes; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/data/remote_ui.static' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/data/remote_ui.static.tmp'",
+    "deb8a1efc62e2eee706c2629c29b1418",
+    21
+   ],
+   [
+    "run",
+    "md5sum '/data/remote_ui.static.tmp'",
+    "deb8a1efc62e2eee706c2629c29b1418  /data/remote_ui.static.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/data/remote_ui.static.tmp' && mv -f '/data/remote_ui.static.tmp' '/data/remote_ui.static'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "mkdir -p '/mnt/data/kernel6'; rm -f '/mnt/data/kernel6'/*.tmp '/mnt/data/kernel6/rootfs.sqfs.failed'; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/init' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe",
+    33
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/init.tmp'",
+    "850b4a1ed06e7d8fd7eea0ea2de2e0fe  /mnt/data/kernel6/init.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/init.tmp' && mv -f '/mnt/data/kernel6/init.tmp' '/mnt/data/kernel6/init'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/usb_gadget.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69",
+    23
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/usb_gadget.sh.tmp'",
+    "5b9c9cff3d89ecc929dff709edbddc69  /mnt/data/kernel6/usb_gadget.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/usb_gadget.sh.tmp' && mv -f '/mnt/data/kernel6/usb_gadget.sh.tmp' '/mnt/data/kernel6/usb_gadget.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/busybox' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4",
+    12
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/busybox.tmp'",
+    "0dcafedbef2a3f8696003464352471a4  /mnt/data/kernel6/busybox.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/busybox.tmp' && mv -f '/mnt/data/kernel6/busybox.tmp' '/mnt/data/kernel6/busybox'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/dropbearmulti' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/dropbearmulti.tmp'",
+    "80d2a7222338bf73b2af141ba7c14b8f  /mnt/data/kernel6/dropbearmulti.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/mnt/data/kernel6/dropbearmulti.tmp' && mv -f '/mnt/data/kernel6/dropbearmulti.tmp' '/mnt/data/kernel6/dropbearmulti'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3",
+    18
+   ],
+   [
+    "run",
+    "md5sum '/data/factory_reset.sh.tmp'",
+    "01b853b76047a526d4dad0e98960f4d3  /data/factory_reset.sh.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 755 '/data/factory_reset.sh.tmp' && mv -f '/data/factory_reset.sh.tmp' '/data/factory_reset.sh'",
+    "",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "18e14104890fbbe2f7e83ad73fa048c4  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs.new' 2>/dev/null; true",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/mnt/data/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a",
+    704
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs.new.tmp'",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs.new.tmp\n",
+    0
+   ],
+   [
+    "run",
+    "chmod 644 '/mnt/data/kernel6/rootfs.sqfs.new.tmp' && mv -f '/mnt/data/kernel6/rootfs.sqfs.new.tmp' '/mnt/data/kernel6/rootfs.sqfs.new'",
+    "",
+    0
+   ],
+   [
+    "send",
+    "cat > '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9",
+    564
+   ],
+   [
+    "run",
+    "md5sum '/tmp/k6.uImage'",
+    "b74aae8b7610ae4dc58be9f6b69299a9  /tmp/k6.uImage\n",
+    0
+   ],
+   [
+    "run",
+    "ubiupdatevol /dev/ubi0_0 /tmp/k6.uImage 2>&1; echo \"rc=$?\"",
+    "rc=0\n",
+    0
+   ],
+   [
+    "run",
+    "dd if=/dev/ubi0_0 bs=564 count=1 2>/dev/null | md5sum",
+    "b74aae8b7610ae4dc58be9f6b69299a9  -\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /tmp/k6.uImage; true",
+    "",
+    0
+   ],
+   [
+    "run",
+    "sync; /bin/sh -c true && (setsid sh -c 'sleep 2; reboot' >/dev/null 2>&1 </dev/null &)",
+    "",
+    0
+   ],
+   [
+    "restart"
+   ],
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c '^overlay / overlay' /proc/mounts; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "run",
+    "rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync",
+    "",
+    0
+   ],
+   [
+    "done",
+    false
+   ]
+  ]
+ },
+ "update-fell-back": {
+  "log": [
+   [
+    "reconnect",
+    true
+   ],
+   [
+    "run",
+    "uname -r",
+    "6.18.65-harmony\n",
+    0
+   ],
+   [
+    "run",
+    "grep -c factory_reset_pending /data/init.sh 2>/dev/null; true",
+    "1\n",
+    0
+   ],
+   [
+    "run",
+    "for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) $(cat $v/dev)\"; done 2>/dev/null; true",
+    "ubi0_0 kernel 1024 253:1\nubi0_1 kernel2 1024 253:2\nubi0_2 rootfs 512 253:3\nubi0_3 mfg 256 253:4\nubi0_4 data 512 253:5\nubi0_5 log 256 253:6\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs.old\n",
+    0
+   ],
+   [
+    "run",
+    "cat /sys/class/block/loop*/loop/backing_file 2>/dev/null; true",
+    "/kernel6/rootfs.sqfs.old\n",
+    0
+   ],
+   [
+    "run",
+    "md5sum '/mnt/data/kernel6/rootfs.sqfs' 2>/dev/null; true",
+    "45313235e8400f4b35ac9b1982c9787a  /mnt/data/kernel6/rootfs.sqfs\n",
+    0
+   ],
+   [
+    "error",
+    "Error: the remote runs its previous root file system (rootfs.sqfs.old): this image did not mount or gave no SSH here. Check the build. Nothing was changed."
+   ]
+  ]
+ }
+}

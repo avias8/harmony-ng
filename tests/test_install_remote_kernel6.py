@@ -920,3 +920,15 @@ class NodeCleanup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RustTranscript(unittest.TestCase):
+    """app/core/src/remote/system.rs replays this tool's transcript: it must be current."""
+
+    def test_transcript_is_current(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        fixtures = root / "app" / "core" / "tests" / "fixtures"
+        out = subprocess.run([sys.executable, str(fixtures / "install_remote_kernel6_transcript.py")],
+                             capture_output=True, text=True, check=True).stdout
+        self.assertEqual(out, (fixtures / "install_remote_kernel6_transcript.json").read_text(),
+                         "run app/core/tests/fixtures/install_remote_kernel6_transcript.py again")

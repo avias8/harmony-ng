@@ -197,7 +197,11 @@ impl Setup {
                 && !self.maintain.run.running
                 && !matches!(
                     self.handset,
-                    Some(handset::Page::Installing(_) | handset::Page::Converting(_))
+                    Some(
+                        handset::Page::Installing(_)
+                            | handset::Page::MovingSystem(_)
+                            | handset::Page::Converting(_)
+                    )
                 )
                 && !matches!(self.wifi.attempt, Attempt::Running { .. }))
     }
