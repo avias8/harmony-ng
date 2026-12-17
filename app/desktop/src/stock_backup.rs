@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 #[cfg(desktop_owner)]
 mod compat;
+#[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+pub(crate) mod lan;
 
 const TRUST_MISSING: &str = "No trusted Hub record";
 const TRUST_SELECTED: &str = "Trusted-hosts file selected";

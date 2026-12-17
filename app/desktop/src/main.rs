@@ -118,6 +118,8 @@ pub struct Setup {
     wifi: WifiStep,
     install: InstallStep,
     install_unit: Option<hng_core::hub::unit_id::UnitId>,
+    #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+    lan_backup: Option<stock_backup::lan::Page>,
     stock_backup: Option<stock_backup::Page>,
     stock_fw: Option<stock_fw_ui::Page>,
     backup_approval: Option<stock_backup::Approval>,
@@ -190,6 +192,10 @@ impl Setup {
 
     #[cfg(any(target_os = "linux", target_os = "macos", desktop_owner))]
     fn can_close(&self) -> bool {
+        #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+        if self.lan_backup.as_ref().is_some_and(|page| page.busy()) {
+            return false;
+        }
         self.backend == Backend::Simulated
             || (!self.install.running
                 && !self.copying_stock()
@@ -296,6 +302,8 @@ impl Setup {
             },
             install: InstallStep::default(),
             install_unit: None,
+            #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+            lan_backup: None,
             stock_backup: None,
             stock_fw: None,
             backup_approval: None,
@@ -329,6 +337,11 @@ impl Setup {
     /// `HNG_DEMO=<state>`, with the simulated Hub only: opens on one state of the screens, for
     /// screenshots. The results go through the same code as real ones.
     fn open_on(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+        if state == "lan-backup" && self.backend == Backend::Simulated {
+            self.open_lan(window, cx);
+            return;
+        }
         if state.starts_with("handset-") {
             self.handset_demo(state);
             return;
@@ -569,6 +582,10 @@ impl Setup {
     /// Poll only when idle on the start or USB selection page. The manual Linux
     /// diagnostics, remote checks, Wi-Fi and backup work each own their USB handle.
     fn looks_on_usb(&self) -> bool {
+        #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+        if self.lan_backup.is_some() {
+            return false;
+        }
         if self.stock_backup.is_some() {
             return false;
         }

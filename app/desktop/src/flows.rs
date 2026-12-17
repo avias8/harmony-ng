@@ -330,6 +330,10 @@ impl Setup {
         if !self.managing {
             return self.mobile_home(cx).into_any_element();
         }
+        #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+        if let Some(page) = &self.lan_backup {
+            return page.view(self.narrow, cx);
+        }
         // the start screen watches USB too (`looks_on_usb`): installing needs a Hub plugged in
         let look = match &self.detection {
             Detection::Looking => HubLook::Unplugged,
@@ -449,6 +453,8 @@ impl Setup {
                         cx.notify();
                     },
                 ));
+            #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+            let choices = choices.child(self.lan_button(cx));
             return step_layout(
                 self.narrow,
                 illustration,
@@ -628,6 +634,11 @@ impl Setup {
                         .gap_3()
                         .child(section_eyebrow("NETWORK & REMOTES"))
                         .child(upgrade_card)
+                        .map(|cards| {
+                            #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
+                            let cards = cards.child(self.lan_button(cx));
+                            cards
+                        })
                         .child(
                             div()
                                 .flex()
