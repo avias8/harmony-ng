@@ -1,4 +1,5 @@
 import AppleHubKit
+import DeviceLibrary
 import SwiftUI
 
 struct Editor: View {
@@ -25,7 +26,7 @@ struct Editor: View {
       Text(
         equipment != nil
           ? "Device settings" : draft.id == "a" ? "New activity" : "Activity settings"
-      ).font(.title.bold())
+      ).interfaceFont(.title, .bold)
       Text("Local draft • Editing steps won’t run them.").foregroundStyle(.secondary)
       if let d = Binding($equipment) {
         deviceForm(d)
@@ -40,7 +41,7 @@ struct Editor: View {
             Section {
               TextField("Activity name", text: $plan.name)
               Stepper("Display order   \(plan.order)", value: $plan.order, in: 1...99)
-              Text("Lower numbers appear first.").font(.caption).foregroundStyle(.secondary)
+              Text("Lower numbers appear first.").interfaceFont(.caption).foregroundStyle(.secondary)
             }
             Section("Included devices") {
               ForEach(s.devices) { d in
@@ -59,7 +60,7 @@ struct Editor: View {
                       })
                   ).disabled(required)
                   if required {
-                    Text("Used in sequence").font(.caption).foregroundStyle(.secondary)
+                    Text("Used in sequence").interfaceFont(.caption).foregroundStyle(.secondary)
                   }
                 }
               }
@@ -85,7 +86,7 @@ struct Editor: View {
           .keyboardShortcut("s").disabled(
             !dirty || !valid || !s.online || !s.admin || timingError != nil)
       }.disabled(s.busy)
-    }.disabled(s.busy).padding(24).frame(width: 674, height: 570)
+    }.disabled(s.busy).padding(24).interfaceSheet(width: 674, height: 570)
       .onAppear {
         s.message = nil
         switch draft {
@@ -147,6 +148,7 @@ struct Editor: View {
 }
 
 struct Steps: View {
+  @Environment(\.interfaceScale) private var scale
   @Binding var steps: [SequenceStep]
   @Binding var failure: String?
   let devices: [Device]
@@ -165,7 +167,7 @@ struct Steps: View {
               }
             }
           }
-        }.frame(width: 160).disabled(devices.isEmpty)
+        }.frame(width: 160 * scale.text).disabled(devices.isEmpty)
         Button("Add delay", systemImage: "timer") {
           do { steps.append(try SequenceStep(delay: 500)) } catch {
             failure = error.localizedDescription
@@ -183,10 +185,10 @@ struct Steps: View {
       ScrollView {
         ForEach(Array(steps.enumerated()), id: \.offset) { i, item in
           HStack(spacing: 10) {
-            Text("\(i+1)").foregroundStyle(.secondary).frame(width: 20)
+            Text("\(i+1)").foregroundStyle(.secondary).frame(width: 20 * scale.text)
             VStack(alignment: .leading) {
               Text(item.title).fontWeight(.medium)
-              Text(item.detail(devices)).font(.caption).foregroundStyle(.secondary)
+              Text(item.detail(devices)).interfaceFont(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if item.type == "Delay" || item.type == "Command" || item.type == "BTCommand" {
@@ -208,7 +210,7 @@ struct Steps: View {
   }
   func timing(_ i: Int, _ item: SequenceStep, _ hold: Bool) -> some View {
     VStack(alignment: .leading) {
-      Text(hold ? "Hold" : "Delay").font(.caption)
+      Text(hold ? "Hold" : "Delay").interfaceFont(.caption)
       TextField(
         "",
         value: Binding(
@@ -221,7 +223,7 @@ struct Steps: View {
               failure = nil
             } catch { failure = error.localizedDescription }
           }), format: .number.grouping(.never)
-      ).textFieldStyle(.roundedBorder).frame(width: 70)
+      ).textFieldStyle(.roundedBorder).frame(width: 70 * scale.text)
     }
   }
 }

@@ -16,6 +16,7 @@ private enum Page: String {
 }
 
 public struct DeviceLibraryView: View {
+  @Environment(\.interfaceScale) private var scale
   private let hub: LibraryHub
   private let readyWare: (any ReadyWareCatalog)?
   @State private var finderQuery = ""
@@ -80,13 +81,13 @@ public struct DeviceLibraryView: View {
       }.foregroundColor(accent).padding(.horizontal, 22).frame(minHeight: 46)
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
-          Text(page.rawValue).font(.largeTitle.bold())
+          Text(page.rawValue).interfaceFont(.largeTitle, .bold)
           if cached && [.brands, .models, .commands, .review].contains(page) {
             Label(
               "Using cached archive data. Reopen the archive online to check for newer codes.",
               systemImage: "wifi.slash"
             )
-            .font(.callout).foregroundColor(gold)
+            .interfaceFont(.callout).foregroundColor(gold)
           }
           switch page {
           case .start: landing
@@ -110,7 +111,7 @@ public struct DeviceLibraryView: View {
         footer.padding(.horizontal, 20).padding(.bottom, 14)
       }
     }
-    .frame(maxWidth: 680, maxHeight: .infinity)
+    .frame(maxWidth: scale(680), maxHeight: .infinity)
     .frame(maxWidth: .infinity)
     .background(ink.ignoresSafeArea())
     .foregroundColor(.white).tint(accent).buttonStyle(.plain)
@@ -210,8 +211,8 @@ public struct DeviceLibraryView: View {
           Image(systemName: "av.remote")
           Spacer()
           Image(systemName: "waveform")
-        }.font(.title).foregroundColor(accent)
-        Text("Find your remote").font(.title.bold())
+        }.interfaceFont(.title).foregroundColor(accent)
+        Text("Find your remote").interfaceFont(.title, .bold)
         hint("Choose a source, preview its infrared buttons and decide where to use them.")
       }.padding(21).background(
         LinearGradient(
@@ -334,7 +335,7 @@ public struct DeviceLibraryView: View {
 
   @ViewBuilder private var finder: some View {
     HStack {
-      Label("READYWARE", systemImage: "waveform").font(.headline).foregroundColor(gold)
+      Label("READYWARE", systemImage: "waveform").interfaceFont(.headline).foregroundColor(gold)
       Spacer()
       Link("readyware.net ↗", destination: URL(string: "https://readyware.net/")!)
     }
@@ -410,7 +411,7 @@ public struct DeviceLibraryView: View {
         action: searchFinder)
     case .found(let matches):
       if matches.isEmpty {
-        Label("No matching IR remotes", systemImage: "magnifyingglass").font(.headline)
+        Label("No matching IR remotes", systemImage: "magnifyingglass").interfaceFont(.headline)
         hint("Check the model number or try just the brand.")
       } else {
         caption("\(matches.count) \(matches.count == 1 ? "MATCH" : "MATCHES") · INFRARED")
@@ -444,7 +445,7 @@ public struct DeviceLibraryView: View {
 
   @ViewBuilder private var update: some View {
     if let item = updating {
-      Text(item.name).font(.title2.bold()).foregroundColor(accent)
+      Text(item.name).interfaceFont(.title2, .bold).foregroundColor(accent)
       hint("\(item.codes.count) saved buttons · Device #\(item.id)")
       tile(
         "Check Harmony archive", "Search the latest index by brand and model",
@@ -490,7 +491,7 @@ public struct DeviceLibraryView: View {
     return Group {
       hint(source)
       if let updating {
-        Label(updating.name, systemImage: "av.remote").font(.headline).foregroundColor(accent)
+        Label(updating.name, systemImage: "av.remote").interfaceFont(.headline).foregroundColor(accent)
       } else if !eligible.isEmpty {
         caption("SAVE TO")
         Menu {
@@ -527,7 +528,7 @@ public struct DeviceLibraryView: View {
         hint("Keeping \(overlap) matching buttons. Saved codes always take priority.")
         if !different.isEmpty {
           DisclosureGroup("\(different.count) codes differ") {
-            Text(different.map(\.name).joined(separator: " · ")).font(.callout)
+            Text(different.map(\.name).joined(separator: " · ")).interfaceFont(.callout)
           }
         }
       }
@@ -549,7 +550,7 @@ public struct DeviceLibraryView: View {
           } label: {
             HStack {
               mark(selected.contains(signal.name))
-              Text(signal.name).font(.callout).fixedSize(horizontal: false, vertical: true)
+              Text(signal.name).interfaceFont(.callout).fixedSize(horizontal: false, vertical: true)
               Spacer(minLength: 0)
             }.padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 48).background(
               card, in: RoundedRectangle(cornerRadius: 12))
@@ -574,7 +575,7 @@ public struct DeviceLibraryView: View {
   }
   private var activities: some View {
     Group {
-      Text(plan.target?.name ?? plan.name).font(.title2.bold()).foregroundColor(accent)
+      Text(plan.target?.name ?? plan.name).interfaceFont(.title2, .bold).foregroundColor(accent)
       hint(
         "Select the activities that should include this device. Power sequences and remote assignments stay as they are."
       )
@@ -593,7 +594,7 @@ public struct DeviceLibraryView: View {
           HStack(spacing: 14) {
             Image(systemName: activityIcon(scene.name)).foregroundColor(accent).frame(width: 24)
             VStack(alignment: .leading, spacing: 5) {
-              Text(scene.name).font(.headline)
+              Text(scene.name).interfaceFont(.headline)
               hint(
                 locked
                   ? "Required by sequence or number pad"
@@ -613,8 +614,8 @@ public struct DeviceLibraryView: View {
         systemName: page == .done
           ? "checkmark.circle.fill" : page == .stopped ? "exclamationmark.triangle" : "av.remote"
       )
-      .font(.largeTitle).foregroundColor(page == .stopped ? gold : accent)
-      Text(plan.target?.name ?? plan.name).font(.title.bold())
+      .interfaceFont(.largeTitle).foregroundColor(page == .stopped ? gold : accent)
+      Text(plan.target?.name ?? plan.name).interfaceFont(.title, .bold)
       hint(source)
       if page == .stopped {
         Text(failure).foregroundColor(gold)
@@ -674,15 +675,15 @@ public struct DeviceLibraryView: View {
   }
 
   private func hint(_ text: String) -> some View {
-    Text(text).font(.subheadline).foregroundColor(.white.opacity(0.74)).fixedSize(
+    Text(text).interfaceFont(.subheadline).foregroundColor(.white.opacity(0.74)).fixedSize(
       horizontal: false, vertical: true)
   }
   private func caption(_ text: String) -> some View {
-    Text(text).font(.caption.bold()).tracking(1.3).foregroundColor(accent)
+    Text(text).tracking(1.3).interfaceFont(.caption, .bold).foregroundColor(accent)
   }
   private func mark(_ checked: Bool) -> some View {
     Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-      .font(.title3).foregroundColor(checked ? accent : .secondary).accessibilityLabel(
+      .interfaceFont(.title3).foregroundColor(checked ? accent : .secondary).accessibilityLabel(
         checked ? "Included" : "Excluded")
   }
   private func tile(
@@ -690,10 +691,10 @@ public struct DeviceLibraryView: View {
   ) -> some View {
     Button(action: action) {
       HStack(spacing: 14) {
-        Image(systemName: symbol).font(.title3).foregroundColor(color).frame(width: 44, height: 44)
+        Image(systemName: symbol).interfaceFont(.title3).foregroundColor(color).frame(width: 44, height: 44)
           .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
         VStack(alignment: .leading, spacing: 5) {
-          Text(title).font(.headline)
+          Text(title).interfaceFont(.headline)
           hint(info)
         }
         Spacer(minLength: 1)
@@ -704,7 +705,7 @@ public struct DeviceLibraryView: View {
   }
   private func primary(_ text: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Text(text).font(.headline).foregroundColor(ink).frame(maxWidth: .infinity, minHeight: 50)
+      Text(text).interfaceFont(.headline).foregroundColor(ink).frame(maxWidth: .infinity, minHeight: 50)
         .background(accent, in: RoundedRectangle(cornerRadius: 16))
     }
   }

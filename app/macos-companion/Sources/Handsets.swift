@@ -54,12 +54,6 @@ struct Photo: Decodable {
         ][k] ?? ""]
   }
 }
-enum HandsetSize: String, CaseIterable {
-  case fit = "Fit"
-  case small = "Small"
-  case medium = "Medium"
-  case large = "Large"
-}
 /// Photo height and column count for the handset cards, all in points.
 struct HandsetLayout: Equatable {
   static let spacing: CGFloat = 18
@@ -76,7 +70,7 @@ struct HandsetLayout: Equatable {
 
   /// `space` is the room for the whole grid. Fit picks the tallest photo that shows every
   /// card without scrolling, and scrolls once that would be smaller than the minimum.
-  init(_ size: HandsetSize, count: Int, in space: CGSize) {
+  init(_ size: DisplaySize, count: Int, in space: CGSize, controls: CGFloat = 0) {
     let count = max(1, count)
     func across(_ card: CGFloat) -> Int {
       min(count, max(1, Int((space.width + Self.spacing) / (card + Self.spacing))))
@@ -85,7 +79,7 @@ struct HandsetLayout: Equatable {
       let card = Self.card(photo)
       let rows = CGFloat((count + across(card) - 1) / across(card))
       return card <= space.width
-        && rows * (photo + Self.chrome(photo) + Self.spacing) - Self.spacing <= space.height
+        && rows * (photo + Self.chrome(photo) + controls + Self.spacing) - Self.spacing <= space.height
     }
     switch size {
     case .small: photo = Self.heights.lowerBound
@@ -100,8 +94,9 @@ struct HandsetLayout: Equatable {
   }
 }
 struct Handsets: View {
+  @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
-  @AppStorage("handsetSize") private var size = HandsetSize.fit
+  @AppStorage("displaySize") private var size = DisplaySize.fit
   @State private var header: CGFloat = 0
   @State private var footer: CGFloat = 0
   #if HNG_INPUT
@@ -115,7 +110,8 @@ struct Handsets: View {
         size, count: cards,
         in: CGSize(
           width: window.size.width - 56,
-          height: window.size.height - 56 - header - footer - 2 * HandsetLayout.spacing))
+          height: window.size.height - 56 - header - footer - 2 * HandsetLayout.spacing),
+        controls: scale.controlGrowth)
       ScrollView {
         VStack(alignment: .leading, spacing: HandsetLayout.spacing) {
           heading.onGeometryChange(for: CGFloat.self, of: \.size.height) { header = $0 }
@@ -178,7 +174,7 @@ struct Handsets: View {
             }
             return try await item.hub.mapperRequest(route, slot: item.id, payload: body)
           }, close: { target = nil }
-        ).frame(width: 840, height: 665)
+        ).interfaceSheet(width: 840, height: 665)
       }
     #endif
     .alert("Pair a PS3 remote with this Hub?", isPresented: $confirm) {
@@ -192,13 +188,9 @@ struct Handsets: View {
   private var heading: some View {
     VStack(alignment: .leading, spacing: HandsetLayout.spacing) {
       HStack(spacing: 14) {
-        Text("Handsets").font(.largeTitle.bold())
+        Text("Handsets").interfaceFont(.largeTitle, .bold)
         Spacer()
         if s.admin {
-          Picker("Size", selection: $size) {
-            ForEach(HandsetSize.allCases, id: \.self) { Text($0.rawValue) }
-          }.pickerStyle(.segmented).fixedSize()
-            .help("Fit scales the remotes with the window.")
           #if HNG_INPUT
             if let api = s.api {
               Button("Add Harmony remote…") {
@@ -224,9 +216,9 @@ struct Handsets: View {
   @ViewBuilder private var pairing: some View {
     if let bt = s.bluetooth, !bt.paired {
       HStack(spacing: 18) {
-        product("ps3-bd").resizable().scaledToFit().frame(height: 92)
+        product("ps3-bd").resizable().scaledToFit().frame(height: 92 * scale.text)
         VStack(alignment: .leading, spacing: 6) {
-          Text("PS3 Blu-ray remote").font(.headline)
+          Text("PS3 Blu-ray remote").interfaceFont(.headline)
           Text(
             bt.enabled
               ? "Hold START and ENTER until the light blinks. Keep holding while pairing."
@@ -256,14 +248,14 @@ struct Handsets: View {
       Text(detail).font(.system(size: min(17, layout.text))).foregroundStyle(.secondary)
         .lineLimit(1).minimumScaleFactor(0.7)
       if let p = Photo.all[asset] {
-        let scale = layout.photo / p.height
+        let zoom = layout.photo / p.height
         let dot = 13 * layout.photo / HandsetLayout.heights.lowerBound
         product(asset).resizable().interpolation(.high).frame(
-          width: p.width * scale, height: layout.photo
+          width: p.width * zoom, height: layout.photo
         ).overlay(alignment: .topLeading) {
           if let xy = p.position(key) {
             Circle().fill(ice.opacity(0.45)).stroke(ice, lineWidth: 2).frame(width: dot, height: dot)
-              .shadow(color: ice, radius: dot / 2.6).position(x: xy[0] * scale, y: xy[1] * scale)
+              .shadow(color: ice, radius: dot / 2.6).position(x: xy[0] * zoom, y: xy[1] * zoom)
           }
         }
       } else {

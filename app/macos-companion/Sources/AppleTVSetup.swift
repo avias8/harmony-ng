@@ -1,5 +1,6 @@
 #if HNG_INPUT
 import AppleHubKit
+import DeviceLibrary
 import SwiftUI
 
 /// The local Rust planner owns plugin compatibility, merging and readback. The native
@@ -198,6 +199,7 @@ struct AppleTVSetup: View {
   let hubName: String
   @State private var setup: TelevisionSetup
   @State private var confirming = false
+  @Environment(\.interfaceScale) private var scale
   @MainActor init(hubName: String, exchange: @escaping TelevisionSetup.Exchange) {
     self.hubName = hubName
     _setup = State(initialValue: TelevisionSetup(exchange: exchange))
@@ -206,10 +208,10 @@ struct AppleTVSetup: View {
     @Bindable var setup = setup
     VStack(alignment: .leading, spacing: 18) {
       HStack(spacing: 14) {
-        Image(systemName: "appletv.fill").font(.system(size: 32)).foregroundStyle(.cyan)
-          .frame(width: 60, height: 60).background(.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+        Image(systemName: "appletv.fill").font(.system(size: 32 * scale.text)).foregroundStyle(.cyan)
+          .frame(width: 60 * scale.text, height: 60 * scale.text).background(.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
         VStack(alignment: .leading, spacing: 4) {
-          Text("Apple TV").font(.title.bold())
+          Text("Apple TV").interfaceFont(.title, .bold)
           Label(hubName, systemImage: "house").foregroundStyle(.secondary)
         }
         Spacer()
@@ -222,7 +224,7 @@ struct AppleTVSetup: View {
           case .loading: Text("Checking your devices…")
           case .address:
             if !setup.saved.isEmpty {
-              Text("Already paired").font(.headline)
+              Text("Already paired").interfaceFont(.headline)
               ForEach(setup.saved, id: \.self) { saved in
                 Button { setup.use(saved) } label: {
                   HStack {
@@ -234,20 +236,20 @@ struct AppleTVSetup: View {
                 }
               }
             }
-            Text("Pair over Wi-Fi").font(.headline)
+            Text("Pair over Wi-Fi").interfaceFont(.headline)
             Text("Wake your Apple TV and enter its network address from Settings → Network.")
             Grid(alignment: .leading, verticalSpacing: 10) {
               GridRow { Text("Address"); TextField("IP address or host name", text: $setup.host) }
               GridRow { Text("Port"); TextField("Automatic", text: $setup.port) }
             }.textFieldStyle(.roundedBorder)
           case .code:
-            Text("Enter the four digits shown on Apple TV").font(.headline)
+            Text("Enter the four digits shown on Apple TV").interfaceFont(.headline)
             SecureField("Pairing code", text: $setup.pin)
-              .font(.title.monospacedDigit()).textFieldStyle(.roundedBorder).frame(width: 170)
+              .interfaceFont(.title).monospacedDigit().textFieldStyle(.roundedBorder).frame(width: 170 * scale.text)
               .accessibilityLabel("Four-digit Apple TV pairing code")
             Text(setup.host).foregroundStyle(.secondary)
           case .review:
-            Text("Choose how Apple TV appears").font(.headline)
+            Text("Choose how Apple TV appears").interfaceFont(.headline)
             Text(setup.host).foregroundStyle(.secondary)
             ForEach(setup.options.indices, id: \.self) { i in
               let option = setup.options[i]
@@ -268,7 +270,7 @@ struct AppleTVSetup: View {
             }
           case .done:
             Label("Apple TV verified on \(hubName)", systemImage: "checkmark.circle.fill")
-              .font(.headline).foregroundStyle(.green)
+              .interfaceFont(.headline).foregroundStyle(.green)
             Text("Open Devices to control it or add it to an activity.")
           case .interrupted: EmptyView()
           }
@@ -296,7 +298,7 @@ struct AppleTVSetup: View {
           }
         }.keyboardShortcut(.defaultAction)
       }
-    }.padding(24).frame(width: 530,height: 475).disabled(setup.busy).interactiveDismissDisabled(setup.busy)
+    }.padding(24).interfaceSheet(width: 530, height: 475).disabled(setup.busy).interactiveDismissDisabled(setup.busy)
       .task { await setup.load() }
       .alert(setup.choice?.title ?? "Save Apple TV", isPresented: $confirming) {
         Button("Cancel", role: .cancel) {}

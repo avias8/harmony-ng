@@ -1,4 +1,5 @@
 import AppleHubKit
+import DeviceLibrary
 import SwiftUI
 
 struct Off: View {
@@ -9,29 +10,29 @@ struct Off: View {
   }
 }
 struct Idle: View {
+  @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
-        Text(s.current?.transitioning == true ? "Switching activities…" : "Everything’s off").font(
-          .largeTitle.bold())
+        Text(s.current?.transitioning == true ? "Switching activities…" : "Everything’s off").interfaceFont(.largeTitle, .bold)
         Text(
           s.current?.transitioning == true
             ? s.progress : "Choose an activity to see its remote and setup."
         ).foregroundStyle(.secondary)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 206), spacing: 16)], spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: scale(206)), spacing: 16)], spacing: 16) {
           ForEach(s.activities) { a in
             Button {
               s.selection = .activity(a.id)
             } label: {
               VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: activityIcon(a.name)).font(.largeTitle).foregroundStyle(ice)
+                Image(systemName: activityIcon(a.name)).interfaceFont(.largeTitle).foregroundStyle(ice)
                 HStack {
-                  Text(a.name).font(.title3.bold())
+                  Text(a.name).interfaceFont(.title3, .bold)
                   Spacer()
                   Image(systemName: "chevron.right")
                 }
-              }.padding(22).foregroundStyle(.white).background(
+              }.padding(scale(22)).foregroundStyle(.white).background(
                 ink.gradient, in: RoundedRectangle(cornerRadius: 18))
             }.buttonStyle(.plain)
           }
@@ -41,6 +42,7 @@ struct Idle: View {
   }
 }
 struct Console: View {
+  @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
   let activity: Activity?
   let device: Device?
@@ -56,7 +58,7 @@ struct Console: View {
       VStack(alignment: .leading, spacing: 24) {
         HStack(spacing: 12) {
           VStack(alignment: .leading, spacing: 6) {
-            Text(device?.name ?? activity?.name ?? "").font(.largeTitle.bold())
+            Text(device?.name ?? activity?.name ?? "").interfaceFont(.largeTitle, .bold)
             if let d = device {
               Text(
                 [d.manufacturer, d.model, d.type, s.reported[d.id] ?? ""].filter { !$0.isEmpty }
@@ -80,7 +82,7 @@ struct Console: View {
           } else if running {
             Off()
           }
-        }.controlSize(.large)
+        }.controlSize(scale.text >= 1.3 ? .extraLarge : .large)
         if s.current?.transitioning == true {
           HStack {
             ProgressView().controlSize(.small)
@@ -90,7 +92,7 @@ struct Console: View {
         HStack(alignment: .top, spacing: 22) {
           VStack(spacing: 18) {
             HStack {
-              Text("Remote").font(.title3.bold())
+              Text("Remote").interfaceFont(.title3, .bold)
               Spacer()
               Text(
                 device != nil ? "Direct" : s.mappedSlot.map { "Handset slot \($0)" } ?? "Automatic"
@@ -102,22 +104,22 @@ struct Console: View {
               device == nil && !running
                 ? "Start this activity to enable controls."
                 : s.feedback.isEmpty ? "Click a key or focus the pad to use arrows." : s.feedback
-            ).font(.callout).foregroundStyle(ice).lineLimit(1)
-          }.padding(22).frame(width: 358).background(
+            ).interfaceFont(.callout).foregroundStyle(ice).lineLimit(1)
+          }.padding(scale(22)).frame(width: scale(358)).background(
             LinearGradient(
               colors: [Color(red: 0.12, green: 0.19, blue: 0.29), ink], startPoint: .topLeading,
               endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 24)
           ).environment(\.colorScheme, .dark)
           VStack(alignment: .leading, spacing: 16) {
             if let device {
-              Text("Used in").font(.title3.bold())
+              Text("Used in").interfaceFont(.title3, .bold)
               let uses = s.activities.filter {
                 $0.deviceIDs.contains(device.id) || $0.settings?.requiresDevice(device.id) == true
               }
               if uses.isEmpty { Text("No activities").foregroundStyle(.secondary) }
               ForEach(uses) { a in link(a.name, activityIcon(a.name), "", .activity(a.id)) }
               Divider()
-              Text("Send a command").font(.title3.bold())
+              Text("Send a command").interfaceFont(.title3, .bold)
               TextField("Find a command", text: $filter).textFieldStyle(.roundedBorder)
               LazyVStack(spacing: 6) {
                 ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, c in
@@ -129,7 +131,7 @@ struct Console: View {
                         VStack(alignment: .leading) {
                           Text(c.name)
                           if !c.detail.isEmpty {
-                            Text(c.detail).font(.caption).foregroundStyle(.secondary)
+                            Text(c.detail).interfaceFont(.caption).foregroundStyle(.secondary)
                           }
                         }
                         Spacer()
@@ -140,7 +142,7 @@ struct Console: View {
                 }
               }
             } else if let activity {
-              Text("Devices").font(.title3.bold())
+              Text("Devices").interfaceFont(.title3, .bold)
               ForEach(targets) { d in
                 link(
                   d.name, deviceIcon(d.name + d.type),
@@ -149,7 +151,7 @@ struct Console: View {
               }
               Divider()
               if let settings = activity.settings {
-                Text("Sequence preview").font(.title3.bold())
+                Text("Sequence preview").interfaceFont(.title3, .bold)
                 Picker("Sequence", selection: $showSteps) {
                   Text("Start").tag(false)
                   Text("Stop").tag(true)
@@ -159,12 +161,12 @@ struct Console: View {
                 ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                   HStack(spacing: 12) {
                     Text("\(i+1)").monospacedDigit().foregroundStyle(.secondary).frame(
-                      width: 24, height: 24
+                      width: 24 * scale.text, height: 24 * scale.text
                     ).background(.quaternary, in: Circle())
                     VStack(alignment: .leading, spacing: 3) {
                       Text(step.title).fontWeight(.medium)
                       if !step.detail(s.devices).isEmpty {
-                        Text(step.detail(s.devices)).font(.callout).foregroundStyle(.secondary)
+                        Text(step.detail(s.devices)).interfaceFont(.callout).foregroundStyle(.secondary)
                       }
                     }
                   }
@@ -173,7 +175,7 @@ struct Console: View {
             }
           }.frame(maxWidth: .infinity, alignment: .leading)
         }
-      }.padding(28).frame(maxWidth: 990)
+      }.padding(28).frame(maxWidth: scale(990))
     }.onAppear { s.feedback = "" }
   }
   func link(_ name: String, _ icon: String, _ sub: String, _ page: Page) -> some View {
@@ -181,10 +183,10 @@ struct Console: View {
       s.selection = page
     } label: {
       HStack(spacing: 12) {
-        Image(systemName: icon).foregroundStyle(Color.accentColor).font(.title2).frame(width: 28)
+        Image(systemName: icon).foregroundStyle(Color.accentColor).interfaceFont(.title2).frame(width: 28 * scale.text)
         VStack(alignment: .leading, spacing: 3) {
           Text(name).fontWeight(.medium)
-          if !sub.isEmpty { Text(sub).font(.callout).foregroundStyle(.secondary) }
+          if !sub.isEmpty { Text(sub).interfaceFont(.callout).foregroundStyle(.secondary) }
         }
         Spacer()
         Image(systemName: "chevron.right").foregroundStyle(.secondary)
@@ -206,6 +208,7 @@ extension SequenceStep {
   }
 }
 struct Pad: View {
+  @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
   let activity: Activity?
   let device: Device?
@@ -229,12 +232,12 @@ struct Pad: View {
     } label: {
       Group {
         if icon == "OK" {
-          Text("OK").fontWeight(.bold)
+          Text("OK").font(.system(size: scale(13), weight: .bold))
         } else {
-          Image(systemName: icon).font(.system(size: 17, weight: .medium))
+          Image(systemName: icon).font(.system(size: scale(17), weight: .medium))
         }
       }
-      .frame(width: size, height: size).foregroundStyle(icon == "OK" ? ink : Color.white)
+      .frame(width: scale(size), height: scale(size)).foregroundStyle(icon == "OK" ? ink : Color.white)
       .background(icon == "OK" || lit ? ice : Color.white.opacity(0.07), in: Circle())
     }.buttonStyle(KeyStyle()).disabled(cmd == nil || !enabled).opacity(
       cmd == nil ? 0.26 : enabled ? 1 : 0.6
@@ -245,15 +248,15 @@ struct Pad: View {
         } ?? "Unassigned")
   }
   var body: some View {
-    VStack(spacing: 22) {
-      HStack(spacing: 18) {
+    VStack(spacing: scale(22)) {
+      HStack(spacing: scale(18)) {
         key("Back", "arrow.uturn.left")
         key("Home", "house")
         key("Menu", "line.3.horizontal")
         key("Guide", "list.bullet.rectangle")
         key("Info", "info")
       }
-      HStack(spacing: 13) {
+      HStack(spacing: scale(13)) {
         rocker(true)
         ZStack {
           Circle().fill(.white.opacity(0.055)).overlay(Circle().stroke(.white.opacity(0.12)))
@@ -268,16 +271,16 @@ struct Pad: View {
             key("DirectionRight", "chevron.right")
           }
           key("Select", "OK", 58)
-        }.frame(width: 166, height: 166)
+        }.frame(width: scale(166), height: scale(166))
         rocker(false)
       }
-      HStack(spacing: 10) {
+      HStack(spacing: scale(10)) {
         key("Rewind", "backward.fill")
         key("Pause", "pause.fill")
         key(binding("Play") == nil ? "PlayPause" : "Play", "play.fill", 54)
         key("Stop", "stop.fill")
         key("FastForward", "forward.fill")
-      }.padding(7).background(.black.opacity(0.19), in: Capsule())
+      }.padding(scale(7)).background(.black.opacity(0.19), in: Capsule())
     }.focusable().focusEffectDisabled().focused($focused).overlay {
       RoundedRectangle(cornerRadius: 18).stroke(ice.opacity(focused ? 0.35 : 0), lineWidth: 1)
         .padding(-6).allowsHitTesting(false)
@@ -296,12 +299,12 @@ struct Pad: View {
     }
   }
   func rocker(_ vol: Bool) -> some View {
-    VStack(spacing: 5) {
+    VStack(spacing: scale(5)) {
       key(vol ? "VolumeUp" : "ChannelUp", "plus")
-      Text(vol ? "VOL" : "CH").font(.caption.bold()).foregroundStyle(ice)
+      Text(vol ? "VOL" : "CH").interfaceFont(.caption, .bold).foregroundStyle(ice)
       key(vol ? "VolumeMute" : "Exit", vol ? "speaker.slash" : "rectangle.portrait.and.arrow.right")
       key(vol ? "VolumeDown" : "ChannelDown", "minus")
-    }.padding(5).background(.black.opacity(0.18), in: Capsule())
+    }.padding(scale(5)).background(.black.opacity(0.18), in: Capsule())
   }
 }
 struct KeyStyle: ButtonStyle {

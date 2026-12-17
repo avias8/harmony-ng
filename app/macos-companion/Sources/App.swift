@@ -7,7 +7,7 @@ import SwiftUI
   @Environment(\.openWindow) var open
   var body: some Scene {
     Window("Harmony-NG Companion", id: "main") {
-      Root().environment(s).frame(minWidth: 920, minHeight: 620)
+      Root().environment(s).scaled().frame(minWidth: 920, minHeight: 620)
         .onAppear {
           NSApp.setActivationPolicy(.regular)
           NSApp.activate(ignoringOtherApps: true)
@@ -22,6 +22,7 @@ import SwiftUI
             s.draft = .activity(nil)
           }.keyboardShortcut("n").disabled(!s.admin || !s.online || s.busy || s.draft != nil)
         }
+        CommandGroup(after: .toolbar) { SizePicker() }
         CommandMenu("Activities") {
           ActivityMenu(session: s)
         }
@@ -55,11 +56,12 @@ import SwiftUI
     }.menuBarExtraStyle(.menu)
 
     Window("Compact Remote", id: "mini") {
-      Mini().environment(s).fixedSize()
+      Mini().environment(s).scaled(compact: true).fixedSize()
     }.windowResizability(.contentSize).windowStyle(.hiddenTitleBar)
   }
 }
 struct Mini: View {
+  @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
   @Environment(\.openWindow) var open
   @State var pinned = true
@@ -75,18 +77,18 @@ struct Mini: View {
       }.padding(.trailing)
       if let a = s.active {
         HStack {
-          Text(a.name).font(.title2.bold()).lineLimit(1)
+          Text(a.name).interfaceFont(.title2, .bold).lineLimit(1)
           Spacer()
           Off()
         }.padding(.horizontal)
         Pad(activity: a, device: nil)
         Text(s.draft != nil ? "Editing • controls paused" : !s.online ? "Offline" : s.feedback)
-          .foregroundStyle(.secondary).frame(height: 18)
+          .foregroundStyle(.secondary).frame(height: 18 * scale.text)
       } else {
-        Text("Nothing playing").font(.title2)
+        Text("Nothing playing").interfaceFont(.title2)
         Button("Open Harmony-NG") { open(id: "main") }
       }
-    }.padding(12).frame(width: 336).background(ink).environment(\.colorScheme, .dark)
+    }.padding(12).frame(width: scale(336)).background(ink).environment(\.colorScheme, .dark)
       .background(WindowLevel(pinned: pinned))
   }
 }
@@ -100,6 +102,8 @@ struct WindowLevel: NSViewRepresentable {
 let ink = Color(red: 0.067, green: 0.099, blue: 0.16)
 let ice = Color(red: 0.36, green: 0.82, blue: 1)
 struct Root: View {
+  @Environment(\.interfaceScale) private var scale
+  @Environment(\.sidebarRowSize) private var sidebarRowSize
   #if HNG_INPUT
   @State private var shelf: Shelf?
   #endif
@@ -112,8 +116,8 @@ struct Root: View {
       if let hub = s.hub {
         NavigationSplitView {
           List(selection: $s.selection) {
-            Label("Live Remote", systemImage: "dot.radiowaves.left.and.right").tag(Page.live)
-            if s.admin { Label("Handsets", systemImage: "av.remote").tag(Page.handsets) }
+            Label("Live Remote", systemImage: "dot.radiowaves.left.and.right").interfaceFont(.body).tag(Page.live)
+            if s.admin { Label("Handsets", systemImage: "av.remote").interfaceFont(.body).tag(Page.handsets) }
             #if HNG_INPUT
             if s.admin {
               Button("Input plugins", systemImage:"av.remote.fill") { shelf = .inputs }.disabled(!s.canControl)
@@ -122,9 +126,9 @@ struct Root: View {
             Section("Activities") {
               ForEach(s.activities.filter { matches($0.name) }) { a in
                 HStack {
-                  Label(a.name, systemImage: activityIcon(a.name))
+                  Label(a.name, systemImage: activityIcon(a.name)).interfaceFont(.body)
                   Spacer()
-                  if s.active?.id == a.id { Circle().fill(.green).frame(width: 8) }
+                  if s.active?.id == a.id { Circle().fill(.green).frame(width: 8 * scale.text) }
                 }.tag(Page.activity(a.id))
               }
             }
@@ -141,10 +145,11 @@ struct Root: View {
               ForEach(
                 s.devices.filter { matches($0.name + " " + $0.model + " " + $0.manufacturer) }
               ) { d in
-                Label(d.name, systemImage: deviceIcon(d.name + d.type)).tag(Page.device(d.id))
+                Label(d.name, systemImage: deviceIcon(d.name + d.type)).interfaceFont(.body).tag(Page.device(d.id))
               }
             }
-          }.listStyle(.sidebar).searchable(
+          }.listStyle(.sidebar)
+          .environment(\.sidebarRowSize, scale.text >= 1.15 ? .large : sidebarRowSize).searchable(
             text: $s.search, placement: .sidebar, prompt: "Activities and devices"
           )
           .safeAreaInset(edge: .bottom) {
@@ -152,9 +157,9 @@ struct Root: View {
               Label(
                 s.admin ? "Administrator" : "Operator",
                 systemImage: s.online ? "checkmark.circle" : "wifi.slash"
-              ).font(.caption).foregroundStyle(.secondary)
+              ).interfaceFont(.caption).foregroundStyle(.secondary)
               Label(hub.ramLabel, systemImage: "memorychip")
-                .font(.caption).foregroundStyle(.secondary)
+                .interfaceFont(.caption).foregroundStyle(.secondary)
                 .help("Estimated from total usable memory reported by this Hub.")
               Menu {
                 if let policy = hub.policy { Text(policy.detail) }
@@ -165,7 +170,8 @@ struct Root: View {
               }.menuStyle(.borderlessButton).disabled(s.busy)
             }.padding()
           }
-          .navigationSplitViewColumnWidth(min: 195, ideal: 224, max: 300)
+          .navigationSplitViewColumnWidth(
+            min: 195 * scale.text, ideal: 224 * scale.text, max: 300 * scale.text)
         } detail: {
           VStack(spacing: 0) {
             if !s.online || s.message != nil { Banner() }
@@ -198,6 +204,8 @@ struct Root: View {
               Button("New Activity", systemImage: "plus") { s.draft = .activity(nil) }.disabled(
                 !s.online || s.busy)
             }
+            Menu("Size", systemImage: "textformat.size") { SizePicker().pickerStyle(.inline) }
+              .help("Choose how large everything appears.")
             Button("Compact Remote", systemImage: "pip.enter") { open(id: "mini") }
           }
         }
@@ -233,7 +241,7 @@ struct Root: View {
             }
           }, readyWare: catalog, close: { library = false }
         )
-        .frame(width: 560, height: 590)
+        .interfaceSheet(width: 560, height: 590)
       }
     }.sheet(item: $s.draft) { draft in Editor(draft: draft).interactiveDismissDisabled() }
   }
@@ -277,6 +285,7 @@ struct Banner: View {
   }
 }
 struct Connect: View {
+  @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
   @StateObject var discovery = HubDiscovery()
   @State private var account = HubLogin()
@@ -294,17 +303,17 @@ struct Connect: View {
     @Bindable var s = s
     HStack(spacing: 0) {
       VStack(spacing: 22) {
-        product("harmony-hub").resizable().scaledToFit().frame(width: 252).shadow(
+        product("harmony-hub").resizable().scaledToFit().frame(width: scale(252)).shadow(
           color: .black.opacity(0.4), radius: 16, y: 12)
-        Text("Harmony-NG").font(.system(size: 36, weight: .bold))
-        Text("Companion for Mac").font(.title3).foregroundStyle(ice)
+        Text("Harmony-NG").font(.system(size: 36 * scale.text, weight: .bold))
+        Text("Companion for Mac").interfaceFont(.title3).foregroundStyle(ice)
       }.frame(maxWidth: .infinity, maxHeight: .infinity).background(
         RadialGradient(
           colors: [Color(red: 0.12, green: 0.26, blue: 0.39), ink], center: .center, startRadius: 0,
-          endRadius: 360)
+          endRadius: scale(360))
       ).foregroundStyle(.white)
       VStack(alignment: .leading, spacing: 16) {
-        Text(s.login ? "Sign in to your Hub" : "Connect to a Hub").font(.largeTitle.bold())
+        Text(s.login ? "Sign in to your Hub" : "Connect to a Hub").interfaceFont(.largeTitle, .bold)
           .accessibilityAddTraits(.isHeader)
         if s.login {
           Text(s.address).textSelection(.enabled)
@@ -318,12 +327,12 @@ struct Connect: View {
             .textContentType(.username).autocorrectionDisabled()
             .onSubmit { passwordFocused = true }
           Text("Use admin or an email address. 1–63 letters, digits or _.@+-")
-            .font(.caption).foregroundStyle(HubLogin.validUsername(account.username) ? Color.secondary : Color.orange)
+            .interfaceFont(.caption).foregroundStyle(HubLogin.validUsername(account.username) ? Color.secondary : Color.orange)
           SecureField("Password", text: $account.password)
             .textContentType(.password).focused($passwordFocused)
             .onAppear { passwordFocused = true }
           Toggle("Remember this Mac", isOn: $remember)
-          Text("Keychain saves a revocable Hub token. Your password stays in Apple Passwords.").font(.caption)
+          Text("Keychain saves a revocable Hub token. Your password stays in Apple Passwords.").interfaceFont(.caption)
           HStack {
             Button("Back") {
               account = HubLogin()
@@ -342,7 +351,7 @@ struct Connect: View {
               s.address.isEmpty)
           }
           Divider()
-          Text("Nearby").font(.headline)
+          Text("Nearby").interfaceFont(.headline)
           if discovery.results.isEmpty { Text("Looking for Hubs…").foregroundStyle(.secondary) }
           ForEach(discovery.results.keys.sorted(), id: \.self) { key in
             if let host = discovery.results[key] {
@@ -350,35 +359,36 @@ struct Connect: View {
                 HStack {
                   VStack(alignment: .leading, spacing: 3) {
                     Text(key).fontWeight(.medium)
-                    Text(host).lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
+                    Text(host).lineLimit(1).truncationMode(.middle).interfaceFont(.caption).foregroundStyle(.secondary)
                   }
                   Spacer()
-                  Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
+                  Text(discovery.ramLabel(for: host)).interfaceFont(.caption).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
               }.buttonStyle(.plain)
             }
           }
           if !s.recent.isEmpty {
-            Text("Recent").font(.headline)
+            Text("Recent").interfaceFont(.headline)
             ScrollView {
               ForEach(s.recent, id: \.self) { host in
                 HStack {
                   Button(host) { connect(host) }.buttonStyle(.link).lineLimit(1).truncationMode(.middle)
-                  Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
+                  Text(discovery.ramLabel(for: host)).interfaceFont(.caption).foregroundStyle(.secondary)
                   Spacer()
                   Button("Forget") { s.forget(host) }
                 }
               }
-            }.frame(maxHeight: 150)
+            }.frame(maxHeight: scale(150))
           }
         }
         if !s.address.lowercased().hasPrefix("https://") {
           Label("HTTP is unencrypted. Use only on a trusted network.", systemImage: "lock.open")
-            .font(.callout).foregroundStyle(.secondary)
+            .interfaceFont(.callout).foregroundStyle(.secondary)
         }
         if s.busy { ProgressView().controlSize(.small) }
         if let msg = s.message { Text(msg).modifier(HubNotice()) }
-      }.frame(width: 386).padding(55).controlSize(.large).textFieldStyle(.roundedBorder).disabled(
+      }.frame(width: 386 * scale.text).padding(55).controlSize(
+        scale.text >= 1.3 ? .extraLarge : .large).textFieldStyle(.roundedBorder).disabled(
         s.busy)
     }.ignoresSafeArea().onAppear { if !s.ephemeral { discovery.start() } }.onDisappear {
       discovery.stop()
