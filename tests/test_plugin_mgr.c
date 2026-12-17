@@ -437,6 +437,26 @@ int main(void) {
             "\"repository\":\"" HARMONY_FORK_REPO_URL "\","
             "\"download_url\":\"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin.tar.gz\","
             "\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}";
+        /* so is the Matter one: only its platform's file name is accepted */
+#define MATTER_ENTRY(platform, file) "{\"id\":\"harmony-matter\",\"version\":\"0.3.1\",\"platform\":\"" platform "\"," \
+            "\"repository\":\"" HARMONY_FORK_REPO_URL "\"," \
+            "\"download_url\":\"https://github.com/avias8/harmony-matter/releases/download/v0.3.1/" file "\"," \
+            "\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}"
+        static const struct { const char *entry; int listed; } matter[] = {
+            { MATTER_ENTRY("v4", "harmony-matter.tar.gz"), 1 },
+            { MATTER_ENTRY("v4-time64", "harmony-matter-v4-time64.tar.gz"), 1 },
+            { MATTER_ENTRY("v4-time64", "harmony-matter.tar.gz"), 0 },
+            { MATTER_ENTRY("v4", "harmony-matter-v4-time64.tar.gz"), 0 },
+        };
+#undef MATTER_ENTRY
+        for (size_t i = 0; i < sizeof(matter) / sizeof(matter[0]); i++) {
+            char one[1024];
+            snprintf(one, sizeof(one), "[%s]", matter[i].entry);
+            write_file(RUN "/marketplace_cache.json", one, 0);
+            cJSON *only = plugin_mgr_get_marketplace_catalog(0);
+            assert(cJSON_GetArraySize(only) == matter[i].listed);
+            cJSON_Delete(only);
+        }
         char list[2400];
         snprintf(list, sizeof(list), "[%s,%s,%s,{\"id\":\"apple-tv\",\"repository\":\"" HARMONY_DEFAULT_REPO_URL
                  "\"},{\"id\":\"harmony-matter\"},{\"id\":\"community\"}]", apple, apple64, apple64_wrong);

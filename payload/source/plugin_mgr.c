@@ -2143,8 +2143,9 @@ static const char *fork_platform_format(const char *id, const char *platform) {
     if (!strcmp(id, "apple-tv"))
         return time64 ? "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin-v4-time64.tar.gz"
                       : "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin.tar.gz";
-    if (!strcmp(id, "harmony-matter") && !time64)
-        return "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter.tar.gz";
+    if (!strcmp(id, "harmony-matter"))
+        return time64 ? "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter-v4-time64.tar.gz"
+                      : "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter.tar.gz";
     return NULL;
 }
 
