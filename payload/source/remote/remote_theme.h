@@ -46,7 +46,7 @@ typedef enum { THEME_LAYOUT_LIST = 0, THEME_LAYOUT_GRID, THEME_LAYOUT_CAROUSEL }
 typedef struct {
     char name[32];             /* "classic", or the directory name under THEME_DIR */
     char label[24];            /* theme.json "name", shown in Settings */
-    char dir[64];              /* THEME_DIR "/<name>"; empty for Classic */
+    char dir[64];              /* asset directory, shared by palettes, empty for Classic */
     theme_palette_t pal;
     const font_aa_t *font_main;
     const font_aa_t *font_title;
@@ -56,6 +56,9 @@ typedef struct {
     const font_aa_t *font_main_xlarge;
     const font_aa_t *font_title_large;
     const font_aa_t *font_title_xlarge;
+    const font_aa_t *font_display;
+    bool icon_light;          /* subtle light sampled from the activity icon */
+    bool glass_controls;      /* flat field, polished keys and status strip */
     theme_layout_t layout;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on

@@ -180,17 +180,12 @@ static void draw_line(int y, const char *text, uint16_t color, const font_aa_t *
 }
 
 static void draw_bar(int y) {
-    int bar_w = FB_WIDTH - 24, pulse = 40;
-    int pos = (int)((get_monotonic_ms() / 15) % (uint64_t)(bar_w - pulse));
-    fb_draw_rect(12, y, bar_w, 8, RGB_CARD_BORDER);
-    fb_fill_rect(12 + pos, y, pulse, 8, RGB_CYAN);
+    ui_progress(y, -1, RGB_TEAL);
 }
 
 static void draw_box(int x, int y, int w, int h, const char *label, bool sel) {
-    fb_fill_rect(x, y, w, h, sel ? RGB_CARD_SEL : RGB_CARD);
-    if (sel) fb_draw_rect(x, y, w, h, RGB_TEAL);
-    int tw = fb_text_width_aa(label, &g_font_title);
-    fb_draw_text_aa(x + (w - tw) / 2, y + (h - 20) / 2, label, sel ? RGB_WHITE : RGB_TEXT_MUTED, &g_font_title);
+    ui_cell(x, y, w, h, sel, ui_panel_pressed(x, y, w, h));
+    ui_label(x + 4, y, w - 8, h, label, &g_font_title, RGB_WHITE, true);
 }
 
 static void pad_rect(int k, int *x, int *y) {  /* k: grid cell 0..11 */
@@ -206,7 +201,7 @@ static int cell_key(int cell) {  /* grid cell -> 0..9, 10 delete, 11 OK */
 void render_netpair(void) {
     pthread_mutex_lock(&s_np_lock);
     int y = UI_CONTENT_Y;
-    fb_fill_rect(0, y - 3, FB_WIDTH, FB_HEIGHT - y + 3, RGB_BG);
+    ui_clear_panel();
     fb_draw_text_aa(12, y + 8, tr(STR_NETPAIR_TITLE), RGB_WHITE, &g_font_title);
     if (s_np.device[0]) draw_line(y + 34, s_np.device, RGB_TEXT_MUTED, &g_font_main);
     fb_fill_rect(12, y + 56, FB_WIDTH - 24, 1, RGB_DIVIDER);

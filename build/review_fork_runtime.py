@@ -21,7 +21,7 @@ import tempfile
 import zipfile
 import zlib
 
-from package_fork_remote import check_fonts, FONT, require, THEMES
+from package_fork_remote import check_fonts, FONT, palette_names, require, THEMES
 
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "app/desktop"
@@ -96,9 +96,10 @@ def web_and_themes(hub, remote):
             and web["www/assets/remote_render.js"] and web["www/assets/remote_preview.js"],
             "Missing remote renderer")
     names = [theme["id"] for theme in json.loads(web["www/assets/themes/index.json"])]
-    require(sorted(names) == sorted(["classic", *THEMES]), "Wrong remote theme index")
+    themes = THEMES + palette_names(remote)
+    require(sorted(names) == sorted(["classic", *themes]), "Wrong remote theme index")
     keys = set()
-    for name in THEMES:
+    for name in themes:
         with tarfile.open(fileobj=io.BytesIO(web[f"www/assets/themes/{name}.tar"]), mode="r:") as tar:
             for item in tar:
                 if item.isdir():
@@ -112,11 +113,30 @@ def web_and_themes(hub, remote):
     return len(keys)
 
 
+def theme_additions(kind, palettes):
+    """Exact extra paths over the pinned legacy inventory, for local reviews only."""
+    if not palettes:
+        return set()
+    if kind == "hub":
+        return {f"www/assets/themes/{name}.tar" for name in palettes}
+    paths = {f"bin/themes/{name}/theme.json" for name in palettes}
+    icons = ROOT / "remote/themes/icons"
+    for name in THEMES:
+        paths.add(f"bin/themes/{name}/fonts/display.faa")
+        for group in ("controls", "settings", "categories"):
+            if group == "categories" and name != "light":
+                continue
+            paths.update(f"bin/themes/{name}/{group}/{svg.stem}.png" for svg in (icons / group).glob("*.svg"))
+    return paths
+
+
 def check_files(hub, remote, version, commit):
+    palettes = palette_names(remote)
     for kind, files, required, order, machine in (
             ("hub", hub, MIPS, 2, 8), ("remote", remote, ARM, 1, 40)):
         pins = json.loads((DESKTOP / f"assets/{kind}-files.json").read_bytes())
         expected = {name for name in pins if not HASHED.fullmatch(name)}
+        expected |= theme_additions(kind, palettes)
         if kind == "remote":
             expected |= {"bin/remote_bidi_v1", FONT}
         require({name for name in files if not HASHED.fullmatch(name)} == expected,

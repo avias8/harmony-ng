@@ -1,5 +1,6 @@
 """Package the v4 stock-kernel touchscreen build. USB includes two assets intentionally absent from RF."""
 from hashlib import sha256
+import json
 from pathlib import Path
 import re
 import struct
@@ -12,6 +13,9 @@ BASE_SHA = "7732c155efce19fc14114eba1985fb3ff0548bf010084a1b8f5420beb43e5f73"
 TOOLS = ("dropbear", "dropbearkey", "scp")
 SCRIPTS = ("rcS.local", "init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh")
 THEMES = ("colourful", "dark", "light")
+PALETTES = ("aurora", "dusk", "tide")
+PALETTE_FILES = {f"themes/{name}/theme.json" for name in PALETTES}
+THEME_DIRS = tuple(f"themes/{name}/" for name in THEMES)
 RADIO = ("remote_ui", "remote_sync")
 FONT = "bin/remote_fonts_v1.bin"
 
@@ -19,6 +23,20 @@ FONT = "bin/remote_fonts_v1.bin"
 def require(valid, why):
     if not valid:
         raise ValueError(why)
+
+
+def palette_names(files):
+    """Previous releases have only the three full themes. A palette set is atomic."""
+    if not any("bin/" + path in files for path in PALETTE_FILES):
+        return ()
+    for name in PALETTES:
+        path = f"bin/themes/{name}/theme.json"
+        require(path in files, "Missing palette " + name)
+        manifest = json.loads(files[path])
+        require(isinstance(manifest, dict) and manifest.get("assets") == "colourful"
+                and isinstance(manifest.get("palette"), dict), "Invalid shared palette " + name)
+    require("bin/themes/colourful/theme.json" in files, "Missing Colourful manifest")
+    return PALETTES
 
 
 def check_fonts(data):
@@ -72,7 +90,7 @@ def assemble(arm, base, ota, version):
             require(entry.isfile() and 0 < entry.size <= 2_000_000 and len(name) <= 98
                     and re.fullmatch(r"[-a-zA-Z0-9_./]+", name)
                     and not {"", ".", ".."}.intersection(name.split("/")), "Unsafe entry")
-            if name in RADIO or name.startswith(tuple(f"themes/{theme}/" for theme in THEMES)):
+            if name in RADIO or name in PALETTE_FILES or name.startswith(THEME_DIRS):
                 name = "bin/" + name
             else:
                 require(name in SCRIPTS, "Unexpected entry " + name)
@@ -81,6 +99,7 @@ def assemble(arm, base, ota, version):
     require(all(n in files for n in SCRIPTS), "Incomplete startup scripts")
     for theme in THEMES:
         require(any(n.startswith(f"bin/themes/{theme}/") for n in files), "Missing theme " + theme)
+    palette_names(files)
     for name in binaries:
         data = files.get("bin/" + name, b"")
         require(52 <= len(data) <= 2_000_000 and data[:6] == b"\x7fELF\x01\x01"

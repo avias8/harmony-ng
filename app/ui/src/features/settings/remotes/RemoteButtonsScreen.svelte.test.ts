@@ -1091,7 +1091,9 @@ describe('RemoteButtonsScreen', () => {
   });
 
   it('loads the screen renderer only when the preview is opened', async () => {
-    const { loadRenderer } = setup();
+    const { loadRenderer } = setup({
+      config: { theme: 'colourful', layout: 'list', font_size: 1, language_id: 1 },
+    });
     const preview: RemotePreviewModule = {
       loadHubRenderer: vi.fn(),
       writeRemoteConfig: vi.fn(),
@@ -1110,7 +1112,14 @@ describe('RemoteButtonsScreen', () => {
       expect(preview.render).toHaveBeenLastCalledWith(
         'wasm',
         expect.any(HTMLCanvasElement),
-        expect.objectContaining({ view: 'activities', active: '' }),
+        expect.objectContaining({
+          view: 'activities',
+          active: '',
+          theme: 'colourful',
+          layout: 'list',
+          fontSize: 'large',
+          language: 'de',
+        }),
       ),
     );
     // The screen follows the edited activity, until a view is picked in the bar.
@@ -1119,7 +1128,12 @@ describe('RemoteButtonsScreen', () => {
       expect(preview.render).toHaveBeenLastCalledWith(
         'wasm',
         expect.anything(),
-        expect.objectContaining({ view: 'commands', active: '100' }),
+        expect.objectContaining({
+          view: 'commands',
+          active: '100',
+          fontSize: 'large',
+          language: 'de',
+        }),
       ),
     );
     await userEvent.click(screen.getByRole('tab', { name: 'Devices' }));
