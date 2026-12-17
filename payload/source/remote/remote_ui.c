@@ -190,7 +190,14 @@ void render_header(void) {
     time_t now = ui_wall_time();
     struct tm *tm_info = localtime(&now);
     char time_str[16] = "12:00";
-    if (tm_info) strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
+    if (tm_info) {
+        if (g_clock_12h) {
+            int h12 = tm_info->tm_hour % 12;
+            snprintf(time_str, sizeof(time_str), "%d:%02d", h12 ? h12 : 12, tm_info->tm_min);
+        } else {
+            strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
+        }
+    }
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, hdr_font), HDR_Y, time_str, RGB_WHITE, hdr_font);
 
