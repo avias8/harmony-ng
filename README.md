@@ -2,7 +2,7 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Hub firmware 4.0.5](https://www.avivarma.ca/harmony-ng/firmware/) · [0.60.0 Release page](https://www.avivarma.ca/harmony-ng/release-0.60/) · [Downloads](#downloads) · [Companion apps](#companion-apps) · [Desktop Setup walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Setup downloads](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Hub firmware 4.0.8](https://www.avivarma.ca/harmony-ng/firmware/) · [0.60.0 Release page](https://www.avivarma.ca/harmony-ng/release-0.60/) · [Downloads](#downloads) · [Companion apps](#companion-apps) · [Desktop Setup walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Setup downloads](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
 ## Downloads
 
@@ -23,7 +23,7 @@ Use **Setup** for backups and installation. Use **Companion** for everyday contr
 
 **Android testers** can run the GPUI panel on a Quest 3 or a compatible Android device. These locally signed test APKs include the [4.0.3 test runtime](app/gpui-android/firmware/README.md). Physical Hub boot, installation and recovery remain unverified. The [original sample-only APKs](app/gpui-android/README.md) remain available separately.
 
-Read the [Setup requirements and USB warnings](#desktop-setup) and [end-to-end walkthrough](docs/DESKTOP_SETUP_GUIDE.md) before installing. Windows Setup **0.61.0**, Mac Setup **0.61.0 build 15**, and Linux Setup **0.61.0~preview1-1** (`x86_64` & `ARM64`) are pure-Rust unified end-to-end builds supporting stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup with checkpoint pause, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. Mac Setup and both Mac Companion 0.61.0 previews are universal, Developer ID signed and **notarized by Apple**. Setup installs Hub firmware 4.0.5.
+Read the [Setup requirements and USB warnings](#desktop-setup) and [end-to-end walkthrough](docs/DESKTOP_SETUP_GUIDE.md) before installing. Windows Setup **0.61.0**, Mac Setup **0.61.0 build 15**, and Linux Setup **0.61.0~preview1-1** (`x86_64` & `ARM64`) are pure-Rust unified end-to-end builds supporting stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup with checkpoint pause, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. Mac Setup and both Mac Companion 0.61.0 previews are universal, Developer ID signed and **notarized by Apple**. Setup installs Hub firmware 4.0.5; then update the Hub to the current **[4.0.8](https://github.com/avias8/harmony-ng/releases/tag/hub-v4.0.8)** from its web page ([step 7](docs/DESKTOP_SETUP_GUIDE.md#7-update-the-hub-to-408)). A **Harmony Pro 2400** Hub does its first install over Ethernet instead ([guide](docs/FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet)).
 
 [Upstream convergence tracker](#upstream-convergence-tracker-iranlharmony-ngmain) · [Mac and Apple release checklist](to-do.md)
 
@@ -189,7 +189,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 | Area | Upstream (`iranl/harmony-ng:main`) | Fork (`avias8/harmony-ng:main`) | Files |
 | --- | --- | --- | --- |
-| **Firmware Version** | `4.0.0` | `4.0.5` (desktop Setup bundles pinned `4.0.2` runtime) | [`VERSION`](VERSION), [`harmony_version.h`](payload/source/harmony_version.h), [`hub-version.txt`](app/desktop/assets/hub-version.txt) |
+| **Firmware Version** | `4.0.0` | `4.0.8` (desktop Setup installs `4.0.5`, then the Hub updates itself to `4.0.8`) | [`VERSION`](VERSION), [`harmony_version.h`](payload/source/harmony_version.h), [`hub-version.txt`](app/desktop/assets/hub-version.txt) |
 | **OTA Update URLs** | `iranl/harmony-ng/{ota4,ota-beta,ota4-time64,ota-beta-time64,ota-dev}` | `avias8/harmony-ng/*` **plus active rewrite**: `ota_source_normalize()`, `update.sh`, and web `update_source.js` rewrite any `iranl/harmony-ng/ota*` URL back to `avias8` | [`ota_source.h`](payload/source/ota_source.h), [`update.sh`](payload/scripts/update.sh), [`http_api_ota.c`](payload/source/http_api_ota.c), [`update_source.js`](frontend/src/utils/update_source.js) |
 | **OTA Signing Keys** | 2 upstream release Ed25519 keys + 1 dev key | **Single `avias8` release Ed25519 key** (`0x0d, 0xc6, ...`); `OTA_DEV_PUBKEYS` disabled | [`ota_keys.h`](payload/source/ota_keys.h), [`fork-ota.pub`](app/core/src/fork-ota.pub) |
 | **Release Tag Scheme** | `v<ver>` | `hub-v<ver>` (Hub OTA notices), `desktop-setup-<ver>` / `setup-v<ver>-rc.N` (Setup) | [`http_api_ota.c`](payload/source/http_api_ota.c), [`package_setup.py`](app/desktop/scripts/package_setup.py), [`upgrade_runtime.py`](app/desktop/scripts/upgrade_runtime.py) |
