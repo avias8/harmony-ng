@@ -150,6 +150,15 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
+    fn the_published_ps3_layout_places_every_button() {
+        let m = include_str!("../../../tests/fixtures/ps3-bd-remote/manifest.json");
+        let profile = Profile::parse(&serde_json::from_str(m).unwrap()).unwrap();
+        let layout = profile.layout.unwrap();
+        assert_eq!((layout.width, layout.height), (170, 690));
+        assert_eq!((profile.buttons.len(), layout.spots.len()), (51, 51));
+    }
+
+    #[test]
     fn a_layout_must_place_every_button_once_inside_the_photo() {
         let mut m = sample_ps3();
         assert_eq!(Profile::parse(&m).unwrap().layout, None);

@@ -200,7 +200,7 @@ def main():
             legacy = os.path.join(hub.data_dir, "plugins", remote)
             os.makedirs(legacy)
             Path(legacy, "manifest.json").write_text(
-                (Path(__file__).resolve().parents[1] / "plugins" / remote / "manifest.json").read_text())
+                manifest.read_text())
             st, res = hub.http_post("/api/plugins/action", {"id": remote, "action": "start"})
             st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
             check(st == 200, "a copy left by older firmware still pairs", str(res))
