@@ -185,10 +185,51 @@ int main(void) {
     dispatch_bd_button_event("left", 1);
     wait_requests(20);
     CHECK(!find_body("/api/ir-send", 7), "unassigned buttons never send a command");
+
+    /* "ps3:*" passthrough: a key with no binding of its own goes to the PlayStation 3 device by its
+     * code, holds included; a key bound on its own keeps its binding */
+    {
+        /* the input plugin's decoder, as the plugin manager publishes it: bt_bdr.c names the codes */
+        char path[512], text[8192];
+        const char *tail = strstr(__FILE__, "tests/test_bt_remote_live.c");
+        snprintf(path, sizeof(path), "%.*splugins/ps3-bd-remote/manifest.json", tail ? (int)(tail - __FILE__) : 0, __FILE__);
+        FILE *mf = fopen(path, "r");
+        size_t got = mf ? fread(text, 1, sizeof(text) - 1, mf) : 0;
+        if (mf) fclose(mf);
+        text[got] = '\0';
+        cJSON *m = cJSON_Parse(text);
+        remote_input_t p;
+        CHECK(m && remote_input_parse(m, &p), "ps3-bd-remote profile parses");
+        cJSON_Delete(m);
+        FILE *pf = fopen(BD_INPUT_PATH, "wb");
+        CHECK(pf && fwrite(&p, sizeof(p), 1, pf) == 1, "publish the input profile");
+        if (pf) fclose(pf);
+        CHECK(bt_bdr_button_code("left") == 0x57 && bt_bdr_button_code("nokey") == -1,
+              "the input plugin gives each button name its code");
+    }
+    cJSON_AddItemToObject(base, "ps3:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
+    dispatch_bd_button_event("left", 1);
+    dispatch_bd_button_event("left", 2);
+    dispatch_bd_button_event("left", 0);
+    dispatch_bd_button_event("home", 1);
+    dispatch_bd_button_event("nokey", 1);
+    wait_requests(28);
+    /* the shared map's "left" of the BD key above came first (its long-press wait) */
+    const char *pp = find_body("/api/ir-send", 8), *ph = find_body("/api/ir-send", 9),
+               *pr = find_body("/api/ir-send", 10);
+    CHECK(pp && strstr(pp, "\"deviceId\":\"9\"") && strstr(pp, "\"keyCode\":\"PS3:57\"") &&
+          strstr(pp, "\"action\":\"press\"") && !strstr(pp, "\"command\""),
+          "passthrough sends the key's own code to the PS3 device: %s", pp ? pp : "(none)");
+    CHECK(ph && strstr(ph, "\"action\":\"hold\"") && strstr(ph, "PS3:57") &&
+          pr && strstr(pr, "\"action\":\"release\"") && strstr(pr, "PS3:57"),
+          "passthrough holds and releases the same key");
+    CHECK(find_body("/api/activity-start", 1) && !find_body("/api/ir-send", 11),
+          "an own binding wins over the passthrough, and a key the input plugin lacks sends nothing");
     bt_remote_invalidate_map();
     shutdown(s_listen_fd, SHUT_RDWR);
     close(s_listen_fd);
     unlink(MAP_FILE);
+    unlink(BD_INPUT_PATH);
     if (s_fail) {
         printf("BLE remote live: FAILED\n");
         return 1;

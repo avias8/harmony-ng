@@ -7,7 +7,8 @@ Issue 294, hub_daemon's side of PIN pairing and the PS3 profile:
 - POST /api/bt-pairing-pin: a PIN is a string of 1 to 16 digits (a number, letters, 17 digits or
   nothing are 400); 503 while hub_btstack is not running; with it running "pin_reply <digits>"
   and {"cancel": true} "pin_cancel" are sent; a PIN while bt-status says no request waits is 409
-- a device command PS3:<hex> becomes PS3_DOWN / RELEASE / PS3 lines on the key pipe
+- a device command PS3:<hex> becomes PS3_DOWN / RELEASE / PS3 lines on the key pipe, also when
+  /api/ir-send names it by its keyCode (a BD remote key passed through)
 The daemon runs with --dry-run and a private socket for pairing acknowledgements. A short lived process
 named hub_btstack stands in for a running one (hub_daemon finds it in /proc).
 """
@@ -216,6 +217,18 @@ def main():
                     check("RELEASE\n" in lines, "PS release: RELEASE", repr(lines))
                     check("PS3 5C\n" in lines, "Triangle (ps3:5c) tap: PS3 5C", repr(lines))
                     check("PS3 5C\n" in lines and "KEY Bad\n" in lines, "PS3:5cx is no code: sent by name", repr(lines))
+                    # a BD remote key passed through by its code (6.2c): the device's command
+                    # with that code, holds included; a code it lacks is 404
+                    lines = ""
+                    for action in ("press", "release"):
+                        st, r = hub.http_post("/api/ir-send", {"deviceId": "3", "keyCode": "PS3:5C",
+                                                                "action": action, "live": True})
+                        check(st == 200, "keyCode PS3:5C %s found Triangle" % action, str((st, r)))
+                        lines += read_pipe(fd, 0.4) + (read_pipe(mock_fd, 0.05) if mock_fd is not None else "")
+                    check("PS3_DOWN 5C\n" in lines and "RELEASE\n" in lines, "passthrough by code: PS3_DOWN 5C, RELEASE",
+                          repr(lines))
+                    st, r = hub.http_post("/api/ir-send", {"deviceId": "3", "keyCode": "PS3:57"})
+                    check(st == 404, "a code the device has no command for: 404", str((st, r)))
                 finally:
                     os.close(fd)
                     os.unlink(PIPE)

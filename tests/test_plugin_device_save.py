@@ -161,41 +161,53 @@ def main():
 
     with HubHarness(port=PORT, extra_config_files={"users.json": USERS, "repositories.json": []}) as hub:
         remote = "ps3-bd-remote"
+        # The firmware ships no plugin: nothing installed, no "bundled" list, no restore
         st, data = hub.http_get("/api/plugins")
-        profile = next((p for p in data.get("plugins", []) if p["id"] == remote), {})
-        check(st == 200 and remote in data.get("bundled", []) and profile.get("kind") == "remote"
-              and profile.get("running") and "pid" not in profile and "device_definition" not in profile,
-              "bundled PS3 remote input is active without a process", str(profile))
+        check(st == 200 and "bundled" not in data and not any(p["id"] == remote for p in data.get("plugins", [])),
+              "no built-in PS3 remote plugin", str(data))
         with FakeBtstack():
+            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
+            check(st == 409 and "plugin" in str(res), "pair explains missing plugin", str(res))
+            st, res = hub.http_post("/api/plugins/install", {"bundled": remote})
+            check(st == 400 and "catalog" in str(res.get("error", "")), "old offline restore points to the catalog", str(res))
+            # The catalog's archive (the same manifest.json), including the checksum path
+            pack = Path(__file__).resolve().parents[1] / "plugins" / remote / "pack.py"
+            with tempfile.TemporaryDirectory() as out:
+                subprocess.run([sys.executable, str(pack), "--output", out], check=True)
+                archive = next(Path(out).glob("*.tar.gz")).read_bytes()
+            install = {"archive_base64": base64.b64encode(archive).decode("ascii"),
+                       "sha256": hashlib.sha256(archive).hexdigest()}
+            st, res = hub.http_post("/api/plugins/install", install)
+            check(st == 200, "verified data-only remote archive installs", str(res))
+            st, data = hub.http_get("/api/plugins")
+            profile = next((p for p in data.get("plugins", []) if p["id"] == remote), {})
+            check(profile.get("kind") == "remote" and profile.get("running") and "pid" not in profile
+                  and "device_definition" not in profile,
+                  "PS3 remote input is active without a process", str(profile))
+            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
+            check(st == 200, "PS3 pair route works with the installed plugin", str(res))
             st, res = hub.http_post("/api/plugins/action", {"id": remote, "action": "disable"})
             check(st == 200 and not res.get("running"), "remote plugin disabled", str(res))
             st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
-            check(st == 409 and "plugin" in str(res), "pair explains missing plugin", str(res))
+            check(st == 409 and "plugin" in str(res), "pair needs the plugin turned on", str(res))
             st, res = hub.http_post("/api/bt-bd-remote", {"action": "forget"})
             check(st == 200, "forget is available while disabled", str(res))
             st, res = hub.http_post("/api/plugins/uninstall", {"id": remote})
             check(st == 200, "remote plugin uninstalled", str(res))
-            for bad in ({"bundled": "unknown"}, {"bundled": remote, "dev": True}):
-                st, res = hub.http_post("/api/plugins/install", bad)
-                check(st == 400, "unknown or ambiguous bundled install rejected", str(res))
-            st, res = hub.http_post("/api/plugins/install", {"bundled": remote})
-            check(st == 200, "offline restore of remote plugin", str(res))
+            # An update from firmware that installed it on its own: the copy it left is a plain
+            # installed plugin, and pairing keeps working without a download
+            legacy = os.path.join(hub.data_dir, "plugins", remote)
+            os.makedirs(legacy)
+            Path(legacy, "manifest.json").write_text(
+                (Path(__file__).resolve().parents[1] / "plugins" / remote / "manifest.json").read_text())
+            st, res = hub.http_post("/api/plugins/action", {"id": remote, "action": "start"})
             st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
-            check(st == 200, "existing PS3 pair route works after restore", str(res))
-            # Exercise the actual distributable, including the checksum path.
-            pack = Path(__file__).resolve().parents[1] / "plugins" / remote / "pack.py"
-            with tempfile.TemporaryDirectory() as out:
-                subprocess.run([sys.executable, str(pack), "--output", out], check=True)
-                data = next(Path(out).glob("*.tar.gz")).read_bytes()
-            st, res = hub.http_post("/api/plugins/install", {
-                "archive_base64": base64.b64encode(data).decode("ascii"),
-                "sha256": hashlib.sha256(data).hexdigest(),
-            })
-            check(st == 200, "verified data-only remote archive installs", str(res))
+            check(st == 200, "a copy left by older firmware still pairs", str(res))
+            st, res = hub.http_post("/api/plugins/install", install)
             st, data = hub.http_get("/api/plugins")
             inputs = [p for p in data["plugins"] if p["id"] == remote]
-            check(len(inputs) == 1 and inputs[0]["running"] and "pid" not in inputs[0],
-                  "archive replaces bundled profile without a second copy")
+            check(st == 200 and len(inputs) == 1 and inputs[0]["running"] and "pid" not in inputs[0],
+                  "catalog archive replaces the old copy without a second one", str(inputs))
 
         # Create mock installed plugin 'philips-hue'
         plug_dir = os.path.join(hub.data_dir, "plugins", "philips-hue")

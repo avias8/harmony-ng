@@ -2987,13 +2987,16 @@ send `0000`.
 ### 6.2b BD Remote as an input
 #### `POST /api/bt-bd-remote`
 
-On Hubs reporting `ps3-bd-remote` in the `bundled` array of `GET /api/plugins`,
-pairing needs an active remote input plugin. A stopped, disabled or missing profile
-returns HTTP 409. Forgetting remains available. To restore a removed profile, an
-admin can send `{"bundled":"ps3-bd-remote"}` to `POST /api/plugins/install`.
-For a disabled or stopped copy, send `{"id":"ps3-bd-remote","action":"enable"}`
-to `POST /api/plugins/action`. Check `enabled` and `running` before pairing.
-Absence of the `bundled` field preserves the older direct pairing flow.
+Pairing needs a running remote input plugin whose `remote_definition.transport` is
+`bluetooth-bd-v1`, such as `ps3-bd-remote` from the plugin catalog. The firmware ships no
+plugin of its own: with none installed, stopped or disabled, pairing returns HTTP 409.
+Forgetting remains available. Install it like any catalog plugin (`POST /api/plugins/install`),
+or for a disabled or stopped copy send `{"id":"ps3-bd-remote","action":"enable"}` to
+`POST /api/plugins/action`. Check `enabled` and `running` in `GET /api/plugins` before pairing.
+One such plugin holds the Hub's BD channel at a time; another one starts when it stops.
+Firmware before this change also reported a `bundled` array in `GET /api/plugins` and took
+`{"bundled":"ps3-bd-remote"}` on install; now that field is refused with HTTP 400. A copy
+that older firmware installed on its own stays installed and keeps working.
 
 Registers a Sony BD Remote Control (the PlayStation 3's Bluetooth remote) to the Hub as an input,
 or forgets it. Its keys work like the BLE remote's: each is a button name looked up in the remote
@@ -3009,6 +3012,30 @@ RETURN key, which steps back in a disc's own menus. Admin only.
 - **Response `200 OK`**: `{"ok": true, "action": "pair", "message": "..."}`; the result shows in
   `bd_remote` of `GET /api/bt-status`
 - **Error `400`**: another `action`; **`503`**: Bluetooth is off
+
+### 6.2c BD Remote passed through to a PlayStation 3
+
+The Hub also speaks the BD Remote protocol the other way: paired with a PlayStation 3 as Sony's
+BD Remote Control (`POST /api/bt-pairing` with `"profile": "ps3"`), a device command whose code is
+`PS3:<hex>` goes to the console as that key, held while the key is held. The `ps3` output plugin
+from the catalog (docs/PLUGINS.md "Output plugins") gives such a device every BD remote key.
+
+Input and output plugins on `bluetooth-bd-v1` share one code space, so an activity can pass the
+BD remote straight through: a binding `"ps3:*"` in the remote map
+
+```json
+{"activities": {"4": {"ps3:*": {"action": "passthrough", "deviceId": "12"}}}}
+```
+
+sends each BD remote key that has no `ps3:<button>` binding of its own to device `12` as its own
+code: press, hold and release go to `POST /api/ir-send` with `"keyCode": "PS3:<code>"` (below)
+instead of a command name. Like `ps3:<button>`, `ps3:*` in activity `-1` is the default for every
+activity; an activity's own wins. A key the input plugin does not name, or a code the device has
+no command for (`404`), sends nothing. The BLE remote is not affected.
+
+`POST /api/ir-send` takes `"keyCode"` in place of `"command"` and `"commandId"`: the device's
+command whose `keyCode` (or `raw`) is that code, any case. With no such command the answer is
+`404` "The device has no command with that keyCode".
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`

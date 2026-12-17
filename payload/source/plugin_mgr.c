@@ -4,11 +4,10 @@
 #include "plugin_config.h"
 #include "remote_input.h"
 #include "atomic_file.h"
-#include "../../plugins/ps3-bd-remote/bundled.h"
 
-/* An explicit removal must survive restart, even with a paired remote. */
-#define BD_REMOVED HARMONY_PLUGINS_DIR "/." BD_INPUT_ID ".removed"
-#define BD_DIR HARMONY_PLUGINS_DIR "/" BD_INPUT_ID
+/* Left by firmware that installed ps3-bd-remote on its own and remembered its removal.
+ * Nothing is installed on its own now: the marker is cleared at start. */
+#define BD_LEGACY_REMOVED HARMONY_PLUGINS_DIR "/.ps3-bd-remote.removed"
 #include "http_util.h"
 #include "config_store.h"
 #include "cmd_range.h"
@@ -557,10 +556,71 @@ static pid_t running_pid(const char *plugin_id) {
     return pid;
 }
 
+/* A remote plugin is data only: a report decoder the Hub publishes, never a process */
+static int is_remote_manifest(const cJSON *m) {
+    return input_string_is(m, "kind", "remote") ||
+           cJSON_GetObjectItemCaseSensitive(m, "remote_definition") != NULL;
+}
+
+static cJSON *installed_manifest(const char *plugin_id) {
+    char path[256];
+    snprintf(path, sizeof(path), "%s/%s/manifest.json", HARMONY_PLUGINS_DIR, plugin_id);
+    size_t len = 0;
+    char *text = read_file_text_alloc(path, 32768, &len);
+    cJSON *m = text ? cJSON_Parse(text) : NULL;
+    free(text);
+    return m;
+}
+
+static int installed_remote(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int remote = m && is_remote_manifest(m);
+    cJSON_Delete(m);
+    return remote;
+}
+
+static int is_plugin_enabled(const char *plugin_id);
+
+/* An output plugin is data only too: a device the Hub drives on its own transport (remote_input.h) */
+static int is_output_manifest(const cJSON *m) {
+    return cJSON_GetObjectItemCaseSensitive(m, "output_definition") != NULL;
+}
+
+static int installed_output(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int output = m && is_output_manifest(m);
+    cJSON_Delete(m);
+    return output;
+}
+
+/* The plugin whose decoder holds the Hub's one Bluetooth BD channel, "" when none does */
+static pthread_mutex_t s_bd_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void bd_owner(char *id, size_t cap) {
+    id[0] = '\0';
+    if (access(BD_INPUT_PATH, R_OK) != 0) return;
+    size_t len = 0;
+    char *text = read_file_text_alloc(BD_OWNER_PATH, 64, &len);
+    if (text && len < cap && is_safe_plugin_id(text)) memcpy(id, text, len + 1);
+    free(text);
+}
+
+static int bd_owned_by(const char *plugin_id) {
+    char owner[64];
+    bd_owner(owner, sizeof(owner));
+    return !strcmp(owner, plugin_id);
+}
+
 int plugin_mgr_is_running(const char *plugin_id) {
     if (!is_safe_plugin_id(plugin_id)) return 0;
-    if (!strcmp(plugin_id, BD_INPUT_ID)) return access(BD_INPUT_PATH, R_OK) == 0;
+    if (installed_remote(plugin_id)) return bd_owned_by(plugin_id);
+    if (installed_output(plugin_id)) return is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id);
     return running_pid(plugin_id) > 0;
+}
+
+int plugin_mgr_bd_remote(char *id, size_t cap) {
+    bd_owner(id, cap);
+    return id[0] != '\0';
 }
 
 static int is_plugin_enabled(const char *plugin_id) {
@@ -792,22 +852,48 @@ static void ipv6_marker_refresh(void) {
 }
 
 /* Start and stop with the plugin's busy flag held by the caller */
-/* The profile is the plugin. Never fork, even for a damaged on-disk manifest. */
-static int start_bd_input(void) {
-    if (!is_plugin_enabled(BD_INPUT_ID)) return -1;
-    size_t len = 0;
-    char *text = read_file_text_alloc(BD_DIR "/manifest.json", 32768, &len);
-    cJSON *m = text ? cJSON_Parse(text) : NULL;
-    free(text);
+/* The profile is the plugin. Never fork, even for a damaged on-disk manifest. One remote
+ * plugin holds the BD channel at a time. Another valid one is queued, not failed: its start
+ * succeeds without the channel (an install or update keeps it), it reports running false, and
+ * the watchdog gives it the channel once the holder stops. */
+static int start_bd_input(const char *plugin_id) {
+    if (!is_plugin_enabled(plugin_id)) return -1;
+    cJSON *m = installed_manifest(plugin_id);
     remote_input_t profile;
     int ok = m && plugin_mgr_platform_ok(m, NULL, 0) == 0 &&
              plugin_mgr_version_ok(m, NULL, 0) == 0 && remote_input_parse(m, &profile);
     cJSON_Delete(m);
-    if (!ok || atomic_file_write(BD_INPUT_PATH, &profile, sizeof(profile)) != 0) return -1;
+    if (!ok) return -1;
+    pthread_mutex_lock(&s_bd_lock);
+    char owner[64];
+    bd_owner(owner, sizeof(owner));
     char marker[256];
-    stopped_marker_path(BD_INPUT_ID, marker, sizeof(marker));
+    stopped_marker_path(plugin_id, marker, sizeof(marker));
+    if (owner[0] && strcmp(owner, plugin_id)) {
+        pthread_mutex_unlock(&s_bd_lock);
+        unlink(marker);
+        printf("[*] Remote plugin '%s' waits: '%s' uses the Bluetooth remote channel\n",
+               plugin_id, owner);
+        return 0;
+    }
+    int rc = atomic_file_write(BD_INPUT_PATH, &profile, sizeof(profile)) == 0 &&
+             atomic_file_write(BD_OWNER_PATH, plugin_id, strlen(plugin_id)) == 0 ? 0 : -1;
+    if (rc) unlink(BD_INPUT_PATH);
+    pthread_mutex_unlock(&s_bd_lock);
+    if (rc) return -1;
     unlink(marker);
     return 0;
+}
+
+static int stop_bd_input(const char *plugin_id) {
+    int rc = 0;
+    pthread_mutex_lock(&s_bd_lock);
+    if (bd_owned_by(plugin_id)) {
+        rc = unlink(BD_INPUT_PATH) == 0 || errno == ENOENT ? 0 : -1;
+        unlink(BD_OWNER_PATH);
+    }
+    pthread_mutex_unlock(&s_bd_lock);
+    return rc;
 }
 
 /* A daemon can start with some standard descriptors closed. Keep the write
@@ -862,9 +948,17 @@ static int do_start(const char *plugin_id) {
         }
         return -1;
     }
-    if (!strcmp(plugin_id, BD_INPUT_ID)) {
+    if (installed_remote(plugin_id)) {
         mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
-        return start_bd_input();
+        return start_bd_input(plugin_id);
+    }
+    if (installed_output(plugin_id)) {
+        /* nothing runs: on, its device's commands go out */
+        if (!is_plugin_enabled(plugin_id)) return -1;
+        char marker[256];
+        stopped_marker_path(plugin_id, marker, sizeof(marker));
+        unlink(marker);
+        return 0;
     }
     if (running_pid(plugin_id) > 0) return 0;
     /* what an earlier instance left: else each restart of a plugin that forks added a copy */
@@ -1040,8 +1134,8 @@ static int do_stop(const char *plugin_id) {
     /* not installed: nothing to stop, and no marker left in /tmp for any id a client names */
     if (pid <= 0 && access(plug_dir, F_OK) != 0) return PLUGIN_ERR_NOT_FOUND;
     write_stopped_marker(plugin_id);
-    if (!strcmp(plugin_id, BD_INPUT_ID))
-        return unlink(BD_INPUT_PATH) == 0 || errno == ENOENT ? 0 : -1;
+    if (installed_remote(plugin_id)) return stop_bd_input(plugin_id);
+    if (installed_output(plugin_id)) return 0;
 
     char sock_path[128];
     snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
@@ -1158,11 +1252,6 @@ int plugin_mgr_uninstall(const char *plugin_id) {
         return PLUGIN_ERR_BUSY;
     }
 
-    if (!strcmp(plugin_id, BD_INPUT_ID) && atomic_file_write(BD_REMOVED, "1", 1) != 0) {
-        busy_drop(plugin_id);
-        pthread_mutex_unlock(&s_install_lock);
-        return -1;
-    }
     if (do_stop(plugin_id) != 0) {
         busy_drop(plugin_id);
         pthread_mutex_unlock(&s_install_lock);
@@ -1471,37 +1560,6 @@ static void recover_replaced_dirs(void) {
     }
 }
 
-/* The bundled plugin preserves the existing Pair action on first boot, including
- * offline upgrades. It never overwrites a user's installed or disabled version. */
-int plugin_mgr_install_bundled(const char *id, char *err, size_t cap) {
-    if (!id || strcmp(id, BD_INPUT_ID)) {
-        snprintf(err, cap, "Unknown bundled plugin");
-        return -1;
-    }
-    if (pthread_mutex_trylock(&s_install_lock) != 0) {
-        snprintf(err, cap, "Another plugin install is running");
-        return PLUGIN_ERR_BUSY;
-    }
-    int rc = -1;
-    if (access(BD_DIR, F_OK) == 0) {
-        snprintf(err, cap, "Already installed, enable or update the existing plugin");
-    } else {
-        char dir[128], path[160];
-        tmp_name(dir, sizeof(dir), HARMONY_PLUGINS_RUN_DIR "/.bundle", "");
-        snprintf(path, sizeof(path), "%s/manifest.json", dir);
-        if (mkdir(dir, 0700) != 0) {
-            snprintf(err, cap, "Cannot stage bundled plugin");
-        } else {
-            if (atomic_file_write(path, bundled_ps3_remote, sizeof(bundled_ps3_remote) - 1) == 0)
-                rc = replace_plugin_dir(id, dir, NULL, NULL, 0, NULL, NULL, err, cap);
-            else snprintf(err, cap, "Cannot write bundled plugin");
-            delete_dir_recursive(dir);
-        }
-    }
-    pthread_mutex_unlock(&s_install_lock);
-    return rc;
-}
-
 int plugin_mgr_init(void) {
     mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
     mkdir(HARMONY_PLUGIN_ROOT, 0755);
@@ -1514,11 +1572,8 @@ int plugin_mgr_init(void) {
     sweep_leftovers(NULL, 0);
     recover_replaced_dirs();
     unlink(BD_INPUT_PATH);
-    if (access(BD_DIR, F_OK) != 0 && access(BD_REMOVED, F_OK) != 0) {
-        char why[160];
-        if (plugin_mgr_install_bundled(BD_INPUT_ID, why, sizeof(why)) != 0)
-            printf("[!] Bundled remote plugin: %s\n", why);
-    }
+    unlink(BD_OWNER_PATH);
+    unlink(BD_LEGACY_REMOVED);
 
     DIR *d = opendir(HARMONY_PLUGINS_DIR);
     if (!d) return 0;
@@ -1537,6 +1592,7 @@ int plugin_mgr_init(void) {
 
 void plugin_mgr_shutdown(void) {
     unlink(BD_INPUT_PATH);
+    unlink(BD_OWNER_PATH);
     char ids[MAX_CHILDREN][64];
     pid_t pids[MAX_CHILDREN];
     int n = 0;
@@ -1634,6 +1690,13 @@ void plugin_mgr_watchdog_tick(void) {
         snprintf(pdir, sizeof(pdir), "%s/%s", HARMONY_PLUGINS_DIR, de->d_name);
         plugin_dir_platform(pdir, pf, sizeof(pf));
         if (!platform_ok(pf)) continue; /* needs an update; the installed list says so */
+        if (installed_remote(de->d_name)) {
+            /* data only: nothing crashes, and a second remote waits for the channel quietly */
+            char owner[64];
+            bd_owner(owner, sizeof(owner));
+            if (!owner[0]) plugin_mgr_start(de->d_name);
+            continue;
+        }
         int slot = wd_slot(de->d_name);
         if (plugin_mgr_is_running(de->d_name)) {
             /* ran a whole watchdog period: no longer counted as crashing */
@@ -1696,8 +1759,10 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON_AddBoolToObject(p_obj, "enabled", enabled);
 
         pid_t pid = running_pid(de->d_name);
-        int input = !strcmp(de->d_name, BD_INPUT_ID);
-        int running = input ? plugin_mgr_is_running(de->d_name) : (pid > 0);
+        int input = is_remote_manifest(manifest);
+        int output = is_output_manifest(manifest);
+        int running = input ? bd_owned_by(de->d_name)
+                    : output ? enabled && !is_stopped_by_request(de->d_name) : (pid > 0);
         cJSON_AddStringToObject(p_obj, "kind", input ? "remote" : "device");
         cJSON_AddBoolToObject(p_obj, "running", running);
         cJSON_AddBoolToObject(p_obj, "stopped", is_stopped_by_request(de->d_name));
@@ -1880,17 +1945,18 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     if (plugin_mgr_version_ok(m, err_msg, err_msg_sz) != 0) return -1;
     /* The plugin's binaries must match the Hub's platform (see manifest_platform) */
     if (plugin_mgr_platform_ok(m, err_msg, err_msg_sz) != 0) return -1;
-    if (!strcmp(j_id->valuestring, BD_INPUT_ID) || input_string_is(m, "kind", "remote") ||
-        cJSON_GetObjectItemCaseSensitive(m, "remote_definition")) {
+    if (is_remote_manifest(m)) {
         remote_input_t profile;
-        /* Require reviewed offline artwork on installation. Previously installed
-         * 1.0 profiles still start through the decoder above without a migration. */
+        /* Require offline artwork on installation: the SHA-256 of the PNG the apps show,
+         * never the image itself. Previously installed 1.0 profiles still start through the
+         * decoder above without a migration. */
         const cJSON *def = cJSON_GetObjectItemCaseSensitive(m, "remote_definition");
         const cJSON *mapper = cJSON_GetObjectItemCaseSensitive(def, "mapper");
+        const char *image = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(mapper, "image"));
         uint8_t version;
-        if (!input_byte(mapper, "version", &version) || version != 1 ||
-            !input_string_is(mapper, "image", BD_IMAGE_SHA256)) {
-            if (err_msg) snprintf(err_msg, err_msg_sz, "Missing or unregistered remote image");
+        if (!input_byte(mapper, "version", &version) || version != 1 || !image ||
+            strlen(image) != 64 || strspn(image, "0123456789abcdef") != 64) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Missing or invalid remote image");
             return -1;
         }
         if (!remote_input_parse(m, &profile)) {
@@ -1909,6 +1975,29 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
             closedir(dir);
             if (extra) {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "Remote input plugins contain only manifest.json");
+                return -1;
+            }
+        }
+        return 0;
+    }
+    if (is_output_manifest(m)) {
+        const char *why = NULL;
+        if (!output_definition_ok(m, &why)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "%s", why);
+            return -1;
+        }
+        if (src_dir) {
+            DIR *dir = opendir(src_dir);
+            if (!dir) return -1;
+            struct dirent *de;
+            int extra = 0;
+            while ((de = readdir(dir))) {
+                if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
+                    strcmp(de->d_name, "manifest.json")) extra = 1;
+            }
+            closedir(dir);
+            if (extra) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Output plugins contain only manifest.json");
                 return -1;
             }
         }
@@ -2874,8 +2963,6 @@ int plugin_mgr_remove_repository(const char *url) {
 static int allowed_catalog_entry(const cJSON *entry) {
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(entry, "id");
     if (!cJSON_IsString(id)) return 0;
-    /* The bundled decoder is restored locally. A community feed cannot replace it. */
-    if (!strcmp(id->valuestring, BD_INPUT_ID)) return 0;
     if (!fork_format(id->valuestring)) return 1;
     const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository"));
     const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));

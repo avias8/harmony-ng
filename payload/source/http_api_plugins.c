@@ -234,8 +234,6 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
         cJSON_AddStringToObject(resp, "platform", HARMONY_OTA_PLATFORM);
         cJSON_AddBoolToObject(resp, "ipv6_available", plugin_mgr_ipv6_available());
         cJSON_AddNumberToObject(resp, "config_migrations", 1);
-        const char *bundled[] = { BD_INPUT_ID };
-        cJSON_AddItemToObject(resp, "bundled", cJSON_CreateStringArray(bundled, 1));
         cJSON *plugs = plugin_mgr_get_installed_json();
         cJSON_AddItemToObject(resp, "plugins", plugs ? plugs : cJSON_CreateArray());
         cJSON *storage = plugin_mgr_get_storage_json();
@@ -337,12 +335,9 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
 
             cJSON *bundled = cJSON_GetObjectItemCaseSensitive(json, "bundled");
             if (bundled) {
-                if (!cJSON_IsString(bundled) || j_url || j_b64 || j_sha || j_dev) {
-                    snprintf(err, sizeof(err), "Give only the bundled plugin id");
-                } else {
-                    rc = plugin_mgr_install_bundled(bundled->valuestring, err, sizeof(err));
-                    status = install_status(rc);
-                }
+                /* Older apps restored ps3-bd-remote from a copy in the firmware. There is none:
+                 * every plugin comes from a catalog. */
+                snprintf(err, sizeof(err), "This Hub has no built-in plugins. Install it from the plugin catalog");
             } else if (sha && strlen(sha) != 64) {
                 snprintf(err, sizeof(err), "sha256 must be 64 hex characters");
             } else if (is_dev && sha && has_url) {
