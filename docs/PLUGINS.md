@@ -232,6 +232,7 @@ Interactive button mapping in Setup, Companion (`app/desktop`, `app/gpui-ios`), 
      - `python plugins/ps3-bd-remote/pack.py` — validates the PNG, digest, canvas, and hotspots.
      - `python plugins/ps3-bd-remote/pack.py --output build/output` — also builds a deterministic USTAR archive `ps3-bd-remote-<version>.tar.gz` (manifest only, prints its SHA-256), and writes the verified offline artwork bundle (`remote.png` + `artwork.json`) under `build/output/desktop/<id>/`. Pass `--image path/to/remote.png` if overriding the default PNG (`app/gpui-ios/assets/products/ps3-bd.png`).
 6. **Security & client boundary**:
+   - Remote plugins come only from the fork's own catalog (`avias8/harmony-ng-plugins`, preview branch): a community repository's remote entries are hidden, and installing a remote plugin from any other repository is refused. A local upload or a checksum-pinned URL is your own choice and still installs.
    - Remote plugins cannot supply executable code, external image URLs, or custom write endpoints; clients own the binding namespace, actions, and save verification ([`INPUT_MAPPER.md#save-protection`](INPUT_MAPPER.md#save-protection)).
 
 ### Plugin Package Structure

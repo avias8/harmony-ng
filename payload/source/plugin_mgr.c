@@ -2478,6 +2478,11 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
                                  ? AMBIGUOUS_RELEASE : "Plugin ID or version differs from the selected release");
             else rc = release_ok(plug_id, version, source_url, source_repo, err_msg, err_msg_sz);
             if (rc == 0 && fork_format(plug_id)) source_repo = HARMONY_FORK_REPO_URL;
+            /* Whatever its catalog entry says, a remote plugin from a repository must come from
+             * the fork's own catalog. A local upload or a checksum-pinned URL names no repository. */
+            if (rc == 0 && is_remote_manifest(manifest) && source_repo && source_repo[0] &&
+                strcmp(source_repo, HARMONY_FORK_REPO_URL))
+                rc = pm_fail(err_msg, err_msg_sz, "Remote plugins install only from the Harmony-NG plugin catalog");
         }
         if (rc == 0) rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev,
                                             manifest, sha256_hex, err_msg, err_msg_sz);
@@ -2963,8 +2968,10 @@ int plugin_mgr_remove_repository(const char *url) {
 static int allowed_catalog_entry(const cJSON *entry) {
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(entry, "id");
     if (!cJSON_IsString(id)) return 0;
-    if (!fork_format(id->valuestring)) return 1;
     const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository"));
+    /* A remote plugin takes over the BD remote channel: only the fork's own catalog lists one */
+    if (is_remote_manifest(entry) && !(repo && !strcmp(repo, HARMONY_FORK_REPO_URL))) return 0;
+    if (!fork_format(id->valuestring)) return 1;
     const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));
     const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url"));
     const char *sha = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));

@@ -1573,7 +1573,9 @@ int main(void) {
     /* 23. The marketplace with the official repository (HARMONY_DEFAULT_REPO_URL of this build) and
      * a community one: verified entries are only replaced by verified ones */
     sh("rm -rf /tmp/test_offi_srv && mkdir -p /tmp/test_offi_srv");
-    write_file("/tmp/test_offi_srv/community.json", "{\"plugins\": [{\"id\": \"comm\", \"version\": \"1\", \"verified\": true}]}", 0);
+    /* a community feed never lists a remote plugin: it would take over the BD remote channel */
+    write_file("/tmp/test_offi_srv/community.json", "{\"plugins\": [{\"id\": \"comm\", \"version\": \"1\", \"verified\": true}, "
+               "{\"id\": \"comm-remote\", \"kind\": \"remote\", \"version\": \"1\"}]}", 0);
     write_file(ROOT "/config/repositories.json",
                "[\"" HARMONY_DEFAULT_REPO_URL "\", \"http://127.0.0.1:9988/community.json\"]\n", 0);
     unlink(RUN "/marketplace_cache.json");
@@ -1581,6 +1583,7 @@ int main(void) {
     int market_ok = wait_port(9988);
     put_official("1", 0); /* missing signature: official catalog refused */
     market_ok = market_ok && !market_has("offi", "1", 0) && !market_has("offi", "1", 1) && market_has("comm", "1", 0);
+    market_ok = market_ok && !market_has("comm-remote", "1", 0) && !market_has("comm-remote", "1", 1);
     put_official("2", 1);
     market_ok = market_ok && market_has("offi", "2", 1);
     put_official("3", 0); /* new catalog, signature of the old one */
