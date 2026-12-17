@@ -27,6 +27,10 @@ int main(void) {
     timezone_to_posix("Australia/Sydney", out, sizeof(out));
     assert(strcmp(out, "AEST-10AEDT,M10.1.0,M4.1.0/3") == 0);
 
+    timezone_to_posix("America/Edmonton", out, sizeof(out)); /* UTC-6 all year */
+    assert(strcmp(out, "<-06>6") == 0);
+    assert(timezone_is_known("America/Edmonton"));
+
     timezone_to_posix("UTC", out, sizeof(out));
     assert(strcmp(out, "UTC0") == 0);
 
@@ -66,6 +70,11 @@ int main(void) {
 
     timezone_expand_prefix("JST-9", out, sizeof(out));
     assert(strcmp(out, "JST-9") == 0);
+
+    timezone_get_rf_prefix("<-06>6", prefix, sizeof(prefix));
+    assert(strcmp(prefix, "<-06>6") == 0);
+    timezone_expand_prefix("<-06>6", out, sizeof(out));
+    assert(strcmp(out, "<-06>6") == 0);
 
     timezone_expand_prefix("UTC", out, sizeof(out));
     assert(strcmp(out, "UTC") == 0);
