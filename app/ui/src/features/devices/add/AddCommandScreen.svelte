@@ -481,9 +481,9 @@
           hidden={btView !== 'custom'}
         >
           <BtCustomCommand
-            ws={hub}
             {device}
             {choice}
+            {hub}
             test={(code) => testBtKey(device, code)}
             add={(fields) => add(device, choice, fields)}
           />
