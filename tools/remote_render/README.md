@@ -2,6 +2,8 @@
 
 Draws the Harmony remote's screens on a computer with the firmware's own drawing code (`payload/source/remote`), and writes PNGs.
 
+For a runnable example using sample activities and a receiver with a long command list, see [Designing for the Harmony touchscreen](../../docs/REMOTE_TOUCH_UI.md#reproduce-the-screen-review).
+
 ## Build
 
 ```sh
@@ -67,6 +69,8 @@ python3 tools/remote_render/build_theme.py dark --tar frontend/public/assets/the
 Builds the theme packages the remote reads from `/data/themes/<name>/` from `remote/themes/<name>/theme.json` and `sources.json`. The sources name icons and fonts in `icon_sets.json`; the script reads them, at pinned versions, from `build/vendor/theme-sources` (never downloads; `THEME_FETCH=1` downloads a file that is not there yet, see `build/vendor/README.md`), rasterises the icons, converts the fonts and adds their licences. `build/compile_all.sh remote` builds the themes into the remote package and OTA package; `--tar` writes the copies the web UI's screen preview loads.
 
 Options: `-o DIR` / `--out DIR` (where the packages go, default `build/tmp/remote-themes`), `--work DIR` (build directory with the host renderer and the download cache, default `build/tmp/remote-render`), `--themes DIR` (theme sources, default `remote/themes`), `--tar DIR` (also writes `<name>.tar` for each theme and the theme list `index.json` there). A run without theme names also removes packages in the output directory whose theme no longer exists.
+
+In `sources.json`, `glyphs.controls` and `glyphs.settings` opt in to the local control and settings SVGs. The builder applies the theme's glyph color and outputs `controls/*.png` (40 px) and `settings/*.png` (20 px). The optional `display` face in the font map serves Extra large activity names.
 
 The icon sets and fonts the themes use:
 
