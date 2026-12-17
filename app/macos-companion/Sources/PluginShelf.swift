@@ -28,6 +28,7 @@
   }
 
   struct PluginShelf: View {
+    @Environment(\.interfaceScale) private var scale
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     let api: HubClient
@@ -157,15 +158,15 @@
             expanded = open ? nil : row.id
           } label: {
             HStack(spacing: 12) {
-              Image(systemName: symbol).font(.title2).foregroundStyle(tint)
-                .frame(width: 42, height: 42)
+              Image(systemName: symbol).interfaceFont(.title2).foregroundStyle(tint)
+                .frame(width: 42 * scale.text, height: 42 * scale.text)
                 .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
               VStack(alignment: .leading, spacing: 4) {
-                Text(row.name).font(.headline)
-                if !row.state.isEmpty { Text(row.state).font(.callout).foregroundStyle(.secondary) }
+                Text(row.name).interfaceFont(.headline)
+                if !row.state.isEmpty { Text(row.state).interfaceFont(.callout).foregroundStyle(.secondary) }
                 if let fit = row.fit, !fit.isEmpty {
                   Label(fit, systemImage: good ? "checkmark.circle" : row.blocked == true ? "exclamationmark.circle" : "info.circle")
-                    .font(.callout.weight(.medium))
+                    .interfaceFont(.callout, .medium)
                     .foregroundStyle(good ? Color.green : row.blocked == true ? Color.orange : Color.secondary)
                 }
               }
@@ -187,11 +188,11 @@
         }
         if open && row.installed && row.setupReady != true && ["harmony-matter", "apple-tv"].contains(row.id) {
           Text("Check the plugin version, source and status in Hub setup before pairing.")
-            .font(.callout).foregroundStyle(.secondary)
+            .interfaceFont(.callout).foregroundStyle(.secondary)
         }
         if open && !row.detail.isEmpty { Text(row.detail).fixedSize(horizontal: false, vertical: true) }
         if (showUsage || open), let usage = row.usage, !usage.isEmpty {
-          Text(usage).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Text(usage).interfaceFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if open, let plan = row.actions.first(where: { $0.title == "Remove" }) {
           Button("Remove plugin", role: .destructive) { pending = Confirm(row: row, plan: plan) }
@@ -202,7 +203,7 @@
     @ViewBuilder private func group(_ installed: Bool) -> some View {
       let items = rows.filter { $0.installed == installed }
       if !items.isEmpty {
-        Text(installed ? "Installed" : "Discover").font(.title3.bold()).padding(.top, 4)
+        Text(installed ? "Installed" : "Discover").interfaceFont(.title3, .bold).padding(.top, 4)
         VStack(spacing: 0) {
           ForEach(items) { row in
             if row.id != items.first?.id { Divider().padding(.leading, 68) }
@@ -215,7 +216,7 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 14) {
         HStack {
-          Text(shelf.rawValue).font(.title.bold())
+          Text(shelf.rawValue).interfaceFont(.title, .bold)
           Spacer()
           if busy { ProgressView().controlSize(.small) }
           Button("Refresh") { Task { await refresh() } }
@@ -224,17 +225,17 @@
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
             if let message { Text(message).foregroundStyle(.orange) }
-            if offline { Text("Marketplace offline. Showing built-in and installed plugins.").font(.callout) }
+            if offline { Text("Marketplace offline. Showing built-in and installed plugins.").interfaceFont(.callout) }
             if let catalog {
               Button { showUsage.toggle() } label: {
                 HStack {
                   VStack(alignment: .leading, spacing: 8) {
-                    Text(hubName).font(.title2.bold())
+                    Text(hubName).interfaceFont(.title2, .bold)
                     Label(showUsage ? "Hide details" : "Hub details", systemImage: showUsage ? "chevron.up" : "chevron.down")
                       .foregroundStyle(Color.cyan)
                   }
                   Spacer()
-                  product("harmony-hub").resizable().scaledToFit().frame(width: 88)
+                  product("harmony-hub").resizable().scaledToFit().frame(width: 88 * scale.text)
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 5)
                 }.padding(18).foregroundStyle(.white)
                   .background(LinearGradient(colors: [Color(red: 0.08, green: 0.13, blue: 0.21), Color(red: 0.08, green: 0.34, blue: 0.47)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 18))
@@ -247,7 +248,7 @@
               }
             }
             if shelf == .devices, let bridge = catalog?.bridge {
-              Text("Smart home").font(.title3.bold()).padding(.top, 4)
+              Text("Smart home").interfaceFont(.title3, .bold).padding(.top, 4)
               item(bridge).background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
             }
             if rows.isEmpty && !busy && message == nil && (shelf == .inputs || catalog?.bridge == nil) {
@@ -262,7 +263,7 @@
             }
           }.padding(.trailing, 6)
         }
-      }.padding(24).frame(width: 560, height: 620).disabled(busy).interactiveDismissDisabled(busy)
+      }.padding(24).interfaceSheet(width: 560, height: 620).disabled(busy).interactiveDismissDisabled(busy)
         .task { await refresh() }
         .sheet(isPresented: $pairingTV, onDismiss: {
           Task { await refresh(); if session.api === api { await session.refresh() } }

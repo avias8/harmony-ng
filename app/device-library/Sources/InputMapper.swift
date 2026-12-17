@@ -28,7 +28,7 @@ public struct InputMapper: View {
       HStack {
         Button(session.saved ? "Done" : "Close", action: exit).keyboardShortcut(.cancelAction)
         Spacer()
-        Text("Map buttons").font(.headline)
+        Text("Map buttons").interfaceFont(.headline)
         Spacer()
         Button(review ? "Edit" : "Review") { review.toggle() }
           .disabled(session.page?.dirty != true || session.saved || session.blocked)
@@ -40,8 +40,8 @@ public struct InputMapper: View {
       }
       if session.saved {
         Spacer()
-        Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundColor(mint)
-        Text("Saved and verified").font(.title2.bold()).padding()
+        Image(systemName: "checkmark.circle.fill").interfaceFont(.largeTitle).foregroundColor(mint)
+        Text("Saved and verified").interfaceFont(.title2, .bold).padding()
         if session.page?.screens.isEmpty == false {
           Text("Use Push settings on the Hub to sync this handset.")
         }
@@ -50,7 +50,7 @@ public struct InputMapper: View {
         if review {
           ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-              Text("Review changes").font(.title.bold())
+              Text("Review changes").interfaceFont(.title, .bold)
               Text(p.name).foregroundColor(blue)
               ForEach(p.changes.indices, id: \.self) { i in
                 Text(p.changes[i]).padding().frame(maxWidth: .infinity, alignment: .leading)
@@ -144,9 +144,9 @@ public struct InputMapper: View {
       compact
       ? min(p.height, (p.buttons.map(\.y).max() ?? p.height) + 32) * scale : p.height * scale
     return VStack(spacing: 10) {
-      Text(p.name).font(.headline)
+      Text(p.name).interfaceFont(.headline)
       HStack {
-        Label("Assigned", systemImage: "circle.fill").foregroundColor(mint).font(.caption)
+        Label("Assigned", systemImage: "circle.fill").foregroundColor(mint).interfaceFont(.caption)
         Spacer()
         Button {
           zoom.toggle()
@@ -203,7 +203,7 @@ public struct InputMapper: View {
     let current = p.buttons.first { $0.id == session.selected }
     let browsing = session.scope.hasPrefix("d:")
     return VStack(alignment: .leading, spacing: 15) {
-      Text("When this button works").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+      Text("When this button works").interfaceFont(.caption, .semibold).foregroundColor(.secondary)
       Picker(
         "Context",
         selection: Binding(
@@ -222,7 +222,7 @@ public struct InputMapper: View {
           Text(
             current.map { $0.name == $0.name.lowercased() ? $0.name.capitalized : $0.name }
               ?? "Select a button"
-          ).font(.title2.bold())
+          ).interfaceFont(.title2, .bold)
           Spacer()
           Menu("All buttons") {
             ForEach(p.buttons) { k in
@@ -236,7 +236,7 @@ public struct InputMapper: View {
             current?.bound != true)
           Spacer()
           Button("Undo") { Task { await session.change("undo") } }.disabled(p.changes.isEmpty)
-        }.font(.callout)
+        }.interfaceFont(.callout)
       }.padding().background(blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
       if p.legacy {
         Label(
@@ -269,7 +269,7 @@ public struct InputMapper: View {
         Image(systemName: icon).foregroundColor(blue)
         Text(title).multilineTextAlignment(.leading)
         Spacer()
-        Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+        Image(systemName: "chevron.right").interfaceFont(.caption).foregroundColor(.secondary)
       }.padding(.horizontal, 14).frame(minHeight: 46)
         .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
     }.buttonStyle(.plain)
@@ -294,7 +294,7 @@ public struct InputMapper: View {
     }
     if available.isEmpty && !matter { Text("No commands available for this device.") }
     if browsing {
-      Text("Commands assigned to physical buttons stay off the touchscreen.").font(.callout)
+      Text("Commands assigned to physical buttons stay off the touchscreen.").interfaceFont(.callout)
     }
     LazyVStack(spacing: 10) {
       ForEach(available.indices, id: \.self) { i in
@@ -306,7 +306,7 @@ public struct InputMapper: View {
             }.disabled(!c.enabled)
             if browsing {
               if let key = c.hard {
-                Text(key).font(.caption)
+                Text(key).interfaceFont(.caption)
               } else {
                 Button(c.visible ? "On screen" : "Hidden") {
                   Task { await session.change("toggle", id: c.id, index: c.index) }

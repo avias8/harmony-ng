@@ -84,6 +84,7 @@ struct BridgeCheck: Equatable {
 }
 
 public struct MatterGuide: View {
+  @Environment(\.interfaceScale) private var scale
   private let request: LibraryRequest
   private let close: () -> Void
   @State private var home = 0
@@ -135,7 +136,7 @@ public struct MatterGuide: View {
   public var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Label("Pair a home", systemImage: "house.fill").font(.title2.bold())
+        Label("Pair a home", systemImage: "house.fill").interfaceFont(.title2, .bold)
         Spacer()
         Button("Done", action: close).keyboardShortcut(.cancelAction).disabled(busy)
       }
@@ -147,23 +148,23 @@ public struct MatterGuide: View {
           }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Home app")
           ForEach(steps.indices, id: \.self) { i in
             HStack(alignment: .top, spacing: 10) {
-              Text(String(i + 1)).font(.callout.bold()).foregroundStyle(.white)
-                .frame(width: 22, height: 22).background(Color.accentColor, in: Circle())
+              Text(String(i + 1)).interfaceFont(.callout, .bold).foregroundStyle(.white)
+                .frame(width: 22 * scale.text, height: 22 * scale.text).background(Color.accentColor, in: Circle())
               Text(steps[i]).fixedSize(horizontal: false, vertical: true)
             }
           }
           VStack(alignment: .leading, spacing: 10) {
-            Text("First home").font(.headline)
+            Text("First home").interfaceFont(.headline)
             Text("Use the code from Harmony-NG Setup › Matter. To view it here, enter the 11 digits or paste the MT: text on macOS 14.6 or later. The code stays on this Mac.")
             if let code {
               HStack(spacing: 18) {
                 if let image = code.image {
-                  Image(nsImage: image).interpolation(.none).resizable().frame(width: 150, height: 150)
+                  Image(nsImage: image).interpolation(.none).resizable().frame(width: scale(150), height: scale(150))
                     .padding(15).background(.white, in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityLabel("Matter setup QR code")
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                  Text(code.manual).font(.title2.monospacedDigit()).privacySensitive()
+                  Text(code.manual).interfaceFont(.title2).monospacedDigit().privacySensitive()
                   Button("Hide and clear") { self.code = nil }
                 }
               }
@@ -179,7 +180,7 @@ public struct MatterGuide: View {
               if invalid { Text("Check the code or enter all 11 digits.").foregroundStyle(.orange) }
             }
           }.padding(14).background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-          Text("Already paired?").font(.headline)
+          Text("Already paired?").interfaceFont(.headline)
           Text("Use pairing mode in your existing home app to add another home. Restarting won’t reopen the initial code for a paired bridge.")
           Divider()
           Text("An unpaired bridge accepts its first home for 15 minutes after startup.")
@@ -195,7 +196,7 @@ public struct MatterGuide: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
       }
     }
-    .padding(22).frame(width: 560, height: 590)
+    .padding(22).interfaceSheet(width: 560, height: 590)
     .interactiveDismissDisabled(busy)
     .task { await check() }
     .onDisappear { code = nil; text = "" }
