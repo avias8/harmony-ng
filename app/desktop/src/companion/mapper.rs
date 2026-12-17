@@ -197,6 +197,9 @@ pub enum Scope {
     Device(String),
 }
 
+/// A button and its centre on the remote's photo.
+pub type Spot = (&'static str, u16, u16);
+
 #[derive(Clone)]
 pub struct Draft {
     pub source: Source,
@@ -300,7 +303,7 @@ impl Draft {
         )
     }
     /// The plugin's own layout, if it has one for the photo this app carries.
-    pub fn layout(&self) -> Option<(&Layout, Vec<(&'static str, u16, u16)>)> {
+    pub fn layout(&self) -> Option<(&Layout, Vec<Spot>)> {
         use crate::input_art::{HASH, SIZE};
         let profile = self.source.profile.as_ref()?;
         let layout = profile.layout.as_ref()?;

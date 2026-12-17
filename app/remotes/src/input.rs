@@ -26,7 +26,11 @@ pub struct Layout {
 impl Layout {
     /// None unless it places every button once, inside the canvas.
     fn parse(v: &Value, buttons: &BTreeMap<String, String>) -> Option<Self> {
-        let size = |v: &Value| v.as_u64().filter(|n| (1..=4096).contains(n)).map(|n| n as u16);
+        let size = |v: &Value| {
+            v.as_u64()
+                .filter(|n| (1..=4096).contains(n))
+                .map(|n| n as u16)
+        };
         let (width, height) = (size(&v["width"])?, size(&v["height"])?);
         let raw = v["hotspots"].as_object()?;
         let mut seen = std::collections::BTreeSet::new();
@@ -159,7 +163,13 @@ mod tests {
             json!({"width":170,"height":690,"hotspots":spots});
         let layout = Profile::parse(&m).unwrap().layout.unwrap();
         assert_eq!((layout.width, layout.spots.len()), (170, 51));
-        for bad in [json!([5, 9]), json!([170, 9]), json!([0, 9]), json!([1.5, 9]), json!([9])] {
+        for bad in [
+            json!([5, 9]),
+            json!([170, 9]),
+            json!([0, 9]),
+            json!([1.5, 9]),
+            json!([9]),
+        ] {
             let mut m = m.clone();
             m["remote_definition"]["mapper"]["layout"]["hotspots"][&names[1]] = bad;
             // The plugin still works. Only its layout is ignored.
