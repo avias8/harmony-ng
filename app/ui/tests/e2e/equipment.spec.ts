@@ -138,3 +138,31 @@ test('an unknown device gets a compact default with paged keys and no made-up bu
     .poll(sends)
     .toEqual([{ deviceId: '2001', command: 'Custom setting 47', live: true }]);
 });
+
+test('hovering a compact panel key keeps the target still, even with a long preview', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sends = await start(page, {
+    id: '2001',
+    name: 'Disc player in the home theatre',
+    type: 'IR',
+    commands: ['ChapterNext', 'ChapterPrev', 'PopupMenu'],
+  });
+  const key = page.getByRole('button', { name: 'Chapter Next', exact: true });
+  await expect(key).toBeVisible();
+  const before = (await key.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + 2);
+  const positions = await key.evaluate(async (button) => {
+    const tops: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      await new Promise(requestAnimationFrame);
+      tops.push(button.getBoundingClientRect().top);
+    }
+    return tops;
+  });
+  expect(positions).toEqual(Array(6).fill(before.y));
+  await expect(page.locator('.console .preview')).toContainText('ChapterNext');
+  await page.mouse.click(before.x + before.width / 2, before.y + 2);
+  await expect.poll(sends).toEqual([{ deviceId: '2001', command: 'ChapterNext', live: true }]);
+});

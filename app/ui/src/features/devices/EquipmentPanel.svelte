@@ -290,9 +290,25 @@
     margin: 10px 8px 0;
     overflow-wrap: anywhere;
   }
-  .console :global(.status:has([role='status']:empty):not(:has(.preview))) {
-    min-height: 0;
-    margin: 0;
+  /* In a single column, adding a preview above the hovered key would move
+     the key out from under the pointer, alternating enter and leave. Reserve
+     one line and keep the actual send result in flow, even if it wraps. */
+  @media not all and (min-width: 768px) and (min-height: 480px) {
+    .console :global(.status) {
+      position: relative;
+    }
+    .console :global(.preview) {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .console :global([role='status'].hidden) {
+      position: static;
+      white-space: normal;
+      opacity: 0;
+    }
   }
   .sections {
     display: grid;

@@ -4,6 +4,24 @@ Use a separate result sheet for each build and setup. The 4.0.6 candidate has lo
 automated coverage. All hardware checks below are pending for this build. The earlier
 [64 MB reset result](BLUETOOTH_HID_CODES.md#bluetooth-after-reset) applies to 09d8a6ae5 only.
 
+## 4.0.8 WebUI compatibility check
+
+The 4.0.8 production WebUI ran locally in Chromium with read-only USB access to a
+64 MB Harmony Hub running 4.0.6 (09d8a6a). Standby, the live connection and the
+existing Bluetooth device's Remote and Commands tabs worked. The socket stayed
+open throughout the test. The client reported 1006 on deliberate disconnect.
+That firmware closes the socket on a client close frame in `hub_ws.c`.
+
+The Hub had no IR equipment configured. A local browser fixture added command
+names from six devices without changing the Hub. Across widths of 390, 820 and
+1440 px, the panels fit and keys measured at least 44 by 44 CSS pixels. Activating
+the 242 keys by keyboard at phone width produced 242 matching device and command
+requests. The test intercepted every send before transmission. The disc-player
+panel exposed a hover layout shift, now covered by `equipment.spec.ts`.
+
+The Hub stayed on 4.0.6. Installation, physical IR response and a 32 MB run are
+still outstanding for 4.0.8.
+
 ## Selected coverage and outstanding checks
 
 | Area | Automated checks | What a tester still needs to establish |
