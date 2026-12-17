@@ -155,6 +155,8 @@ DROPBEAR_SELFTEST = (
 # Written when a deploy leaves the Logitech setup on the Hub out (--start-fresh), so a later deploy
 # does not bring it in after all (stock_setup_step)
 STOCK_LEFT_OUT_MARK = "/data/harmony/config/.stock_setup_left_out"
+# On the Hub while a stock import is uploading: activities found with it are the import's own.
+STOCK_PARTIAL_MARK = "/data/harmony/config/.stock_import_unfinished"
 
 RECOVERY_AP_CLEANUP = (
     "if [ -f /var/run/hub-recovery-ap.pid ]; then "
@@ -425,6 +427,9 @@ class HubDeployer:
             return len(data["activities"]) > 0
         return True
 
+    def _stock_import_unfinished(self) -> bool:
+        return self.run_ssh(f"[ -f {STOCK_PARTIAL_MARK} ] && echo 1 || echo 0").stdout.strip() == "1"
+
     def _stock_retry_hint(self) -> str:
         if self.import_stock_setup:
             return "Run again with --import-stock-setup to retry."
@@ -447,8 +452,11 @@ class HubDeployer:
         if has_dev:
             if self.import_stock_setup and self._devices_json_is_empty():
                 has_dev = False
-        has_setup = has_dev or self._has_own_activities()
-        if has_setup:
+        # devices.json goes up last, so a failed import can leave the stock activities behind:
+        # those must not stop the retry.
+        own_activities = (not has_dev and not self._stock_import_unfinished()
+                          and self._has_own_activities())
+        if has_dev or own_activities:
             if self.start_fresh:
                 print("[*] This Hub already has a Harmony-NG setup: --start-fresh changes nothing "
                       "(remove devices and activities in the web UI)")
@@ -484,6 +492,9 @@ class HubDeployer:
                 return
             print(f"[*] Starting fresh: the setup already on this Hub is left out (activities: {shown}).")
             print("    To bring it in later, deploy again with --import-stock-setup.")
+            if self._has_own_activities():
+                print("[!] Activities are already on this Hub, perhaps from an import that did not finish: "
+                      "remove them in the web UI if they are not yours.")
             return
         left_out = self.run_ssh(f"[ -f {STOCK_LEFT_OUT_MARK} ] && echo 1 || echo 0").stdout.strip() == "1"
         if left_out and not self.import_stock_setup:
@@ -680,12 +691,18 @@ class HubDeployer:
         ]
         uploads += [(f, f"/data/harmony/{f.name}") for f in sorted(out_dir.glob("*.json"))]
         uploads.sort(key=lambda u: u[1] == "/data/harmony/config/devices.json")
+        if self.run_ssh(f"mkdir -p /data/harmony/config && : > {STOCK_PARTIAL_MARK}").returncode != 0:
+            print(f"[-] Stock configuration not imported: {STOCK_PARTIAL_MARK} could not be written. "
+                  f"{self._stock_retry_hint()}", file=sys.stderr)
+            self.deploy_failures.append(self._stock_import_failure())
+            return False
         for src, dst in uploads:
             if not self.deploy_file_if_changed(src, dst, "644"):
                 print(f"[-] Stock configuration not imported: {dst} was not uploaded. {self._stock_retry_hint()}",
                       file=sys.stderr)
                 self.deploy_failures.append(self._stock_import_failure())
                 return False
+        self.run_ssh(f"rm -f {STOCK_PARTIAL_MARK}")
         return True
 
     def local_libc_versions(self) -> tuple[str, str]:

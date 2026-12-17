@@ -29,6 +29,7 @@ sys.path.insert(0, str(REPO_DIR / "build"))
 import deploy_hub  # noqa: E402
 
 MARK = deploy_hub.STOCK_LEFT_OUT_MARK
+PARTIAL = deploy_hub.STOCK_PARTIAL_MARK
 
 ACTIVITIES = {"Activities": [
     {"Activity": {"Id-": "-1", "Name": "PowerOff"}},
@@ -53,6 +54,10 @@ class FakeHub:
             self.files[MARK] = ""
         elif cmd == f"rm -f {MARK}":
             self.files.pop(MARK, None)
+        elif cmd == f"mkdir -p /data/harmony/config && : > {PARTIAL}":
+            self.files[PARTIAL] = ""
+        elif cmd == f"rm -f {PARTIAL}":
+            self.files.pop(PARTIAL, None)
         else:
             raise AssertionError(f"unexpected command: {cmd}")
         return subprocess.CompletedProcess(cmd, 0, out, "")
@@ -189,6 +194,47 @@ class StockSetup(unittest.TestCase):
             self.assertIn("Keeping existing /data/harmony/config/settings.json", out.getvalue())
             self.assertIn("--import-stock-setup", err.getvalue())
             self.assertNotIn("next deploy imports it again", err.getvalue())
+
+    def test_an_unfinished_import_is_retried(self):
+        import tempfile
+        activities = "/data/harmony/config/activities.json"
+        devices = "/data/harmony/config/devices.json"
+        for flags in ({}, {"import_stock_setup": True}):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp:
+                out_dir = pathlib.Path(tmp) / "out"
+                (out_dir / "config").mkdir(parents=True)
+                (out_dir / "config" / "activities.json").write_text('{"activities": [{"id": "30"}]}')
+                (out_dir / "config" / "devices.json").write_text('{"devices": [{"id": "1"}]}')
+                hub = stock_hub()
+                d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", **flags)
+                d.run_ssh = hub.run_ssh
+                refused = {devices}
+
+                def upload(src, dst, mode):
+                    if dst in refused:
+                        return False
+                    hub.files[dst] = pathlib.Path(src).read_text()
+                    return True
+
+                d.deploy_file_if_changed = upload
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertFalse(d.push_migrated_config(out_dir))
+                self.assertIn(activities, hub.files)
+                self.assertNotIn(devices, hub.files)
+                # the stock activities left behind do not stop the next import
+                self.assertIn("Bringing in the setup already on this Hub", deploy(hub, dry_run=True, **flags))
+                refused.clear()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertTrue(d.push_migrated_config(out_dir))
+                self.assertNotIn(PARTIAL, hub.files)
+
+    def test_start_fresh_names_activities_left_by_an_unfinished_import(self):
+        hub = stock_hub()
+        hub.files["/data/harmony/config/activities.json"] = json.dumps({"activities": [{"id": "30"}]})
+        hub.files[PARTIAL] = ""
+        out = deploy(hub, start_fresh=True)
+        self.assertIn(MARK, hub.files)
+        self.assertIn("Activities are already on this Hub", out)
 
     def test_the_flags_exclude_each_other(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
