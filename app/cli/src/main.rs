@@ -150,6 +150,18 @@ enum HubCommand {
         yes: bool,
     },
 
+    /// Save verified stock settings over trusted SSH. Read the expected factory serial from stdin.
+    BackupSettings {
+        ip: String,
+        /// Confirm the model from your records. This does not select firmware.
+        #[arg(long, value_parser = ["standard", "pro-2400"])]
+        model: String,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        #[arg(long)]
+        key: Option<std::path::PathBuf>,
+    },
+
     /// Back up everything of a rooted stock Hub (/cache and /data), over SSH.
     ///
     /// Saves backups/stock_hub_backup_<date>.tar (UTC) in the Harmony-NG folder,
@@ -638,6 +650,9 @@ fn run(cli: &Cli) -> Result<(), Error> {
                     yes,
                 },
         } => hub_root(pubkey.as_deref(), ip.as_deref(), *no_reboot, *yes, cli.json),
+        Command::Hub {
+            command: HubCommand::BackupSettings { ip, model, dir, key },
+        } => backup_settings(ip, model, dir, key.as_deref(), cli.json),
         Command::Hub {
             command:
                 HubCommand::Backup {
@@ -1669,6 +1684,35 @@ fn hub_restore_stock(
         }
     })?;
     print_result(&done, json)
+}
+
+fn backup_settings(
+    ip: &str,
+    model: &str,
+    dir: &std::path::Path,
+    key: Option<&std::path::Path>,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::stock_export::lan::Selection;
+    use std::io::{BufRead, Read};
+    note(json, "Enter the expected factory serial on stdin");
+    let mut serial = String::new();
+    io::stdin().lock().take(24).read_line(&mut serial).map_err(Error::Io)?;
+    let selection = Selection::new(ip, &serial, model).ok_or_else(|| Error::InvalidArguments {
+        message: "Expected a private IPv4 address, factory serial and supported model".into(),
+    })?;
+    let host = hng_core::net::Host::parse(&selection.ip().to_string())?;
+    let mut session = hng_core::hub_ssh::Session::connect_trusted(
+        &host, &private_key(key)?, &known_hosts()?,
+    )?;
+    let receipt = selection.save(&mut session, dir, &mut |_| {}).map_err(|e| Error::NotReady {
+        message: e.to_string(),
+    })?;
+    if json {
+        write_stdout(&format!("{{\"verified\":true,\"bytes\":{}}}", receipt.bytes()))
+    } else {
+        write_stdout(&format!("Verified settings backup at {}", receipt.path().display()))
+    }
 }
 
 fn hub_backup(

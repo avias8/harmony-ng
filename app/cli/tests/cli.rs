@@ -667,3 +667,19 @@ fn hub_reset_auth_help_and_flag_validation() {
         serde_json::from_slice(&assert.get_output().stderr).expect("error output is JSON");
     assert_eq!(value["kind"], "invalid_arguments");
 }
+
+#[test]
+fn settings_backup_rejects_bad_selection_before_access() {
+    for (host, serial) in [
+        ("127.0.0.1", "00000000000000-000001"),
+        ("192.168.1.50", "invalid-private-serial"),
+    ] {
+        hng()
+            .args(["hub", "backup-settings", host, "--model", "standard", "--dir", "."])
+            .write_stdin(serial)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("private IPv4"))
+            .stderr(predicate::str::contains(serial).not());
+    }
+}
