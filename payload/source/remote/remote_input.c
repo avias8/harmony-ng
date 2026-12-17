@@ -369,10 +369,10 @@ void handle_screen_touch_tap(int x, int y) {
     }
     if (ui_btpair_active()) {
         if (is_tap) ui_btpair_handle_tap(x, y);
-        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
-            ui_btpair_close();
+        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2))
+            ui_btpair_handle_key(158); /* Back one level, as on the heading */
+        else if (abs(dy) >= v_thresh && abs(dy) >= abs(dx) * 3 / 2 && ui_btpair_scroll(dy))
             render_screen();
-        }
         return;
     }
     if (ui_sleep_active()) {
@@ -449,6 +449,14 @@ void handle_screen_touch_tap(int x, int y) {
 
     if (!is_tap && abs(dy) >= v_thresh && abs(dy) >= (abs(dx) * 3 / 2)) {
         if (g_current_view == VIEW_SETTINGS) ui_local_key_used();
+        if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+            int first = (g_selected_sub_item / SETTINGS_PICKER_PAGE + (dy < 0 ? 1 : -1)) * SETTINGS_PICKER_PAGE;
+            if (first >= 0 && first < get_settings_sub_count()) {
+                g_selected_sub_item = first;
+                render_screen();
+            }
+            return;
+        }
         if (dy < 0) {
             printf("[*] Swipe Up (dy=%d) -> next page\n", dy);
             if (g_current_view == VIEW_ACTIVITIES) {
@@ -583,7 +591,7 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     } else if (g_current_view == VIEW_SETTINGS) {
         /* The rows as the page draws them (settings_item_at) */
-        int i = settings_item_at(y);
+        int i = settings_item_at(x, y);
         if (i >= 0) {
             if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) g_selected_category = i;
             else g_selected_sub_item = i;
@@ -773,20 +781,8 @@ void handle_navigation_key(int code, int value) {
                     g_settings_subview = SETTINGS_VIEW_SYSTEM;
                     g_selected_sub_item = 0;
                 } else if (g_current_view == VIEW_SETTINGS) {
-                    if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                        bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                        bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                        g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
-                        g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                    } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                        g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                        g_selected_sub_item = 5;
-                    } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
+                    if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                        ui_go_back();
                     } else {
                         g_current_view = VIEW_NOT_PAIRED;
                     }
@@ -816,20 +812,8 @@ void handle_navigation_key(int code, int value) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_SETTINGS) {
-                if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                    bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                    bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                    g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
-                    g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                    g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                    g_selected_sub_item = 5;
-                } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
+                if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                    ui_go_back();
                 } else {
                     open_device_browser();
                 }

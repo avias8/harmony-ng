@@ -4,13 +4,11 @@
  *  1. Every Settings page is drawn in every language; each text box (fb_draw_text_aa, wrapped)
  *     must stay on the screen and must not run into another text on the same rows. Labels used
  *     to be drawn at full width under the right-aligned value or badge.
- *  2. Every row of every page is tapped (handle_screen_touch_tap); a tap must select the card it
- *     lands on (fb_fill_rect and execute_settings_action wrapped). The Update page used rows of
- *     another size than it drew.
- *  3. Leaving the Suspend page (Cancel, the Back keys) returns to its own item of the Power page,
- *     not to the Debug logging item above it.
+ *  2. Rows have room for a finger. Each pixel of the list must select the row drawn there,
+ *     and tapping a gap must never activate a neighbouring item.
+ *  3. Back and Cancel return focus to the row that opened the child page.
  *
- * Linked with -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action.
+ * Linked with --wrap for text, row and key drawing and settings actions.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -19,6 +17,7 @@
 
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_rf_ota.h"
 #include "remote/remote_fb.h"
 #include "remote/remote_input.h"
 #include "remote/remote_i18n.h"
@@ -75,8 +74,9 @@ void __wrap_execute_settings_action(int idx) {
 }
 
 static const char *page_name(int v) {
+    if (v == -1) return "OTA";
     static const char *names[] = { "categories", "config", "display", "touch", "power", "system", "update",
-                                   "factory reset", "reboot", "suspend", "schedule" };
+                                   "factory reset", "reboot", "suspend", "schedule", "theme picker" };
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
 }
 
@@ -93,7 +93,7 @@ static void draw_page(int page) {
 
 static void check_text(int page, remote_lang_t lang) {
     for (int a = 0; a < s_boxes; a++) {
-        if (s_box[a].y < UI_CONTENT_Y || s_box[a].y + s_box[a].h > FB_HEIGHT) {
+        if (s_box[a].y < (page == -1 ? 0 : UI_CONTENT_Y) || s_box[a].y + s_box[a].h > FB_HEIGHT) {
             printf("[-] %s, %s: \"%s\" y %d..%d is off the page\n", remote_lang_code(lang), page_name(page),
                    s_box[a].text, s_box[a].y, s_box[a].y + s_box[a].h);
             s_fail = 1;
@@ -123,8 +123,33 @@ static void check_text(int page, remote_lang_t lang) {
 static void expect_text(const char *expected) {
     for (int i = 0; i < s_boxes; i++)
         if (strcmp(s_box[i].text, expected) == 0) return;
-    printf("[-] Missing Home text in %s: %s\n", remote_lang_code(g_language), expected);
+    printf("[-] Missing UI text in %s: %s\n", remote_lang_code(g_language), expected);
     s_fail = 1;
+}
+
+static void check_update_overlay(void) {
+    const remote_str_id_t captions[] = {
+        STR_RECEIVING_OVER_RF, STR_OTA_CHECKING, STR_OTA_INSTALLING, STR_OTA_INSTALLED
+    };
+    g_is_ota_updating = true;
+    g_ota_total_bytes = 4096;
+    g_ota_received_bytes = 1024;
+    for (int i = OTA_RECEIVING; i <= OTA_RESTARTING; ++i) {
+        g_ota_last_packet_ms = get_monotonic_ms();
+        ota_publish_progress((ota_stage_t)i);
+        s_boxes = 0;
+        render_frame();
+        check_text(-1, g_language);
+        if (g_language == REMOTE_LANG_EN) {
+            expect_text(tr(captions[i]));
+            expect_text(tr(STR_DO_NOT_POWER_OFF));
+            if (i == OTA_RECEIVING) {
+                expect_text("25%");
+                expect_text("1 / 4 KB");
+            }
+        }
+    }
+    g_is_ota_updating = false;
 }
 
 static void check_settings_layout(void) {
@@ -141,6 +166,7 @@ static void check_settings_layout(void) {
                 draw_page(page);
                 check_text(page, g_language);
             }
+            check_update_overlay();
             g_factory_reset_stage = 1;
             draw_page(SETTINGS_VIEW_FACTORY_RESET);
             check_text(SETTINGS_VIEW_FACTORY_RESET, g_language);
@@ -167,16 +193,26 @@ static void check_settings_layout(void) {
     for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_THEME_SCHEDULE; page++) {
         draw_page(page);
         int n = page == SETTINGS_VIEW_CATEGORIES ? 6 : get_settings_sub_count();
-        if (s_cards < n) {
+        if (s_cards != n || n > 6) {
             printf("[-] %s: %d cards drawn for %d items\n", page_name(page), s_cards, n);
             tap_fail = 1;
             continue;
         }
-        int first = s_cards - n; /* the item cards are the last ones drawn (the Update page has an info card first) */
+        int bottom = UI_CONTENT_Y;
+        for (int i = 0; i < n; i++) {
+            int y = s_card[i].y, h = s_card[i].h;
+            int min_gap = n == 2 ? 10 : 1;
+            if (h < 38 || y < bottom + (i ? min_gap : 0) || y + h > FB_HEIGHT - 5) {
+                printf("[-] %s: cramped row %d at y=%d, height %d, previous bottom %d\n",
+                       page_name(page), i, y, h, bottom);
+                tap_fail = 1;
+            }
+            bottom = y + h;
+        }
         for (int y = UI_CONTENT_Y; y < FB_HEIGHT; y++) {
             int want = -1;
             for (int i = 0; i < n; i++) {
-                if (y >= s_card[first + i].y && y < s_card[first + i].y + s_card[first + i].h) want = i;
+                if (y >= s_card[i].y && y < s_card[i].y + s_card[i].h) want = i;
             }
             g_settings_subview = (settings_subview_t)page;
             g_current_view = VIEW_SETTINGS;
@@ -196,12 +232,94 @@ static void check_settings_layout(void) {
     s_fail |= tap_fail;
 }
 
+static void check_return(settings_subview_t parent, int item, settings_subview_t child) {
+    const int keys[] = { 0, 158, 149, 202 }; /* Cancel or heading, Back, both previous-tab keys */
+    for (size_t i = 0; i < sizeof(keys)/sizeof(keys[0]); i++) {
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = parent;
+        g_selected_sub_item = item;
+        __real_execute_settings_action(item);
+        int expected = 0;
+        if (child == SETTINGS_VIEW_THEME_PICKER) {
+            const char *selected = item == SETTINGS_DAY ? g_theme_day :
+                                   item == SETTINGS_NIGHT ? g_theme_night : g_theme_manual;
+            for (int j = 0; j < get_settings_sub_count(); j++)
+                if (settings_theme_choice(j) && !strcmp(settings_theme_choice(j), selected)) expected = j;
+        }
+        if (g_settings_subview != child || g_selected_sub_item != expected) {
+            printf("[-] %s item %d did not open %s with safe initial focus\n",
+                   page_name(parent), item, page_name(child));
+            s_fail = 1;
+            return;
+        }
+        if (child == SETTINGS_VIEW_FACTORY_RESET) {
+            __real_execute_settings_action(1); /* First warning only. Never confirm the reset. */
+            if (g_factory_reset_stage != 1 || g_selected_sub_item != 0) s_fail = 1;
+        }
+        if (keys[i]) handle_navigation_key(keys[i], 1);
+        else if (child == SETTINGS_VIEW_THEME_SCHEDULE || child == SETTINGS_VIEW_THEME_PICKER) ui_go_back();
+        else __real_execute_settings_action(0);
+        if (g_current_view != VIEW_SETTINGS || g_settings_subview != parent ||
+            g_selected_sub_item != item || g_factory_reset_stage || g_suspend_countdown_start_ms) {
+            printf("[-] Back from %s (key %d): expected %s row %d\n",
+                   page_name(child), keys[i], page_name(parent), item);
+            s_fail = 1;
+        }
+    }
+}
+
+/* More devices than fit on a page. Neither a drag nor a tap in the gap
+ * between the profiles can start a pairing request. */
+static void check_bluetooth_picker(void) {
+    g_rf_device_count = 12;
+    for (int i = 0; i < g_rf_device_count; ++i)
+        snprintf(g_rf_devices[i].name, sizeof(g_rf_devices[i].name), "Device %d", i + 1);
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_SYSTEM;
+    g_selected_sub_item = SETTINGS_SYSTEM_BLUETOOTH;
+    __real_execute_settings_action(SETTINGS_SYSTEM_BLUETOOTH);
+    ui_btpair_handle_tap(120, 167); /* Below the first profile */
+    s_boxes = 0;
+    render_btpair();
+    expect_text(tr(STR_BTP_PAIR_AS));
+    ui_btpair_handle_tap(120, 137);
+    s_boxes = s_cards = 0;
+    render_btpair();
+    expect_text("Device 1");
+    expect_text("Device 5");
+    if (s_cards != 5 || s_card[0].h < 38) s_fail = 1;
+    for (int i = 0; i < 2; ++i) {
+        g_touch_down_x = 120;
+        g_touch_down_y = 296;
+        handle_screen_touch_tap(120, 110);
+    }
+    s_boxes = 0;
+    render_btpair();
+    expect_text("Device 12");
+    if (ui_btpair_scroll(-100)) s_fail = 1;
+    for (int i = 0; i < 12; i++) ui_btpair_handle_key(103);
+    s_boxes = 0;
+    render_btpair();
+    expect_text("Device 1");
+    g_touch_down_x = 20;
+    g_touch_down_y = 156;
+    handle_screen_touch_tap(195, 156);
+    s_boxes = 0;
+    render_btpair();
+    expect_text(tr(STR_BTP_PAIR_AS));
+    ui_btpair_handle_key(158);
+    if (ui_btpair_active() || g_settings_subview != SETTINGS_VIEW_SYSTEM ||
+        g_selected_sub_item != SETTINGS_SYSTEM_BLUETOOTH) s_fail = 1;
+    if (!s_fail) printf("[+] Bluetooth picker: profile gaps, swipe, last device, key navigation and Back\n");
+}
+
 int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
     if (!g_fb_mem) return 1;
     g_screen_on = true;
     g_touch_enabled = true;
+    g_key_hint_pending = false; /* First-use instructions have already been dismissed in Settings. */
     g_rf_fd = -1;
     snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "battery");
 
@@ -213,29 +331,22 @@ int main(void) {
     }
     g_theme.glass_controls = original;
 
-    /* 3. Leaving the Suspend page */
     s_pass_actions = true;
     snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "usb");
-    g_current_view = VIEW_SETTINGS;
-    g_settings_subview = SETTINGS_VIEW_POWER;
-    __real_execute_settings_action(SETTINGS_POWER_SUSPEND_ITEM);
-    bool opened = g_settings_subview == SETTINGS_VIEW_SUSPEND;
-    __real_execute_settings_action(0); /* Cancel */
-    bool cancel_ok = opened && g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    g_settings_subview = SETTINGS_VIEW_SUSPEND;
-    handle_navigation_key(158, 1); /* KEY_BACK */
-    bool back_ok = g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    g_settings_subview = SETTINGS_VIEW_SUSPEND;
-    handle_navigation_key(149, 1); /* the bottom Back key */
-    bool back2_ok = g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    if (cancel_ok && back_ok && back2_ok) {
-        printf("[+] Suspend page: Cancel and the Back keys return to its own Power item\n");
-    } else {
-        printf("[-] Suspend page: return to the Power page, item %d expected (cancel %d, back %d, bottom back %d)\n",
-               SETTINGS_POWER_SUSPEND_ITEM, cancel_ok, back_ok, back2_ok);
-        s_fail = 1;
+    for (int paired = 0; paired <= 1; paired++) {
+        g_pairing_state = paired ? 2 : 0;
+        check_return(SETTINGS_VIEW_POWER, SETTINGS_POWER_SUSPEND_ITEM, SETTINGS_VIEW_SUSPEND);
+        check_return(SETTINGS_VIEW_DISPLAY, SETTINGS_DISPLAY_THEME, SETTINGS_VIEW_THEME_SCHEDULE);
+        /* Back restores the source row for each entry into the picker. */
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_COLOUR, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_DAY, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_NIGHT, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_REBOOT, SETTINGS_VIEW_REBOOT);
+        check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_RESET, SETTINGS_VIEW_FACTORY_RESET);
     }
+    if (!s_fail) printf("[+] Settings pages: Cancel and Back restore focus and clear pending actions\n");
 
+    check_bluetooth_picker();
     if (s_fail) {
         printf("[-] test_remote_settings_screens: FAILED\n");
         return 1;

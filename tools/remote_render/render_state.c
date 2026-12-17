@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_link.h"
 #include "remote_ui.h"
+#include "remote_rf_ota.h"
 #include "remote_ui_scroll.h"
 
 #define KEYWORD_COUNT 17
@@ -133,6 +134,7 @@ static void set_view(const render_options_t *o) {
         g_ota_received_bytes = 400 * 1024;
         g_ota_total_chunks = 8192;
         g_ota_received_chunks = 3200;
+        ota_publish_progress(OTA_RECEIVING);
     } else if (strcmp(v, "sync") == 0) {
         g_is_syncing_config = true;
         g_sync_chunk_count = o->sync_done;
@@ -195,6 +197,8 @@ void render_load(const render_options_t *o) {
         }
     }
     set_view(o);
+    if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER)
+        settings_open_theme_picker(SETTINGS_COLOUR);
     home_scroll_set_offset(o->scroll);
     if (o->has_list_top) list_scroll_to(o->list_top);
     else list_scroll_set_drag(o->scroll);
