@@ -15,6 +15,107 @@
 #include <pthread.h>
 #include <time.h>
 
+/* A positional highlight, not a second input path. It never sends a command.
+ * The input loop arms it on SYN, after both coordinates and wake suppression. */
+static bool s_press;
+static ui_view_t s_press_view;
+
+bool ui_key_focus(void) {
+    return g_physical_nav_enabled || !g_touch_enabled;
+}
+
+void ui_press_begin(void) {
+    s_press = true;
+    s_press_view = g_current_view;
+    g_screen_dirty = true;
+}
+
+void ui_press_cancel(void) {
+    if (s_press) g_screen_dirty = true;
+    s_press = false;
+}
+
+bool ui_panel_pressed(int x, int y, int w, int h) {
+    return s_press && g_touch_is_down && g_screen_on && s_press_view == g_current_view &&
+           g_touch_down_x >= x && g_touch_down_x < x + w && g_touch_down_y >= y && g_touch_down_y < y + h;
+}
+
+bool ui_pressed(int x, int y, int w, int h) {
+    return ui_panel_pressed(x, y, w, h) && !ui_scroll_active() &&
+           !g_menu_open && !g_link_panel_open && !g_key_hint_pending &&
+           !ui_help_active() && !ui_sleep_active() && !ui_netpair_active() && !ui_btpair_active();
+}
+
+void ui_panel_heading(const char *title) {
+    fb_wash(35, FB_HEIGHT - 35, RGB_CARD, RGB_BG);
+    fb_chevron(21, UI_CONTENT_Y + 17, true, RGB_TEAL);
+    ui_label(40, UI_CONTENT_Y + 1, FB_WIDTH - 52, 32, title, &g_font_title, RGB_WHITE, false);
+}
+
+/* Keep the page visible behind a transient menu without competing text. */
+void ui_scrim(void) {
+    for (int i = 35 * FB_WIDTH; i < FB_WIDTH * FB_HEIGHT; i++)
+        g_backbuffer[i] = fb_mix(g_backbuffer[i], RGB_BG, 23);
+}
+
+/* Colour and a single leading edge distinguish focus from a press.
+ * No nested outlines or bevels on the 240 px wide display. */
+void ui_confirm_key(int x, int y, int w, int h) {
+    fb_fill_rect(x, y, w, h, g_theme.pal.warning_bg);
+    fb_fill_rect(x, y, 3, h, RGB_YELLOW);
+}
+
+void ui_key(int x, int y, int w, int h, bool focused, bool pressed) {
+    uint16_t surface = pressed ? fb_mix(RGB_CARD_SEL, RGB_TEAL, 13)
+                     : focused ? fb_mix(RGB_CARD_SEL, RGB_TEAL, 4)
+                     : fb_mix(RGB_CARD, RGB_WHITE, 2);
+    fb_round(x, y, w, h, 3, surface, surface);
+    if (focused) fb_fill_rect(x, y + 2, 2, h - 4, RGB_TEAL);
+}
+
+/* Flush keys share one surface. Mark the gutters in the existing tap grid
+ * with inset rules, reserving a brighter fill for a real press or focus. */
+void ui_cell(int x, int y, int w, int h, bool focused, bool pressed) {
+    if (pressed || focused) ui_key(x, y, w, h, focused, pressed);
+    else if (g_has_wallpaper) fb_fill_rect(x, y, w, h, RGB_CARD);
+    fb_fill_rect(x + 4, y + h + 1, w - 8, 1, RGB_DIVIDER);
+    if (x + w < FB_WIDTH - 16)
+        fb_fill_rect(x + w + 2, y + 6, 1, h - 12, RGB_DIVIDER);
+}
+
+void ui_row(int x, int y, int w, int h, bool focused, bool pressed, bool divider) {
+    if (pressed || focused) {
+        fb_fill_rect(x, y, w, h, pressed ? fb_mix(RGB_CARD_SEL, RGB_TEAL, 10) : RGB_CARD_SEL);
+        fb_fill_rect(x, y, 2, h, RGB_TEAL);
+    } else {
+        if (g_has_wallpaper) fb_fill_rect(x, y, w, h, RGB_CARD);
+        if (divider) fb_fill_rect(x + 6, y + h + 1, w - 12, 1, RGB_DIVIDER);
+    }
+}
+
+/* Keep names at the requested size. Use both lines before an ellipsis,
+ * trying the regular face for a tight row or a long label. */
+void ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font,
+              uint16_t color, bool center) {
+    char a[128], b[128];
+    if (font->height > h || (fb_text_width_aa(text, font) > w && 2 * font->height > h))
+        font = &g_font_main;
+    if (font->height > h || (fb_text_width_aa(text, font) > w && 2 * font->height > h))
+        font = g_theme.font_main_base;
+    if (fb_text_width_aa(text, font) > w && fb_text_width_aa(text, g_theme.font_main_base) <= w &&
+        !strchr(text, ' ')) font = g_theme.font_main_base;
+    int lines = 1;
+    if (2 * font->height <= h) lines = fb_split_text(a, b, sizeof(a), text, font, w);
+    else fb_fit_text_aa(a, sizeof(a), text, font, w);
+    int ty = y + (h - lines * font->height) / 2;
+    for (int i = 0; i < lines; i++) {
+        const char *line = i ? b : a;
+        int space = w - fb_text_width_aa(line, font);
+        int tx = center ? x + space / 2 : remote_lang_is_rtl() ? x + space : x;
+        fb_draw_text_aa(tx, ty + i * font->height, line, color, font);
+    }
+}
+
 void show_notice(const char *msg, int duration_ms) {
     if (!msg) {
         g_notice_msg[0] = '\0';
@@ -111,15 +212,12 @@ static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
 }
 
 void render_header(void) {
-    if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
-        fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
-    }
-
+    /* A single illuminated strip, with a stable baseline for all indicators. */
+    fb_wash(0, 34, g_theme.pal.status_bg, RGB_HEADER);
     uint16_t gear_col = g_menu_open ? RGB_TEAL : RGB_WHITE;
-    if (g_menu_open) fb_fill_rect(2, 3, HDR_GEAR_W - 4, 28, RGB_CARD_SEL);
-    if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png")) {
+    if (g_menu_open) fb_round(3, 3, HDR_GEAR_W - 6, 28, 3, RGB_CARD_SEL, RGB_CARD_SEL);
+    if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png"))
         fb_draw_cog(17, 17, gear_col);
-    }
 
     read_remote_battery();
     header_layout_t l;
@@ -195,7 +293,7 @@ void render_header(void) {
     fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, hdr_font), HDR_Y, time_str, RGB_WHITE, hdr_font);
 
     render_activity_page_dots(&l);
-    fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
+    fb_fill_rect(0, 34, FB_WIDTH, 1, fb_mix(RGB_HEADER, RGB_TEAL, 13));
 }
 
 int ui_screen_btn_row_h(void) {
@@ -204,8 +302,12 @@ int ui_screen_btn_row_h(void) {
 }
 
 int ui_list_row_h(void) {
-    int h = g_font_main.height + 19;
-    return h < LIST_ROW_H ? LIST_ROW_H : h;
+    /* At Large and XL leave room for a second line and keep a whole
+     * number of device rows on screen. Normal retains seven rows. */
+    int h = g_font_main.height * 2 + 3;
+    if (h <= LIST_ROW_H) return LIST_ROW_H;
+    if (h <= 41) return 41;
+    return h < 49 ? 49 : h;
 }
 
 int ui_list_row_pitch(void) {
@@ -214,7 +316,7 @@ int ui_list_row_pitch(void) {
 
 int ui_list_page_size(void) {
     int p = ui_list_row_pitch();
-    int r = (273 + LIST_ROW_GAP / 2) / p;
+    int r = (FB_HEIGHT - UI_CONTENT_Y - 6) / p;
     return r < 3 ? 3 : r;
 }
 
@@ -286,7 +388,7 @@ int page_dots_y(bool titled) {
 }
 
 const char *ui_page_title(void) {
-    if (!is_remote_paired()) return NULL;
+    if (g_current_view == VIEW_PAIRING || g_current_view == VIEW_NOT_PAIRED) return tr(STR_RF_PAIRING_LINK);
     if (ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active()) return NULL;
     switch (g_current_view) {
         case VIEW_ACTIVITIES:     return tr(STR_ACTIVITIES);
@@ -298,6 +400,8 @@ const char *ui_page_title(void) {
         case VIEW_FAVORITES: {
             /* the running activity's own pages: its name, as the stock remote showed it (the number
                pad and favorites have their own heading under the status bar) */
+            if (g_current_view == VIEW_DEVICES && remote_activity_running() && !get_active_dev_cmd_count())
+                return tr(STR_ACTIVITY_OVERVIEW);
             const rf_activity_t *act = remote_activity_running() ? rf_activity_by_id(g_active_activity_id) : NULL;
             return act && act->name[0] ? act->name : tr(STR_COMMANDS);
         }
@@ -314,14 +418,16 @@ void render_activity_page_dots(const header_layout_t *l) {
     bool titled = false;
     if (title && title[0] && right - left > 24) {
         /* The status bar's font, which does not grow with the list font size, like the clock */
-        const font_aa_t *font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+        const font_aa_t *font = g_theme.font_title_base ? g_theme.font_title_base : &g_font_title;
+        if (fb_text_width_aa(title, font) > right - left && g_theme.font_main_base)
+            font = g_theme.font_main_base;
         char fitted[96];
         const char *text = fb_fit_text_aa(fitted, sizeof(fitted), title, font, right - left);
         int w = fb_text_width_aa(text, font);
         int x = header_centre_x(l) - w / 2;
         if (x + w > right) x = right - w;
         if (x < left) x = left;
-        fb_draw_text_aa(x, pages >= 2 ? PAGE_TITLE_Y : HDR_Y, text, RGB_WHITE, font);
+        fb_draw_text_aa(x, pages >= 2 ? PAGE_TITLE_Y : (34 - font->height) / 2, text, RGB_WHITE, font);
         titled = pages >= 2;
     }
     if (pages < 2) return;
@@ -330,29 +436,35 @@ void render_activity_page_dots(const header_layout_t *l) {
     int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
     int y = page_dots_y(titled);
     for (int i = 0; i < pages; i++, x += pitch) {
-        if (i == cur) fb_fill_rect(x, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, RGB_TEAL);
-        else fb_draw_rect(x, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, RGB_TEXT_MUTED);
+        uint16_t tint = fb_mix(RGB_HEADER, RGB_WHITE, 17);
+        if (i == cur) fb_round(x - 1, y + 1, 8, 4, 2, RGB_TEAL, RGB_TEAL);
+        else fb_round(x + 1, y + 1, 4, 4, 2, tint, tint);
     }
 }
 
-/* "page/pages" in the 8 px font at the bottom right, below the last list row */
+/* Vertical position at the edge, distinct from the horizontal navigation dots. */
 void render_page_indicator(int page, int pages) {
     if (pages <= 1) return;
-    char pstr[16];
-    snprintf(pstr, sizeof(pstr), "%d/%d", page, pages);
-    fb_draw_text(FB_WIDTH - 6 - (int)strlen(pstr) * 8, FB_HEIGHT - 9, pstr, RGB_TEXT_MUTED, 0, 1);
+    int h = (FB_HEIGHT - UI_CONTENT_Y - 12) / pages;
+    int top = UI_CONTENT_Y + 3 + (page - 1) * h;
+    fb_round(FB_WIDTH - 4, top, 3, h - 3, 2, RGB_TEXT_MUTED, RGB_TEXT_MUTED);
 }
 
 /* One-time page over the content after the dock was removed: navigation moved to the physical keys */
 void render_key_hint(void) {
-    int x = 8, y = UI_CONTENT_Y + 12;
-    fb_fill_rect(0, UI_CONTENT_Y - 4, FB_WIDTH, FB_HEIGHT - UI_CONTENT_Y + 4, RGB_CARD);
-    fb_draw_text_aa(x, y + 12, tr(STR_KEY_HINT_TITLE), RGB_WHITE, &g_font_title);
-    fb_draw_text_aa(x, y + 44, tr(STR_KEY_HINT_ACTIVITIES), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 66, tr(g_home_key_activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 88, tr(STR_KEY_HINT_OFF), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 110, tr(STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 138, tr(STR_KEY_HINT_DISMISS), RGB_CYAN, &g_font_main);
+    fb_wash(35, FB_HEIGHT - 35, RGB_CARD, RGB_BG);
+    ui_label(12, 42, 216, 40, tr(STR_KEY_HINT_TITLE), &g_font_title, RGB_TEAL, false);
+    const remote_str_id_t hints[] = {STR_KEY_HINT_ACTIVITIES,
+        g_home_key_activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES,
+        STR_KEY_HINT_OFF, STR_KEY_HINT_MENU};
+    for (int i = 0; i < 4; i++) {
+        int y = 82 + i * 45;
+        const char *msg = tr(hints[i]);
+        const font_aa_t *font = fb_text_width_aa(msg, &g_font_main) > 216 ? g_theme.font_main_base : &g_font_main;
+        ui_label(12, y, 216, 44, msg, font, RGB_WHITE, false);
+        fb_fill_rect(12, y + 44, 216, 1, RGB_DIVIDER);
+    }
+    ui_label(12, 265, 216, 48, tr(STR_KEY_HINT_DISMISS), &g_font_main, RGB_TEAL, true);
 }
 
 /* Most edges one row of a polygon passed to fill_polygon() may cross; further crossings are dropped */
@@ -381,24 +493,24 @@ static void fill_polygon(int ox, int oy, const int *pts, int n, uint16_t color) 
 /* Full-screen page for a few seconds after the remote is docked or plugged in: a large battery
    with a bolt, its level and "Charging" */
 void render_charging_page(void) {
-    fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, RGB_BG);
-
-    const int bw = 120, bh = 60, tw = 8, th = 24;
-    int bx = (FB_WIDTH - bw - tw) / 2, by = FB_HEIGHT / 2 - 70;
-    for (int i = 0; i < 3; i++) fb_draw_rect(bx + i, by + i, bw - 2 * i, bh - 2 * i, RGB_WHITE);
-    fb_fill_rect(bx + bw, by + (bh - th) / 2, tw, th, RGB_WHITE);
+    fb_wash(0, FB_HEIGHT, RGB_CARD, RGB_BG);
     int pct = g_battery_info.percent > 100 ? 100 : g_battery_info.percent;
-    int fw = (bw - 12) * pct / 100;
-    if (fw > 0) fb_fill_rect(bx + 6, by + 6, fw, bh - 12, RGB_TEAL);
+    const int x = 66, y = 93, w = 104, h = 52;
+    uint16_t accent = pct < 15 ? RGB_YELLOW : RGB_TEAL;
+    fb_round(x, y, w, h, 6, RGB_WHITE, RGB_WHITE);
+    fb_round(x + 2, y + 2, w - 4, h - 4, 4, RGB_BG, RGB_BG);
+    fb_round(x + w + 2, y + 17, 4, 18, 2, RGB_WHITE, RGB_WHITE);
+    int level = (w - 12) * pct / 100;
+    if (level > 0)
+        fb_round(x + 6, y + 6, level, h - 12, 2, accent, fb_mix(accent, RGB_HEADER, 7));
 
-    static const int bolt[] = { 14, 0, 30, 0, 22, 18, 32, 18, 10, 48, 16, 26, 6, 26 };
-    fill_polygon(bx + bw / 2 - 19, by + (bh - 48) / 2, bolt, 7, RGB_WHITE);
+    static const int bolt[] = { 13, 0, 24, 0, 17, 14, 25, 14, 8, 36, 13, 19, 5, 19 };
+    fill_polygon(x + 37, y + 8, bolt, 7, pct >= 64 ? RGB_BG : RGB_WHITE);
 
-    const char *title = tr(STR_CHARGING);
-    fb_draw_text_aa((FB_WIDTH - fb_text_width_aa(title, &g_font_title)) / 2, by + bh + 28, title, RGB_WHITE, &g_font_title);
-    char pstr[8];
-    snprintf(pstr, sizeof(pstr), "%d%%", pct);
-    fb_draw_text_aa((FB_WIDTH - fb_text_width_aa(pstr, &g_font_main)) / 2, by + bh + 58, pstr, RGB_TEXT_MUTED, &g_font_main);
+    char value[8];
+    snprintf(value, sizeof(value), "%d%%", pct);
+    ui_label(12, 165, 216, 32, value, &g_font_title, RGB_WHITE, true);
+    ui_label(12, 198, 216, 32, tr(STR_CHARGING), &g_font_main, accent, true);
 }
 
 bool ui_charging_page_active(void) {
@@ -414,47 +526,43 @@ bool ui_charging_page_dismiss(void) {
     return true;
 }
 
+/* Full-screen operations keep the same top edge as navigation. */
+void ui_status_title(const char *title) {
+    fb_wash(0, 34, g_theme.pal.status_bg, RGB_HEADER);
+    ui_label(10, 0, 220, 34, title, g_theme.font_title_base, RGB_WHITE, true);
+    fb_fill_rect(0, 34, FB_WIDTH, 1, fb_mix(RGB_HEADER, RGB_TEAL, 13));
+}
+
+/* A negative percentage marks an unknown length. */
+void ui_progress(int y, int percent, uint16_t color) {
+    const int w = FB_WIDTH - 36;
+    fb_fill_rect(18, y, w, 4, RGB_DIVIDER);
+    if (percent < 0) {
+        int phase = (get_monotonic_ms() / 8) % (2 * (w - 42));
+        int pos = w - 42 - abs(phase - (w - 42));
+        fb_fill_rect(18 + pos, y, 42, 4, color);
+    } else {
+        int done = (percent > 100 ? 100 : percent) * w / 100;
+        fb_fill_rect(18, y, done, 4, color);
+        if (done > 3 && done < w) fb_fill_rect(18 + done - 3, y, 3, 4, fb_mix(color, RGB_WHITE, 17));
+    }
+}
+
 void render_sync_overlay(void) {
-    fb_fill_rect(0, 0, FB_WIDTH, 34, RGB_HEADER);
-    fb_draw_text_aa(14, 9, tr(STR_SYNC_CONFIG_TITLE), RGB_CYAN, &g_font_title);
-    fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
-
-    int card_y = 52;
-
-    fb_draw_text_aa(8, card_y + 20, tr(STR_UPDATING_FROM_HUB), RGB_WHITE, &g_font_title);
-    fb_draw_text_aa(8, card_y + 46, tr(STR_SYNCING_ACTS_MAPS), RGB_TEXT_MUTED, &g_font_main);
-
-    char items_str[48];
-    snprintf(items_str, sizeof(items_str), "Acts: %d | Devs: %d | Btns: %d",
-             g_rf_activity_count, g_rf_device_count, g_rf_button_count);
-    fb_draw_text_aa(8, card_y + 80, items_str, RGB_TEAL, &g_font_main);
-
-    char chunks_str[40];
-    if (g_sync_total > 0) {
-        int done = g_sync_chunk_count < g_sync_total ? g_sync_chunk_count : g_sync_total;
-        snprintf(chunks_str, sizeof(chunks_str), "Received %d of %d", done, g_sync_total);
-    } else {
-        snprintf(chunks_str, sizeof(chunks_str), "Chunks received: %d", g_sync_chunk_count);
-    }
-    fb_draw_text_aa(8, card_y + 106, chunks_str, RGB_TEXT_MUTED, &g_font_main);
-
-    int bar_x = 8;
-    int max_w = FB_WIDTH - 16;
-    fb_fill_rect(bar_x, card_y + 140, max_w, 8, RGB_BG);
-    fb_draw_rect(bar_x, card_y + 140, max_w, 8, g_theme.pal.outline);
-    if (g_sync_total > 0) {
-        int done = g_sync_chunk_count < g_sync_total ? g_sync_chunk_count : g_sync_total;
-        fb_fill_rect(bar_x, card_y + 140, max_w * done / g_sync_total, 8, RGB_CYAN);
-    } else {
-        uint64_t elapsed = get_monotonic_ms() - g_sync_start_ms;
-        int pulse_pos = (int)((elapsed / 15) % (max_w > 30 ? max_w - 30 : 1));
-        fb_fill_rect(bar_x + pulse_pos, card_y + 140, 30, 8, RGB_CYAN);
-    }
-
-    fb_draw_text_aa(8, card_y + 168, tr(STR_PLEASE_WAIT), RGB_TEXT_MUTED, &g_font_main);
-
-    fb_fill_rect(0, FB_HEIGHT - 30, FB_WIDTH, 30, RGB_HEADER);
-    fb_draw_text_aa(18, FB_HEIGHT - 22, tr(STR_SCREEN_LOCKED_SYNC), RGB_TEXT_MUTED, &g_font_main);
+    ui_status_title(tr(STR_SYNC_CONFIG_TITLE));
+    int total = g_sync_total;
+    int done = total > 0 && g_sync_chunk_count > total ? total : g_sync_chunk_count;
+    char value[48];
+    ui_label(10, 57, 220, 52, tr(STR_UPDATING_FROM_HUB), &g_font_title, RGB_WHITE, true);
+    ui_label(10, 109, 220, 48, tr(STR_SYNCING_ACTS_MAPS), &g_font_main, RGB_TEXT_MUTED, true);
+    int pct = total > 0 ? (int)((int64_t)done * 100 / total) : -1;
+    ui_progress(171, pct, RGB_TEAL);
+    if (total > 0) snprintf(value, sizeof(value), "%d%%    %d / %d", pct, done, total);
+    else snprintf(value, sizeof(value), "%d", done);
+    ui_label(12, 186, 216, 28, value, &g_font_main, RGB_TEAL, true);
+    snprintf(value, sizeof(value), tr(STR_SYNC_CONTENTS), g_rf_activity_count, g_rf_device_count, g_rf_button_count);
+    ui_label(10, 220, 220, 46, value, g_theme.font_main_base, RGB_TEXT_MUTED, true);
+    ui_label(10, 275, 220, 42, tr(STR_SCREEN_LOCKED_SYNC), g_theme.font_main_base, RGB_TEXT_MUTED, true);
 }
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
@@ -463,7 +571,7 @@ void render_frame(void) {
     if (g_has_wallpaper) {
         memcpy(g_backbuffer, g_bg_wallpaper, sizeof(g_backbuffer));
     } else {
-        fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, RGB_BG);
+        fb_wash(0, FB_HEIGHT, RGB_CARD, RGB_BG);
     }
 
     if (g_is_ota_updating) {
@@ -504,7 +612,7 @@ void render_frame(void) {
     if (g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
         bool is_confirm = (g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_confirm_pending_idx >= 0);
         char fitted_notice[256];
-        const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-8);
+        const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-26);
         int nw = fb_text_width_aa(notice, &g_font_main);
         int box_w = nw + 18;
         if (box_w > FB_WIDTH - 8) box_w = FB_WIDTH - 8;
@@ -516,7 +624,7 @@ void render_frame(void) {
         uint16_t bg = is_confirm ? g_theme.pal.warning_bg : RGB_CARD;
         uint16_t border = is_confirm ? RGB_YELLOW : RGB_TEAL;
         fb_fill_rect(box_x, box_y, box_w, box_h, bg);
-        fb_draw_rect(box_x, box_y, box_w, box_h, border);
+        fb_fill_rect(box_x, box_y, 2, box_h, border);
         fb_draw_text_aa(box_x + (box_w - nw) / 2, box_y + (box_h - fh) / 2, notice, RGB_WHITE, &g_font_main);
     }
 }
@@ -546,6 +654,11 @@ void render_screen(void) {
     theme_schedule_tick(time(NULL));
     pthread_mutex_lock(&g_render_mutex);
 
+    if (!g_screen_on) {
+        pthread_mutex_unlock(&g_render_mutex);
+        return;
+    }
+
     /* Cleared before drawing: the RF and power threads set the flag when they change what the
        screen shows, and a request made while this frame is drawn needs a frame of its own */
     g_screen_dirty = false;
@@ -557,7 +670,7 @@ void render_screen(void) {
     render_frame();
     uint64_t t1 = get_monotonic_us();
     bool flipped = false;
-    if (transition != TRANSITION_NONE) transition_play(transition);
+    if (transition != TRANSITION_NONE) flipped = transition_play(transition);
     else flipped = fb_present(g_backbuffer, ui_scroll_active());
     uint64_t t2 = get_monotonic_us();
     if (frame_timing_enabled()) {

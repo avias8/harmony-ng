@@ -35,6 +35,21 @@ typedef struct {
 } header_layout_t;
 
 void show_notice(const char *msg, int duration_ms);
+/* Visual feedback only: actual hit testing and activation stay in remote_input. */
+bool ui_key_focus(void);
+void ui_scrim(void);
+void ui_press_begin(void);
+void ui_press_cancel(void);
+bool ui_pressed(int x, int y, int w, int h);
+/* Overlay renderers already hold their own locks, so skip modal checks. */
+bool ui_panel_pressed(int x, int y, int w, int h);
+void ui_panel_heading(const char *title);
+void ui_confirm_key(int x, int y, int w, int h);
+void ui_key(int x, int y, int w, int h, bool focused, bool pressed);
+void ui_cell(int x, int y, int w, int h, bool focused, bool pressed);
+void ui_row(int x, int y, int w, int h, bool focused, bool pressed, bool divider);
+void ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font,
+              uint16_t color, bool center);
 void render_frame(void);
 void render_screen(void);
 void render_header(void);
@@ -83,6 +98,8 @@ int home_activity_at(int x, int y);
 /* On the running activity's carousel card, the device row at y (an index into g_rf_devices), or -1 */
 int home_card_device_at(int y);
 void render_sync_overlay(void);
+void ui_status_title(const char *title);
+void ui_progress(int y, int percent, uint16_t color);
 void render_switching_view(void);
 
 void render_activities_screen(void);
@@ -176,6 +193,7 @@ const rf_dev_cmd_t *browser_cmd(int n);
 /* The group name on row n of the browsed device (a heading row), NULL on a command */
 const char *browser_row_heading(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
+int browser_row_height(void);
 int browser_page_size(void);
 int browser_list_y(void);
 void browser_label(const char *name, char *out, size_t size);
@@ -210,6 +228,8 @@ void ui_clear_activity_confirm(void);
 bool ui_open_running_activity(void);
 void execute_active_dev_cmd(int idx);
 void execute_settings_action(int idx);
+#define PAIR_ACTION_H 48
+int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);

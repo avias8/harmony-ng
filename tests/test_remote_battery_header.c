@@ -109,9 +109,7 @@ int main(void) {
         g_language = lang;
         for (int i = 0; i < 4; i++) assert(!strcmp(tr(ids[i]), expected[lang][i]));
         for (int mode = 0; mode < BATTERY_DISPLAY_COUNT; mode++) {
-            char value[32];
-            snprintf(value, sizeof(value), "[ %s ]", expected[lang][mode + 2]);
-            expected_mode = value;
+            expected_mode = expected[lang][mode + 2];
             g_battery_display = mode;
             power_icons = power_values = reads = 0;
             render_settings_screen();

@@ -9,6 +9,7 @@
 #include "remote_ui.h"
 #include "remote_input.h"
 #include "remote_present.h"
+#include "remote_transition.h"
 #include "remote_ui_scroll.h"
 #include "harmony_version.h"
 #include "remote_migrate.h"
@@ -258,6 +259,7 @@ static int touch_scale(int v, int max, int out) {
 static bool s_touch_swallowed = false;
 
 static void touch_released(void) {
+    ui_press_cancel();
     uint64_t ms = get_monotonic_ms();
     if (s_touch_swallowed) {
         s_touch_swallowed = false;
@@ -660,9 +662,9 @@ int main(int argc, char **argv) {
         }
 
         struct timeval tv;
-        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty)) {
+        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty || transition_active())) {
             tv.tv_sec = 0;
-            tv.tv_usec = 0; /* draw now; settle frames are paced by fb_present() */
+            tv.tv_usec = 0; /* draw now; motion is paced by fb_present() */
         } else if (g_screen_on) {
             tv.tv_sec = 0;
             tv.tv_usec = 100000;
@@ -909,6 +911,8 @@ int main(int argc, char **argv) {
         theme_schedule_tick(time(NULL));
         if (g_screen_dirty && g_screen_on) {
             render_screen();
+        } else if (g_screen_on) {
+            transition_tick();
         }
 
         frame_timing_poll();
@@ -1063,6 +1067,7 @@ int main(int argc, char **argv) {
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
+                        ui_press_cancel();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
@@ -1124,6 +1129,7 @@ int main(int argc, char **argv) {
                         g_touch_down_ms = get_monotonic_ms();
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
+                        ui_press_begin();
                         /* The gesture screen and the activity screen's handle take their touches
                          * whole: no list or page scrolls under them */
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
@@ -1136,6 +1142,8 @@ int main(int argc, char **argv) {
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
+                        if (abs(g_touch_cur_x - g_touch_down_x) > touch_tap_slop() ||
+                            abs(g_touch_cur_y - g_touch_down_y) > touch_tap_slop()) ui_press_cancel();
                         screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
                         if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
                         if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;

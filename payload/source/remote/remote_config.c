@@ -118,7 +118,12 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
     } else if (icon_id > 0 && icon_id < 0x8000) {
         /* The Hub also sends a keyword's own stock image as an index; a theme draws its icon
            for the keyword instead, and only other stock images are drawn as they are */
-        if (image_key && lookup_stock_icon_id(image_key) == icon_id &&
+        /* Older Hub configs may use the file alias "switch.png" (the
+         * notification sliders) for the console keyword. Keep other explicit
+         * stock choices and per-activity uploads intact. */
+        bool console_alias = image_key && strcmp(image_key, "switch") == 0 &&
+                             icon_id == lookup_stock_icon_id("switch.png");
+        if (image_key && (lookup_stock_icon_id(image_key) == icon_id || console_alias) &&
             theme_keyword_icon(rf_activity_icon_keyword(rf_activity_icon_match(image_key)), out_path, max_len)) {
             return;
         }
@@ -402,13 +407,13 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/116.png");
     } else if (strstr(low, "playpause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/playpause.png");
-    } else if (strstr(low, "play")) {
+    } else if (strstr(low, "play") && !strstr(low, "player") && !strstr(low, "display")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/113.png");
     } else if (strstr(low, "pause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (strstr(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (rf_has_word(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
@@ -462,13 +467,13 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/numpad.png");
     } else if (strstr(low, "seq") || strstr(low, "macro")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/sequence.png");
-    } else if (strstr(low, "red")) {
+    } else if (rf_has_word(low, "red")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/127.png");
-    } else if (strstr(low, "green")) {
+    } else if (rf_has_word(low, "green")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/83.png");
-    } else if (strstr(low, "yellow")) {
+    } else if (rf_has_word(low, "yellow")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/172.png");
-    } else if (strstr(low, "blue")) {
+    } else if (rf_has_word(low, "blue")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/40.png");
     } else {
         return false;

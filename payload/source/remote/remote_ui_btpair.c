@@ -290,12 +290,8 @@ void ui_btpair_tick(uint64_t now) {
 /* ── Drawing ── */
 
 static void draw_cell(int x, int y, int w, const char *label, bool sel, uint16_t text) {
-    fb_fill_rect(x, y, w, BTP_CELL_H, sel ? RGB_CARD_SEL : RGB_CARD);
-    fb_draw_rect(x, y, w, BTP_CELL_H, sel ? RGB_TEAL : RGB_CARD_BORDER);
-    char fit[48];
-    fb_fit_text_aa(fit, sizeof(fit), label, &g_font_title, w - 8);
-    int tw = fb_text_width_aa(fit, &g_font_title);
-    fb_draw_text_aa(x + (w - tw) / 2, y + 8, fit, sel ? RGB_WHITE : text, &g_font_title);
+    ui_key(x, y, w, BTP_CELL_H, sel, ui_panel_pressed(x, y, w, BTP_CELL_H));
+    ui_label(x + 4, y, w - 8, BTP_CELL_H, label, &g_font_title, text, true);
 }
 
 static void draw_line(int y, const char *text, uint16_t color) {
@@ -314,12 +310,7 @@ static const char *dev_name(void) {
 void render_btpair(void) {
     pthread_mutex_lock(&s_bt_lock);
     int y = UI_CONTENT_Y;
-    fb_fill_rect(0, y - 3, FB_WIDTH, FB_HEIGHT - y + 3, RGB_BG);
-    int by = y + 2, bh = 30, cx = BTP_BACK_X + BTP_BACK_W / 2 - 3, cy = by + bh / 2;
-    fb_fill_rect(BTP_BACK_X, by, BTP_BACK_W, bh, RGB_CARD);
-    fb_draw_rect(BTP_BACK_X, by, BTP_BACK_W, bh, RGB_CARD_BORDER);
-    for (int k = -7; k <= 7; k++) fb_fill_rect(cx - 3 + (k < 0 ? -k : k) * 6 / 7, cy + k, 3, 1, RGB_WHITE);
-    fb_draw_text_aa(BTP_BACK_X + BTP_BACK_W + 10, y + 8, tr(STR_BT_PAIRING), RGB_WHITE, &g_font_title);
+    ui_panel_heading(tr(STR_BT_PAIRING));
 
     char buf[80];
     switch (s_bt.state) {

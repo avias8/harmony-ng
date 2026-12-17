@@ -239,13 +239,15 @@ bool list_geometry(list_geom_t *g) {
                             vh, pitch, total_h };
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
         int rows = browser_page_size();
-        int pitch = ui_list_row_pitch();
+        int pitch = browser_row_height() + LIST_ROW_GAP;
         int cnt = browser_item_count();
         int selected = g_browse_sel < 0 ? 0 : g_browse_sel;
         int total_h = 0;
         browser_item_y(selected, NULL, NULL, &total_h);
-        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, selected,
-                            rows * pitch - LIST_ROW_GAP, pitch, total_h };
+        /* A command list can mix headings, full rows and columns. It has no
+         * integral page height. Use all the space below the device name. */
+        int vh = g_browse_dev >= 0 ? FB_HEIGHT - browser_list_y() - 6 : rows * pitch - LIST_ROW_GAP;
+        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, selected, vh, pitch, total_h };
     } else if (g_current_view == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
@@ -336,6 +338,24 @@ bool list_scroll_touch_move(int x, int y, uint64_t ms) {
     return true;
 }
 
+/* In grouped command lists, a group title and a key have different
+ * heights. Snapping to a fixed pitch could stop halfway through a label. */
+static int resting_offset(const list_geom_t *g, int px) {
+    int pitch = g->row_pitch > 0 ? g->row_pitch : LIST_ROW_PITCH;
+    if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0)
+        return clamp_scroll(g, ((px + pitch / 2) / pitch) * pitch);
+    int best = list_max(g);
+    if (px <= 0) return 0;
+    if (px >= best) return best;
+    for (int i = 0; i < g->count; i++) {
+        int top;
+        browser_item_y(i, &top, NULL, NULL);
+        if (abs(top - px) < abs(best - px)) best = top;
+        if (top >= px) break;
+    }
+    return clamp_scroll(g, best);
+}
+
 /* A fling carries on and slows down, coming to rest with a row at the top */
 bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     list_geom_t g;
@@ -346,9 +366,7 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     if (!l.dragging) {
         if (!l.caught) return false;
         l.caught = false;
-        int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
-        int row = (l.scroll + pitch / 2) / pitch * pitch;
-        list_settle_to(clamp_scroll(&g, row), LIST_SETTLE_MS, ms);
+        list_settle_to(resting_offset(&g, l.scroll), LIST_SETTLE_MS, ms);
         return true;
     }
     l.dragging = l.caught = false;
@@ -359,10 +377,9 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
         list_settle_to(clamp_scroll(&g, l.scroll), LIST_BOUNCE_MS, ms);
         return true;
     }
-    int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
     float v = release_velocity(&l.finger);
     float rest = (float)l.scroll - v * LIST_FLING_TAU;
-    int target = clamp_scroll(&g, (int)(rest / pitch + (rest < 0 ? -0.5f : 0.5f)) * pitch);
+    int target = resting_offset(&g, (int)rest);
     /* Ease-out cubic starts at 3 * distance / duration: the list leaves at the finger's speed */
     float speed = fabsf(v);
     float dur = speed > 0.05f ? 3.0f * (float)abs(target - l.scroll) / speed : LIST_SETTLE_MS;

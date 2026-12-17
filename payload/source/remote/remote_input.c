@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_ui.h"
+#include "remote_transition.h"
 #include "remote_ui_scroll.h"
 
 #include <stdio.h>
@@ -437,7 +438,10 @@ void handle_screen_touch_tap(int x, int y) {
                 g_selected_sub_item = 0;
                 changed = true;
             }
-            if (changed) render_screen();
+            if (changed) {
+                transition_hint_forward();
+                render_screen();
+            }
         }
         return;
     }
@@ -579,10 +583,9 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_PAIRING) {
-        int opt_y = 42 + 114, opt_h = 40, spacing = 10;
         for (int i = 0; i < pair_opt_count(); i++) {
-            int cy = opt_y + i * (opt_h + spacing);
-            if (y >= cy && y < cy + opt_h) {
+            int cy = pair_opt_y(i);
+            if (y >= cy && y < cy + PAIR_ACTION_H) {
                 g_selected_pair_opt = i;
                 execute_pairing_menu_opt(i);
                 return;

@@ -286,7 +286,10 @@ static void draw_disc(int cx, int cy, int r, uint16_t color) {
 
 void render_gestures_pull_handle(void) {
     if (!gestures_available()) return;
-    draw_chevron(FB_WIDTH / 2, FB_HEIGHT - GESTURE_PULL_H / 2, 18, -1, RGB_TEXT_MUTED);
+    int cy = FB_HEIGHT - GESTURE_PULL_H / 2 - 1;
+    fb_round(FB_WIDTH / 2 - 42, cy - 1, 26, 2, 1, RGB_DIVIDER, RGB_DIVIDER);
+    fb_round(FB_WIDTH / 2 + 16, cy - 1, 26, 2, 1, RGB_DIVIDER, RGB_DIVIDER);
+    draw_chevron(FB_WIDTH / 2, cy, 16, -1, RGB_TEAL);
 }
 
 /* The stock remote's drawing of a hand swiping, drawn where the stock gesture pad draws it (its
@@ -323,7 +326,7 @@ static void blend_disc(int cx, int cy, int r, uint16_t color, int alpha) {
 
 void render_gestures_screen(void) {
     /* the top handle: as on the stock remote, only a chevron pointing down, back to the activity */
-    draw_chevron(FB_WIDTH / 2, UI_CONTENT_Y + 12, 22, 1, RGB_TEXT_MUTED);
+    draw_chevron(FB_WIDTH / 2, UI_CONTENT_Y + 12, 18, 1, RGB_TEAL);
 
     /* the pad is the whole area below: nothing in it looks like a key. A drawing of a hand
      * swiping, the hint above it, and the mark under the finger; the swipe recognised replaces
@@ -347,11 +350,13 @@ void render_gestures_screen(void) {
             draw_gesture_chevron(GESTURE_RIGHT, cx + 30, cy, 18, idle);
             draw_disc(cx, cy, 4, idle);
         }
-        const char *hint = tr(STR_GESTURES_HINT);
-        char fit[64];
-        fb_fit_text_aa(fit, sizeof(fit), hint, &g_font_main, FB_WIDTH - 24);
-        fb_draw_text_aa((FB_WIDTH - fb_text_width_aa(fit, &g_font_main)) / 2, hand ? cy - 8 : cy + 52, fit,
-                        RGB_TEXT_MUTED, &g_font_main);
+        if (hand) {
+            int mid = FB_HEIGHT - 40 - GESTURE_THEME_HAND / 2;
+            draw_gesture_chevron(GESTURE_LEFT, cx - 78, mid, 20, RGB_TEAL);
+            draw_gesture_chevron(GESTURE_RIGHT, cx + 78, mid, 20, RGB_TEAL);
+        }
+        ui_label(12, hand ? cy - 24 : cy + 42, FB_WIDTH - 24, 48,
+                 tr(STR_GESTURES_HINT), &g_font_title, RGB_WHITE, true);
     }
     if (on_pad()) blend_disc(s_touch.x, s_touch.y, TOUCH_MARK_R, RGB_TEAL, TOUCH_MARK_ALPHA);
 }

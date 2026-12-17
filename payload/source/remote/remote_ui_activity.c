@@ -57,30 +57,49 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
     int rows = act->dev_count > HERO_DEVICE_ROWS ? HERO_DEVICE_ROWS + 1 : act->dev_count;
     int ry = device_rows_y(act, bottom);
 
-    /* The icon, name and state are centred in the space above the device rows */
-    int space_bottom = rows > 0 ? ry - 6 : bottom;
-    int block_h = HERO_ICON + 26 + g_font_main.height;
-    int y = UI_CONTENT_Y + (space_bottom - UI_CONTENT_Y - block_h) / 2;
+    bool running = !strcmp(act->id, g_active_activity_id);
+    const font_aa_t *detail = g_theme.font_main_base;
+    int space = (rows ? ry - 8 : bottom) - UI_CONTENT_Y;
+    int labels = g_font_title.height + (state ? detail->height + 4 : 0);
+    int size = space - labels - 16;
+    if (size > HERO_ICON) size = HERO_ICON;
+    if (size < 24) size = 24;
+    int y = UI_CONTENT_Y + (space - size - 6 - labels) / 2;
 
     char icon[128] = {0}, large[160];
     resolve_activity_icon_for_id(act->id, act->icon_id, act->icon, act->name, icon, sizeof(icon));
     large_icon_path(icon, large, sizeof(large));
-    blit_png_file(x + (FB_WIDTH - HERO_ICON) / 2, y, HERO_ICON, HERO_ICON, large);
-
-    draw_centered(x, y + HERO_ICON + 4, act->name, RGB_WHITE, &g_font_title);
-    if (state) draw_centered(x, y + HERO_ICON + 26, state, state_color, &g_font_main);
+    if (!blit_png_file(x + (FB_WIDTH - size) / 2, y, size, size, large)) {
+        fb_draw_rect(x + FB_WIDTH / 2 - 16, y + size / 2 - 11, 32, 21, RGB_TEXT_MUTED);
+        fb_fill_rect(x + FB_WIDTH / 2 - 6, y + size / 2 + 12, 12, 2, RGB_TEXT_MUTED);
+    }
+    y += size + 6;
+    const font_aa_t *name_font = &g_font_title;
+    if (fb_text_width_aa(act->name, name_font) > FB_WIDTH - 16) name_font = &g_font_main;
+    draw_centered(x, y, act->name, RGB_WHITE, name_font);
+    if (state) {
+        y += g_font_title.height + 4;
+        int w = fb_text_width_aa(state, detail);
+        if (w > FB_WIDTH - 36) w = FB_WIDTH - 36;
+        int sx = x + (FB_WIDTH - w - 13) / 2;
+        fb_round(sx, y + (detail->height - 7) / 2, 7, 7, 4, state_color, state_color);
+        ui_label(sx + 13, y, w, detail->height, state, detail, state_color, false);
+    }
 
     if (act->dev_count > 0) {
         fb_fill_rect(x + 12, ry - 6, FB_WIDTH - 24, 1, RGB_DIVIDER);
         for (int i = 0; i < act->dev_count && i < HERO_DEVICE_ROWS; i++, ry += HERO_ROW_H) {
             if (act->devs[i] >= g_rf_device_count) continue;
             const rf_device_t *d = &g_rf_devices[act->devs[i]];
+            if (running && ui_pressed(x, ry, FB_WIDTH, HERO_ROW_H))
+                ui_row(x + 8, ry, FB_WIDTH - 16, HERO_ROW_H, false, true, false);
             char dpath[128] = {0};
             bool has_icon = resolve_device_icon(d->icon_id, d->icon, d->name, d->id, dpath, sizeof(dpath)) &&
                             blit_png_file(x + 16, ry + 1, HERO_DEVICE_ICON, HERO_DEVICE_ICON, dpath);
             int tx = x + (has_icon ? 16 + HERO_DEVICE_ICON + 10 : 16);
             char fit[sizeof(d->name)];
-            fb_draw_text_aa(tx, ry + (HERO_ROW_H - g_font_main.height) / 2, fb_fit_text_aa(fit, sizeof(fit), d->name, &g_font_main, x + FB_WIDTH - 16 - tx), RGB_TEXT_MUTED, &g_font_main);
+            fb_draw_text_aa(tx, ry + (HERO_ROW_H - g_font_main.height) / 2, fb_fit_text_aa(fit, sizeof(fit), d->name, &g_font_main, x + FB_WIDTH - (running ? 30 : 16) - tx), running ? RGB_WHITE : RGB_TEXT_MUTED, &g_font_main);
+            if (running) fb_chevron(x + FB_WIDTH - 20, ry + HERO_ROW_H / 2, false, RGB_TEXT_MUTED);
         }
         if (act->dev_count > HERO_DEVICE_ROWS) {
             char more[24];

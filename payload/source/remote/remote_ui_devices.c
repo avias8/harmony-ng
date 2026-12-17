@@ -258,9 +258,7 @@ void render_devices_screen(void) {
         bool confirming = (g_confirm_pending_btn_ctype == RF_CTYPE_SCREEN_BTN &&
                            g_confirm_pending_btn_idx == idx &&
                            now < g_confirm_pending_btn_deadline_ms);
-        bool is_sel = (idx == g_selected_device_cmd);
-        uint16_t bg = confirming ? g_theme.pal.warning_bg : (is_sel ? RGB_CARD_SEL : RGB_CARD);
-        uint16_t border = confirming ? RGB_YELLOW : (is_sel ? RGB_TEAL : g_theme.pal.outline);
+        bool is_sel = ui_key_focus() && idx == g_selected_device_cmd;
 
         char label[RF_BUTTON_LABEL_SIZE] = {0};
         char icon_key[24] = {0};
@@ -270,8 +268,8 @@ void render_devices_screen(void) {
                             icon_key, sizeof(icon_key), &icon_id, &w_enum, &icon_only, &confirm);
         (void)bidx; (void)atype; (void)confirm;
 
-        fb_fill_rect(x, y, w, h, bg);
-        fb_draw_rect(x, y, w, h, border);
+        if (confirming) ui_confirm_key(x, y, w, h);
+        else ui_cell(x, y, w, h, is_sel, ui_pressed(x, y, w, h));
 
         char btn_icon_path[128] = {0};
         bool has_btn_icon = resolve_button_icon_id(icon_id, btn_icon_path, sizeof(btn_icon_path)) ||
@@ -280,7 +278,7 @@ void render_devices_screen(void) {
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
         const font_aa_t *f = &g_font_main;
-        uint16_t text_col = confirming ? RGB_YELLOW : (is_sel ? RGB_WHITE : RGB_CYAN);
+        uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
         if (!confirming && icon_only && has_btn_icon) {
             int isz = h - 12;
@@ -302,7 +300,7 @@ void render_devices_screen(void) {
                     continue;
                 }
             }
-            fb_draw_text_aa(x + (w - tw) / 2, y + (h - f->height) / 2, fit, text_col, f);
+            ui_label(x + 4, y + 1, w - 8, h - 2, disp, f, text_col, true);
         } else {
             bool icon_drawn = false;
             if (!confirming && has_btn_icon) {
@@ -318,11 +316,9 @@ void render_devices_screen(void) {
             if (rtl) {
                 int right = icon_drawn ? x+w-36 : x+w-10;
                 fb_draw_text_aa(right-fb_text_width_aa(fit,f),ty,fit,text_col,f);
-            } else if (w_enum == RF_BTN_WIDTH_HALF && !icon_drawn) {
-                int tw = fb_text_width_aa(fit, f);
-                fb_draw_text_aa(x + (w - tw) / 2, ty, fit, text_col, f);
             } else {
-                fb_draw_text_aa(tx, ty, fit, text_col, f);
+                ui_label(tx, y + 1, max_tw, h - 2, disp, f, text_col,
+                         w_enum == RF_BTN_WIDTH_HALF && !icon_drawn);
             }
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel && !confirming) {
                 fb_draw_text_aa(rtl ? x+8 : x+w-16, y + (h - g_font_title.height) / 2, rtl ? "<" : ">", RGB_CYAN, &g_font_title);
@@ -451,6 +447,16 @@ static int browser_command_row(int n, int step) {
     return ((n % total) + total) % total;
 }
 
+/* Flat command lists can use an exact number of rows. Grouped lists use
+ * their measured section boundaries for scrolling. */
+int browser_row_height(void) {
+    int h = ui_list_row_h();
+    if (g_browse_dev < 0 || browser_row_heading(0)) return h;
+    int available = FB_HEIGHT - SETTINGS_LIST_Y - 6 + LIST_ROW_GAP;
+    int rows = available / (h + LIST_ROW_GAP);
+    return rows > 0 ? available / rows - LIST_ROW_GAP : h;
+}
+
 int browser_page_size(void) {
     int p = ui_list_page_size();
     return g_browse_dev >= 0 ? (p > 1 ? p - 1 : 1) : p;
@@ -511,7 +517,7 @@ static void browser_layout(void) {
     s_layout_font_h = g_font_main.height;
     s_layout_lang = (int)g_language;
     s_layout_dev = g_browse_dev;
-    int row_h = ui_list_row_h();
+    int row_h = browser_row_height();
     int full_w = FB_WIDTH - 2 * BROWSER_X;
     int y = 0;
     int line[3], line_n = 0, cols = 2;
@@ -686,33 +692,29 @@ void device_browser_activate(int n) {
 void render_device_browser_view(void) {
     if (g_browse_dev >= g_rf_device_count) g_browse_dev = -1;
     int start_y = browser_list_y();
-    int card_h = ui_list_row_h();
-    int pitch = ui_list_row_pitch();
+    int card_h = browser_row_height();
     int total = browser_item_count();
     if (!(g_browse_sel < 0 && can_pair()) &&
         (g_browse_sel >= total || (g_browse_dev >= 0 && !browser_cmd(g_browse_sel))))
         g_browse_sel = browser_command_row(g_browse_sel >= total || g_browse_sel < 0 ? 0 : g_browse_sel, 1);
 
     if (g_browse_dev >= 0) {
-        char fit[RF_NAME_SIZE];
         int width = FB_WIDTH - 28;
         if (can_pair()) {
             int w = pair_width(), x = FB_WIDTH - 8 - w;
             bool sel = g_browse_sel < 0 || !total;
-            fb_fill_rect(x, UI_CONTENT_Y, w, 25, sel ? RGB_CARD_SEL : RGB_CARD);
-            fb_draw_rect(x, UI_CONTENT_Y, w, 25, sel ? RGB_TEAL : g_theme.pal.outline);
-            const char *label = tr(STR_NETPAIR_ACTION);
-            fb_draw_text_aa(x + (w - fb_text_width_aa(label, &g_font_main)) / 2,
-                            UI_CONTENT_Y + (25 - g_font_main.height) / 2, label, sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
+            ui_key(x, UI_CONTENT_Y, w, 25, sel, ui_pressed(x, UI_CONTENT_Y, w, 25));
+            ui_label(x + 2, UI_CONTENT_Y, w - 4, 25, tr(STR_NETPAIR_ACTION),
+                     &g_font_main, sel ? RGB_WHITE : RGB_CYAN, true);
             width -= w;
-            if (!total) fb_draw_text_aa(14, start_y + 10, tr(STR_NETPAIR_HINT), RGB_TEXT_MUTED, &g_font_main);
+            if (!total) ui_label(14, start_y + 10, 212, 46, tr(STR_NETPAIR_HINT), &g_font_main, RGB_TEXT_MUTED, false);
         }
-        fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, width), RGB_CYAN, &g_font_title);
+        ui_label(14, UI_CONTENT_Y, width, 28, g_rf_devices[g_browse_dev].name, &g_font_title, RGB_CYAN, false);
         if (total <= 0 && can_pair()) return;
         if (total <= 0) {
             if (ui_btpair_device_is_bt(g_browse_dev)) {
-                fb_draw_text_aa(14, start_y + 10, tr(STR_BTP_DEV_BT), RGB_TEXT_MUTED, &g_font_main);
-                fb_draw_text_aa(14, start_y + 34, tr(STR_BTP_DEV_PAIR), RGB_CYAN, &g_font_main);
+                ui_label(14, start_y + 10, 212, 46, tr(STR_BTP_DEV_BT), &g_font_main, RGB_TEXT_MUTED, false);
+                ui_label(14, start_y + 60, 212, 46, tr(STR_BTP_DEV_PAIR), &g_font_main, RGB_CYAN, false);
                 return;
             }
             fb_draw_text_aa(14, start_y + 10, tr(STR_CONFIGURE_IN_WEBUI), RGB_TEXT_MUTED, &g_font_main);
@@ -731,57 +733,51 @@ void render_device_browser_view(void) {
     int scroll = list_scroll_offset();
     browser_layout();
     if (total > (int)(sizeof(s_rects) / sizeof(s_rects[0]))) total = (int)(sizeof(s_rects) / sizeof(s_rects[0]));
-    fb_clip_rows(g.y, g.y + g.view_h + LIST_ROW_GAP);
+    fb_clip_rows(g.y, g.y + g.view_h);
     for (int idx = 0; idx < total; idx++) {
         const browser_rect_t *r = &s_rects[idx];
         int y = start_y + r->y - scroll;
         if (y + r->h < g.y) continue;
-        if (y >= g.y + g.view_h + LIST_ROW_GAP) break;
+        if (y >= g.y + g.view_h) break;
         const char *heading = browser_row_heading(idx);
         if (heading) {
-            /* a group's name in the accent colour, a hairline after it to the page's edge */
+            /* Colour distinguishes a group heading from the command below. */
             char hfit[40];
             fb_fit_text_aa(hfit, sizeof(hfit), heading, &g_font_main, r->w - 24);
             int ty = y + r->h - g_font_main.height - 2;
             fb_draw_text_aa(r->x + 2, ty, hfit, g_theme.pal.accent, &g_font_main);
-            int lx = r->x + 2 + fb_text_width_aa(hfit, &g_font_main) + 8;
-            if (lx < r->x + r->w) fb_fill_rect(lx, ty + g_font_main.height / 2, r->x + r->w - lx, 1, g_theme.pal.outline);
             continue;
         }
-        bool is_sel = (idx == g_browse_sel);
+        bool is_sel = ui_key_focus() && idx == g_browse_sel;
+        bool pressed = ui_pressed(r->x, y, r->w, card_h);
         const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
         char shown[RF_NAME_SIZE + 8];
         if (c) browser_label(c->name, shown, sizeof(shown));
         const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? shown : "");
-        fb_fill_rect(r->x, y, r->w, card_h, is_sel ? RGB_CARD_SEL : RGB_CARD);
-        fb_draw_rect(r->x, y, r->w, card_h, is_sel ? RGB_TEAL : g_theme.pal.outline);
-
         char dev_icon_path[128] = {0};
-        char fit[RF_NAME_SIZE + 8];
         if (g_browse_dev < 0) {
-            /* Device images are 45 px line art, drawn at 28 px */
+            ui_row(r->x, y, r->w, card_h, is_sel, pressed, idx + 1 < total);
             int icon_size = 28;
-            bool has_icon = resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon, g_rf_devices[idx].name, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&
+            bool has_icon = resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon,
+                            label, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&
                             blit_png_file(14, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
-            int text_x = has_icon ? 14 + icon_size + 6 : 16;
-            fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, FB_WIDTH - 30 - text_x);
-            fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
-            fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", is_sel ? RGB_CYAN : RGB_TEXT_MUTED, &g_font_title);
+            int text_x = has_icon ? 51 : 16;
+            ui_label(text_x, y, FB_WIDTH - 29 - text_x, card_h, label, &g_font_main, RGB_WHITE, false);
+            fb_chevron(FB_WIDTH - 20, y + card_h / 2, false, is_sel ? RGB_TEAL : RGB_TEXT_MUTED);
             continue;
         }
-        /* a command: its name centred, its glyph (22 px) just before it when it has one and there is room */
-        int icon_size = 22;
-        fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, r->w - 12);
-        int tw = fb_text_width_aa(fit, &g_font_main);
-        bool icon_room = tw + icon_size + 6 <= r->w - 12;
-        bool has_icon = icon_room && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path));
-        int block = has_icon ? icon_size + 6 + tw : tw;
+        ui_cell(r->x, y, r->w, card_h, is_sel, pressed);
+        /* An icon must never displace a command name. */
+        int icon_size = 20;
+        int tw = fb_text_width_aa(label, &g_font_main);
+        int block = tw + icon_size + 6;
         int bx = r->x + (r->w - block) / 2;
-        if (has_icon && !blit_png_file(bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            has_icon = false;
-            bx = r->x + (r->w - tw) / 2;
+        if (block <= r->w - 12 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
+            blit_png_file(bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
+            fb_draw_text_aa(bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, RGB_WHITE, &g_font_main);
+        } else {
+            ui_label(r->x + 6, y, r->w - 12, card_h, label, &g_font_main, RGB_WHITE, true);
         }
-        fb_draw_text_aa(has_icon ? bx + icon_size + 6 : bx, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
     }
     fb_clip_reset();
     render_list_scrollbar();
@@ -799,5 +795,5 @@ void render_list_scrollbar(void) {
     int scroll = list_scroll_offset();
     if (scroll < 0) scroll = 0;
     if (scroll > max) scroll = max;
-    fb_fill_rect(FB_WIDTH - 5, g.y + (track - thumb) * scroll / max, 3, thumb, RGB_TEXT_MUTED);
+    fb_round(FB_WIDTH - 4, g.y + (track - thumb) * scroll / max, 3, thumb, 2, RGB_TEXT_MUTED, RGB_TEXT_MUTED);
 }

@@ -146,6 +146,69 @@ void fb_draw_rect(int x, int y, int w, int h, uint16_t color) {
     fb_fill_rect(x + w - 1, y, 1, h, color);
 }
 
+/* Two colour lanes in a 32-bit word. Five spare bits per channel leave room
+ * for the weighted sum, including the all-white endpoint. */
+/* Only the corners need coverage. The interior stays a run of one colour,
+ * even on a shaded key. No full-screen mask, floating point or allocation. */
+void fb_round(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom) {
+    if (w < 1 || h < 1 || w > FB_WIDTH || h > FB_HEIGHT ||
+        x <= -w || x >= FB_WIDTH || y >= g_clip_y1 || y <= g_clip_y0 - h) return;
+    int r = radius > 12 ? 12 : radius < 0 ? 0 : radius;
+    if (2 * r > w) r = w / 2;
+    if (2 * r > h) r = h / 2;
+    int start = y < g_clip_y0 ? g_clip_y0 - y : 0;
+    for (int j = start; j < h && y + j < g_clip_y1; j++) {
+        uint16_t color = top == bottom || h == 1 ? top : fb_mix(top, bottom, 32 * j / (h - 1));
+        int edge = j < h - 1 - j ? j : h - 1 - j;
+        int i = 0;
+        if (edge < r) {
+            int dy = 2 * (r - edge) - 1;
+            for (; i < r; i++) {
+                int dx = 2 * (r - i) - 1;
+                /* Distance squared in half pixels, linearised at the edge. */
+                int delta = 4 * r * r - dx * dx - dy * dy;
+                if (delta >= 4 * r) break;
+                if (delta <= -4 * r) continue;
+                unsigned coverage = (unsigned)(16 + 4 * delta / r);
+                uint16_t *row = g_backbuffer + (y + j) * FB_WIDTH;
+                int left = x + i, right = x + w - 1 - i;
+                if ((unsigned)left < FB_WIDTH) row[left] = fb_mix(row[left], color, coverage);
+                if ((unsigned)right < FB_WIDTH) row[right] = fb_mix(row[right], color, coverage);
+            }
+        }
+        fb_fill_rect(x + i, y + j, w - 2 * i, 1, color);
+    }
+}
+
+/* Ordered dither at the actual colour depth. Compute four pixels per row
+ * and repeat them, so even a long subtle gradient is cheap on ARMv5. */
+void fb_wash(int y, int h, uint16_t top, uint16_t bottom) {
+    static const uint8_t dither[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
+    if (h < 1 || h > FB_HEIGHT || y < -h || y >= FB_HEIGHT) return;
+    int n = h > 1 ? h - 1 : 1;
+    int first = y < g_clip_y0 ? g_clip_y0 : y;
+    for (int j = first; j < y + h && j < g_clip_y1; j++) {
+        int t = j - y;
+        int r = (((top >> 11) * (n - t) + (bottom >> 11) * t) << 4) / n;
+        int g = ((((top >> 5) & 63) * (n - t) + ((bottom >> 5) & 63) * t) << 4) / n;
+        int b = (((top & 31) * (n - t) + (bottom & 31) * t) << 4) / n;
+        uint16_t pattern[4];
+        for (int i = 0; i < 4; i++) {
+            int d = dither[j & 3][i];
+            pattern[i] = (uint16_t)((((r+d) >> 4) << 11) | (((g+d) >> 4) << 5) | ((b+d) >> 4));
+        }
+        uint16_t *row = g_backbuffer + j * FB_WIDTH;
+        for (int x = 0; x < FB_WIDTH; x += 4) memcpy(row + x, pattern, sizeof(pattern));
+    }
+}
+
+void fb_chevron(int cx, int cy, bool back, uint16_t color) {
+    for (int i = -5; i <= 5; i++) {
+        int offset = 2 - abs(i);
+        fb_fill_rect(cx + (back ? -offset : offset), cy + i, 2, 1, color);
+    }
+}
+
 void fb_draw_cog(int cx, int cy, uint16_t color) {
     fb_fill_rect(cx - 4, cy - 4, 9, 9, color);
     fb_fill_rect(cx - 2, cy - 7, 5, 3, color);
@@ -229,6 +292,30 @@ const char *fb_fit_text_aa(char *out, size_t size, const char *text, const font_
         if (!n) { out[0]=0; return out; }
         n=text_prev(out,n);
     }
+}
+
+int fb_split_text(char *first, char *second, size_t size, const char *text,
+                  const font_aa_t *font, int max_w) {
+    if (!size) return 0;
+    first[0] = second[0] = 0;
+    if (!text || max_w <= 0) return 0;
+    size_t n = text_prefix(text, size - 1);
+    memcpy(first, text, n);
+    first[n] = 0;
+    if (!text[n] && fb_text_width_aa(first, font) <= max_w) return 1;
+    while (n && fb_text_width_aa(first, font) > max_w) {
+        n = text_prev(first, n);
+        first[n] = 0;
+    }
+    if (!n) return 0;
+    size_t cut = n;
+    while (cut && text[cut] != ' ') cut--;
+    /* Do not strand a short first word above an unbreakable name. */
+    if (cut && (cut * 2 >= n || fb_text_width_aa(text + cut + 1, font) <= max_w)) n = cut;
+    first[n] = 0;
+    while (text[n] == ' ') n++;
+    fb_fit_text_aa(second, size, text + n, font, max_w);
+    return 2;
 }
 
 void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const font_aa_t *font) {

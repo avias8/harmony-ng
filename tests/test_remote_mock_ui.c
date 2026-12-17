@@ -758,16 +758,16 @@ int main(void) {
         assert(transition_between(home, screen_place()) == TRANSITION_NONE);
         g_link_panel_open = false;
 
-        /* A slide halfway: the old screen's right half, then the new screen's left half;
+        /* A slide halfway: the page underneath travels one third as far as the new page;
            the status bar is the new screen's */
         static uint16_t from[FB_WIDTH * FB_HEIGHT], to[FB_WIDTH * FB_HEIGHT], out[FB_WIDTH * FB_HEIGHT];
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = (uint16_t)(i % FB_WIDTH); to[i] = (uint16_t)(0x8000 | (i % FB_WIDTH)); }
         transition_compose(TRANSITION_PUSH, from, to, out, 128);
         assert(out[10 * FB_WIDTH + 5] == to[10 * FB_WIDTH + 5]);
-        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == to[200 * FB_WIDTH + 0]);
         transition_compose(TRANSITION_POP, from, to, out, 128);
-        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == from[200 * FB_WIDTH + 0]);
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = 0x0000; to[i] = 0xFFFF; }
         transition_compose(TRANSITION_FADE, from, to, out, 256);
