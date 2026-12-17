@@ -243,6 +243,7 @@ paths:
         identity: hub_id (factory unit id from the mfg partition), version and commit of this
         firmware, api_version (2; changes only on a breaking change) and the capability flags of
         the compiled-in features (events, snapshot, ws_auth, ws_keepalive, ir_raw, rf_wake, ...).
+        mem_total_kb is the Linux MemTotal, left out when unknown and by older Hubs.
         boot_time is null until the clock is set. ir_capture_error is present only while the
         IR receiver has a problem. updating, update_state, update_run (while there is a record of
         the last apply), update_target (restarting only) and update_error (failed only) are those
@@ -680,7 +681,10 @@ paths:
       tags:
         - Authentication & Users
       summary: Get current authenticated session & RBAC status
-      description: Returns active username, role (admin or user), and whether HTTP authentication is enabled.
+      description: |
+        Returns active username, role (admin or user), and whether HTTP authentication is enabled.
+        `lifecycle` (left out by older Hubs) is the session and token policy of this firmware, not
+        the time the caller's own credential has left (docs/API.md 11.6).
       responses:
         '200':
           description: Session info retrieved
@@ -692,6 +696,7 @@ paths:
                 authenticated: true
                 username: admin
                 role: admin
+                lifecycle: {version: 1, session_ttl_seconds: 86400, session_sliding: false, pat_expires: false}
 
   /api/auth/token:
     post:
