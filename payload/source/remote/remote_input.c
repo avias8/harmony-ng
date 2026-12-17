@@ -333,7 +333,6 @@ void remote_haptic_tap(void) {
 
 void handle_screen_touch_tap(int x, int y) {
     reset_idle_timer();
-    if (g_screen_fading_out) return; /* the screen was fading to sleep: the tap only keeps it on */
     if (!g_screen_on) {
         fb_set_blank(false);
         render_screen();

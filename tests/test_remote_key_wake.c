@@ -250,11 +250,17 @@ static int screen_off(void) {
     return mark();
 }
 
-/* Activity 150 ms into a fade down, as a touch makes it */
+/* A touch 150 ms into a fade down, lifted after the fade has stopped */
 static void *touch_soon(void *arg) {
     (void)arg;
     usleep(150000);
-    reset_idle_timer();
+    touch_event(EV_ABS, ABS_X, 400);
+    touch_event(EV_ABS, ABS_Y, 500);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    usleep(300000);
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
     return NULL;
 }
 
@@ -481,6 +487,12 @@ int main(void) {
     wait_for("light", m, 1500);
     usleep(BL_FADE_IN_MS * 1000 + 200000);
     g_last_activity_time = time(NULL) - 1000;
+    /* on the gesture screen, where any tap is a key (Tap) */
+    g_charging_page_until_ms = 0;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    CHECK(gestures_open(), "the gesture screen is open for the touch below");
+    ui_view_t view_fade = g_current_view;
+    m = mark();
     {
         pthread_t toucher;
         pthread_create(&toucher, NULL, touch_soon, NULL);
@@ -490,6 +502,8 @@ int main(void) {
     usleep(BL_FADE_BACK_MS * 1000 + 150000);
     CHECK(!blanked && g_screen_on && s_bl_last == g_brightness_val * 6,
           "a touch during the fade stops it: the screen stays on and comes back to its level (%d)", s_bl_last);
+    CHECK(count("press", m) + count("release", m) + count("other-key", m) + count("activity", m) == 0 &&
+          g_current_view == view_fade, "and the touch does nothing else, also at its lift (no Tap or other frame, same view)");
     g_timeout_seconds = timeout_was;
 
     /* 8. The gesture screen, through the touch device and the real main loop: a swipe up goes out
