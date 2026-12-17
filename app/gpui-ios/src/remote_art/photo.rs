@@ -83,7 +83,7 @@ mod tests {
             let Some(photo) = Photo::for_model(model) else {
                 assert!(matches!(
                     model,
-                    Model::Bluetooth | Model::Unknown | Model::SmartKeyboard
+                    Model::Ps3 | Model::Bluetooth | Model::Unknown | Model::SmartKeyboard
                 ));
                 continue;
             };

@@ -7,8 +7,8 @@ for name,w,h,key in re.findall(r'"products/([\w-]+).png",\s*(\d+),\s*(\d+),\s*(\
     keys = {k.lower():[int(x),int(y)] for k,x,y in re.findall(r'\("([^"]+)", (\d+), (\d+)\)',block)}
     assert keys
     photos[name] = dict(width=int(w),height=int(h),keys=keys)
-art = json.loads(pathlib.Path('../../plugins/ps3-bd-remote/artwork.json').read_text())
-photos['ps3-bd'] = dict(width=art['width'],height=art['height'],keys=art['hotspots'])
+# The PS3 remote's key centres come with its plugin. Here only its photo is shown.
+photos['ps3-bd'] = dict(width=170,height=690,keys={})
 assert len(photos)==8
 home = photos["harmony-companion"]["keys"]
 assert home["ha1"][0] == home["ha2"][0] < home["rockerup"][0] == home["rockerdown"][0] < home["ha3"][0] == home["ha4"][0]

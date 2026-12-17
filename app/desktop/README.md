@@ -126,8 +126,9 @@ remotes** on the Remotes page. Switch between the tabs without signing in again.
   combine with an eligible Apple IR device or keep a separate entry. Hidden
   entries may still be used by old bindings.
 - **Pair Harmony** uses a free RF slot. Touchscreen firmware is separate.
-  **Remote plugins** includes the PS3 Blu-ray input profile on compatible Hubs.
-  Restoring its profile and pairing the handset are separate steps.
+  **Remote plugins** installs the PS3 Blu-ray input plugin from the catalog.
+  Hub firmware that still carries a copy restores it offline instead.
+  Installing the plugin and pairing the handset are separate steps.
   **Map buttons** opens the [photo mapper](../../docs/INPUT_MAPPER.md) in
   both apps for the PS3 input. Choose activities, Matter buttons or device
   commands. Companion also maps supported Harmony radio remotes.
@@ -535,7 +536,7 @@ can reach the bridge from their home apps.
 
 The Hub and remote use the avias8 update channels and release public key.
 This candidate requires a signed feed before wireless updates will be available.
-Setup pins Apple TV 1.1.0 and Matter 0.3.1 from avias8. Newer installed versions stay in place. Other devices can use community catalogs. Removing a plugin deletes its saved data and may require pairing again.
+Setup pins Apple TV 1.1.2 and Matter 0.3.1 from avias8. Newer installed versions stay in place. Other devices can use community catalogs. Removing a plugin deletes its saved data and may require pairing again.
 
 ### Upgrade an existing Harmony-NG Hub
 

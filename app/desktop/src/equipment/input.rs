@@ -406,8 +406,8 @@ mod tests {
     fn photo_activity_matter_save_reopen_and_clear() {
         let (link, remote) = fixture();
         let mut e = Editor::load(&link, &remote).unwrap();
-        assert_eq!(crate::input_art::PS3.len(), 51);
-        for &(key, _, _) in crate::input_art::PS3 {
+        assert_eq!(crate::mapper::keys(&e.draft.remote).count(), 51);
+        for key in crate::mapper::keys(&e.draft.remote) {
             assert!(e.draft.allows(key))
         }
         e.draft.selected = "home".into();
@@ -547,7 +547,7 @@ mod tests {
         assert!(posted.load(std::sync::atomic::Ordering::SeqCst));
     }
     #[test]
-    fn dormant_bridge_and_unregistered_art_block_edits() {
+    fn dormant_bridge_and_unknown_buttons_block_edits() {
         let bridge = json!({"id":MATTER,"enabled":true,"running":true});
         assert!(
             Source::plugin_state(&json!({"plugins":[bridge]}))
@@ -565,8 +565,12 @@ mod tests {
         let c = targets(&e.hub)[0].1.clone();
         assert!(e.edit(Edit::Bind(c)).is_err());
         let mut plugins = link.get("/api/plugins").unwrap();
-        plugins["plugins"][0]["manifest"]["remote_definition"]["mapper"]["image"] =
-            json!("b".repeat(64));
+        let def = &mut plugins["plugins"][0]["manifest"]["remote_definition"];
+        def["mapper"]["image"] = json!("b".repeat(64));
+        assert!(e.draft.source.installed(&plugins).is_ok());
+        assert!(e.draft.layout().is_none(), "an unknown photo gets the drawing");
+        let def = &mut plugins["plugins"][0]["manifest"]["remote_definition"];
+        def["buttons"]["00"] = json!("unknown");
         assert!(e.draft.source.installed(&plugins).is_err());
         assert!(!e.draft.dirty());
     }

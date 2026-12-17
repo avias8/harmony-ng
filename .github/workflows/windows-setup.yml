@@ -17,7 +17,6 @@ on:
       - 'app/apple_library_build.rs'
       - 'app/matter_targets.rs'
       - 'app/gpui-ios/assets/products/*.png'
-      - 'plugins/ps3-bd-remote/**'
       - 'tests/fixtures/hub_ram.json'
       - 'tests/fixtures/activity-reconnect.json'
       - 'app/Cargo.*'
@@ -81,8 +80,6 @@ jobs:
       - name: Test, lint and build the unsigned Windows x64 app
         run: |
           rustup component add clippy
-          if ($LASTEXITCODE) { exit 1 }
-          python -B plugins/ps3-bd-remote/pack.py
           if ($LASTEXITCODE) { exit 1 }
           cargo test --locked --manifest-path app/input-editor/Cargo.toml --lib
           if ($LASTEXITCODE) { exit 1 }

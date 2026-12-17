@@ -72,33 +72,32 @@ assignments only. PS3 mappings have no touchscreen list.
 
 ## Input plugin contract
 
-Each new [remote input plugin](PLUGINS.md#remote-input-plugins) must supply
-a PNG and an artwork.json with one unique hotspot per event. Use the
-[PS3 example](../plugins/ps3-bd-remote/artwork.json). Coordinates are
-integer button centres measured from the upper left on the declared logical
-canvas (170 × 690 for this remote). The event names must match the values
-of remote_definition.buttons exactly. The mapper field under remote_definition
-for this image looks like this.
+The apps read a [remote input plugin](PLUGINS.md#remote-input-plugins)'s name,
+buttons and layout from the manifest the Hub reports. They carry only the
+product photo, which the plugin names by its SHA-256. The optional layout
+gives one button centre per event, measured from the upper left on a canvas
+with the photo's proportions. Its names must match the values of
+remote_definition.buttons exactly. When the layout is missing, invalid or made
+for another photo, the apps show the shared drawing of the remote instead. The
+mapper field under remote_definition looks like this, with every button listed.
 
 ~~~json
 {
   "version": 1,
   "image": "2c73f0ca9bb5bd5364d181706339d00a680a27867dd8a0b9cc3fb352f6539224",
   "labels": { "play": "Play", "select": "Enter" },
-  "setup_steps": ["Wake the remote.", "Choose a button to assign."]
+  "setup_steps": ["Wake the remote.", "Choose a button to assign."],
+  "layout": {"width": 170, "height": 690, "hotspots": {"play": [85, 560]}}
 }
 ~~~
 
-The image field and artwork.json sha256 must match the PNG's lowercase
-SHA-256 digest. The packer checks the supplied image (maximum 512 KiB)
-and hotspots. It emits desktop artwork separately from the manifest-only
-Hub archive. Desktop builds verify and embed the reviewed image offline.
-The Hub checks the registered digest on new installs. Already installed
-PS3 1.0.0 profiles can still use the registered photo.
+The image field is the photo's lowercase SHA-256 digest. App builds check and
+embed that photo offline, and never fetch one. The Hub checks
+only that it is a SHA-256. PS3 1.0.0 profiles have no mapper field and use the drawing.
 
 Only the bluetooth-bd-v1 transport exists today; ps3-bd-remote (from the plugin
 catalog) is its one plugin. Another handset on that transport needs only a
-manifest and artwork; a new transport needs Hub support. The client chooses the
+manifest and its photo; a new transport needs Hub support. The client chooses the
 binding namespace, actions and save route. Plugins cannot provide code or
 image URLs. The shared parser allows up to 64 unique events, labels of up
 to 64 UTF-8 bytes and six setup steps of up to 180 bytes each.
@@ -133,14 +132,12 @@ workspace crates, include the following inputs.
   app/apple_library_build.rs and app/matter_targets.rs
 - app/hub-account, app/apple-passwords, app/remotes, app/plugins and the
   desktop model, mapper, demo sources, fixtures and assets
-- app/gpui-ios/assets/products/*.png and plugins/ps3-bd-remote including
-  artwork.json, manifest.json and pack.py
+- app/gpui-ios/assets/products/*.png
 - tests/fixtures including activity-reconnect.json and hub_ram.json
 
 Run these offline checks from the repository root after caching dependencies.
 
 ~~~sh
-python -B plugins/ps3-bd-remote/pack.py
 cargo test --offline --locked --manifest-path app/input-editor/Cargo.toml --lib
 cargo test --offline --locked --manifest-path app/desktop/Cargo.toml --features owner-setup,companion --lib --bins
 ~~~

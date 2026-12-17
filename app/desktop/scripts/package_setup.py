@@ -211,7 +211,7 @@ Matter, plugins and remotes
   Review activities before pairing Matter. Keep setup codes private.
   Confirm the device name and address before combining an Apple TV with
   an infrared device. Removing a plugin can delete its data and pairings.
-  PS3 Blu-ray needs compatible Hub firmware. Companion and Smart Control
+  PS3 Blu-ray needs its plugin from Remote plugins. Companion and Smart Control
   pair directly. Updating a touchscreen requires Harmony-NG on that remote,
   owner access and a USB network connection. Hub updates leave the handset
   unchanged.

@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - 'app/**'
-      - 'plugins/ps3-bd-remote/**'
       - 'tests/fixtures/hub_ram.json'
       - 'tests/fixtures/activity-reconnect.json'
       - 'remote/**'
@@ -75,7 +74,6 @@ jobs:
       - name: Run native core, installer and Companion tests
         run: |
           cargo test --locked --manifest-path ../Cargo.toml -p hng-core -p hng-plugins -p hng-remotes -p hng-hub-account --lib
-          python3 -B ../../plugins/ps3-bd-remote/pack.py
           cargo test --locked --manifest-path ../input-editor/Cargo.toml --lib
           python3 -B scripts/test_package_setup.py
           python3 -B scripts/test_windows_release.py

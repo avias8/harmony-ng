@@ -52,7 +52,7 @@ pub mod input_art {
         use gpui::{div, img, prelude::*, px};
         div()
             .flex_none()
-            .w(px(height * f32::from(WIDTH) / f32::from(HEIGHT)))
+            .w(px(height * SIZE.0 as f32 / SIZE.1 as f32))
             .h(px(height))
             .child(img(image()).size_full())
     }

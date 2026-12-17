@@ -2,8 +2,6 @@
 # device save over the API, IR alternative of a plugin command
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ble_adv_payload" "$SCRIPT_DIR/test_ble_adv_payload.c" && "$BUILD_DIR/test_ble_adv_payload"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_plugin_config" "$SCRIPT_DIR/test_plugin_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_plugin_config"
-# ps3-bd-remote: manifest and artwork agree, and the catalog archive builds (the firmware carries no copy)
-python3 "$REPO_ROOT/plugins/ps3-bd-remote/pack.py" --output "$BUILD_DIR"
 # plugin sockets in a short folder of this checkout (a socket path has 108 bytes); a 3 s
 # SIGTERM grace keeps the test short
 PLUGIN_TEST_RUN="/tmp/hhp-$(printf '%s' "$BUILD_DIR" | sha1sum | cut -c1-8)-t"

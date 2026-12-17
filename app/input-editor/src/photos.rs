@@ -1,5 +1,4 @@
 use hng_remotes::Model;
-use crate::input_art::{PS3, WIDTH, HEIGHT};
 pub struct Photo {
     pub path: &'static str,
     pub width: u16,
@@ -28,8 +27,8 @@ impl Photo {
                 756,
                 SMART_CONTROL,
             ),
-            Ps3 => ("products/ps3-bd.png", WIDTH, HEIGHT, PS3),
-            Bluetooth | Unknown | SmartKeyboard => return None,
+            // Its key centres come with the plugin, so feedback uses the drawing.
+            Ps3 | Bluetooth | Unknown | SmartKeyboard => return None,
         };
         Some(Self {
             path,

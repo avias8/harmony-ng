@@ -70,21 +70,12 @@ struct Handsets: View {
 }
 
 private struct AssignmentReview: View {
-    private struct Artwork: Decodable {
-        let sha256: String
-        let width, height: Int
-        let hotspots: [String:[Int]]
-        static let verified: Artwork? = {
-            guard let file = Bundle.main.url(forResource: "artwork", withExtension: "json"),
-                  let photo = Bundle.main.url(forResource: "ps3-bd", withExtension: "png"),
-                  let data = try? Data(contentsOf: photo),
-                  let art = try? JSONDecoder().decode(Self.self, from: Data(contentsOf: file)),
-                  art.width > 0, art.height > 0, art.hotspots.count == 51,
-                  art.hotspots.values.allSatisfy({ $0.count == 2 && (0..<art.width).contains($0[0]) && (0..<art.height).contains($0[1]) }),
-                  SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == art.sha256 else { return nil }
-            return art
-        }()
-    }
+    /// The bundled photo's digest. A plugin's layout fits only the photo it names.
+    private static let photo: String? = {
+        guard let file = Bundle.main.url(forResource: "ps3-bd", withExtension: "png"),
+              let data = try? Data(contentsOf: file) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }()
     @EnvironmentObject var hub: Session
     @Environment(\.dismiss) private var dismiss
     @State private var key = "play"
@@ -97,11 +88,12 @@ private struct AssignmentReview: View {
 
     var body: some View {
         HStack(spacing: 36) {
-            if let art = Artwork.verified {
-                let scale = CGFloat(600) / CGFloat(art.height)
-                Image("ps3-bd").resizable().frame(width: CGFloat(art.width) * scale, height: 600)
+            if let input = hub.ps3 {
+                let layout = input.image == Self.photo ? input.layout : nil
+                let scale = CGFloat(600) / CGFloat(layout?.height ?? 600)
+                Image("ps3-bd").resizable().scaledToFit().frame(height: 600)
                     .overlay(alignment: .topLeading) {
-                        if let point = art.hotspots[key] {
+                        if let point = layout?.spots[key] {
                             Circle().stroke(.mint, lineWidth: 3).frame(width: 22, height: 22)
                                 .offset(x: CGFloat(point[0]) * scale - 11, y: CGFloat(point[1]) * scale - 11)
                         }
@@ -113,13 +105,14 @@ private struct AssignmentReview: View {
                         Button("Done") { dismiss() }
                     }
                     Text(key.capitalized + " · " + summary(key)).foregroundStyle(.mint)
-                    List(art.hotspots.keys.sorted(), id: \.self) { name in
+                    List(input.buttons, id: \.self) { name in
                         Button { key = name } label: {
                             HStack { Text(name.capitalized); Spacer(); Text(summary(name)).foregroundStyle(.secondary) }
                         }
                     }
                 }
-            } else { ContentUnavailableView("Artwork unavailable", systemImage: "av.remote") }
+            } else { ContentUnavailableView("Buttons unavailable", systemImage: "av.remote",
+                description: Text("Turn on the PS3 Blu-ray remote plugin on your Hub, then refresh.")) }
         }.padding(36).frame(width: 880, height: 690)
     }
 }

@@ -60,7 +60,7 @@ static char *read_file(const char *path) {
 static void load_plugin(void) {
     char path[512];
     const char *tail = strstr(__FILE__, "tests/test_bt_bd_remote.c");
-    snprintf(path, sizeof(path), "%.*splugins/ps3-bd-remote/manifest.json",
+    snprintf(path, sizeof(path), "%.*stests/fixtures/ps3-bd-remote/manifest.json",
              tail ? (int)(tail - __FILE__) : 0, __FILE__);
     char *text = read_file(path);
     cJSON *m = text ? cJSON_Parse(text) : NULL;

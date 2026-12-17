@@ -235,6 +235,7 @@ impl Client {
         }
         reply.map_err(|e|match e{
             Error::Http(409) if path=="input-position"=>hng_desktop::equipment::SWITCHING.into(),
+            Error::Http(409) if path=="bt-bd-remote"=>hng_desktop::equipment::PAIR_PLUGIN.into(),
             Error::Http(409)=>"This item is busy or in use. Check devices, activity steps and button bindings first.".to_string(),
             other=>other.message(),
         })
@@ -1257,6 +1258,19 @@ pub(crate) mod tests {
             assert!(!client.signed_in());
             worker.join().unwrap();
         }
+    }
+
+    #[test]
+    fn pairing_without_the_plugin_says_what_to_install() {
+        let (client, worker) = local_fixture(vec![("409 Conflict", "{}")]);
+        let reply = client.equipment(hng_core::hub::plugins::api::Call {
+            method: hng_core::hub::plugins::api::Method::Post,
+            path: "/api/bt-bd-remote",
+            body: Some(r#"{"action":"pair"}"#.into()),
+            timeout: Duration::from_secs(5),
+        });
+        worker.join().unwrap();
+        assert_eq!(reply, Err(hng_desktop::equipment::PAIR_PLUGIN.into()));
     }
 
     #[test]

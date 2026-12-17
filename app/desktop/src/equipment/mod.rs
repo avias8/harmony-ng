@@ -15,7 +15,7 @@ use hng_core::hub::{
     plugins::{self as p, Entry, OnHub},
     remotes::{self as r, Remote},
 };
-pub use io::{supplement_memory, Catalog, Link, SWITCHING};
+pub use io::{supplement_memory, Catalog, Link, PAIR_PLUGIN, SWITCHING};
 pub use simulate::Switched;
 use io::{Hands, Result};
 use serde_json::Value;
