@@ -308,7 +308,11 @@ public actor HubClient {
         _ = try await request("bt-bd-remote", ["action":"forget"])
     }
 
-    public func pairPS3() async throws { _ = try await request("bt-bd-remote", ["action": "pair"]) }
+    public func pairPS3() async throws {
+        do { _ = try await request("bt-bd-remote", ["action": "pair"]) } catch HubError.http(409) {
+            throw HubError.rejected("Install and turn on the PS3 Blu-ray remote plugin before pairing.")
+        }
+    }
     public func bluetoothMapping() async throws -> RemoteMapping {
         RemoteMapping(try await request("remote-mapping"))
     }

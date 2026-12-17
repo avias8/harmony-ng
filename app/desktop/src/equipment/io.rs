@@ -18,6 +18,9 @@ const CHECK: &str = "Couldn’t confirm the change. Refresh before trying again.
 /// The Hub's other 409 replies mean that an item is still in use.
 pub const SWITCHING: &str =
     "The Hub is starting or stopping an activity. Wait for it to finish, then try again.";
+/// Firmware that ships no plugins refuses to pair a PS3 remote until one is running.
+pub const PAIR_PLUGIN: &str =
+    "Install and turn on the PS3 Blu-ray remote plugin before pairing.";
 const MISSING: &str =
     "This Hub couldn’t provide its full inventory. Refresh and check your access.";
 type Transport = dyn Fn(Call) -> Result<Value> + Send + Sync;
@@ -68,6 +71,7 @@ impl Link {
         Self::live(move |call| {
             let legacy_list = call.path == "/api/plugins" && call.body.is_none();
             let position = call.path == "/api/input-position";
+            let pairing = call.path == "/api/bt-bd-remote";
             let answer = p::request(&session, call, api::read::<Value>);
             if legacy_list
                 && matches!(
@@ -82,6 +86,7 @@ impl Link {
             }
             answer.map_err(|e|match e{
                 p::PluginError::Hub(api::Problem::Refused{status:409,..}) if position=>SWITCHING,
+                p::PluginError::Hub(api::Problem::Refused{status:409,..}) if pairing=>PAIR_PLUGIN,
                 p::PluginError::Hub(api::Problem::Refused{status:409,..})=>"This item is busy or in use. Check devices, activity steps and button bindings first.",
                 _=>"The Hub couldn’t complete the request. Check the connection and administrator sign-in."
             }.into())
