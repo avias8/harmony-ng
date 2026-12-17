@@ -1,6 +1,6 @@
 # Harmony-NG Linux release audit (historical)
 
-> **Archived Preview 1 baseline.** The handoff and checksums below describe earlier CI artifacts. Both Linux applications now use 0.60.0. For current downloads and verification use [Preview 2](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) and its [SHA-256 manifest](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/SHA256SUMS.txt). See the [combined](https://github.com/avias8/harmony-ng/actions/runs/49481345852) and [standalone](https://github.com/avias8/harmony-ng/actions/runs/49481365611) builds for the newer test results.
+> **Archived Preview 1 baseline.** The handoff and checksums below describe earlier CI artifacts. For current downloads and verification use [0.61.0 Preview 1](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.61.0-preview.1) and its [SHA-256 manifest](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/SHA256SUMS.txt). See the [combined](https://github.com/avias8/harmony-ng/actions/runs/49481345852) and [standalone](https://github.com/avias8/harmony-ng/actions/runs/49481365611) builds for the newer test results.
 
 14 December 2026 · [Fork main at 74714e98](https://github.com/avias8/harmony-ng/tree/74714e988079b94e3b4d75bc043ff1e8ab5600ea)
 

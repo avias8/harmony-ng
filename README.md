@@ -2,7 +2,7 @@
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.
 
-[Hub firmware 4.0.8](https://www.avivarma.ca/harmony-ng/firmware/) · [0.60.0 Release page](https://www.avivarma.ca/harmony-ng/release-0.60/) · [Downloads](#downloads) · [Companion apps](#companion-apps) · [Desktop Setup walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Setup downloads](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
+[Hub firmware 4.0.8](https://www.avivarma.ca/harmony-ng/firmware/) · [0.61.0 downloads](https://www.avivarma.ca/harmony-ng/#windows) · [Downloads](#downloads) · [Companion apps](#companion-apps) · [Desktop Setup walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Setup downloads](#desktop-setup) · [Hub guide](https://www.avivarma.ca/harmony-ng/) · [All releases](https://github.com/avias8/harmony-ng/releases)
 
 ## Downloads
 
