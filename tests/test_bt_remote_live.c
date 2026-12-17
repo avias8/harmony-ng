@@ -182,7 +182,8 @@ int main(void) {
     CHECK(find_body("/api/activity-start", 0) && strstr(find_body("/api/activity-start", 0), "\"4\"") &&
         !find_body("/api/activity-start", 1) && find_body("/api/activity-stop", 0),
         "Sony buttons start and stop activities only on press");
-    dispatch_bd_button_event("left", 1);
+    /* "right" is in neither map ("left" has a shared binding, which a PS3 key falls back to) */
+    dispatch_bd_button_event("right", 1);
     wait_requests(20);
     CHECK(!find_body("/api/ir-send", 7), "unassigned buttons never send a command");
 
@@ -213,17 +214,16 @@ int main(void) {
     dispatch_bd_button_event("left", 0);
     dispatch_bd_button_event("home", 1);
     dispatch_bd_button_event("nokey", 1);
-    wait_requests(28);
-    /* the shared map's "left" of the BD key above came first (its long-press wait) */
-    const char *pp = find_body("/api/ir-send", 8), *ph = find_body("/api/ir-send", 9),
-               *pr = find_body("/api/ir-send", 10);
+    wait_requests(27);
+    const char *pp = find_body("/api/ir-send", 7), *ph = find_body("/api/ir-send", 8),
+               *pr = find_body("/api/ir-send", 9);
     CHECK(pp && strstr(pp, "\"deviceId\":\"9\"") && strstr(pp, "\"keyCode\":\"PS3:57\"") &&
           strstr(pp, "\"action\":\"press\"") && !strstr(pp, "\"command\""),
           "passthrough sends the key's own code to the PS3 device: %s", pp ? pp : "(none)");
     CHECK(ph && strstr(ph, "\"action\":\"hold\"") && strstr(ph, "PS3:57") &&
           pr && strstr(pr, "\"action\":\"release\"") && strstr(pr, "PS3:57"),
           "passthrough holds and releases the same key");
-    CHECK(find_body("/api/activity-start", 1) && !find_body("/api/ir-send", 11),
+    CHECK(find_body("/api/activity-start", 1) && !find_body("/api/ir-send", 10),
           "an own binding wins over the passthrough, and a key the input plugin lacks sends nothing");
     bt_remote_invalidate_map();
     shutdown(s_listen_fd, SHUT_RDWR);
