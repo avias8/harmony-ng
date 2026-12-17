@@ -1,6 +1,6 @@
 # Harmony-NG Simulator
 
-Project brief for the standalone device and remote simulator. The proposed interface below is a design contract. A working MCP server and an interactive product shell still need to be built.
+Project brief for the standalone device and remote simulator. The proposed interface below is a design contract. See the [simulator operator guide](../tools/remote_simulator/README.md) for the working subset, offline build, stdio server, tests and fidelity limits.
 
 ## The experience to deliver
 
