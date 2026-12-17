@@ -905,6 +905,20 @@ done
         self.assertFalse((self.root / "cache/www/app").exists())
         self.assertEqual(self.version(), NEW_VER)
 
+    def test_modular_fallback_keeps_old_chunks_when_unpack_fails(self):
+        """A web UI archive that cannot be unpacked leaves the installed chunks in place, so the
+        old index.html still loads"""
+        self.stock_layout()
+        listed = ["hub_util", "hub_daemon"]
+        self.serve_modular(listed, listed)
+        self.write(self.root / "cache/www/assets/index-old.js.gz", "old\n")
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
+        (self.root / "serve/www.tar.gz").write_bytes(b"\x1f\x8b not a whole archive")
+        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertIn("could not be unpacked", r.stdout)
+        self.assertEqual((self.root / "cache/www/assets/index-old.js.gz").read_text(), "old\n")
+        self.assertTrue((self.root / "cache/www/app/index.html.gz").exists())
+
     def test_modular_fallback_keeps_the_applet_links(self):
         """The fallback downloads hub_sntp too (copy of hub_util):
         over its link it is not written and needs no room"""

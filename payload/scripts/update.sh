@@ -2087,10 +2087,15 @@ do_apply() {
       mkdir -p /cache/www 2>/dev/null
       [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ] && rm -rf /data/harmony/www 2>/dev/null || true
       ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-      # This archive also replaces all hashed chunks and the old preview.
-      rm -f /cache/www/assets/*-*.js* /cache/www/assets/*-*.css* 2>/dev/null || true
-      rm -rf /cache/www/app 2>/dev/null || true
+      # This archive also replaces all hashed chunks and the old preview. Remove them only once it
+      # is unpacked: until then the installed index.html still needs them (preflight reserved room).
       if $TAR -xzf "$TMPDIR/www.tar.gz" -C /cache/www/ 2>/dev/null; then
+        WWW_LIST=$($TAR -tzf "$TMPDIR/www.tar.gz" 2>/dev/null | sed 's#^\./##')
+        for f in /cache/www/assets/*-*.js* /cache/www/assets/*-*.css*; do
+          [ -e "$f" ] || continue
+          printf '%s\n' "$WWW_LIST" | grep -qxF "${f#/cache/www/}" || rm -f "$f" 2>/dev/null || true
+        done
+        printf '%s\n' "$WWW_LIST" | grep -q '^app/' || rm -rf /cache/www/app 2>/dev/null || true
         echo "[+] WebUI bundle updated in /cache/www."
       else
         echo "[-] WebUI bundle could not be unpacked to /cache/www (flash full?)."
