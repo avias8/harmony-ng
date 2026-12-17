@@ -82,7 +82,8 @@ void render_favorites_screen(void) {
         return;
     }
 
-    int scroll = list_scroll_offset();
+    list_geom_t g;
+    int scroll = list_render_offset(VIEW_FAVORITES, &g);
     bool show_sel = g_physical_nav_enabled || !g_touch_enabled;
     bool page_icon_only = activity_favorites_icon_only();
     uint64_t now = get_monotonic_ms();
@@ -141,5 +142,5 @@ void render_favorites_screen(void) {
         ui_label(cx + 4, y, cw - 8, ch, disp, f, confirming ? RGB_YELLOW : RGB_WHITE, true);
     }
     fb_clip_reset();
-    render_list_scrollbar();
+    render_scroll_thumb(&g, scroll);
 }

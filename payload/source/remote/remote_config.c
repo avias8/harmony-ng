@@ -361,6 +361,35 @@ bool resolve_button_icon_id(uint16_t icon_id, char *out_path, size_t max_len) {
     return true;
 }
 
+/* Use the theme's transport symbols for exact command names. A label like
+ * "Input Media Player" must never acquire a play triangle by substring. */
+static bool control_icon(const char *label, char *out, size_t len) {
+    if (!g_theme.dir[0]) return false;
+    char key[16];
+    size_t n = 0;
+    for (; *label; label++) {
+        if (*label == ' ' || *label == '_') continue;
+        if (n == sizeof(key) - 1) return false;
+        key[n++] = *label;
+    }
+    key[n] = 0;
+    static const struct { const char *alias, *icon; } aliases[] = {
+        {"ff", "fastforward"}, {"fwd", "fastforward"}, {"rew", "rewind"},
+        {"prev", "previous"}, {"skipback", "previous"}, {"skipforward", "next"},
+        {"vol+", "volumeup"}, {"volup", "volumeup"},
+        {"vol-", "volumedown"}, {"voldn", "volumedown"}, {"play/pause", "playpause"}
+    };
+    const char *stem = key;
+    for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++)
+        if (!strcmp(key, aliases[i].alias)) { stem = aliases[i].icon; break; }
+    if (!stem[0] || strspn(stem, "abcdefghijklmnopqrstuvwxyz") != strlen(stem)) return false;
+    char path[128];
+    snprintf(path, sizeof(path), "%s/controls/%s.png", g_theme.dir, stem);
+    if (!fs_readable(path)) return false;
+    snprintf(out, len, "%s", path);
+    return true;
+}
+
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -398,11 +427,12 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         }
         if (is_num && low[0]) {
             snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/%s.png", low);
-            if (access(out_path, R_OK) == 0) return true;
+            if (fs_readable(out_path)) return true;
             out_path[0] = '\0';
         }
     }
 
+    if (control_icon(low, out_path, max_len)) return true;
     if (strstr(low, "power") || strstr(low, "pwr") || strstr(low, "standby")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/116.png");
     } else if (strstr(low, "playpause")) {

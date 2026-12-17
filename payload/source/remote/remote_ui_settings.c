@@ -82,13 +82,24 @@ int settings_item_at(int y) {
  * The row rectangle is also the tap target, including for physical navigation. */
 static void setting_row(int y, int h, bool selected, bool last) {
     bool down = ui_pressed(0, y, FB_WIDTH, h);
-    uint16_t bg = down ? fb_mix(RGB_CARD_SEL, RGB_TEAL, 9) : selected ? RGB_CARD_SEL : RGB_BG;
-    fb_fill_rect(8, y, FB_WIDTH - 16, h, bg);
-    if (selected || down) fb_fill_rect(remote_lang_is_rtl() ? FB_WIDTH - 10 : 8, y, 2, h, RGB_TEAL);
-    if (!last) fb_fill_rect(14, y + h + 1, FB_WIDTH - 28, 1, RGB_DIVIDER);
+    ui_row(8, y, FB_WIDTH - 16, h, selected && ui_local_focus(), down, !last);
 }
 
-static void render_settings_categories(void) {
+/* Theme symbols describe the setting (language, order, haptics, etc.).
+ * Older themes retain the corresponding stock glyph. */
+typedef struct { const char *symbol, *stock; } setting_icon_t;
+
+static bool setting_icon(int x, int y, int size, setting_icon_t icon) {
+    char path[128];
+    if (icon.symbol && g_theme.dir[0]) {
+        snprintf(path, sizeof(path), "%s/%s.png", g_theme.dir, icon.symbol);
+        if (blit_png_file(x, y, size, size, path)) return true;
+    }
+    snprintf(path, sizeof(path), "/opt/luadraws/appscommon/asset/%s.png", icon.stock);
+    return blit_png_file(x, y, size, size, path);
+}
+
+void render_settings_categories(void) {
     int card_h = SETTINGS_CAT_H;
 
     const char *cat_names[6] = {
@@ -107,13 +118,13 @@ static void render_settings_categories(void) {
         tr(STR_CAT_SYSTEM_DESC),
         tr(STR_CAT_UPDATE_DESC)
     };
-    const char *cat_icons[6] = {
-        "/opt/luadraws/appscommon/asset/footer/devices.png",
-        "/opt/luadraws/appscommon/asset/hue/brightness.png",
-        "/opt/luadraws/appscommon/asset/gesture/gesturehand.png",
-        "/opt/luadraws/appscommon/asset/footer/flip.png",
-        "/opt/luadraws/appscommon/asset/pairing/connectHub.png",
-        "/opt/luadraws/appscommon/asset/footer/footermenu_sleeptimer.png"
+    static const setting_icon_t cat_icons[6] = {
+        { "settings/preferences", "footer/devices" },
+        { NULL, "hue/brightness" },
+        { NULL, "gesture/gesturehand" },
+        { NULL, "footer/flip" },
+        { NULL, "pairing/connectHub" },
+        { "settings/download", "footer/footermenu_sleeptimer" },
     };
 
     bool rtl = remote_lang_is_rtl();
@@ -121,7 +132,7 @@ static void render_settings_categories(void) {
     for (int i = 0; i < 6; i++) {
         int y = SETTINGS_CAT_Y + i * (card_h + SETTINGS_CAT_GAP);
         setting_row(y, card_h, i == g_selected_category, i == 5);
-        bool has_icon = blit_png_file(rtl ? FB_WIDTH - 38 : 16, y + 10, 22, 22, cat_icons[i]);
+        bool has_icon = setting_icon(rtl ? FB_WIDTH - 36 : 16, y + (card_h - 20)/2, 20, cat_icons[i]);
         int inset = has_icon ? 47 : 16;
         const char *badge = i == 5 && ota ? tr(STR_DETAIL_FORMAT_UPDATE) :
                             i == 0 && g_update_config_available ? tr(STR_DETAIL_FORMAT_SYNC) : NULL;
@@ -150,15 +161,10 @@ static void render_settings_categories(void) {
 }
 
 static void setting_heading(const char *text) {
-    char fit[96];
-    const font_aa_t *font = &g_font_title;
-    if (font->height > 26 || fb_text_width_aa(text, font) > FB_WIDTH - 28) font = g_theme.font_title_base;
-    fb_fit_text_aa(fit, sizeof(fit), text, font, FB_WIDTH - 28);
-    fb_draw_text_aa(remote_lang_is_rtl() ? FB_WIDTH - 14 - fb_text_width_aa(fit, font) : 14,
-                    UI_CONTENT_Y + (SETTINGS_LIST_Y - UI_CONTENT_Y - font->height)/2, fit, RGB_TEAL, font);
+    ui_back_heading(text, FB_WIDTH);
 }
 
-static void render_settings_items(const char *title, int count, const char **labels, const char values[][32], const uint16_t *val_colors, const char **icons, int sel_idx) {
+static void render_settings_items(const char *title, int count, const char **labels, const char values[][32], const uint16_t *val_colors, const setting_icon_t *icons, int sel_idx) {
     setting_heading(title);
     int card_h, spacing;
     settings_list_rows(count, &card_h, &spacing);
@@ -167,9 +173,7 @@ static void render_settings_items(const char *title, int count, const char **lab
     for (int i = 0; i < count; i++) {
         int y = SETTINGS_LIST_Y + i * (card_h + spacing);
         setting_row(y, card_h, i == sel_idx, i + 1 == count);
-        int isz = card_h <= 26 ? 18 : 20;
-        bool icon = icons && icons[i] &&
-                    blit_png_file(rtl ? FB_WIDTH-14-isz : 14, y + (card_h-isz)/2, isz, isz, icons[i]);
+        bool icon = icons && setting_icon(rtl ? FB_WIDTH - 34 : 14, y + (card_h - 20)/2, 20, icons[i]);
         int inset = icon ? 38 : 14;
         int room = FB_WIDTH - inset - 14;
         const char *value = values[i];
@@ -280,7 +284,7 @@ static void render_settings_update(void) {
 }
 
 void render_settings_screen(void) {
-    fb_fill_rect(0, 35, FB_WIDTH, FB_HEIGHT - 35, RGB_BG);
+    if (g_has_wallpaper && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ui_clear_panel();
     switch (g_settings_subview) {
         case SETTINGS_VIEW_CATEGORIES:
             render_settings_categories();
@@ -300,12 +304,12 @@ void render_settings_screen(void) {
                 RGB_TEAL,
                 g_numpad_enabled ? RGB_GREEN : RGB_RED
             };
-            const char *icons[5] = {
-                "/opt/luadraws/appscommon/asset/settings/checkmark.png",
-                "/opt/luadraws/appscommon/asset/footer/settings.png",
-                "/opt/luadraws/appscommon/asset/footer/devices.png",
-                "/opt/luadraws/appscommon/asset/footer/menu.png",
-                "/opt/luadraws/appscommon/asset/footer/menu.png"
+            static const setting_icon_t icons[5] = {
+                { NULL, "settings/checkmark" },
+                { "settings/language", "footer/settings" },
+                { "settings/sync", "footer/devices" },
+                { "settings/order", "footer/menu" },
+                { "settings/keypad", "footer/menu" },
             };
             render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, g_selected_sub_item);
             break;
@@ -349,16 +353,16 @@ void render_settings_screen(void) {
                 g_clean_wake ? RGB_GREEN : RGB_TEAL,
                 RGB_TEAL
             };
-            const char *icons[9] = {
-                "/opt/luadraws/appscommon/asset/hue/brightness.png",
-                "/opt/luadraws/appscommon/asset/commands/145.png",
-                "/opt/luadraws/appscommon/asset/juniperHomeAutomation/lamp_on.png",
-                "/opt/luadraws/appscommon/asset/clock_small.png",
-                "/opt/luadraws/appscommon/asset/clock_small.png",
-                "/opt/luadraws/appscommon/asset/hue/color.png",
-                "/opt/luadraws/appscommon/asset/footer/menu.png",
-                "/opt/luadraws/appscommon/asset/battery/level100.png",
-                "/opt/luadraws/appscommon/asset/footer/settings.png"
+            static const setting_icon_t icons[9] = {
+                { NULL, "hue/brightness" },
+                { NULL, "commands/145" },
+                { "settings/lights", "juniperHomeAutomation/lamp_on" },
+                { NULL, "clock_small" },
+                { "settings/sunrise", "clock_small" },
+                { "settings/theme", "hue/color" },
+                { NULL, "footer/menu" },
+                { "settings/cleanwake", "battery/level100" },
+                { "settings/type", "footer/settings" },
             };
             render_settings_items(tr(STR_CAT_DISPLAY), 9, labels, values, cols, icons, g_selected_sub_item);
             break;
@@ -383,13 +387,13 @@ void render_settings_screen(void) {
                 g_physical_nav_enabled ? RGB_GREEN : RGB_RED,
                 g_haptic_ms > 0 ? RGB_GREEN : RGB_RED, RGB_TEAL
             };
-            const char *icons[6] = {
-                "/opt/luadraws/appscommon/asset/gesture/hint.png",
-                "/opt/luadraws/appscommon/asset/footer/devices.png",
-                "/opt/luadraws/appscommon/asset/gesture/gesturehand.png",
-                "/opt/luadraws/appscommon/asset/edit/arrow.png",
-                "/opt/luadraws/appscommon/asset/footer/gesture_cue.png",
-                "/opt/luadraws/appscommon/asset/footer/wiihome.png"
+            static const setting_icon_t icons[6] = {
+                { NULL, "gesture/hint" },
+                { "settings/softkeys", "footer/devices" },
+                { NULL, "gesture/gesturehand" },
+                { "settings/dpad", "edit/arrow" },
+                { "settings/vibration", "footer/gesture_cue" },
+                { "controls/home", "footer/wiihome" },
             };
             render_settings_items(tr(STR_CAT_TOUCH), 6, labels, values, cols, icons, g_selected_sub_item);
             break;
@@ -419,13 +423,13 @@ void render_settings_screen(void) {
                 RGB_TEAL,
                 RGB_TEAL
             };
-            const char *icons[6] = {
-                "/opt/luadraws/appscommon/asset/footer/flip.png",
-                "/opt/luadraws/appscommon/asset/footer/footermenu_sleeptimer.png",
-                "/opt/luadraws/appscommon/asset/battery/level100.png",
-                "/opt/luadraws/appscommon/asset/header/charging.png",
-                "/opt/luadraws/appscommon/asset/footer/footermenu_sleeptimer.png",
-                "/opt/luadraws/appscommon/asset/battery/level100.png"
+            static const setting_icon_t icons[6] = {
+                { "settings/motion", "footer/flip" },
+                { NULL, "footer/footermenu_sleeptimer" },
+                { NULL, "battery/level100" },
+                { "settings/log", "header/charging" },
+                { NULL, "footer/footermenu_sleeptimer" },
+                { NULL, "battery/level100" },
             };
             render_settings_items(tr(STR_CAT_POWER), 6, labels, values, cols, icons, g_selected_sub_item);
             break;
@@ -443,11 +447,11 @@ void render_settings_screen(void) {
             cols[2] = RGB_RED;
             snprintf(values[3], sizeof(values[3]), "%s", tr(STR_DETAIL_OPEN));
             cols[3] = RGB_TEAL;
-            const char *icons[4] = {
-                "/opt/luadraws/appscommon/asset/pairing/connectHub.png",
-                "/opt/luadraws/appscommon/asset/home/power_icon.png",
-                "/opt/luadraws/appscommon/asset/footer/close.png",
-                "/opt/luadraws/appscommon/asset/footer/devices.png"
+            static const setting_icon_t icons[4] = {
+                { NULL, "pairing/connectHub" },
+                { NULL, "home/power_icon" },
+                { "settings/restore", "footer/close" },
+                { "settings/bluetooth", "footer/devices" },
             };
             render_settings_items(tr(STR_CAT_SYSTEM), 4, labels, values, cols, icons, g_selected_sub_item);
             break;

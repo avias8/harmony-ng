@@ -163,11 +163,16 @@ int activity_page_size(void) {
 }
 
 /* The carousel starts on the running activity */
-void home_select_running(void) {
-    if (!home_layout_is_carousel()) return;
-    for (int i = 0; i < g_activity_count; i++) {
-        if (strcmp(g_activities[i].id, g_active_activity_id) == 0) g_selected_activity = i;
+static int home_landing_selection(void) {
+    if (home_layout_is_carousel()) {
+        for (int i = 0; i < g_activity_count; i++)
+            if (!strcmp(g_activities[i].id, g_active_activity_id)) return i;
     }
+    return g_selected_activity;
+}
+
+void home_select_running(void) {
+    g_selected_activity = home_landing_selection();
 }
 
 /* Where the activity at position slot of the current page goes */
@@ -210,9 +215,30 @@ int home_card_device_at(int y) {
     return act ? activity_card_device_at(act, UI_CONTENT_Y + HOME_PAGE_PITCH, y) : -1;
 }
 
+enum { LIST_MARK = 40, GRID_MARK = 32, LIST_MARK_X = 32, GRID_MARK_Y = 6 };
+
+bool home_icon_origin(const char *id, int *cx, int *cy, int *size) {
+    if (!id || !id[0] || !strcmp(id, "-1") || home_layout_is_carousel()) return false;
+    int per = activity_page_size();
+    int first = g_selected_activity / per * per;
+    if (first < 0) return false;
+    for (int i = first; i < first + per && i < activity_list_count(); i++) {
+        if (strcmp(id, g_activities[i].id) || !g_activities[i].icon_path[0]) continue;
+        int x, y, w, h;
+        activity_slot_rect(i - first, &x, &y, &w, &h);
+        bool grid = home_layout_is_grid();
+        *size = grid ? GRID_MARK : LIST_MARK;
+        *cx = grid ? x + w/2 : LIST_MARK_X;
+        *cy = y + (grid ? GRID_MARK_Y + GRID_MARK/2 : h/2);
+        return true;
+    }
+    return false;
+}
+
 static void draw_activity_icon(int idx, int x, int y, int size) {
     const char *path = g_activities[idx].icon_path;
-    if (path[0] && blit_png_file(x, y, size, size, path)) return;
+    if (path[0] && (home_layout_is_grid() ? blit_png_file(x, y, size, size, path)
+                                         : fb_activity_icon(x, y, size, path, false))) return;
     fb_draw_rect(x + 3, y + 5, size - 6, size - 13, RGB_TEXT_MUTED);
     fb_fill_rect(x + size/2 - 1, y + size - 8, 2, 4, RGB_TEXT_MUTED);
     fb_fill_rect(x + size/2 - 6, y + size - 4, 12, 1, RGB_TEXT_MUTED);
@@ -238,10 +264,11 @@ static void render_activity_page(int page_start, int y_off) {
                                     : active ? tr(STR_ACTIVE) : NULL;
         uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
         if (grid) {
-            ui_cell(x, y, w, h, focused || confirm, pressed);
+            if (confirm) ui_confirm_key(x, y, w, h);
+            else ui_cell(x, y, w, h, focused, pressed);
             int room = w - 10;
-            int size = 32;
-            int iy = y + 6;
+            int size = GRID_MARK;
+            int iy = y + GRID_MARK_Y;
             draw_activity_icon(idx, x + (w - size) / 2, iy, size);
             int label_y = iy + size + 2;
             int label_h = y + h - 4 - label_y - (status ? detail->height : 0);
@@ -250,23 +277,35 @@ static void render_activity_page(int page_start, int y_off) {
                                  confirm ? tr(STR_CONFIRM_QUESTION) : status, detail, tint, true);
         } else {
             bool more = i + 1 < page_size && idx + 1 < total;
-            if (status && !pressed && !focused) {
-                uint16_t surface = confirm ? g_theme.pal.warning_bg : RGB_CARD;
-                fb_fill_rect(0, y, FB_WIDTH, h, fb_mix(surface, tint, 3));
-                fb_fill_rect(0, y, 3, h, tint);
+            if (g_has_wallpaper) fb_fill_rect(0, y, FB_WIDTH, h, RGB_CARD);
+            if (status || focused || pressed) {
+                uint16_t ink = confirm ? RGB_YELLOW : pressed || focused ? RGB_TEAL : RGB_GREEN;
+                fb_light(20, y + h/2, 292, 43, ink, pressed ? 15 : 8);
+                fb_fill_rect(1, y + 8, 3, h - 16, ink);
+            }
+            int tx = 58, room = FB_WIDTH - tx - (focused && !active ? 26 : 12);
+            draw_activity_icon(idx, LIST_MARK_X - LIST_MARK/2, y + (h - LIST_MARK) / 2, LIST_MARK);
+            if (more) fb_fill_rect(tx, y + h + 1, FB_WIDTH - 14 - tx, 1, RGB_DIVIDER);
+            const font_aa_t *name_font = ui_display_font();
+            bool playing = active && !confirm;
+            bool wide = fb_text_width_aa(name, &g_font_title) > room;
+            if (!status || (playing && wide)) {
+                if (playing) {
+                    room -= 17;
+                    ui_playing_mark(FB_WIDTH - 26, y + h/2, tint);
+                }
+                ui_label(tx, y, room, h, name, name_font, RGB_WHITE, false);
             } else {
-                ui_row(0, y, FB_WIDTH, h, focused, pressed, false);
-                if (more) fb_fill_rect(14, y + h + 1, FB_WIDTH - 28, 1, RGB_DIVIDER);
+                int name_h = h - detail->height - 2;
+                if (name_font->height > name_h || fb_text_width_aa(name, name_font) > room) name_font = &g_font_title;
+                if (!wide && name_font->height < name_h) name_h = name_font->height;
+                int ty = y + (h - name_h - detail->height - 2) / 2;
+                ui_label(tx, ty, room, name_h, name, name_font, RGB_WHITE, false);
+                int lead = playing ? 20 : 0;
+                if (playing) ui_playing_mark(tx, ty + name_h + 2 + detail->height/2, tint);
+                ui_label(tx + lead, ty + name_h + 2, room - lead, detail->height, status, detail, tint, false);
             }
-            draw_activity_icon(idx, 16, y + (h - 32) / 2, 32);
-            int tx = 58, room = FB_WIDTH - tx - (focused || status ? 29 : 12);
-            if (!status) ui_label(tx, y, room, h, name, &g_font_title, RGB_WHITE, false);
-            else {
-                int ty = y + (h - g_font_title.height - detail->height - 1) / 2;
-                ui_label(tx, ty, room, g_font_title.height, name, &g_font_title, RGB_WHITE, false);
-                ui_label(tx, ty + g_font_title.height + 1, room, detail->height, status, detail, tint, false);
-            }
-            if (focused || status) fb_chevron(FB_WIDTH - 20, y + h / 2, false, status ? tint : RGB_TEAL);
+            if (focused && !playing) fb_chevron(FB_WIDTH - 17, y + h / 2, false, status ? tint : RGB_TEAL);
         }
     }
 }
@@ -292,13 +331,23 @@ static void render_carousel_page(int idx, int x_off) {
 /* A dot per activity below the content, the current one filled */
 static void render_page_dots(int page, int pages) {
     if (pages <= 1) return;
-    const int pitch = PAGE_DOT_PITCH, size = PAGE_DOT_SIZE;
-    int x = (FB_WIDTH - (pages - 1) * pitch - size) / 2;
-    int y = UI_CONTENT_Y + HOME_PAGE_PITCH + 3;
-    for (int i = 0; i < pages; i++, x += pitch) {
-        if (i == page) fb_round(x - 1, y + 1, 8, 4, 2, RGB_TEAL, RGB_TEAL);
-        else fb_round(x + 1, y + 1, 4, 4, 2, RGB_TEXT_MUTED, RGB_TEXT_MUTED);
+    int shown = pages > 15 ? 15 : pages;
+    int first = page - shown/2;
+    if (first < 0) first = 0;
+    if (first + shown > pages) first = pages - shown;
+    int left = (FB_WIDTH - (shown - 1) * PAGE_DOT_PITCH - PAGE_DOT_SIZE) / 2;
+    int y = UI_CONTENT_Y + HOME_PAGE_PITCH + 4;
+    int travel = (page - first) * FB_WIDTH - home_scroll_offset();
+    if (travel < 0) travel = 0;
+    if (travel > (shown - 1) * FB_WIDTH) travel = (shown - 1) * FB_WIDTH;
+    for (int i = 0; i < shown; i++) {
+        int x = left + i * PAGE_DOT_PITCH;
+        bool more = (!i && first) || (i == shown - 1 && first + shown < pages);
+        if (more) fb_fill_rect(x + 2, y + 1, 2, 2, RGB_TEXT_MUTED);
+        else fb_round(x + 1, y, 4, 4, 2, RGB_TEXT_MUTED, RGB_TEXT_MUTED);
     }
+    int marker = left + (travel * PAGE_DOT_PITCH + FB_WIDTH/2) / FB_WIDTH;
+    fb_round(marker - 1, y, 8, 4, 2, RGB_TEAL, RGB_TEAL);
 }
 
 void render_activities_screen(void) {
@@ -306,12 +355,11 @@ void render_activities_screen(void) {
     int total = activity_list_count();
 
     if (total <= 0) {
-        fb_draw_text_aa(8, UI_CONTENT_Y + 20, tr(STR_NO_ACTIVITIES), RGB_WHITE, &g_font_title);
-        fb_draw_text_aa(8, UI_CONTENT_Y + 45, tr(STR_SYNCING_WITH_HUB), RGB_CYAN, &g_font_main);
+        ui_empty(tr(STR_NO_ACTIVITIES), tr(STR_SYNCING_WITH_HUB), NULL);
         return;
     }
 
-    int page = g_selected_activity / page_size;
+    int page = (g_current_view == VIEW_ACTIVITIES ? g_selected_activity : home_landing_selection()) / page_size;
     int total_pages = (total + page_size - 1) / page_size;
 
     if (home_layout_is_carousel()) {
@@ -344,11 +392,13 @@ void render_switching_view(void) {
     const char *name = off ? tr(STR_POWERING_OFF_ALL) : g_switching_target_name;
     ui_status_title(tr(STR_SWITCHING_ACTIVITY));
     char icon[192] = {0};
-    if (off) snprintf(icon, sizeof(icon), "/opt/luadraws/appscommon/asset/home/power_icon.png");
-    else resolve_activity_icon_for_id(g_switching_target_id, act ? act->icon_id : 0, act ? act->icon : NULL,
+    if (off) {
+        if (!theme_keyword_icon("power", icon, sizeof(icon)))
+            snprintf(icon, sizeof(icon), "/opt/luadraws/appscommon/asset/home/power_icon.png");
+    } else resolve_activity_icon_for_id(g_switching_target_id, act ? act->icon_id : 0, act ? act->icon : NULL,
                                       name, icon, sizeof(icon));
-    bool drawn = icon[0] && blit_png_file(92, 55, 56, 56, icon);
-    ui_label(12, drawn ? 114 : 78, 216, 58, name, &g_font_title, RGB_WHITE, true);
+    bool drawn = icon[0] && ui_activity_mark(FB_WIDTH/2, SWITCH_ICON_Y, SWITCH_ICON_SIZE, icon);
+    ui_label(12, drawn ? SWITCH_LABEL_Y : 78, 216, SWITCH_LABEL_H, name, ui_display_font(), RGB_WHITE, true);
 
     rf_act_step_t steps[32];
     uint32_t total = 0;
@@ -361,7 +411,8 @@ void render_switching_view(void) {
 
     /* Time is only an estimate. A full bar must not imply the Hub is done. */
     int progress = elapsed >= total ? 100 : (int)(elapsed * 100 / total);
-    ui_progress(180, progress, RGB_TEAL);
+    /* Keep moving while the Hub finishes, even after its time estimate. */
+    ui_progress(180, elapsed >= total ? -1 : progress, RGB_TEAL);
     const char *detail = count && steps[step].name[0] ? steps[step].name :
                          tr(off ? STR_PLEASE_WAIT : STR_CONFIGURING_DEVICES);
     ui_label(12, 192, 216, 48, detail, &g_font_main, RGB_TEAL, true);

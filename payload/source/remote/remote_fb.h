@@ -27,6 +27,8 @@ static inline uint16_t fb_mix(uint16_t from, uint16_t to, unsigned amount) {
 }
 
 void fb_round(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom);
+void fb_light(int cx, int cy, int rx, int ry, uint16_t tint, unsigned strength);
+void fb_background(void);
 void fb_wash(int y, int h, uint16_t top, uint16_t bottom);
 void fb_chevron(int cx, int cy, bool back, uint16_t color);
 void fb_draw_cog(int cx, int cy, uint16_t color);
@@ -36,10 +38,16 @@ bool fb_text_support_available(void);
 size_t fb_text_visual(const char *text, uint32_t *out, size_t cap);
 int fb_text_width_aa(const char *text, const font_aa_t *font);
 const char *fb_fit_text_aa(char *out, size_t size, const char *text, const font_aa_t *font, int max_w);
-/* Two lines, broken at a word where possible. Both buffers are size bytes. */
+/* Return 0 to try a smaller face, 1 or 2 for the number of lines drawn.
+ * Only last_face may truncate or break a word. Both buffers are size bytes. */
 int fb_split_text(char *first, char *second, size_t size, const char *text,
-                  const font_aa_t *font, int max_w);
+                  const font_aa_t *font, int max_w, bool last_face);
 void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const font_aa_t *font);
+/* The icon is sampled after a cache hit or decode. No extra file access. */
+/* An independent copy for a moving mark. The caller frees it. */
+uint8_t *fb_copy_icon(int size, const char *path);
+void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source_size);
+bool fb_activity_icon(int x, int y, int size, const char *path, bool hero);
 bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath);
 void load_wallpaper_asset(void);
 void fb_invalidate_png_cache(const char *substr);

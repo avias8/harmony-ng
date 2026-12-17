@@ -91,9 +91,10 @@ void render_numpad_screen(void) {
         const char *label = confirming ? tr(STR_CONFIRM_QUESTION) : (k_labels[n] ? k_labels[n] : tr(STR_NUMPAD_ENTER));
         const font_aa_t *font = confirming ? &g_font_main : (k_labels[n] ? &g_font_title : &g_font_main);
         /* Single digits have the whole key to themselves. */
-        if (!confirming && k_labels[n] && g_theme.font_title_xlarge &&
-            g_theme.font_title_xlarge->height < NUMPAD_CELL_H - 4)
-            font = g_theme.font_title_xlarge;
+        if (!confirming && k_labels[n]) {
+            const font_aa_t *big = g_theme.font_display ? g_theme.font_display : g_theme.font_title_xlarge;
+            if (big && big->height < NUMPAD_CELL_H - 4) font = big;
+        }
         char fit[24];
         fb_fit_text_aa(fit, sizeof(fit), label, font, NUMPAD_CELL_W - 6);
         int w = fb_text_width_aa(fit, font);

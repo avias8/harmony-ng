@@ -60,8 +60,9 @@ void render_menu(void) {
     ui_key(MENU_X, MENU_Y, MENU_W, h, false, false);
     for (int i = 0; i < n; i++) {
         int y = MENU_Y + 2 + i * MENU_ROW_H;
-        bool sel = (i == g_menu_sel);
-        if (sel) ui_row(MENU_X + 2, y, MENU_W - 4, MENU_ROW_H, true, false, false);
+        bool sel = i == g_menu_sel && ui_local_focus();
+        bool down = ui_panel_pressed(MENU_X, y, MENU_W, MENU_ROW_H);
+        ui_row(MENU_X + 2, y, MENU_W - 4, MENU_ROW_H, sel, down, i + 1 < n);
         const char *icon = NULL, *label = "";
         switch (items[i]) {
             case MENU_HELP:
@@ -85,6 +86,7 @@ void render_menu(void) {
 bool ui_menu_handle_key(int code) {
     menu_item_t items[MENU_MAX];
     int n = menu_items(items);
+    ui_local_key_used();
     switch (code) {
         case 103: case 78:  /* KEY_UP, rocker up */
             g_menu_sel = (g_menu_sel + n - 1) % n;

@@ -185,7 +185,7 @@ static void draw_button(int x, const char *label, bool sel) {
 void render_help(void) {
     pthread_mutex_lock(&s_help_lock);
     int y = UI_CONTENT_Y;
-    fb_wash(35, FB_HEIGHT - 35, RGB_CARD, RGB_BG);
+    ui_clear_panel();
     fb_draw_text_aa(12, y + 8, tr(STR_HELP), RGB_WHITE, &g_font_title);
     const char *act = s_help.act_id;
     for (int i = 0; i < g_rf_activity_count; i++) {

@@ -48,14 +48,14 @@ void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t fg, const f
 static struct { int y, h; } s_card[MAX_CARDS];
 static int s_cards;
 
-void __real_fb_fill_rect(int x, int y, int w, int h, uint16_t color);
-void __wrap_fb_fill_rect(int x, int y, int w, int h, uint16_t color) {
+void __real_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule);
+void __wrap_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule) {
     if (x == 8 && w == FB_WIDTH - 16 && s_cards < MAX_CARDS) {
         s_card[s_cards].y = y;
         s_card[s_cards].h = h;
         s_cards++;
     }
-    __real_fb_fill_rect(x, y, w, h, color);
+    __real_ui_row(x, y, w, h, focus, press, rule);
 }
 
 static int s_action = -2;

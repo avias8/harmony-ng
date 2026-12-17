@@ -21,6 +21,7 @@
 #include "remote_fb.h"
 #include "remote_input.h"
 #include "remote_theme.h"
+#include "remote_transition.h"
 #include "rf_proto.h"
 
 #include <stdio.h>
@@ -48,6 +49,7 @@ static char s_activity[sizeof(g_active_activity_id)];
 static struct {
     bool tracking;   /* a touch is down and belongs here */
     bool pull;       /* it began on the activity screen's handle */
+    bool moved;      /* moving a handle then pulling back cancels the drag */
     bool top;        /* it began on the gesture screen's top handle */
     int x0, y0;      /* where it began */
     int x, y;        /* where the finger is now: the touch mark is drawn there */
@@ -147,7 +149,7 @@ static bool on_pad(void) {
 bool gestures_touch_down(int x, int y) {
     bool woke = s_wake_touch;
     s_wake_touch = false;
-    s_touch.tracking = s_touch.pull = s_touch.top = s_touch.ignore = false;
+    s_touch.tracking = s_touch.pull = s_touch.top = s_touch.ignore = s_touch.moved = false;
     if (touch_blocked()) return false;
     if (g_current_view == VIEW_GESTURES) {
         if (y < UI_CONTENT_Y) return false; /* the status bar: gear, link panel, update badge */
@@ -175,7 +177,16 @@ bool gestures_touch_move(int x, int y) {
         s_touch.y = y;
         g_screen_dirty = true;
     }
-    if (s_touch.ignore || s_touch.pull || s_touch.top || s_touch.held >= 0 || s_touch.shown >= 0) return true;
+    if (s_touch.pull || s_touch.top) {
+        int dx = x - s_touch.x0, dy = y - s_touch.y0;
+        if (abs(dy) > tap_slop() || abs(dx) > tap_slop()) s_touch.moved = true;
+        /* Neither handle is a key. The view changes only on release, even
+         * when the complete pad has already been pulled into view. */
+        bool toward = (s_touch.pull ? dy < 0 : dy > 0) && abs(dy) >= abs(dx);
+        transition_drag_pad(toward && abs(dy) > 3 ? dy : 0);
+        return true;
+    }
+    if (s_touch.ignore || s_touch.held >= 0 || s_touch.shown >= 0) return true;
     if (g_current_view != VIEW_GESTURES || !remote_activity_running()) return true;
     int g = gestures_direction(x - s_touch.x0, y - s_touch.y0);
     if (g < 0) return true;
@@ -204,7 +215,7 @@ bool gestures_touch_up(int x, int y) {
         return true;
     }
     int dx = x - s_touch.x0, dy = y - s_touch.y0;
-    bool tap = abs(dx) <= tap_slop() && abs(dy) <= tap_slop();
+    bool tap = !s_touch.moved && abs(dx) <= tap_slop() && abs(dy) <= tap_slop();
     int t = gestures_threshold();
 
     if (s_touch.held >= 0 || s_touch.shown >= 0) {
@@ -334,6 +345,10 @@ void render_gestures_screen(void) {
     int cx = FB_WIDTH / 2;
     int shown = s_touch.shown;
     char themed[160];
+    if (!g_has_wallpaper) {
+        int mid = FB_HEIGHT - 40 - GESTURE_THEME_HAND / 2;
+        fb_light(cx, mid, FB_WIDTH/2, 109, RGB_TEAL, 5);
+    }
     bool hand = theme_stock_path(k_hand_png, themed, sizeof(themed)) != k_hand_png
                     ? blit_png_file((FB_WIDTH - GESTURE_THEME_HAND) / 2, FB_HEIGHT - GESTURE_THEME_HAND - 40,
                                     GESTURE_THEME_HAND, GESTURE_THEME_HAND, k_hand_png)

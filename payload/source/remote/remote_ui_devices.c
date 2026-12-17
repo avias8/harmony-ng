@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
+#include <strings.h>
 
 static bool label_is_rtl(const char *text) {
     const unsigned char *p = (const unsigned char *)text;
@@ -180,9 +181,13 @@ void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
     s_touch_btn.last_repeat_ms = now_ms;
 }
 
+bool screen_btn_held(void) {
+    return s_touch_btn.pending && s_touch_btn.hold_sent;
+}
+
 void screen_btn_touch_move(int x, int y) {
     if (!s_touch_btn.pending || s_touch_btn.hold_sent) return;
-    int slop = (g_touch_sensitivity == 1) ? 16 : ((g_touch_sensitivity == 3) ? 25 : 20);
+    int slop = touch_tap_slop();
     if (abs(x - s_touch_btn.down_x) > slop || abs(y - s_touch_btn.down_y) > slop) {
         s_touch_btn.pending = false;
     }
@@ -223,7 +228,6 @@ void execute_active_dev_cmd(int filtered_idx) {
 }
 
 void render_devices_screen(void) {
-    int start_y = UI_CONTENT_Y;
     int total = get_active_btn_count(RF_CTYPE_SCREEN_BTN);
 
     if (total <= 0) {
@@ -231,9 +235,7 @@ void render_devices_screen(void) {
             render_gestures_pull_handle();
             return;
         }
-        fb_draw_text_aa(8, start_y + 20, tr(STR_NO_COMMANDS), RGB_WHITE, &g_font_title);
-        fb_draw_text_aa(8, start_y + 45, tr(STR_CONFIGURE_IN_WEBUI), RGB_CYAN, &g_font_main);
-        fb_draw_text_aa(8, start_y + 65, tr(STR_FOR_THIS_ACTIVITY), RGB_TEXT_MUTED, &g_font_main);
+        ui_empty(tr(STR_NO_COMMANDS), tr(STR_CONFIGURE_IN_WEBUI), tr(STR_FOR_THIS_ACTIVITY));
         return;
     }
 
@@ -242,8 +244,7 @@ void render_devices_screen(void) {
     if (n > MAX_RF_BUTTONS) n = MAX_RF_BUTTONS;
 
     list_geom_t g;
-    list_geometry(&g);
-    int scroll = list_scroll_offset();
+    int scroll = list_render_offset(VIEW_DEVICES, &g);
     int clip_bot = g.y + g.view_h;
     uint64_t now = get_monotonic_ms();
 
@@ -258,7 +259,7 @@ void render_devices_screen(void) {
         bool confirming = (g_confirm_pending_btn_ctype == RF_CTYPE_SCREEN_BTN &&
                            g_confirm_pending_btn_idx == idx &&
                            now < g_confirm_pending_btn_deadline_ms);
-        bool is_sel = ui_key_focus() && idx == g_selected_device_cmd;
+        bool is_sel = ui_key_focus() && idx == g.sel;
 
         char label[RF_BUTTON_LABEL_SIZE] = {0};
         char icon_key[24] = {0};
@@ -289,21 +290,34 @@ void render_devices_screen(void) {
         }
 
         if (w_enum == RF_BTN_WIDTH_THIRD) {
-            char fit[RF_BUTTON_LABEL_SIZE];
-            fb_fit_text_aa(fit, sizeof(fit), disp, f, w - 6);
-            int tw = fb_text_width_aa(fit, f);
-            if (!confirming && has_btn_icon) {
-                int max_isz = h - 6 - f->height;
-                int isz = max_isz > 20 ? 20 : (max_isz < 14 ? 14 : max_isz);
-                if (blit_png_file(x + (w - isz) / 2, y + 3, isz, isz, btn_icon_path)) {
-                    fb_draw_text_aa(x + (w - tw) / 2, y + h - f->height - 3, fit, text_col, f);
-                    continue;
-                }
+            /* Keep the control's direction visible in a narrow key. Use
+             * the compact spelling only for an exact built-in volume label. */
+            const char *caption = disp;
+            if (fb_text_width_aa(caption, f) > w - 6) {
+                if (!strcasecmp(disp, "Volume Up") || !strcasecmp(disp, "VolumeUp")) caption = "Vol +";
+                if (!strcasecmp(disp, "Volume Down") || !strcasecmp(disp, "VolumeDown")) caption = "Vol -";
             }
-            ui_label(x + 4, y + 1, w - 8, h - 2, disp, f, text_col, true);
+            if (fb_text_width_aa(caption, f) > w - 6) f = g_theme.font_main_base;
+            int tw = fb_text_width_aa(caption, f);
+            int isz = 20;
+            int top = y + (h - isz - f->height) / 2;
+            if (!confirming && has_btn_icon && tw <= w - 2 && top >= y &&
+                blit_png_file(x + (w - isz) / 2, top, isz, isz, btn_icon_path)) {
+                fb_draw_text_aa(x + (w - tw) / 2, top + isz, caption, RGB_WHITE, f);
+                continue;
+            }
+            ui_label(x + 3, y + 1, w - 6, h - 2, caption, f, text_col, true);
         } else {
             bool icon_drawn = false;
             if (!confirming && has_btn_icon) {
+                int tw = fb_text_width_aa(disp, f);
+                if (w_enum == RF_BTN_WIDTH_HALF && tw + 26 <= w - 8) {
+                    int left = x + (w - 26 - tw)/2;
+                    if (blit_png_file(rtl ? left + tw + 6 : left, y + (h - 20)/2, 20, 20, btn_icon_path)) {
+                        fb_draw_text_aa(rtl ? left : left + 26, y + (h - f->height)/2, disp, text_col, f);
+                        continue;
+                    }
+                }
                 icon_drawn = blit_png_file(rtl ? x+w-30 : x+8, y + (h - 22) / 2, 22, 22, btn_icon_path);
             }
             int tx = icon_drawn ? (x + 36) : (x + 10);
@@ -326,7 +340,7 @@ void render_devices_screen(void) {
         }
     }
     fb_clip_reset();
-    render_list_scrollbar();
+    render_scroll_thumb(&g, scroll);
     render_gestures_pull_handle(); /* below the last row: the list ends GESTURE_PULL_H above the edge */
 }
 
@@ -596,12 +610,18 @@ int browser_item_at(int x, int y_rel) {
 
 /* The screen showing the activity card a device was opened from, or -1 */
 static int s_card_view = -1;
+static int s_parent_scroll;
+
+ui_view_t device_browser_parent(void) {
+    return s_card_view >= 0 ? (ui_view_t)s_card_view : VIEW_DEVICE_BROWSER;
+}
 
 void open_device_browser(void) {
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = -1;
     g_browse_sel = 0;
     s_card_view = -1;
+    s_parent_scroll = 0;
 }
 
 void open_device_from_card(int dev) {
@@ -621,6 +641,7 @@ void device_browser_back(void) {
     } else if (g_browse_dev >= 0) {
         g_browse_sel = g_browse_dev;
         g_browse_dev = -1;
+        list_scroll_to(s_parent_scroll);
     }
 }
 
@@ -672,6 +693,7 @@ void device_browser_activate(int n) {
     if (g_browse_dev >= 0 && !browser_cmd(n)) return; /* a group heading */
     g_browse_sel = n;
     if (g_browse_dev < 0) {
+        s_parent_scroll = list_scroll_offset();
         g_browse_dev = n;
         g_browse_sel = browser_command_row(0, 1);
         return;
@@ -688,7 +710,39 @@ void device_browser_activate(int n) {
     printf("[*] RF TX DEVICE_CMD_INDEX: dev=%s idx=%d cmd=%s\n", g_rf_devices[g_browse_dev].id, c->cmd_idx, c->name);
 }
 
-/* Render the device list, or the browsed device's heading and commands */
+/* Both opening the browser and swiping towards it use this geometry.
+ * Drawing the first page doesn't select a device or change browser history. */
+void render_device_list(bool preview) {
+    int total = g_rf_device_count;
+    if (total <= 0) {
+        ui_empty(tr(STR_NO_DEVICES), tr(STR_CONFIGURE_IN_WEBUI), NULL);
+        return;
+    }
+    list_geom_t g;
+    int scroll = list_device_offset(&g, s_parent_scroll);
+    int pitch = g.row_pitch, card_h = pitch - LIST_ROW_GAP;
+    fb_clip_rows(g.y, g.y + g.view_h);
+    for (int idx = 0; idx < total; idx++) {
+        int y = g.y + idx * pitch - scroll;
+        if (y + card_h <= g.y) continue;
+        if (y >= g.y + g.view_h) break;
+        bool is_sel = ui_key_focus() && idx == g.sel;
+        bool pressed = !preview && ui_pressed(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h);
+        const char *label = g_rf_devices[idx].name;
+        char dev_icon_path[128] = {0};
+        ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, idx + 1 < total);
+        int icon_size = 32;
+        bool has_icon = resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon,
+                        label, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&
+                        blit_png_file(10, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
+        int text_x = has_icon ? 49 : 16;
+        ui_label(text_x, y, FB_WIDTH - 22 - text_x, card_h, label, ui_device_font(), RGB_WHITE, false);
+        fb_chevron(FB_WIDTH - 14, y + card_h / 2, false, is_sel ? RGB_TEAL : RGB_TEXT_MUTED);
+    }
+    fb_clip_reset();
+    render_scroll_thumb(&g, scroll);
+}
+
 void render_device_browser_view(void) {
     if (g_browse_dev >= g_rf_device_count) g_browse_dev = -1;
     int start_y = browser_list_y();
@@ -698,33 +752,29 @@ void render_device_browser_view(void) {
         (g_browse_sel >= total || (g_browse_dev >= 0 && !browser_cmd(g_browse_sel))))
         g_browse_sel = browser_command_row(g_browse_sel >= total || g_browse_sel < 0 ? 0 : g_browse_sel, 1);
 
-    if (g_browse_dev >= 0) {
-        int width = FB_WIDTH - 28;
-        if (can_pair()) {
-            int w = pair_width(), x = FB_WIDTH - 8 - w;
-            bool sel = g_browse_sel < 0 || !total;
-            ui_key(x, UI_CONTENT_Y, w, 25, sel, ui_pressed(x, UI_CONTENT_Y, w, 25));
-            ui_label(x + 2, UI_CONTENT_Y, w - 4, 25, tr(STR_NETPAIR_ACTION),
-                     &g_font_main, sel ? RGB_WHITE : RGB_CYAN, true);
-            width -= w;
-            if (!total) ui_label(14, start_y + 10, 212, 46, tr(STR_NETPAIR_HINT), &g_font_main, RGB_TEXT_MUTED, false);
-        }
-        ui_label(14, UI_CONTENT_Y, width, 28, g_rf_devices[g_browse_dev].name, &g_font_title, RGB_CYAN, false);
-        if (total <= 0 && can_pair()) return;
-        if (total <= 0) {
-            if (ui_btpair_device_is_bt(g_browse_dev)) {
-                ui_label(14, start_y + 10, 212, 46, tr(STR_BTP_DEV_BT), &g_font_main, RGB_TEXT_MUTED, false);
-                ui_label(14, start_y + 60, 212, 46, tr(STR_BTP_DEV_PAIR), &g_font_main, RGB_CYAN, false);
-                return;
-            }
-            fb_draw_text_aa(14, start_y + 10, tr(STR_CONFIGURE_IN_WEBUI), RGB_TEXT_MUTED, &g_font_main);
-            return;
-        }
+    if (g_browse_dev < 0) {
+        render_device_list(false);
+        return;
     }
-
+    int width = FB_WIDTH;
+    if (can_pair()) {
+        int w = pair_width(), x = FB_WIDTH - 8 - w;
+        bool sel = g_browse_sel < 0 || !total;
+        ui_key(x, UI_CONTENT_Y, w, 25, sel, ui_pressed(x, UI_CONTENT_Y, w, 25));
+        ui_label(x + 2, UI_CONTENT_Y, w - 4, 25, tr(STR_NETPAIR_ACTION),
+                 &g_font_main, sel ? RGB_WHITE : RGB_CYAN, true);
+        width = x;
+        if (!total) ui_label(14, start_y + 10, 212, 46, tr(STR_NETPAIR_HINT), &g_font_main, RGB_TEXT_MUTED, false);
+    }
+    ui_back_heading(g_rf_devices[g_browse_dev].name, width);
     if (total <= 0) {
-        fb_draw_text_aa(8, start_y + 20, tr(STR_NO_DEVICES), RGB_WHITE, &g_font_title);
-        fb_draw_text_aa(8, start_y + 45, tr(STR_CONFIGURE_IN_WEBUI), RGB_CYAN, &g_font_main);
+        if (can_pair()) return;
+        if (ui_btpair_device_is_bt(g_browse_dev)) {
+            ui_label(14, start_y + 10, 212, 46, tr(STR_BTP_DEV_BT), &g_font_main, RGB_TEXT_MUTED, false);
+            ui_label(14, start_y + 60, 212, 46, tr(STR_BTP_DEV_PAIR), &g_font_main, RGB_CYAN, false);
+        } else {
+            ui_label(14, start_y + 10, 212, 46, tr(STR_CONFIGURE_IN_WEBUI), &g_font_main, RGB_TEXT_MUTED, false);
+        }
         return;
     }
 
@@ -750,22 +800,10 @@ void render_device_browser_view(void) {
         }
         bool is_sel = ui_key_focus() && idx == g_browse_sel;
         bool pressed = ui_pressed(r->x, y, r->w, card_h);
-        const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
-        char shown[RF_NAME_SIZE + 8];
-        if (c) browser_label(c->name, shown, sizeof(shown));
-        const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? shown : "");
+        const rf_dev_cmd_t *c = browser_cmd(idx);
+        char label[RF_NAME_SIZE + 8] = {0};
+        if (c) browser_label(c->name, label, sizeof(label));
         char dev_icon_path[128] = {0};
-        if (g_browse_dev < 0) {
-            ui_row(r->x, y, r->w, card_h, is_sel, pressed, idx + 1 < total);
-            int icon_size = 28;
-            bool has_icon = resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon,
-                            label, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&
-                            blit_png_file(14, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
-            int text_x = has_icon ? 51 : 16;
-            ui_label(text_x, y, FB_WIDTH - 29 - text_x, card_h, label, &g_font_main, RGB_WHITE, false);
-            fb_chevron(FB_WIDTH - 20, y + card_h / 2, false, is_sel ? RGB_TEAL : RGB_TEXT_MUTED);
-            continue;
-        }
         ui_cell(r->x, y, r->w, card_h, is_sel, pressed);
         /* An icon must never displace a command name. */
         int icon_size = 20;
@@ -780,20 +818,20 @@ void render_device_browser_view(void) {
         }
     }
     fb_clip_reset();
-    render_list_scrollbar();
+    render_scroll_thumb(&g, scroll);
 }
 
-/* A thumb at the right edge of the list, sized to the share of rows on screen */
-void render_list_scrollbar(void) {
-    list_geom_t g;
-    if (!list_geometry(&g) || g.total_h <= g.view_h || g.total_h <= 0) return;
-    int track = g.view_h;
-    int max = g.total_h - g.view_h;
-    int thumb = track * g.view_h / g.total_h;
+/* The same small edge mark for live content and a neighbouring page. */
+void render_scroll_thumb(const list_geom_t *g, int scroll) {
+    if (g->total_h <= g->view_h || g->view_h <= 0) return;
+    int track = g->view_h;
+    int max = g->total_h - g->view_h;
+    int thumb = track * g->view_h / g->total_h;
     if (thumb < 16) thumb = 16;
+    if (thumb > 46) thumb = 46;
     if (thumb > track) thumb = track;
-    int scroll = list_scroll_offset();
     if (scroll < 0) scroll = 0;
     if (scroll > max) scroll = max;
-    fb_round(FB_WIDTH - 4, g.y + (track - thumb) * scroll / max, 3, thumb, 2, RGB_TEXT_MUTED, RGB_TEXT_MUTED);
+    fb_fill_rect(FB_WIDTH - 3, g->y + (track - thumb) * scroll / max, 2, thumb,
+                 ui_scroll_active() ? RGB_TEAL : fb_mix(RGB_BG, RGB_TEXT_MUTED, 23));
 }

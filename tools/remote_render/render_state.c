@@ -84,6 +84,7 @@ static void set_view(const render_options_t *o) {
     } else if (strcmp(v, "pairing") == 0 || strcmp(v, "unpair") == 0) {
         g_current_view = VIEW_PAIRING;
         g_unpair_confirm_active = strcmp(v, "unpair") == 0;
+        g_selected_pair_opt = g_unpair_confirm_active ? 1 : 0;
     } else if (strcmp(v, "not-paired") == 0) {
         g_current_view = VIEW_NOT_PAIRED;
     } else if (strncmp(v, "help-", 5) == 0) {

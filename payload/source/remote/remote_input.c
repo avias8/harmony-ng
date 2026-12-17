@@ -346,7 +346,7 @@ void handle_screen_touch_tap(int x, int y) {
 
     int h_thresh = (g_touch_sensitivity == 1) ? 48 : ((g_touch_sensitivity == 3) ? 28 : 38);
     int v_thresh = (g_touch_sensitivity == 1) ? 36 : ((g_touch_sensitivity == 3) ? 22 : 28);
-    int tap_slop = (g_touch_sensitivity == 1) ? 16 : ((g_touch_sensitivity == 3) ? 25 : 20);
+    int tap_slop = touch_tap_slop();
 
     int dx = x - g_touch_down_x;
     int dy = y - g_touch_down_y;
@@ -397,7 +397,8 @@ void handle_screen_touch_tap(int x, int y) {
         if (x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
-        } else if (x >= l.link_x - 4 && x < l.link_x + l.link_w + 4) {
+        } else if (x >= l.link_x - 4 && (x < l.link_x + l.link_w + 4 ||
+                   (l.link.state != LINK_OK && y >= 18))) {
             g_link_panel_open = true;
             render_screen();
         } else if (l.update_x >= 0 && x >= l.update_x - 4 && x < l.update_x + l.update_w + 4) {
@@ -447,6 +448,7 @@ void handle_screen_touch_tap(int x, int y) {
     }
 
     if (!is_tap && abs(dy) >= v_thresh && abs(dy) >= (abs(dx) * 3 / 2)) {
+        if (g_current_view == VIEW_SETTINGS) ui_local_key_used();
         if (dy < 0) {
             printf("[*] Swipe Up (dy=%d) -> next page\n", dy);
             if (g_current_view == VIEW_ACTIVITIES) {
@@ -511,6 +513,17 @@ void handle_screen_touch_tap(int x, int y) {
 
     if (!is_tap) return;
 
+    /* Reserve the right-hand pair action on network-capable devices. A
+     * finger rolling off the gear or first command must not go Back. */
+    if (y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y &&
+        ((g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ||
+         (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0))) {
+        if (g_touch_down_y < UI_CONTENT_Y || g_touch_down_y >= SETTINGS_LIST_Y) return;
+        if ((g_current_view == VIEW_DEVICE_BROWSER && device_browser_pair_tap(x, y)) || ui_go_back())
+            render_screen();
+        return;
+    }
+
     if (g_current_view == VIEW_ACTIVITIES) {
         /* On the running activity's carousel card, a device row opens that device's commands */
         int dev = home_card_device_at(y);
@@ -528,10 +541,6 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
-        if (is_tap && device_browser_pair_tap(x, y)) {
-            render_screen();
-            return;
-        }
         int row = list_item_at(x, y);
         if (row >= 0 || (is_tap && g_browse_dev >= 0 && g_browse_dev < g_rf_device_count &&
                          !g_rf_devices[g_browse_dev].pairable && browser_item_count() <= 0)) {
@@ -641,6 +650,7 @@ void handle_navigation_key(int code, int value) {
             g_confirm_pending_btn_ctype = 0;
             g_confirm_pending_btn_idx = -1;
             g_confirm_pending_btn_deadline_ms = 0;
+            if (g_unpair_confirm_active) g_selected_pair_opt = 0;
             g_unpair_confirm_active = false;
             show_notice(NULL, 0);
             render_screen();
@@ -686,6 +696,7 @@ void handle_navigation_key(int code, int value) {
         return;
     }
 
+    ui_local_key_used();
     switch (code) {
         case 78:  /* KEY_KPPLUS (RockerUp) */
             if (g_current_view == VIEW_DEVICES) {

@@ -201,7 +201,7 @@ static int cell_key(int cell) {  /* grid cell -> 0..9, 10 delete, 11 OK */
 void render_netpair(void) {
     pthread_mutex_lock(&s_np_lock);
     int y = UI_CONTENT_Y;
-    fb_wash(35, FB_HEIGHT - 35, RGB_CARD, RGB_BG);
+    ui_clear_panel();
     fb_draw_text_aa(12, y + 8, tr(STR_NETPAIR_TITLE), RGB_WHITE, &g_font_title);
     if (s_np.device[0]) draw_line(y + 34, s_np.device, RGB_TEXT_MUTED, &g_font_main);
     fb_fill_rect(12, y + 56, FB_WIDTH - 24, 1, RGB_DIVIDER);

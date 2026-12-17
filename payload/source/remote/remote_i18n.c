@@ -8,13 +8,13 @@ remote_lang_t g_language = REMOTE_LANG_EN;
 
 static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ACTIVITIES */
-    { "ACTIVITIES", "AKTIVITAETEN", "ACTIVITES", "ACTIVITEITEN", "ACTIVIDADES", "ATTIVITA", "פעילויות" },
+    { "Activities", "Aktivitaeten", "Activites", "Activiteiten", "Actividades", "Attivita", "פעילויות" },
     /* STR_DEVICES */
-    { "DEVICES", "GERAETE", "DISPOSITIFS", "APPARATEN", "DISPOSITIVOS", "DISPOSITIVI", "מכשירים" },
+    { "Devices", "Geraete", "Dispositifs", "Apparaten", "Dispositivos", "Dispositivi", "מכשירים" },
     /* STR_COMMANDS */
-    { "COMMANDS", "BEFEHLE", "COMMANDES", "OPDRACHTEN", "COMANDOS", "COMANDI", "פקודות" },
+    { "Commands", "Befehle", "Commandes", "Opdrachten", "Comandos", "Comandi", "פקודות" },
     /* STR_SETTINGS */
-    { "SETTINGS", "EINSTELLUNGEN", "PARAMETRES", "INSTELLINGEN", "AJUSTES", "IMPOSTAZIONI", "הגדרות" },
+    { "Settings", "Einstellungen", "Parametres", "Instellingen", "Ajustes", "Impostazioni", "הגדרות" },
     /* STR_RF_PAIRING */
     { "RF PAIRING", "RF KOPPLUNG", "PAIRAGE RF", "RF KOPPELING", "VINCULAR RF", "ABBINA RF", "צימוד אלחוטי" },
     /* STR_NOT_PAIRED */
@@ -29,18 +29,18 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "DEV", "GER", "DIS", "APP", "DIS", "DIS", "מכשיר" },
 
     /* STR_NO_ACTIVITIES */
-    { "No Activities", "Keine Aktivitaeten", "Aucune activite", "Geen activiteiten", "Sin actividades", "Nessuna attivita", "אין פעילויות" },
+    { "No activities", "Keine Aktivitaeten", "Aucune activite", "Geen activiteiten", "Sin actividades", "Nessuna attivita", "אין פעילויות" },
     /* STR_SYNCING_WITH_HUB */
     { "Syncing with Hub...", "Synchronisiere...", "Sync avec le Hub...", "Synchroniseren...", "Sincronizando...", "Sincronizzazione...", "מסנכרן עם הרכזת..." },
     /* STR_CONFIRM_PRESS_OK */
-    { "CONFIRM? PRESS OK", "BESTAETIGEN? OK", "CONFIRMER? APPUYEZ OK", "BEVESTIGEN? DRUK OK", "CONFIRMAR? PULSE OK", "CONFERMA? PREMI OK", "לאשר? לחץ OK" },
+    { "Press OK to confirm", "Bestaetigen? OK", "Confirmer? appuyez OK", "Bevestigen? druk OK", "Confirmar? pulse OK", "Conferma? premi OK", "לאשר? לחץ OK" },
     /* STR_ACTIVE */
-    { "ACTIVE", "AKTIV", "ACTIF", "ACTIEF", "ACTIVO", "ATTIVO", "פעיל" },
+    { "Active", "Aktiv", "Actif", "Actief", "Activo", "Attivo", "פעיל" },
     /* STR_PRESS_OK_TO_CONFIRM */
     { "Press OK or tap to confirm", "OK oder tippen zum Bestaetigen", "Appuyez OK pour confirmer", "Druk OK om te bevestigen", "Pulse OK para confirmar", "Premi OK per confermare", "לחץ OK או גע לאישור" },
 
     /* STR_SWITCHING_ACTIVITY */
-    { "SWITCHING ACTIVITY", "AKTIVITAET WECHSELN", "CHANGEMENT D'ACTIVITE", "ACTIVITEIT WISSELEN", "CAMBIANDO ACTIVIDAD", "CAMBIO ATTIVITA", "מחליף פעילות" },
+    { "Switching activity", "Aktivitaet wechseln", "Changement d'activite", "Activiteit wisselen", "Cambiando actividad", "Cambio attivita", "מחליף פעילות" },
     /* STR_SWITCHING_TO */
     { "SWITCHING TO", "WECHSELN ZU", "PASSAGE A", "WISSELEN NAAR", "CAMBIANDO A", "PASSAGGIO A", "עובר אל" },
     /* STR_CONFIGURING_DEVICES */
@@ -64,22 +64,22 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "for this activity", "fuer diese Aktivitaet", "pour cette activite", "voor deze activiteit", "para esta actividad", "per questa attivita", "עבור פעילות זו" },
 
     /* STR_SYNC_CONFIG_TITLE */
-    { "SYNC", "CONFIG SYNCHRONISIEREN", "SYNCHRONISATION CONFIG", "CONFIG SYNCHRONISEREN", "SINCRONIZANDO CONFIG", "SINCRONIZZO CONFIG", "סנכרון הגדרות" },
+    { "Sync", "Synchronisieren", "Synchronisation", "Synchronisatie", "Sincronizando", "Sincronizzazione", "סנכרון הגדרות" },
     /* STR_UPDATING_FROM_HUB */
-    { "Updating from Hub", "AKTUALISIERUNG VOM HUB", "MISE A JOUR DEPUIS HUB", "BIJWERKEN VAN HUB", "ACTUALIZANDO DESDE HUB", "AGGIORNAMENTO DA HUB", "מעדכן מהרכזת" },
+    { "Updating from Hub", "Update vom Hub", "Mise a jour via le Hub", "Bijwerken via Hub", "Actualizando desde Hub", "Aggiornamento da Hub", "מעדכן מהרכזת" },
     /* STR_SYNCING_ACTS_MAPS */
     { "Activities and controls", "Sync Aktionen & Tasten...", "Sync activites & touches...", "Activiteiten synchroniseren...", "Sincronizando actividades...", "Sincronizzo attivita...", "מסנכרן פעילויות וכפתורים..." },
     /* STR_SCREEN_LOCKED_SYNC */
     { "Screen locked during sync", "Bildschirm gesperrt bei Sync", "Ecran verrouille pendant sync", "Scherm vergrendeld bij sync", "Pantalla bloqueada al sync", "Schermo bloccato in sync", "המסך נעול בזמן הסנכרון" },
 
     /* STR_OTA_TITLE */
-    { "REMOTE UPDATE", "FIRMWARE OTA UPDATE", "MISE A JOUR OTA", "FIRMWARE OTA UPDATE", "ACTUALIZACION FIRMWARE OTA", "AGGIORNAMENTO FIRMWARE OTA", "עדכון תוכנה אלחוטי" },
+    { "Remote update", "Software-Update", "Mise a jour", "Software-update", "Actualizacion", "Aggiornamento", "עדכון תוכנה אלחוטי" },
     /* STR_UPDATING_FIRMWARE */
-    { "Firmware update", "FIRMWARE WIRD AKTUALISIERT", "MISE A JOUR DU FIRMWARE", "FIRMWARE BIJWERKEN", "ACTUALIZANDO FIRMWARE", "AGGIORNAMENTO FIRMWARE", "מעדכן תוכנה" },
+    { "Updating firmware", "Firmware wird aktualisiert", "Mise a jour du firmware", "Firmware bijwerken", "Actualizando firmware", "Aggiornamento firmware", "מעדכן תוכנה" },
     /* STR_RECEIVING_OVER_RF */
     { "Receiving from Hub", "Empfange Firmware ueber RF", "Reception firmware via RF", "Firmware ontvangen via RF", "Recibiendo firmware por RF", "Ricezione firmware via RF", "מקבל תוכנה מהרכזת" },
     /* STR_DO_NOT_POWER_OFF */
-    { "Keep remote and dock powered on.", "Nicht ausschalten / abdocken!", "Ne pas eteindre ni retirer!", "Niet uitschakelen / loskoppelen!", "No apagar ni retirar de base!", "Non spegnere o sollevare!", "אין לכבות או להסיר מהמטען!" },
+    { "Do not power off or undock.", "Nicht ausschalten / abdocken!", "Ne pas eteindre ni retirer!", "Niet uitschakelen / loskoppelen!", "No apagar ni retirar de base!", "Non spegnere o sollevare!", "אין לכבות או להסיר מהמטען!" },
     /* STR_KEEP_CLOSE_TO_HUB */
     { "Keep remote close to Hub.", "Fernbedienung nah am Hub halten.", "Garder pres du Hub.", "Houd dicht bij de Hub.", "Mantenga cerca del Hub.", "Tieni vicino all'Hub.", "השאר את השלט קרוב לרכזת." },
     /* STR_UPDATE_IN_PROGRESS */
@@ -88,15 +88,15 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_RF_HARDWARE_LINK */
     { "RF HARDWARE & LINK", "RF HARDWARE & STATUS", "MATERIEL RF & LIAISON", "RF HARDWARE & VERBINDING", "HARDWARE RF Y ENLACE", "HARDWARE RF E STATO", "חיבור אלחוטי" },
     /* STR_STATUS_PAIRED */
-    { "Paired with Hub", "Status: GEKOPPELT (OK)", "Statut: APPAREILLE (OK)", "Status: GEKOPPELD (OK)", "Estado: VINCULADO (OK)", "Stato: ABBINATO (OK)", "מצב: מצומד לרכזת" },
+    { "Paired with Hub", "Mit Hub gekoppelt", "Associee au Hub", "Gekoppeld met Hub", "Vinculado al Hub", "Abbinato all'Hub", "מצב: מצומד לרכזת" },
     /* STR_STATUS_NOT_PAIRED */
-    { "No Hub paired", "Status: NICHT GEKOPPELT", "Statut: NON PAIRE", "Status: NIET GEKOPPELD", "Estado: NO VINCULADO", "Stato: NON ABBINATO", "מצב: לא מצומד" },
+    { "No Hub paired", "Kein Hub gekoppelt", "Aucun Hub associe", "Geen Hub gekoppeld", "Sin Hub vinculado", "Nessun Hub abbinato", "מצב: לא מצומד" },
     /* STR_STATUS_PAIRING */
-    { "Searching for Hub...", "Status: KOPPLUNG LAEUFT...", "Statut: PAIRAGE EN COURS...", "Status: KOPPELEN BEZIG...", "Estado: VINCULANDO...", "Stato: ABBINAMENTO IN CORSO...", "מצב: מצמד כעת..." },
+    { "Searching for Hub...", "Hub wird gesucht...", "Recherche du Hub...", "Hub zoeken...", "Buscando Hub...", "Ricerca Hub...", "מצב: מצמד כעת..." },
     /* STR_STATUS_FAILED */
-    { "Pairing failed", "Status: KOPPLUNG FEHLGESCHLAGEN", "Statut: ECHEC DU PAIRAGE", "Status: KOPPELEN MISLUKT", "Estado: ERROR DE VINCULACION", "Stato: ABBINAMENTO FALLITO", "מצב: הצימוד נכשל" },
+    { "Pairing failed", "Kopplung fehlgeschlagen", "Echec du pairage", "Koppelen mislukt", "Error al vincular", "Abbinamento fallito", "מצב: הצימוד נכשל" },
     /* STR_UNPAIR_CONFIRM */
-    { "Unpair this Hub?", "ENTKOPPLUNG BESTAETIGEN", "CONFIRMER DISSOCIATION", "ONTKOPPELEN BEVESTIGEN", "CONFIRMAR DESVINCULACION", "CONFERMA DISACCOPPIAMENTO", "אישור ביטול צימוד" },
+    { "Unpair this Hub?", "Hub entkoppeln?", "Dissocier ce Hub ?", "Hub ontkoppelen?", "Desvincular este Hub?", "Dissociare questo Hub?", "אישור ביטול צימוד" },
     /* STR_WIPE_BONDING_CONF */
     { "Erase pairing and local settings?", "Kopplung & Config loeschen?", "Effacer liaison et config?", "Koppeling & config wissen?", "Borrar vinculo y config?", "Cancella associazione e config?", "למחוק צימוד והגדרות מקומיות?" },
     /* STR_CONFIRM_UNPAIR */
@@ -110,7 +110,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_START_PAIRING */
     { "Start pairing", "Mit Hub koppeln", "Lancer le pairage", "Koppelen met Hub", "Iniciar vinculacion", "Avvia abbinamento", "התחל צימוד לרכזת" },
     /* STR_REMOTE_NOT_PAIRED */
-    { "Set up your remote", "NICHT GEKOPPELT", "NON APPAREILLEE", "NIET GEKOPPELD", "MANDO NO VINCULADO", "TELECOMANDO NON ABBINATO", "השלט אינו מצומד" },
+    { "Set up your remote", "Fernbedienung einrichten", "Configurer la telecommande", "Afstandsbediening instellen", "Configura tu mando", "Configura il telecomando", "השלט אינו מצומד" },
     /* STR_CONNECT_WITH_HUB */
     { "Connect to a Harmony Hub", "Mit Harmony Hub verbinden", "Connecter au Harmony Hub", "Verbind met Harmony Hub", "Conectar con Harmony Hub", "Connetti con Harmony Hub", "התחבר לרכזת Harmony" },
     /* STR_CONTROL_ACTS_DEVS */
@@ -118,32 +118,32 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_TAP_BUTTON_TO_PAIR */
     { "Tap button below to pair:", "Unten tippen zum Koppeln:", "Toucher ci-dessous pour pairer:", "Tik hieronder om te koppelen:", "Toque abajo para vincular:", "Tocca sotto per abbinare:", "גע בכפתור למטה לצימוד:" },
     /* STR_PAIR_TO_HUB */
-    { "Pair with Hub", "MIT HUB KOPPELN", "PAIRER AU HUB", "KOPPELEN MET HUB", "VINCULAR AL HUB", "ABBINA ALL'HUB", "צמד לרכזת" },
+    { "Pair with Hub", "Mit Hub koppeln", "Associer au Hub", "Koppelen met Hub", "Vincular al Hub", "Abbina all'Hub", "צמד לרכזת" },
     /* STR_HOLD_KEYS_TO_PAIR */
     { "Or hold Exit + Menu for 3 s", "oder Exit + Menu 3 s halten", "ou Exit + Menu pendant 3 s", "of houd Exit + Menu 3 s vast", "o mantenga Exit + Menu 3 s", "o tieni Exit + Menu per 3 s", "או החזק Exit + Menu ל־3 שנ׳" },
 
     /* STR_CAT_CONFIG */
-    { "Preferences", "CONFIG", "CONFIG", "CONFIG", "CONFIG", "CONFIG", "כללי" },
+    { "Preferences", "Allgemein", "Preferences", "Voorkeuren", "Preferencias", "Preferenze", "כללי" },
     /* STR_CAT_CONFIG_DESC */
     { "Language and activities", "Bestaetigen, Sprache, Sync", "Confirmer, langue, sync", "Bevestigen, taal, sync", "Confirmar, idioma, sync", "Conferma, lingua, sync", "אישור מעבר, שפה וסנכרון" },
     /* STR_CAT_DISPLAY */
-    { "Display", "DISPLAY", "AFFICHAGE", "SCHERM", "PANTALLA", "SCHERMO", "תצוגה" },
+    { "Display", "Display", "Affichage", "Scherm", "Pantalla", "Schermo", "תצוגה" },
     /* STR_CAT_DISPLAY_DESC */
     { "Brightness and theme", "Helligkeit, Timeout, Nacht", "Luminosite, delai, nuit", "Helderheid, time-out, nacht", "Brillo, espera, noche", "Luminosita, timeout, notte", "בהירות, כיבוי מסך ולילה" },
     /* STR_CAT_TOUCH */
-    { "Controls", "TOUCH", "TACTILE", "AANRAKING", "TACTIL", "TOUCH", "מגע" },
+    { "Controls", "Bedienung", "Commandes", "Bediening", "Controles", "Comandi", "מגע" },
     /* STR_CAT_TOUCH_DESC */
     { "Touch and buttons", "Empfindlichkeit, Tasten", "Sensibilite, touches nav", "Gevoeligheid, navigatie", "Sensibilidad, navegacion", "Sensibilita, navigazione", "רגישות, ניווט וכפתורים" },
     /* STR_CAT_POWER */
-    { "Power", "POWER", "ALIMENTATION", "ENERGIE", "ENERGIA", "ALIMENTAZIONE", "סוללה ושינה" },
+    { "Power", "Energie", "Alimentation", "Energie", "Energia", "Alimentazione", "סוללה ושינה" },
     /* STR_CAT_POWER_DESC */
     { "Wake and standby", "Bewegung, Akku, Ruhezustand", "Mouvement, batterie, veille", "Beweging, batterij, slaap", "Giroscopio, bateria, suspender", "Movimento, batteria, sospendi", "התעוררות, סוללה ושינה" },
     /* STR_CAT_SYSTEM */
-    { "System", "SYSTEM", "SYSTEME", "SYSTEEM", "SISTEMA", "SISTEMA", "מערכת" },
+    { "System", "System", "Systeme", "Systeem", "Sistema", "Sistema", "מערכת" },
     /* STR_CAT_SYSTEM_DESC */
     { "Pairing and reset", "Pairing, Neustart, Reset", "Pairage, redemarrage, reset", "Koppelen, herstarten, reset", "Vinculo, reiniciar, reset", "Abbinamento, riavvio, reset", "צימוד, אתחול ואיפוס" },
     /* STR_CAT_UPDATE */
-    { "Updates", "FIRMWARE UPDATE", "MISE A JOUR", "FIRMWARE UPDATE", "ACTUALIZAR FIRMWARE", "AGGIORNAMENTO FIRMWARE", "עדכון תוכנה" },
+    { "Updates", "Updates", "Mises a jour", "Updates", "Actualizaciones", "Aggiornamenti", "עדכון תוכנה" },
     /* STR_CAT_UPDATE_DESC */
     { "Remote firmware", "Software-Update & OTA-Sync", "Mise a jour & transfert OTA", "Software-update & OTA", "Actualizacion & OTA", "Aggiornamento e OTA", "עדכון והעברה אלחוטית" },
 
@@ -220,7 +220,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_DEBUG_LOGGING */
     { "Debug log", "Debug-Protokoll", "Journal debogage", "Debug-logboek", "Registro depuracion", "Log di debug", "יומן אבחון" },
     /* STR_RF_PAIRING_LINK */
-    { "Hub pairing", "RF-Kopplung & Status", "Pairage RF & Statut", "RF-koppeling & status", "Vinculo RF y enlace", "Abbinamento RF & stato", "צימוד וחיבור" },
+    { "Hub pairing", "Kopplung", "Association", "Koppelen", "Vinculacion", "Abbinamento", "צימוד וחיבור" },
     /* STR_REBOOT_REMOTE */
     { "Restart remote", "Fernbedienung neustarten", "Redemarrer telecommande", "Afstandsbediening herstarten", "Reiniciar mando", "Riavvia telecomando", "אתחול השלט" },
     /* STR_FACTORY_RESET */
@@ -313,11 +313,11 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_CHARGING */
     { "Charging", "Wird geladen", "En charge", "Opladen", "Cargando", "In carica", "בטעינה" },
     /* STR_NUMPAD */
-    { "Number pad", "ZIFFERNBLOCK", "PAVE NUMERIQUE", "CIJFERBLOK", "TECLADO NUMERICO", "TASTIERINO", "לוח מספרים" },
+    { "Number pad", "Ziffernblock", "Pave numerique", "Cijferblok", "Teclado numerico", "Tastierino", "לוח מספרים" },
     /* STR_NUMPAD_ENTER: the Enter key of the number pad, at most 6 letters */
     { "Enter", "Enter", "Entree", "Enter", "Intro", "Invio", "אישור" },
     /* STR_FAVORITES */
-    { "Favorites", "FAVORITEN", "FAVORIS", "FAVORIETEN", "FAVORITOS", "PREFERITI", "מועדפים" },
+    { "Favorites", "Favoriten", "Favoris", "Favorieten", "Favoritos", "Preferiti", "מועדפים" },
     /* STR_CONFIRM_QUESTION */
     { "Confirm?", "Bestaetigen?", "Confirmer?", "Bevestigen?", "Confirmar?", "Conferma?", "לאשר?" },
     /* STR_PRESS_AGAIN_TO_CONFIRM */
@@ -578,7 +578,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_KEY_HINT_HOME_ACTIVITIES */
     { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
     /* STR_ACTIVITY_OVERVIEW */
-    { "ACTIVITY", "AKTIVITAET", "ACTIVITE", "ACTIVITEIT", "ACTIVIDAD", "ATTIVITA", "פעילות" },
+    { "Activity", "Aktivitaet", "Activite", "Activiteit", "Actividad", "Attivita", "פעילות" },
     /* STR_WAIT_FOR_HUB */
     { "Waiting for Hub", "Warte auf Hub", "Attente du Hub", "Wacht op Hub", "Esperando al Hub", "Attendo Hub", "ממתין לרכזת" },
     /* STR_SYNC_CONTENTS */

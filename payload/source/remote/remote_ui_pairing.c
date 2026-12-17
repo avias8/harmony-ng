@@ -28,7 +28,7 @@ void execute_pairing_menu_opt(int idx) {
         g_selected_pair_opt = 0;
     } else if (idx == 0 && is_paired) {
         g_unpair_confirm_active = true;
-        g_selected_pair_opt = 0;
+        g_selected_pair_opt = 1; /* Double OK, like a double tap, must land on Cancel. */
     } else if (idx == 0) {
         rf_start_pairing();
         g_selected_pair_opt = 0;
@@ -91,19 +91,30 @@ void render_pairing_screen(void) {
         bool wipe = g_unpair_confirm_active && !i;
         remote_str_id_t action = wipe ? STR_CONFIRM_UNPAIR : i ? STR_CANCEL :
                                  searching ? STR_STOP_PAIRING : paired ? STR_UNPAIR_FROM_HUB : STR_START_PAIRING;
-        ui_key(10, y, FB_WIDTH - 20, PAIR_ACTION_H, i == g_selected_pair_opt,
-               ui_pressed(0, y, FB_WIDTH, PAIR_ACTION_H));
+        bool down = ui_pressed(0, y, FB_WIDTH, PAIR_ACTION_H);
+        bool selected = i == g_selected_pair_opt;
+        if (wipe) {
+            if (g_has_wallpaper) fb_fill_rect(10, y, FB_WIDTH - 20, PAIR_ACTION_H, RGB_BG);
+            if (selected || down) {
+                fb_light(10, y + PAIR_ACTION_H/2, 236, PAIR_ACTION_H/2, RGB_RED, down ? 10 : 5);
+                fb_fill_rect(10, y + 4, 2, PAIR_ACTION_H - 8, RGB_RED);
+            }
+            fb_fill_rect(14, y + PAIR_ACTION_H + 2, FB_WIDTH - 28, 1, RGB_DIVIDER);
+        } else {
+            ui_row(10, y, FB_WIDTH - 20, PAIR_ACTION_H, selected, down, false);
+        }
         ui_label(14, y, FB_WIDTH - 28, PAIR_ACTION_H, tr(action), &g_font_title, wipe ? RGB_RED : RGB_WHITE, true);
     }
 }
 
 void render_not_paired_screen(void) {
-    if (!blit_png_file(102, 54, 36, 36, "/opt/luadraws/appscommon/asset/pairing/connectHub.png"))
+    fb_light(120, 72, 107, 42, RGB_TEAL, 5);
+    if (!blit_png_file(99, 51, 42, 42, "/opt/luadraws/appscommon/asset/pairing/connectHub.png"))
         fb_draw_cog(120, 72, RGB_TEAL);
-    ui_label(10, 94, 220, 42, tr(STR_REMOTE_NOT_PAIRED), &g_font_title, RGB_WHITE, true);
+    ui_label(10, 94, 220, 42, tr(STR_REMOTE_NOT_PAIRED), ui_display_font(), RGB_WHITE, true);
     ui_label(10, 136, 220, 25, tr(STR_CONNECT_WITH_HUB), &g_font_main, RGB_TEXT_MUTED, true);
     ui_label(10, 161, 220, 25, tr(STR_CONTROL_ACTS_DEVS), &g_font_main, RGB_TEXT_MUTED, true);
-    ui_key(16, 201, FB_WIDTH - 32, 52, true, ui_pressed(16, 190, FB_WIDTH - 32, 76));
+    ui_row(10, 201, FB_WIDTH - 20, 52, true, ui_pressed(16, 190, FB_WIDTH - 32, 76), false);
     ui_label(22, 201, FB_WIDTH - 44, 52, tr(STR_PAIR_TO_HUB), &g_font_title, RGB_WHITE, true);
     /* The physical shortcut still works when the touch sensor does not. */
     ui_label(10, 264, 220, 50, tr(STR_HOLD_KEYS_TO_PAIR), &g_font_main, RGB_TEXT_MUTED, true);
