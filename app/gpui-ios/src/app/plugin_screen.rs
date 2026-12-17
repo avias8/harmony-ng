@@ -664,16 +664,20 @@ impl HngApp {
             .and_then(|h| h.bundled_action(PS3_BD_REMOTE_ID));
         if p.kind == Some(Kind::Remote) {
             if let Some(action) = action {
-                let label = match action {
-                    BundledAction::Enable => "Enable plugin",
-                    BundledAction::Restore => "Restore offline",
+                let (label, detail) = match action {
+                    BundledAction::Enable => (
+                        "Enable plugin",
+                        "This plugin is on your Hub but turned off.",
+                    ),
+                    BundledAction::Restore => (
+                        "Restore offline",
+                        "Included with this Hub’s firmware. No download needed.",
+                    ),
                 };
                 body = body.child(
                     card()
                         .child(row_title("PS3 Blu-ray remote"))
-                        .child(ui::subtitle(
-                            "Included with this Hub’s firmware. No download needed.",
-                        ))
+                        .child(ui::subtitle(detail))
                         .child(
                             ui::button(
                                 "restore-remote",
@@ -686,7 +690,7 @@ impl HngApp {
                         ),
                 );
             } else if p.on_hub.is_some() && !p.entries.iter().any(|e| e.kind() == p.kind) {
-                body=body.child(ui::subtitle("No remote plugins available. Older Hubs may support PS3 pairing directly in Remotes."));
+                body=body.child(ui::subtitle("No remote plugins listed. Check the Hub’s internet connection and refresh. Older Hubs may support PS3 pairing directly in Remotes."));
             }
         }
         let split = width >= 740.;
@@ -1054,6 +1058,9 @@ fn plugin_row(
                     .text_size(px(size::BODY))
                     .child(entry.description().to_owned()),
             );
+        }
+        if let Some(hint) = entry.installed.as_ref().and_then(|i| i.output_hint()) {
+            row = row.child(ui::subtitle(hint.to_owned()));
         }
     }
     if (expanded || p.show_usage) && !advice.detail.is_empty() {

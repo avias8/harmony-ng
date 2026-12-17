@@ -62,22 +62,14 @@ import SwiftUI
         await s.load()
         precondition(s.page?.buttons.count == 51, s.problem ?? "Missing keys")
         if mode == "ok" {
-          let root = url.deletingLastPathComponent().deletingLastPathComponent()
-          let metadata = root.deletingLastPathComponent().appendingPathComponent(
-            "plugins/ps3-bd-remote/artwork.json")
-          let artwork =
-            try JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as! Fixture.Row
-          let points = artwork["hotspots"] as! [String: [Int]]
-          let buttons = s.page!.buttons
-          precondition(s.page!.width == 170 && s.page!.height == 690)
-          precondition(Set(buttons.map(\.id)) == Set(points.keys))
-          for button in buttons {
-            precondition(points[button.id] == [Int(button.x), Int(button.y)])
-          }
-          let image = try Data(
-            contentsOf: root.appendingPathComponent("gpui-ios/assets/products/ps3-bd.png"))
-          precondition(s.photo == image)
-          print("Passed registered artwork and all 51 coordinates through Swift")
+          // The fixture's Hub reports no plugin layout, so the editor draws the remote.
+          let page = s.page!
+          precondition(s.photo == nil && page.buttons.allSatisfy { $0.label != nil })
+          precondition(
+            page.buttons.allSatisfy {
+              (0...page.width).contains($0.x) && (0...page.height).contains($0.y)
+            })
+          print("Passed the drawn remote and all 51 buttons through Swift")
         }
         s.selected = "red"
         await s.change(context: "a:1")

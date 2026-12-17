@@ -1272,11 +1272,8 @@ impl Setup {
                     .as_ref()
                     .and_then(|h| h.bundled_action(plugins::PS3_BD_REMOTE_ID));
                 if let Some(action) = action {
-                    let label = match action {
-                        plugins::BundledAction::Restore => text::PS3_RESTORE,
-                        plugins::BundledAction::Enable => text::PS3_ENABLE,
-                    };
-                    let card = notice_card(theme::primary(), text::PS3_NAME, text::PS3_PRESERVED);
+                    let (label, detail) = text::ps3_activate(action);
+                    let card = notice_card(theme::primary(), text::PS3_NAME, detail);
                     let activate = row_button(
                         ("activate-ps3-input", 0),
                         label,
@@ -2332,6 +2329,14 @@ fn plugin_row(
                 .child(entry.description().to_owned()),
         );
     }
+    if let Some(hint) = entry.installed.as_ref().and_then(|i| i.output_hint()) {
+        text = text.child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .child(hint.to_owned()),
+        );
+    }
     if entry.id() == matter::MATTER_ID && entry.can_install() {
         text = text.child(div().text_size(px(13.0)).line_height(px(20.0)).child(
             "Installing Matter enables IPv6 on the Hub. Setup checks the bridge before pairing.",
@@ -2930,9 +2935,9 @@ mod tests {
         .unwrap();
         let market = serde_json::json!({"marketplace":[
             {"id":"apple-tv", "name":"Apple TV", "platform":"v4","compatible":true,
-             "repository":plugins::api::PREVIEW_CATALOG,"version":"1.1.1","unpacked_bytes":58626,
+             "repository":plugins::api::PREVIEW_CATALOG,"version":"1.1.3","unpacked_bytes":58626,
              "homepage":"https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv",
-             "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.1/apple-tv-plugin.tar.gz","sha256":"a".repeat(64)},
+             "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin.tar.gz","sha256":"a".repeat(64)},
             {"id":"harmony-matter","name":"Matter","platform":"v4","compatible":true,
              "repository":plugins::api::PREVIEW_CATALOG,"version":"0.3.2","unpacked_bytes":1200000,
              "homepage":"https://github.com/avias8/harmony-matter",
@@ -2945,7 +2950,7 @@ mod tests {
         let rows = plugins::release_library(offers.clone(), &hub);
         let preview = plugins::library(plugins::built_in(), offers.clone(), &hub);
         for (id, pin, newer) in [
-            ("apple-tv", "1.1.0", "1.1.1"),
+            ("apple-tv", "1.1.2", "1.1.3"),
             (matter::MATTER_ID, "0.3.1", "0.3.2"),
         ] {
             let row = rows.iter().find(|e| e.id() == id).unwrap();

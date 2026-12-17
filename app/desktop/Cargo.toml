@@ -43,7 +43,6 @@ tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"], option
 
 [build-dependencies]
 sha2 = "0.10"
-serde_json = "1"
 
 [dev-dependencies]
 tempfile = "3"

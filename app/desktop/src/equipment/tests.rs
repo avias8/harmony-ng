@@ -99,7 +99,7 @@ fn plugin_roles_and_dependency_checks() {
     assert!(link.catalog().unwrap().installed.active("apple-tv"));
 }
 #[test]
-fn bluetooth_unpair_then_remove_restore_and_pair() {
+fn bluetooth_unpair_then_remove_reinstall_from_the_catalog_and_pair() {
     let link = Link::preview(vec![], vec![p::PS3_BD_REMOTE_ID.into()]);
     let entry = plugin(&link, p::PS3_BD_REMOTE_ID);
     assert!(link.plugins(&entry, true).is_err());
@@ -108,7 +108,14 @@ fn bluetooth_unpair_then_remove_restore_and_pair() {
     assert!(link.unpair(sony, "stale").is_err());
     link.unpair(sony, &hands.identity(sony).unwrap()).unwrap();
     link.plugins(&entry, true).unwrap();
-    link.activate(p::BundledAction::Restore).unwrap();
+    assert!(link.activate(p::BundledAction::Restore).is_err());
+    link.plugins(&plugin(&link, p::PS3_BD_REMOTE_ID), false)
+        .unwrap();
+    assert!(link
+        .catalog()
+        .unwrap()
+        .installed
+        .active(p::PS3_BD_REMOTE_ID));
     link.pair(true).unwrap();
     assert!(link.remotes().unwrap().list.ps3.is_some())
 }

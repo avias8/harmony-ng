@@ -13,8 +13,6 @@ targets:
     type: application
     sources:
       - Vision
-      - path: ../../plugins/ps3-bd-remote/artwork.json
-        buildPhase: resources
       - path: ../gpui-ios/assets/products
         buildPhase: resources
     settings:

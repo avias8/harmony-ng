@@ -192,7 +192,7 @@ int main(void) {
         /* the input plugin's decoder, as the plugin manager publishes it: bt_bdr.c names the codes */
         char path[512], text[8192];
         const char *tail = strstr(__FILE__, "tests/test_bt_remote_live.c");
-        snprintf(path, sizeof(path), "%.*splugins/ps3-bd-remote/manifest.json", tail ? (int)(tail - __FILE__) : 0, __FILE__);
+        snprintf(path, sizeof(path), "%.*stests/fixtures/ps3-bd-remote/manifest.json", tail ? (int)(tail - __FILE__) : 0, __FILE__);
         FILE *mf = fopen(path, "r");
         size_t got = mf ? fread(text, 1, sizeof(text) - 1, mf) : 0;
         if (mf) fclose(mf);

@@ -29,10 +29,18 @@ offers.append(dict(id="roku-ecp", name="Roku", version="1.0.0", kind="device",
     download_url="https://example.invalid/roku", sha256="a"*64))
 
 
+PS3_BUTTONS = """1 2 3 4 5 6 7 8 9 0 select return clear eject topmenu time previoustrack nexttrack play
+rewind fastforward stop pause popupmenu home selectbutton l3 r3 start up right down left
+l2 r2 l1 r1 triangle back cross square stepback stepforward subtitle audio angle display
+blue red green yellow"""
+
+
 def installed(key):
     """Model the Hub's response. Never download or execute a plugin."""
     if key == "ps3-bd-remote":
-        manifest = json.loads((APP.parent / "plugins/ps3-bd-remote/manifest.json").read_text(encoding="utf-8"))
+        manifest = dict(id=key, kind="remote", version="1.1.0", remote_definition=dict(
+            transport="bluetooth-bd-v1", mapper=dict(version=1, image="0" * 64),
+            buttons={"%02x" % i: name for i, name in enumerate(PS3_BUTTONS.split())}))
         return dict(id=key, name="PS3 Blu-ray remote", version=manifest["version"],
                     enabled=True, running=True, manifest=manifest)
     offer = next(row for row in offers if row["id"] == key)

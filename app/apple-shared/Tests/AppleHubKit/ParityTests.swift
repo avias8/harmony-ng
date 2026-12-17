@@ -57,6 +57,20 @@ extension ParityTests {
         XCTAssertTrue(report.items[2].pending)
     }
 
+    func testRemoteInputLayoutIsOptionalAndChecked() throws {
+        func input(_ mapper: Object) -> RemoteInput? {
+            RemoteInput(["plugins": [["id": "pad", "manifest": ["remote_definition":
+                ["buttons": ["32": "play", "38": "stop"], "mapper": mapper] as Object]] as Object]], id: "pad")
+        }
+        XCTAssertEqual(input([:])?.buttons, ["play", "stop"])
+        XCTAssertNil(input([:])?.layout)
+        let spots = ["play": [3, 4], "stop": [5, 6]]
+        XCTAssertEqual(input(["layout": ["width": 10, "height": 20, "hotspots": spots] as Object])?.layout?.spots, spots)
+        XCTAssertNil(input(["layout": ["width": 5, "height": 20, "hotspots": spots] as Object])?.layout)
+        XCTAssertNil(input(["layout": ["width": 10, "height": 20, "hotspots": ["play": [3, 4]]] as Object])?.layout)
+        XCTAssertNil(RemoteInput(["plugins": [["id": "pad"] as Object]], id: "pad"))
+    }
+
     func testOldAndInconsistentPluginResponses() throws {
         let report = try PluginSnapshot(["mem_total_kb": 100, "mem_available_kb": 101,
             "storage": ["free_bytes": true, "total_bytes": 100], "plugins": [

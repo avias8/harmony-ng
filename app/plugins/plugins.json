@@ -19,15 +19,15 @@
     "kind": "device",
     "require_known_source": true,
     "name": "Apple TV (Companion Link)",
-    "version": "1.1.0",
-    "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
+    "version": "1.1.2",
+    "homepage": "https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv",
     "author": "Harmony-NG Community",
     "min_harmony_version": "4.0.0",
     "description": "Pair with a four-digit PIN to control Apple TV over Wi-Fi. Includes App Switcher, separate Play and Pause, and 10-second skips.",
-    "download_url": "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.0/apple-tv-plugin.tar.gz",
-    "sha256": "53684a8873d3c7eb674917b2eac8a4f5877c87bf8fc52eb856483435b7f73df8",
-    "download_bytes": 29740,
-    "unpacked_bytes": 58858,
+    "download_url": "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin.tar.gz",
+    "sha256": "4d3cd6939b7a16c2b95b0f541f97e6e00eda4350aa02042cd658be1d833ca9bf",
+    "download_bytes": 30491,
+    "unpacked_bytes": 59734,
     "platform": "v4"
   }
 ]

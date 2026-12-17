@@ -120,6 +120,24 @@ public struct InputMapper: View {
     #endif
   }
 
+  @ViewBuilder private func keyShape(_ k: InputPage.Key, chosen: Bool, scale: CGFloat) -> some View
+  {
+    let colors = ["red": Color.red, "green": .green, "blue": .blue, "yellow": .yellow]
+    if let label = k.label {
+      RoundedRectangle(cornerRadius: 3.5 * scale)
+        .fill(chosen ? blue.opacity(0.35) : (colors[k.id] ?? Color.white).opacity(colors[k.id] == nil ? 0.12 : 0.7))
+        .overlay(
+          RoundedRectangle(cornerRadius: 3.5 * scale).stroke(chosen ? blue : Color.clear, lineWidth: 2)
+        )
+        .overlay(
+          Text(label).font(.system(size: 5 * scale)).lineLimit(1).minimumScaleFactor(0.4)
+            .foregroundColor(.white).padding(1))
+    } else {
+      Circle().fill(chosen ? blue.opacity(0.25) : Color.clear)
+        .overlay(Circle().stroke(chosen ? blue : Color.clear, lineWidth: 2))
+    }
+  }
+
   private func handset(_ p: InputPage, height: CGFloat, compact: Bool = false) -> some View {
     let scale = zoom ? max(2.15, height / p.height) : height / p.height
     let visibleHeight =
@@ -140,6 +158,11 @@ public struct InputMapper: View {
       }
       ScrollView(.horizontal, showsIndicators: false) {
         ZStack(alignment: .topLeading) {
+          if session.photo == nil {
+            RoundedRectangle(cornerRadius: 16 * scale).fill(Color.white.opacity(0.08))
+              .overlay(
+                RoundedRectangle(cornerRadius: 16 * scale).stroke(Color.white.opacity(0.2)))
+          }
           if let data = session.photo {
             #if os(macOS)
               if let img = NSImage(data: data) {
@@ -156,8 +179,7 @@ public struct InputMapper: View {
             Button {
               select(k.id)
             } label: {
-              Circle().fill(chosen ? blue.opacity(0.25) : Color.clear)
-                .overlay(Circle().stroke(chosen ? blue : Color.clear, lineWidth: 2))
+              keyShape(k, chosen: chosen, scale: scale)
                 .overlay(alignment: .topTrailing) {
                   if k.bound || k.summary.hasPrefix("Inherited") {
                     Circle().fill(k.bound ? mint : mint.opacity(0.6)).frame(width: 7, height: 7)
@@ -167,7 +189,9 @@ public struct InputMapper: View {
             }.buttonStyle(.plain)
               .accessibilityLabel(Text(k.name)).accessibilityValue(Text(k.summary))
               .accessibilityAddTraits(chosen ? .isSelected : [])
-              .frame(width: min(44, 22 * scale), height: min(44, 20 * scale))
+              .frame(
+                width: k.w.map { $0 * scale } ?? min(44, 22 * scale),
+                height: k.h.map { $0 * scale } ?? min(44, 20 * scale))
               .position(x: k.x * scale, y: k.y * scale)
           }
         }.frame(width: p.width * scale, height: p.height * scale)

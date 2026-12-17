@@ -1,3 +1,4 @@
+use super::simulate::Room;
 use hng_core::hub::{
     plugins::{
         self as p,
@@ -6,7 +7,6 @@ use hng_core::hub::{
     },
     remotes::{self as r, Kind, Remote, Remotes},
 };
-use super::simulate::Room;
 use serde_json::{json, Value};
 use std::{
     sync::{Arc, Mutex},
@@ -18,6 +18,9 @@ const CHECK: &str = "Couldn’t confirm the change. Refresh before trying again.
 /// The Hub's other 409 replies mean that an item is still in use.
 pub const SWITCHING: &str =
     "The Hub is starting or stopping an activity. Wait for it to finish, then try again.";
+/// Firmware that ships no plugins refuses to pair a PS3 remote until one is running.
+pub const PAIR_PLUGIN: &str =
+    "Install and turn on the PS3 Blu-ray remote plugin before pairing.";
 const MISSING: &str =
     "This Hub couldn’t provide its full inventory. Refresh and check your access.";
 type Transport = dyn Fn(Call) -> Result<Value> + Send + Sync;
@@ -68,6 +71,7 @@ impl Link {
         Self::live(move |call| {
             let legacy_list = call.path == "/api/plugins" && call.body.is_none();
             let position = call.path == "/api/input-position";
+            let pairing = call.path == "/api/bt-bd-remote";
             let answer = p::request(&session, call, api::read::<Value>);
             if legacy_list
                 && matches!(
@@ -82,6 +86,7 @@ impl Link {
             }
             answer.map_err(|e|match e{
                 p::PluginError::Hub(api::Problem::Refused{status:409,..}) if position=>SWITCHING,
+                p::PluginError::Hub(api::Problem::Refused{status:409,..}) if pairing=>PAIR_PLUGIN,
                 p::PluginError::Hub(api::Problem::Refused{status:409,..})=>"This item is busy or in use. Check devices, activity steps and button bindings first.",
                 _=>"The Hub couldn’t complete the request. Check the connection and administrator sign-in."
             }.into())
@@ -497,23 +502,26 @@ impl Link {
                             json!({"ok":true,"stage":"done"})
                         })
                     }
-                    "/api/devices" | "/api/inventory" => return Ok(json!({"devices":room.devices})),
-                    "/api/plugins" => {
-                        return Ok(json!({"plugins":plugins,"bundled":[p::PS3_BD_REMOTE_ID]}))
+                    "/api/devices" | "/api/inventory" => {
+                        return Ok(json!({"devices":room.devices}))
                     }
+                    "/api/plugins" => return Ok(json!({"plugins":plugins})),
                     "/api/plugins/marketplace" => {
-                        return Ok(
-                            json!({"marketplace":[{"id":"roku-ecp","name":"Roku","version":"1.0.0","description":"Control Roku TVs and players on your Wi-Fi network.","download_url":"https://example.invalid/roku","sha256":"a".repeat(64)}]}),
-                        )
+                        let sony = r::input::sample_ps3();
+                        return Ok(json!({"marketplace":[
+                            {"id":"roku-ecp","name":"Roku","version":"1.0.0","description":"Control Roku TVs and players on your Wi-Fi network.","download_url":"https://example.invalid/roku","sha256":"a".repeat(64)},
+                            {"id":p::PS3_BD_REMOTE_ID,"kind":"remote","name":"PS3 Blu-ray remote","version":sony["version"],"description":sony["description"],"download_url":"https://example.invalid/ps3-bd-remote","sha256":"b".repeat(64)},
+                            {"id":p::PS3_OUTPUT_ID,"kind":"device","name":"PlayStation 3 (BD remote)","version":"1.0.0","description":"Control a PlayStation 3 over Bluetooth.","download_url":"https://example.invalid/ps3","sha256":"c".repeat(64)}
+                        ]}));
                     }
                     "/api/plugins/uninstall" => plugins.retain(|e| e["id"] != body["id"]),
                     "/api/plugins/install" => {
-                        let key = if body["bundled"].is_string() {
-                            p::PS3_BD_REMOTE_ID
-                        } else if body["url"] == "https://example.invalid/roku" {
-                            "roku-ecp"
-                        } else {
-                            "apple-tv"
+                        let key = match body["url"].as_str() {
+                            Some("https://example.invalid/roku") => "roku-ecp",
+                            Some("https://example.invalid/ps3-bd-remote") => p::PS3_BD_REMOTE_ID,
+                            Some("https://example.invalid/ps3") => p::PS3_OUTPUT_ID,
+                            Some(_) => "apple-tv",
+                            None => return Err("This Hub has no built-in plugins.".into()),
                         };
                         plugins.push(sample(key).ok_or(CHECK)?)
                     }
@@ -603,14 +611,16 @@ fn sample(key: &str) -> Option<Value> {
     apple["fork_source"] = json!(true);
     Some(match key {
         "apple-tv" => {
-            json!({"id":key,"version":"1.1.0","name":"Apple TV","enabled":true,"running":true,"manifest":apple,"device_definition":apple["device_definition"]})
+            json!({"id":key,"version":"1.1.2","name":"Apple TV","enabled":true,"running":true,"manifest":apple,"device_definition":apple["device_definition"]})
         }
         p::PS3_BD_REMOTE_ID => {
-            let m: Value = serde_json::from_str(include_str!(
-                "../../../../plugins/ps3-bd-remote/manifest.json"
-            ))
-            .ok()?;
+            let m = r::input::sample_ps3();
             json!({"id":key,"version":m["version"],"name":"PS3 Blu-ray remote","enabled":true,"running":true,"manifest":m})
+        }
+        p::PS3_OUTPUT_ID => {
+            json!({"id":key,"version":"1.0.0","name":"PlayStation 3 (BD remote)","enabled":true,"running":true,
+                "manifest":{"kind":"device","output_definition":{"transport":"bluetooth-bd-v1","pairing_profile":"ps3","pairing_hint":"On the PS3: Settings > Accessory Settings > Manage Bluetooth Devices > Register New Device, then pair the Hub as a PS3 remote under Bluetooth."}},
+                "device_definition":{"device_type":"ps3","display_name":"PlayStation 3","default_commands":[{"name":"Play","keyCode":"PS3:32"}]}})
         }
         "roku-ecp" => {
             json!({"id":key,"version":"1.0.0","name":"Roku","enabled":true,"running":true,"manifest":{"kind":"device"},"device_definition":{"display_name":"Roku","config_fields":[{"key":"host","label":"Roku address"}],"default_commands":[{"name":"Play","raw":"Play"}]}})

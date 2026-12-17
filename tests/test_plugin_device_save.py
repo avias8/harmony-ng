@@ -13,14 +13,14 @@ Unit tests for Plugin System Fixes:
 import base64
 import hashlib
 import http.server
+import io
 from pathlib import Path
-import subprocess
-import tempfile
 import json
 import os
 import shutil
 import socketserver
 import sys
+import tarfile
 import threading
 import time
 import urllib.parse
@@ -171,10 +171,11 @@ def main():
             st, res = hub.http_post("/api/plugins/install", {"bundled": remote})
             check(st == 400 and "catalog" in str(res.get("error", "")), "old offline restore points to the catalog", str(res))
             # The catalog's archive (the same manifest.json), including the checksum path
-            pack = Path(__file__).resolve().parents[1] / "plugins" / remote / "pack.py"
-            with tempfile.TemporaryDirectory() as out:
-                subprocess.run([sys.executable, str(pack), "--output", out], check=True)
-                archive = next(Path(out).glob("*.tar.gz")).read_bytes()
+            manifest = Path(__file__).resolve().parent / "fixtures" / remote / "manifest.json"
+            packed = io.BytesIO()
+            with tarfile.open(fileobj=packed, mode="w:gz", format=tarfile.USTAR_FORMAT) as tar:
+                tar.add(manifest, arcname="manifest.json")
+            archive = packed.getvalue()
             install = {"archive_base64": base64.b64encode(archive).decode("ascii"),
                        "sha256": hashlib.sha256(archive).hexdigest()}
             st, res = hub.http_post("/api/plugins/install", install)
@@ -199,7 +200,7 @@ def main():
             legacy = os.path.join(hub.data_dir, "plugins", remote)
             os.makedirs(legacy)
             Path(legacy, "manifest.json").write_text(
-                (Path(__file__).resolve().parents[1] / "plugins" / remote / "manifest.json").read_text())
+                manifest.read_text())
             st, res = hub.http_post("/api/plugins/action", {"id": remote, "action": "start"})
             st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
             check(st == 200, "a copy left by older firmware still pairs", str(res))

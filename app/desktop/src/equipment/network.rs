@@ -397,6 +397,19 @@ mod tests {
         assert!(link.add_network(&e, "Player", &cfg).is_err())
     }
     #[test]
+    fn ps3_output_installs_from_the_catalog_and_adds_without_an_address() {
+        let link = Link::preview(vec![], vec![]);
+        link.plugins(&find(&link, p::PS3_OUTPUT_ID), false).unwrap();
+        let entry = find(&link, p::PS3_OUTPUT_ID);
+        assert!(entry.installed.as_ref().unwrap().output_hint().is_some());
+        link.add_network(&entry, "PlayStation 3", &Map::new())
+            .unwrap();
+        let rows = io::inventory(&link).unwrap();
+        assert!(io::uses(&rows[0], p::PS3_OUTPUT_ID));
+        assert_eq!(rows[0]["commands"][0]["keyCode"], "PS3:32");
+        assert!(link.plugins(&entry, true).is_err(), "still in use");
+    }
+    #[test]
     fn apple_pairing_and_combine_before_hiding_duplicate() {
         let ir = json!({"id":"7","type":"IR","name":"Apple TV","manufacturer":"Apple","commands":[{"name":"Learned","keyCode":"IR:custom"}]});
         let link = Link::preview(vec![ir], vec!["apple-tv".into()]);

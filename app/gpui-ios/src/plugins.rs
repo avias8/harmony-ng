@@ -405,10 +405,10 @@ mod tests {
         );
         assert_eq!(list[0].pairing, Some(Pairing::Matter));
         let apple = list.iter().find(|o| o.id == "apple-tv").unwrap();
-        assert_eq!(apple.version, "1.1.0");
+        assert_eq!(apple.version, "1.1.2");
         assert_eq!(
             apple.sha256,
-            "53684a8873d3c7eb674917b2eac8a4f5877c87bf8fc52eb856483435b7f73df8"
+            "4d3cd6939b7a16c2b95b0f541f97e6e00eda4350aa02042cd658be1d833ca9bf"
         );
         assert!(apple.download_url.starts_with(
             "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v"

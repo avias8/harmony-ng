@@ -4,7 +4,7 @@ use super::{
     map_error::{Error, Result},
     model::{Command, Device, Hub},
 };
-use hng_core::hub::remotes::{input::Profile, Family, Kind, Remote, Remotes};
+use hng_core::hub::remotes::{input::{Layout, Profile}, Family, Kind, Remote, Remotes};
 use serde_json::{json, Value};
 
 pub mod matter {
@@ -160,17 +160,13 @@ impl Source {
         if profile.id != "ps3-bd-remote" || profile.transport != "bluetooth-bd-v1" {
             return Err(BAD);
         }
-        if profile
-            .image
-            .as_deref()
-            .is_some_and(|v| v != crate::input_art::HASH)
-            || profile.buttons.len() != crate::input_art::PS3.len()
-            || !crate::input_art::PS3
-                .iter()
-                .all(|(key, _, _)| profile.buttons.contains_key(*key))
+        // Every button needs a place on the shared drawing, which any plugin can fall back to.
+        let drawn = &hng_core::hub::remotes::Model::Ps3.design().keys;
+        if profile.buttons.len() != drawn.len()
+            || !drawn.iter().all(|k| profile.buttons.contains_key(k.names[0]))
         {
             return Err(Error::Validation(
-                "This input needs matching remote artwork. Update your app or check the plugin.",
+                "This plugin’s buttons don’t match this app. Update your app or check the plugin.",
             ));
         }
         self.profile = Some(profile);
@@ -200,6 +196,9 @@ pub enum Scope {
     Activity(String),
     Device(String),
 }
+
+/// A button and its centre on the remote's photo.
+pub type Spot = (&'static str, u16, u16);
 
 #[derive(Clone)]
 pub struct Draft {
@@ -302,6 +301,19 @@ impl Draft {
             || keys(&self.remote).any(|name| name == k),
             |profile| profile.buttons.contains_key(k),
         )
+    }
+    /// The plugin's own layout, if it has one for the photo this app carries.
+    pub fn layout(&self) -> Option<(&Layout, Vec<Spot>)> {
+        use crate::input_art::{HASH, SIZE};
+        let profile = self.source.profile.as_ref()?;
+        let layout = profile.layout.as_ref()?;
+        if profile.image.as_deref() != Some(HASH)
+            || SIZE.0 * u32::from(layout.height) != SIZE.1 * u32::from(layout.width)
+        {
+            return None;
+        }
+        let spots = keys(&self.remote).filter_map(|k| layout.spots.get(k).map(|&(x, y)| (k, x, y)));
+        Some((layout, spots.collect()))
     }
     pub fn dirty(&self) -> bool {
         self.before != self.map
@@ -675,10 +687,7 @@ mod tests {
     fn actual_input_profile_covers_every_button_and_only_allows_declared_names() {
         let h = demo::home();
         let mut d = draft(&h, Kind::Ps3, json!({"activities":{}}));
-        let m: Value = serde_json::from_str(include_str!(
-            "../../../../plugins/ps3-bd-remote/manifest.json"
-        ))
-        .unwrap();
+        let m = hng_core::hub::remotes::input::sample_ps3();
         let installed =
             json!({"plugins":[{"id":m["id"],"running":true,"enabled":true,"manifest":m}]});
         d.source.installed(&installed).unwrap();
@@ -689,6 +698,20 @@ mod tests {
         for k in keys(&d.remote) {
             assert!(d.allows(k), "{k}");
         }
+        assert!(d.layout().is_none());
+        let spots: serde_json::Map<_, _> = keys(&d.remote)
+            .enumerate()
+            .map(|(i, k)| (k.to_owned(), json!([i + 1, 2])))
+            .collect();
+        let profile = d.source.profile.as_mut().unwrap();
+        let mut with = hng_core::hub::remotes::input::sample_ps3();
+        with["remote_definition"]["mapper"]["layout"] =
+            json!({"width":170,"height":690,"hotspots":spots});
+        *profile = Profile::parse(&with).unwrap();
+        assert!(d.layout().is_none(), "made for another photo");
+        with["remote_definition"]["mapper"]["image"] = json!(crate::input_art::HASH);
+        d.source.profile = Profile::parse(&with);
+        assert_eq!(d.layout().unwrap().1.len(), 51);
         d.selected = "missing".into();
         assert!(d.edit(&h, Action::Stop).is_err());
         assert!(!d.dirty());
