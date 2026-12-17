@@ -118,7 +118,8 @@ static const tz_entry_t s_iana_mappings[] = {
     { "America/Chicago",            "CST6CDT,M3.2.0,M11.1.0" },
     { "America/Winnipeg",           "CST6CDT,M3.2.0,M11.1.0" },
     { "America/Denver",             "MST7MDT,M3.2.0,M11.1.0" },
-    { "America/Edmonton",           "MST7MDT,M3.2.0,M11.1.0" },
+    /* Alberta stopped changing clocks in fall 2026 and stays on UTC-6 (tzdata 2026). */
+    { "America/Edmonton",           "<-06>6" },
     { "America/Phoenix",            "MST7" },
     { "America/Los_Angeles",        "PST8PDT,M3.2.0,M11.1.0" },
     { "America/Vancouver",          "PST8PDT,M3.2.0,M11.1.0" },
