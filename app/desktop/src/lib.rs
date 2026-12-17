@@ -23,9 +23,27 @@ pub mod theme;
 // An inactive wizard window may not receive another frame after an async
 // image load. Decode the small embedded assets once, before their first paint.
 pub fn bundled_image(format: ImageFormat, bytes: &[u8]) -> Arc<gpui::RenderImage> {
+    #[cfg(not(target_os = "android"))]
+    let renderer = gpui::SvgRenderer::new(Arc::new(()));
+    // The Android build's newer GPUI renders SVG text with the app's fonts, so
+    // its renderer comes from the running app: see `use_app_svg_renderer`.
+    #[cfg(target_os = "android")]
+    let renderer = APP_SVG_RENDERER
+        .get()
+        .expect("call use_app_svg_renderer before drawing bundled artwork")
+        .clone();
     Image::from_bytes(format, bytes.to_vec())
-        .to_image_data(gpui::SvgRenderer::new(Arc::new(())))
+        .to_image_data(renderer)
         .expect("invalid bundled artwork")
+}
+
+#[cfg(target_os = "android")]
+static APP_SVG_RENDERER: std::sync::OnceLock<gpui::SvgRenderer> = std::sync::OnceLock::new();
+
+/// Keeps the app's SVG renderer for [`bundled_image`]. Call once when the app starts.
+#[cfg(target_os = "android")]
+pub fn use_app_svg_renderer(cx: &gpui::App) {
+    APP_SVG_RENDERER.get_or_init(|| cx.svg_renderer());
 }
 
 pub mod input_art {
