@@ -192,18 +192,29 @@ struct radio_default {
     size_t size;
 };
 
-static int radio_directory(void) {
-    static const char *const dirs[] = { "upper", "kernel6", "firmware" };
-    int fd = open("/overlay", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    if (fd < 0) return -1;
-    for (int i = 0; i < 3; i++) {
+static int open_path(int fd, const char *const *dirs, int n) {
+    fd = dup(fd);
+    for (int i = 0; fd >= 0 && i < n; i++) {
         int next = openat(fd, dirs[i], O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-        /* Before the first overlay boot, kernel6/ is still at the top level. */
-        if (i == 0 && next < 0 && errno == ENOENT) continue;
+        int err = errno;
         close(fd);
-        if (next < 0) return -1;
+        errno = err;
         fd = next;
     }
+    return fd;
+}
+
+static int radio_directory(void) {
+    static const char *const dirs[] = { "upper", "kernel6", "firmware" };
+    int top = open("/overlay", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (top < 0) return -1;
+    int fd = open_path(top, dirs, 3);
+    /* Before the first overlay boot (or after an interrupted move), kernel6/ is still at the
+     * top level, even when upper/ already exists. */
+    if (fd < 0 && errno == ENOENT) fd = open_path(top, dirs + 1, 2);
+    int err = errno;
+    close(top);
+    errno = err;
     return fd;
 }
 

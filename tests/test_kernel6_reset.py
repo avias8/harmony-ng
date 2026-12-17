@@ -102,6 +102,11 @@ class ResetTests(unittest.TestCase):
         (self.overlay / "upper").rmdir()
         self.assertEqual(self.reset(), {"upper/kernel6/firmware/" + NAMES[0]: self.psr})
 
+    def test_upper_exists_but_kernel6_still_at_top(self):
+        (self.fw / NAMES[0]).write_bytes(self.psr)
+        (self.overlay / "upper/kernel6").rename(self.overlay / "kernel6")
+        self.assertEqual(self.reset(), {"upper/kernel6/firmware/" + NAMES[0]: self.psr})
+
     def test_no_files_still_resets(self):
         self.fw.rmdir()
         self.assertEqual(self.reset(), {})
