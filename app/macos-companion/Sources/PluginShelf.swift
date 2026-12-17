@@ -308,7 +308,7 @@
             ? "This may delete plugin data. Devices using it must be removed first."
             : (item.plan.body.contains("sha256")
               ? "Only install plugins you trust. Source\n" + item.row.source
-              : "Use the bundled Hub plugin.")
+              : "Use the plugin already on this Hub.")
           let run = {
             Task { await refresh(item) }
             return

@@ -429,12 +429,22 @@ pub const REMOTE_AFTER_SETUP: &str =
 
 pub const PS3_READY: &str = "PS3 Blu-ray remote support is ready.";
 pub const PS3_NAME: &str = "PS3 Blu-ray remote";
-pub const PS3_PRESERVED: &str =
+const PS3_PRESERVED: &str =
     "Your Hub includes this plugin. Existing pairings and button assignments are kept.";
+const PS3_STOPPED: &str =
+    "This plugin is on your Hub but turned off. Existing pairings and button assignments are kept.";
 pub const PS3_REMOVED: &str =
-    "PS3 remote support removed. Restore it here to use your saved pairing and buttons again.";
-pub const PS3_RESTORE: &str = "Restore PS3 remote support";
-pub const PS3_ENABLE: &str = "Enable PS3 remote support";
+    "PS3 remote support removed. Add it again from Remote plugins to use your saved pairing and buttons again.";
+const PS3_RESTORE: &str = "Restore PS3 remote support";
+const PS3_ENABLE: &str = "Enable PS3 remote support";
+
+/// The button and the line above it for a PS3 remote plugin that is not running.
+pub fn ps3_activate(action: crate::BundledAction) -> (&'static str, &'static str) {
+    match action {
+        crate::BundledAction::Restore => (PS3_RESTORE, PS3_PRESERVED),
+        crate::BundledAction::Enable => (PS3_ENABLE, PS3_STOPPED),
+    }
+}
 
 pub fn remote_plugins(empty: bool) -> Message {
     Message::new(
@@ -443,8 +453,8 @@ pub fn remote_plugins(empty: bool) -> Message {
         } else {
             "Remotes that control your Hub"
         },
-        "Use Remotes to pair and test buttons. Hubs with built-in PS3 Blu-ray remote support \
-         can pair it there without a plugin.",
+        "Install a remote’s plugin here, then open Remotes to pair it and test its buttons. \
+         Older Hub firmware can pair a PS3 Blu-ray remote without a plugin.",
     )
 }
 

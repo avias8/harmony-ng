@@ -15,7 +15,7 @@ impl Change {
     fn label(self) -> &'static str {
         match self {
             Self::Install => "Install or update",
-            Self::Activate(_) => "Enable bundled plugin",
+            Self::Activate(_) => "Enable plugin",
             Self::Restart => "Reopen pairing",
             Self::Remove => "Remove plugin",
         }

@@ -11,6 +11,59 @@ pub struct Profile {
     pub image: Option<String>,
     pub buttons: BTreeMap<String, String>,
     pub steps: Vec<String>,
+    /// Where each button sits on that photo. Plugins from before this field have none.
+    pub layout: Option<Layout>,
+}
+
+/// Button centres, from the top left of a `width` × `height` canvas.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub width: u16,
+    pub height: u16,
+    pub spots: BTreeMap<String, (u16, u16)>,
+}
+
+impl Layout {
+    /// None unless it places every button once, inside the canvas.
+    fn parse(v: &Value, buttons: &BTreeMap<String, String>) -> Option<Self> {
+        let size = |v: &Value| {
+            v.as_u64()
+                .filter(|n| (1..=4096).contains(n))
+                .map(|n| n as u16)
+        };
+        let (width, height) = (size(&v["width"])?, size(&v["height"])?);
+        let raw = v["hotspots"].as_object()?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut spots = BTreeMap::new();
+        for (name, at) in raw {
+            let at = at.as_array().filter(|a| a.len() == 2)?;
+            let (x, y) = (size(&at[0])?, size(&at[1])?);
+            if !buttons.contains_key(name) || x >= width || y >= height || !seen.insert((x, y)) {
+                return None;
+            }
+            spots.insert(name.clone(), (x, y));
+        }
+        (spots.len() == buttons.len()).then_some(Self {
+            width,
+            height,
+            spots,
+        })
+    }
+}
+
+/// A made-up PS3 remote plugin for the demo and tests, with the key names of the shared drawing.
+pub fn sample_ps3() -> Value {
+    let buttons: serde_json::Map<_, _> = crate::design::ps3()
+        .keys
+        .iter()
+        .enumerate()
+        .map(|(i, k)| (format!("{i:02x}"), k.names[0].into()))
+        .collect();
+    serde_json::json!({"id":"ps3-bd-remote","kind":"remote","version":"1.1.0","name":"PS3 Blu-ray remote",
+        "description":"Use a Sony PS3 Blu-ray remote to control Harmony activities over Bluetooth.",
+        "remote_definition":{"transport":"bluetooth-bd-v1","buttons":buttons,
+            "pairing_hint":"Hold START + ENTER until the light blinks.",
+            "mapper":{"version":1,"image":"0".repeat(64),"labels":{"home":"PS","select":"Enter"}}}})
 }
 
 fn plain(v: &Value, max: usize) -> Option<&str> {
@@ -80,12 +133,14 @@ impl Profile {
         } else if let Some(hint) = def.get("pairing_hint") {
             steps.push(plain(hint, 180)?.into());
         }
+        let layout = Layout::parse(&map["layout"], &buttons);
         Some(Self {
             id,
             transport,
             image,
             buttons,
             steps,
+            layout,
         })
     }
 }
@@ -94,6 +149,47 @@ impl Profile {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn the_published_ps3_layout_places_every_button() {
+        let m = include_str!("../../../tests/fixtures/ps3-bd-remote/manifest.json");
+        let profile = Profile::parse(&serde_json::from_str(m).unwrap()).unwrap();
+        let layout = profile.layout.unwrap();
+        assert_eq!((layout.width, layout.height), (170, 690));
+        assert_eq!((profile.buttons.len(), layout.spots.len()), (51, 51));
+    }
+
+    #[test]
+    fn a_layout_must_place_every_button_once_inside_the_photo() {
+        let mut m = sample_ps3();
+        assert_eq!(Profile::parse(&m).unwrap().layout, None);
+        let names: Vec<_> = Profile::parse(&m).unwrap().buttons.into_keys().collect();
+        let spots: serde_json::Map<_, _> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.clone(), json!([5 + i, 9])))
+            .collect();
+        m["remote_definition"]["mapper"]["layout"] =
+            json!({"width":170,"height":690,"hotspots":spots});
+        let layout = Profile::parse(&m).unwrap().layout.unwrap();
+        assert_eq!((layout.width, layout.spots.len()), (170, 51));
+        for bad in [
+            json!([5, 9]),
+            json!([170, 9]),
+            json!([0, 9]),
+            json!([1.5, 9]),
+            json!([9]),
+        ] {
+            let mut m = m.clone();
+            m["remote_definition"]["mapper"]["layout"]["hotspots"][&names[1]] = bad;
+            // The plugin still works. Only its layout is ignored.
+            assert_eq!(Profile::parse(&m).unwrap().layout, None);
+        }
+        m["remote_definition"]["mapper"]["layout"]["hotspots"]
+            .as_object_mut()
+            .unwrap()
+            .remove(&names[1]);
+        assert_eq!(Profile::parse(&m).unwrap().layout, None);
+    }
     #[test]
     fn a_second_input_can_supply_setup_and_button_names_without_a_new_ui() {
         let mut m = json!({"id":"test-pad","kind":"remote","remote_definition":{

@@ -135,13 +135,13 @@ See [visual button mapping and plugin setup metadata](INPUT_MAPPER.md) and [the 
 
 A **device plugin** (`"kind": "device"`, the default) runs an executable process to control equipment. A **remote input plugin** (`"kind": "remote"`, `"platform": "any"`) is a data-only profile that lets a handset control the Hub: `entrypoint` is **forbidden** because the Hub compiles the manifest's `remote_definition` into a bounded lookup table in RAM and routes presses directly inside the Bluetooth process (`hub_btstack`). `GET /api/plugins` reports it as `running: true` without a PID.
 
-The first remote input plugin is the [PS3 Blu-ray remote](../plugins/ps3-bd-remote/manifest.json) (`ps3-bd-remote`). The Hub firmware carries no copy: it is published in the plugin catalog ([avias8/harmony-ng-plugins](https://github.com/avias8/harmony-ng-plugins/tree/main/ps3-bd-remote)) and installed like any other plugin. The manifest here is the same file; keep the two identical. Firmware from before this change compiled a copy in, advertised `"bundled": ["ps3-bd-remote"]` and installed it on first boot. A Hub updated from such firmware keeps that copy as an ordinary installed plugin, so its paired remote keeps working, and a catalog update replaces it in place. `{"bundled": ...}` installs are now refused with HTTP 400.
+The first remote input plugin is the [PS3 Blu-ray remote](https://github.com/avias8/harmony-ng-plugins/blob/main/ps3-bd-remote/manifest.json) (`ps3-bd-remote`). The Hub firmware carries no copy: it is published in the plugin catalog ([avias8/harmony-ng-plugins](https://github.com/avias8/harmony-ng-plugins/tree/main/ps3-bd-remote)) and installed like any other plugin. The tests use a copy in `tests/fixtures/ps3-bd-remote`; keep it identical to the published one. Firmware from before this change compiled a copy in, advertised `"bundled": ["ps3-bd-remote"]` and installed it on first boot. A Hub updated from such firmware keeps that copy as an ordinary installed plugin, so its paired remote keeps working, and a catalog update replaces it in place. `{"bundled": ...}` installs are now refused with HTTP 400.
 
 - **Lifecycle:** Removing or disabling the plugin stops button input, while the Hub retains the saved remote address and activity mappings (`Forget` clears registration).
 - **Capabilities:** The plugin defines the HID input report layout and up to 64 named buttons (51 for PS3). The Hub owns Bluetooth discovery, pairing, connection handling, and action dispatch (`ps3:<button>` scoped lookup when `bd_remote.scoped_mapping` is advertised). Controlling a PlayStation 3 console uses the separate PS3 host profile.
 - **Transport constraint:** Only `"transport": "bluetooth-bd-v1"` is supported today. Any plugin id may use it; one such plugin holds the Hub's BD channel at a time, and another one starts when it stops. Other handsets need reviewed Hub transport support; older firmware that expects an executable `entrypoint` refuses data-only remote archives.
 
-Example `remote_definition` structure (see [`plugins/ps3-bd-remote/manifest.json`](../plugins/ps3-bd-remote/manifest.json)):
+Example `remote_definition` structure (see [the published manifest](https://github.com/avias8/harmony-ng-plugins/blob/main/ps3-bd-remote/manifest.json)):
 
 ```json
 {
@@ -211,29 +211,13 @@ passed straight through to a PS3 device, key for key ([API.md 6.2c](API.md)).
 
 #### Remote Artwork & Image Requirements
 
-Interactive button mapping in Setup, Companion (`app/desktop`, `app/gpui-ios`), and Apple apps requires every remote input plugin to pair its `manifest.json` with a **reviewed offline product PNG** and an **`artwork.json`** hotspot map ([PS3 example](../plugins/ps3-bd-remote/artwork.json)):
+Setup, Companion and the Apple apps map a remote's buttons on its product photo. The plugin supplies the names, buttons and layout through the manifest the Hub reports; the apps carry only the photo.
 
-1. **PNG format, size & offline-only storage**:
-   - Must be a genuine PNG (valid `\x89PNG\r\n\x1a\n` signature), at most **512 KiB**.
-   - **Never sent to the Hub and never fetched from a remote URL at runtime**: `pack.py` strips images out of the Hub `.tar.gz` (which contains only `manifest.json`), while desktop and mobile builds verify and embed the PNG offline (`app/input_art_build.rs`).
-2. **Logical canvas & aspect ratio (`artwork.json`)**:
-   - Declare integer `width` and `height` in `1..=4096` (e.g., `170 × 690` for `ps3-bd-remote`).
-   - The PNG's actual pixel dimensions (from its IHDR chunk) must **exactly match** the declared aspect ratio: `png_width * height == png_height * width`.
-3. **SHA-256 image registration**:
-   - The lowercase 64-character hex SHA-256 of the PNG must match identically in two places:
-     1. `artwork.json` → `"sha256"`
-     2. `manifest.json` → `"remote_definition.mapper.image"`
-   - `plugin_mgr.c` checks `mapper.version == 1` and that `mapper.image` is a lowercase 64-character hex SHA-256 on new installs; the apps show only artwork whose digest they embed. Previously installed `1.0.0` profiles without `mapper` still use the registered offline image.
-4. **Button hotspots (`artwork.json` → `"hotspots"`)**:
-   - Keys must match the values of `remote_definition.buttons` **1:1** (exact set equality and identical count — no missing or extra button events).
-   - Each coordinate `[x, y]` is the integer button center from the upper-left corner on the logical canvas, strictly inside bounds (`0 < x < width` and `0 < y < height`), with no two buttons sharing the same `[x, y]` coordinate.
-5. **Two-artifact packaging & verification (`pack.py`)**:
-   - After editing `manifest.json`, `artwork.json`, or the PNG, run:
-     - `python plugins/ps3-bd-remote/pack.py` — validates the PNG, digest, canvas, and hotspots.
-     - `python plugins/ps3-bd-remote/pack.py --output build/output` — also builds a deterministic USTAR archive `ps3-bd-remote-<version>.tar.gz` (manifest only, prints its SHA-256), and writes the verified offline artwork bundle (`remote.png` + `artwork.json`) under `build/output/desktop/<id>/`. Pass `--image path/to/remote.png` if overriding the default PNG (`app/gpui-ios/assets/products/ps3-bd.png`).
-6. **Security & client boundary**:
-   - Remote plugins come only from the fork's own catalog (`avias8/harmony-ng-plugins`, preview branch): a community repository's remote entries are hidden, and installing a remote plugin from any other repository is refused. A local upload or a checksum-pinned URL is your own choice and still installs.
-   - Remote plugins cannot supply executable code, external image URLs, or custom write endpoints; clients own the binding namespace, actions, and save verification ([`INPUT_MAPPER.md#save-protection`](INPUT_MAPPER.md#save-protection)).
+- **Photo:** a PNG of at most 512 KiB, reviewed and built into the apps (`app/input_art_build.rs` checks its digest). It is never sent to the Hub or fetched at runtime. `mapper.image` is its lowercase SHA-256.
+- **Layout:** optional `mapper.layout` with integer `width` and `height` (`1..=4096`, in the photo's proportions) and `hotspots`, one `[x, y]` button centre per value of `remote_definition.buttons`. Centres are inside the canvas and no two are the same.
+- **Without a usable layout,** the apps show the shared drawing of the remote (`app/remotes/src/design.rs`) with the same buttons.
+- **Source:** remote plugins come only from the fork's own catalog (`avias8/harmony-ng-plugins`, preview branch). A community repository's remote entries are hidden, and installing a remote plugin from any other repository is refused. A local upload or a checksum-pinned URL is your own choice and still installs.
+- **Boundary:** plugins cannot supply executable code, image URLs or write endpoints. Clients own the binding namespace, actions and save verification ([`INPUT_MAPPER.md#save-protection`](INPUT_MAPPER.md#save-protection)).
 
 ### Plugin Package Structure
 A device plugin distribution is a compressed archive (`.tar.gz` or `.tgz`) containing:

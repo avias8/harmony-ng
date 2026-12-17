@@ -29,8 +29,9 @@ Older bridge builds may require an RF handset before they expose buttons.
   an offline adapter. Keep the desktop sources, app/input_art_build.rs,
   app/apple_library_build.rs, app/matter_targets.rs, app/remotes and the
   input-editor crate together when staging builds. No firmware schema change.
-- The build checks the registered photo digest and the artwork and event set
-  in plugins/ps3-bd-remote. A future transport needs an explicit source,
+- The build checks the registered photo's digest. The PS3 remote's name, buttons
+  and layout come from the plugin installed on the Hub. Without a layout for that
+  photo, the editor shows the shared drawing. A future transport needs an explicit source,
   identity checks, registered image and reviewed key set. Marketplace metadata
   alone cannot register it. Legacy shared Bluetooth mapping refuses a second
   Bluetooth input. Scoped mapping depends on bd_remote.scoped_mapping.

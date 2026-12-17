@@ -45,7 +45,7 @@ marketplace) plus two:
 | `unpacked_bytes` | The files' size once unpacked, for `fits` |
 | `pairing` | `"matter"` for the Matter bridge: the help shown after its install |
 
-Mac Setup and iOS pin Matter 0.3.1 and Apple TV 1.1.0 for v4. Setup requires the Hub to
+Mac Setup and iOS pin Matter 0.3.1 and Apple TV 1.1.2 for v4. Setup requires the Hub to
 report the correct platform and, for Matter, IPv6 availability. Older firmware that
 does not report these capabilities needs an update first. After installation, Setup
 checks that the Hub reports the expected enabled, compatible plugin version.
@@ -142,7 +142,7 @@ file path from `HNG_TEST_PEBBLE_PBW`. Never add the package to the repo.
 
 Published clients use `release_library`. The built-in offers come first, followed by
 community offers and then installed plugins missing from both catalogs. Each ID
-appears once. Apple TV 1.1.0 and Matter 0.3.1 remain pinned even if the fork
+appears once. Apple TV 1.1.2 and Matter 0.3.1 remain pinned even if the fork
 advertises a newer compatible preview. A newer installation stays in place.
 The general `library` function can select a preview for development. Keep that
 behavior out of release downloads and installation requests.

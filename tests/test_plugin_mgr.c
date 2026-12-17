@@ -208,7 +208,7 @@ static char *ps3_manifest(void) {
     char path[512];
     const char *tail = strstr(__FILE__, "tests/test_plugin_mgr.c");
     assert(tail);
-    snprintf(path, sizeof(path), "%.*splugins/" PS3_ID "/manifest.json", (int)(tail - __FILE__), __FILE__);
+    snprintf(path, sizeof(path), "%.*stests/fixtures/" PS3_ID "/manifest.json", (int)(tail - __FILE__), __FILE__);
     size_t len = 0;
     char *text = read_file_text_alloc(path, 32768, &len);
     assert(text);
@@ -264,9 +264,9 @@ static void test_remote_input(void) {
     assert(!plugin_mgr_is_running("other-bd-remote") && installed_field("other-bd-remote", "running") == 0);
     assert(plugin_mgr_start("other-bd-remote") == 0 && !plugin_mgr_is_running("other-bd-remote"));
     /* an update of the queued remote is no failed start: no rollback, still queued */
-    cJSON_ReplaceItemInObject(other, "version", cJSON_CreateString("1.1.1"));
+    cJSON_ReplaceItemInObject(other, "version", cJSON_CreateString("1.2.1"));
     assert(install_manifest(other, err, sizeof(err)) == 0);
-    assert(manifest_has("other-bd-remote", "1.1.1") && !plugin_mgr_is_running("other-bd-remote"));
+    assert(manifest_has("other-bd-remote", "1.2.1") && !plugin_mgr_is_running("other-bd-remote"));
     plugin_mgr_watchdog_tick();
     assert(plugin_mgr_bd_remote(owner, sizeof(owner)) && !strcmp(owner, PS3_ID));
     /* the channel frees: the watchdog gives it to the waiting remote */

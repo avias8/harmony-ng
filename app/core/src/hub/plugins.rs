@@ -13,7 +13,7 @@ pub use hng_plugins::{
     api, built_in, compare_versions, devices, fits, library, matter, missing, pair,
     release_library, same_source, shown_size, text, verified_install, Auth, BundledAction, Entry,
     Installed, Kind, Manifest, NoRoom, Offer, OnHub, Pairing, Source, State, Storage,
-    PS3_BD_REMOTE_ID, RESERVE,
+    PS3_BD_REMOTE_ID, PS3_OUTPUT_ID, RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};
