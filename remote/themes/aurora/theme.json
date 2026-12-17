@@ -3,8 +3,8 @@
   "palette": {
     "bg": "#080D1D",
     "card": "#101D37",
-    "card_sel": "#103F47",
-    "card_border": "#21434E",
+    "card_sel": "#08333E",
+    "card_border": "#6E9C9C",
     "divider": "#253553",
     "outline": "#254551",
     "text_muted": "#C1CCE8",
