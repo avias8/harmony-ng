@@ -2136,18 +2136,27 @@ static cJSON *installed_source(const char *plugin_id) {
     return src;
 }
 
-static const char *fork_format(const char *id) {
+/* The release URL pattern of a fork-reserved plugin for one platform (NULL: no such build) */
+static const char *fork_platform_format(const char *id, const char *platform) {
+    int time64 = !strcmp(platform, "v4-time64");
+    if (!time64 && strcmp(platform, "v4")) return NULL;
     if (!strcmp(id, "apple-tv"))
-        return "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin.tar.gz";
-    if (!strcmp(id, "harmony-matter"))
+        return time64 ? "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin-v4-time64.tar.gz"
+                      : "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin.tar.gz";
+    if (!strcmp(id, "harmony-matter") && !time64)
         return "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter.tar.gz";
     return NULL;
 }
 
+/* Non-NULL when the id is reserved for the fork's own releases */
+static const char *fork_format(const char *id) {
+    return fork_platform_format(id, "v4");
+}
+
 /* A pinned release works even when the marketplace is unreachable. Match the
  * actual release URL, not the homepage shared by multiple distributions. */
-static int fork_release(const char *id, const char *version, const char *url) {
-    const char *fmt = fork_format(id);
+static int fork_platform_release(const char *id, const char *platform, const char *version, const char *url) {
+    const char *fmt = fork_platform_format(id, platform);
     if (!fmt || !url || !version || strlen(version) > 32) return 0;
     const char *p = version;
     for (int i = 0; i < 3; i++) {
@@ -2159,6 +2168,11 @@ static int fork_release(const char *id, const char *version, const char *url) {
     char expected[192];
     snprintf(expected, sizeof(expected), fmt, version);
     return !*p && !strcmp(url, expected);
+}
+
+/* A release of either platform: the install's platform check refuses the wrong one */
+static int fork_release(const char *id, const char *version, const char *url) {
+    return fork_platform_release(id, "v4", version, url) || fork_platform_release(id, "v4-time64", version, url);
 }
 
 static int installed_fork(const char *id, const char *version, const cJSON *src) {
@@ -2975,9 +2989,9 @@ static int allowed_catalog_entry(const cJSON *entry) {
     const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));
     const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url"));
     const char *sha = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));
-    return repo && !strcmp(repo, HARMONY_FORK_REPO_URL) && !strcmp(manifest_platform(entry), "v4") &&
+    return repo && !strcmp(repo, HARMONY_FORK_REPO_URL) &&
            sha && strlen(sha) == 64 && strspn(sha, "0123456789abcdefABCDEF") == 64 &&
-           fork_release(id->valuestring, version, url);
+           fork_platform_release(id->valuestring, manifest_platform(entry), version, url);
 }
 
 static cJSON *read_catalog_cache(const char *cache_path) {

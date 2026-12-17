@@ -428,12 +428,21 @@ int main(void) {
         e = cJSON_Parse("{\"id\":\"harmony-matter\"}");
         assert(plugin_mgr_offer_ok(e, err, sizeof(err)) != 0 && strstr(err, "IPv6"));
         cJSON_Delete(e);
-        char list[1200];
-        snprintf(list, sizeof(list), "[%s,{\"id\":\"apple-tv\",\"repository\":\"" HARMONY_DEFAULT_REPO_URL
-                 "\"},{\"id\":\"harmony-matter\"},{\"id\":\"community\"}]", apple);
+        /* the fork's v4-time64 build is listed under its own file name, never under the v4 one */
+        const char *apple64 = "{\"id\":\"apple-tv\",\"version\":\"1.1.2\",\"platform\":\"v4-time64\","
+            "\"repository\":\"" HARMONY_FORK_REPO_URL "\","
+            "\"download_url\":\"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin-v4-time64.tar.gz\","
+            "\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}";
+        const char *apple64_wrong = "{\"id\":\"apple-tv\",\"version\":\"1.1.2\",\"platform\":\"v4-time64\","
+            "\"repository\":\"" HARMONY_FORK_REPO_URL "\","
+            "\"download_url\":\"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin.tar.gz\","
+            "\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}";
+        char list[2400];
+        snprintf(list, sizeof(list), "[%s,%s,%s,{\"id\":\"apple-tv\",\"repository\":\"" HARMONY_DEFAULT_REPO_URL
+                 "\"},{\"id\":\"harmony-matter\"},{\"id\":\"community\"}]", apple, apple64, apple64_wrong);
         write_file(RUN "/marketplace_cache.json", list, 0);
         cJSON *cat = plugin_mgr_get_marketplace_catalog(0);
-        assert(cJSON_GetArraySize(cat) == 2);
+        assert(cJSON_GetArraySize(cat) == 3);
         cJSON_Delete(cat);
         unlink(RUN "/marketplace_cache.json");
         sh("rm -rf " ROOT "/plugins/apple-tv");
