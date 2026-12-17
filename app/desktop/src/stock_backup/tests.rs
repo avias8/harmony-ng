@@ -656,6 +656,33 @@ fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
     );
 }
 
+#[test]
+fn bundled_tool_failures_keep_their_own_diagnostic() {
+    use export::temporary::{Failure, Problem};
+    let missing = missing_busybox();
+    assert!(missing.diagnostic.report().ends_with(" / Temporary(Bundle)"));
+    assert!(missing.detail.contains("Extract the whole Setup ZIP"));
+    for (failure, code) in [
+        (Failure::Failed(Problem::Storage), "Temporary(Storage)"),
+        (Failure::Failed(Problem::Backup(export::Error::Read)), "Temporary(Backup(Read))"),
+        (Failure::CleanupUnconfirmed(Problem::Probe), "CleanupUnconfirmed(Probe)"),
+        (Failure::SavedWithoutCleanup { path: "private-path".into() }, "VerifiedCleanupUnconfirmed"),
+    ] {
+        let stop = helper_problem(failure);
+        let report = stop.diagnostic.report();
+        assert!(report.ends_with(&format!(" / {code}")), "{report}");
+        assert!(!report.contains("private-path") && !stop.detail.contains("private-path"));
+        if !code.starts_with("Temporary(Backup") {
+            assert!(stop.detail.ends_with("Nothing was installed."), "{}", stop.detail);
+        }
+    }
+    // A failure inside the tool keeps the matching backup title.
+    assert_eq!(
+        helper_problem(Failure::Failed(Problem::Backup(export::Error::Changed))).title,
+        backup_problem(export::Error::Changed).title
+    );
+}
+
 #[cfg(all(debug_assertions, target_os = "macos", desktop_owner))]
 #[test]
 fn consent_and_install_stay_separate_across_window_and_display_changes() {

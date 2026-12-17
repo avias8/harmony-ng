@@ -129,11 +129,8 @@ pub(crate) enum Diagnostic {
     Export(export::Error),
     #[cfg(any(desktop_owner, all(test, unix)))]
     OwnerFiles,
-    #[cfg(desktop_owner)]
     Temporary(export::temporary::Problem),
-    #[cfg(desktop_owner)]
     CleanupUnconfirmed(export::temporary::Problem),
-    #[cfg(desktop_owner)]
     VerifiedCleanupUnconfirmed,
 }
 
@@ -160,7 +157,6 @@ impl Diagnostic {
                 Local => "Local",
             }
         }
-        #[cfg(desktop_owner)]
         fn helper_code(problem: export::temporary::Problem) -> String {
             use export::temporary::Problem::*;
             match problem {
@@ -184,11 +180,8 @@ impl Diagnostic {
             Self::Export(error) => format!("Export({})", export_code(error)),
             #[cfg(any(desktop_owner, all(test, unix)))]
             Self::OwnerFiles => "OwnerFiles".into(),
-            #[cfg(desktop_owner)]
             Self::Temporary(problem) => format!("Temporary({})", helper_code(problem)),
-            #[cfg(desktop_owner)]
             Self::CleanupUnconfirmed(problem) => format!("CleanupUnconfirmed({})", helper_code(problem)),
-            #[cfg(desktop_owner)]
             Self::VerifiedCleanupUnconfirmed => "VerifiedCleanupUnconfirmed".into(),
         };
         format!(
@@ -262,6 +255,40 @@ fn backup_problem(error: export::Error) -> Stop {
         _=>error.to_string()
     };
     Stop::new(title, detail).with_diagnostic(Diagnostic::Export(error))
+}
+
+/// The BusyBox of the extracted download, or the developer override. Never
+/// None for a complete download: [`hng_core::hub::backup::packaged_folder`]
+/// accepts a `Hub files` folder only when `tools/bin/busybox` is in it.
+#[cfg(not(desktop_owner))]
+fn bundled_busybox() -> Option<PathBuf> {
+    hng_core::hub::backup::find_stock_busybox(hng_core::hub::backup::harmony_folder().as_deref())
+}
+
+#[cfg(any(not(desktop_owner), test))]
+fn missing_busybox() -> Stop {
+    Stop::new("Setup’s backup tool is missing",
+        "This Hub’s original software can’t back up its own settings, so Setup brings a backup tool in Hub files. Extract the whole Setup ZIP into an empty folder, open Setup from there and retry. Nothing was installed.")
+        .with_diagnostic(Diagnostic::Temporary(export::temporary::Problem::Bundle))
+}
+
+/// Never continue after a temporary-tool failure, even with a verified archive.
+#[cfg(any(not(desktop_owner), test))]
+fn helper_problem(failure: export::temporary::Failure) -> Stop {
+    use export::temporary::{Failure, Problem};
+    match failure {
+        Failure::SavedWithoutCleanup { .. } => Stop::new("Backup verified • removal unconfirmed",
+            "Your settings were saved, but Setup couldn’t confirm it removed its backup tool from the Hub’s memory. Unplug the Hub for 10 seconds before retrying. Nothing was installed.")
+            .with_diagnostic(Diagnostic::VerifiedCleanupUnconfirmed),
+        Failure::CleanupUnconfirmed(problem) => Stop::new("Tool removal unconfirmed",
+            format!("{problem} A temporary file may remain in Hub memory. Unplug the Hub for 10 seconds before retrying. Nothing was installed."))
+            .with_diagnostic(Diagnostic::CleanupUnconfirmed(problem)),
+        Failure::Failed(Problem::Backup(error)) => backup_problem(error)
+            .with_diagnostic(Diagnostic::Temporary(Problem::Backup(error))),
+        Failure::Failed(problem) => Stop::new("Backup stopped",
+            format!("{problem} Check the Hub and the extracted Setup folder, then retry. Nothing was installed."))
+            .with_diagnostic(Diagnostic::Temporary(problem)),
+    }
 }
 
 #[cfg(windows)]
@@ -566,27 +593,25 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             let dir = unit.backup_dir(&private_root()?);
             #[allow(unused_mut)]
             let mut result = export::export(&mut remote, unit, &dir, &mut notify);
+            // This build opened the Hub itself, so the bundled BusyBox needs no
+            // separate consent. It must come from the extracted download.
             #[cfg(not(desktop_owner))]
             if let Err(reason) = result {
                 if reason.can_offer_temporary() {
-                    if let Some(tool) = hng_core::hub::backup::find_stock_busybox(None) {
-                        let mut temp_notify = progress_text(progress, true);
-                        match export::temporary::export_with_consent(
-                            &mut remote,
-                            unit,
-                            &dir,
-                            &tool,
-                            &mut temp_notify,
-                        ) {
-                            Ok(receipt) => {
-                                temporary = true;
-                                result = Ok(receipt);
-                            }
-                            Err(_) => {
-                                result = Err(reason);
-                            }
-                        }
-                    }
+                    let Some(tool) = bundled_busybox() else {
+                        return Err(missing_busybox());
+                    };
+                    let mut temp_notify = progress_text(progress, true);
+                    let receipt = export::temporary::export_with_consent(
+                        &mut remote,
+                        unit,
+                        &dir,
+                        &tool,
+                        &mut temp_notify,
+                    )
+                    .map_err(helper_problem)?;
+                    temporary = true;
+                    result = Ok(receipt);
                 }
             }
             (result, Some(remote))
