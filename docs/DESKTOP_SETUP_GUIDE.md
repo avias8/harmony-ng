@@ -13,11 +13,12 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 
 ## Before You Start
 
-- **Supported Hub:** Standard Harmony Hub (skins `97` and `106`) on Logitech stock firmware.
 - **Cable:** A **micro-USB data cable** plugged directly into your computer (many charging cables have no data lines; avoid unpowered hubs or monitor ports).
 - **Network:** A **2.4 GHz Wi-Fi** network (Harmony Hubs do not support 5 GHz). Your computer and Hub must be on the same local network with AP/client isolation disabled.
 - **Power:** Keep the USB cable connected and your computer awake throughout the firmware switch.
-- **Touchscreen remotes:** Harmony Companion and Smart Control pair directly after Hub setup. If you use a touchscreen remote (Elite, Ultimate, Touch, 950), check it first — touchscreens require their own Harmony-NG firmware install via **Set up a remote**.
+- **Which Hub:** Setup installs the standard Harmony Hub (model O-R0004, skins `97` and `106`) on Logitech stock firmware. The **Harmony Pro 2400 Hub** has a power-only USB port, so Setup can't do its first install: follow [Harmony Pro 2400 (Ethernet)](FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet) instead. After that you can still use Setup for your remotes: pairing goes over the network and touchscreen installs go over the remote's own USB cable.
+- **Remotes:** Find your remote in [Remotes](#remotes) before you start. Harmony Companion and Smart Control remotes just pair with the Hub after setup. **Touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, Touch, 950 and the Pro 2400 remote) need their own Harmony-NG software, installed over USB with **Set up a remote**. A touchscreen remote still on Logitech software stops working with the Hub once the Hub is converted.
+- **What you end up with:** Setup 0.61.0 installs Hub software **4.0.5**. Right after, you update the Hub to **4.0.8** from its web page ([step 7](#7-update-the-hub-to-408)).
 
 ### Launching Desktop Setup
 
@@ -79,7 +80,9 @@ Before any firmware is changed, choose whether to bring your existing Logitech c
 - **Keep my devices and activities** — imports your existing Logitech devices, IR commands, and activities automatically during deployment.
 - **Start fresh without importing devices or activities** — ideal for a second-hand Hub; leaves the old Logitech setup unused.
 
-Click **Back up settings**. In a full Setup build, Setup handles everything automatically:
+**Using a touchscreen remote?** This screen shows a **Does your remote have a touchscreen?** card. Choose **Check a remote** first and follow [Touchscreen remotes](#touchscreen-remotes-elite-ultimate-touch-950-pro-2400) to install its software before you convert the Hub. When the remote is done, the card turns green (**Harmony *model* installation verified**). If it says the remote **still runs Logitech software**, that remote won't work with the converted Hub until it gets its own install.
+
+Click **Back up settings** (it reads **Back up Hub settings** when a remote you checked still needs its install). In a full Setup build, Setup handles everything automatically:
 
 1. Creates your computer’s Ed25519 owner key (`~/.ssh/harmony_owner_ed25519`) if you don’t have one yet.
 2. If SSH is not yet enabled on the stock Hub, stages Dropbear over USB HID, arms `/tde/enable`, restarts the Hub, and waits for SSH to come up on port 22.
@@ -114,6 +117,110 @@ Once all phases succeed, Setup guides you through optional **Matter** pairing an
 
 To have the Hub select the right TV or receiver input in each activity, choose **Manage**, open **Devices** and select **Input switching** beside the device. See [Input switching](../app/desktop/README.md#input-switching).
 
+
+> [!TIP]
+> Matter and plugins can wait. If you skip them here, add them after the update in step 7, so they go onto the newer Hub software straight away.
+
+---
+
+### 7. Update the Hub to 4.0.8
+
+Setup 0.61.0 installs Hub software **4.0.5**. The current release is **4.0.8**, and the Hub installs it itself over Wi-Fi:
+
+1. On a computer or phone on the same network, open **`http://<hub-ip>:8089`** (the address Setup showed at the end, for example `http://192.168.1.50:8089`). Include `:8089`.
+2. If a **Hub Software Update Available** banner shows at the top, choose **Update Hub**. Otherwise open **System** (*Logs, update & reboot*) and find the **Software Update** card.
+3. Choose **Check for Updates**, then **Install Update** and confirm. Leave **Update Mirror URL** and **Update channel** (*Stable releases*) as they are.
+4. Keep the Hub powered. It downloads the update, checks it and restarts. The page shows **Hub Software Update** while it works and **Hub is updated and reboot complete!** when it's back.
+
+After the update the Hub's web page has a new look. From 4.0.8 on, plugins are under **Settings → Plugins**, and later software updates under **Settings → Hub → Software update**.
+
+---
+
+### 8. Update Your Plugins (Don't Reinstall Them)
+
+If you installed plugins on 4.0.5 (Matter, Apple TV, the PS3 Blu-ray remote and so on), update them after step 7 instead of removing and installing them again:
+
+- In the Hub's web page, open **Settings → Plugins** and choose **Update to v…** on each plugin that offers it. In Setup, the same button reads **Update** (**Manage a Hub → Devices → Network plugins**, or **Remote plugins** for remotes).
+- **Don't uninstall to "refresh" a plugin.** Removing Matter deletes your saved home connections, so you would pair Apple Home or Google Home again. Removing the PS3 Blu-ray remote plugin deletes its saved data.
+
+---
+
+## Remotes
+
+Pick your remote:
+
+| Remote | What to do |
+|---|---|
+| **Harmony Companion**, **Harmony Smart Control** (button remotes, no screen) | Nothing to install. [Pair it with the Hub](#pair-a-companion-or-smart-control-remote). |
+| **Touchscreen remotes**: Elite, Ultimate, Ultimate One, Ultimate Home, Touch, 950, Pro 2400 remote | Install Harmony-NG on the remote over USB, then pair it. See [Touchscreen remotes](#touchscreen-remotes-elite-ultimate-touch-950-pro-2400). |
+| **Sony PS3 Blu-ray remote** (Bluetooth) | Install the **PS3 Blu-ray remote** plugin, then pair it. See [PS3 Blu-ray remote](#ps3-blu-ray-remote). |
+
+### Open the Remotes screen
+
+All pairing happens on Setup's **Remotes** screen:
+
+1. Open Setup and choose **Manage a Hub**, then **Remotes** (*Pair remotes and test buttons*).
+2. Pick your Hub or type its address, and sign in with the Hub's **admin** account (the one you created at the end of setup). The Hub only shows its remotes to an admin.
+3. **Your remotes** lists every paired remote. Press a button on one and that button lights up on its picture, so you can check it works.
+
+You can also manage remotes from the Hub's own web page under **Remotes**.
+
+### Pair a Companion or Smart Control remote
+
+These remotes work with Harmony-NG as they are. Each side only searches for **30 seconds**, so have the remote in your hand before you start.
+
+1. On the **Remotes** screen, choose **Pair remote**. Setup asks **Pair a remote with *hub*?**
+2. Choose **Start search**. The title counts down: **Listening for a remote · 30s**.
+3. Straight away, **hold Menu and Mute together** on the remote until its light flashes rapidly. Keep it close to the Hub.
+4. When the Hub hears it, Setup shows **Remote added in slot *N*. Press a button to check it.** Press a button and watch it light up.
+
+If you see **Pairing wasn't confirmed**, wait about 30 seconds, then choose **Pair remote** and try again. It can take more than one try. Put only the remote you want into pairing mode, and if a remote already works, don't pair it again.
+
+### PS3 Blu-ray remote
+
+The Hub no longer comes with the PS3 remote built in. It's a free plugin from the plugin catalog, and it uses the Hub's Bluetooth.
+
+1. **Install the plugin.** On the **Remotes** screen choose **Add or manage remotes and devices**, then **Remote plugins**. Find **PS3 Blu-ray remote** and choose **Install**. (On the Hub's web page: **Settings → Plugins**.) The Hub downloads and installs it, which can take up to two minutes.
+2. **Pair it.** Choose **Pair remote** beside the plugin, or **Pair** on the **Pair a PS3 Blu-ray remote** card on the Remotes screen.
+3. **Hold START and ENTER** on the PS3 remote together until its light blinks, and keep holding while **The Hub is looking for the remote…**. It looks for about ten seconds.
+4. When it says **The PS3 remote is paired**, press a key to see it light up.
+
+If it says **The Hub did not find the remote**, keep the remote close to the Hub and try again. If it says **Bluetooth is off on the Hub**, turn Bluetooth on from the Hub web page's **Bluetooth** page first.
+
+### Touchscreen remotes (Elite, Ultimate, Touch, 950, Pro 2400)
+
+A touchscreen remote runs its own software, so it needs Harmony-NG installed on it before it works with a Harmony-NG Hub. You can do this before converting the Hub (Setup suggests it, see step 4) or any time after. Setup works on one remote at a time.
+
+> [!IMPORTANT]
+> Setup marks converting a remote from Logitech software as **unverified**. It has been done on a real Elite, but not yet on every model. The first step changes the remote **before a backup is possible**. If you depend on this remote and have no other way to control your Hub, wait, and keep the remote and the Hub on Logitech software for now.
+
+**What you need:** the remote **charged**, a **micro-USB data cable** plugged straight into the computer (not the charging dock, not a USB hub), and about 15 minutes. Keep the computer awake.
+
+1. **Start.** On Setup's start screen choose **Set up a remote** (*Install or update touchscreen remotes over USB*), or **Check a remote** on the Hub install screen. Take the remote off its dock and connect it. Setup shows **Set up a touchscreen remote**; choose **Check remote**.
+2. **Convert it (Logitech remotes only).** Setup asks **Convert your Harmony *model*?** This switches the remote from Logitech USB mode to USB network access so Setup can install. Choose **Convert and continue** and don't unplug the cable. The remote restarts once and then **stays on the Harmony logo** until the install finishes. That's expected: don't reset it or convert it again.
+3. **If Setup asks for an address** (*Give the remote's USB connection an address* or *The remote switched over. One step left on this computer*), the remote's USB connection needs a fixed address on this computer only. Setup shows these steps and an **Open Network settings** button. On Windows:
+   1. Open **Settings → Network & internet → Ethernet** and choose the remote's connection. It's usually called **USB Ethernet/RNDIS Gadget**.
+   2. Next to **IP assignment**, choose **Edit**, then **Manual**, and turn on **IPv4**.
+   3. Enter IP address **192.168.2.2** and subnet mask **255.255.255.0** (or prefix length 24). Leave Gateway and DNS empty and choose **Save**.
+   4. Back in Setup, choose **Check again**. Your Wi-Fi and other connections are not changed.
+4. **Back up and install.** Setup asks **Install Harmony-NG on your *model*?** Choose **Back up and install**. Setup saves and verifies a backup of the remote on your computer first, then installs and restarts the remote (**Installing remote software**). Leave Setup open and the cable connected.
+5. **Done.** Setup shows **Harmony *model* is ready** and **Backup saved on this computer**. On Windows the backup is in `%LOCALAPPDATA%\Harmony-NG\Backups\Remotes`; keep that folder private. You can unplug the remote now.
+6. **Pair it with the Hub.** Choose **Test buttons**, or **Choose a Hub** if you started from **Set up a remote**, to reach the [Remotes screen](#open-the-remotes-screen). If pressing a button already lights it up, you're done. Otherwise:
+   1. Choose **Pair remote**. Keep the remote close to the Hub.
+   2. On the remote, open **Settings → System → RF Pairing & Link** and select **Start Pairing to Hub**.
+   3. Within a few seconds, choose **Start search** in Setup.
+   4. Wait for **Remote added in slot *N***, then press a button to check it.
+
+   Both the remote and the Hub only search for **30 seconds**, so they have to overlap. It often takes a few tries: if you see **Pairing wasn't confirmed**, wait about 30 seconds and start both sides again.
+
+To update a touchscreen that already runs Harmony-NG later, use the same **Set up a remote** steps. Setup skips the conversion and asks **Update your Harmony *model*?** instead, and the existing pairing usually keeps working.
+
+If the Remotes screen shows **Check your *model*** with *Each touchscreen remote needs its own Harmony-NG firmware to work*, wake the remote so the Hub can check again. If it still runs Logitech software, it needs the install above.
+
+### Unpair a remote
+
+On the **Remotes** screen, uncheck **Listening** on the remote's card and confirm. The Hub stops listening to it until you pair it again.
+
 ---
 
 ## Pure-Rust CLI Alternative (`hng`)
@@ -137,4 +244,8 @@ hng hub deploy <HUB_IP>                   # Deploy Harmony-NG + import Logitech 
 - **Hub not detected on USB:** Wait 30–60 seconds after plugging in, try a known-good micro-USB **data** cable, plug directly into the computer (not a USB hub), and close any running Logitech Harmony software.
 - **Wi-Fi won’t connect:** Confirm the network is **2.4 GHz** (not 5 GHz-only or WPA3-only) and double-check password case sensitivity.
 - **Hub unreachable on LAN after Wi-Fi connects:** Ensure your computer and Hub are on the same subnet and that router **AP/client isolation** or guest-network isolation is turned off.
+- **Can't open the Hub's web page:** Include the port: `http://<hub-ip>:8089`.
+- **Remote pairing keeps failing:** Each search lasts 30 seconds on both sides. Start the remote and Setup within a few seconds of each other, keep the remote near the Hub, and wait about 30 seconds between tries. If Setup says *The slot is occupied or an update is running*, check the remote list first.
+- **Touchscreen remote not found on Windows:** Setup may say Windows has no working network driver for it. Open **Device Manager**; the remote may show under **Other devices** or under **Ports (COM & LPT)** as a **USB Serial Device**. Update its driver to **USB Ethernet/RNDIS Gadget**, then choose **Check again**.
+- **"Another network is using the remote's address":** The remote uses a private `192.168.2.x` USB network. If your modem, router or VPN also uses `192.168.2.x`, turn off Wi-Fi, unplug Ethernet or disconnect the VPN while the remote is plugged in, then check again. The remote install doesn't need the internet.
 - **Returning to stock firmware:** Open Setup → **Manage a Hub → Recovery** (or `hng hub rollback` / `hng hub restore-stock`) using the partition and settings backups saved during installation.
