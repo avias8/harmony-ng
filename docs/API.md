@@ -630,20 +630,7 @@ and sends a goodbye (TTL 0) on a clean stop.
   | `topic` | MQTT base topic, only when `mqtt=1` |
   | `legacy` | `1` when the Logitech protocol shim (1.12) is enabled, else `0` |
   | `name` | raw `hub_name`, for display |
-  | `ram_mb` | optional display estimate, exactly `32` or `64` (see 1.2) |
-
-Accept only a single exact `ram_mb=32` or `ram_mb=64` TXT item in a fresh Hub reply.
-Duplicates, malformed values and expired announcements provide no hint.
-Use a maximum age of 60 seconds, respecting shorter lifetimes. The optional
-item costs 10 bytes including its length. The Hub omits it for unknown totals.
-No free RAM, swap, or detailed diagnostics are broadcast.
-
-Use the current signed-in `mem_total_kb` measurement first. A present but invalid or
-out-of-range measurement means unknown. When absent, prefer a fresh hint, then the
-last confirmed estimate for this same `hub_id`, then a single signed-in administrator
-fallback for older firmware. Otherwise show “RAM unknown”. Never infer the unit from
-a name or address, write this cache to disk, or use RAM to choose access, a package,
-or update compatibility. The browser uses connected data only.
+  | `ram_mb` | optional, last: exactly `32` or `64`, the class of `mem_total_kb` (1.2); left out when the total is unknown or outside both bands. Like every field here it goes to everyone on the network, without a login |
 
 ### 1.12 Logitech protocol compatibility (port 8088, SSDP)
 With `legacy_enabled` on (capability flag `legacy`), `hub_daemon` speaks the stock Logitech Hub
