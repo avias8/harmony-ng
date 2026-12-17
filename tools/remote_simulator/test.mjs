@@ -52,6 +52,7 @@ const { call, request, send, end } = await client()
 async function trace(model, pages) {
   const start = await call('start', { ...config, model, options: { ...config.options, pages } })
   const { session_id } = start
+  const grouped = start.build.flags.some((arg) => arg.endsWith('/remote_layouts.c'))
   const checkpoints = [],
     steps = []
   const op = async (k, a = {}) => {
@@ -110,14 +111,15 @@ async function trace(model, pages) {
   s = await advance(300)
   assert.equal(s.device, 0)
   await snap('denon')
-  assert.equal((await input(tap(120, 82))).emitted.length, 0)
+  // The flat browser shows PowerOn where the grouped layout has a heading.
+  assert.equal((await input(tap(120, grouped ? 82 : 54))).emitted.length, 0)
   s = await input({ type: 'swipe', x: 120, y: 240, to_x: 120, to_y: 68, duration_ms: 600 })
   assert.equal(s.emitted.length, 0)
   s = await advance(1500)
   assert(s.scroll_px > 0)
   await snap('scrolled')
   // Use the scrolled row's native fixture coordinate.
-  s = await input(tap(120, Math.max(40, 462 - s.scroll_px)))
+  s = await input(tap(120, (grouped ? 462 : 429) - s.scroll_px))
   assert.deepEqual(
     s.emitted.map((e) => [e.kind, e.id, e.index, e.label]),
     [['device', '101', 8, 'Input Media Player']],

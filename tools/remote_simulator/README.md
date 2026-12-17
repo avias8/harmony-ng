@@ -7,11 +7,11 @@ Local firmware lab for the [simulator brief](../../docs/REMOTE_SIMULATOR.md). Wo
 From this directory, use Node 24 or newer, Git, tar and Docker with Linux containers and the local image `emscripten/emsdk:6.0.13`. The stdio adapter also needs a recent Rust toolchain with Cargo.lock dependencies cached. No npm install is required to run the simulator. On Windows the Rust MSVC toolchain needs the C++ build tools. The same commands work in a Linux shell with `./target/debug/hng-sim-mcp` as the executable.
 
 ```sh
-node build.mjs ../.. m2 0bfcfd6d103c40a595a8b7a15f5e1f8df8074b03
+node build.mjs ../.. m2 HEAD
 cargo build --offline --locked
 ```
 
-Run these once per fresh checkout. If the pinned commit isn't in a shallow clone, use `node build.mjs ../.. m2` to read the current tree instead. Each ID under ignored `builds/` is immutable after success. For another trusted checkout including uncommitted changes use `node build.mjs "/path/to/checkout" candidate`. Append a Git revision to build from its archive instead. Only the simulator output tree receives files. The Docker build disables networking, mounts the selected inputs read-only, compiles the native CLI reference and packages all three themes from vendored sources. Archive snapshots stay in the ignored build directory. Restart the service after building, then select the new ID. A firmware API change may require an adapter change. A failed build has no manifest and is never silently substituted.
+Run these once per fresh checkout. Use `node build.mjs ../.. m2` to include uncommitted firmware changes. Each ID under ignored `builds/` is immutable after success. For another trusted checkout including uncommitted changes use `node build.mjs "/path/to/checkout" candidate`. Append a Git revision to build from its archive instead. Only the simulator output tree receives files. The Docker build disables networking, mounts the selected inputs read-only, compiles the native CLI reference and packages all three themes from vendored sources. Archive snapshots stay in the ignored build directory. Restart the service after building, then select the new ID. A firmware API change may require an adapter change. A failed build has no manifest and is never silently substituted.
 
 | Task | Command from this directory |
 | --- | --- |
@@ -68,6 +68,8 @@ The five-activity JSON and CSS shells are synthetic project fixtures under the r
 The separate [cosim test](cosim/run.py) runs the m2 remote worker, repository CC2544 mock router, Hub RF receive and dispatch threads, and host daemon in dry-run mode. The read-only container has loopback only, disposable tmpfs and no host devices. A Unix socket is passed directly to the RF worker. The supervisor polls the daemon for settled activity and asks its RF encoder to return that ID. The remote checks the reply before releasing modeled switch completion. This test is deliberately separate from the deterministic service.
 
 ### Coverage limits
+
+Firmware with a blocking transition loop renders into a bounded queue using a private refresh clock. Host ticks present those frames and allow interruption. This models timing and interruption on that firmware. Revisions with a transition tick use it directly. Command grouping is available only on builds with device layout tables.
 
 - Key positions and Ultimate Star/Home behavior are provisional. Back is a simulator shortcut outside the physical key map. Shell fit is approximate. Capture supports LCD and visible surfaces only.
 - Equipment and switch timing are simplified. Input noise, panel behavior, ARM pacing, haptics and RF reliability require separate hardware validation. No physical results are inferred.

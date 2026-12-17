@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "hng-sim-mcp": {
-      "command": "E:/Harmony Workspace/harmony-ng-simulator/tools/remote_simulator/target/debug/hng-sim-mcp.exe",
+      "command": "/absolute/path/to/harmony-ng/tools/remote_simulator/target/debug/hng-sim-mcp",
       "args": []
     }
   }

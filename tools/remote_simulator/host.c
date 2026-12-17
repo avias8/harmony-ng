@@ -10,7 +10,9 @@
 #include "remote_power.h"
 #include "remote_rf.h"
 #include "remote_present.h"
+#if __has_include("device_layouts.h")
 #include "device_layouts.h"
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -37,7 +39,43 @@ time_t sim_time(time_t *out) {
 }
 int sim_no_device(const char *p, int flags, ...) { return -1; }
 bool fb_can_animate(void) { return flip; }
+#ifdef SIM_BLOCKING_TRANSITIONS
+/* Older firmware runs the entire animation inside transition_play(). Run that
+ * loop against a private refresh clock, then present its frames on host ticks.
+ * Restore the displayed buffer before any interruption or new render. */
+static uint16_t queued[16][FB_WIDTH * FB_HEIGHT];
+static unsigned next_frame, frame_count, motion_ms;
+void sim_run_motion(transition_t t);
+uint64_t sim_motion_ms(void) { return motion_ms; }
+bool sim_collect(const uint16_t *frame, bool wait) {
+    if (frame_count >= 16) abort();
+    memcpy(queued[frame_count++], frame, sizeof(panel));
+    motion_ms += 28;
+    return true;
+}
+static bool transition_active(void) { return next_frame < frame_count; }
+static void transition_tick(void) {
+    if (!transition_active()) return;
+    if (fail_pan) {
+        fail_pan = flip = false;
+        next_frame = frame_count - 1;
+    }
+    memcpy(panel, queued[next_frame++], sizeof(panel));
+    memcpy(g_backbuffer, panel, sizeof(panel));
+    serial++;
+}
+void transition_play(transition_t t) {
+    next_frame = frame_count = motion_ms = 0;
+    sim_run_motion(t);
+    transition_tick();
+}
+static void ui_press_begin(void) {}
+static void ui_press_cancel(void) {}
+#endif
 bool fb_present(const uint16_t *frame, bool wait) {
+#ifdef SIM_BLOCKING_TRANSITIONS
+    frame_count = next_frame = 0;
+#endif
     if (wait && fail_pan) { flip = fail_pan = false; return false; }
     memcpy(panel, frame, sizeof(panel));
     serial++;
@@ -108,6 +146,7 @@ API void setup(const char *theme,const char *layout,const char *size,const char 
     render_options_t o={.root="/r",.view="activities",.theme=theme,.layout=layout,
         .font_size=size,.minutes=930,.battery=82,.language=lang};
     render_load(&o);
+#if __has_include("device_layouts.h")
     /* The virtual Hub selects the firmware's own AVR layout and command groups. */
     for(int l=0;l<dl_layout_count;l++) {
         if(strcmp(dl_layouts[l].id,"avr")) continue;
@@ -118,6 +157,7 @@ API void setup(const char *theme,const char *layout,const char *size,const char 
         }
         g_rf_dev_cmds_gen++;
     }
+#endif
     render_screen();
 }
 API void inject(int kind,int value) {
@@ -126,7 +166,11 @@ API void inject(int kind,int value) {
         case 1: drop=value; break;
         case 2: fail_pan=value; break;
         case 3: g_battery_info.percent=value; break;
-        case 4: g_screen_on=value; transition_reset(); break;
+        case 4:
+#ifdef SIM_BLOCKING_TRANSITIONS
+            next_frame=frame_count=0;
+#endif
+            g_screen_on=value; transition_reset(); break;
         case 5: g_battery_info.charging=value; break;
         case 6: latency=value; return;
     }
@@ -240,6 +284,10 @@ int main(void) { return 0; }
 /* Test oracle for the first frame of an interrupted Back transition. */
 API int matches_pop(const uint16_t *from,const uint16_t *to) {
     static uint16_t expected[FB_WIDTH * FB_HEIGHT];
+#ifdef SIM_BLOCKING_TRANSITIONS
+    transition_compose(TRANSITION_POP,from,to,expected,0);
+#else
     transition_compose(TRANSITION_POP,from,to,expected,transition_progress(TRANSITION_POP,12));
+#endif
     return !memcmp(panel,expected,sizeof(panel));
 }
