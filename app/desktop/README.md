@@ -4,7 +4,7 @@ Windows Setup guides owners through Hub installation without a terminal.
 It is written in Rust with [GPUI](https://gpui.rs/).
 
 > [!NOTE]
-> **Unified `0.60.0` Setup & Companion:** Windows, macOS, and Linux builds now share `hub_login` (`1–63` `[A-Za-z0-9_.@+-]` usernames including email addresses, Password Manager AutoFill URLs, and **Recover your Hub → Reset Hub web UI sign-in over SSH**). See [`harmony-ng-0.60.0-preview.2`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.60.0-preview.2) for the universal macOS (`arm64` + `x86_64`) Setup `0.60.0` and GPUI Companion `0.60.0` preview.
+> **Unified `0.61.0` Setup & Companion:** Windows, macOS, and Linux builds now share `hub_login` (`1–63` `[A-Za-z0-9_.@+-]` usernames including email addresses, Password Manager AutoFill URLs, and **Recover your Hub → Reset Hub web UI sign-in over SSH**). See [`harmony-ng-0.61.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.61.0-preview.1) for the universal macOS (`arm64` + `x86_64`) Setup `0.61.0` and GPUI Companion `0.61.0` preview, both notarized.
 
 <a id="save-a-logitech-settings-copy-in-setup-050"></a>
 
@@ -74,10 +74,10 @@ sign in, manage remembered devices or forget a local account. Read the
 [client integration notes](../../docs/MAC_HUB_ACCOUNT_HANDOFF.md). These additions
 are separate from the published preview.
 
-**Published `0.60.0` Windows, Mac, and Linux Setup builds are unified end-to-end builds** (see the [Desktop Setup Walkthrough](../../docs/DESKTOP_SETUP_GUIDE.md)): they support factory/stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. CI [owner-setup builds](WINDOWS_RELEASE.md) (`--features owner-setup`) continue to require an existing owner key over SSH.
+**Published `0.61.0` Windows, Mac, and Linux Setup builds are unified end-to-end builds** (see the [Desktop Setup Walkthrough](../../docs/DESKTOP_SETUP_GUIDE.md)): they support factory/stock Logitech Hubs over USB (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. CI [owner-setup builds](WINDOWS_RELEASE.md) (`--features owner-setup`) continue to require an existing owner key over SSH.
 
 **Mac Setup is experimental.** The original upgrade-only Apple Preview
-does not poll USB. [Universal build 12](../../README.md#windows--mac-setup) is the full unified end-to-end build for standard Hubs on Logitech firmware (skins 97 and 106), replacing the earlier owner-only build 11.
+does not poll USB. [Universal build 15](../../README.md#windows--mac-setup) is the full unified end-to-end build for standard Hubs on Logitech firmware (skins 97 and 106), replacing the earlier owner-only build 11.
 System Report can show a Hub even when another program has its HID interface
 open. Close other Harmony tools and use one direct USB data cable.
 
