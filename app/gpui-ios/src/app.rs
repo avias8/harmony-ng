@@ -1582,13 +1582,19 @@ impl HngApp {
 
     /// An error under a form or on a screen, with Copy for the problem kept with it.
     fn error_row(&self, text: String, cx: &mut Context<Self>) -> Div {
+        // The message wraps between the icon and Copy and is clipped to its column: TestFlight
+        // build 19 painted it on one line past the screen's edge.
         div()
+            .children(crate::platform_actions::control(&text, crate::platform_actions::Control::Text))
             .flex()
             .items_start()
             .gap_2()
-            .child(div().flex_1().min_w_0().child(ui::error_text(text)))
+            .text_size(px(size::BODY))
+            .text_color(theme::error())
+            .child(div().flex_none().pt_0p5().child(ui::icon("alert", 18., theme::error())))
+            .child(div().flex_1().min_w_0().overflow_hidden().child(text))
             .when_some(self.problems.latest().cloned(), |d, p| {
-                d.child(copy_chip("copy-error").child("Copy").on_click(
+                d.child(copy_chip("copy-error").text_color(theme::text()).child("Copy").on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_problem(&p, cx)),
                 ))
             })
@@ -3778,6 +3784,10 @@ fn row_text(title: impl Into<SharedString>, detail: impl Into<SharedString>) -> 
 
 /// A small pill button: Copy, Copy report, Clear.
 fn copy_chip(id: &'static str) -> Stateful<Div> {
+    copy_chip_id(id)
+}
+
+fn copy_chip_id(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()

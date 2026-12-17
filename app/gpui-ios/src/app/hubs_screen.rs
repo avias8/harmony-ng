@@ -105,6 +105,8 @@ pub struct HubsState {
     updated_to: Option<String>,
     /// A button that asks for a second tap ("update", "forget"), and when the first came.
     confirm: Option<(&'static str, Instant)>,
+    /// A saved Hub whose Remove was tapped once, and when.
+    removing: Option<(String, Instant)>,
     /// The Hub's plugins, checked when the page opens: whether to offer "Add Matter support".
     /// `None` while unknown, or when the Hub's plugins cannot be listed.
     matter: Option<MatterOnHub>,
@@ -145,6 +147,7 @@ impl HubsState {
             started: None,
             updated_to: None,
             confirm: None,
+            removing: None,
             matter: None,
             work: Vec::new(),
             follow: None,
@@ -163,6 +166,10 @@ impl HubsState {
 
     fn confirming(&self, what: &str) -> bool {
         matches!(self.confirm, Some((w, at)) if w == what && at.elapsed() < CONFIRM_WINDOW)
+    }
+
+    fn removing(&self, origin: &str) -> bool {
+        matches!(&self.removing, Some((o, at)) if o == origin && at.elapsed() < CONFIRM_WINDOW)
     }
 }
 
@@ -261,6 +268,26 @@ impl HngApp {
         }
     }
 
+    /// The first tap asks; the second takes the Hub off this phone's list, with its sign-in.
+    /// For a Hub that moved to a new address, or one that is gone.
+    fn remove_saved_hub(&mut self, origin: String, cx: &mut Context<Self>) {
+        if !self.hubs.removing(&origin) {
+            self.hubs.removing = Some((origin, Instant::now()));
+            // the button reads as before once the second tap may no longer come
+            self.hubs.probes.push(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(CONFIRM_WINDOW).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            }));
+            return cx.notify();
+        }
+        self.hubs.removing = None;
+        self.hubs.saved.retain(|h| h.origin != origin);
+        self.hubs.looks.remove(&origin);
+        self.picker_memory.forget(&origin);
+        cx.background_spawn(async move { store::remove_hub(&origin) }).detach();
+        cx.notify();
+    }
+
     /// Where a Hub that let the phone in goes.
     pub(super) fn hub_opened(&mut self, cx: &mut Context<Self>) {
         match std::mem::take(&mut self.hubs.after_open) {
@@ -353,6 +380,11 @@ impl HngApp {
         let address = store::shown_address(&hub.origin);
         let saved = self.hubs.saved.iter().any(|h| h.origin == hub.origin);
         let ram = self.picker_memory.label(&hub.origin, saved, &self.found, Instant::now());
+        // A saved Hub that does not answer can be taken off the list: it may have moved.
+        let removable = saved && matches!(look, Look::Away | Look::Unchecked);
+        let removing = self.hubs.removing(&hub.origin);
+        let remove_origin = hub.origin.clone();
+        let remove_label = format!("Remove {}", hub.name);
         ui::hub_panel(tint)
             .id(id)
             .children(android_node(&format!("{}, {state}, {ram}", hub.name), AndroidRole::Button))
@@ -385,6 +417,20 @@ impl HngApp {
                     )
                     .when(address != hub.name, |d| {
                         d.child(ui::subtitle(address).truncate())
+                    })
+                    .when(removable, |d| {
+                        d.child(
+                            div().flex().pt_2().child(
+                                super::copy_chip_id(("remove-hub", id.1))
+                                    .children(android_node(&remove_label, AndroidRole::Button))
+                                    .when(removing, |c| c.text_color(theme::error()))
+                                    .child(if removing { "Tap again to remove" } else { "Remove" })
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.remove_saved_hub(remove_origin.clone(), cx)
+                                    })),
+                            ),
+                        )
                     }),
             )
             .child(ui::hub_art(100.))
