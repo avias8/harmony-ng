@@ -35,10 +35,9 @@
  * the same file system), the staged root file system included.
  *
  * Factory reset: with /cache/kernel6/factory-reset present (rc.sh sets it when the Pair button is
- * held at boot) the data partition is erased before anything is mounted from it. The stock
- * firmware's PSKEY files (kernel6/firmware) are put back: they are in no image, and without them
- * the Bluetooth chip never starts again (#602).
+ * held at boot) erase the data partition and restore only the stock CSR8811 PSR files.
  */
+#define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -61,11 +60,6 @@
 #define RESCUE_BUSYBOX "/cache/kernel6/busybox"
 #define RC "/cache/kernel6/rc.sh"
 #define RESET_FLAG "/cache/kernel6/factory-reset"
-/* the CSR8811 PSKEY files of the stock firmware (/lib/firmware points there), and where they are
- * kept in RAM while a factory reset erases the data partition */
-#define PSKEY_DIR "/overlay/upper/kernel6/firmware"
-#define PSKEY_DIR_OLD "/overlay/kernel6/firmware"   /* before the first boot moved it to upper/ */
-#define PSKEY_KEEP "/tmp/pskeys-keep"
 #define PENDING_ROOT "/cache/kernel6/rootfs.sqfs"
 /* what tools/install_kernel6.py puts for /cache while the cache partition is still separate (a
  * stock Hub, or one on the old layout): moved into cache/ at the next boot */
@@ -182,63 +176,6 @@ static void merge_into(const char *from, const char *to) {
     if (rmdir(from) != 0) msg("left behind:", from, errno);
 }
 
-/* Copies one file whole: written under another name first, so a cut copy never has the real one.
- * 0 when it is there. */
-static int copy_file(const char *from, const char *to) {
-    char buf[4096], part[520];
-    ssize_t n = -1;
-    int in = open(from, O_RDONLY), out, ok;
-    if (in < 0) return -1;
-    snprintf(part, sizeof(part), "%s.new", to);
-    out = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    ok = out >= 0;
-    while (ok && (n = read(in, buf, sizeof(buf))) > 0) ok = write(out, buf, n) == n;
-    ok = ok && n == 0;
-    if (out >= 0 && close(out) != 0) ok = 0;
-    close(in);
-    if (ok && rename(part, to) == 0) return 0;
-    msg("cannot copy", from, errno);
-    unlink(part);
-    return -1;
-}
-
-/* Copies the PSKEY files (*.psr) of one folder into another; returns how many */
-static int copy_pskeys(const char *from, const char *to) {
-    char a[512], b[512];
-    struct dirent *e;
-    int count = 0;
-    DIR *d = opendir(from);
-    if (!d) return 0;
-    while ((e = readdir(d))) {
-        size_t len = strlen(e->d_name);
-        if (len < 5 || strcmp(e->d_name + len - 4, ".psr") != 0) continue;
-        mkdir(to, 0755);
-        snprintf(a, sizeof(a), "%s/%s", from, e->d_name);
-        snprintf(b, sizeof(b), "%s/%s", to, e->d_name);
-        if (copy_file(a, b) == 0) count++;
-    }
-    closedir(d);
-    return count;
-}
-
-/* A factory reset: wipe() erases and mounts the data partition again (0 when it is mounted), the
- * PSKEY files of dir (else of old_dir) are in RAM (keep) meanwhile and go back into dir, which
- * is made again with its parent folders. */
-static void reset_keeping_pskeys(const char *dir, const char *old_dir, const char *keep, int (*wipe)(void)) {
-    char path[256];
-    int kept = copy_pskeys(dir, keep);
-    if (kept == 0) kept = copy_pskeys(old_dir, keep);
-    if (wipe() != 0 || kept == 0) return;
-    for (size_t i = 1; dir[i] && i < sizeof(path); i++) {
-        if (dir[i] != '/') continue;
-        snprintf(path, sizeof(path), "%.*s", (int)i, dir);
-        mkdir(path, 0755);
-    }
-    if (copy_pskeys(keep, dir) != kept)
-        msg("factory reset:", "not every Bluetooth PSKEY file could be kept", 0);
-    sync();
-}
-
 /* the data partition on /overlay, its cache/ bound on /cache */
 static int mount_flash(void) {
     if (mnt("mtd:data", "/overlay", "jffs2", 0, NULL) != 0) return -1;
@@ -246,12 +183,133 @@ static int mount_flash(void) {
     return mnt("/overlay/cache", "/cache", NULL, MS_BIND, NULL);
 }
 
-static int wipe_data(void) {
+/* The stock installer copies only these radio defaults into the writable layer.
+ * They aren't in the squashfs. Keep them in RAM across a full erase, never the
+ * runtime PSKEYs (which include the Hub address) or any pairing/config files. */
+struct radio_default {
+    const char *name;
+    char *data;
+    size_t size;
+};
+
+static int radio_directory(void) {
+    static const char *const dirs[] = { "upper", "kernel6", "firmware" };
+    int fd = open("/overlay", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0) return -1;
+    for (int i = 0; i < 3; i++) {
+        int next = openat(fd, dirs[i], O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        /* Before the first overlay boot, kernel6/ is still at the top level. */
+        if (i == 0 && next < 0 && errno == ENOENT) continue;
+        close(fd);
+        if (next < 0) return -1;
+        fd = next;
+    }
+    return fd;
+}
+
+/* Flash I/O may return a short count. Never accept a truncated settings file. */
+static int radio_io(int fd, char *data, size_t size, int writing) {
+    while (size) {
+        ssize_t n = writing ? write(fd, data, size) : read(fd, data, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        size -= n;
+        data += n;
+    }
+    return 0;
+}
+
+static void save_radio_default(int dir, struct radio_default *file) {
+    struct stat st;
+    /* Reject links, device nodes, empty and oversized files. Stock files are
+     * about 8-11 KiB. A missing or invalid file must never block a reset. */
+    if (fstatat(dir, file->name, &st, AT_SYMLINK_NOFOLLOW) != 0 ||
+        !S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_size < 1 || st.st_size > 32768) {
+        msg("factory reset: missing or invalid", file->name, 0);
+        return;
+    }
+    int fd = openat(dir, file->name, O_RDONLY | O_NOFOLLOW);
+    size_t n = st.st_size;
+    char *data = malloc(n + 1);
+    if (fd >= 0 && data && radio_io(fd, data, n, 0) == 0) {
+        data[n] = 0;
+        /* Only PSR text with a setting, never a NUL-containing binary. */
+        if (!memchr(data, 0, n) && (data[0] == '&' || strstr(data, "\n&")) && strchr(data, '=')) {
+            file->data = data;
+            file->size = n;
+            close(fd);
+            return;
+        }
+    }
+    msg("factory reset: cannot save", file->name, 0);
+    if (fd >= 0) close(fd);
+    free(data);
+}
+
+static void restore_radio_default(int dir, const struct radio_default *file) {
+    int fd = openat(dir, ".psr.tmp", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+    if (fd < 0) {
+        msg("factory reset: cannot create", file->name, errno);
+        return;
+    }
+    int ok = radio_io(fd, file->data, file->size, 1) == 0 && fsync(fd) == 0;
+    if (close(fd) != 0) ok = 0;
+    if (!ok || renameat(dir, ".psr.tmp", dir, file->name) != 0) {
+        msg("factory reset: cannot restore", file->name, errno);
+        unlinkat(dir, ".psr.tmp", 0);
+    }
+}
+
+static void factory_reset(void) {
+    struct radio_default files[] = {
+        { .name = "csr8811-a06.psr" },
+        { .name = "csr8811-a08.psr" },
+        { .name = "csr8811-a08-pb1.psr" },
+    };
+    const int count = sizeof(files) / sizeof(files[0]);
+    int dir = radio_directory();
+    if (dir >= 0) {
+        for (int i = 0; i < count; i++) save_radio_default(dir, &files[i]);
+        close(dir);
+    } else {
+        msg("factory reset: no Bluetooth defaults", "", errno);
+    }
+
     msg("factory reset:", "erasing the data partition", 0);
-    umount("/cache");
-    umount("/overlay");
-    erase_mtd("data", 0);
-    return mount_flash();
+    if (umount("/cache") != 0) {
+        msg("factory reset: cannot unmount", "/cache", errno);
+        goto done;
+    }
+    if (umount("/overlay") != 0) {
+        msg("factory reset: cannot unmount", "/overlay", errno);
+        mnt("/overlay/cache", "/cache", NULL, MS_BIND, NULL);
+        goto done;
+    }
+    int erased = erase_mtd("data", 0);
+    if (mount_flash() != 0 || erased != 0) {
+        msg("factory reset: flash reset failed", "", 0);
+        goto done;
+    }
+    int saved = 0;
+    for (int i = 0; i < count; i++) saved += files[i].data != NULL;
+    if (!saved) goto done;
+    /* Fresh upper layer only. Never write through a pre-existing path. */
+    if (mkdir("/overlay/upper", 0755) != 0 || mkdir("/overlay/upper/kernel6", 0755) != 0 ||
+        mkdir("/overlay/upper/kernel6/firmware", 0755) != 0) {
+        msg("factory reset: cannot recreate Bluetooth directory", "", errno);
+        goto done;
+    }
+    dir = radio_directory();
+    if (dir < 0) {
+        msg("factory reset: cannot reopen Bluetooth directory", "", errno);
+        goto done;
+    }
+    for (int i = 0; i < count; i++)
+        if (files[i].data) restore_radio_default(dir, &files[i]);
+    close(dir);
+    sync();
+done:
+    for (int i = 0; i < count; i++) free(files[i].data);
 }
 
 /* the root partition holds a squashfs with XZ compression (ours, not the stock LZMA root) */
@@ -550,8 +608,7 @@ int main(void) {
         merge_into(CACHE_IMPORT, "/overlay/cache");
         sync();
     }
-    if (access(RESET_FLAG, F_OK) == 0)
-        reset_keeping_pskeys(PSKEY_DIR, PSKEY_DIR_OLD, PSKEY_KEEP, wipe_data);
+    if (access(RESET_FLAG, F_OK) == 0) factory_reset();
 
 #ifdef HARMONY_RECOVERY_SERIAL
     /* recovery build (RAM boot over U-Boot): keep the serial console, Bluetooth stays off it */

@@ -13,7 +13,10 @@ import {
   proposedInput,
   proposeInputs,
   saveRequest,
+  inputCount,
+  inputTarget,
   withDeviceInput,
+  withInputTarget,
 } from './draft';
 import { commandStep, delayStep, switchedStep } from './sequence';
 
@@ -176,6 +179,45 @@ describe('inputs', () => {
 
     expect(filled).toBe(1);
     expect(startSequence).toEqual([commandStep('6', 'Scene'), commandStep('1', 'InputGame')]);
+  });
+});
+
+describe('input switching targets', () => {
+  const switching: Device = {
+    ...tv,
+    inputSwitching: { mode: 'direct', inputs: ['InputHdmi1', 'InputHdmi2'], stepDelayMs: 250 },
+  };
+
+  it('replace the input step and are kept with the rest of the activity', () => {
+    const draft = draftFromActivity(stored);
+    const next = withInputTarget(draft, switching, 'InputHdmi2');
+    expect(inputTarget(next, switching)).toBe('InputHdmi2');
+    expect(next.startSequence.some((step) => step.command === 'InputHdmi1')).toBe(false);
+    expect(saveRequest(next)).toMatchObject({ inputTargets: { '3': 'InputHdmi2' } });
+    expect(inputCount(next, [switching, receiver])).toEqual({ set: 1, total: 2 });
+
+    const cleared = withInputTarget(next, switching, null);
+    expect(inputTarget(cleared, switching)).toBeNull();
+    expect(saveRequest(cleared)).toMatchObject({ inputTargets: {} });
+  });
+
+  it('drop the targets of devices the activity no longer has', () => {
+    const draft = {
+      ...draftFromActivity(stored),
+      rest: { inputTargets: { '3': 'InputHdmi1', '99': 'Game' } },
+    };
+    expect(draft.deviceIds).toContain('3');
+    expect(draft.deviceIds).not.toContain('99');
+    const next = withInputTarget(draft, switching, 'InputHdmi2');
+    expect(saveRequest(next)).toMatchObject({ inputTargets: { '3': 'InputHdmi2' } });
+    expect(Object.keys(next.rest['inputTargets'] as object)).toEqual(['3']);
+  });
+
+  it('are never proposed as input steps', () => {
+    const draft = { ...newDraft([]), deviceIds: ['3', '1'] };
+    expect(proposeInputs(draft, [switching, receiver]).startSequence).toEqual([
+      commandStep('1', 'InputTVAudio'),
+    ]);
   });
 });
 

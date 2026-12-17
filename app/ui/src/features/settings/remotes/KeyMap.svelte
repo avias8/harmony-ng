@@ -1,17 +1,21 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { loadRemoteRenderer } from '../../../lib/services/remote-renderer';
   import type {
     Activity,
+    ButtonEvent,
     Device,
+    InstalledPlugin,
     RemoteKeyBinding,
     RemoteSlotConfig,
     RemoteSlotMap,
     RfSlot,
   } from '../../../lib/services/types';
   import BindingEditor from './BindingEditor.svelte';
+  import { isMatter, matterOffer } from './matter';
   import {
     holdsOnly,
     inheritedBinding,
@@ -43,6 +47,7 @@
     type ScreenListKind,
   } from './button-map';
   import KeyPanel, { SOURCE_LABELS } from './KeyPanel.svelte';
+  import { LivePress } from './live-press.svelte';
   import PadSection from './PadSection.svelte';
   import PresetSheet from './PresetSheet.svelte';
   import { numbersDevice, presetBinding, type PresetChange, type PresetKind } from './presets';
@@ -51,9 +56,12 @@
   import ScreenButtonList from './ScreenButtonList.svelte';
   import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
   import {
+    DRAWINGS,
+    GESTURE_PAD,
     isHeadless,
     KEYBOARD,
     keyName,
+    NUMBER_PAD,
     PHYSICAL_NAV_KEYS,
     physicalNavOn,
     remoteModel,
@@ -62,7 +70,8 @@
   /**
    * The keys of one slot's map in a context (an activity, Off, a device or a key layer): the
    * remote's picture, the selected key, its editor and the presets. Edits change `map` only; the
-   * page saves it.
+   * page saves it. A key pressed on the physical remote lights in the picture and, when no editor
+   * is open, becomes the selected key.
    */
   interface Props {
     map: RemoteSlotMap;
@@ -74,6 +83,10 @@
     loadRenderer?: typeof loadRemoteRenderer;
     /** The activity the map opens on; the Off context by default. */
     activityId?: string;
+    /** The Hub's last button event (docs/API.md 10.13). */
+    button?: ButtonEvent | null;
+    /** The Hub's plugins, for the Matter bridge's state; empty when they could not be read. */
+    plugins?: readonly Partial<InstalledPlugin>[];
   }
 
   let {
@@ -85,7 +98,13 @@
     http,
     loadRenderer,
     activityId = $bindable(OFF_ID),
+    button = null,
+    plugins = [],
   }: Props = $props();
+
+  /** A Matter device's buttons are picked as Matter buttons, never as a device's commands. */
+  const controlled = $derived(devices.filter((device) => !isMatter(device)));
+  const matter = $derived(matterOffer(devices, plugins));
 
   let scope = $state<MappingScope>('activity');
   let deviceId = $state('');
@@ -116,13 +135,35 @@
     return scope === 'activity' && activityId !== OFF_ID ? { scope, activityId } : null;
   });
 
+  const live = new LivePress(untrack(() => button));
+  onDestroy(() => live.dispose());
+  /** Every key the pictures draw, to match the Hub's key names to. */
+  const drawnKeys = $derived(
+    [DRAWINGS[model], NUMBER_PAD, GESTURE_PAD, KEYBOARD].flatMap((pad) =>
+      pad.keys.map((key) => key.id),
+    ),
+  );
+  const slotNumber = $derived(remote?.slot);
+  let shownSlot: number | undefined;
+  $effect(() => {
+    if (slotNumber !== shownSlot) untrack(() => live.reset());
+    shownSlot = slotNumber;
+  });
+  $effect(() => {
+    const event = button;
+    untrack(() => {
+      const key = live.take(event, slotNumber, drawnKeys);
+      if (key !== null && editing === null && preset === null) selected = key;
+    });
+  });
+
   // A remote without a screen browses no device: its keys use the activity maps only.
   $effect(() => {
     if (screenless && scope === 'device') scope = 'activity';
   });
   $effect(() => {
-    if (!devices.some((device) => String(device.id) === deviceId)) {
-      deviceId = String(devices[0]?.id ?? '');
+    if (!controlled.some((device) => String(device.id) === deviceId)) {
+      deviceId = String(controlled[0]?.id ?? '');
     }
   });
   $effect(() => {
@@ -224,7 +265,7 @@
   bind:deviceId
   bind:layer
   activities={startableActivities(activities)}
-  devices={[...devices]}
+  devices={[...controlled]}
   {layerNames}
   {screenless}
   oncreatelayer={createLayer}
@@ -254,6 +295,10 @@
   {/if}
 </div>
 
+<p class="live" aria-live="polite">
+  {live.last ? t('remote_map.live_last', { key: keyName(live.last) }) : t('remote_map.live_hint')}
+</p>
+
 <div class="columns">
   <RemoteKeysView
     {model}
@@ -262,6 +307,7 @@
     keys={keyState}
     {selected}
     onselect={select}
+    pressed={live.pressed}
     gesturesMissing={remote?.active === true && remote.gestures !== true}
     numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
     numpadDisabled={Boolean(activityOption('numpadDisabled'))}
@@ -284,6 +330,7 @@
         keys={keyState}
         {selected}
         onselect={select}
+        pressed={live.pressed}
       />
     </div>
   {/if}
@@ -302,9 +349,9 @@
       <ScreenButtonList
         bind:map
         at={screenAt}
-        {devices}
+        devices={controlled}
         {names}
-        deviceId={newButtonDevice(activityId, activities, devices)}
+        deviceId={newButtonDevice(activityId, activities, controlled)}
         onmultipress={screenAt.scope === 'activity'
           ? (index) =>
               (editing = {
@@ -348,13 +395,14 @@
       : null}
     {scope}
     {screenless}
-    devices={[...devices]}
+    devices={[...controlled]}
     {activities}
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
     inherited={inherited?.binding ?? null}
     {none}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
+    {matter}
     onapply={apply}
     onclose={() => (editing = null)}
   />
@@ -367,7 +415,7 @@
     own={keyMapOf(map, at)}
     fixedDevice={scope === 'device' ? deviceId : null}
     initialDevice={String(
-      (preset === 'numbers' ? numbersDevice(devices) : undefined)?.id ?? devices[0]?.id ?? '',
+      (preset === 'numbers' ? numbersDevice(controlled) : undefined)?.id ?? controlled[0]?.id ?? '',
     )}
     onapply={applyPreset}
     onclose={() => (preset = null)}
@@ -409,6 +457,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .live {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
   }
 
   .error {

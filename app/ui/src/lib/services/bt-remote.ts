@@ -38,3 +38,12 @@ export function getBtRemoteMap(http: BtRemoteHttp): Promise<BtRemoteMap> {
 export function saveBtRemoteMap(http: BtRemoteHttp, map: BtRemoteMap): Promise<unknown> {
   return http.post('/api/remote-mapping-save', map);
 }
+
+/**
+ * Registers the Sony BD Remote (the PlayStation 3's remote) as an input, or forgets it
+ * (docs/API.md 6.2b). A pairing looks for it for about 10 s; `bd_remote` of the status says how
+ * it went. 409: its profile plugin (ps3-bd-remote) is not running; 404 or 501: an older Hub.
+ */
+export function bdRemoteAction(http: BtRemoteHttp, action: 'pair' | 'forget'): Promise<unknown> {
+  return http.post('/api/bt-bd-remote', { action });
+}

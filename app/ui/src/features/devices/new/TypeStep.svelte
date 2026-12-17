@@ -173,6 +173,9 @@
 <section class="section">
   <SectionLabel id="other-ways-label" label={t('device_new.other_ways')} />
   <ListGroup labelledby="other-ways-label">
+    <ListRow title={t('pair.find')} subtitle={t('pair.intro')} href="#/devices/new/network" chevron>
+      {#snippet leading()}{@render tile(KINDS.HTTP.paths)}{/snippet}
+    </ListRow>
     <ListRow
       title={t('device_new.from_template')}
       subtitle={t('device_new.from_template_help')}

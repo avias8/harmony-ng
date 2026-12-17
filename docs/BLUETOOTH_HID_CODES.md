@@ -72,6 +72,8 @@ Used for directional navigation, text input, Enter, and system shortcuts.
 | **4** | `HID:07:0021` | **9** | `HID:07:0026` |
 
 ### Built-in Key Names
+
+Use `keyboardhome` for keyboard Home (07:004A). The `home` name still sends Android Home (0C:0223).
 A command of a Bluetooth device that has no usable `HID:` code is sent by its name. The Hub knows the names below (upper and lower case are the same, except for single letters). A name that is not in the list sends nothing.
 
 | Command name | Sent as |
@@ -227,4 +229,39 @@ in `/data/harmony/bt_host_profiles`: `<addr> <paired pages> [<pages on>]`, for e
 For the usage definitions of the two pages the Hub sends (Keyboard `07` and Consumer `0C`, in the ranges given at the top) and of all other pages, consult the official standard:
 - [USB Implementers Forum: HID Usage Tables v1.5](https://usb.org/document-library/hid-usage-tables-15)
 
+## Bluetooth after reset
 
+The Linux 6.18 initramfs keeps only the Hub's stock CSR8811 defaults during a Pair-button
+reset. At boot Harmony-NG selects A06, A08, or A08-PB1 (A08 on board revision 00.40)
+and adds the local address in RAM. Pair devices again after setup. The firmware contains
+no Logitech settings files. If the log reports a missing file, use Setup with that Hub's
+original installation backup as described in [First install](FIRST_INSTALL_HUB.md).
+
+### Reset verification on 2026-12-16
+
+On a 64 MB Hub over powered USB, the test used the installed 4.0.2 kernel sources
+with the 4.0.6 initramfs reset code. All 91 modules matched the existing root file
+system. After a backup and verified kernel write, the test set the same reset flag
+that holding Pair sets and rebooted. The data partition was wiped. All three PSR
+files matched the original SHA-256 hashes. After installing only the owner SSH key
+and the 4.0.5 runtime, the A08 file loaded, HCI reached WORKING and pairing mode
+opened. A new host paired successfully on the second window (status 0x00).
+BTstack saved its link key and reported a connected HID host. No PSR or saved
+pairing was copied back from the backup.
+
+After a second backup, the same Hub received the full 4.0.6 build
+(`09d8a6ae5`). The owner held Pair while reconnecting USB and released it
+when the LED flashed red rapidly. The Hub came back over USB in about two
+minutes. The reset cleared the old application, configuration and SSH keys.
+After installing only the owner SSH public key, we verified that the kernel
+and root filesystem matched the build and that all three PSRs matched the
+backup by SHA-256. These checks ran before redeploying the application.
+
+After a fresh deployment of the 4.0.6 application, the Hub loaded
+`csr8811-a08.psr` automatically. BTstack reached `WORKING` and reported
+zero saved pairings. After one failed authentication attempt, a Windows PC
+paired over Classic Bluetooth (status `0x00`). BTstack saved a new link key
+and logged a connected HID host. Windows also reported the connection.
+The Bluetooth recovery action was never needed.
+
+The reset has not been tested on a 32 MB Hub.

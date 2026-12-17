@@ -108,69 +108,9 @@ await t.check('new UI: the lists of a refused device delete read in Italian, nam
   ni18n.setLanguage('en');
 });
 
-// ---- legacy web UI (android-app/)
-const li18n = await import('../android-app/src/i18n.js');
-const len = li18n.TRANSLATIONS.en;
-
-await t.check('legacy UI: the lists of a refused device delete read in Italian, names shown as typed', async () => {
-  await li18n.setLanguage('it');
-  const { deviceUsersText } = await import('../android-app/src/app/decision_dialogs.js');
-  const text = deviceUsersText(USERS_409);
-  assert.equal(text.split(ODD_NAME).length - 1, 4, `a name is not shown as typed:\n${text}`);
-  const left = leftovers(text.split(ODD_NAME).join(''), len, li18n.TRANSLATIONS.it);
-  assert.deepEqual(left, [], `still English: ${left.join(' | ')}`);
-  li18n.setLanguage('en');
-});
-
-await t.check('legacy UI: a token owner holding "$&" is shown as typed', async () => {
-  await li18n.setLanguage('de');
-  const { showTokenOwners } = await import('../android-app/src/app/app_auth_users.js');
-  const list = document.createElement('div');
-  const row = document.createElement('div');
-  const meta = document.createElement('div');
-  meta.className = 'mini muted';
-  const del = document.createElement('button');
-  del.className = 'btn-del-pat';
-  del.setAttribute('data-id', 't1');
-  row.append(meta, del);
-  list.appendChild(row);
-  showTokenOwners(list, [{ id: 't1', owner: ODD_NAME }]);
-  assert.ok(meta.textContent.includes(ODD_NAME), meta.textContent);
-  li18n.setLanguage('en');
-});
-
 const BT_IDS = ['btStatusBadge', 'btHostDesc', 'btDevicesList', 'btTargetHostSelect', 'btSaveDeviceSelect',
   'btPairTargetDev', 'btStatusPid', 'btStatusBackend', 'btStatusTargetName', 'btStatusTargetAddr',
   'btStatusHostState', 'btStatusHostDetail', 'btStatusRemoteState', 'btStatusRemoteAddr', 'btPairToggleBtn'];
-
-await t.check('legacy UI Bluetooth page: status and host rows read in German', async () => {
-  quiet();
-  const { HarmonyApp } = await import('../android-app/src/app.js');
-  loud();
-  await li18n.setLanguage('de');
-  const section = document.createElement('section');
-  section.id = 'view-bluetooth';
-  for (const id of BT_IDS) {
-    const e = document.createElement(id.endsWith('Select') || id === 'btPairTargetDev' ? 'select' : 'div');
-    e.id = id;
-    section.appendChild(e);
-  }
-  body.appendChild(section);
-  const app = new HarmonyApp();
-  app.inventory = { devices: [{ id: '2', name: 'Shield TV', type: 'BT', bdaddr: '00:11:22:33:44:01' }] };
-  quiet();
-  await app.loadBtView(HUB['/api/bt-status']);
-  await tick(5);
-  loud();
-  const text = shownText(section);
-  assert.ok(text.includes('00:11:22:33:44:03'), 'host rows not drawn');
-  assert.ok(!/\bundefined\b/.test(text), 'a text shows "undefined"');
-  assert.ok(!/\{[a-z_]+\}/.test(text), 'a text shows an unfilled {placeholder}');
-  const left = leftovers(text, len, li18n.TRANSLATIONS.de);
-  assert.deepEqual(left, [], `still English: ${left.slice(0, 6).join(' | ')}`);
-  section.remove();
-  li18n.setLanguage('en');
-});
 
 t.finish();
 // the legacy app object keeps its reconnect and health timers running: end here

@@ -14,10 +14,8 @@ own mock root (port 9100, clients bound to 127.0.0.2).
  6  a changed web UI file is served in its new version without a restart
  7  a changed index.html drops the cached files of the web UI before it (a deploy of a new UI
     without a restart: the old hashed bundles are never asked for again and would keep their
-    cache slots); app/index.html, the new app's page, too
- 8  the new app is served at /app/: /app and an address with a folder below /app/ are sent there
-    (its files are relative), an address under /app/ with no file name opens its page, / keeps the
-    legacy web UI, and a Hub without the app does not answer /app/ with the legacy page
+    cache slots)
+ 8  Old app URLs redirect to the Svelte root
 """
 
 import json
@@ -228,36 +226,26 @@ def test_index_change_drops_the_cache(page):
 
 
 def test_app_route():
-    print("[-] 8  the new app is served at /app/, the legacy web UI at /")
+    print("[-] 8  Svelte at / and redirects for old links")
     with HubHarness(port=PORT, host=HOST, extra_data_files={}) as hub:
         www = os.path.join(hub.data_dir, "www")
-        os.makedirs(os.path.join(www, "app", "assets"), exist_ok=True)
-        for gz in ("index.html.gz", "app/index.html.gz"):
-            if os.path.exists(os.path.join(www, gz)):
-                os.unlink(os.path.join(www, gz))
+        os.makedirs(os.path.join(www, "assets"), exist_ok=True)
+        if os.path.exists(os.path.join(www, "index.html.gz")):
+            os.unlink(os.path.join(www, "index.html.gz"))
         with open(os.path.join(www, "index.html"), "w") as f:
-            f.write("<html>legacy</html>")
-        with open(os.path.join(www, "app", "assets", "index-app.js"), "w") as f:
+            f.write("<html>Svelte</html>")
+        with open(os.path.join(www, "assets", "index-app.js"), "w") as f:
             f.write("console.log('app bundle');")
-        for path in ("/app", "/app/a/b/", "/app//"):
+        for path in ("/app", "/app/", "/app/settings", "/app/a/b/", "/app/index.html", "/app/assets/app.js"):
             status, hdrs, _ = request("GET", path)
-            check(status.startswith("HTTP/1.1 301") and hdrs.get("location") == "/app/",
-                  "%s is sent to /app/" % path, repr((status, hdrs.get("location"))))
-        status, _, body = request("GET", "/app/")
-        check(b"legacy" not in body, "a Hub without the app does not answer /app/ with the legacy page",
-              repr((status, body[:40])))
-        with open(os.path.join(www, "app", "index.html"), "w") as f:
-            f.write("<html>new app</html>")
-        for path in ("/app/", "/app/settings"):
+            check(status.startswith("HTTP/1.1 301") and hdrs.get("location") == "/",
+                  "%s redirects to /" % path, repr((status, hdrs.get("location"))))
+        for path in ("/", "/settings", "/apple"):
             status, _, body = request("GET", path)
-            check(status.startswith("HTTP/1.1 200") and b"new app" in body, "%s opens the app's page" % path,
-                  repr((status, body[:40])))
-        _, hdrs, body = request("GET", "/app/assets/index-app.js")
+            check(status.startswith("HTTP/1.1 200") and b"Svelte" in body, path, repr(body[:40]))
+        _, hdrs, body = request("GET", "/assets/index-app.js")
         check(b"app bundle" in body and "immutable" in hdrs.get("cache-control", ""),
-              "the app's bundle is served, kept by the browser", repr((hdrs.get("cache-control"), body[:40])))
-        for path in ("/", "/settings"):
-            _, _, body = request("GET", path)
-            check(b"legacy" in body, "%s keeps the legacy page" % path, repr(body[:40]))
+              "the app bundle is cacheable", repr(body[:40]))
 
 
 def main():
@@ -267,7 +255,6 @@ def main():
     test_reason_and_403()
     test_static_cache()
     test_index_change_drops_the_cache("index.html")
-    test_index_change_drops_the_cache("app/index.html")
     test_app_route()
     if failed:
         print("[-] %d check(s) failed" % failed)

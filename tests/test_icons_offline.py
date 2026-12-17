@@ -122,7 +122,7 @@ class FromBackup(unittest.TestCase):
             calls.append((fw_path, out_dir, archive_path, android_sync))
             return 1
 
-        for extra in (["--android"], ["--out-dir", str(self.tmp / "loose")]):
+        for extra in (["--out-dir", str(self.tmp / "loose")],):
             calls.clear()
             argv = ["harmony_firmware.py", "extract-icons", "--archive", str(archive), *extra]
             with patch.object(fw, "REPO_DIR", hub), patch.object(sys, "argv", argv), \

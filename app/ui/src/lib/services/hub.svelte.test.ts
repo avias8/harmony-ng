@@ -14,6 +14,7 @@ import {
 import { deviceStateEventFixture } from '../../test/fixtures/deviceState';
 import { irCaptureFixture, irReceivedFixture } from '../../test/fixtures/ir';
 import { mqttStatusDisabledFixture, mqttStatusFixture } from '../../test/fixtures/mqttStatus';
+import { pairSessionEventFixture } from '../../test/fixtures/pairSession';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
 import { sleepTimerStartedFixture } from '../../test/fixtures/sleepTimer';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
@@ -165,6 +166,9 @@ describe('HubStore', () => {
     expect(store.isTransitioning).toBe(false);
     // The new state invalidates the previous step progress (legacy client behaviour).
     expect(store.activityProgress).toBeNull();
+
+    socket.message({ ...pairSessionEventFixture, seq: 51 });
+    expect(store.pairSession?.stage).toBe('pin_required');
   });
 
   it('keeps the last state of each type when another type arrives', () => {
@@ -185,6 +189,24 @@ describe('HubStore', () => {
     expect(store.rfStatus?.paired).toBe(true);
     expect(store.mqttStatus?.connected).toBe(true);
     expect(store.activityState?.state).toBe(1);
+  });
+
+  it('holds file reloads through editing and delivers every changed file on blur', () => {
+    vi.useFakeTimers();
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    socket.message({ ...configChangedFixture, seq: 43 });
+    socket.message({ ...configChangedMultipleFixture, seq: 44 });
+    expect(store.configChanged).toBeNull();
+    field.remove();
+    vi.advanceTimersByTime(150);
+    expect(store.configChanged?.files).toEqual(['devices', 'activities', 'settings', 'remote_map']);
   });
 
   it('counts the config_changed events that named each file', () => {

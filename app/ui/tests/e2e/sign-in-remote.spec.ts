@@ -213,7 +213,7 @@ test('signs in, starts an activity and sends a key', async ({ page }) => {
     timeout: 15_000,
   });
 
-  await page.getByRole('button', { name: 'Power Off' }).click();
+  await page.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
 
   // Sign out from Settings: the card comes back.

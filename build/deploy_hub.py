@@ -33,8 +33,7 @@ for _hk_dir in (pathlib.Path(__file__).resolve().parent, pathlib.Path(__file__).
         break
 import ssh_hostkeys  # noqa: E402
 
-# The new app's folder under the web root, served at /app/ (build_webui.APP_WWW; a release bundle
-# has no build_webui.py)
+# Also recognize older bundles so upgrades can remove the former preview directory.
 APP_WWW = "app"
 # The web UI's folders on the Hub, under /cache/www: their files' hashes are read before the upload
 # and the folders are made readable after it
@@ -177,7 +176,6 @@ class HubDeployer:
         hub_host: str,
         hub_user: str = "root",
         ssh_key: str | None = None,
-        ui_choice: str = "legacy",
         webui_only: bool = False,
         reboot_hub: bool = False,
         dry_run: bool = False,
@@ -193,7 +191,6 @@ class HubDeployer:
         self.hub_host = hub_host
         self.hub_user = hub_user
         self.ssh_key = ssh_key or find_default_ssh_key()
-        self.ui_choice = "legacy" if ui_choice in ("legacy", "old", "android-app") else "new"
         self.webui_only = webui_only
         self.reboot_hub = reboot_hub
         self.dry_run = dry_run
@@ -557,8 +554,7 @@ class HubDeployer:
         return next((p for p in (self.bin_dir / "busybox", base / "tools" / "bin" / "busybox") if p.is_file()), None)
 
     def purge_obsolete_assets(self) -> None:
-        """Remove the Hub's web UI assets, the legacy UI's and the new app's, that the build being
-        deployed no longer has."""
+        """Remove assets absent from this build, including old preview bundles."""
         for assets in ("assets", f"{APP_WWW}/assets"):
             remote_assets_res = self.run_ssh(
                 f"for f in /cache/www/{assets}/*; do [ -f \"$f\" ] && echo \"${{f##*/}}\"; done; true")
@@ -572,26 +568,19 @@ class HubDeployer:
                         self.run_ssh(f"rm -f '/cache/www/{assets}/{r_file}' 2>/dev/null || true")
 
     def build_web(self) -> bool:
-        """In the source repository, build the web UI into payload/www before anything on the Hub
-        changes: a failed build stops the deploy with the Hub as it was, its services running. The
-        new app (www/app) only warns when it fails: the legacy web UI is the default, and a web UI
-        deployed without the app removes the Hub's (deploy_webui_files). False when the web UI
-        build failed."""
-        if self.www_dir != self.repo_root / "payload" / "www" or not (self.repo_root / "frontend").is_dir():
+        """A failed Svelte build stops deployment before any changes on the Hub."""
+        ui_src_dir = self.repo_root / "app" / "ui"
+        if self.www_dir != self.repo_root / "payload" / "www" or not ui_src_dir.is_dir():
             return True
         if self.dry_run:
-            print(f"    [dry-run] would build web UI ({self.ui_choice}) first; comparison below uses files currently in payload/www")
+            print(f"    [dry-run] would build web UI (Svelte) first; comparison below uses files currently in payload/www")
             return True
-        ui_src_dir = self.repo_root / ("android-app" if self.ui_choice == "legacy" else "frontend")
         # One copy of the build steps for build_webui.py and this tool (same folder)
         sys.path.insert(0, str(self.script_dir))
         import build_webui
         if not build_webui.build_ui(ui_src_dir, self.www_dir, self.repo_root):
             print("[-] WebUI build failed. Nothing was changed on the Hub.", file=sys.stderr)
             return False
-        if not build_webui.build_app(self.www_dir, self.repo_root):
-            print("[!] The new app (app/ui) was not built (see above): the web UI is deployed without it, "
-                  "and the Hub's /app/ is removed.", file=sys.stderr)
         return True
 
     def switch_to_kernel6(self, install_tool: pathlib.Path) -> bool:
@@ -620,17 +609,16 @@ class HubDeployer:
         held, as before this order); after that the old page has no bundle until a deploy gets
         through, and the output says so."""
         if not (self.www_dir / APP_WWW).is_dir():
-            # the app comes whole with the web UI (update.sh's step E too): a web UI without it, an
-            # older build or a failed app build, leaves no app older or newer than it at /app/
+            # Reclaim the old preview on small Hubs before uploading the root bundle.
             if self.dry_run:
-                print(f"    -> Would remove the new app (/cache/www/{APP_WWW}): this web UI has none")
+                print(f"    -> Would remove the obsolete /cache/www/{APP_WWW} preview")
             else:
-                print(f"    [-] Removing the new app (/cache/www/{APP_WWW}): this web UI has none")
+                print(f"    [-] Removing the obsolete /cache/www/{APP_WWW} preview")
                 self.run_ssh(f"rm -rf /cache/www/{APP_WWW} 2>/dev/null || true")
         files = sorted(
             (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
             key=lambda w: w.relative_to(self.www_dir).as_posix())
-        # the legacy UI's page and the new app's (www/app): each names the bundle uploaded first
+        # Upload each index last, including the second page in older release bundles.
         is_page = lambda w: w.parent in (self.www_dir, self.www_dir / APP_WWW) and w.name.startswith("index.html")
         remote = lambda w: f"/cache/www/{w.relative_to(self.www_dir).as_posix()}"
         purged = False
@@ -1460,7 +1448,7 @@ class HubDeployer:
             self.query_remote_hashes(f"{www_dir_paths('/*')} /cache/icons.tar.gz")
 
         # 4. Deploy WebUI to /cache/www/ (built before the Hub was touched: build_web)
-        print(f"[4/5] Syncing WebUI ({self.ui_choice}) to /cache/www/ (MD5 check)...")
+        print(f"[4/5] Syncing WebUI (Svelte) to /cache/www/ (MD5 check)...")
         if not self.dry_run:
             self.run_ssh(
                 "mkdir -p /cache/www/assets 2>/dev/null; rm -rf /cache/www/assets/icons 2>/dev/null; "
@@ -1560,14 +1548,6 @@ def main() -> None:
     parser.add_argument("--host", "-H", dest="flag_host", help="Harmony Hub IP or hostname (alternative)")
     parser.add_argument("--user", default="root", help="SSH username (default: root)")
     parser.add_argument("--key", "-k", help="Path to SSH private key")
-    parser.add_argument(
-        "--ui",
-        choices=["legacy", "new", "v3", "frontend", "old", "android-app"],
-        default="legacy",
-        help="Choice of Web UI: 'legacy' (android-app) or 'new' (frontend v3) (default: legacy)",
-    )
-    parser.add_argument("--ui-legacy", "--legacy-ui", "--old-ui", action="store_true", help="Alias for --ui=legacy")
-    parser.add_argument("--ui-new", "--new-ui", action="store_true", help="Alias for --ui=new")
     parser.add_argument("--webui-only", "--ui-only", action="store_true", help="Deploy Web UI assets only to /cache/www (no service restart: served at once)")
     parser.add_argument("--reboot", action="store_true", help="Reboot Hub safely after deployment (default: hot restart)")
     parser.add_argument("--dry-run", "-n", action="store_true", help="Read Hub state and report changes without modifying Hub")
@@ -1602,19 +1582,10 @@ def main() -> None:
     if args.reset_host_key:
         ssh_hostkeys.reset_host(target_host)
 
-    ui_choice = "legacy"
-    if args.ui_new:
-        ui_choice = "new"
-    elif args.ui_legacy:
-        ui_choice = "legacy"
-    else:
-        ui_choice = args.ui
-
     deployer = HubDeployer(
         hub_host=target_host,
         hub_user=args.user,
         ssh_key=args.key,
-        ui_choice=ui_choice,
         webui_only=args.webui_only,
         reboot_hub=args.reboot,
         dry_run=args.dry_run,

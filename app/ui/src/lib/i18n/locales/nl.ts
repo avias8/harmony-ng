@@ -1,6 +1,60 @@
 import type { Catalog } from './en';
 
 const nl: Catalog = {
+  pair: {
+    old_hub:
+      'Deze Hub kan het netwerk nog niet doorzoeken: voeg het apparaat toe en gebruik de knop Koppelen.',
+    title: 'Netwerkapparaat toevoegen',
+    failed: 'Koppelen mislukt',
+    started_by: 'Gestart vanaf {who}',
+    intro:
+      'De Hub zoekt op je netwerk naar apparaten die een geïnstalleerde plug-in kan bedienen, zoals een Apple TV of een Roku.',
+    search: 'Netwerk doorzoeken',
+    searching: 'Netwerk wordt doorzocht...',
+    none: 'Geen apparaten gevonden. Is de plug-in geïnstalleerd en staat het apparaat aan?',
+    search_again: 'Opnieuw zoeken',
+    pick: 'Kies het apparaat om te koppelen:',
+    already: 'al toegevoegd als {name}',
+    connecting: 'Verbinden...',
+    enter_code: 'Voer de code op de tv in:',
+    code_remote: 'Je kunt hem ook typen op de cijfertoetsen van een afstandsbediening.',
+    send_code: 'Code versturen',
+    confirm: 'Accepteer het verzoek op het apparaat.',
+    name: 'Apparaatnaam',
+    activities: 'Gebruik het in deze activiteiten',
+    replace: 'Oude apparaat vervangen',
+    add: 'Toevoegen',
+    skip: 'Laten zoals het is',
+    save: 'Opslaan',
+    saving: 'Apparaat, activiteiten en toetsen worden opgeslagen...',
+    done: 'Apparaat toegevoegd.',
+    kept: 'Bij het oude apparaat gelaten (geen passend commando): {list}',
+    another: 'Nog een toevoegen',
+    try_again: 'Opnieuw proberen',
+    find: 'Zoeken op het netwerk',
+  },
+  learn_format: {
+    format: 'Coderingsformaat',
+    auto: 'Automatisch detecteren',
+    keycode: 'Harmony-toetscode',
+    nec: 'NEC 32-bit code',
+    raw: 'Ruwe timing',
+    hex: 'NEC Hex-code',
+    compact: 'Harmony compacte code',
+  },
+  dashboard: {
+    ram: '{size} MB RAM',
+  },
+  library: {
+    search: 'Plugins zoeken',
+    devices: 'Apparaten',
+    remotes: 'Afstandsbedieningen',
+    none: 'Geen overeenkomende plugins',
+    reset: 'Filters wissen',
+    all: 'Alle',
+    grid: 'Rasterweergave',
+    list: 'Lijstweergave',
+  },
   terms: {
     activity: 'Activiteit',
     device: 'Apparaat',
@@ -570,7 +624,6 @@ const nl: Catalog = {
     suggestions: 'Suggesties',
     bt_code: 'HID-code of script',
     bt_code_hint: 'HID:<pagina>:<usage>, PS3:<code>, een toetsnaam, of BT:SCRIPT: en een script.',
-    bt_script_hint: 'Een script wordt bewaard zoals het is: Testen stuurt alleen losse toetsen.',
     bt_reference: 'Overzicht van Bluetooth-HID-codes',
     mqtt_actions: 'Gangbare opdrachten',
     mqtt_topic: 'Topic',
@@ -710,6 +763,20 @@ const nl: Catalog = {
     community_commands: 'Commando’s van {file}',
     community_empty: '{file} heeft geen commando dat de app kan lezen.',
     community_readable: 'De Hub kan {count} van deze {total} commando’s versturen.',
+    readyware_tab: 'ReadyWare',
+    readyware_steps:
+      'Zoek in je browser in Remote Finder, kies de juiste afstandsbediening en download „HarmonyNG batch .json”. Importeer het bestand daarna hier.',
+    readyware_search: 'Merk, model of apparaattype',
+    readyware_open: 'ReadyWare openen',
+    readyware_file: 'JSON importeren',
+    readyware_commands: 'Opdrachten van {file}',
+    readyware_skipped: {
+      one: '{count} opdracht is overgeslagen: alleen infraroodopdrachten kunnen worden geïmporteerd.',
+      other:
+        '{count} opdrachten zijn overgeslagen: alleen infraroodopdrachten kunnen worden geïmporteerd.',
+    },
+    readyware_not_json: 'Kies een HarmonyNG-JSON-export kleiner dan 4 MB.',
+    readyware_none: 'Het bestand bevat geen infraroodopdrachten.',
     community_kind_keycode: 'Harmony-keycode',
     community_kind_raw: 'Ruwe tijden',
     community_kind_pronto: 'Pronto-hex',
@@ -794,6 +861,12 @@ const nl: Catalog = {
     clear_map_title: 'Indeling van slot {slot} wissen?',
     clear_map_message:
       'Alle toetsen, schermknoppen, favorieten en lagen van dit slot worden in de editor verwijderd. De Hub houdt zijn indeling tot je opslaat; Terugzetten haalt hem terug.',
+    action_matter: 'Matter-knop',
+    matter_target: 'Knop',
+    matter_button: 'Knop {number}',
+    matter_help: 'Kies een knop en stel daarna de automatisering in je woning-app in.',
+    matter_unavailable:
+      'Controleer of de Matter-bridge draait en afstandsbedieningsknoppen heeft, en open de afstandsbediening opnieuw.',
     slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',
@@ -832,6 +905,8 @@ const nl: Catalog = {
       'Toetstoewijzingen van plek {from} gekopieerd naar plek {to}; plek {from} heeft geen opgeslagen instellingen.',
     copy_failed: 'De Hub heeft de plek niet gekopieerd: {error}',
     picture_label: 'Toetsen van de afstandsbediening',
+    live_hint: 'Druk op een toets van de afstandsbediening om hem hier te vinden.',
+    live_last: 'Laatst ingedrukt op de afstandsbediening: {key}',
     headless: 'Zonder scherm',
     preview_show: 'Scherm tonen',
     preview_label:
@@ -2750,6 +2825,63 @@ const nl: Catalog = {
     log_pin_refused: '{name} heeft de code 0000 geweigerd',
     log_remote_connected: 'Bluetooth-afstandsbediening verbonden',
     log_remote_disconnected: 'Bluetooth-afstandsbediening losgekoppeld',
+  },
+  ps3_remote: {
+    title: 'PS3-Blu-ray-afstandsbediening',
+    not_paired: 'Niet gekoppeld',
+    registered: 'Geregistreerd',
+    connected: 'Verbonden',
+    hint: 'Houd START en ENTER tegelijk ingedrukt tot het lampje knippert en kies dan Koppelen.',
+    keep_holding: 'Blijf START en ENTER ingedrukt houden bij de Hub.',
+    searching: 'Zoeken… {seconds} s',
+    checking: 'Registratie controleren…',
+    paired: 'PS3-Blu-ray-afstandsbediening gekoppeld.',
+    not_found:
+      'De Hub heeft de afstandsbediening niet gevonden. Houd START en ENTER ingedrukt tot het lampje knippert, houd hem dicht bij de Hub en probeer het opnieuw.',
+    no_profile:
+      'Installeer de plug-in PS3 Blu-ray remote via Plug-ins, zet hem aan en probeer het opnieuw.',
+    unsupported:
+      'Deze Hub heeft een Harmony-NG-versie met ondersteuning voor de PS3-Blu-ray-afstandsbediening nodig.',
+    failed: 'Kan de afstandsbediening niet bereiken: {error}',
+    forgotten: 'De afstandsbediening is vergeten.',
+    pair: 'PS3-afstandsbediening koppelen',
+    pair_again: 'Opnieuw koppelen',
+    forget: 'Vergeten',
+    forget_title: 'PS3-afstandsbediening vergeten?',
+    forget_message:
+      'De toetsen werken pas weer als je hem opnieuw koppelt. De toetstoewijzing blijft.',
+    keys: 'Toetsen van de PS3-afstandsbediening',
+    keys_hint:
+      'Pijlen, selecteren, terug, home, cijfers en kleurtoetsen volgen de afbeelding. Wijs de andere toetsen hier toe.',
+  },
+  input_switching: {
+    title: 'Ingang wisselen',
+    mode: 'Hoe het apparaat een ingang kiest',
+    off: 'Uit',
+    mode_direct: 'Directe ingangsopdrachten',
+    mode_current:
+      'Het menu opent op de huidige ingang en springt na de laatste terug naar de eerste',
+    mode_fixed: 'Het menu opent altijd op de eerste optie',
+    mode_cycle: 'Eén knop doorloopt de ingangen',
+    order_label: 'Ingangen',
+    order:
+      'Vul alle opties in volgorde in, één per regel. Begin bij een vast startpunt met de gemarkeerde optie.',
+    discrete: 'Kies de opdrachten die direct naar een ingang schakelen.',
+    open: 'Menu openen',
+    next: 'Volgende ingang',
+    previous: 'Vorige ingang (optioneel)',
+    confirm: 'Bevestigen (optioneel)',
+    wait: 'Wachttijd voor menu (ms)',
+    gap: 'Wachttijd na elke toets (ms)',
+    sync: 'Ingang synchroniseren',
+    sync_hint:
+      'Kies na een herstart van de Hub of een handmatige wijziging de ingang die de tv aangeeft. Synchroniseren stuurt geen opdrachten. Gebruik dit alleen als de tv de ingang onthoudt bij uitschakelen.',
+    unknown: 'Onbekende ingang',
+    save: 'Ingangen opslaan',
+    saved:
+      'Opgeslagen. Kies in elke activiteit de ingang naast dit apparaat en verwijder oude stappen voor ingangsselectie.',
+    invalid: 'Controleer de opdrachten, unieke ingangsnamen en wachttijden (100–5000 ms).',
+    failed: 'Kan de ingangen niet opslaan: {error}',
   },
   b25: {
     status: 'Afstandsbediening',

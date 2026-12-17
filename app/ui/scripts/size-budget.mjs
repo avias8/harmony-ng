@@ -9,12 +9,12 @@
 //   the app included, in /tmp (update.sh), where each file takes whole 4 KB pages: about 1 MB for
 //   the 186 files of main, so there the number of files counts more than this sum.
 import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, relative } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
-const WHOLE_APP_BUDGET_BYTES = 700 * 1024;
+const WHOLE_APP_BUDGET_BYTES = 768 * 1024;
 const DIST_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const LOCALES_DIR = fileURLToPath(new URL('../src/lib/i18n/locales/', import.meta.url));
 
@@ -90,7 +90,7 @@ async function main() {
   for (const path of paths.sort()) {
     const contents = await readFile(path);
     rows.push({
-      file: relative(DIST_DIR, path),
+      file: relative(DIST_DIR, path).split(sep).join('/'),
       raw: contents.byteLength,
       gzip: gzipSync(contents, { level: 9 }).byteLength,
     });

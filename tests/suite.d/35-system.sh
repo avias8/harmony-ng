@@ -19,3 +19,5 @@ python3 "$SCRIPT_DIR/test_kernel_incomplete_gates.py"
 python3 "$SCRIPT_DIR/test_rc_fallback_serial.py"
 # The Linux 6.18 DTS: the ramoops area is RAM on 32 and 64 MB Hubs, clear of U-Boot and the kernel
 python3 "$SCRIPT_DIR/test_kernel6_dts_ramoops.py"
+# Run the initramfs reset code with a simulated flash partition.
+python3 "$SCRIPT_DIR/test_kernel6_reset.py"

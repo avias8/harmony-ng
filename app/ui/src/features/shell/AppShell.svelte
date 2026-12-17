@@ -277,6 +277,9 @@
             control={activities}
             canRepair={session.role === 'admin'}
             details={activeTab !== 'remote'}
+            showControls={activeTab !== 'remote' ||
+              activities.transitioning ||
+              (activities.phase === 'running' && !activities.running)}
           />
         {/if}
       {/if}
@@ -423,7 +426,13 @@
 
   /* Two columns of up to 440 px: the remote's keypad and its More keys (UI_DESIGN.md 6.1). */
   .shell__frame--wide {
-    max-width: 920px;
+    max-width: 960px;
+  }
+
+  @media (min-width: 1100px) {
+    .shell__content {
+      padding-top: var(--space-6);
+    }
   }
 
   .shell__status,

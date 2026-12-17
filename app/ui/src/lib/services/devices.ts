@@ -6,6 +6,7 @@ import type {
   DeviceCommand,
   DeviceInput,
   DeviceUser,
+  InputSwitching,
   Inventory,
   NetConnectionSave,
   StateProbe,
@@ -65,6 +66,8 @@ export interface DeviceChanges extends NetConnectionSave {
   /** A combined device's HTTP and TCP connections (3.10); another's are its own fields. */
   http?: NetConnectionSave;
   tcp?: NetConnectionSave;
+  /** `null` turns it off and drops the device's input targets from the activities. */
+  inputSwitching?: InputSwitching | null;
 }
 
 /** Saves settings of a device the Hub has (docs/API.md 3.2). */
@@ -80,6 +83,22 @@ export async function saveDevice(
   if (reply?.ok === false) {
     throw new HubError('http', 'The Hub did not save the device', { status: 200, data: reply });
   }
+}
+
+/**
+ * Reads the Hub's estimate of the input a device shows (no `input`), sets it (an input of the
+ * device's list, sending nothing) or forgets it (''); docs/API.md 4.6a. Admin only.
+ */
+export async function inputPosition(
+  http: Pick<HubHttpClient, 'post'>,
+  deviceId: string,
+  input?: string,
+): Promise<string> {
+  const reply = await http.post<{ input?: string } | undefined>('/api/input-position', {
+    deviceId,
+    ...(input !== undefined && { input }),
+  });
+  return typeof reply?.input === 'string' ? reply.input : '';
 }
 
 /**

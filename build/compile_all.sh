@@ -18,9 +18,9 @@ fi
 # The toolchain is picked from TOOLCHAIN_VER only (default 2026.08-1, uClibc-ng 1.0.59; 2017.05 is
 # uClibc-ng 1.0.24 for the stock 2.6 rescue hub_util). Missing: stop (for a MIPS target). No
 # unversioned fallback and no glibc fallback: either would silently build the wrong C-library ABI.
-# The remote (ARM) and apk targets need no MIPS toolchain (build_remote picks the ARM one itself).
+# The remote (ARM) target needs no MIPS toolchain (build_remote picks the ARM one itself).
 case "${1:-all}" in
-    remote|elite|apk) NEEDS_MIPS=0 ;;
+    remote|elite) NEEDS_MIPS=0 ;;
     *) NEEDS_MIPS=1 ;;
 esac
 TC_VER="${TOOLCHAIN_VER:-2026.08-1}"
@@ -457,18 +457,6 @@ case "$TARGET" in
     rf)
         build_rf
         ;;
-    apk)
-        echo "[-] Building Android APK..."
-        cd "$REPO_ROOT/android-app"
-        npm run build
-        npx cap sync android
-        cd android && ./gradlew assembleDebug
-        mkdir -p "$OUT"
-        cp -f app/build/outputs/apk/debug/app-debug.apk "$OUT/app-debug.apk"
-        echo "[+] APK copied to $OUT/app-debug.apk"
-        rm -f "$BUILD_STAMP"
-        exit 0
-        ;;
     hub)
         build_util
         build_daemon
@@ -484,7 +472,7 @@ case "$TARGET" in
         ;;
     *)
         echo "Unknown target: $TARGET"
-        echo "Usage: $0 [all|hub|daemon|util|fetch|bearssl|sntp|btstack|rf|remote|apk] (elite = remote)"
+        echo "Usage: $0 [all|hub|daemon|util|fetch|bearssl|sntp|btstack|rf|remote] (elite = remote)"
         exit 1
         ;;
 esac

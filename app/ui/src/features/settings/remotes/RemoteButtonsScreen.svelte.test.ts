@@ -7,6 +7,7 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../../lib/services/http';
 import type { RemotePreviewModule } from '../../../lib/services/remote-renderer';
 import type {
+  ButtonEvent,
   ConfigChangedEvent,
   ConfigFileName,
   Device,
@@ -27,7 +28,17 @@ const devices = [
       { id: 'c2', name: 'PowerOn', transport: 'ir' },
     ],
   },
+  {
+    id: '7',
+    name: 'Matter buttons',
+    type: 'plugin:harmony-matter',
+    commands: [
+      { name: 'Button1', label: 'Movie lights', keyCode: 'PLUGIN:harmony-matter:Button1' },
+      { name: 'Button2' },
+    ],
+  },
 ] as unknown as Device[];
+const matterRunning = [{ id: 'harmony-matter', enabled: true, running: true, compatible: true }];
 const activities = [
   { id: '100', name: 'Watch TV', deviceIds: ['1'], startSequence: [], stopSequence: [] },
 ];
@@ -40,6 +51,7 @@ function setup({
   map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
   config = {} as Record<string, unknown>,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
+  plugins = null as unknown[] | null,
 } = {}) {
   // What the Hub stores: a test changes it to what a save or a copy writes.
   const hubMap = { current: map };
@@ -54,6 +66,7 @@ function setup({
       if (path === '/api/activities') return { activities };
       if (path === '/api/devices') return { devices };
       if (path.startsWith('/api/rf/remote-config')) return config;
+      if (path === '/api/plugins' && plugins) return { ok: true, plugins };
       throw new Error(`unexpected GET ${path}`);
     }),
     post: vi.fn(async (path: string, body: unknown) => {
@@ -66,6 +79,7 @@ function setup({
     configChanged: null as ConfigChangedEvent | null,
     staleFiles: [] as ConfigFileName[],
     markFresh: vi.fn(),
+    lastButton: null as ButtonEvent | null,
   });
   const snackbar = { show: vi.fn() };
   const loadRenderer = vi.fn();
@@ -154,6 +168,39 @@ describe('RemoteButtonsScreen', () => {
     await ready();
 
     expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+  });
+
+  it('binds an activity key to a Matter button while the bridge runs', async () => {
+    setup({ plugins: matterRunning });
+    await ready();
+    await pickActivity('Watch TV');
+
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog', { name: /Mute/ });
+    // The bridge's device is no device to send commands to.
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
+    const targets = within(editor).getByLabelText('Target device');
+    expect(within(targets).queryByRole('option', { name: 'Matter buttons' })).toBeNull();
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Matter button');
+    const button = within(editor).getByLabelText('Button');
+    expect(
+      within(button)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Button 1 · Movie lights', 'Button 2']);
+    expect(within(editor).getByText(/set its automation in your home app/)).toBeTruthy();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Mute')).toHaveAccessibleName('Mute: Matter · Button 1 · Movie lights (Set here)');
+  });
+
+  it('offers no Matter button while the bridge is stopped', async () => {
+    setup({ plugins: [{ ...matterRunning[0], running: false }] });
+    await ready();
+    await pickActivity('Watch TV');
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog', { name: /Mute/ });
+    const actions = within(editor).getByLabelText('Action type');
+    expect(within(actions).queryByRole('option', { name: 'Matter button' })).toBeNull();
   });
 
   it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {
@@ -297,6 +344,48 @@ describe('RemoteButtonsScreen', () => {
     expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Set here)');
     // Clean again: the waiting reload runs by itself.
     await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('lights and selects the key pressed on the physical remote', async () => {
+    const { hub } = setup();
+    await ready();
+    expect(screen.getByText('Press a key on the remote to find it here.')).toBeTruthy();
+
+    // A command a client sent gives a button event too: it is not a key of the remote.
+    hub.lastButton = {
+      type: 'button',
+      seq: 3,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'api',
+    };
+    await Promise.resolve();
+    expect(key('Mute')).not.toHaveClass('pressed');
+
+    hub.lastButton = {
+      type: 'button',
+      seq: 4,
+      slot: 2,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'remote_rf',
+    };
+    await Promise.resolve();
+    expect(key('Mute')).not.toHaveClass('pressed');
+
+    hub.lastButton = {
+      type: 'button',
+      seq: 5,
+      slot: 1,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'remote_rf',
+    };
+    await waitFor(() => expect(key('Mute')).toHaveClass('pressed'));
+    expect(key('Mute')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Last pressed on the remote: Mute')).toBeTruthy();
+    // Selecting it opens no editor: the key's panel shows what it does.
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('keeps setup guidance off an unpaired slot', async () => {

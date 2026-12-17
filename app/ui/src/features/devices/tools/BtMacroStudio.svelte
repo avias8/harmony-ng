@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describe } from './script-error';
   import { untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
@@ -24,7 +25,6 @@
     macroBlocked,
     parseBtScript,
     WAIT_MAX_MS,
-    type BtScriptError,
   } from './bt-macro.svelte';
 
   /**
@@ -73,20 +73,6 @@
     no_host: 'bt_tool.no_host',
   } as const;
   const blockedMessage = $derived(blocked ? t(BLOCKED[blocked], { host: target?.name ?? '' }) : '');
-
-  function describe(error: BtScriptError): string {
-    if (error.reason === 'empty') return t('bt_tool.script_empty');
-    if (error.reason === 'chars') {
-      return t('bt_tool.script_chars', { line: error.line, chars: error.chars.join(' ') });
-    }
-    const messages = {
-      syntax: 'bt_tool.script_syntax',
-      wait: 'bt_tool.script_wait',
-      key: 'bt_tool.script_key',
-      text: 'bt_tool.script_text',
-    } as const;
-    return t(messages[error.reason], { line: error.line });
-  }
 
   const progress = $derived.by(() => {
     // Step 0: the run waits for a stopped run's text to be typed.

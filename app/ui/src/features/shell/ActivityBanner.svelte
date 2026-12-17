@@ -22,10 +22,18 @@
     canRepair: boolean;
     /** The transition and its failure; the Remote tab shows them itself, with every step. */
     details?: boolean;
+    /** Keep error reporting mounted when the Remote already owns these controls. */
+    showControls?: boolean;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
 
-  let { control, canRepair, details = true, snackbar = appSnackbar() }: Props = $props();
+  let {
+    control,
+    canRepair,
+    details = true,
+    showControls = true,
+    snackbar = appSnackbar(),
+  }: Props = $props();
 
   const powerPaths = phosphorPaths(powerIcon);
   const connected = $derived(control.phase !== 'unknown');
@@ -80,7 +88,7 @@
   });
 </script>
 
-{#if shown}
+{#if shown && showControls}
   <section class="activity-banner" aria-label={t('activity.banner')}>
     <div class="bar">
       <ul class="switcher">

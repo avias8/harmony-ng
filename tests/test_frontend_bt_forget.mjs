@@ -106,41 +106,8 @@ await check('new UI: the API client posts the address', async () => {
   assert.deepEqual(calls, [['/api/bt-forget-host', { addr: ADDR }]]);
 });
 
-// ---- legacy UI ----
-await check('legacy UI: the host list has a Forget button wired to the flow', async () => {
-  const src = readFileSync(new URL('../android-app/src/app/app_bluetooth.js', import.meta.url), 'utf8');
-  assert.ok(/class="btn btn-xs btn-danger btn-bt-forget" data-addr="\$\{escapeHtml\(h\.addr\)\}"/.test(src), 'no Forget button in the host row');
-  assert.ok(/querySelectorAll\('\.btn-bt-forget'\)[\s\S]{0,400}forgetBtHostFlow\(/.test(src), 'the button does not run the forget flow');
-});
-
-await check('legacy UI: the flow asks, posts, and reports', async () => {
-  const { forgetBtHostFlow } = await import('../android-app/src/app/bt_forget.js');
-  const enOld = (await import('../android-app/src/i18n/en.js')).default;
-  const t = (k, d) => enOld[k] ?? d;
-  const posted = [];
-  const toasts = [];
-  const msgs = [];
-  const client = { forgetBtHost: async a => { posted.push(a); return { ok: true }; } };
-  const showToast = (m, type) => toasts.push(type);
-  let ok = await forgetBtHostFlow({ client, addr: ADDR, name: 'Old TV', t, showConfirm: async m => { msgs.push(m); return true; }, showToast });
-  assert.ok(ok && posted[0] === ADDR && toasts[0] === 'success', 'not forgotten');
-  assert.ok(msgs[0].includes('Old TV') && msgs[0].includes(ADDR) && !msgs[0].includes('{name}'), 'confirmation text: ' + msgs[0]);
-  ok = await forgetBtHostFlow({ client, addr: ADDR, name: 'Old TV', t, showConfirm: async () => false, showToast });
-  assert.ok(!ok && posted.length === 1, 'Cancel still forgot');
-  const failing = { forgetBtHost: async () => { throw new Error('Bluetooth is off'); } };
-  ok = await forgetBtHostFlow({ client: failing, addr: ADDR, name: 'Old TV', t, showConfirm: async () => true, showToast });
-  assert.ok(!ok && toasts[toasts.length - 1] === 'error', 'an error is not shown');
-});
-
-await check('legacy UI: the API client posts the address', async () => {
-  const { HarmonyClientActivitiesDevices } = await import('../android-app/src/api/api_activities_devices.js');
-  const calls = [];
-  await HarmonyClientActivitiesDevices.prototype.forgetBtHost.call({ postJson: async (path, b) => { calls.push([path, b]); return { ok: true }; } }, ADDR);
-  assert.deepEqual(calls, [['/api/bt-forget-host', { addr: ADDR }]]);
-});
-
 const KEYS = ['bt_forget_host', 'bt_forget_host_title', 'bt_forget_host_confirm', 'bt_host_forgotten', 'bt_forget_failed'];
-for (const app of ['frontend', 'android-app']) {
+for (const app of ['frontend']) {
   for (const lang of ['en', 'de', 'fr', 'nl', 'es', 'it', 'nb', 'nn']) {
     await check(`${app} ${lang}: the Forget texts exist`, async () => {
       const dict = (await import(`../${app}/src/i18n/${lang}.js`)).default;

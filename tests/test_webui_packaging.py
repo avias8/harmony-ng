@@ -9,7 +9,7 @@ An import without a version query keeps a browser on the first renderer it loade
 update. Each UI must import assets/remote_preview.js with ?v=__REMOTE_RENDERER_VERSION__, and its
 vite.config.js must define that constant.
 
-2. Neither Android app allows Android backup of its data. The app keeps the Hub profiles, which
+2. The frozen Android app disallows Android backup of its data. The app keeps the Hub profiles, which
 can hold the Hub password, and the WebView storage with the session token; Auto Backup and adb
 backup would copy them off the phone.
 """
@@ -24,17 +24,20 @@ IMPORT_RE = re.compile(r"assets/remote_preview\.js([^'\"`)]*)")
 def main():
     print("[-] Web UI packaging")
     failures = []
-    for app in ("android-app", "frontend"):
+    for app in ("frontend",):
         manifest = (ROOT / app / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text()
         if 'android:allowBackup="false"' not in manifest:
             failures.append(f"{app}: AndroidManifest.xml allows Android backup of the app data")
-    for app in ("android-app", "frontend"):
-        config = (ROOT / app / "vite.config.js").read_text()
+    for app, ext in (("app/ui", "ts"), ("frontend", "js")):
+        config = (ROOT / app / f"vite.config.{ext}").read_text()
         if "__REMOTE_RENDERER_VERSION__" not in config:
-            failures.append(f"{app}/vite.config.js does not define __REMOTE_RENDERER_VERSION__")
+            failures.append(f"{app}/vite.config.{ext} does not define __REMOTE_RENDERER_VERSION__")
         found = 0
-        for f in sorted((ROOT / app / "src").rglob("*.js")):
-            for m in IMPORT_RE.finditer(f.read_text(errors="ignore")):
+        for f in sorted((ROOT / app / "src").rglob(f"*.{ext}")):
+            if ".test." in f.name:
+                continue
+            code = re.sub(r"/\*.*?\*/", "", f.read_text(errors="ignore"), flags=re.S)
+            for m in IMPORT_RE.finditer(code):
                 found += 1
                 if "?v=${__REMOTE_RENDERER_VERSION__}" not in m.group(1):
                     failures.append(f"{f.relative_to(ROOT)}: imports assets/remote_preview.js without the version")
@@ -45,7 +48,7 @@ def main():
     if failures:
         return 1
     print("    ok   both UIs import the renderer with its content hash")
-    print("    ok   neither Android app allows backup of its data")
+    print("    ok   the frozen app does not allow backup of its data")
     return 0
 
 

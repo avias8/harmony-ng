@@ -1124,6 +1124,15 @@ class PruneWww(unittest.TestCase):
         self.assertIn("Removed web UI files no page loads (10 KB)", out)
         self.assertFalse(list((self.root / "tmp").iterdir()), "its temporary file is removed")
 
+    def test_svelte_nested_import_survives_preflight(self):
+        (self.root / "cache/www/theme-boot.js").write_bytes(b"theme")
+        self.gz("index.html.gz", '<script src="./assets/index-ENTRY.js"></script>')
+        self.gz("assets/index-ENTRY.js.gz", 'import("./Settings-ONE.js")')
+        self.gz("assets/Settings-ONE.js.gz", 'import("./web-CHILD.js")')
+        self.gz("assets/web-CHILD.js.gz", 'export default 1')
+        self.assertEqual(self.run_it(), "")
+        self.assertTrue((self.assets / "web-CHILD.js.gz").exists())
+
     def test_no_page_removes_nothing(self):
         for name in ("index-OLDONE11.js.gz", "web-OLDLAZY1.js.gz"):
             (self.assets / name).write_bytes(b"o" * 2048)
@@ -1192,7 +1201,7 @@ gzip() { return 1; }
     def test_installed_www_measurement_failed(self):
         # Exercise both replacement and files removed by step E. Only the
         # installed file has the marker, so the package scan still succeeds.
-        for name in ("index.html.gz", "assets/index-old.js.gz",
+        for name in ("index.html.gz", "assets/index-old.js.gz", "assets/Settings-old.js.gz",
                      "assets/icons/old.png", "app/old.js"):
             with self.subTest(name=name):
                 def setup(root):

@@ -1,3 +1,4 @@
+import { pairSessionEventFixture } from '../fixtures/pairSession';
 import { getAccessTokens, getAccounts } from '../../lib/services/access';
 import { getActivities } from '../../lib/services/activities';
 import { exportBackup } from '../../lib/services/backup';
@@ -269,6 +270,7 @@ export const EVENT_FIXTURES = {
   ir_received: irReceivedFixture,
   ir_capture: irCaptureFixture,
   device_state: deviceStateEventFixture,
+  pair_session: pairSessionEventFixture,
 } as const satisfies Record<HubEventName, unknown>;
 
 /** The type the app gives a pushed event. */

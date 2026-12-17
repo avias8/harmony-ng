@@ -84,7 +84,7 @@ of `docs/UI_DESIGN.md` section 16:
 - **first load, 250 KiB**: `index.html`, the scripts, preloads and stylesheets it loads, and the
   largest translation (the chunk Vite names after `src/lib/i18n/locales/<code>.ts`), the most a
   browser fetches before the Remote tab works;
-- **whole app, 700 KiB**: every file in `dist/`, every translation included, what the Hub's update
+- **whole app, 768 KiB**: every file in `dist/`, every translation included, what the Hub's update
   package carries. The Hub keeps the app gzipped on its flash (`/cache/www/app`), so this is the
   room it takes there. Memory is bounded apart: while the Hub serves the app, by `hub_daemon`'s
   static cache (at most 256 KB on a 32 MB Hub, the rest streamed from flash); during an online
@@ -138,13 +138,15 @@ and loads the language before mounting; the shell starts the Hub connection.
 
 ## On the Hub
 
-The Hub serves this app at `/app/`, next to the legacy web UI at `/`, until it becomes the
-default. `build/build_webui.py`, `build/deploy_hub.py`, the release and the development builds
-build it into `payload/www/app` (gzipped), and the Hub installs it in `/cache/www/app`, whole: a
-web UI without it removes the Hub's. `/app`, and an address with a folder below `/app/`, are
-redirected to `/app/` because every asset URL is relative (`base: './'`); an address under
-`/app/` with no file name opens the app's page. The app calls the API of the Hub it is served
-from.
+From 4.0.6, the Hub serves this app at `/`. Requests for `/app` and `/app/...`
+redirect to `/`. Browsers keep the hash route. The Hub API is on the same origin.
+
+Run `python build/build_webui.py` from the repository root. The release, development
+and source deploy builds share this step. With Emscripten installed, it builds the
+remote renderer before Vite hashes its assets. It replaces `payload/www` with one
+compressed site. Updates remove the previous `/cache/www/app` preview.
+The proposed gzip limits are 250 KiB initially and 768 KiB for all UI chunks and
+locales. The on-demand renderer and themes are measured separately.
 
 ## Continuous integration
 

@@ -48,9 +48,8 @@ tar -xJf mips32--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 #    hub_btstack, and the deploy then installs no Bluetooth daemon). Fetches BTstack with git.
 ./build/compile_all.sh
 
-# 2. Compile WebUI bundle (deploy_hub.py runs "npm run build" again itself, so npm and
-#    "npm install" are needed in any case)
-cd android-app && npm install && npm run build && cd ..
+# 2. Package Svelte. Install Emscripten to include the remote screen preview.
+python3 build/build_webui.py
 ```
 
 > [!NOTE]
@@ -225,7 +224,7 @@ python deploy_hub.py <YOUR_HUB_IP>
 
 Add `--dry-run` (or `-n`) to see what a deployment would change without changing anything: it reads the Hub's checksums, lists the files it would upload or purge and the steps it would run (backup, service stop, restart or reboot), and leaves the Hub and the local tree as they are. It does not build the web UI; from the repository it compares the files already in `payload/www`.
 
-Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--ui legacy|new` (the web UI a git checkout builds and deploys; default `legacy`), `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed and `npm install` done in `android-app/` (or `frontend/` for `--ui new`).
+Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed. The build installs dependencies in `app/ui/` automatically.
 
 **A second-hand Hub**: the first deployment brings the Logitech setup already on the Hub (its
 devices and activities) into Harmony-NG, and names the activities it brings in. When they are
@@ -342,26 +341,14 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
 
 ---
 
-## 5. Accessing the Web Console & Android App
+## 5. Accessing the web console
 
-1. In your browser or companion app, navigate to:
-   ```text
-   http://<YOUR_HUB_IP>:8089
-   ```
-2. Use the header language selector for English, Deutsch, Français, Nederlands, Español, or Italiano.
-3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) to control devices and activities directly from your phone.
-4. If authentication is on, log in once in the app. The app does not save your password: it creates a
-   personal access token named "Android app (<phone model>, <date>)" for your account and keeps only
-   that token. Log out in the app deletes the token on the Hub; an admin can also delete it in the
-   token list (User Accounts & Access Control), where each token shows its owner. A new password
-   does not log the app out: to lock out a lost phone, delete its token there. An operator account
-   can hold 10 tokens; logging in again replaces the app's own token. If the app reports that
-   `config/tokens.json` cannot be read, an admin moves it aside with `POST /api/auth/tokens-reset`
-   (`{"confirm": true}`, see API.md 11.1); every token then has to be created again. The old file
-   stays as `config/tokens.json.bad` until the next reset; delete it over SSH once looked at.
+Open `http://<YOUR_HUB_IP>:8089/` on your computer or phone. In 4.0.6 this
+opens the Svelte UI. Old `/app/` bookmarks redirect to the same site. Choose
+a language in Settings → App. Sign in if you have enabled authentication.
 
 > [!IMPORTANT]
-> **Authentication is off after install.** Until you turn it on, every device on your network is admin on the Hub's API and web UI (port 8089): it can change the configuration, install updates and send any command. Turn it on in the web UI: **System** page, **User Accounts & Access Control**, enter an admin user name and password, tick **Require authentication** and save. Then use a personal access token for Home Assistant and scripts (`docs/API.md`, section 11). Commands sent over MQTT always run as admin, so the MQTT broker must be protected too (`docs/API.md`, section 8.1), and the Logitech protocol port 8088 (off by default) has no authentication at all.
+> **Authentication is off after install.** Until you turn it on, every device on your network is admin on the Hub's API and web UI (port 8089): it can change the configuration, install updates and send any command. Turn it on in the web UI: **Settings → Users and access**, enter an admin user name and password, tick **Require authentication** and save. Then use a personal access token for Home Assistant and scripts (`docs/API.md`, section 11). Commands sent over MQTT always run as admin, so the MQTT broker must be protected too (`docs/API.md`, section 8.1), and the Logitech protocol port 8088 (off by default) has no authentication at all.
 
 ### Hub on no network
 When the Hub cannot join its Wi-Fi any more (a new router, a changed password) and the web UI is out
@@ -383,27 +370,19 @@ On stock-kernel Hubs, the web UI's "Revert to Stock Firmware" and `python tools/
 It removes harmony-ng's data only. The stock firmware's own data stays (`/data/resources` with the devices and activities of the Logitech era, unless it was emptied as described under the stock import, the account ids in `/data/luaworks`), and so do a few harmony-ng leftovers without secrets (`/cache/bin`, `/cache/modules`, `/etc/TZ`, `/etc/ntp.conf`). Use the hardware reset below to wipe everything, for example before the Hub changes hands.
 
 ### Hardware Factory Reset (Zero-Disassembly Method)
+
+**Before resetting a Linux 6.18 Hub**, keep its original stock backup, including `root.bin`. Older kernels erase the Logitech Bluetooth defaults along with the user data. An application update alone does not change the reset code in the kernel. If the radio already reports a missing `csr8811-*.psr` file, another reset cannot bring it back. If the stock file is missing, the startup script tries basic settings for a supported chip. This fallback lacks the manufacturer's patches.
+
+The 4.0.6 kernel (a Web UI or daemon update alone is insufficient) saves the three stock CSR8811 defaults from flash in RAM, erases the data partition, then writes the available defaults back to `/kernel6/firmware`. It does not restore pairing keys, networks, accounts or plugins. Keep power connected throughout the reset. The copy uses at most 3 × 32 KiB plus allocation overhead, without reserving flash. Missing or damaged defaults, an interrupted reset or a failed write can still require recovery. In Setup choose **Put back its Bluetooth settings files** with the original stock backup containing `root.bin`. See [Bluetooth after reset](BLUETOOTH_HID_CODES.md#bluetooth-after-reset).
+
 1. **Unplug the micro-USB cable** from the back of the Hub.
 2. **Press and hold the Pair/Reset button** on the rear of the Hub.
 3. While holding the button, **plug the micro-USB cable into your PC**.
 4. Keep holding for **15–20 seconds** until the front LED flashes red rapidly, then release.
 5. On a stock-kernel Hub, the Hub formats the writable overlay (`/data` and `/cache`) and reboots to pristine stock SquashFS firmware (~30–45s); the front LED pulses red slowly.
-6. On a Linux 6.18 Hub, the Hub erases the whole `data` partition (`/data` and `/cache`, including Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi config, and SSH keys; only the Bluetooth chip's stock files are kept, see below) and boots into the Linux 6.18 base system with USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) active. To get back in over SSH:
+6. On a Linux 6.18 Hub, **leave USB connected after releasing Pair**. The Hub erases the `data` partition, including `/data` and `/cache`. This removes Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi settings and SSH keys. The 4.0.6 kernel restores the available Bluetooth defaults and boots the Linux 6.18 base system. USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) come back automatically. On a 64 MB Hub running 4.0.6 this took about two minutes from disconnection. To regain SSH access and reinstall the application, follow these steps.
    - Install your SSH public key (and optionally Wi-Fi) over USB: `python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub`
    - Connect via `ssh root@192.168.7.1` to re-deploy Harmony-NG (`python build/deploy_hub.py 192.168.7.1`, from the release bundle `python deploy_hub.py 192.168.7.1`) or revert to stock (`python tools/rollback_kernel6.py 192.168.7.1 <backup-dir>`).
-
-#### Bluetooth after a factory reset (Linux 6.18)
-The Bluetooth chip needs three files of the stock firmware (`csr8811-a06.psr`, `csr8811-a08.psr`, `csr8811-a08-pb1.psr`). No Harmony-NG download holds them: the switch to Linux 6.18 copies them from the stock system to `/kernel6/firmware` on the Hub. A hardware factory reset now keeps them, but a Hub with the kernel of v4.0.0 erased them. With v4.0.0 Bluetooth then stays off: the Bluetooth page says `BTstack daemon stopped`, and the system log repeats `Bluetooth radio did not attach`. Later versions start the chip with its basic settings about a minute after the boot; the system log then says that the file is missing. Bluetooth works that way, but without the chip maker's fixes, so putting the files back is better.
-
-To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are missing, put them back in one of these ways:
-
-- **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
-- **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
-- **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
-  1. In the web UI, download the full backup bundle (**Backup & Restore**). It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
-  2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
-  3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
-  4. Import the bundle in the web UI and install your plugins again.
 
 ### Restore Stock with Full Configuration
 On a **stock-kernel** Hub, to restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay. On a **Linux 6.18** Hub, `restore_stock.py` is not used—use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` instead.

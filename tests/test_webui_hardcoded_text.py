@@ -403,7 +403,7 @@ class PageScan(HTMLParser):
             if a.get(attr) and key not in a:
                 w = words(a[attr])
                 if w and not self.ok_line(line):
-                    self.hits.append(f'android-app/index.html:{line}: {attr}={w[:70]!r}')
+                    self.hits.append(f'legacy fixture:{line}: {attr}={w[:70]!r}')
         if tag not in self.VOID:
             self.stack.append((tag, a))
 
@@ -428,7 +428,7 @@ class PageScan(HTMLParser):
         for k, part in enumerate(data.split('\n')):
             w = words(part)
             if w and ' '.join(data.split()) not in KEY_CAPS and not self.ok_line(start + k):
-                self.hits.append(f'android-app/index.html:{start + k}: {w[:80]!r}')
+                self.hits.append(f'legacy fixture:{start + k}: {w[:80]!r}')
 
 
 def html_hits(path):
@@ -459,10 +459,6 @@ def scan_all():
     fe = os.path.join(ROOT, 'frontend', 'src')
     for p in walk(fe, ['views', 'components', 'remote', 'main.js']):
         hits += js_hits(p, NEW_UI, True)
-    la = os.path.join(ROOT, 'android-app', 'src')
-    for p in walk(la, ['app', 'remote']):
-        hits += js_hits(p, LEGACY, False)
-    hits += html_hits(os.path.join(ROOT, 'android-app', 'index.html'))
     return hits
 
 

@@ -135,8 +135,8 @@ Dutch run 30% longer than English: no fixed-width labels.
 | Class | Window | Navigation | Content |
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
-| Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
-| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
+| Medium | 600 to 839 px, and at least 480 px high | bottom bar | centred forms up to 720 px wide. From 768 px wide the remote has a side panel |
+| Expanded | 840 px and up, and at least 480 px high | left rail, 88 px, expanding to a labelled 216 px sidebar from 1280 px | list and detail can sit side by side. The remote and More keys share up to 960 px |
 
 Lists and forms are never wider than 720 px. The remote keypad is never wider than 440 px.
 Safe-area insets are respected on every edge. Landscape phones (under 480 px high) use the compact
@@ -182,9 +182,10 @@ layout with the remote scaled to the height.
 
 ### 7.1 Remote, nothing running
 
-Title "Everything's off", subtitle "What do you want to do?". One card per activity (icon tile,
-name, its devices in one line, a start glyph). Tapping a card starts it. With no activities, an
-empty state with one button, "Create an activity".
+The Remote shows the Hub connection under "Everything’s off". Select an illustrated
+activity card to start it or open a visible device directly below the cards. Hidden devices
+stay out of the shortcuts. When the Hub is unreachable the title says "State unknown" and
+activity cards are disabled. On a new Hub an admin adds a device before creating an activity.
 
 ### 7.2 Remote, starting or stopping
 
@@ -197,7 +198,7 @@ as "Next: <activity>". A failed step offers Retry, Fix, Stop.
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, and three round buttons: on-screen buttons editor, Fix it, Power.
+   with a live dot, sleep timer when supported, on-screen button editor for admins and Power.
 2. **State strip** (when any device has a known or reported state): chips such as "TV on",
    "HDMI 2", "Vol 35", "Playing". See section 9.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
@@ -215,7 +216,7 @@ Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab o
 horizontally to switch pages. Changing pages releases held keys. The app remembers the
 choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
+**More keys** (sheet; a side panel from 768 px wide and 480 px high): the activity's on-screen buttons, Menu
 when Home is on the keypad and both are bound, available Page up/down keys, Guide,
 Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
 "Send log".
@@ -461,8 +462,11 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one translation), under 700 KiB for the whole app with
-  every translation, which the Hub stores gzipped on its flash.
+  load (the page, what it loads and one translation), under 768 KiB for the whole app with
+  every translation, which the Hub stores gzipped on its flash. The proposed 4.0.6 cap
+  reserves 68 KiB more for the eight catalogs and new views. Retiring the 526 KiB legacy
+  page leaves about 458 KiB of net headroom at that cap. Account separately for the
+  shared on-demand remote renderer and themes. Keep the IR archive on demand.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.
@@ -484,8 +488,10 @@ need USB or SSH and exist only in the desktop app.
    Python scripts into the Rust library one at a time, each tested on a Hub and a remote before
    its script is retired.
 
-The legacy web UI stays the default until the new app has every function it has, then it and
-`frontend/` are retired.
+In fork 4.0.6 the Hub serves Svelte at `/`. Old `/app/` links redirect there, preserving
+hash routes. The vanilla page and Capacitor client are retired. The frozen frontend
+stays out of firmware. Inventory 6.16 is the agreed exception. The transition
+simulator needs the phase 3 engine to produce an accurate preview.
 
 ## 18. Do and don't
 

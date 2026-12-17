@@ -29,6 +29,7 @@
   } from './button-map';
   import { hasOwnPress, type NoneAction } from './binding-source';
   import { commandChoices, deviceOptions } from './command-options';
+  import type { MatterOffer } from './matter';
   import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
   /**
@@ -55,6 +56,8 @@
     none: NoneAction;
     /** The button that removes the key's own binding, named for the scope; null for none. */
     clearLabel: string | null;
+    /** The Matter bridge's buttons an activity's key may send; null off an RF remote. */
+    matter?: MatterOffer | null;
     onapply: (binding: RemoteKeyBinding) => void;
     onclose: () => void;
   }
@@ -73,6 +76,7 @@
     inherited,
     none,
     clearLabel,
+    matter = null,
     onapply,
     onclose,
   }: Props = $props();
@@ -122,10 +126,14 @@
     ...(form.action === 'script'
       ? [{ value: 'script', label: t('remote_map.action_script') }]
       : []),
+    // Activity keys only, as the Companion apps and the old page allow.
+    ...(matter && scope === 'activity' && (matter.buttons.length || form.action === 'matter')
+      ? [{ value: 'matter', label: t('remote_map.action_matter') }]
+      : []),
   ]);
 
   function formAt(of: RemoteKeyBinding, at: StageKey) {
-    const fields = formFor(of, at, devices, activities);
+    const fields = formFor(of, at, devices, activities, matter);
     return fixedDevice === null ? fields : { ...fields, deviceId: fixedDevice };
   }
 
@@ -141,6 +149,7 @@
             devices,
             existing,
             ignoreDefault: overrides,
+            matter,
             nothing: none === 'stop' ? STOP_ACTIVITY : NOTHING,
           });
     return withStage(draft, stage, built, form, screenless);
@@ -220,6 +229,17 @@
           label: activity.name,
         }))}
       />
+    {:else if form.action === 'matter'}
+      {#if matter?.buttons.some((button) => button.key === form.matterKey)}
+        <SelectField
+          label={t('remote_map.matter_target')}
+          bind:value={form.matterKey}
+          options={matter.buttons.map((button) => ({ value: button.key, label: button.label }))}
+        />
+        <p class="note">{t('remote_map.matter_help')}</p>
+      {:else}
+        <p class="note">{t('remote_map.matter_unavailable')}</p>
+      {/if}
     {:else if form.action === 'script'}
       <!-- Kept as stored: hub_rf runs no script (rf_keymap.c), so the editor offers none. -->
       <p class="note">

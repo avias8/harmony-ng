@@ -31,6 +31,7 @@ import {
   type IrCaptureEvent,
   type IrReceivedEvent,
   type MqttStatusEvent,
+  type PairSessionEvent,
   type RfStatusEvent,
   type SendCommandRequest,
   type SleepTimerEvent,
@@ -90,6 +91,8 @@ export class HubStore {
   mqttStatus = $state<MqttStatusEvent | null>(null);
   irReceived = $state<IrReceivedEvent | null>(null);
   irCapture = $state<IrCaptureEvent | null>(null);
+  /** The network device pairing session at its last change (docs/API.md 10.13g). */
+  pairSession = $state<PairSessionEvent | null>(null);
   /** Device states (docs/API.md 13) by device id; empty for a Hub that publishes none. */
   deviceStates = $state.raw<DeviceStates>({});
   lastSeq = $state<number | null>(null);
@@ -170,6 +173,7 @@ export class HubStore {
     ws.on('ir_received', (event) => this.applyEvent(event));
     ws.on('ir_capture', (event) => this.applyEvent(event));
     ws.on('device_state', (event) => this.applyEvent(event));
+    ws.on('pair_session', (event) => this.applyEvent(event));
     return ws;
   }
 
@@ -203,6 +207,7 @@ export class HubStore {
     this.disposed = true;
     this.unsubscribeToken?.();
     this.clearGraceTimer();
+    this.cancelPendingRefresh();
     this.ws.destroy();
     if (instance === this) instance = null;
   }
@@ -228,6 +233,7 @@ export class HubStore {
 
   private resetHub(): void {
     this.hubGeneration += 1;
+    this.cancelPendingRefresh();
     this.ws.destroy();
     this.hubBaseUrl = this.http.baseUrl;
     this.ws = this.createWs();
@@ -246,6 +252,7 @@ export class HubStore {
     this.mqttStatus = null;
     this.irReceived = null;
     this.irCapture = null;
+    this.pairSession = null;
     this.deviceStates = {};
     this.lastSeq = null;
     this.resyncCount = 0;
@@ -398,10 +405,7 @@ export class HubStore {
   private applySnapshot(snapshot: HubSnapshot): void {
     if (this.snapshot) {
       const changed = changedConfigFiles(this.snapshot, snapshot);
-      this.staleFiles = [
-        ...this.staleFiles,
-        ...changed.filter((file) => !this.staleFiles.includes(file)),
-      ];
+      if (changed.length) this.deferRefresh(changed);
     }
     this.snapshot = snapshot;
     this.lastSeq = snapshot.seq ?? null;
@@ -447,9 +451,59 @@ export class HubStore {
     // A restarted daemon may have rewritten any file, so none of them can be trusted.
     const changed =
       info.reason === 'restart' ? [...CONFIG_FILE_NAMES, ...info.changedFiles] : info.changedFiles;
-    const stale = [...this.staleFiles];
-    for (const file of changed) if (!stale.includes(file)) stale.push(file);
-    this.staleFiles = stale;
+    this.deferRefresh(changed);
+  }
+
+  // Delay only file reloads. Live feedback, session changes and activity state
+  // must continue while a field has focus. Merge files but count every event.
+  private pendingFiles: ConfigFileName[] = [];
+  private pendingEvent?: ConfigChangedEvent;
+  private pendingRevisions: Partial<Record<ConfigFileName, number>> = {};
+  private refreshTimer?: ReturnType<typeof setTimeout>;
+
+  private cancelPendingRefresh() {
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
+    this.pendingEvent = undefined;
+    this.pendingFiles = [];
+    this.pendingRevisions = {};
+  }
+
+  private deferRefresh(files: readonly ConfigFileName[], event?: ConfigChangedEvent) {
+    if (event) {
+      this.pendingEvent = event;
+      for (const file of files)
+        this.pendingRevisions[file] = (this.pendingRevisions[file] ?? 0) + 1;
+    } else
+      for (const file of files) if (!this.pendingFiles.includes(file)) this.pendingFiles.push(file);
+    if (this.refreshTimer !== undefined) return;
+    this.flushRefresh();
+  }
+
+  private flushRefresh() {
+    if (
+      typeof document !== 'undefined' &&
+      document.activeElement?.matches(
+        'input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=true]',
+      )
+    ) {
+      this.refreshTimer = setTimeout(() => this.flushRefresh(), 150);
+      return;
+    }
+    if (this.pendingFiles.length)
+      this.staleFiles = [
+        ...this.staleFiles,
+        ...this.pendingFiles.filter((f) => !this.staleFiles.includes(f)),
+      ];
+    if (this.pendingEvent) {
+      const files = Object.keys(this.pendingRevisions) as ConfigFileName[];
+      const revisions = { ...this.configRevisions };
+      for (const file of files)
+        revisions[file] = (revisions[file] ?? 0) + (this.pendingRevisions[file] ?? 0);
+      this.configChanged = { ...this.pendingEvent, files };
+      this.configRevisions = revisions;
+    }
+    this.cancelPendingRefresh();
   }
 
   private applyEvent(event: HubEvent): void {
@@ -466,13 +520,7 @@ export class HubStore {
         this.activityProgress = event;
         break;
       case 'config_changed':
-        this.configChanged = event;
-        this.configRevisions = {
-          ...this.configRevisions,
-          ...Object.fromEntries(
-            event.files.map((file) => [file, (this.configRevisions[file] ?? 0) + 1]),
-          ),
-        };
+        this.deferRefresh(event.files, event);
         break;
       case 'button':
         this.lastButton = event;
@@ -500,6 +548,9 @@ export class HubStore {
         break;
       case 'device_state':
         this.deviceStates = applyDeviceStates(this.deviceStates, event);
+        break;
+      case 'pair_session':
+        this.pairSession = event;
         break;
     }
   }

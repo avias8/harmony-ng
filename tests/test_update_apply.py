@@ -873,10 +873,9 @@ done
         self.assertEqual(self.version(), OLD_VER)
         self.assertEqual(self.leftovers(), [])
 
-    def test_modular_fallback_counts_the_web_ui_unpacked_over_the_old_one(self):
-        """www.tar.gz is unpacked over /cache/www with nothing removed first but the new app,
-        which comes whole with the web UI: a new hashed bundle adds its whole size beside the old
-        one. /cache without room for it is refused before anything is written"""
+    def test_modular_fallback_checks_room_before_replacing_web_assets(self):
+        """Preflight reserves the new bundle without relying on stale files being removed.
+        A refusal leaves the installed UI intact. Success replaces old chunks and the preview."""
         self.stock_layout()
         listed = ["hub_util", "hub_daemon"]
         self.serve_modular(listed, listed)
@@ -896,11 +895,13 @@ done
         self.assertIn("KB on /cache", r.stdout)
         self.assertEqual(self.installed(), before)
         self.assertTrue((self.root / "cache/www/app/index.html.gz").exists())
-        # with room: installed, the old bundle stays, and the old app goes (this web UI has none)
+        self.assertEqual((self.root / "cache/www/assets/index-old.js.gz").read_bytes(), b"o" * (300 * 1024))
+        self.assertFalse((self.root / "cache/www/assets/index-new.js.gz").exists())
+        # With room, the new root app supersedes both the hashed bundle and the /app/ preview.
         r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 400 * 1024 + self.RESERVE)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue((self.root / "cache/www/assets/index-new.js.gz").exists())
-        self.assertTrue((self.root / "cache/www/assets/index-old.js.gz").exists())
+        self.assertEqual((self.root / "cache/www/assets/index-new.js.gz").read_bytes(), data)
+        self.assertFalse((self.root / "cache/www/assets/index-old.js.gz").exists())
         self.assertFalse((self.root / "cache/www/app").exists())
         self.assertEqual(self.version(), NEW_VER)
 

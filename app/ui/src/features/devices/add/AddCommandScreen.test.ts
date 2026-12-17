@@ -237,6 +237,30 @@ describe('AddCommandScreen', () => {
       expect(screen.getByRole('button', { name: 'Learn' })).toBeVisible();
     });
 
+    it('tests and saves the selected NEC code while keeping the original capture', async () => {
+      const { http } = renderScreen('2001', 'ir', async (path) =>
+        path === '/api/capture' ? learnedCodeFixture : { ok: true, port: 7 },
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      await userEvent.selectOptions(screen.getByLabelText('Encoding Format'), 'nec');
+      expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
+      await userEvent.type(screen.getByLabelText('NEC Hex Code'), '20df10ef');
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      const code = 'G:NEC1:()(0x20DF10EF)():3';
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-test-learned', {
+        deviceId: '2001',
+        keycode: code,
+      });
+      expect(screen.getByLabelText('Learned code')).toHaveTextContent(learnedCodeFixture.raw);
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Cinema');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '2001',
+        name: 'Cinema',
+        raw: code,
+      });
+    });
+
     it('says what to do when no press came, and when another learn runs', async () => {
       let answer = 408;
       renderScreen('2001', 'ir', async () => {
@@ -668,6 +692,72 @@ describe('AddCommandScreen', () => {
     });
   });
 
+  describe('ReadyWare', () => {
+    const PRONTO = '0000 006D 0002 0000 0010 0020 0030 0040';
+
+    it('opens Remote Finder on the search, then imports a HarmonyNG batch export', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 1 }));
+      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      await userEvent.type(
+        screen.getByRole('searchbox', { name: 'Brand, model or device type' }),
+        'Sony',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open ReadyWare' }));
+      expect(open).toHaveBeenCalledWith(
+        'https://readyware.net/signal-editor.html?q=Sony#finder',
+        '_blank',
+        'noopener',
+      );
+
+      const file = new File(
+        [
+          JSON.stringify({
+            commands: [
+              { name: 'Netflix', raw: PRONTO },
+              { name: 'Wifi', raw: 'not infrared' },
+            ],
+          }),
+        ],
+        'sony.json',
+        { type: 'application/json' },
+      );
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
+      const rows = within(await screen.findByRole('list', { name: 'Commands of sony.json' }));
+      expect(rows.getByRole('checkbox', { name: 'Netflix' })).toBeChecked();
+      expect(status()).toHaveTextContent(
+        '1 command was skipped: only infrared commands can be imported.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (1)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '2001',
+        commands: [{ name: 'Netflix', raw: PRONTO }],
+      });
+    });
+
+    it('rejects an oversized file before reading it', async () => {
+      renderScreen('2001', 'ir');
+      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      const file = new File(['{}'], 'large.json', { type: 'application/json' });
+      Object.defineProperty(file, 'size', { value: 4_000_001 });
+      const read = vi.spyOn(file, 'text');
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
+      await waitFor(() => expect(status()).toHaveTextContent(/under 4 MB/));
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('says why a file could not be read', async () => {
+      renderScreen('2001', 'ir');
+      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      const file = new File(['not json'], 'notes.json', { type: 'application/json' });
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
+      await waitFor(() =>
+        expect(status()).toHaveTextContent('Choose a HarmonyNG JSON export under 4 MB.'),
+      );
+      expect(screen.queryByRole('list', { name: /Commands of/ })).toBeNull();
+    });
+  });
+
   describe('Bluetooth standard keys', () => {
     it('marks the keys the device has, and filters by name or code', async () => {
       renderScreen('2002', 'bt');
@@ -820,7 +910,7 @@ describe('AddCommandScreen', () => {
       expect(status()).toHaveTextContent('Subtitles added.');
     });
 
-    it('starts from a suggestion and tests it, but not a script', async () => {
+    it('starts from a suggestion and tests both the key and a script', async () => {
       const { hub } = await openCustom();
       await userEvent.click(screen.getByRole('button', { name: 'Search' }));
       expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue('Search');
@@ -834,11 +924,17 @@ describe('AddCommandScreen', () => {
       });
 
       await userEvent.clear(screen.getByLabelText('HID code or script'));
-      await userEvent.type(screen.getByLabelText('HID code or script'), 'BT:SCRIPT:TEXT hello');
-      expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
-      expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
-        'A script is saved as it is: Test sends single keys only.',
+      await userEvent.type(
+        screen.getByLabelText('HID code or script'),
+        'BT:SCRIPT:KEY enter{Enter}WAIT 1{Enter}KEY space',
       );
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      await waitFor(() => expect(status()).toHaveTextContent('Macro finished'));
+      expect(hub.sendAction).toHaveBeenLastCalledWith('bt_key', {
+        key: 'space',
+        keyAction: 'tap',
+        target: 'AA:BB:CC:DD:EE:FF',
+      });
     });
 
     it('lets the user leave once a save asked to leave during is done', async () => {

@@ -16,6 +16,7 @@
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { getActivities } from '../../../lib/services/activities';
+  import { getPlugins } from '../../../lib/services/plugins';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
   import {
     copySlot,
@@ -37,6 +38,7 @@
   } from '../../../lib/services/rf-status';
   import type {
     Activity,
+    InstalledPlugin,
     RemoteSlotConfig,
     RemoteSlotMap,
     RfStatus,
@@ -56,7 +58,8 @@
    */
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
-    hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'>;
+    hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'> &
+      Partial<Pick<HubStore, 'lastButton'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     loadRenderer?: typeof loadRemoteRenderer;
@@ -85,6 +88,8 @@
   let activities = $state<Activity[]>([]);
   /** The activity the map shows: the address's at first, kept when another slot is picked. */
   let activityId = $state(untrack(() => params['activity'] ?? OFF_ID));
+  /** For the Matter bridge's state; none when the Hub has no plugins or refuses the list. */
+  let plugins = $state.raw<InstalledPlugin[]>([]);
   let config = $state<RemoteSlotConfig>({});
   /** The map as the Hub stored it, as text: Revert parses it, the page compares the draft to it. */
   let stored = $state<string | null>(null);
@@ -113,6 +118,10 @@
         // Only the touch remotes have settings; a slot without them still has its map.
         getRemoteConfig(http, asked).catch(() => ({})),
       ]);
+      void getPlugins(http).then(
+        (list) => run === reads && (plugins = Array.isArray(list?.plugins) ? list.plugins : []),
+        () => undefined,
+      );
       if (run !== reads) return;
       activities = Array.isArray(list?.activities) ? list.activities : [];
       // An old link may name a deleted activity: the map opens on Off rather than store keys
@@ -318,6 +327,8 @@
         {http}
         {loadRenderer}
         bind:activityId
+        button={hub.lastButton ?? null}
+        {plugins}
       />
       <SaveBar
         label={t('remote_map.save')}

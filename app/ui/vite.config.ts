@@ -7,10 +7,10 @@ import { defineConfig } from 'vitest/config';
 const appVersion = readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim();
 
 // The remote screen renderer (tools/remote_render) is the one the Hub serves for its web UI, in
-// the web root's assets/, which build/build_webui.py fills before it builds this app. The Hub
+// the staging directory that build/build_webui.py fills before it builds this app. The Hub
 // serves assets/ as immutable: the app imports the renderer with a hash of those files, so each
 // new renderer is fetched again. A build without them (CI, npm run dev) hashes nothing.
-const servedAssets = new URL('../../payload/www/assets/', import.meta.url);
+const servedAssets = new URL('../../build/tmp/renderer/public/assets/', import.meta.url);
 const rendererHash = createHash('sha256');
 if (existsSync(servedAssets)) {
   const files = readdirSync(servedAssets, { recursive: true, encoding: 'utf8' })

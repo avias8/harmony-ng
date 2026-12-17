@@ -11,7 +11,10 @@
   const TICK_MS = 30_000;
   const CANCEL = 'cancel';
 
-  let { control }: { control: Pick<ActivityControl, 'hub' | 'setSleepTimer'> } = $props();
+  let {
+    control,
+    compact = false,
+  }: { compact?: boolean; control: Pick<ActivityControl, 'hub' | 'setSleepTimer'> } = $props();
 
   const timerPaths = phosphorPaths(timerIcon);
   const timer = $derived(control.hub.sleepTimer?.active ? control.hub.sleepTimer : null);
@@ -50,7 +53,7 @@
 </script>
 
 <!-- The time left is the trigger's text, so the button's name says the timer's state. -->
-<div class="sleep-timer" class:active={timer !== null}>
+<div class="sleep-timer" class:compact class:active={timer !== null}>
   <Menu
     label={t('activity.sleep_timer')}
     {items}
@@ -58,17 +61,39 @@
   >
     {#snippet trigger()}
       <Icon paths={timerPaths} size={20} />
-      <span>{label}</span>
+      <span class:concealed={compact && !timer}>{label}</span>
     {/snippet}
   </Menu>
 </div>
 
 <style>
+  .concealed {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .compact:not(.active) :global(button[aria-haspopup]) {
+    width: var(--touch-min);
+    height: var(--touch-min);
+    padding: 0;
+    background: var(--key);
+    color: var(--text);
+    border-radius: var(--radius-full);
+  }
+  .compact.active :global(button[aria-haspopup]) {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+
   .sleep-timer :global(svg) {
     flex: 0 0 auto;
   }
 
-  .sleep-timer.active :global(button[aria-haspopup]) {
+  .sleep-timer.active:not(.compact) :global(button[aria-haspopup]) {
     color: var(--primary);
   }
 </style>

@@ -6,6 +6,7 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import type { BtRemoteMap, BtRemoteStatus, Device } from '../../../lib/services/types';
 import { activitiesFixture } from '../../../test/fixtures/activities';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
+import { HubError } from '../../../lib/services/http';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import BtRemoteScreen from './BtRemoteScreen.svelte';
 
@@ -32,7 +33,12 @@ interface Hub {
   map: BtRemoteMap;
 }
 
-function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
+function setup(
+  start: Partial<Hub> = {},
+  fail?: string,
+  bdReply?: (body: unknown) => unknown,
+  failPost?: string,
+) {
   const hub: Hub = { status: paired, map: storedMap, ...start };
   const http = mockHubHttp(
     async (path: string) => {
@@ -43,6 +49,7 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
     async (path: string, body?: unknown) => {
       if (path === failPost) throw new Error('HTTP 500');
       if (path === '/api/remote-mapping-save') hub.map = body as BtRemoteMap;
+      if (path === '/api/bt-bd-remote' && bdReply) return bdReply(body);
       return { ok: true };
     },
   );
@@ -128,7 +135,7 @@ describe('BtRemoteScreen', () => {
   it('keeps the remote when the unpair fails, and offers it again', async () => {
     // the status names no remote: the address shown is the one of the editor's copy
     const status = { state: 'idle', running: true };
-    const { hub, snackbar } = setup({ status }, undefined, '/api/remote-unpair');
+    const { hub, snackbar } = setup({ status }, undefined, undefined, '/api/remote-unpair');
     await userEvent.click(await screen.findByRole('button', { name: 'Unpair' }));
     const dialog = within(screen.getByRole('alertdialog', { name: 'Unpair Homatics B25?' }));
     await userEvent.click(dialog.getByRole('button', { name: 'Unpair' }));
@@ -304,5 +311,95 @@ describe('BtRemoteScreen', () => {
     setup({}, 'Hub busy');
     expect(await screen.findByText('The key map could not be read: Hub busy')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Auto-map' })).toBeDisabled();
+  });
+
+  describe('PS3 Blu-ray remote', () => {
+    const ps3 = () => within(screen.getByRole('list', { name: 'Keys of the PS3 remote' }));
+
+    it('pairs the remote once the Hub registers it, then maps its own keys', async () => {
+      const { hub, http } = setup({}, undefined, () => {
+        // The search finds it: the next status read has its address.
+        hub.status = { ...paired, bd_remote: { addr: '01:23:45:67:89:AB', connected: false } };
+        return { ok: true, action: 'pair' };
+      });
+      expect(await screen.findByText('Not paired')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Pair PS3 remote' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/bt-bd-remote', { action: 'pair' });
+      expect(await screen.findByText('PS3 Blu-ray remote paired.')).toBeInTheDocument();
+      expect(screen.getByText('01:23:45:67:89:AB')).toBeInTheDocument();
+      expect(ps3().getAllByRole('button')).toHaveLength(30);
+
+      await userEvent.click(ps3().getByRole('button', { name: '△: not mapped' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Key: △' }));
+      await userEvent.selectOptions(sheet.getByLabelText('Action'), 'activity_stop');
+      await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+      expect(ps3().getByRole('button', { name: /^△: .*Turn off/ })).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() =>
+        expect(hub.map.activities?.['-1']?.['triangle']).toEqual({ action: 'activity_stop' }),
+      );
+    });
+
+    it('maps its keys under ps3: on a Hub that maps the remote apart', async () => {
+      const { hub } = setup({
+        status: {
+          ...paired,
+          bd_remote: { addr: '01:23:45:67:89:AB', connected: false, scoped_mapping: true },
+        },
+        map: { activities: { '-1': { play: { action: 'activity_stop' } } } },
+      });
+      // The shared key still answers until the PS3 key has a binding of its own.
+      const play = await waitFor(() => ps3().getByRole('button', { name: /^▶: .*Turn off/ }));
+      await userEvent.click(ps3().getByRole('button', { name: '△: not mapped' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Key: △' }));
+      await userEvent.selectOptions(sheet.getByLabelText('Action'), 'activity_stop');
+      await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+      expect(play).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() =>
+        expect(hub.map.activities?.['-1']?.['ps3:triangle']).toEqual({ action: 'activity_stop' }),
+      );
+      expect(hub.map.activities?.['-1']?.['triangle']).toBeUndefined();
+    });
+
+    it('says when the PS3 profile plugin is not running', async () => {
+      setup({}, undefined, () => {
+        throw new HubError('http', 'Conflict', { status: 409 });
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Pair PS3 remote' }));
+      expect(
+        await screen.findByText(
+          'Install the PS3 Blu-ray remote plugin from Plugins and turn it on, then try again.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try pairing again' })).toBeInTheDocument();
+    });
+
+    it('forgets a paired remote after asking', async () => {
+      const { hub, http } = setup(
+        { status: { ...paired, bd_remote: { addr: '01:23:45:67:89:AB', connected: true } } },
+        undefined,
+        () => {
+          hub.status = { ...paired, bd_remote: { addr: '', connected: false } };
+          return { ok: true, action: 'forget' };
+        },
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Forget' }));
+      expect(http.post).not.toHaveBeenCalled();
+      await userEvent.click(
+        within(screen.getByRole('alertdialog', { name: 'Forget the PS3 remote?' })).getByRole(
+          'button',
+          {
+            name: 'Forget',
+          },
+        ),
+      );
+      expect(http.post).toHaveBeenCalledWith('/api/bt-bd-remote', { action: 'forget' });
+      expect(await screen.findByText('The remote was forgotten.')).toBeInTheDocument();
+      expect(screen.getByText('Not paired')).toBeInTheDocument();
+    });
   });
 });

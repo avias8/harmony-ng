@@ -197,11 +197,11 @@ function stockImage(icon: string): IconKeyword | undefined {
  * An activity's icon, found as the Hub finds it for the remotes (payload/source/rf_proto.h,
  * `rf_activity_icon_type`): from its stored icon, else its name, else its type, else a TV.
  */
-export function activityIconPaths(activity: {
+export function activityIconKeyword(activity: {
   icon?: string;
   name: string;
   type?: string;
-}): readonly string[] {
+}): IconKeyword {
   const icon = activity.icon ?? '';
   const keyword =
     stockImage(icon) ??
@@ -209,5 +209,11 @@ export function activityIconPaths(activity: {
     iconKeyword(activity.name) ??
     iconKeyword(activity.type ?? '') ??
     'watchtv';
-  return KEYWORD_PATHS[keyword];
+  return keyword;
+}
+
+export function activityIconPaths(
+  activity: Parameters<typeof activityIconKeyword>[0],
+): readonly string[] {
+  return KEYWORD_PATHS[activityIconKeyword(activity)];
 }

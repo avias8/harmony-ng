@@ -87,13 +87,13 @@ fn windows_version() {
 // keeping Windows Explorer and the taskbar crisp without adding an image encoder.
 #[cfg(windows)]
 fn windows_icon() -> Vec<u8> {
-    let dir = "../../android-app/android/app/src/main/res";
+    let dir = "assets/launcher";
     let frames = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"];
     let mut ico = vec![0, 0, 1, 0, frames.len() as u8, 0];
     let mut images = Vec::new();
     let first = 6 + frames.len() * 16;
     for density in frames {
-        let path = format!("{dir}/mipmap-{density}/ic_launcher.png");
+        let path = format!("{dir}/mipmap-{density}.png");
         println!("cargo:rerun-if-changed={path}");
         let png = std::fs::read(path).expect("read launcher PNG");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");

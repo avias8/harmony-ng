@@ -39,6 +39,7 @@ pub enum Phase {
     Rollback,
     StockRestore,
     ResetLogin,
+    Bluetooth,
 }
 
 pub const PHASES: [Phase; 7] = [
@@ -71,6 +72,7 @@ impl Phase {
             Self::Rollback => "Put back the Logitech firmware",
             Self::StockRestore => "Put back the Logitech setup",
             Self::ResetLogin => "Reset Hub web UI sign-in",
+            Self::Bluetooth => "Put back the Bluetooth settings files",
         }
     }
 
@@ -94,6 +96,7 @@ impl Phase {
             Self::Rollback => "writing: keep the power on",
             Self::StockRestore => "copying; the Hub restarts",
             Self::ResetLogin => "updating sign-in over SSH",
+            Self::Bluetooth => "copying; Bluetooth starts",
         }
     }
 }

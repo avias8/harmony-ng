@@ -1,20 +1,20 @@
-# Translating the web UIs
+# Translating the Hub web UI
 
-The legacy and new web UIs show their texts in English, German, French, Dutch, Spanish, Italian and
-Norwegian (Bokmål and Nynorsk); the unified app in the first six. This page is for translators and
-for contributors who add or change a text.
+The Hub serves Svelte in English, German, French, Dutch, Spanish, Italian,
+Norwegian Bokmål and Norwegian Nynorsk. Edit `app/ui/src/lib/i18n/locales/<lang>.ts`
+for `en`, `de`, `fr`, `nl`, `es`, `it`, `nb` and `nn`.
+Track each machine translation under the matching language in
+`app/ui/src/lib/i18n/machine-translated.json`. See the
+[translation guide](../app/ui/src/lib/i18n/README.md) for placeholders, plurals
+and review. Run `npm run i18n:check` and `npm run check` in `app/ui`.
 
-| UI | Language files | Look-up functions |
-|---|---|---|
-| Legacy UI (the one the Hub serves, also the Android app) | `android-app/src/i18n/<lang>.js` | `t()`, `tf()`, `tfHtml()` in `android-app/src/i18n.js` |
-| New UI | `frontend/src/i18n/<lang>.js` | `t()` in `frontend/src/i18n/index.js` |
-| Unified app (roadmap phase 5) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
+## Adding a language
 
-`<lang>` is `en`, `de`, `fr`, `nl`, `es` or `it`, and in the legacy and new UIs also `nb` or `nn`. In
-the legacy and new UIs each file is a flat object of `"key": "text"`; in the unified app each catalogue is a TypeScript module with nested
-keys (`nav.settings`) and plural forms (`{ one, other }`), typed by the English one, and
-[`app/ui/src/lib/i18n/README.md`](../app/ui/src/lib/i18n/README.md) describes it. English is the
-reference: every key in it must exist in the other files of that UI.
+Add `locales/<code>.ts` typed as `Catalog`, add the code to `Locale`, `LOCALES`
+   and the loaders in `app/ui/src/lib/i18n/index.svelte.ts` and to `LOCALES` in
+   `app/ui/scripts/i18n-check.mjs`, and a list in its `machine-translated.json` (see its README).
+
+## Historical translation conventions for the frozen frontend
 
 ## How keys work
 
@@ -101,41 +101,3 @@ To check a language: open the list for it, check (and correct) each text in `<la
 still in the list means "machine translated, not yet checked by a person". When you add a new
 text and translate it yourself without being a fluent speaker, add its key to the lists of the
 languages you did not check.
-
-## Checking
-
-```bash
-node frontend/scripts/i18n-check.js frontend      # new UI
-node frontend/scripts/i18n-check.js android-app   # legacy UI
-(cd app/ui && npm run i18n:check)                 # unified app
-```
-
-The unified app's checker compares every catalogue with English (keys, placeholders, plural
-forms) and checks its `machine-translated.json`; the App UI workflow runs it. `npm run check`
-also fails on a missing or extra key, through the catalogue types.
-
-The checker fails (exit code 1) when a key is missing in one of the language files, when a key
-the code uses (`t()`, `tf()`, `tfHtml()`, `ui.t()` for a translate function passed in an options
-object, both keys of `t(cond ? 'a' : 'b')`, table fields named `...Key`, `data-i18n*`) does not exist, when a translation has other placeholders than the English
-text, when a call's values do not match the placeholders of the English text (a value the text has
-no `{name}` for, or a `{name}` the call gives no value; checked for calls that pass an object
-literal, e.g. `tf('key', { name })`), or when `machine-translated.json` names a key that does not
-exist. It prints how many
-machine translations each language still has, and lists the calls whose key is computed in some
-other way (it cannot check those). The test suite runs it for both UIs (`tests/suite.d/86-i18n.sh`)
-together with the tests named above.
-
-## Adding a language
-
-1. Copy `en.js` to `<code>.js` in both `i18n` folders and translate the texts.
-2. Import it and add it to `SUPPORTED_LANGUAGES` and `TRANSLATIONS` in
-   `android-app/src/i18n.js` and `frontend/src/i18n/index.js`.
-3. Add an `<option>` for it to every language select (`class="lang-select"`): two in
-   `android-app/index.html`, one in `frontend/index.html`.
-4. Nothing to do for the checker: `frontend/scripts/i18n-check.js` checks every `<code>.js` it finds
-   in the UI's `i18n` folder.
-5. If the texts were translated by machine, add a list for the language to each UI's
-   `machine-translated.json`.
-6. Unified app: add `locales/<code>.ts` typed as `Catalog`, add the code to `Locale`, `LOCALES`
-   and the loaders in `app/ui/src/lib/i18n/index.svelte.ts` and to `LOCALES` in
-   `app/ui/scripts/i18n-check.mjs`, and a list in its `machine-translated.json` (see its README).

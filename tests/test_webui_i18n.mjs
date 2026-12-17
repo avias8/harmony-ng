@@ -11,7 +11,7 @@ installFakeDom();
 const root = fileURLToPath(new URL('..', import.meta.url));
 const t = makeChecker('Web UI translation keys');
 
-for (const app of ['frontend', 'android-app']) {
+for (const app of ['frontend']) {
   await t.check(`${app}: every key used in the code is translated`, async () => {
     try {
       execFileSync(process.execPath, [`${root}frontend/scripts/i18n-check.js`, `${root}${app}`], { encoding: 'utf8', stdio: 'pipe' });

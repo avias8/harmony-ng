@@ -22,7 +22,12 @@ function setup(hub: Partial<StatusHub> = {}, offer: UpdateOffer | null = null) {
     async (path: string): Promise<unknown> => {
       switch (path) {
         case '/api/status':
-          return { uptime_sec: 2 * 86_400 + 3 * 3_600, free_kb: 3072, cache_free_kb: 1024 };
+          return {
+            mem_total_kb: 59964,
+            uptime_sec: 2 * 86_400 + 3 * 3_600,
+            free_kb: 3072,
+            cache_free_kb: 1024,
+          };
         case '/api/network-status':
           return { ok: true, mode: 'ethernet', ip: '192.0.2.10' };
         default:
@@ -57,7 +62,7 @@ describe('SettingsStatus', () => {
     flushSync();
     expect(http.get).toHaveBeenCalledWith('/api/plugins');
     expect(status.lines).toMatchObject({
-      hub: 'Test Hub · 2.4.2',
+      hub: 'Test Hub · 2.4.2 · 64 MB RAM',
       remotes: 'Harmony Ultimate · 87% · in sync · Bluetooth remote connected',
       bluetooth: '1 host connected · keyboard ready',
       integrations: 'MQTT connected · 192.0.2.50 · Home Assistant',

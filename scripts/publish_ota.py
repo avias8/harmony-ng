@@ -41,7 +41,6 @@ ARM_SEARCH_PATHS = [
 WWW_SEARCH_PATHS = [
     REPO_ROOT / "artifacts" / "webui-assets",
     REPO_ROOT / "payload" / "www",
-    REPO_ROOT / "android-app" / "dist",
 ]
 VERSION_FILE = REPO_ROOT / "VERSION"
 STAGING_DIR = REPO_ROOT / "build" / "ota_staging"

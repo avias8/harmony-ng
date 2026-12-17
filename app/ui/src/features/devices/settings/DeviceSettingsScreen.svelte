@@ -29,6 +29,7 @@
   import BluetoothSection from './BluetoothSection.svelte';
   import DeleteDevice from './DeleteDevice.svelte';
   import DetailsSection from './DetailsSection.svelte';
+  import InputSwitchingSection from './InputSwitchingSection.svelte';
   import {
     CONTROL_PORTS,
     DELAY_MS,
@@ -53,7 +54,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'btStatus'>;
+    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -275,6 +276,11 @@
           {inventory}
           {snackbar}
         />
+      {/if}
+
+      <!-- Hubs that report it (docs/API.md 4.6a); saved at once with its own button. -->
+      {#if base.type !== 'HomeAssistant' && hub.snapshot?.hub?.capabilities?.includes('input_switching')}
+        <InputSwitchingSection device={base} {http} onsaved={() => inventory.load()} />
       {/if}
 
       {#each form.plugins as pluginId (pluginId)}

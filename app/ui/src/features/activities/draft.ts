@@ -114,10 +114,59 @@ export function inputCount(
   devices: readonly Device[],
 ): { set: number; total: number } {
   const withInputs = draftDevices(draft, devices).filter(
-    (device) => inputCommands(device).length > 0,
+    (device) => profileInputs(device).length > 0 || inputCommands(device).length > 0,
   );
-  const set = withInputs.filter((device) => deviceInput(draft, device) !== null).length;
+  const set = withInputs.filter(
+    (device) => inputTarget(draft, device) !== null || deviceInput(draft, device) !== null,
+  ).length;
   return { set, total: withInputs.length };
+}
+
+/**
+ * The inputs of a device with input switching (docs/API.md 4.6a): the Hub selects the one an
+ * activity names in `inputTargets`, after the turn-on steps. Empty for a device without it.
+ */
+export function profileInputs(device: Device): string[] {
+  const inputs = device.inputSwitching?.inputs;
+  return Array.isArray(inputs) ? inputs.filter((name) => typeof name === 'string') : [];
+}
+
+/** The Hub takes up to eight targets per activity. */
+export const MAX_INPUT_TARGETS = 8;
+
+const targetsOf = (draft: ActivityDraft): Record<string, string> => {
+  const targets = draft.rest['inputTargets'];
+  return targets && typeof targets === 'object' && !Array.isArray(targets)
+    ? (targets as Record<string, string>)
+    : {};
+};
+
+/** The input switching target of the device in this activity, `null` when none. */
+export function inputTarget(draft: ActivityDraft, device: Device): string | null {
+  const target = targetsOf(draft)[device.id];
+  return typeof target === 'string' && profileInputs(device).includes(target) ? target : null;
+}
+
+/**
+ * The draft with the device's target set, or removed: the old way, an input step of the turn-on
+ * sequence, goes, since the Hub would switch twice. Targets of devices the activity no longer has
+ * go too: the Hub counts them against its eight before it drops them, and would refuse the save.
+ */
+export function withInputTarget(
+  draft: ActivityDraft,
+  device: Device,
+  input: string | null,
+): ActivityDraft {
+  const targets = Object.fromEntries(
+    Object.entries(targetsOf(draft)).filter(([id]) => draft.deviceIds.includes(id)),
+  );
+  if (input === null) delete targets[device.id];
+  else targets[device.id] = input;
+  return {
+    ...draft,
+    startSequence: withDeviceInput(draft.startSequence, device, null),
+    rest: { ...draft.rest, inputTargets: targets },
+  };
 }
 
 /** The index of the device's input step in the turn-on sequence, -1 when it has none. */
@@ -227,7 +276,8 @@ export function proposeInputs(
   let startSequence = draft.startSequence;
   let filled = 0;
   for (const device of chosen) {
-    if (inputStepIndex(startSequence, device) >= 0) continue;
+    // A device with input switching gets its input as a target, chosen by the person.
+    if (profileInputs(device).length > 0 || inputStepIndex(startSequence, device) >= 0) continue;
     const input = proposedInput(
       device,
       chosen.filter((other) => other !== device),

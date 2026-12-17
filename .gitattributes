@@ -5,6 +5,8 @@
 *.h text eol=lf
 *.json text eol=lf
 *.sh text eol=lf
+build/kernel6/recovery_init text eol=lf
+app/ui/** text=auto eol=lf
 *rcS.local text eol=lf
 remote/*.sh text eol=lf
 remote/rcS.local text eol=lf

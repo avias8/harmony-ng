@@ -126,26 +126,18 @@ jobs:
           node-version: '26'
           cache: 'npm'
           cache-dependency-path: |
-            android-app/package-lock.json
             app/ui/package-lock.json
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v15
         with:
           version: 6.0.13
-      - name: Build remote screen renderer (WebAssembly)
-        run: tools/remote_render/build.sh --wasm android-app/public/assets
-      - name: Build Web Bundle
-        working-directory: android-app
+      - name: Package Svelte UI and remote screen renderer
         run: |
-          npm ci
-          npm run build
-      - name: Sync to payload/www & Gzip
-        run: |
-          mkdir -p payload/www
-          cp -rf android-app/dist/* payload/www/
-          python build/gzip_assets.py payload/www
-      - name: Build the new app (served at /app/)
-        run: python build/build_webui.py --app-only
+          python3 build/build_webui.py
+          test -f payload/www/index.html.gz
+          test -f payload/www/assets/remote_render.wasm.gz
+          test ! -e payload/www/app
+
       - name: Archive WebUI artifact
         uses: actions/upload-artifact@v7
         with:
@@ -415,82 +407,9 @@ jobs:
           name: kernel6-images
           path: build/output/kernel6_asset/
 
-  build-android:
-    name: Build Android APK
-    needs: [prepare-version, build-webui]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - name: Sync Version
-        run: python scripts/bump_version.py --version ${{ needs.prepare-version.outputs.version }}
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-          cache: 'gradle'
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-          cache: 'npm'
-          cache-dependency-path: 'android-app/package-lock.json'
-      - name: Get the matching touchscreen renderer from the WebUI job
-        uses: actions/download-artifact@v8
-        with:
-          name: webui-assets
-          path: build/android-webui
-      - name: Restore preview files for the Android WebView
-        run: |
-          mkdir -p android-app/public/assets
-          for asset in remote_preview.js remote_render.js remote_render.wasm; do
-            gzip -dc "build/android-webui/assets/$asset.gz" > "android-app/public/assets/$asset"
-          done
-          node android-app/check-renderer.mjs
-      - name: Build Web Bundle & Sync Capacitor
-        working-directory: android-app
-        run: |
-          npm ci
-          npm run build
-          npx cap sync android
-      - name: Build Android APKs via Gradle
-        working-directory: android-app/android
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > app/release.jks
-            export ANDROID_KEYSTORE_PATH="release.jks"
-          fi
-          ./gradlew assembleDebug assembleRelease
-          rm -f app/release.jks
-
-      - name: Collect APKs
-        run: |
-          mkdir -p build/output/apk
-          cp -f android-app/android/app/build/outputs/apk/debug/*.apk build/output/apk/harmony-hub-debug.apk || true
-          if ls android-app/android/app/build/outputs/apk/release/*-release.apk 1> /dev/null 2>&1; then
-            cp -f android-app/android/app/build/outputs/apk/release/*-release.apk build/output/apk/harmony-hub-release.apk
-          else
-            cp -f android-app/android/app/build/outputs/apk/release/*.apk build/output/apk/harmony-hub-release-unsigned.apk || true
-          fi
-      - name: Archive Android APKs
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-apks
-          path: build/output/apk/
-
   publish-release:
     name: Package and Publish GitHub Release
-    needs: [prepare-version, build-webui, build-remote, build-hub, build-kernel6, build-android]
+    needs: [prepare-version, build-webui, build-remote, build-hub, build-kernel6]
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -595,12 +514,7 @@ jobs:
             tar -czvf "${RELEASE_DIR}/harmony-webui-v${VERSION}.tar.gz" -C artifacts/webui-assets .
           fi
           
-          # 4. Copy APKs
-          if [ -d artifacts/android-apks ]; then
-            cp -f artifacts/android-apks/*.apk "${RELEASE_DIR}/"
-          fi
-          
-          # 5. Generate SHA256 checksums
+          # 4. Generate SHA256 checksums
           cd "${RELEASE_DIR}"
           sha256sum * > sha256sums.txt
           cat sha256sums.txt
