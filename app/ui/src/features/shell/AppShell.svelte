@@ -277,7 +277,8 @@
             control={activities}
             canRepair={session.role === 'admin'}
             details={activeTab !== 'remote'}
-            showControls={activeTab !== 'remote' ||
+            showControls={(activeTab !== 'remote' &&
+              (router.route?.name !== 'device-controls' || activities.phase === 'running')) ||
               activities.transitioning ||
               (activities.phase === 'running' && !activities.running)}
           />

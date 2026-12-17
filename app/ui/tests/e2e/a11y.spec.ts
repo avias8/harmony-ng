@@ -14,6 +14,7 @@ const screens: Record<string, string> = {
   '/activities/new': 'What do you want to call it?',
   '/devices': 'Media Player',
   '/devices/2001': 'Panel-1',
+  '/devices/2001/controls': 'Panel-1',
   '/devices/2001/commands': 'PowerOff',
   '/devices/2001/settings': 'Convert to combined device',
   '/devices/new': 'How does the Hub control it?',

@@ -3,6 +3,8 @@
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import type { Snippet } from 'svelte';
+  import { equipmentPath } from '../devices/equipment-panel';
+  import { deviceIconPaths } from '../../lib/icons/item-icons';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
@@ -65,6 +67,7 @@
   const uid = $props.id();
 
   const devices = $derived(activityDevices(activity, inventory));
+  const visibleDevices = $derived(devices.filter((d) => !d.hideInDevicesTab));
   const bindings = $derived(bindKeys(devices));
   const split = $derived(initRemoteLayout().preference === 'split');
   // The legacy default's keys of the keypad stay in a saved grid for the legacy remotes, unlisted.
@@ -145,6 +148,15 @@
       {sender}
       {wide}
     />
+    {#if visibleDevices.length}
+      <div class="access" role="group" aria-label={t('nav.devices')}>
+        {#each visibleDevices as item (item.id)}
+          <a href={'#' + equipmentPath(item)}>
+            <Icon paths={deviceIconPaths(item)} size={20} />{item.name}
+          </a>
+        {/each}
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -159,6 +171,34 @@
 {#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 
 <style>
+  .access {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .access a {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch-min);
+    padding: 8px 12px;
+    border-radius: var(--radius-key);
+    background: var(--card);
+    border: 1px solid var(--divider);
+    font-size: var(--size-label);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    color: var(--primary);
+    flex: 1 1 auto;
+  }
+  .access a:hover {
+    border-color: var(--primary);
+  }
+  .access a:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
   .running {
     display: flex;
     flex-direction: column;

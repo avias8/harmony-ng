@@ -254,11 +254,24 @@ usable.
 - One list group; each row: icon tile, name, "model · N commands", and a badge for how it is
   controlled: IR, Bluetooth, Network, Plugin, Home Assistant. When the device has a known
   state the subtitle starts with it ("On · HDMI 1").
-- **Device page:** top bar with name, settings and power; a Device field to open another device
-  on the same tab, with a line under it saying how the device is controlled, its maker and its
-  model; state strip; tabs "Remote" (the same keypad, sending straight to the device, outside
-  any activity) and "Commands (N)" (searchable list, tap to send, menu per command: rename,
-  edit code, class, delete). Actions: Learn a command, Import codes, Send all.
+- **Device page.** Use the top bar for settings and power. The device picker switches
+  equipment. The state strip shows only what the Hub can report.
+- **Controls.** In 4.0.8, an infrared device opens at `#/devices/<id>/controls` from Devices,
+  the standby launcher or the running activity. The panel rebuilds from the current inventory.
+  Choose a source, sound mode, picture setting, disc menu or zone directly. A pair of level
+  commands makes a minus/plus control. A complete set of directions and OK makes a directional
+  pad. A partial set keeps individual buttons. Only matching commands appear.
+- New models need no template. Device metadata and command names suggest a layout. Configured
+  input names take priority. Unknown keys stay available in their original order, in batches
+  of 24. An unfamiliar device with a handful of commands gets a simple grid. Combined devices
+  expose their IR keys here while other transports stay in Commands.
+- The receiver panel stays alongside its groups on larger screens. On a phone the same groups
+  follow the device and volume controls. Expand or collapse each group by its heading. The
+  illustration is decorative. A send acknowledgement does not establish the selected input,
+  power state, volume or listening mode on a one-way IR device.
+- **Remote** keeps the original keypad and any saved layout at `#/devices/<id>`. Devices
+  without IR commands open here. **Commands (N)** keeps every command searchable, with
+  editing, learning, import and Send all available according to role and device type.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
   plugin's manifest), Home Assistant (when the integration offers devices).

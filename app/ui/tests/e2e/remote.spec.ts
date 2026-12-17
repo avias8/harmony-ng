@@ -330,7 +330,7 @@ for (const [width, height] of [
     await expect(banner(page)).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Living Room TV' })).toHaveAttribute(
       'href',
-      '#/devices/2001',
+      '#/devices/2001/controls',
     );
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     hub.send(activityState('1001', 2));
