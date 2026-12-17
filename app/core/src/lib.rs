@@ -5,7 +5,7 @@
 //! below holds the foundations (errors, output, version information, secrets
 //! and the step engine); the second holds the SSH client (`ssh`) and the
 //! device modules (`usb`, `hub`, `hub_ssh`, `net`, `owner_key`, `release`,
-//! `remote`, `stock_fw`).
+//! `remote`, `squashfs`, `stock_fw`).
 //!
 //! See `docs/APP_TOOLS_DESIGN.md` in the repository for the architecture and
 //! the milestones.
@@ -24,6 +24,7 @@ pub mod net;
 pub mod owner_key;
 pub mod release;
 pub mod remote;
+pub mod squashfs;
 pub mod ssh;
 pub mod stock_fw;
 pub mod usb;

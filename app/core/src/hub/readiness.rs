@@ -14,6 +14,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use crate::hub::deploy::{md5_hex, Payload, HASH_PATTERN};
+use crate::hub::system::STOCK_FIRMWARE;
 use crate::hub_ssh::{Remote, SshError};
 
 const QUICK: Duration = Duration::from_secs(60);
@@ -34,6 +35,7 @@ echo "version $(head -c 40 /data/harmony/VERSION 2>/dev/null)"
 for p in hub_daemon hub_rf hub_btstack; do pidof $p >/dev/null 2>&1 && echo "service $p"; done
 [ -e /sys/class/bluetooth/hci0 ] && echo "hci0"
 [ -f /data/harmony/bt_disabled.conf ] && echo "bluetooth_off"
+for f in csr8811-a06.psr csr8811-a08.psr csr8811-a08-pb1.psr; do [ -s "/lib/firmware/$f" ] || echo "bluetooth_file_missing $f"; done
 ps 2>/dev/null | grep -v grep | grep -q 'update\.sh.* apply' && echo "updating"
 s=$(sed -n 's/^state=//p' /tmp/hub_update.state 2>/dev/null | head -n 1); [ -n "$s" ] && echo "update_state $s"
 s=$(sed -n 's/.*"state":"\([a-z_]*\)".*/\1/p' /data/harmony/last_update_health.json 2>/dev/null | head -n 1); [ -n "$s" ] && echo "update_health $s"
@@ -61,6 +63,9 @@ pub struct Snapshot {
     /// The Bluetooth adapter answered the kernel (`hci0`).
     pub hci0: bool,
     pub bluetooth_off: bool,
+    /// The radio's settings files from the Logitech firmware that are not on the Hub
+    /// ([`super::bt_firmware`] puts them back).
+    pub bluetooth_files_missing: Vec<&'static str>,
     /// An update started on the Hub itself runs now.
     pub updating: bool,
     pub update_state: Option<String>,
@@ -107,6 +112,9 @@ impl Snapshot {
                 ["service", name] => s.services.extend(word(name)),
                 ["hci0"] => s.hci0 = true,
                 ["bluetooth_off"] => s.bluetooth_off = true,
+                ["bluetooth_file_missing", name] => s
+                    .bluetooth_files_missing
+                    .extend(STOCK_FIRMWARE.iter().copied().find(|f| f == name)),
                 ["updating"] => s.updating = true,
                 ["update_state", v] => s.update_state = word(v),
                 ["update_health", v] => s.update_health = word(v),
@@ -130,6 +138,7 @@ impl Snapshot {
     pub fn bluetooth(&self) -> &'static str {
         match (self.bluetooth_off, self.hci0) {
             (true, _) => "Turned off",
+            (_, false) if !self.bluetooth_files_missing.is_empty() => "Settings file missing",
             (_, false) => "Not detected",
             _ if self.running("hub_btstack") => "Running",
             _ => "Detected, service not running",
@@ -490,6 +499,14 @@ mod tests {
             "Crash records: 2",
         ] {
             assert!(text.contains(expected), "{expected}: {text}");
+        }
+        let missing = Snapshot::parse(&format!(
+            "{SMALL}bluetooth_file_missing csr8811-a08.psr\nbluetooth_file_missing other.psr\n"
+        ));
+        assert_eq!(missing.bluetooth_files_missing, ["csr8811-a08.psr"]);
+        assert_eq!(missing.bluetooth(), "Settings file missing");
+        for name in STOCK_FIRMWARE {
+            assert!(SNAPSHOT.contains(name));
         }
         // a value that is not a plain word never reaches the summary
         let odd = Snapshot::parse("version ../home/me\nupdate_state a\"b\nservice x y\nnoise\n");
