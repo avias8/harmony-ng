@@ -781,6 +781,7 @@ impl Hub<'_> {
     /// same offset, never append a partial reply or publish before verification.
     fn pull_lan(
         &mut self,
+        reader: &str,
         device: &str,
         size: usize,
         local: &Path,
@@ -799,7 +800,7 @@ impl Hub<'_> {
         for offset in (0..size).step_by(BLOCK) {
             let len = BLOCK.min(size - offset);
             let cmd = format!(
-                "dd if={device} bs=4096 skip={} count={}",
+                "{reader} if={device} bs=4096 skip={} count={}",
                 offset / 4096,
                 len / 4096
             );
@@ -1488,6 +1489,57 @@ impl Switch<'_, '_> {
         Ok(Some(done))
     }
 
+    /// Stock Pro firmware can have cat and md5sum but no dd. Keep bounded
+    /// partition reads even there. The helper exists only for a fresh backup.
+    fn lan_partitions(&mut self, table: &str, dir: &Path) -> Result<(), SystemError> {
+        let native = self
+            .hub
+            .run("dd if=/dev/null bs=4096 count=1 >/dev/null 2>&1 && echo ok; true")?
+            .trim()
+            == "ok";
+        const HELPER: &str = "/tmp/hng-pro-read/busybox";
+        if !native {
+            self.hub.run("umask 077 && mkdir /tmp/hng-pro-read")?;
+        }
+        let result = (|| {
+            let reader = if native {
+                "dd"
+            } else {
+                let tool =
+                    self.images.rescue_busybox.as_deref().ok_or_else(|| {
+                        SystemError::Mismatch("the stock partition reader".into())
+                    })?;
+                self.hub.push(
+                    tool,
+                    HELPER,
+                    "the temporary partition reader",
+                    self.progress,
+                )?;
+                self.hub.run(&format!(
+                    "chmod 700 {HELPER} && {HELPER} dd if=/dev/null bs=4096 count=1 >/dev/null"
+                ))?;
+                "/tmp/hng-pro-read/busybox dd"
+            };
+            for part in BACKUP_PARTS {
+                let (device, size) = lan_partition(table, part)?;
+                self.hub.pull_lan(
+                    reader,
+                    &device,
+                    size,
+                    &dir.join(format!("{part}.bin")),
+                    part,
+                    self.progress,
+                )?;
+            }
+            Ok(())
+        })();
+        if !native {
+            self.hub
+                .run("rm -f /tmp/hng-pro-read/busybox && rmdir /tmp/hng-pro-read")?;
+        }
+        result
+    }
+
     fn backup(&mut self) -> Result<(PathBuf, bool), SystemError> {
         let host = self.hub.remote.host().to_owned();
         let table = self
@@ -1559,25 +1611,18 @@ impl Switch<'_, '_> {
             path: dir.clone(),
             error,
         })?;
-        for part in BACKUP_PARTS {
-            if let Some(table) = table.as_deref() {
-                let (device, size) = lan_partition(table, part)?;
-                self.hub.pull_lan(
+        if let Some(table) = table.as_deref() {
+            self.lan_partitions(table, &dir)?;
+        } else {
+            for part in BACKUP_PARTS {
+                let device = self.hub.mtd(part)?;
+                self.hub.pull(
                     &device,
-                    size,
                     &dir.join(format!("{part}.bin")),
                     part,
                     self.progress,
                 )?;
-                continue;
             }
-            let device = self.hub.mtd(part)?;
-            self.hub.pull(
-                &device,
-                &dir.join(format!("{part}.bin")),
-                part,
-                self.progress,
-            )?;
         }
         let name = dir
             .file_name()
@@ -1853,6 +1898,7 @@ mod tests {
 
     /// The fake Hub of `tests/fixtures/install_kernel6_transcript.py`: the same answers.
     struct FakeHub {
+        stock_space: Option<i64>,
         tight: bool,
         sent: HashMap<String, Vec<u8>>,
         removed: i64,
@@ -1876,6 +1922,7 @@ mod tests {
     impl FakeHub {
         fn new(tight: bool) -> Self {
             Self {
+                stock_space: None,
                 tight,
                 sent: HashMap::new(),
                 removed: 0,
@@ -1895,7 +1942,9 @@ mod tests {
         }
 
         fn free(&self) -> i64 {
-            let mut free = if self.tight {
+            let mut free = if let Some(space) = self.stock_space {
+                space
+            } else if self.tight {
                 3000 + 1500 * self.removed
             } else {
                 20000
@@ -1996,6 +2045,9 @@ mod tests {
                 return format!("{}\n", self.free());
             }
             if cmd.starts_with("walk() {") {
+                if self.stock_space.is_some() {
+                    return "0\n".into();
+                }
                 return if self.tight { "3000\n" } else { "500\n" }.to_owned();
             }
             let removes = cmd
@@ -2034,7 +2086,21 @@ mod tests {
 
     impl Remote for FakeHub {
         fn exec(&mut self, command: &str, input: &[u8], _: Duration) -> Result<Answer, SshError> {
-            if let Some(rest) = command.strip_prefix("dd if=/dev/") {
+            if command.starts_with("dd if=/dev/null") {
+                return Ok(Answer {
+                    status: Some(0),
+                    stdout: if self.stock_space.is_none() {
+                        b"ok".to_vec()
+                    } else {
+                        vec![]
+                    },
+                    stderr: vec![],
+                });
+            }
+            if let Some(rest) = command
+                .strip_prefix("dd if=/dev/")
+                .or_else(|| command.strip_prefix("/tmp/hng-pro-read/busybox dd if=/dev/"))
+            {
                 self.log.push(serde_json::json!(["run", command]));
                 if self.stalls > 0 {
                     self.stalls -= 1;
@@ -2306,7 +2372,7 @@ mod tests {
             fake.stalls = stalls;
             let path = dir.0.join(format!("{stalls}.bin"));
             let mut hub = Hub { remote: &mut fake };
-            let result = hub.pull_lan("/dev/mtd5", 0x50000, &path, "data", &mut |_| {});
+            let result = hub.pull_lan("dd", "/dev/mtd5", 0x50000, &path, "data", &mut |_| {});
             assert_eq!(result.is_ok(), stalls == 1);
             assert_eq!(path.exists(), stalls == 1);
         }
@@ -2362,6 +2428,26 @@ mod tests {
         hub.backup_mark = Some("../elsewhere".to_owned());
         let s = switch_from_stock(&mut hub, &images(), &dir.0, &mut |_| {}).unwrap();
         assert!(!s.backup_reused);
+    }
+
+    #[test]
+    fn compact_pro_fits_stock_overlay_without_counting_reclaimable_files() {
+        let dir = Dir::new("pro-stock-space");
+        let mut hub = FakeHub::new(false);
+        hub.stock_space = Some(3140);
+        let mut img = images();
+        img.rootfs.resize(3912 * 1024, 0);
+        assert!(matches!(
+            switch_from_stock(&mut hub, &img, &dir.0, &mut |_| {}),
+            Err(SystemError::Room(_))
+        ));
+        assert!(!hub.ran("cat '/dev/"));
+        img.rootfs.resize(2_781_184, 0);
+        let unit = super::super::unit_id::UnitId::from_serial("20190101000000-000001").unwrap();
+        switch_from_stock_lan(&mut hub, &img, &dir.0, unit, &mut |_| {}).unwrap();
+        assert_eq!(hub.removed, 0);
+        assert!(hub.ran("/tmp/hng-pro-read/busybox dd if=/dev/mtd5"));
+        assert!(hub.ran("rm -f /tmp/hng-pro-read/busybox"));
     }
 
     #[test]
