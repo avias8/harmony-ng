@@ -1194,6 +1194,18 @@ const nb: Catalog = {
     hold_auto_single: 'Som kommandoen angir (ett trykk)',
     hold_on: 'Gjenta alltid',
     hold_off: 'Gjenta aldri',
+    keypad_keys: 'Tastene på tastaturet',
+    keypad_help:
+      'Hver tast sender kommandoen som er endret her, ellers det aktivitetens Knapper-steg valgte for fjernkontrollene, ellers en kommando funnet etter navnet.',
+    key_saved: 'endret her',
+    key_buttons_step: 'Knapper-steget',
+    key_found: 'funnet etter navn',
+    key_none: 'Ingen kommando',
+    key_reset: 'Tilbakestill til standard',
+    key_title: 'Tast: {key}',
+    key_shows: 'viser «{label}»',
+    key_label_hint:
+      'Står feltet tomt, viser tasten navnet og ikonet sitt så lenge den sender en av sine egne kommandoer, ellers navnet på kommandoen.',
   },
   unsaved: {
     title: 'Forkaste endringene?',

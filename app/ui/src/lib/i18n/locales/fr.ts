@@ -1208,6 +1208,18 @@ const fr: Catalog = {
     hold_auto_single: 'Selon la commande (un appui)',
     hold_on: 'Toujours répéter',
     hold_off: 'Ne jamais répéter',
+    keypad_keys: 'Touches du pavé',
+    keypad_help:
+      'Chaque touche envoie la commande changée ici, sinon ce que l’étape Boutons de l’activité a choisi pour les télécommandes, sinon une commande trouvée par son nom.',
+    key_saved: 'changée ici',
+    key_buttons_step: 'étape Boutons',
+    key_found: 'trouvée par son nom',
+    key_none: 'Aucune commande',
+    key_reset: 'Rétablir par défaut',
+    key_title: 'Touche : {key}',
+    key_shows: 'affiche « {label} »',
+    key_label_hint:
+      'Vide, la touche garde son nom et son icône tant qu’elle envoie une de ses commandes, sinon elle affiche le nom de la commande.',
   },
   unsaved: {
     title: 'Abandonner les modifications ?',

@@ -2593,7 +2593,17 @@
     "transition.delay",
     "transition.deferred_badge",
     "transition.device_id",
-    "remote.pin_command"
+    "remote.pin_command",
+    "remote_edit.keypad_keys",
+    "remote_edit.keypad_help",
+    "remote_edit.key_saved",
+    "remote_edit.key_buttons_step",
+    "remote_edit.key_found",
+    "remote_edit.key_none",
+    "remote_edit.key_reset",
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "es": [
     "terms.activity",
@@ -5190,7 +5200,17 @@
     "transition.delay",
     "transition.deferred_badge",
     "transition.device_id",
-    "remote.pin_command"
+    "remote.pin_command",
+    "remote_edit.keypad_keys",
+    "remote_edit.keypad_help",
+    "remote_edit.key_saved",
+    "remote_edit.key_buttons_step",
+    "remote_edit.key_found",
+    "remote_edit.key_none",
+    "remote_edit.key_reset",
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "fr": [
     "terms.activity",
@@ -7788,7 +7808,17 @@
     "transition.delay",
     "transition.deferred_badge",
     "transition.device_id",
-    "remote.pin_command"
+    "remote.pin_command",
+    "remote_edit.keypad_keys",
+    "remote_edit.keypad_help",
+    "remote_edit.key_saved",
+    "remote_edit.key_buttons_step",
+    "remote_edit.key_found",
+    "remote_edit.key_none",
+    "remote_edit.key_reset",
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "it": [
     "terms.activity",
@@ -10385,7 +10415,17 @@
     "transition.delay",
     "transition.deferred_badge",
     "transition.device_id",
-    "remote.pin_command"
+    "remote.pin_command",
+    "remote_edit.keypad_keys",
+    "remote_edit.keypad_help",
+    "remote_edit.key_saved",
+    "remote_edit.key_buttons_step",
+    "remote_edit.key_found",
+    "remote_edit.key_none",
+    "remote_edit.key_reset",
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "nl": [
     "terms.activity",
@@ -12983,7 +13023,17 @@
     "transition.delay",
     "transition.deferred_badge",
     "transition.device_id",
-    "remote.pin_command"
+    "remote.pin_command",
+    "remote_edit.keypad_keys",
+    "remote_edit.keypad_help",
+    "remote_edit.key_saved",
+    "remote_edit.key_buttons_step",
+    "remote_edit.key_found",
+    "remote_edit.key_none",
+    "remote_edit.key_reset",
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "nb": [
     "terms.activity",
@@ -15681,7 +15731,17 @@
     "transition.delay",
     "transition.deferred_badge",
     "transition.device_id",
-    "remote.pin_command"
+    "remote.pin_command",
+    "remote_edit.keypad_keys",
+    "remote_edit.keypad_help",
+    "remote_edit.key_saved",
+    "remote_edit.key_buttons_step",
+    "remote_edit.key_found",
+    "remote_edit.key_none",
+    "remote_edit.key_reset",
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "nn": [
     "terms.activity",
@@ -18379,6 +18439,16 @@
     "transition.delay",
     "transition.deferred_badge",
     "transition.device_id",
-    "remote.pin_command"
+    "remote.pin_command",
+    "remote_edit.keypad_keys",
+    "remote_edit.keypad_help",
+    "remote_edit.key_saved",
+    "remote_edit.key_buttons_step",
+    "remote_edit.key_found",
+    "remote_edit.key_none",
+    "remote_edit.key_reset",
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ]
 }

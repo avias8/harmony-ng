@@ -51,6 +51,33 @@ for n in dropbear dropbearkey scp; do cp remote/bin/dropbearmulti_musl remote/bi
 
 Without these copies `deploy_remote.py` installs no `/data/dropbear` and says nothing. `remote_ui` starts SSH from that file when the USB cable is plugged in, so SSH then works only until the cable is unplugged once, and comes back only at a boot with USB connected.
 
+### With the installer app
+
+The Harmony-NG Installer app (`app/installer`) installs the Hub and then offers **Install a remote**;
+its start screen has the same button for a Hub installed before. The remote screen says what to
+plug in (the Hub's USB cable out, the remote in with a USB data cable on its bottom port) and lists
+the three tools of this guide in order, each with a **Run** button:
+
+| Step | Tool | Section |
+| :--- | :--- | :--- |
+| Open the remote | `setup_remote.py` | [2](#2-automated-usb-hid-rooting--firmware-update) and [3](#3-stock-remote-backup-automatic) |
+| Linux 6.18 system | `install_remote_kernel6.py` | [8](#8-linux-618-kernel-screen-remotes-experimental) |
+| Install Harmony-NG | `deploy_remote.py` | [4](#4-deploy-harmony-ng-firmware) |
+
+The app does not drive these tools: each opens in a terminal window (a console window on Windows,
+Terminal on macOS, the first of GNOME Terminal, Konsole, Xfce Terminal, MATE Terminal, kitty,
+Alacritty, WezTerm, foot or xterm on Linux) with the Python the app found, in the folder of the
+release the app runs from, and asks its questions there. Windows and Linux keep the window open
+until you press Enter. The first time on macOS, the system asks whether the app may control
+Terminal. When no terminal opens (none found, or that question refused), the app shows the
+commands to run in a terminal of your own. For another remote, plug it in instead and run the
+steps again. With each new Harmony-NG release, run **Linux 6.18 system** and then **Install
+Harmony-NG** again on every remote: they update its kernel and root file system, then
+`remote_ui`; **Open the remote** stays once per remote. A remote set up with an older release
+(before the DHCP fix of #745) may give the computer no address once plugged in again, and then
+does not answer: restart it with the USB cable plugged in, then run the step again. The
+prerequisites above (the network adapter, the Linux udev rule, the SSH client) apply as they are.
+
 ---
 
 ## 2. Automated USB HID Rooting & Firmware Update
@@ -130,7 +157,7 @@ Setup checks the local destination before starting. Choose a folder outside OneD
 > [!NOTE]
 > Backups and restores use uncompressed tar archives (`.tar`, not `.tar.gz`). Embedded BusyBox on the device does not use gzip to avoid memory and CPU bottlenecks on flash.
 
-Every rooted remote answers at `192.168.2.1` and gets a new SSH host key when it is rooted. `setup_remote.py` forgets the recorded key of that address when it installs SSH and records the new one; the other tools refuse a remote whose key changed and name `--reset-host-key` (see "SSH host keys" in `docs/FIRST_INSTALL_HUB.md`). The keys are recorded per account: if you root the remote from Windows and deploy from WSL (or root with `sudo` and deploy without), the first deploy stops on the old key; run it once with `--reset-host-key`.
+Every rooted remote answers at `192.168.2.1`, each with its own SSH host key, and gets a new key when it is rooted again. The tools keep the keys of that address in a file of their own, `~/.ssh/harmony_ng_known_hosts_remotes` (next to the file of "SSH host keys" in `docs/FIRST_INSTALL_HUB.md`), and accept a changed key there: before their first connection they check the recorded key and, when the remote on the cable shows another one, replace it and say so (`The SSH host key of the device at 192.168.2.1 changed (usually a different remote, or the same one reinstalled).`). So several remotes, or a remote rooted again, need no `--reset-host-key` (it still works). The cable runs straight from this computer to the remote, so no other device can sit in between; every other address, the Hub's included, keeps the strict check. This assumes `192.168.2.1` is reachable only over the remote's cable: a remote tool run with no remote plugged in, on a network whose router has that address, may record the router's key the same way (the login then fails, and the next run with a remote replaces the key again). A `Host` entry that `setup_remote.py --ssh-config` writes for `ssh` by hand checks against the same file: after another remote, run any remote tool once before `ssh`.
 
 ---
 
@@ -289,6 +316,20 @@ fails, keep the remote plugged in and run it again (`--no-backup` when the backu
 complete; a rerun's backup takes the stock kernel kept on the remote, as the cut `kernel` volume
 cannot be read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from
 there, or `rollback_remote_kernel6.py` to write the stock kernel back to `kernel` and stay on stock.
+
+On 6.18, everything written to `/` goes to the overlay's writable layer,
+`/mnt/data/kernel6/upper`, which an update keeps. A file put there for one image hides the same
+path of every later image: a module copied by hand, or a script edited in place such as
+`/etc/usb_gadget.sh`. Before the restart, the update compares that layer with the new image.
+It removes the layer's `lib/modules/<release>/` of the new kernel, whole, and prints each file
+that was in it. That folder holds modules and `depmod` output from another kernel build, or
+deletions and an emptied folder that hide the image's modules: the new kernel refuses an old
+module or finds none, and then the screen or another driver does not come up. Every other file
+there that hides a file of the new image is listed, with the command that removes it
+(`ssh root@192.168.2.1 'rm <path> && reboot'`) once the remote is back. Files the remote's own
+programs write there (`/etc/TZ`, `/etc/nowatchdog`, `/etc/init.d/rcS.local`) and deletions
+(overlay whiteouts) elsewhere are left alone. `--keep-upper` removes nothing and lists that
+folder too.
 
 Back to the stock kernel:
 

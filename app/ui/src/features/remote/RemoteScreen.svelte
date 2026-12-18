@@ -356,6 +356,12 @@
     opacity: 0.6;
     cursor: default;
   }
+  /* Forced colours drop the gradient: an outline keeps each tile a button. */
+  @media (forced-colors: active) {
+    .tiles button {
+      border: 1px solid ButtonText;
+    }
+  }
   .tiles button:focus-visible {
     box-shadow: var(--focus-ring);
   }

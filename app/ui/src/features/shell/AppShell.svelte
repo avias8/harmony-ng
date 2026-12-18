@@ -289,6 +289,7 @@
               (router.route?.name !== 'device-controls' || activities.phase === 'running')) ||
               activities.transitioning ||
               (activities.phase === 'running' && !activities.running)}
+            wrap={expanded}
           />
         {/if}
       {/if}

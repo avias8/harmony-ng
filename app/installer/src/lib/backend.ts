@@ -21,17 +21,38 @@ export const STEP_IDS = [
 export type StepId = (typeof STEP_IDS)[number];
 export type StepStatus = 'start' | 'progress' | 'done' | 'skipped' | 'failed';
 
-export interface StepEvent {
+/** A message key and its params; a param can be a message itself. */
+export interface Message {
+  key: string;
+  params?: Params;
+}
+
+/**
+ * The params of a message key. As they come from the installer, unchecked: a param the window
+ * cannot use makes it show the installer's English.
+ */
+export type Params = Readonly<Record<string, unknown>>;
+
+/** A text the installer sends in English, with the message key the window translates it by. */
+export interface ScriptText {
+  message: string;
+  key?: string;
+  params?: Params;
+}
+
+export interface StepEvent extends ScriptText {
   type: 'step';
   id: StepId;
   status: StepStatus;
-  message: string;
   percent?: number;
 }
 
 export interface Choice {
   value: string;
   label: string;
+  key?: string;
+  /** The params of `key`: a Hub found on the network names its name and address. */
+  params?: Params;
 }
 
 export type PromptKind = 'text' | 'secret' | 'choice' | 'confirm';
@@ -41,14 +62,17 @@ export interface PromptEvent {
   id: string;
   kind: PromptKind;
   label: string;
+  /** None for a tool's question the installer does not know: its own words are shown. */
+  key?: string;
+  params?: Params;
   choices?: Choice[];
   /** The answer offered first: a boolean for `confirm`, text for `text` and `choice`; never for `secret`. */
   default?: string | boolean;
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-/** A tool's own output, a USB, SSH or HTTP request sent, or a Hub reply. */
-export type LogSource = 'tool' | 'usb' | 'ssh' | 'hub' | 'http';
+/** A tool's own output, a USB, SSH or HTTP request sent, the mDNS and SSDP questions, or a Hub reply. */
+export type LogSource = 'tool' | 'usb' | 'ssh' | 'hub' | 'http' | 'lan';
 
 export interface LogEvent {
   type: 'log';
@@ -57,11 +81,12 @@ export interface LogEvent {
   message: string;
 }
 
-export interface ResultError {
+export interface ResultError extends ScriptText {
   step: StepId;
   code: string;
-  message: string;
   hint?: string;
+  hint_key?: string;
+  hint_params?: Params;
 }
 
 export interface ResultEvent {
@@ -74,6 +99,18 @@ export interface ResultEvent {
 
 export type InstallEvent = StepEvent | PromptEvent | LogEvent | ResultEvent;
 
+/**
+ * A Hub that answered on the network (`install_hub.py --discover`): Harmony-NG (`ng`, updated over
+ * the network) or the stock firmware (`stock`, installed at its address). Its name and version come
+ * from the network: they are shown as text.
+ */
+export interface FoundHub {
+  kind: 'ng' | 'stock';
+  address: string;
+  name: string;
+  version?: string;
+}
+
 export type FailureCode = 'invalid_line' | 'unsupported_version' | 'no_result';
 
 /** What a run sends. It ends with a `result` event, a `failure` or `stopped`. */
@@ -85,7 +122,8 @@ export type Output =
 export type Reply = { id: string; value: string | boolean } | { id: string; cancel: true };
 
 export type PythonStatus =
-  | { status: 'found'; version: string }
+  /** `bundled`: the archive's own Python, nothing the computer must have. */
+  | { status: 'found'; version: string; bundled: boolean }
   | { status: 'missing' }
   | { status: 'too_old'; version: string };
 
@@ -116,10 +154,20 @@ export interface StartOptions {
   startFresh: boolean;
 }
 
+/** The remote tools, in the order a stock remote needs them (src-tauri/src/remote.rs). */
+export const REMOTE_TOOLS = ['root', 'kernel6', 'deploy'] as const;
+export type RemoteTool = (typeof REMOTE_TOOLS)[number];
+
+/** How a remote tool was started: in a terminal window, or as a command for the user to run. */
+export type ToolOpened =
+  { kind: 'terminal' } | { kind: 'manual'; command: string; detail: string | null };
+
 /** Everything the UI asks of the backend; tests give their own. */
 export interface Backend {
   setup(): Promise<Setup>;
   start(script: string, options: StartOptions, onOutput: (output: Output) => void): Promise<void>;
+  /** The Hubs on the network, as `script` finds them in a few seconds; it changes nothing. */
+  discover(script: string): Promise<FoundHub[]>;
   answer(reply: Reply): Promise<void>;
   cancel(): Promise<void>;
   exportLog(path: string): Promise<void>;
@@ -130,6 +178,11 @@ export interface Backend {
   /** Asks the user where to save the log; null when they close the dialog. */
   pickLogPath(name: string): Promise<string | null>;
   openUrl(url: string): Promise<void>;
+  /**
+   * Opens a remote tool in a terminal window, from the release folder of `hubScript`;
+   * `closeText` asks to press Enter once the tool has ended.
+   */
+  openRemoteTool(tool: RemoteTool, hubScript: string, closeText: string): Promise<ToolOpened>;
   /** Calls `handler` when the window is closed during a run, which stays open. */
   onCloseRequested(handler: () => void): Promise<() => void>;
 }
@@ -147,6 +200,7 @@ export const tauriBackend: Backend = {
     const onOutputChannel = new Channel<Output>(onOutput);
     return invoke('start', { script, options, onOutput: onOutputChannel });
   },
+  discover: (script) => invoke<FoundHub[]>('discover', { script }),
   answer: (reply) => invoke('answer', { reply }),
   cancel: () => invoke('cancel'),
   exportLog: (path) => invoke('export_log', { path }),
@@ -162,5 +216,7 @@ export const tauriBackend: Backend = {
   pickLogPath: (name) =>
     save({ defaultPath: name, filters: [{ name: 'Log', extensions: ['log'] }] }),
   openUrl: (url) => openUrl(url),
+  openRemoteTool: (tool, hubScript, closeText) =>
+    invoke<ToolOpened>('open_remote_tool', { tool, hubScript, closeText }),
   onCloseRequested: (handler) => listen('close-requested', handler),
 };
