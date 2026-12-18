@@ -187,7 +187,8 @@ export type MarketplaceOffer =
 /**
  * What the marketplace offers for an entry, as the legacy UI decides it: an update only for a
  * newer release, or for the same release built for this Hub when the installed build is not
- * (`compatible: false`); an entry this Harmony-NG cannot run says which version it needs.
+ * (`compatible: false`); an entry this Harmony-NG cannot run says which version it needs, and
+ * an installed build that cannot run here and that the entry cannot replace says why.
  */
 export function marketplaceOffer(
   entry: MarketplacePlugin,
@@ -199,6 +200,11 @@ export function marketplaceOffer(
     version !== '' &&
     (compareVersions(installed.version, version) < 0 ||
       (installed.compatible === false && entry.compatible !== false));
+  // Installed but not started here (built for the other system) and this entry cannot replace
+  // it: say why rather than "Installed", which reads as nothing to do.
+  if (installed?.compatible === false && entry.compatible === false) {
+    return { kind: 'incompatible', version: '', reason: entry.incompatible_reason ?? '' };
+  }
   if (installed && !update) return { kind: 'installed' };
   if (entry.compatible === false) {
     return {

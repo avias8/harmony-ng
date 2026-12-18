@@ -187,6 +187,21 @@ describe('plugin rules', () => {
       kind: 'update',
       version: '0.9.0',
     });
+    // Built for the other system, and this entry cannot replace it: the reason, not "Installed".
+    expect(
+      marketplaceOffer(
+        {
+          ...wakeEntry,
+          compatible: false,
+          incompatible_reason: 'Installed plugin has another or unknown source',
+        },
+        { ...stoppedPlugin, compatible: false },
+      ),
+    ).toEqual({
+      kind: 'incompatible',
+      version: '',
+      reason: 'Installed plugin has another or unknown source',
+    });
   });
 
   it('names the state of each installed plugin', () => {

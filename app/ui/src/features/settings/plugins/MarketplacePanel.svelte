@@ -139,7 +139,11 @@
           {#if offer.kind === 'installed'}
             <Badge label={t('plugins.installed_badge')} />
           {:else if offer.kind === 'incompatible'}
-            <Badge label={t('plugins.needs_version', { version: offer.version })} />
+            <Badge
+              label={offer.version
+                ? t('plugins.needs_version', { version: offer.version })
+                : t('plugins.state_incompatible')}
+            />
             {#if offer.reason}<span class="meta">{offer.reason}</span>{/if}
           {:else if entry.download_url}
             <Button
