@@ -11,12 +11,16 @@ pub struct Selection {
 
 impl Selection {
     pub fn new(address: &str, serial: &str, model: &str) -> Option<Self> {
+        Self::with_unit(address, UnitId::from_serial(serial.trim())?, model)
+    }
+
+    /// Bind a factory identity read from the owner's trusted session.
+    pub fn with_unit(address: &str, unit: UnitId, model: &str) -> Option<Self> {
         let ip = address
             .trim()
             .parse::<Ipv4Addr>()
             .ok()
             .filter(Ipv4Addr::is_private)?;
-        let unit = UnitId::from_serial(serial.trim())?;
         let model = match model {
             "standard" => "Standard Hub",
             "pro-2400" => "Pro 2400",

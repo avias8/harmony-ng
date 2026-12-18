@@ -31,6 +31,12 @@ else
     exit 1
 fi"#;
 
+// Some factory images have neither dd nor a usable Lua reader. Filter on
+// the Hub so the manufacturing partition never travels over SSH.
+const LAN_SERIAL: &str = r#"part=$(grep '"mfg"' /proc/mtd | cut -d: -f1)
+case "$part" in mtd[0-9]|mtd[0-9][0-9]) ;; *) exit 1 ;; esac
+cat "/dev/$part" | grep -ao '[0-9]\{14\}-[0-9]\{6\}'"#;
+
 impl UnitId {
     /// Network login after installation must use the same physical unit.
     pub fn matches_account(self, selected: &super::account::Target) -> bool {
@@ -56,12 +62,39 @@ impl UnitId {
     }
 
     pub fn from_session(remote: &mut dyn Remote) -> Result<Option<Self>, SshError> {
+        if let Some(expected) = remote.stock_lan_unit() {
+            return Ok(Self::from_lan_session(remote)?.filter(|unit| *unit == expected));
+        }
         let out = remote.exec(READ_ID, b"", Duration::from_secs(10))?;
-        Ok(if out.success() {
-            Self::from_record(&out.stdout)
-        } else {
-            None
-        })
+        Ok(out
+            .success()
+            .then(|| Self::from_record(&out.stdout))
+            .flatten())
+    }
+
+    /// Only use this with trusted owner access and independent stock serial/skin checks.
+    pub fn from_lan_session(remote: &mut dyn Remote) -> Result<Option<Self>, SshError> {
+        let out = remote.exec(READ_ID, b"", Duration::from_secs(10))?;
+        if !out.stdout.is_empty() {
+            // Never replace a malformed or contradictory factory record with a scan.
+            return Ok(out
+                .success()
+                .then(|| Self::from_record(&out.stdout))
+                .flatten());
+        }
+        let out = remote.exec(LAN_SERIAL, b"", Duration::from_secs(10))?;
+        if !out.success() || !out.stderr.is_empty() {
+            return Ok(None);
+        }
+        Ok(Self::unique_serial(&out.stdout))
+    }
+
+    fn unique_serial(bytes: &[u8]) -> Option<Self> {
+        let mut lines = std::str::from_utf8(bytes).ok()?.lines();
+        let unit = Self::from_serial(lines.next()?)?;
+        lines
+            .all(|line| Self::from_serial(line) == Some(unit))
+            .then_some(unit)
     }
 
     pub fn from_backup(dir: &Path) -> Option<Self> {
@@ -88,6 +121,88 @@ impl UnitId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lan_scan_only_accepts_one_distinct_factory_identity() {
+        let serial = "20190715073405-000001";
+        let unit = UnitId::from_serial(serial).unwrap();
+        for text in [
+            serial.to_owned(),
+            format!("{serial}\n"),
+            format!("{serial}\n{serial}\n"),
+        ] {
+            assert_eq!(UnitId::unique_serial(text.as_bytes()), Some(unit));
+        }
+        for text in [
+            "",
+            "invalid",
+            "20190715073405-000001\n20190715073405-000002\n",
+            "20190715073405-000001\nextra",
+        ] {
+            assert!(UnitId::unique_serial(text.as_bytes()).is_none());
+        }
+    }
+
+    #[test]
+    fn fallback_is_lan_only_and_rechecks_the_bound_unit() {
+        struct Stock {
+            expected: Option<UnitId>,
+            record: Vec<u8>,
+            scans: usize,
+        }
+        impl Remote for Stock {
+            fn exec(
+                &mut self,
+                cmd: &str,
+                _: &[u8],
+                _: Duration,
+            ) -> Result<crate::hub_ssh::Output, SshError> {
+                let stdout = if cmd == READ_ID {
+                    self.record.clone()
+                } else {
+                    assert_eq!(cmd, LAN_SERIAL);
+                    self.scans += 1;
+                    b"20190715073405-000001\n".to_vec()
+                };
+                Ok(crate::hub_ssh::Output {
+                    status: Some(if stdout.is_empty() { 1 } else { 0 }),
+                    stdout,
+                    stderr: vec![],
+                })
+            }
+            fn exec_to(
+                &mut self,
+                _: &str,
+                _: &mut dyn std::io::Write,
+                _: Duration,
+                _: &mut dyn FnMut(u64),
+            ) -> Result<(Option<u32>, Vec<u8>), SshError> {
+                unreachable!()
+            }
+            fn host(&self) -> &str {
+                "192.168.1.51"
+            }
+            fn stock_lan_unit(&self) -> Option<UnitId> {
+                self.expected
+            }
+        }
+        let mut hub = Stock {
+            expected: None,
+            record: vec![],
+            scans: 0,
+        };
+        assert_eq!(UnitId::from_session(&mut hub).unwrap(), None);
+        assert_eq!(hub.scans, 0);
+        let id = UnitId::from_serial("20190715073405-000001");
+        assert_eq!(UnitId::from_lan_session(&mut hub).unwrap(), id);
+        hub.expected = id;
+        assert_eq!(UnitId::from_session(&mut hub).unwrap(), id);
+        hub.expected = UnitId::from_serial("20190715073405-000002");
+        assert_eq!(UnitId::from_session(&mut hub).unwrap(), None);
+        hub.record = b"bad header".to_vec();
+        assert_eq!(UnitId::from_lan_session(&mut hub).unwrap(), None);
+        assert_eq!(hub.scans, 3);
+    }
+
     #[test]
     fn factory_record_must_match_usb_and_stay_private() {
         let serial = "12345678901234-123456";

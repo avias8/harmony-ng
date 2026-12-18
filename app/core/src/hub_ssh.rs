@@ -151,6 +151,12 @@ pub trait Remote {
 
     /// The address, for messages.
     fn host(&self) -> &str;
+
+    /// Only a LAN session already matched to a stock Pro 2400 can use
+    /// the serial-only fallback for subsequent backup checks.
+    fn stock_lan_unit(&self) -> Option<crate::hub::unit_id::UnitId> {
+        None
+    }
 }
 
 /// An SSH session with a Hub, logged in as root.
@@ -158,9 +164,14 @@ pub struct Session {
     runtime: tokio::runtime::Runtime,
     handle: client::Handle<HostKeyCheck>,
     host: String,
+    stock_lan_unit: Option<crate::hub::unit_id::UnitId>,
 }
 
 impl Session {
+    pub fn bind_stock_lan(&mut self, unit: crate::hub::unit_id::UnitId) {
+        self.stock_lan_unit = Some(unit);
+    }
+
     /// Connects to `host` on port 22, checks its host key against `known_hosts` (recording a Hub
     /// seen for the first time) and logs in as root with the private key at `private_key`.
     pub fn connect(host: &Host, private_key: &Path, known_hosts: &Path) -> Result<Self, SshError> {
@@ -328,6 +339,7 @@ impl Session {
             runtime,
             handle,
             host: name,
+            stock_lan_unit: None,
         })
     }
 
@@ -440,6 +452,10 @@ impl Remote for Session {
             Err(Stop::Ssh(e)) => Err(self.broken(e)),
             Err(Stop::Local(e)) => Err(SshError::Local(e)),
         }
+    }
+
+    fn stock_lan_unit(&self) -> Option<crate::hub::unit_id::UnitId> {
+        self.stock_lan_unit
     }
 
     fn host(&self) -> &str {
