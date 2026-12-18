@@ -429,9 +429,11 @@ Check the [desktop requirements](#desktop-setup) and your recovery options befor
 
 The manual workflow below describes the 4.0.0 source tree on `main`. [Upstream releases](https://github.com/iranl/harmony-ng/releases) have their own version numbers and installation instructions. Use the files and guide for the same release. For upstream support, visit [Discussions](https://github.com/iranl/harmony-ng/discussions) or [Discord](https://discord.gg/jRBYkZa4sG).
 
+**Install**: download the installer app of your system from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) (`harmony-ng-installer-v<version>-windows-x64.zip`, `-macos-arm64.zip`, `-macos-x64.zip` or `-linux-x64.tar.gz`), unpack it and open the app. It brings its own Python: nothing to install. It is not signed: [how to open it the first time](docs/FIRST_INSTALL_HUB.md#the-installer-app). The command-line tools below do the same and stay the reference.
+
 | Target | Installation Guide | Requirements |
 | :--- | :--- | :--- |
-| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable (or over Wi-Fi when the PC never sees it on USB), or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
+| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable (or over Wi-Fi when the PC never sees it on USB), or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux); the command-line tools need Python 3.13 or newer, the installer app brings its own |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
 | **Hub web UI** | Open `http://<YOUR_HUB_IP>:8089/` | Firmware 4.0.6 serves Svelte. This fork has retired the Capacitor client. |
@@ -741,6 +743,8 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
     ├── factory_reset.py    # Revert to stock: runs the device's factory_reset.sh
     ├── harmony_firmware.py # SUS firmware check, download, flasher & icon extractor
     ├── harmony_hid.py      # USB HID client for Hub and touchscreen remotes
+    ├── hub_discovery.py    # Finds the Hubs on the network: Harmony-NG (mDNS), stock (SSDP)
+    ├── install_hub.py      # One-command install: root, stock backup, Linux 6.18, deploy, check
     ├── install_kernel6.py  # Automated transition to Linux 6.18 LTS system
     ├── rollback_kernel6.py # Rollback tool from Linux 6.18 LTS back to stock firmware
     ├── migrate_hub_configs.py # Migrate stock configurations to current devices/activities

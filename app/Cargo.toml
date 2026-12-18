@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli", "plugins", "remotes", "hub-account"]
+members = ["core", "cli", "plugins", "remotes", "hub-account", "installer/src-tauri"]
+# The graphical installer (installer/src-tauri) needs the system WebView libraries to build; it is
+# built by its own CI job (installer-app.yml). A plain `cargo build`, `test` or `clippy` here still
+# covers only the other members.
+default-members = ["core", "cli", "plugins", "remotes", "hub-account"]
 # The desktop installer (GPUI) is a workspace of its own: it needs a newer Rust than the 1.89
 # minimum of hng and hng-core, and its many dependencies stay out of their builds and lock file.
 # Keep the optional MCP adapter and its SDK separate from device tools.
@@ -76,6 +80,12 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 # Asks the Wi-Fi password without echoing it.
 rpassword = "7.5"
+
+# The graphical installer (installer/src-tauri): Tauri 2 and its file dialog and opener plugins.
+tauri = "2.13"
+tauri-build = "2.8"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
 # Hub discovery over mDNS (docs/APP_TOOLS_DESIGN.md, section 5): pure Rust,
 # its own thread rather than an async runtime. Without the default features:
 # no `log` facade (nothing here installs a logger) and no async receivers.

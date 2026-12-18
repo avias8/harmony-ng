@@ -8,14 +8,16 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::contract::{parse_line, Event, LineError, Reply, ReplyError, StepId, StepStatus};
-use crate::locate::{hide_console, Python};
+use crate::contract::{
+    parse_line, Event, HubEvent, LineError, Reply, ReplyError, StepId, StepStatus,
+};
+use crate::locate::{bundle_root, bundled_ssh, hide_console, path_with, Python};
 use crate::session::Session;
 
 /// What a run tells the UI. A run ends with exactly one of: a `result` event, a [`Output::Failure`]
@@ -74,35 +76,123 @@ const REFUSED_LINE_CHARS: usize = 300;
 /// running at that moment 60 s for its own cleanup, then writes its result.
 pub const GRACE: Duration = Duration::from_secs(70);
 
+/// How long `install_hub.py --discover` may take before it is killed: it waits about 2 s for the
+/// answers, then up to 3 s for the stock Hubs' local API.
+pub const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long the Hubs a killed search wrote before it ended are still read.
+const DISCOVER_DRAIN: Duration = Duration::from_secs(1);
+
 /// A program and its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub dir: Option<PathBuf>,
+    /// A folder put at the end of PATH: the bundle's OpenSSH ([`bundled_ssh`]).
+    pub path_end: Option<PathBuf>,
 }
 
 impl Launch {
     /// `python -u script --json [--hub-ip address] [--start-fresh]`, run from the script's folder,
     /// unbuffered and in UTF-8.
     pub fn python(python: &Python, script: &Path, options: &StartOptions) -> Self {
-        let mut args = python.args.clone();
-        args.push("-u".into());
-        args.push(script.to_string_lossy().into_owned());
-        args.push("--json".into());
+        let mut launch = Self::script(python, script, &["--json"]);
         if let Some(address) = &options.hub_ip {
-            args.push("--hub-ip".into());
-            args.push(address.clone());
+            launch.args.push("--hub-ip".into());
+            launch.args.push(address.clone());
         }
         if options.start_fresh {
-            args.push("--start-fresh".into());
+            launch.args.push("--start-fresh".into());
         }
+        launch
+    }
+
+    /// `python -u script --discover --json`: the Hubs on the network, nothing changed.
+    pub fn discover(python: &Python, script: &Path) -> Self {
+        Self::script(python, script, &["--discover", "--json"])
+    }
+
+    fn script(python: &Python, script: &Path, args: &[&str]) -> Self {
+        let mut all = python.args.clone();
+        all.push("-u".into());
+        all.push(script.to_string_lossy().into_owned());
+        all.extend(args.iter().map(|arg| (*arg).to_owned()));
         Launch {
             program: python.program.clone(),
-            args,
+            args: all,
             dir: script.parent().map(Path::to_path_buf),
+            path_end: bundle_root(script).and_then(bundled_ssh),
         }
     }
+
+    /// The command, unbuffered and in UTF-8, from its folder, with no console window.
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command
+            .args(&self.args)
+            .env("PYTHONUNBUFFERED", "1")
+            .env("PYTHONIOENCODING", "utf-8");
+        if let Some(dir) = &self.dir {
+            command.current_dir(dir);
+        }
+        if let Some(folder) = &self.path_end {
+            command.env(
+                "PATH",
+                path_with(std::env::var_os("PATH").as_deref(), folder),
+            );
+        }
+        hide_console(&mut command);
+        command
+    }
+}
+
+/// The Hubs `launch` (`install_hub.py --discover --json`) names, in its order. A line that is not a
+/// `hub` event is passed over: nothing waits on it. A search still going after `timeout` is killed
+/// and the Hubs named until then are returned.
+pub fn discover(launch: &Launch, timeout: Duration) -> std::io::Result<Vec<HubEvent>> {
+    let mut child = launch
+        .command()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let Some(stdout) = child.stdout.take() else {
+        unreachable!("stdout is piped")
+    };
+    let (send, found) = mpsc::channel();
+    thread::spawn(move || {
+        for line in lines(stdout) {
+            let event = std::str::from_utf8(&line).ok().map(parse_line);
+            if let Some(Ok(Event::Hub(hub))) = event {
+                if send.send(hub).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    let deadline = Instant::now() + timeout;
+    let mut hubs = Vec::new();
+    loop {
+        match found.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(hub) => hubs.push(hub),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let _ = child.kill();
+                // What it wrote before the kill is still in the pipe: read it to the end (the pipe
+                // closes with the process), for at most DISCOVER_DRAIN should something else hold it.
+                let drained = Instant::now() + DISCOVER_DRAIN;
+                while let Ok(hub) =
+                    found.recv_timeout(drained.saturating_duration_since(Instant::now()))
+                {
+                    hubs.push(hub);
+                }
+                break;
+            }
+        }
+    }
+    let _ = child.wait();
+    Ok(hubs)
 }
 
 /// What the window starts a run with.
@@ -133,17 +223,11 @@ impl ProcessInstaller {
 
 impl Installer for ProcessInstaller {
     fn start(&self, mut sink: Sink) -> std::io::Result<Box<dyn Run>> {
-        let mut command = Command::new(&self.launch.program);
+        let mut command = self.launch.command();
         command
-            .args(&self.launch.args)
-            .env("PYTHONUNBUFFERED", "1")
-            .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(dir) = &self.launch.dir {
-            command.current_dir(dir);
-        }
         // Its own process group, so SIGINT reaches its ssh commands too; with --json it starts the
         // tools in a session of their own and forwards one SIGINT to the running one. SIGINT back
         // to its default: a parent that ignores it (CI runners, some launchers) would pass that on,
@@ -161,7 +245,6 @@ impl Installer for ProcessInstaller {
                 });
             }
         }
-        hide_console(&mut command);
 
         let mut child = command.spawn()?;
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
@@ -529,6 +612,36 @@ mod tests {
         assert_eq!(
             launch.args,
             ["-3", "-u", "/b/tools/install_hub.py", "--json"]
+        );
+        assert_eq!(launch.dir, Some(PathBuf::from("/b/tools")));
+        assert_eq!(launch.path_end, None);
+    }
+
+    #[test]
+    fn puts_the_bundled_ssh_at_the_end_of_path() {
+        let bundle = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(bundle.path().join("tools")).unwrap();
+        std::fs::create_dir(bundle.path().join(crate::locate::BUNDLED_SSH)).unwrap();
+        let script = bundle.path().join("tools/install_hub.py");
+        let launch = Launch::python(&python(), &script, &StartOptions::default());
+        assert_eq!(
+            launch.path_end,
+            Some(bundle.path().join(crate::locate::BUNDLED_SSH))
+        );
+    }
+
+    #[test]
+    fn discovers_from_the_scripts_folder_in_json_mode() {
+        let launch = Launch::discover(&python(), Path::new("/b/tools/install_hub.py"));
+        assert_eq!(
+            launch.args,
+            [
+                "-3",
+                "-u",
+                "/b/tools/install_hub.py",
+                "--discover",
+                "--json"
+            ]
         );
         assert_eq!(launch.dir, Some(PathBuf::from("/b/tools")));
     }

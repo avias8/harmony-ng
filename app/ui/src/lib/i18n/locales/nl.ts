@@ -1200,6 +1200,18 @@ const nl: Catalog = {
     hold_auto_single: 'Zoals het commando (één druk)',
     hold_on: 'Altijd herhalen',
     hold_off: 'Nooit herhalen',
+    keypad_keys: 'Toetsen van het toetsenblok',
+    keypad_help:
+      'Elke toets stuurt de hier gewijzigde opdracht, anders wat de stap Knoppen van de activiteit voor de afstandsbedieningen koos, anders een opdracht die op naam is gevonden.',
+    key_saved: 'hier gewijzigd',
+    key_buttons_step: 'stap Knoppen',
+    key_found: 'op naam gevonden',
+    key_none: 'Geen opdracht',
+    key_reset: 'Standaard herstellen',
+    key_title: 'Toets: {key}',
+    key_shows: 'toont ‘{label}’',
+    key_label_hint:
+      'Leeg laat de toets zijn naam en pictogram zien zolang hij een van zijn eigen commando’s stuurt, anders de naam van het commando.',
   },
   unsaved: {
     title: 'Wijzigingen negeren?',

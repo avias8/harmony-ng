@@ -8,16 +8,20 @@
   import SwitchRow from '@ui/lib/components/SwitchRow.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
-  import { actionErrorText } from '../lib/messages';
+  import { actionErrorText, errorText } from '../lib/messages';
+  import type { Remotes } from '../lib/remotes.svelte';
   import KnownHub from './KnownHub.svelte';
+  import NetworkHubs from './NetworkHubs.svelte';
 
   interface Props {
     install: Install;
+    remotes: Remotes;
   }
 
-  let { install }: Props = $props();
+  let { install, remotes }: Props = $props();
 
   const python = $derived(install.setup?.python);
+  const stopReason = $derived(install.stopReason ? errorText(install.stopReason) : null);
   const needsId = $props.id();
 </script>
 
@@ -26,10 +30,10 @@
 
 {#if install.stopped}
   <!-- What the installer said when it stopped: its hint can say not to restart the Hub. -->
-  {#if install.stopReason}
-    <Banner tone="warning" message={install.stopReason.message} />
-    {#if install.stopReason.hint}
-      <p class="hint">{install.stopReason.hint}</p>
+  {#if stopReason}
+    <Banner tone="warning" message={stopReason.message} />
+    {#if stopReason.hint}
+      <p class="hint">{stopReason.hint}</p>
     {/if}
   {/if}
   <Banner message={ti('start.stopped')} />
@@ -43,13 +47,15 @@
 {:else if python?.status === 'too_old'}
   <Banner tone="error" message={ti('start.python_too_old', { version: python.version })} />
 {/if}
+<NetworkHubs {install} />
 
 <SectionLabel id={needsId} label={ti('start.needs')} />
 <ListGroup labelledby={needsId}>
   <ListRow title={ti('start.need_link')} />
   <ListRow title={ti('start.need_wifi')} />
   <ListRow title={ti('start.need_power')} />
-  {#if python?.status === 'found'}
+  <!-- The archive's own Python is nothing to have on the computer -->
+  {#if python?.status === 'found' && !python.bundled}
     <ListRow title={ti('start.python', { version: python.version })} />
   {/if}
 </ListGroup>
@@ -76,6 +82,8 @@
 {/if}
 
 <div class="actions">
+  <!-- For a Hub already done: its remotes. -->
+  <Button variant="text" onclick={() => remotes.show()}>{ti('remote.open')}</Button>
   {#if install.script}
     <Button variant="text" onclick={() => void install.chooseScript()}>
       {ti('start.choose_script')}

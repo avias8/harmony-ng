@@ -1208,6 +1208,18 @@ const de: Catalog = {
     hold_auto_single: 'Wie der Befehl (ein Druck)',
     hold_on: 'Immer wiederholen',
     hold_off: 'Nie wiederholen',
+    keypad_keys: 'Tasten des Tastenfelds',
+    keypad_help:
+      'Jede Taste sendet den hier geänderten Befehl, sonst die Wahl des Schritts Tasten der Aktivität für die Fernbedienungen, sonst einen Befehl, der über seinen Namen gefunden wurde.',
+    key_saved: 'hier geändert',
+    key_buttons_step: 'Schritt Tasten',
+    key_found: 'über den Namen gefunden',
+    key_none: 'Kein Befehl',
+    key_reset: 'Auf Standard zurücksetzen',
+    key_title: 'Taste: {key}',
+    key_shows: 'zeigt „{label}“',
+    key_label_hint:
+      'Leer zeigt die Taste ihren Namen und ihr Symbol, solange sie einen ihrer eigenen Befehle sendet, sonst den Namen des Befehls.',
   },
   unsaved: {
     title: 'Änderungen verwerfen?',

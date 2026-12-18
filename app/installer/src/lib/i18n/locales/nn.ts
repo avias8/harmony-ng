@@ -25,6 +25,18 @@ const nn: InstallerCatalog = {
     fresh_hint:
       'Held den førre eigaren sitt Logitech-oppsett utanfor Harmony-NG. Vel dette før den første installasjonen: det kan ikkje angrast frå denne appen.',
     stopped: 'Installasjonen vart stoppa.',
+    network: 'Huber på nettverket ditt',
+    searching: 'Ser etter huber på nettverket ditt…',
+    none_found: 'Ingen Hub svara på nettverket ditt.',
+    search_again: 'Søk igjen',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Opphavleg fastvare · {address}',
+    hub_stock_version: 'Opphavleg fastvare {version} · {address}',
+    update: 'Oppdater over nettverket',
+    update_hub: 'Oppdater {name} over nettverket',
+    install: 'Installer',
+    install_hub: 'Installer Harmony-NG på {name}',
   },
   steps: {
     label: 'Installasjonssteg',
@@ -77,6 +89,40 @@ const nn: InstallerCatalog = {
     open_web_ui: 'Opne nettgrensesnittet',
     backup: 'Tryggingskopi av den opphavlege fastvara',
     backup_hint: 'Ta vare på han: med han blir den opphavlege fastvara sett tilbake på Huben.',
+    remote_hint:
+      'Harmony-NG køyrer òg på Harmony-fjernkontrollane med skjerm: installer ein no, eller seinare frå startskjermen.',
+  },
+  remote: {
+    open: 'Installer ein fjernkontroll',
+    title: 'Installer Harmony-NG på ein fjernkontroll',
+    intro:
+      'For Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home og Touch. Kvart steg opnar seg i eit terminalvindauge, der det stiller spørsmåla sine og viser framdrifta.',
+    before: 'Før du byrjar',
+    unplug_hub: 'Kopla USB-kabelen til Huben frå denne datamaskina',
+    plug_remote:
+      'Kopla til fjernkontrollen med ein USB-datakabel, i porten nedst (ikkje ladestasjonen)',
+    steps: 'Steg',
+    root: 'Opne fjernkontrollen',
+    root_hint:
+      'Éin gong per fjernkontroll: gjev denne datamaskina tilgang og tek vare på originalfilene.',
+    kernel6: 'Linux 6.18-system',
+    kernel6_hint:
+      'Etter at fjernkontrollen er opna, og på nytt med kvar ny Harmony-NG-versjon: om lag 20 minutt med tryggleikskopien. Harmony-NG-grensesnittet køyrer på det.',
+    deploy: 'Installer Harmony-NG',
+    deploy_hint:
+      'Installerer grensesnittet på fjernkontrollen. Køyr på nytt med kvar ny versjon, etter Linux 6.18-systemet.',
+    run: 'Køyr',
+    run_step: 'Køyr: {step}',
+    next_remote:
+      'Ein fjernkontroll til: kopla frå denne, kopla til den neste og køyr stega på nytt.',
+    no_answer:
+      'Ein fjernkontroll som vart sett opp med ein eldre versjon, svarar kanskje ikkje når han vert kopla til att: start han på nytt med USB-kabelen tilkopla, og køyr steget på nytt.',
+    opened: '{step} køyrer i eit terminalvindauge: svar på spørsmåla der.',
+    manual: 'Ingen terminalvindauge kunne opnast. Køyr desse kommandoane i ein terminal:',
+    manual_detail: 'Terminalen svarte: {detail}',
+    command: 'Kommandoar som skal køyrast',
+    close_terminal: 'Steget er ferdig. Trykk Enter for å lukka dette vindauget.',
+    guide: 'Rettleiing for fjernkontrollar',
   },
   failed: {
     title: 'Installasjonen stoppa',
@@ -121,6 +167,160 @@ const nn: InstallerCatalog = {
     busy: 'Ein installasjon pågår allereie.',
     spawn: 'Installasjonsprogrammet kunne ikkje starte: {detail}',
     unknown: 'Noko gjekk gale: {detail}',
+  },
+  script: {
+    detect: {
+      looking: 'Leitar etter Huben',
+      ssh_system: 'Huben på {ip} svarar over SSH (Linux 6.18-systemet)',
+      ssh_ng3: 'Huben på {ip} svarar over SSH (opphavleg kjerne, Harmony-NG 3.x)',
+      ssh_rooted: 'Huben på {ip} svarar over SSH (opphavleg fastvare, alt opna)',
+      lan: 'Hub på nettverket på {ip} (ikkje opna enno)',
+      usb: 'Hub over USB',
+      usb_ng: 'Hub over USB med Harmony-NG; root loggar ikkje inn over SSH på {ip} enno',
+      searching: 'Ser etter huber på nettverket',
+    },
+    wifi: {
+      rooted: 'Huben er alt opna',
+      on_network: 'Huben er alt på nettverket',
+      harmony_ng: 'Harmony-NG køyrer allereie på Huben',
+      settings: 'Wi-Fi-innstillingar',
+      kept: 'Huben held på Wi-Fi-en sin (neste steg sjekkar at han er tilkopla)',
+      set: 'Neste steg sender innstillingane for «{ssid}» over USB',
+    },
+    root: {
+      ssh_works: 'Root-tilgang over SSH verkar alt',
+      rooting: 'Opnar Huben (SSH-tilgang, tryggingskopi av den opphavlege fastvara)',
+      usb_key: 'Installerer SSH-nøkkelen din over USB',
+      done: 'Root-tilgang over SSH verkar på {ip}',
+    },
+    backup: {
+      ng3: 'Huben køyrer ikkje lenger den opphavlege fastvara: Harmony-NG er installert',
+      system: 'Huben køyrer ikkje lenger den opphavlege fastvara: han køyrer Linux 6.18-systemet',
+      earlier: 'Teken tidlegare: {path}',
+      saving: 'Tek tryggingskopi av /cache og /data',
+      saved: 'Lagra og kontrollert: {path}',
+    },
+    kernel6: {
+      kept: 'Huben held på Linux 6.18-systemet sitt',
+      switching: 'Byter til Linux 6.18-systemet',
+      updating: 'Oppdaterer Linux 6.18-systemet',
+      unchanged: 'Huben har alt denne kjernen og dette rotfilsystemet',
+      done: 'Huben køyrer Linux 6.18-systemet',
+    },
+    deploy: {
+      deploying: 'Installerer Harmony-NG',
+      done: 'Harmony-NG er installert',
+    },
+    verify: {
+      checking: 'Sjekkar tenestene og nettgrensesnittet',
+      done: 'Tenestene køyrer og nettgrensesnittet svarar',
+    },
+    prompt: {
+      host_key:
+        'SSH-vertsnøkkelen til {ip} er endra (Huben opna på nytt, tilbakestilt eller bytt ut?). Gløyme den gamle nøkkelen og stole på den nye?',
+      hub_ip: 'IP-adressa til Huben på nettverket ditt',
+      method: 'Korleis er Huben kopla til?',
+      method_usb: 'USB-kabel (Harmony Hub)',
+      method_lan: 'Berre nettverk (Harmony Pro 2400, eller ein Hub som USB ikkje ser)',
+      wifi_setup: 'Stille inn Wi-Fi-en til Huben no? (Nei: han er alt på 2,4 GHz-nettverket ditt)',
+      wifi_ssid: 'Namnet på Wi-Fi-nettverket (2,4 GHz)',
+      wifi_ssid_empty: 'Nettverksnamnet kan ikkje vere tomt. Namnet på Wi-Fi-nettverket (2,4 GHz)',
+      wifi_password: 'Wi-Fi-passord for «{ssid}»',
+      root_wifi_ssid: 'Namnet på Wi-Fi-nettverket (2,4 GHz)',
+      root_wifi_password: 'Wi-Fi-passord for «{ssid}»',
+      battery:
+        'Får Huben straum frå ei kjelde med batteri (powerbank, berbar PC)? Eit straumbrot medan kjernen blir skriven, kan gjere han ubrukeleg.',
+      battery_stock:
+        'Får Huben straum frå ei kjelde med batteri (powerbank, berbar PC)? Eit straumbrot medan kjernen blir skriven, kan gjere han ubrukeleg. Alt i /cache blir sletta (Linux 6.18-systemet lagar ein ny; installasjonen legg deretter tilbake filene til Harmony-NG).',
+      battery_old_layout:
+        'Får Huben straum frå ei kjelde med batteri (powerbank, berbar PC)? Eit straumbrot medan kjernen blir skriven, kan gjere han ubrukeleg. Alt i /cache unnateke oppstartsflagga blir sletta (installasjonen legg deretter tilbake filene til Harmony-NG).',
+      firmware_update:
+        'Fastvara til Huben er ikkje den nyaste. Laste ned og installere den nyaste offisielle fastvara ({version}) først?',
+      icons:
+        '{file} vart ikkje funnen. Lage han no (om lag 1350 ikon for einingar og aktivitetar, frå ein tryggingskopi av ein fjernkontroll på denne datamaskina viss det finst ein, elles frå fastvara til Logitech for fjernkontrollar)?',
+      fallback_wifi_ssid:
+        'Namnet på reserve-Wi-Fi-nettverket (la det stå tomt for å hoppe over, berre Ethernet)',
+      fallback_wifi_password: 'Passordet til reserve-Wi-Fi-nettverket (tomt for eit ope nettverk)',
+      method_update: 'Oppdater {name} på {address} over nettverket (Harmony-NG)',
+      method_install: 'Installer på {name} på {address} (opphavleg fastvare)',
+    },
+    error: {
+      host_key_changed: 'SSH-vertsnøkkelen til {ip} er endra.',
+      unknown_kernel: '{ip} køyrer kjernen {release}: ikkje ein Harmony Hub.',
+      no_address: 'Inga adresse til Huben vart oppgitt.',
+      root_failed: 'Opninga av Huben stoppa (avslutningskode {status}); sjå feilsøkingsloggen.',
+      no_ssh: 'Huben vart opna, men root loggar ikkje inn over SSH på {ip}.',
+      no_ssh_usb_key:
+        'SSH-nøkkelen vart installert over USB, men root loggar ikkje inn over SSH på {ip}.',
+      usb_network:
+        'Huben på USB køyrer Harmony-NG, men SSH svarar verken på USB-nettverket ({ip}) eller over Wi-Fi.',
+      ssh_key: 'Ingen SSH-nøkkel å installere over USB: {error}',
+      usb_key_failed:
+        'Huben tok ikkje imot nokon SSH-nøkkel over USB (avslutningskode {status}); sjå feilsøkingsloggen.',
+      backup_failed:
+        'Ingen kontrollert tryggingskopi av den opphavlege fastvara: ingenting meir blir skrive til Huben.',
+      kernel6_required:
+        'Denne Harmony-NG treng Linux 6.18-systemet; Huben køyrer den opphavlege kjernen.',
+      kernel6_failed:
+        'Skrivinga av Linux 6.18-systemet stoppa (avslutningskode {status}); sjå feilsøkingsloggen.',
+      deploy_missing: 'deploy_hub.py vart ikkje funnen ved sida av installasjonsprogrammet.',
+      deploy_failed:
+        'Installasjonen av Harmony-NG stoppa (avslutningskode {status}); sjå feilsøkingsloggen.',
+      verify_ssh: 'SSH til {ip} mislukkast: tenestene kunne ikkje sjekkast.',
+      verify_daemon: 'hub_daemon køyrer ikkje på Huben.',
+      verify_web: 'Nettgrensesnittet svarar ikkje på {ip}:{port}.',
+      internal: 'Uventa feil: {error}',
+      no_ssh_client: 'OpenSSH-klienten vart ikkje funnen ({missing}).',
+      known_hosts: 'Fila known_hosts til SSH kan ikkje brukast: {problem}',
+      cancelled: 'Avbrote: ingenting meir vart gjort.',
+      cancelled_stop: 'Avbrote: {stop}.',
+      interrupted: 'Avbrote.',
+      interrupted_stop: 'Avbrote: {stop}.',
+      interrupted_step: 'Avbrote',
+      ng_no_ssh:
+        '{name} på {ip} køyrer Harmony-NG, men root loggar ikkje inn over SSH frå denne datamaskina.',
+    },
+    hint: {
+      host_key_changed:
+        'Sjekk at {ip} er Huben din, køyr deretter installasjonen på nytt og godta den nye nøkkelen.',
+      check_address: 'Sjekk adressa til Huben.',
+      enter_address: 'Skriv inn adressa til Huben.',
+      root_failed: 'Rett årsaka som feilsøkingsloggen nemner, og køyr installasjonen på nytt.',
+      no_ssh: 'Sjekk at {ip} er adressa til Huben, og køyr installasjonen på nytt.',
+      usb_network:
+        'Kopla frå USB-kabelen, kopla han til att og vent eit minutt: denne datamaskina må setje opp eit nettverkskort for Huben (adresse 192.168.7.2). Køyr deretter installasjonen på nytt.',
+      ssh_key: 'Rett nøkkelen som vert nemnd, og køyr installasjonen på nytt.',
+      usb_key_failed:
+        'Når feilsøkingsloggen seier at Huben allereie har ein nøkkel, eller Huben køyrer Harmony-NG 3.x (som ikkje tek imot nøklar over USB), kopier nøkkelen Huben vart opna med (harmony_owner_-filene i .ssh-mappa på datamaskina som opna han) til .ssh-mappa på denne datamaskina, og køyr installasjonen på nytt.',
+      backup_failed: 'Rett årsaka som feilsøkingsloggen nemner, og køyr installasjonen på nytt.',
+      kernel6_required: 'Køyr installasjonen på nytt med Linux 6.18-systemet.',
+      deploy_missing: 'Bruk installasjonsprogrammet frå ein fullstendig utgivingspakke.',
+      verify_ssh: 'Vent til Huben er tilbake, og opne deretter nettgrensesnittet i ein nettlesar.',
+      verify_daemon: 'Sjå /tmp/harmony-init.log på Huben.',
+      verify_web:
+        'Vent eitt minutt og opne det i ein nettlesar; sjå /tmp/harmony-init.log på Huben.',
+      kernel_write:
+        'Les dei siste linjene i feilsøkingsloggen: viss dei seier at skrivinga av kjernen mislukkast, må du ikkje starte Huben på nytt, men køyre installasjonen på nytt med ein gong.',
+      resume:
+        'Køyr installasjonen på nytt: han sjekkar Huben og hoppar over stega som alt er gjorde.',
+      run_again: 'Køyr installasjonen på nytt.',
+      no_ssh_client:
+        'Installer OpenSSH-klienten (Windows: Innstillingar > Valfrie funksjonar > OpenSSH-klient), og køyr installasjonen på nytt.',
+      known_hosts: 'Rett eigaren av fila som blir nemnd.',
+      ng_no_ssh:
+        'Køyr installasjonen på datamaskina som installerte Harmony-NG på denne Huben: ho har SSH-nøkkelen til Huben. Viss Huben nettopp har starta på nytt, vent eit minutt og prøv igjen.',
+    },
+    stop: {
+      killed: '{tool} vart avslutta midt i steget sitt',
+      killed_restarted:
+        '{tool} vart avslutta midt i steget sitt; tenestene på Huben vart starta igjen',
+      killed_not_restarted:
+        '{tool} vart avslutta midt i steget sitt; tenestene på Huben kunne ikkje startast igjen: køyr /data/harmony/init.sh start på {ip}',
+      ended: '{tool} vart stoppa midt i steget sitt og fullførte det',
+      timeout:
+        '{tool} fullførte ikkje steget sitt innan {seconds} s og vart avslutta: Huben kan vere halvvegs installert',
+      killed_half: '{tool} vart avslutta midt i steget sitt: Huben kan vere halvvegs installert',
+    },
   },
 };
 
