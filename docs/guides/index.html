@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>How-to guides · Harmony-NG</title>
+  <meta name="description" content="Step-by-step guides for customizing a Harmony-NG Hub: learn infrared commands, add steps to activity start and end, set delays and long presses, and choose the commands that turn each device on and off.">
+  <link rel="canonical" href="https://www.avivarma.ca/harmony-ng/guides/">
+  <link rel="icon" href="../companion/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../release-0.60/release.css">
+  <link rel="stylesheet" href="../smart-home/smart-home.css">
+</head>
+<body id="top">
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="../"><img src="../companion/icon.svg" alt="" width="28" height="28">Harmony-NG</a>
+    <nav class="topnav" aria-label="Primary">
+      <a class="hide-sm" href="../">Home</a>
+      <a class="hide-sm" href="../smart-home/">Smart home</a>
+      <a class="hide-sm" href="../firmware/">Firmware</a>
+      <a class="nav-cta" href="#pick">Pick a guide ↓</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="intro">
+    <h1>How-to guides</h1>
+    <p>Teach the Hub new commands, and decide exactly what it sends when an activity starts and ends. Everything here happens on the Hub's own web page, with no cloud account.</p>
+  </div>
+
+  <section class="picker" id="pick" aria-labelledby="pick-title">
+    <h2 id="pick-title">What do you want to do?</h2>
+    <p>Used to bending a Logitech setup to your will? Start with guide 5, which puts the others together.</p>
+    <div class="routes">
+      <a class="route" href="#learn"><span class="num">Guide 1</span><strong>Learn a command from a remote</strong><span class="for">Add a button the Hub doesn't know yet.</span></a>
+      <a class="route" href="#steps"><span class="num">Guide 2</span><strong>Add steps to an activity</strong><span class="for">Extra power, input or any other commands at start and end.</span></a>
+      <a class="route" href="#timing"><span class="num">Guide 3</span><strong>Set delays and long presses</strong><span class="for">Wait for slow equipment, or hold a button down.</span></a>
+      <a class="route" href="#power"><span class="num">Guide 4</span><strong>Change what turns a device on and off</strong><span class="for">Use your own commands as power on and power off.</span></a>
+      <a class="route" href="#manual"><span class="num">Guide 5</span><strong>Take full control of power</strong><span class="for">Make the Hub send only the power commands you list.</span></a>
+      <a class="route" href="#moving"><span class="num">Guide 6</span><strong>Bring a customized Logitech setup</strong><span class="for">What is imported, and what to check afterwards.</span></a>
+    </div>
+  </section>
+
+  <section class="basics" aria-labelledby="basics-title">
+    <h2 id="basics-title">Before you start</h2>
+    <ul>
+      <li>These steps follow Hub firmware <a href="../firmware/">4.1.2</a>. Other versions may name some settings differently.</li>
+      <li>Open <code>http://&lt;hub-ip&gt;:8089</code> in a browser on the same network. If sign-in is on, sign in as an administrator.</li>
+      <li>Times marked <strong>ms</strong> are milliseconds: 1000 ms is one second.</li>
+      <li>The screenshots show the real web page with sample devices.</li>
+    </ul>
+  </section>
+
+  <article class="guide" id="learn">
+    <div class="guide-head"><span class="num">Guide 1</span><span class="pill">Infrared</span></div>
+    <h2>Learn a command from a remote</h2>
+    <p class="what">The Hub records a button from the original remote and saves it as a command. You can then use it in activities and on remote buttons, like any other command.</p>
+    <div class="guide-body">
+      <div>
+        <ol class="steps">
+          <li>Open <strong>Devices</strong> and choose the device. If it isn't there yet, add it first as an <strong>Infrared</strong> device.</li>
+          <li>Open its <strong>Commands</strong> tab and choose <strong>Add command</strong>. The <strong>Learn</strong> tab opens.</li>
+          <li>Type a <strong>Command name</strong>, such as <code>PictureModeCinema</code>.</li>
+          <li>Hold the original remote 5 to 8 cm from the Hub. Choose <strong>Learn</strong>, then tap the button once, briefly. The Hub listens for 10 seconds.</li>
+          <li>Choose <strong>Test</strong> to send what was recorded. If the device reacts, choose <strong>Save</strong>. If not, choose <strong>Learn again</strong>.</li>
+        </ol>
+        <h3>If it doesn't work</h3>
+        <ul>
+          <li><strong>No press came in 10 s:</strong> move the remote closer and tap once more.</li>
+          <li><strong>The test does nothing:</strong> learn again with a shorter tap. The Hub records the whole press, so holding the button makes a long code.</li>
+          <li><strong>The IR receiver does not answer:</strong> restart the Hub.</li>
+          <li>Leave <strong>Encoding Format</strong> on <strong>Auto Detect</strong>, which keeps the press exactly as recorded.</li>
+        </ul>
+      </div>
+      <div>
+        <figure><img src="img/commands.jpg" width="1200" height="981" loading="lazy" alt="A device's Commands tab with the Add command and New sequence buttons"><figcaption>The Commands tab of a device.</figcaption></figure>
+        <figure><img src="img/learn.jpg" width="1200" height="998" loading="lazy" alt="The Learn tab after a press was recorded, with Learn again, Test and Save"><figcaption>A recorded press, ready to test and save.</figcaption></figure>
+      </div>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>Learning is for infrared only. The Hub can't learn radio (RF) remotes.</li>
+        <li>No original remote? The tabs beside Learn let you paste a code or search the Harmony archive, community databases and ReadyWare.</li>
+        <li>The name matters for power. The Hub treats <code>PowerOn</code>, <code>PowerOff</code>, <code>PowerToggle</code> and <code>Power</code> as power commands. See <a href="#power">guide 4</a>.</li>
+        <li><strong>New sequence</strong> saves several of a device's commands, with waits and holds, as one command.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="guide" id="steps">
+    <div class="guide-head"><span class="num">Guide 2</span><span class="pill">Activities</span></div>
+    <h2>Add steps to an activity's start or end</h2>
+    <p class="what">Each activity has its own list of turn-on and turn-off steps, up to 64 in each. Use them for a second power command, a sound mode or anything else your devices need.</p>
+    <div class="guide-body">
+      <div>
+        <ol class="steps">
+          <li>Open <strong>Activities</strong>. Choose <strong>⋮</strong> beside the activity, then <strong>Edit</strong>.</li>
+          <li>Go to <strong>Review</strong> and choose <strong>Advanced</strong>.</li>
+          <li>Pick <strong>Turn on</strong> or <strong>Turn off</strong>.</li>
+          <li>Choose <strong>Add a command</strong>, then pick the device and the command. Use the arrows to change the order.</li>
+          <li><strong>Test live</strong> sends that list right away, without saving it. Waits longer than 3 seconds are cut to 3 seconds in this test.</li>
+          <li>Choose <strong>Back to review</strong>, then <strong>Save activity</strong>.</li>
+        </ol>
+        <h3>What the Hub sends, in order</h3>
+        <ol class="steps">
+          <li>The turn-off steps of the activity you leave.</li>
+          <li>Power off for devices the new activity doesn't use.</li>
+          <li>Power on for devices that weren't in use, then the longest of their warm-up times.</li>
+          <li>The turn-on steps of the new activity.</li>
+        </ol>
+      </div>
+      <div>
+        <figure><img src="img/review.jpg" width="1200" height="710" loading="lazy" alt="The Review page of the activity editor with the Advanced line at the bottom"><figcaption>The steps are behind <strong>Advanced</strong> on the Review page.</figcaption></figure>
+        <figure><img src="img/steps-off.jpg" width="1200" height="1281" loading="lazy" alt="Two PowerOff steps for the TV in an activity's turn-off list"><figcaption>Sending PowerOff twice, one second apart.</figcaption></figure>
+      </div>
+    </div>
+    <div class="sub">
+      <h3>Extra power commands: two rules to know</h3>
+      <ul>
+        <li><strong>Your power step replaces the automatic one.</strong> If the turn-on steps contain a power command for a device, the Hub doesn't send its own, and skips that device's warm-up time. To send <code>PowerOn</code> twice, add two steps, with a delay after them if the device needs it. Turn-off steps work the same way.</li>
+        <li><strong>Shared devices are left alone.</strong> When you switch between two activities that both use a device, the Hub skips power steps for it, so your TV doesn't turn off and on again.</li>
+      </ul>
+      <p>Both rules go by name: <code>PowerOn</code>, <code>PowerOff</code>, <code>PowerToggle</code> and <code>Power</code>. A command with another name, such as <code>LampOn</code>, is always sent.</p>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>To run steps every time everything turns off, choose <strong>⋮</strong> beside <strong>Power Off</strong> and edit it.</li>
+        <li><strong>Add the Switched point</strong> marks where the activity counts as started. Later steps run in the background, so you can use the remote sooner.</li>
+        <li>Companion for Windows, macOS and Linux can edit these steps too, under <strong>Edit configuration</strong> on the activity's page.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="guide" id="timing">
+    <div class="guide-head"><span class="num">Guide 3</span><span class="pill">Activities &amp; devices</span></div>
+    <h2>Set delays and long presses</h2>
+    <p class="what">You can set the wait after any command, add separate delays, and hold a button down instead of tapping it.</p>
+    <div class="guide-body">
+      <div>
+        <h3>In an activity</h3>
+        <p>Open the activity's steps as in <a href="#steps">guide 2</a>.</p>
+        <table>
+          <tr><th>Wait after (ms)</th><td>The pause after this command, up to 120 seconds. At 0, the Hub still waits 250 ms.</td></tr>
+          <tr><th>Add a delay</th><td>A pause on its own line, from 50 ms to 120 seconds.</td></tr>
+          <tr><th>Press › Hold</th><td>Keeps the button down for 0.1 to 10 seconds. The wait starts when it is released.</td></tr>
+        </table>
+        <h3>For a device, everywhere</h3>
+        <p>Open the device and choose the gear. These settings apply in every activity:</p>
+        <table>
+          <tr><th>Warm-up time</th><td>The wait after the Hub turns the device on. 1.5 seconds unless set, up to 120 seconds.</td></tr>
+          <tr><th>After another device</th><td>The minimum gap when the last command went to a different device. Normally 500 ms.</td></tr>
+          <tr><th>Between commands</th><td>The minimum gap between two different commands to this device. Normally 100 ms.</td></tr>
+          <tr><th>Between repeats</th><td>The minimum gap between two sends of the same command. Normally 200 ms.</td></tr>
+          <tr><th>Frames after the first</th><td>How many extra times an infrared press repeats its signal. Normally 3. Try 0 if one press counts twice. Learned commands saved with Auto Detect ignore this.</td></tr>
+        </table>
+      </div>
+      <div>
+        <figure><img src="img/steps-on.jpg" width="1200" height="1592" loading="lazy" alt="Turn-on steps: an input command with a wait, a separate three-second delay and a command held for two seconds"><figcaption>A wait after a command, a separate delay and a two-second hold.</figcaption></figure>
+        <figure><img src="img/timing.jpg" width="1200" height="852" loading="lazy" alt="Timing and repeats in the device settings"><figcaption><strong>Timing and repeats</strong> in a device's settings.</figcaption></figure>
+      </div>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>The device gaps apply to commands sent by activities and automations. Buttons you press on a remote go out without them.</li>
+        <li>Devices warm up together: the Hub waits for the slowest one, not for each in turn.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="guide" id="power">
+    <div class="guide-head"><span class="num">Guide 4</span><span class="pill">Devices</span></div>
+    <h2>Change what turns a device on and off</h2>
+    <p class="what">You choose the commands the Hub uses as power on and power off for each device. They can be any of its commands, including learned ones, with waits and holds.</p>
+    <div class="guide-body">
+      <div>
+        <ol class="steps">
+          <li>Open <strong>Devices</strong>, choose the device, then the gear at the top.</li>
+          <li>Under <strong>Power</strong>, pick how the Hub turns it on and off:</li>
+        </ol>
+        <table>
+          <tr><th>Automatic</th><td>Uses <code>PowerOn</code> and <code>PowerOff</code> if the device has them, otherwise its power toggle.</td></tr>
+          <tr><th>Discrete</th><td>Always <code>PowerOn</code> and <code>PowerOff</code>.</td></tr>
+          <tr><th>Toggle</th><td>The same power button both ways.</td></tr>
+          <tr><th>Custom steps</th><td>Your own list for <strong>Turn on</strong> and another for <strong>Turn off</strong>.</td></tr>
+        </table>
+        <ol class="steps" start="3">
+          <li>For <strong>Custom steps</strong>, fill in both tabs. An empty tab falls back to Automatic for that direction.</li>
+          <li>Choose <strong>Save</strong>. Every activity that uses the device follows the new setting.</li>
+        </ol>
+        <h3>Example: a projector that needs two presses to turn off</h3>
+        <p>Add its off command twice under <strong>Turn off</strong>, with 700 ms after the first, as in the picture.</p>
+      </div>
+      <div>
+        <figure><img src="img/power-custom.jpg" width="1200" height="1872" loading="lazy" alt="Custom power steps for a projector: LampOff, a 700 ms wait, then LampOff again"><figcaption>Custom power steps for a projector.</figcaption></figure>
+      </div>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>A power command in an activity's own steps takes priority over this setting in that activity. See <a href="#steps">guide 2</a>.</li>
+        <li>Custom power steps are edited on the Hub's web page. Companion can change <strong>Keep powered on</strong> and the delays, but not these steps.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="guide" id="manual">
+    <div class="guide-head"><span class="num">Guide 5</span><span class="pill merged">For custom setups</span></div>
+    <h2>Take full control of power</h2>
+    <p class="what">If you'd rather list every power command yourself, tell the Hub to stop powering a device and put the commands in your activities.</p>
+    <div class="guide-body">
+      <div>
+        <ol class="steps">
+          <li>In the device's settings, turn on <strong>Keep powered on</strong> and save. The Hub no longer turns this device on or off by itself, and no longer waits for it to warm up.</li>
+          <li>In each activity that uses it, add your power commands to <strong>Turn on</strong> and <strong>Turn off</strong> (<a href="#steps">guide 2</a>).</li>
+          <li>Add a delay after power on if the next command needs the device awake (<a href="#timing">guide 3</a>).</li>
+          <li>Start the activity, switch to another one, then turn everything off, and check the device each time.</li>
+        </ol>
+        <h3>How smart is the Hub about power?</h3>
+        <p>Less than you might expect. When activities change, the Hub compares the devices of the old activity with those of the new one. It doesn't check whether a device is really on, so there is no power tracking to turn off.</p>
+        <p>One rule stays even with <strong>Keep powered on</strong>: when both activities use a device, steps named <code>PowerOn</code>, <code>PowerOff</code>, <code>PowerToggle</code> or <code>Power</code> are skipped for it. If you want such a step sent on every switch, add the same code to the device under another name, such as <code>TvOnAlways</code>, and use that.</p>
+      </div>
+      <div>
+        <figure><img src="img/power-auto.jpg" width="1200" height="778" loading="lazy" alt="The Power section of a device with the Keep powered on switch, warm-up time and four power modes"><figcaption><strong>Keep powered on</strong> is at the top of the Power section.</figcaption></figure>
+      </div>
+    </div>
+  </article>
+
+  <article class="guide" id="moving">
+    <div class="guide-head"><span class="num">Guide 6</span><span class="pill">From Logitech</span></div>
+    <h2>Bring a customized Logitech setup</h2>
+    <p class="what">Setup can import the devices and activities already on your Hub. Choose <strong>Keep my devices and activities</strong> when it asks.</p>
+    <div class="guide-body single">
+      <div>
+        <h3>What is imported</h3>
+        <ul>
+          <li>Devices and their stored infrared codes.</li>
+          <li>The commands you set as power on and power off. They appear as power steps on the device.</li>
+          <li>Activity start and end steps, with their delays.</li>
+          <li>Warm-up times, device gaps and the setting that keeps a device powered on.</li>
+        </ul>
+        <h3>Check these before you rely on it</h3>
+        <ul>
+          <li>Test every command you taught the Logitech Hub. The import copies the stored code, but it hasn't been tested with a learned command. Keep the original remote until you've checked; you can <a href="#learn">learn it again</a>.</li>
+          <li>Compare each activity's steps and waits with your old setup.</li>
+          <li>Read any import warnings. Some devices that aren't infrared or Bluetooth, and some PlayStation commands, may not come across.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="check"><strong>Going back</strong> · Setup saves a backup of your settings before it changes the Hub, and copies of its system during the install. Keep both folders: returning to Logitech software needs the system copies. Restoring hasn't been tested end to end on every Hub, so try a spare Hub first if you can. <a href="https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md">Setup walkthrough ↗</a></p>
+  </article>
+
+  <a class="back-top" href="#top">Back to top ↑</a>
+</main>
+
+<footer class="wrap"><a href="../">Harmony-NG</a> · <a href="../smart-home/">Smart home guides</a> · <a href="../firmware/">Hub firmware</a> · <a href="../#windows">Setup &amp; Companion</a> · <a href="../api.html">API</a></footer>
+</body>
+</html>
