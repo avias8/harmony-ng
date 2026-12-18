@@ -775,6 +775,7 @@ struct Switch<'a, 'p> {
     stale: Vec<String>,
     stale_kb: i64,
     backup_dir: Option<PathBuf>,
+    lan_unit: Option<super::unit_id::UnitId>,
     kernel_path: &'static str,
     busybox_later: bool,
     notes: Vec<String>,
@@ -798,6 +799,7 @@ impl<'a, 'p> Switch<'a, 'p> {
             stale: Vec::new(),
             stale_kb: 0,
             backup_dir: None,
+            lan_unit: None,
             kernel_path: KERNEL_IN_RAM,
             busybox_later: false,
             notes: Vec::new(),
@@ -1411,14 +1413,24 @@ impl Switch<'_, '_> {
 
     fn backup(&mut self) -> Result<(PathBuf, bool), SystemError> {
         let host = self.hub.remote.host().to_owned();
-        // a run before this one in the same boot took the backup and may have removed files since:
-        // that backup is the stock one, if it is here and Harmony-NG is not back
-        let prev = self.hub.run(&format!(
-            "[ -e /data/harmony/bin/hub_daemon ] || cat {BACKUP_MARK} 2>/dev/null; true"
-        ))?;
-        let prev = prev.trim();
-        let earlier = (!prev.is_empty() && !prev.contains('/') && prev != "." && prev != "..")
-            .then(|| self.backups.join(prev));
+        let earlier = if let Some(unit) = self.lan_unit {
+            // The LAN install uses a per-unit folder. Include legacy flat backups
+            // after a reboot or DHCP change, but never trust an address alone.
+            let root = self.backups.parent().unwrap_or(&self.backups);
+            super::rollback::unit_backups(root, unit)
+                .into_iter()
+                .next()
+                .map(|backup| backup.dir)
+        } else {
+            // a run before this one in the same boot took the backup and may have removed files since:
+            // that backup is the stock one, if it is here and Harmony-NG is not back
+            let prev = self.hub.run(&format!(
+                "[ -e /data/harmony/bin/hub_daemon ] || cat {BACKUP_MARK} 2>/dev/null; true"
+            ))?;
+            let prev = prev.trim();
+            (!prev.is_empty() && !prev.contains('/') && prev != "." && prev != "..")
+                .then(|| self.backups.join(prev))
+        };
         if let Some(dir) = earlier.filter(|d| complete_backup(d)) {
             self.notes.push(format!(
                 "a run before this one backed the Hub up: no new backup ({})",
@@ -1538,6 +1550,28 @@ pub fn switch_from_stock(
     backups: &Path,
     progress: &mut dyn FnMut(Stage),
 ) -> Result<Switched, SystemError> {
+    switch_from_stock_inner(remote, images, backups, None, progress)
+}
+
+/// LAN Setup has authenticated this unit over SSH. Reuse only a complete
+/// partition set whose manufacturing record matches the selected Hub.
+pub fn switch_from_stock_lan(
+    remote: &mut dyn Remote,
+    images: &Images,
+    root: &Path,
+    unit: super::unit_id::UnitId,
+    progress: &mut dyn FnMut(Stage),
+) -> Result<Switched, SystemError> {
+    switch_from_stock_inner(remote, images, &unit.backup_dir(root), Some(unit), progress)
+}
+
+fn switch_from_stock_inner(
+    remote: &mut dyn Remote,
+    images: &Images,
+    backups: &Path,
+    lan_unit: Option<super::unit_id::UnitId>,
+    progress: &mut dyn FnMut(Stage),
+) -> Result<Switched, SystemError> {
     progress(Stage::Checking);
     let host = remote.host().to_owned();
     let mut hub = Hub { remote };
@@ -1546,6 +1580,7 @@ pub fn switch_from_stock(
         return Err(SystemError::NotStock { mode });
     }
     let mut switch = Switch::new(hub, images, backups, progress);
+    switch.lan_unit = lan_unit;
     switch.refuse_during_update()?;
     switch.switch_stock(host)
 }
@@ -2121,6 +2156,30 @@ mod tests {
             switch_from_stock(&mut hub, &images(), &dir.0, &mut |_| {}),
             Err(SystemError::KernelIncomplete { code }) if code == "unknown"
         ));
+    }
+
+    #[test]
+    fn lan_reuses_only_the_selected_units_partitions_without_a_boot_marker() {
+        use super::super::unit_id::UnitId;
+        let dir = Dir::new("lan-reuse");
+        let unit = UnitId::from_serial("12345678901234-123456").unwrap();
+        let earlier = unit.backup_dir(&dir.0).join("10.0.0.8-20261211-090000");
+        fs::create_dir_all(&earlier).unwrap();
+        for p in BACKUP_PARTS {
+            fs::write(earlier.join(format!("{p}.bin")), b"x").unwrap();
+        }
+        let mut record = vec![0; 0x9000];
+        record.extend_from_slice(b"harmony!\0\0\0\x06unitid\0\0\0\x1512345678901234-123456");
+        fs::write(earlier.join("mfg.bin"), record).unwrap();
+        let mut hub = FakeHub::new(false);
+        let s = switch_from_stock_lan(&mut hub, &images(), &dir.0, unit, &mut |_| {}).unwrap();
+        assert!(s.backup_reused);
+        assert_eq!(s.backup, earlier);
+        assert!(!hub.ran("cat '/dev/"));
+        let other = UnitId::from_serial("12345678901234-123457").unwrap();
+        let mut hub = FakeHub::new(false);
+        let s = switch_from_stock_lan(&mut hub, &images(), &dir.0, other, &mut |_| {}).unwrap();
+        assert!(!s.backup_reused);
     }
 
     #[test]

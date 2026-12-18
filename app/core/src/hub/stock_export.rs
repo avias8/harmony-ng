@@ -40,6 +40,7 @@ pub enum Method {
     HubArchive,
     BusyBoxArchive,
     ComputerArchive,
+    ExistingArchive,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,6 +184,28 @@ fn recovery_tag(unit: UnitId) -> String {
 
 /// Validate a completed checkpoint for recovery. This never creates an install approval.
 pub fn verify_export(path: &Path, unit: UnitId) -> Result<(), Error> {
+    checked_archive(path, unit).map(|_| ())
+}
+
+/// Return a verified archive, never installation consent. The caller must still
+/// authenticate the live Hub and obtain approval for the current selection.
+pub fn existing_archive(dir: &Path, unit: UnitId) -> Result<Option<Receipt>, Error> {
+    let files = match fs::read_dir(dir) {
+        Ok(files) => files,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut paths = files
+        .map(|e| e.map(|f| f.path()))
+        .collect::<io::Result<Vec<_>>>()?;
+    paths.sort_unstable();
+    Ok(paths
+        .iter()
+        .rev()
+        .find_map(|path| checked_archive(path, unit).ok()))
+}
+
+fn checked_archive(path: &Path, unit: UnitId) -> Result<Receipt, Error> {
     let suffix = format!("-{}.tar", recovery_tag(unit));
     if !path
         .file_name()
@@ -195,10 +218,20 @@ pub fn verify_export(path: &Path, unit: UnitId) -> Result<(), Error> {
     if !fs::symlink_metadata(dir)?.is_dir() || !fs::symlink_metadata(path)?.is_file() {
         return Err(Error::Local);
     }
-    verify_checksum(path, &disk_digest(path)?)?;
+    let digest = disk_digest(path)?;
+    verify_checksum(path, &digest)?;
     // The exporter accepts an explicitly empty cache only after checking the mount.
-    readback::check(path, false, None).or_else(|_| readback::check(path, true, None))?;
-    Ok(())
+    let (bytes, entries, empty_cache) =
+        readback::check(path, false, None).or_else(|_| readback::check(path, true, None))?;
+    Ok(Receipt {
+        unit,
+        path: path.to_owned(),
+        method: Method::ExistingArchive,
+        digest,
+        entries,
+        bytes,
+        empty_cache,
+    })
 }
 
 /// Adopt a settings pair staged privately on the same filesystem. Publish

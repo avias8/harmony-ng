@@ -720,6 +720,19 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 prepare_usb_session(&selected, progress)?
             };
             let dir = unit.backup_dir(&private_root()?);
+            if selected.target.is_lan() && selected.target.lan_model == Some("Pro 2400") {
+                export::verify_selected(&mut remote, unit).map_err(backup_problem)?;
+                notify(export::Progress::Verifying);
+                if let Some(receipt) =
+                    export::existing_archive(&dir, unit).map_err(backup_problem)?
+                {
+                    return Ok(Page::Saved(Arc::new(Saved {
+                        selected,
+                        receipt,
+                        temporary,
+                    })));
+                }
+            }
             #[allow(unused_mut)]
             let mut result = export::export(&mut remote, unit, &dir, &mut notify);
             // This build opened the Hub itself, so the bundled BusyBox needs no
@@ -1173,6 +1186,7 @@ impl Setup {
                 let path=r.path().to_path_buf();
                 let demo=saved.selected.backend==Backend::Simulated;
                 let method=match r.method(){
+                    export::Method::ExistingArchive=>"Existing backup verified",
                     export::Method::HubArchive if saved.temporary=>"Temporary backup utility · removal verified",
                     export::Method::HubArchive=>"TAR from the Hub",
                     export::Method::BusyBoxArchive=>"Built-in BusyBox on the Hub",

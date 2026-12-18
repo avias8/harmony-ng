@@ -113,20 +113,9 @@ pub fn probe_stock_info(transport: &mut dyn Transport) -> Result<StockProbe, Err
     })
 }
 
-/// Read-only LAN probe for a stock Hub. Refuses if SSH is already open or if the
-/// control service does not return a valid factory serial and supported skin.
+/// SSH may already be open. Only the stock control service can confirm
+/// the factory serial and skin for this check.
 pub fn probe_stock_over_lan(host: &Host) -> Result<StockProbe, Error> {
-    if net::port_open(
-        host,
-        crate::hub::lan_root::SSH_PORT,
-        Duration::from_millis(1500),
-    )
-    .unwrap_or(false)
-    {
-        return Err(Error::Protocol(
-            "The Hub at this address already has SSH open".into(),
-        ));
-    }
     if net::port_open(
         host,
         crate::hub::lan_root::XMPP_PORT,
@@ -148,7 +137,7 @@ pub fn probe_stock_over_lan(host: &Host) -> Result<StockProbe, Error> {
         return probe_stock_info(&mut http);
     }
     Err(Error::Protocol(
-        "Neither the stock control service nor SSH answered on this address".into(),
+        "The stock control service did not answer. SSH alone cannot confirm the Hub model.".into(),
     ))
 }
 

@@ -33,6 +33,22 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn reuse_only_intact_settings_for_the_selected_hub() {
+    let dir = Scratch::new();
+    assert!(existing_archive(&dir.0, unit()).unwrap().is_none());
+    let saved = capture(Case::Good, &dir.0, &mut |_| {}).unwrap();
+    let other = UnitId::from_serial("99999999999999-999999").unwrap();
+    assert!(existing_archive(&dir.0, other).unwrap().is_none());
+    let reused = existing_archive(&dir.0, unit()).unwrap().unwrap();
+    assert_eq!(reused.path(), saved.path());
+    assert_eq!(reused.method(), Method::ExistingArchive);
+    reused.verify(unit()).unwrap();
+    assert_eq!(dir.count(), 2);
+    fs::write(saved.path(), b"damaged").unwrap();
+    assert!(existing_archive(&dir.0, unit()).unwrap().is_none());
+}
+
+#[test]
 fn complete_archive_and_checksum_survive_retry() {
     let dir = Scratch::new();
     let old = dir.0.join("golden_hub_backup.tar");

@@ -857,7 +857,13 @@ fn switch_system(
             last = Some(words);
         }
     };
-    let switched = match system::switch_from_stock(&mut session, &images, &backups, &mut words) {
+    let result = if target.is_lan() && target.lan_model == Some("Pro 2400") {
+        let root = backups.parent().ok_or_else(identity_stop)?;
+        system::switch_from_stock_lan(&mut session, &images, root, target.unit()?, &mut words)
+    } else {
+        system::switch_from_stock(&mut session, &images, &backups, &mut words)
+    };
+    let switched = match result {
         // Try again after the switch: done already
         Err(SystemError::NotStock {
             mode: Mode::Current,
