@@ -128,8 +128,7 @@ impl MaintainStep {
             reset_password: cx
                 .new(|cx| TextField::new("New Hub password", text::PASSWORD_HINT, cx).password()),
             reset_confirm: cx.new(|cx| {
-                TextField::new("Confirm new Hub password", text::PASSWORD_AGAIN_HINT, cx)
-                    .password()
+                TextField::new("Confirm new Hub password", text::PASSWORD_AGAIN_HINT, cx).password()
             }),
             reset_problem: None,
             run: InstallStep::default(),
@@ -208,14 +207,20 @@ impl Setup {
         }
         self.stock_backup = None;
         self.stock_fw = None;
+        self.lan_install = None;
+        self.lan_stock = None;
         self.backup_approval = None;
         self.backup_rehearsal = None;
         #[cfg(target_os = "android")]
         {
             self.mobile.review_recovery = false;
             self.mobile.recovery_message = None;
-            self.maintain.reset_password.update(cx, |field, cx| field.set_text("", cx));
-            self.maintain.reset_confirm.update(cx, |field, cx| field.set_text("", cx));
+            self.maintain
+                .reset_password
+                .update(cx, |field, cx| field.set_text("", cx));
+            self.maintain
+                .reset_confirm
+                .update(cx, |field, cx| field.set_text("", cx));
         }
         self.disconnect_accounts(cx);
         if self.upgrade.take().is_some() {
@@ -280,6 +285,8 @@ impl Setup {
             self.looking_since = Some(Instant::now());
             self.install = InstallStep::default();
             self.install_unit = None;
+            self.lan_install = None;
+            self.lan_stock = None;
             self.stock_backup = None;
             self.stock_fw = None;
             self.backup_approval = None;
@@ -382,12 +389,11 @@ impl Setup {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.found().map_or("Harmony Hub", |hub| hub.model.name())),
             )
-            .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .child(status_chip(badge_color, badge_label, badge_pulsing)),
-            );
+            .child(div().flex().justify_center().child(status_chip(
+                badge_color,
+                badge_label,
+                badge_pulsing,
+            )));
         if self.managing {
             return self.management_screen(cx).into_any_element();
         }
@@ -698,17 +704,22 @@ impl Setup {
                         this.plugins.matter_direct = true;
                     },
                 ))
-                .when(cfg!(target_os = "android"), |body| body
-                    .child(action_row(
-                        "android-plugins", "More plugins",
+                .when(cfg!(target_os = "android"), |body| {
+                    body.child(action_row(
+                        "android-plugins",
+                        "More plugins",
                         "Browse the full library, configure plugins or remove them.",
-                        cx, |this, window, cx| this.begin(Flow::Plugins, window, cx),
+                        cx,
+                        |this, window, cx| this.begin(Flow::Plugins, window, cx),
                     ))
                     .child(action_row(
-                        "android-handset", "Update touchscreen",
+                        "android-handset",
+                        "Update touchscreen",
                         "Check a Harmony-NG touchscreen over USB and back it up before updating.",
-                        cx, |this, _, cx| this.open_handset(cx),
-                    )))
+                        cx,
+                        |this, _, cx| this.open_handset(cx),
+                    ))
+                })
                 .child(row(
                     start_tile(
                         "start-plugins",
@@ -735,28 +746,36 @@ impl Setup {
                     )
                     .into_any_element(),
                 ))
-                .when(!cfg!(feature = "existing-hub"), |panel| panel.child(row(
-                    start_tile(
-                        "start-update",
-                        "↑".into_any_element(),
-                        if cfg!(target_os = "android") { "Upgrade" } else { "Upgrade Harmony-NG" },
-                        "Hub, Matter and remotes.",
-                        cx,
-                        |this, window, cx| this.begin(Flow::Update, window, cx),
-                    )
-                    .into_any_element(),
-                    start_tile(
-                        "start-recover",
-                        if cfg!(target_os = "android") {
-                            hng_desktop::icons::glyph("Back", 0x65d7ff, 17.).into_any_element()
-                        } else { "↩".into_any_element() },
-                        "Recovery",
-                        "Restore a backup or Logitech firmware.",
-                        cx,
-                        |this, window, cx| this.begin(Flow::Recover, window, cx),
-                    )
-                    .into_any_element(),
-                ))),
+                .when(!cfg!(feature = "existing-hub"), |panel| {
+                    panel.child(row(
+                        start_tile(
+                            "start-update",
+                            "↑".into_any_element(),
+                            if cfg!(target_os = "android") {
+                                "Upgrade"
+                            } else {
+                                "Upgrade Harmony-NG"
+                            },
+                            "Hub, Matter and remotes.",
+                            cx,
+                            |this, window, cx| this.begin(Flow::Update, window, cx),
+                        )
+                        .into_any_element(),
+                        start_tile(
+                            "start-recover",
+                            if cfg!(target_os = "android") {
+                                hng_desktop::icons::glyph("Back", 0x65d7ff, 17.).into_any_element()
+                            } else {
+                                "↩".into_any_element()
+                            },
+                            "Recovery",
+                            "Restore a backup or Logitech firmware.",
+                            cx,
+                            |this, window, cx| this.begin(Flow::Recover, window, cx),
+                        )
+                        .into_any_element(),
+                    ))
+                }),
             div().flex().child(secondary_button(
                 "back-to-setup",
                 "Back",
@@ -823,18 +842,13 @@ impl Setup {
                     .flex_col()
                     .gap_1()
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(dot)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title),
-                            ),
+                        div().flex().items_center().gap_2().child(dot).child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title),
+                        ),
                     )
                     .child(
                         div()
@@ -912,9 +926,7 @@ impl Setup {
         content = content
             .child(field_label("Or type its address"))
             .child(m.address.clone());
-        if matches!(flow, Flow::Plugins | Flow::Remotes)
-            && (looking || self.accounts.first)
-        {
+        if matches!(flow, Flow::Plugins | Flow::Remotes) && (looking || self.accounts.first) {
             // Do not leave the address editable while restoring a grant or
             // while continuing an installation bound to the USB identity.
             content = div()
@@ -1146,7 +1158,9 @@ impl Setup {
             return;
         };
         #[cfg(target_os = "android")]
-        if self.mobile.busy { return; }
+        if self.mobile.busy {
+            return;
+        }
         if self.maintain.run.running || self.step != WORK || self.upgrade.is_some() {
             return;
         }
@@ -1192,7 +1206,9 @@ impl Setup {
         // The progress and result screens need only the account name. Keep
         // the password with the in-flight operation, never the UI history.
         self.maintain.job = Some(match &job {
-            Job::ResetLogin { action: ResetAction::SetAdmin { username, .. } } => Job::ResetLogin {
+            Job::ResetLogin {
+                action: ResetAction::SetAdmin { username, .. },
+            } => Job::ResetLogin {
                 action: ResetAction::set_admin(username.clone(), String::new()),
             },
             other => other.clone(),
@@ -1410,13 +1426,23 @@ impl Setup {
         let recoveries = m.recoveries();
         let mut content = div().flex().flex_col().gap_3();
         #[cfg(target_os = "android")]
-        if (self.backend == Backend::Usb || cfg!(feature = "lab")) && info.mode == Mode::Stock && info.unit.is_some() {
-            content = content.child(secondary_button("settings-load", "Import verified settings ZIP", cx,
-                |this, _, cx| this.import_settings(cx)));
+        if (self.backend == Backend::Usb || cfg!(feature = "lab"))
+            && info.mode == Mode::Stock
+            && info.unit.is_some()
+        {
+            content = content.child(secondary_button(
+                "settings-load",
+                "Import verified settings ZIP",
+                cx,
+                |this, _, cx| this.import_settings(cx),
+            ));
             if let Some(message) = self.mobile.recovery_message {
-                content = content.child(div()
-                    .text_color(theme::text_variant())
-                    .children(android_node(message, AndroidRole::Text)).child(message));
+                content = content.child(
+                    div()
+                        .text_color(theme::text_variant())
+                        .children(android_node(message, AndroidRole::Text))
+                        .child(message),
+                );
             }
         }
         if recoveries.is_empty() {
@@ -1499,35 +1525,33 @@ impl Setup {
         }
         if let Some(recovery) = m.recovery {
             if recovery == Recovery::ResetLogin {
-                content = content
-                    .child(field_label("What should Setup do?"))
-                    .child(
-                        choice_group()
-                            .child(choice_row(
-                                "reset-disable-auth",
-                                "Turn sign-in off",
-                                "Disables web UI sign-in while keeping existing accounts, so you \
+                content = content.child(field_label("What should Setup do?")).child(
+                    choice_group()
+                        .child(choice_row(
+                            "reset-disable-auth",
+                            "Turn sign-in off",
+                            "Disables web UI sign-in while keeping existing accounts, so you \
                                  can create or update your admin account in Setup or the web UI.",
-                                m.reset_disable,
-                                cx,
-                                |this, _| {
-                                    this.maintain.reset_disable = true;
-                                    this.maintain.reset_problem = None;
-                                },
-                            ))
-                            .child(choice_row(
-                                "reset-set-admin",
-                                "Set a new admin password",
-                                "Creates or updates the chosen admin account over SSH and keeps \
+                            m.reset_disable,
+                            cx,
+                            |this, _| {
+                                this.maintain.reset_disable = true;
+                                this.maintain.reset_problem = None;
+                            },
+                        ))
+                        .child(choice_row(
+                            "reset-set-admin",
+                            "Set a new admin password",
+                            "Creates or updates the chosen admin account over SSH and keeps \
                                  sign-in on.",
-                                !m.reset_disable,
-                                cx,
-                                |this, _| {
-                                    this.maintain.reset_disable = false;
-                                    this.maintain.reset_problem = None;
-                                },
-                            )),
-                    );
+                            !m.reset_disable,
+                            cx,
+                            |this, _| {
+                                this.maintain.reset_disable = false;
+                                this.maintain.reset_problem = None;
+                            },
+                        )),
+                );
                 if !m.reset_disable {
                     if let Some(problem) = m.reset_problem {
                         content = content.child(problem_card(
@@ -1606,10 +1630,16 @@ impl Setup {
         let job = m.job(Flow::Recover);
         #[cfg(target_os = "android")]
         let job = if self.backend == Backend::Usb && info.unit.is_none() {
-            content = content.child(problem_card("Hub identity unavailable".into(),
-                "Reconnect with the existing owner key before starting recovery.".into()));
+            content = content.child(problem_card(
+                "Hub identity unavailable".into(),
+                "Reconnect with the existing owner key before starting recovery.".into(),
+            ));
             None
-        } else if self.mobile.busy { None } else { job };
+        } else if self.mobile.busy {
+            None
+        } else {
+            job
+        };
         // No saved system found: the way on is to choose it, not a button that does nothing.
         let choose = cfg!(not(target_os = "android"))
             && m.recovery == Some(Recovery::Bluetooth)
@@ -1624,7 +1654,11 @@ impl Setup {
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Idle),
-            if cfg!(target_os = "android") { "Recover this Hub" } else { "How should your Hub be recovered?" },
+            if cfg!(target_os = "android") {
+                "Recover this Hub"
+            } else {
+                "How should your Hub be recovered?"
+            },
             match &info.version {
                 version if cfg!(target_os = "android") => {
                     let system = match version {
@@ -1632,7 +1666,10 @@ impl Setup {
                         None if info.mode == Mode::Stock => "Logitech firmware".into(),
                         None => format!("Linux {}", info.kernel_shown()),
                     };
-                    format!("{} · {system}. Choose a backup for this Hub from app storage.", info.address)
+                    format!(
+                        "{} · {system}. Choose a backup for this Hub from app storage.",
+                        info.address
+                    )
                 }
                 Some(v) => format!(
                     "The Hub at {} runs Harmony-NG {v}. The backups are those in the backups \
@@ -1653,19 +1690,25 @@ impl Setup {
             content.when(job.is_some(), |c| c.child(phase_list(preview, false))),
             footer(
                 back,
-                primary_button("start", start_label, job.is_some() || choose, cx, move |this, _, cx| {
-                    #[cfg(target_os = "android")]
-                    if !this.mobile.busy {
-                        this.mobile.review_recovery = true;
-                        cx.notify();
-                    }
-                    #[cfg(not(target_os = "android"))]
-                    if choose {
-                        this.choose_bluetooth_backup(cx)
-                    } else {
-                        this.start_job(cx)
-                    }
-                }),
+                primary_button(
+                    "start",
+                    start_label,
+                    job.is_some() || choose,
+                    cx,
+                    move |this, _, cx| {
+                        #[cfg(target_os = "android")]
+                        if !this.mobile.busy {
+                            this.mobile.review_recovery = true;
+                            cx.notify();
+                        }
+                        #[cfg(not(target_os = "android"))]
+                        if choose {
+                            this.choose_bluetooth_backup(cx)
+                        } else {
+                            this.start_job(cx)
+                        }
+                    },
+                ),
             ),
         )
         .into_any_element()
@@ -1674,19 +1717,18 @@ impl Setup {
     /// Where the backup can be when it is not in this Setup's folder, and the way to choose it.
     fn bluetooth_choice(&self, content: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         let m = &self.maintain;
-        let content = content
-            .when(m.bluetooth_backups.is_empty(), |c| {
-                c.child(notice_card(
-                    theme::primary(),
-                    "No saved system was found for this Hub",
-                    if cfg!(target_os = "android") {
-                        "Use Setup on the computer that first installed Harmony-NG."
-                    } else {
-                        "Choose root.bin from the first install. It is in the folder you installed \
+        let content = content.when(m.bluetooth_backups.is_empty(), |c| {
+            c.child(notice_card(
+                theme::primary(),
+                "No saved system was found for this Hub",
+                if cfg!(target_os = "android") {
+                    "Use Setup on the computer that first installed Harmony-NG."
+                } else {
+                    "Choose root.bin from the first install. It is in the folder you installed \
                          from, under backups, in the folder named after the Hub's address and date."
-                    },
-                ))
-            });
+                },
+            ))
+        });
         #[cfg(not(target_os = "android"))]
         let content = content.when(!m.bluetooth_backups.is_empty(), |c| {
             c.child(div().flex().child(secondary_button(
@@ -1754,7 +1796,12 @@ impl Setup {
     /// Show the actual archive and effect before a recovery can change the
     /// Hub. Put Cancel under the previous action to make double taps safe.
     #[cfg(target_os = "android")]
-    fn confirm_recovery(&self, info: &HubInfo, selection: Job, cx: &mut Context<Self>) -> AnyElement {
+    fn confirm_recovery(
+        &self,
+        info: &HubInfo,
+        selection: Job,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (action, effect, file) = match &selection {
             Job::RestoreSetup { backup, network } => (
                 "Confirm restore",
@@ -1794,10 +1841,17 @@ impl Setup {
         };
         let mut body = div().flex().flex_col().gap_3();
         if let Some(name) = file.and_then(|p| p.file_name()) {
-            body = body.child(notice_card(theme::primary(), "Selected backup",
-                super::stock_backup::wrapped_path(std::path::Path::new(name))));
+            body = body.child(notice_card(
+                theme::primary(),
+                "Selected backup",
+                super::stock_backup::wrapped_path(std::path::Path::new(name)),
+            ));
         }
-        body = body.child(notice_card(theme::warning(), "Check before continuing", effect));
+        body = body.child(notice_card(
+            theme::warning(),
+            "Check before continuing",
+            effect,
+        ));
         let address = info.address.clone();
         let unit = info.unit;
         let target = if self.backend == Backend::Simulated {
@@ -1805,23 +1859,40 @@ impl Setup {
         } else {
             format!("Selected Hub at {address}")
         };
-        step_layout(true, div(), "Review recovery", target, body, footer(
-            Some(secondary_button("recovery-apply", action, cx, move |this, _, cx| {
-                let same = this.maintain.info.as_ref().is_some_and(|h| h.address == address && h.unit == unit);
-                if this.mobile.review_recovery && !this.mobile.busy && same
-                    && (unit.is_some() || this.backend == Backend::Simulated)
-                    && this.maintain.job(Flow::Recover).as_ref() == Some(&selection)
-                {
+        step_layout(
+            true,
+            div(),
+            "Review recovery",
+            target,
+            body,
+            footer(
+                Some(
+                    secondary_button("recovery-apply", action, cx, move |this, _, cx| {
+                        let same = this
+                            .maintain
+                            .info
+                            .as_ref()
+                            .is_some_and(|h| h.address == address && h.unit == unit);
+                        if this.mobile.review_recovery
+                            && !this.mobile.busy
+                            && same
+                            && (unit.is_some() || this.backend == Backend::Simulated)
+                            && this.maintain.job(Flow::Recover).as_ref() == Some(&selection)
+                        {
+                            this.mobile.review_recovery = false;
+                            this.start_job(cx);
+                        }
+                        cx.notify();
+                    })
+                    .into_any_element(),
+                ),
+                primary_button("recovery-cancel", "Cancel", true, cx, |this, _, cx| {
                     this.mobile.review_recovery = false;
-                    this.start_job(cx);
-                }
-                cx.notify();
-            }).into_any_element()),
-            primary_button("recovery-cancel", "Cancel", true, cx, |this, _, cx| {
-                this.mobile.review_recovery = false;
-                cx.notify();
-            }),
-        )).into_any_element()
+                    cx.notify();
+                }),
+            ),
+        )
+        .into_any_element()
     }
 
     pub fn finished_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1850,11 +1921,11 @@ impl Setup {
                 &m.stock_backups,
                 &m.bluetooth_backups,
             ]
-                .iter()
-                .flat_map(|l| l.iter())
-                .find(|b| b.path == path)
-                .map(|b| b.label.clone())
-                .unwrap_or_else(|| path.display().to_string())
+            .iter()
+            .flat_map(|l| l.iter())
+            .find(|b| b.path == path)
+            .map(|b| b.label.clone())
+            .unwrap_or_else(|| path.display().to_string())
         };
         let (question, help) = match &m.job {
             Some(Job::Update) => (
@@ -2020,8 +2091,7 @@ impl Setup {
             "recover-bluetooth" | "recover-bluetooth-none" if backend == Backend::Simulated => {
                 let m = &mut self.maintain;
                 if let Some(health) = m.info.as_mut().and_then(|i| i.health.as_mut()) {
-                    health.bluetooth_files_missing =
-                        hng_core::hub::system::STOCK_FIRMWARE.to_vec();
+                    health.bluetooth_files_missing = hng_core::hub::system::STOCK_FIRMWARE.to_vec();
                 }
                 if state.ends_with("-none") {
                     m.bluetooth_backups.clear();

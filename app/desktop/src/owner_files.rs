@@ -339,6 +339,8 @@ impl Setup {
             return;
         };
         let target = install::Target {
+            medium: install::Medium::Usb,
+            lan_model: None,
             unit: hub.unit,
             address,
             // Read-only check. Never select an import policy on the user's behalf.
@@ -435,6 +437,8 @@ mod tests {
         assert!(supported(&hub));
         assert_eq!(hub.ssh_key, None);
         let target = install::Target {
+            medium: install::Medium::Usb,
+            lan_model: None,
             unit: hub.unit,
             address: "192.168.1.50".into(),
             old_setup: OldSetup::Keep,

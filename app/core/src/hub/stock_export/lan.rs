@@ -27,6 +27,9 @@ impl Selection {
     pub fn ip(self) -> Ipv4Addr {
         self.ip
     }
+    pub fn unit(self) -> UnitId {
+        self.unit
+    }
     pub fn model(self) -> &'static str {
         self.model
     }

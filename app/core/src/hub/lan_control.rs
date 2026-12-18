@@ -54,11 +54,26 @@ pub fn provisioning_write_path(transport: &mut dyn Transport) -> Result<WritePat
     )
 }
 
+/// Verified stock identity and model metadata from `connect.sysinfo?get`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockProbe {
+    pub unit: crate::hub::unit_id::UnitId,
+    pub skin: String,
+    pub model: &'static str,
+    pub firmware: Option<String>,
+}
+
 /// Query the stock service without changing the Hub. A missing factory serial is
 /// deliberately an error: the install backup must be bound to a physical unit.
 pub fn probe_identity(
     transport: &mut dyn Transport,
 ) -> Result<(crate::hub::unit_id::UnitId, String), Error> {
+    let info = probe_stock_info(transport)?;
+    Ok((info.unit, info.skin))
+}
+
+/// Query the stock service for its factory identity, confirmed model, and firmware version.
+pub fn probe_stock_info(transport: &mut dyn Transport) -> Result<StockProbe, Error> {
     let response = transport.call("connect.sysinfo?get", Value::Null, Duration::from_secs(15))?;
     if response.code != "200" {
         return Err(Error::Protocol(
@@ -78,10 +93,195 @@ pub fn probe_identity(
         .or_else(|| value.get("hwSkin"))
         .map(txt)
         .unwrap_or_default();
-    if !["97", "106", "115", "0x73"].contains(&skin.as_str()) {
-        return Err(Error::Protocol("Unrecognized Hub model".into()));
+    let model = crate::hub::lan_root::model_for_skin(&skin)
+        .ok_or_else(|| Error::Protocol("Unrecognized Hub model".into()))?;
+    let firmware = ["fw_ver", "version", "hubFirmwareVersion"]
+        .into_iter()
+        .find_map(|k| {
+            value
+                .get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        });
+    Ok(StockProbe {
+        unit: serial,
+        skin,
+        model,
+        firmware,
+    })
+}
+
+/// Read-only LAN probe for a stock Hub. Refuses if SSH is already open or if the
+/// control service does not return a valid factory serial and supported skin.
+pub fn probe_stock_over_lan(host: &Host) -> Result<StockProbe, Error> {
+    if net::port_open(
+        host,
+        crate::hub::lan_root::SSH_PORT,
+        Duration::from_millis(1500),
+    )
+    .unwrap_or(false)
+    {
+        return Err(Error::Protocol(
+            "The Hub at this address already has SSH open".into(),
+        ));
     }
-    Ok((serial, skin))
+    if net::port_open(
+        host,
+        crate::hub::lan_root::XMPP_PORT,
+        Duration::from_millis(2000),
+    )
+    .unwrap_or(false)
+    {
+        let mut xmpp = Xmpp::connect(host, crate::hub::lan_root::XMPP_PORT)?;
+        return probe_stock_info(&mut xmpp);
+    }
+    if net::port_open(
+        host,
+        crate::hub::lan_root::HBUS_PORT,
+        Duration::from_millis(2000),
+    )
+    .unwrap_or(false)
+    {
+        let mut http = HttpPost::new(host.clone(), crate::hub::lan_root::HBUS_PORT);
+        return probe_stock_info(&mut http);
+    }
+    Err(Error::Protocol(
+        "Neither the stock control service nor SSH answered on this address".into(),
+    ))
+}
+
+const XMPP_AUTOMATION_CONFIG_URI: &str = "dynamite://HomeAutomationService/Config/";
+
+pub fn extract_numeric_ids(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut add = |val: &str| {
+        let t = val.trim();
+        if t.len() >= 4 && t.bytes().all(|b| b.is_ascii_digit()) && !ids.iter().any(|x| x == t) {
+            ids.push(t.to_owned());
+        }
+    };
+    for key in ["activeRemoteId", "remoteId", "hubId", "globalRemoteId"] {
+        let mut rest = text;
+        while let Some(idx) = rest.find(key) {
+            rest = &rest[idx + key.len()..];
+            let trimmed = rest.trim_start_matches(|c: char| {
+                c == '"' || c == '\'' || c == ':' || c == '=' || c == ',' || c.is_ascii_whitespace()
+            });
+            let digits: String = trimmed.chars().take_while(char::is_ascii_digit).collect();
+            if !digits.is_empty() {
+                add(&digits);
+            }
+        }
+    }
+    ids
+}
+
+pub fn discover_hub_ids_http(host: &Host, port: u16) -> Vec<String> {
+    let probes = [
+        "setup.account?getProvisionInfo",
+        "vnd.logitech.setup/vnd.logitech.account?getProvisionInfo",
+        "connect.sysinfo?get",
+        "setup.account?getGlobalRemote",
+    ];
+    let mut ids = Vec::new();
+    let mut http = HttpPost::new(host.clone(), port);
+    for cmd in probes {
+        if let Ok(resp) = http.call(cmd, Value::Null, Duration::from_secs(6)) {
+            for id in extract_numeric_ids(&resp.raw) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+    }
+    ids
+}
+
+pub fn provision_mode2_http(host: &Host, port: u16, hub_id: &str) -> Vec<String> {
+    let mut http = HttpPost::new(host.clone(), port);
+    let body = json!({
+        "provisionInfo": {
+            "mode": 2,
+            "authToken": "local-root",
+            "accountId": "1",
+            "activeRemoteId": hub_id,
+            "name": "root-tool",
+            "susChannel": "0",
+            "language": "en"
+        }
+    });
+    let Ok(resp) = http.call("setup.account?provision", body, Duration::from_secs(10)) else {
+        return Vec::new();
+    };
+    let ids = discover_hub_ids_http(host, port);
+    if !ids.is_empty() {
+        return ids;
+    }
+    if resp.code == "200" || resp.raw.contains(":200") || resp.raw.contains("\"200\"") {
+        return vec![hub_id.to_owned()];
+    }
+    Vec::new()
+}
+
+pub fn enable_xmpp_via_websocket(
+    host: &Host,
+    hbus_port: u16,
+    domain: &str,
+    xmpp_port: u16,
+    wait: Duration,
+) -> bool {
+    if net::port_open(host, xmpp_port, Duration::from_millis(1500)).unwrap_or(false) {
+        return true;
+    }
+    let mut hub_ids = discover_hub_ids_http(host, hbus_port);
+    if hub_ids.is_empty() {
+        hub_ids = provision_mode2_http(host, hbus_port, "90000001");
+    }
+    for hub_id in hub_ids {
+        let mut ws = WebSocket::new(host.clone(), hub_id, hbus_port, domain.to_owned());
+        let Ok(get_resp) = ws.call(
+            "proxy.resource?get",
+            json!({ "uri": XMPP_AUTOMATION_CONFIG_URI }),
+            Duration::from_secs(20),
+        ) else {
+            continue;
+        };
+        let Ok(data) = serde_json::from_str::<Value>(&get_resp.payload) else {
+            continue;
+        };
+        let mut resource = match data.get("resource") {
+            Some(Value::Object(obj)) => Value::Object(obj.clone()),
+            Some(Value::String(s)) => match serde_json::from_str::<Value>(s) {
+                Ok(v @ Value::Object(_)) => v,
+                _ => continue,
+            },
+            _ => continue,
+        };
+        resource["enableXMPP"] = json!(1);
+        let mut params = json!({
+            "uri": XMPP_AUTOMATION_CONFIG_URI,
+            "resource": resource,
+        });
+        if let Some(hetag) = data.get("hetag").or_else(|| data.get("heTag")) {
+            params["hetag"] = hetag.clone();
+        }
+        if ws
+            .call("proxy.resource?put", params, Duration::from_secs(30))
+            .is_err()
+        {
+            continue;
+        }
+        let deadline = std::time::Instant::now() + wait;
+        while std::time::Instant::now() < deadline {
+            if net::port_open(host, xmpp_port, Duration::from_secs(1)).unwrap_or(false) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+    }
+    false
 }
 fn txt(v: &Value) -> String {
     match v {

@@ -21,16 +21,16 @@ mod hub_art;
 mod hub_login;
 mod install;
 mod key_scroll;
-#[cfg(target_os = "android")]
-#[path = "../../gpui-android/setup/mobile.rs"]
-mod mobile;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(any(desktop_owner, all(test, unix)))]
-mod owner_files;
 #[cfg(target_os = "macos")]
 mod macos;
 mod maintain;
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/setup/mobile.rs"]
+mod mobile;
+#[cfg(any(desktop_owner, all(test, unix)))]
+mod owner_files;
 mod pebble;
 mod plugins;
 mod remotes;
@@ -47,9 +47,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    actions, div, ease_in_out, prelude::*, px, relative, Animation, AnimationExt as _,
-    AnyElement, App, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable,
-    FontWeight, KeyBinding, Rgba, Role, SharedString, Task, Toggled, Window,
+    actions, div, ease_in_out, prelude::*, px, relative, Animation, AnimationExt as _, AnyElement,
+    App, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
+    Rgba, Role, SharedString, Task, Toggled, Window,
 };
 #[cfg(not(target_os = "android"))]
 use gpui::{size, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
@@ -118,6 +118,8 @@ pub struct Setup {
     wifi: WifiStep,
     install: InstallStep,
     install_unit: Option<hng_core::hub::unit_id::UnitId>,
+    lan_install: Option<LanConnect>,
+    lan_stock: Option<detect::LanStock>,
     #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
     lan_backup: Option<stock_backup::lan::Page>,
     stock_backup: Option<stock_backup::Page>,
@@ -142,6 +144,13 @@ pub struct Setup {
     _watch: Task<()>,
     /// The Wi-Fi attempt running, and the clock that redraws its seconds.
     _work: Vec<Task<()>>,
+}
+
+struct LanConnect {
+    ip: Entity<TextField>,
+    serial: Entity<TextField>,
+    probing: bool,
+    error: Option<detect::LanProbeError>,
 }
 
 struct WifiStep {
@@ -251,7 +260,8 @@ impl Setup {
                     #[cfg(desktop_owner)]
                     let reset = match (&this.detection, &detection) {
                         (Detection::Found(a), Detection::Found(b)) => {
-                            a.unit != b.unit || owner_files::supported(a) != owner_files::supported(b)
+                            a.unit != b.unit
+                                || owner_files::supported(a) != owner_files::supported(b)
                         }
                         (Detection::Found(_), _) | (_, Detection::Found(_)) => true,
                         _ => false,
@@ -302,6 +312,8 @@ impl Setup {
             },
             install: InstallStep::default(),
             install_unit: None,
+            lan_install: None,
+            lan_stock: None,
             #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
             lan_backup: None,
             stock_backup: None,
@@ -582,6 +594,9 @@ impl Setup {
     /// Poll only when idle on the start or USB selection page. The manual Linux
     /// diagnostics, remote checks, Wi-Fi and backup work each own their USB handle.
     fn looks_on_usb(&self) -> bool {
+        if self.lan_install.is_some() || self.lan_stock.is_some() {
+            return false;
+        }
         #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
         if self.lan_backup.is_some() {
             return false;
@@ -595,7 +610,8 @@ impl Setup {
         }
         !cfg!(feature = "upgrade-only")
             && self.handset.is_none()
-            && ((self.flow.is_none() && !self.managing
+            && ((self.flow.is_none()
+                && !self.managing
                 && (!cfg!(target_os = "linux") || cfg!(desktop_owner)))
                 || (self.flow == Some(Flow::Install) && self.step == CONNECT))
     }
@@ -966,13 +982,15 @@ impl Render for Setup {
                     self.upgrade
                         .as_ref()
                         .map_or(self.step, |g| g.stage as usize),
-                    (self.backend == Backend::Simulated).then_some(if cfg!(target_os = "android") {
-                        "Lab"
-                    } else if self.narrow {
-                        "Simulated Hub"
-                    } else {
-                        "Preview · Simulated Hub"
-                    }),
+                    (self.backend == Backend::Simulated).then_some(
+                        if cfg!(target_os = "android") {
+                            "Lab"
+                        } else if self.narrow {
+                            "Simulated Hub"
+                        } else {
+                            "Preview · Simulated Hub"
+                        },
+                    ),
                     self.plugins.after_install,
                     self.accounts.open(),
                     self.plugins.matter_direct || self.plugins.matter.is_some(),
@@ -1001,8 +1019,16 @@ fn step_layout(
         .min_h(px(0.0))
         .flex()
         .flex_col()
-        .px(px(if cfg!(target_os = "android") { 16.0 } else { 32.0 }))
-        .py(px(if cfg!(target_os = "android") { 12.0 } else { 18.0 }))
+        .px(px(if cfg!(target_os = "android") {
+            16.0
+        } else {
+            32.0
+        }))
+        .py(px(if cfg!(target_os = "android") {
+            12.0
+        } else {
+            18.0
+        }))
         .child(
             div()
                 .flex_1()
@@ -1026,10 +1052,18 @@ fn step_layout(
                         .py(px(8.0))
                         .flex()
                         .flex_col()
-                        .gap(px(if cfg!(target_os = "android") { 12. } else { 16. }))
+                        .gap(px(if cfg!(target_os = "android") {
+                            12.
+                        } else {
+                            16.
+                        }))
                         .child(
                             div()
-                                .text_size(px(if cfg!(target_os = "android") { 22. } else { 28. }))
+                                .text_size(px(if cfg!(target_os = "android") {
+                                    22.
+                                } else {
+                                    28.
+                                }))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .children(android_node(&question, AndroidRole::Heading))
                                 .child(question),
@@ -1063,8 +1097,16 @@ fn footer(back: Option<AnyElement>, forward: impl IntoElement) -> impl IntoEleme
     div()
         // keeps its height when the step above scrolls
         .flex_none()
-        .mt(px(if cfg!(target_os = "android") { 6.0 } else { 10.0 }))
-        .pt(px(if cfg!(target_os = "android") { 10.0 } else { 16.0 }))
+        .mt(px(if cfg!(target_os = "android") {
+            6.0
+        } else {
+            10.0
+        }))
+        .pt(px(if cfg!(target_os = "android") {
+            10.0
+        } else {
+            16.0
+        }))
         .border_t_1()
         .border_color(theme::divider())
         .flex()
@@ -1105,7 +1147,13 @@ fn top_bar(
         (
             flow.map_or(
                 concat!("Harmony-NG Setup  ·  ", env!("HNG_SETUP_DISPLAY_VERSION")),
-                |f| if cfg!(target_os = "android") && f == Flow::Install { "Set up Hub" } else { f.title() },
+                |f| {
+                    if cfg!(target_os = "android") && f == Flow::Install {
+                        "Set up Hub"
+                    } else {
+                        f.title()
+                    }
+                },
             ),
             flow.map_or(&[], Flow::steps),
         )
@@ -1115,9 +1163,21 @@ fn top_bar(
         .flex()
         .flex_col()
         .gap_3()
-        .px(px(if cfg!(target_os = "android") { 16.0 } else { 32.0 }))
-        .pt(px(if cfg!(target_os = "android") { 10.0 } else { 16.0 }))
-        .pb(px(if cfg!(target_os = "android") { 10.0 } else { 14.0 }))
+        .px(px(if cfg!(target_os = "android") {
+            16.0
+        } else {
+            32.0
+        }))
+        .pt(px(if cfg!(target_os = "android") {
+            10.0
+        } else {
+            16.0
+        }))
+        .pb(px(if cfg!(target_os = "android") {
+            10.0
+        } else {
+            14.0
+        }))
         .bg(theme::nav())
         .border_b_1()
         .border_color(theme::divider())
@@ -1134,7 +1194,11 @@ fn top_bar(
                         .child(logo_mark())
                         .child(
                             div()
-                                .text_size(px(if cfg!(target_os = "android") { 16.0 } else { 19.0 }))
+                                .text_size(px(if cfg!(target_os = "android") {
+                                    16.0
+                                } else {
+                                    19.0
+                                }))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(if show_version {
                                     "Harmony-NG Setup"
@@ -1158,21 +1222,27 @@ fn top_bar(
                             )
                         }),
                 )
-                .when_some(preview.filter(|_| !cfg!(target_os = "android") || steps.is_empty()), |row, label| {
-                    row.child(
-                        div()
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .rounded_full()
-                            .bg(theme::warning_container())
-                            .border_1()
-                            .border_color(Rgba { a: 0.35, ..theme::warning() })
-                            .text_color(theme::warning())
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(label),
-                    )
-                })
+                .when_some(
+                    preview.filter(|_| !cfg!(target_os = "android") || steps.is_empty()),
+                    |row, label| {
+                        row.child(
+                            div()
+                                .px(px(10.0))
+                                .py(px(4.0))
+                                .rounded_full()
+                                .bg(theme::warning_container())
+                                .border_1()
+                                .border_color(Rgba {
+                                    a: 0.35,
+                                    ..theme::warning()
+                                })
+                                .text_color(theme::warning())
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(label),
+                        )
+                    },
+                )
                 .when(!steps.is_empty(), |row| {
                     row.child(
                         div()
@@ -1209,23 +1279,25 @@ fn top_bar(
                             } else {
                                 theme::key_raised()
                             }))
-                            .when(!cfg!(target_os = "android") || steps.len() <= 3, |bar| bar.child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .font_weight(if active {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::NORMAL
-                                    })
-                                    .text_color(if active {
-                                        theme::primary()
-                                    } else if completed {
-                                        theme::text()
-                                    } else {
-                                        theme::text_variant()
-                                    })
-                                    .child(*name),
-                            ))
+                            .when(!cfg!(target_os = "android") || steps.len() <= 3, |bar| {
+                                bar.child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .text_color(if active {
+                                            theme::primary()
+                                        } else if completed {
+                                            theme::text()
+                                        } else {
+                                            theme::text_variant()
+                                        })
+                                        .child(*name),
+                                )
+                            })
                     })),
             )
         })
@@ -1238,7 +1310,10 @@ fn logo_mark() -> impl IntoElement {
         .rounded_full()
         .bg(theme::primary_container())
         .border_1()
-        .border_color(Rgba { a: 0.45, ..theme::primary() })
+        .border_color(Rgba {
+            a: 0.45,
+            ..theme::primary()
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -1246,7 +1321,158 @@ fn logo_mark() -> impl IntoElement {
 }
 
 impl Setup {
-    fn connect_step(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn open_lan_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ip = cx.new(|cx| TextField::new("Hub IPv4 address", "192.168.1.50", cx));
+        let serial = cx.new(|cx| {
+            TextField::new("Factory serial", "14 digits, hyphen, 6 digits", cx).password()
+        });
+        if self.backend == Backend::Simulated {
+            ip.update(cx, |f, cx| f.set_text("192.168.1.50", cx));
+            serial.update(cx, |f, cx| f.set_text("00000000000000-000001", cx));
+        }
+        window.focus(&ip.read(cx).focus_handle(cx), cx);
+        self.lan_stock = None;
+        self.lan_install = Some(LanConnect {
+            ip,
+            serial,
+            probing: false,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    fn probe_lan_install(&mut self, model: &'static str, cx: &mut Context<Self>) {
+        let Some(lan) = &mut self.lan_install else {
+            return;
+        };
+        if lan.probing {
+            return;
+        }
+        let ip = lan.ip.read(cx).text().to_owned();
+        let serial = lan.serial.read(cx).text().to_owned();
+        lan.probing = true;
+        lan.error = None;
+        self.lan_stock = None;
+        let backend = self.backend;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { backend.probe_stock_lan(&ip, &serial, model) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(lan) = &mut view.lan_install {
+                    lan.probing = false;
+                    match result {
+                        Ok(stock) => {
+                            lan.error = None;
+                            view.lan_stock = Some(stock);
+                        }
+                        Err(err) => {
+                            lan.error = Some(err);
+                            view.lan_stock = None;
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn connect_step(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(lan) = &self.lan_install {
+            let confirmed = self.lan_stock.as_ref();
+            let ready = confirmed.is_some() && !lan.probing && !self.missing_stock_key;
+            let mut content = div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(field_label("Hub IPv4 address"))
+                .child(lan.ip.clone())
+                .child(field_label("Factory serial from your records"))
+                .child(lan.serial.clone())
+                .child(field_label(
+                    "Confirm your Hub model to check it over the network",
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(secondary_button(
+                            "lan-install-standard",
+                            "Check Standard Hub",
+                            cx,
+                            |this, _, cx| this.probe_lan_install("standard", cx),
+                        ))
+                        .child(secondary_button(
+                            "lan-install-pro",
+                            "Check Pro 2400",
+                            cx,
+                            |this, _, cx| this.probe_lan_install("pro-2400", cx),
+                        )),
+                );
+            if lan.probing {
+                content = content.child(status_chip(
+                    theme::primary(),
+                    "Checking Hub over network…",
+                    true,
+                ));
+            }
+            if let Some(err) = &lan.error {
+                content = content.child(problem_card(err.title.to_string(), err.detail.clone()));
+            }
+            if let Some(stock) = confirmed {
+                let mut rows = vec![
+                    ("Model", stock.model.to_owned()),
+                    ("Address", stock.ip.to_string()),
+                ];
+                if let Some(fw) = &stock.firmware {
+                    rows.push(("Firmware", fw.clone()));
+                }
+                content = content
+                    .child(status_chip(
+                        theme::live(),
+                        &format!("Found: {} (LAN)", stock.model),
+                        false,
+                    ))
+                    .child(details_card(rows));
+            }
+            content = content.child(div().flex().child(secondary_button(
+                "use-usb-install",
+                "Use USB instead",
+                cx,
+                |this, _, cx| {
+                    this.lan_install = None;
+                    this.lan_stock = None;
+                    cx.notify();
+                },
+            )));
+            return step_layout(
+                self.narrow,
+                hub_illustration(if confirmed.is_some() {
+                    HubLook::Live
+                } else if lan.probing {
+                    HubLook::Searching
+                } else {
+                    HubLook::Idle
+                }),
+                "Connect to your Hub over the network",
+                "For a Harmony Pro 2400 (Ethernet) or a Hub whose USB does not appear. Enter its IPv4 address and factory serial, then confirm your model.",
+                content,
+                footer(
+                    Some(
+                        secondary_button("back", "Back", cx, |this, _, cx| this.go_start(cx))
+                            .into_any_element(),
+                    ),
+                    primary_button("continue", "Continue", ready, cx, |this, window, cx| {
+                        this.go_to(WIFI, window, cx)
+                    }),
+                ),
+            )
+            .into_any_element();
+        }
         let found = self.found().is_some();
         let stock = matches!(self.found().map(|s| &s.system), Some(System::Stock { .. }));
         let ready = stock && !self.missing_stock_key;
@@ -1274,6 +1500,22 @@ impl Setup {
             .gap_3()
             .child(content)
             .child(self.owner_controls(cx));
+        let content = if !cfg!(target_os = "android") && !cfg!(desktop_owner) {
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(content)
+                .child(div().flex().child(secondary_button(
+                    "use-lan-install",
+                    "Connect over network (Pro 2400 / Ethernet)",
+                    cx,
+                    |this, window, cx| this.open_lan_install(window, cx),
+                )))
+                .into_any_element()
+        } else {
+            content.into_any_element()
+        };
         step_layout(
             self.narrow,
             hub_illustration(if found {
@@ -1319,6 +1561,7 @@ impl Setup {
                 }),
             ),
         )
+        .into_any_element()
     }
 
     fn detection_view(&self) -> AnyElement {
@@ -1383,9 +1626,7 @@ impl Setup {
         let to_install = |enabled: bool, cx: &mut Context<Self>| {
             primary_button(
                 "continue",
-                if cfg!(desktop_owner)
-                    && self.backend == Backend::Usb
-                {
+                if cfg!(desktop_owner) && self.backend == Backend::Usb {
                     "Verify owner access"
                 } else {
                     "Review install"
@@ -1395,6 +1636,20 @@ impl Setup {
                 |this, window, cx| this.go_to(INSTALL, window, cx),
             )
         };
+        if let Some(lan) = &self.lan_stock {
+            return step_layout(
+                self.narrow,
+                hub_illustration(HubLook::Live),
+                "Your Hub is on the network",
+                "Connected over Ethernet / LAN. Your Hub keeps this address for the install.",
+                details_card(vec![
+                    ("Model", lan.model.to_owned()),
+                    ("Address", lan.ip.to_string()),
+                ]),
+                footer(back(cx), to_install(true, cx)),
+            )
+            .into_any_element();
+        }
 
         if let Attempt::Running { ssid, started } = &self.wifi.attempt {
             let seconds = started.elapsed().as_secs();
@@ -1667,16 +1922,28 @@ impl Setup {
         }
     }
 
-    /// The Hub to install, once it is on Wi-Fi and the old setup question is answered.
+    /// The Hub to install, once it is on Wi-Fi or confirmed over LAN and the old setup question is answered.
     fn install_target(&self) -> Option<install::Target> {
+        let old_setup = self.old_setup?;
+        if let Some(lan) = &self.lan_stock {
+            return Some(install::Target {
+                medium: install::Medium::Lan,
+                lan_model: Some(lan.model),
+                unit: Some(lan.unit),
+                address: lan.ip.to_string(),
+                old_setup,
+                resume: false,
+            });
+        }
         #[cfg(desktop_owner)]
         if self.backend == Backend::Usb && !owner_files::supported(self.found()?) {
             return None;
         }
-        let old_setup = self.old_setup?;
         self.hub_network()
             .and_then(|wifi| wifi.address.clone())
             .map(|address| install::Target {
+                medium: install::Medium::Usb,
+                lan_model: None,
                 unit: self.found().and_then(|hub| hub.unit),
                 address,
                 old_setup,
@@ -1881,18 +2148,23 @@ impl Setup {
         let compact = self.remotes.viewport_h < 716.;
         let inline_warning = cfg!(target_os = "android") && self.remotes.viewport_h < 600.;
         let inline_choices = inline_warning && self.remotes.viewport_h < 490.;
-        let warning = || notice_card(
-            theme::warning(),
-            if cfg!(target_os = "android") { "Keep USB connected and the screen awake" }
-            else { "Keep the USB data cable connected and this computer awake" },
-            if cfg!(target_os = "android") {
-                "Power loss during installation can stop the Hub from starting."
-            } else if cfg!(target_os = "linux") {
-                "Use a spare Hub. Linux installs are unverified. Losing power can leave the Hub unable to start."
-            } else {
-                "Losing power while writing firmware can leave the Hub unable to start."
-            },
-        );
+        let warning = || {
+            notice_card(
+                theme::warning(),
+                if cfg!(target_os = "android") {
+                    "Keep USB connected and the screen awake"
+                } else {
+                    "Keep the USB data cable connected and this computer awake"
+                },
+                if cfg!(target_os = "android") {
+                    "Power loss during installation can stop the Hub from starting."
+                } else if cfg!(target_os = "linux") {
+                    "Use a spare Hub. Linux installs are unverified. Losing power can leave the Hub unable to start."
+                } else {
+                    "Losing power while writing firmware can leave the Hub unable to start."
+                },
+            )
+        };
         // On Linux both the touchscreen check and the import decision
         // should be visible before the owner can commit to installation.
         let beside = cfg!(target_os = "linux") && !single_column && !compact && self.on_wifi();
@@ -2396,12 +2668,10 @@ fn phase_row(
         .px(px(12.0))
         .rounded(px(theme::RADIUS_FIELD + 2.0))
         .when(is_running, |row| {
-            row.bg(theme::running())
-                .border_1()
-                .border_color(Rgba {
-                    a: 0.40,
-                    ..theme::primary()
-                })
+            row.bg(theme::running()).border_1().border_color(Rgba {
+                a: 0.40,
+                ..theme::primary()
+            })
         })
         .when(is_failed, |row| {
             row.bg(theme::power_container())
@@ -2593,7 +2863,14 @@ fn choice_row(
         .id(id)
         .role(Role::RadioButton)
         .aria_label(title.clone())
-        .children(android_node(&title, if chosen { AndroidRole::Selected } else { AndroidRole::Button }))
+        .children(android_node(
+            &title,
+            if chosen {
+                AndroidRole::Selected
+            } else {
+                AndroidRole::Button
+            },
+        ))
         .aria_toggled(if chosen {
             Toggled::True
         } else {
@@ -2678,7 +2955,10 @@ fn notice_card(
 ) -> impl IntoElement {
     let (title, detail): (SharedString, SharedString) = (title.into(), detail.into());
     div()
-        .children(android_node(&format!("{title}. {detail}"), AndroidRole::Text))
+        .children(android_node(
+            &format!("{title}. {detail}"),
+            AndroidRole::Text,
+        ))
         .flex()
         .flex_col()
         .gap_1()
@@ -2747,7 +3027,14 @@ fn shown_nearby(row: &wifi_scan::Network, index: usize, hub_on: Option<&str>) ->
 /// computer), whose name is typed.
 fn another_network_row(chosen: bool, cx: &mut Context<Setup>) -> impl IntoElement {
     list_row("another-network-row", "Another network", chosen)
-        .children(android_node("Another network", if chosen { AndroidRole::Selected } else { AndroidRole::Button }))
+        .children(android_node(
+            "Another network",
+            if chosen {
+                AndroidRole::Selected
+            } else {
+                AndroidRole::Button
+            },
+        ))
         .focusable()
         .tab_stop(true)
         .cursor_pointer()
@@ -2852,13 +3139,16 @@ fn network_row(
         None => row.signal().to_owned(),
     };
     list_row(("network", index), shown.clone(), chosen)
-        .children(android_node(&format!("{shown}. {right}"), if !joinable {
-            AndroidRole::Disabled
-        } else if chosen {
-            AndroidRole::Selected
-        } else {
-            AndroidRole::Button
-        }))
+        .children(android_node(
+            &format!("{shown}. {right}"),
+            if !joinable {
+                AndroidRole::Disabled
+            } else if chosen {
+                AndroidRole::Selected
+            } else {
+                AndroidRole::Button
+            },
+        ))
         .when(joinable, |row| {
             row.focusable().tab_stop(true).cursor_pointer()
         })
@@ -2989,7 +3279,10 @@ fn details_card(rows: Vec<(&'static str, String)>) -> impl IntoElement {
                 .enumerate()
                 .map(move |(i, (label, value))| {
                     let row = div()
-                        .children(android_node(&format!("{label}. {value}"), AndroidRole::Text))
+                        .children(android_node(
+                            &format!("{label}. {value}"),
+                            AndroidRole::Text,
+                        ))
                         .flex()
                         .justify_between()
                         .items_center()
@@ -3022,7 +3315,10 @@ fn details_card(rows: Vec<(&'static str, String)>) -> impl IntoElement {
 /// Something went wrong: a title and what to do.
 fn problem_card(title: String, detail: String) -> impl IntoElement {
     div()
-        .children(android_node(&format!("{title}. {detail}"), AndroidRole::Text))
+        .children(android_node(
+            &format!("{title}. {detail}"),
+            AndroidRole::Text,
+        ))
         .flex()
         .flex_col()
         .gap_2()
@@ -3096,7 +3392,14 @@ fn switch(
         .id(id)
         .role(Role::Switch)
         .aria_label(label)
-        .children(android_node(label, if on { AndroidRole::SwitchOn } else { AndroidRole::SwitchOff }))
+        .children(android_node(
+            label,
+            if on {
+                AndroidRole::SwitchOn
+            } else {
+                AndroidRole::SwitchOff
+            },
+        ))
         .when(cfg!(target_os = "android"), |v| v.min_h(px(48.)))
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .focusable()
@@ -3147,8 +3450,19 @@ fn primary_button(
         .debug_selector(|| id.to_owned())
         .role(Role::Button)
         .aria_label(label)
-        .children(android_node(label, if enabled { AndroidRole::Button } else { AndroidRole::Disabled }))
-        .px(px(if cfg!(target_os = "android") { 18.0 } else { 26.0 }))
+        .children(android_node(
+            label,
+            if enabled {
+                AndroidRole::Button
+            } else {
+                AndroidRole::Disabled
+            },
+        ))
+        .px(px(if cfg!(target_os = "android") {
+            18.0
+        } else {
+            26.0
+        }))
         .py(px(11.0))
         .rounded_full()
         .font_weight(FontWeight::SEMIBOLD)
@@ -3186,7 +3500,11 @@ fn secondary_button(
         .tab_stop(true)
         .focus(button_focus)
         .flex_none()
-        .px(px(if cfg!(target_os = "android") { 16.0 } else { 22.0 }))
+        .px(px(if cfg!(target_os = "android") {
+            16.0
+        } else {
+            22.0
+        }))
         .py(px(11.0))
         .rounded_full()
         .bg(theme::key())

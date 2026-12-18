@@ -600,7 +600,50 @@ fn hub_root_is_documented_with_its_guard() {
         .assert()
         .success()
         .stdout(predicate::str::contains("--yes"))
-        .stdout(predicate::str::contains("--no-reboot"));
+        .stdout(predicate::str::contains("--no-reboot"))
+        .stdout(predicate::str::contains("--lan"))
+        .stdout(predicate::str::contains("--model"));
+}
+
+#[test]
+fn hub_root_lan_requires_model_yes_and_valid_selection() {
+    hng()
+        .args(["--json", "hub", "root", "--lan", "192.168.1.50"])
+        .assert()
+        .code(2);
+    hng()
+        .args([
+            "--json",
+            "hub",
+            "root",
+            "--lan",
+            "192.168.1.50",
+            "--model",
+            "pro-2400",
+        ])
+        .assert()
+        .code(2);
+    hng()
+        .args([
+            "--json", "hub", "root", "--lan", "8.8.8.8", "--model", "pro-2400", "--yes",
+        ])
+        .write_stdin("12345678901234-123456\n")
+        .assert()
+        .code(2);
+    hng()
+        .args([
+            "--json",
+            "hub",
+            "root",
+            "--lan",
+            "192.168.1.50",
+            "--model",
+            "pro-2400",
+            "--yes",
+        ])
+        .write_stdin("bad-serial\n")
+        .assert()
+        .code(2);
 }
 
 #[test]

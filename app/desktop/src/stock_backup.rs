@@ -1,6 +1,8 @@
 //! Read-only first, with a separate one-time consent for limited Hubs.
 //! A verified backup never starts an installation on its own.
 use super::*;
+#[cfg(any(desktop_owner, all(test, not(feature = "upgrade-only"))))]
+use hng_core::hub_ssh::SshError;
 use hng_core::{
     hub::{
         status,
@@ -9,8 +11,6 @@ use hng_core::{
     },
     hub_ssh as ssh,
 };
-#[cfg(any(desktop_owner, all(test, not(feature = "upgrade-only"))))]
-use hng_core::hub_ssh::SshError;
 use install::Stop;
 use std::path::{Path, PathBuf};
 
@@ -49,7 +49,8 @@ impl Selection {
             return Err(Stop::new(
                 "Owner files changed",
                 "Start over and verify the owner key and trusted hosts again.",
-            ).with_diagnostic(Diagnostic::OwnerFiles));
+            )
+            .with_diagnostic(Diagnostic::OwnerFiles));
         }
         Ok((
             self.key.clone().ok_or_else(install::identity_stop)?,
@@ -58,6 +59,8 @@ impl Selection {
     }
     fn matches(&self, current: &install::Target, backend: Backend) -> bool {
         self.backend == backend
+            && self.target.medium == current.medium
+            && self.target.lan_model == current.lan_model
             && self.target.address == current.address
             && self.target.unit == current.unit
             && self.target.old_setup == current.old_setup
@@ -189,30 +192,40 @@ impl Diagnostic {
             #[cfg(desktop_owner)]
             Self::Temporary(problem) => format!("Temporary({})", helper_code(problem)),
             #[cfg(desktop_owner)]
-            Self::CleanupUnconfirmed(problem) => format!("CleanupUnconfirmed({})", helper_code(problem)),
+            Self::CleanupUnconfirmed(problem) => {
+                format!("CleanupUnconfirmed({})", helper_code(problem))
+            }
             #[cfg(desktop_owner)]
             Self::VerifiedCleanupUnconfirmed => "VerifiedCleanupUnconfirmed".into(),
         };
         format!(
             "Harmony-NG Setup {} / {} {} / stock backup / {code}",
-            env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH,
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
         )
     }
 
     pub(super) fn button(self, cx: &mut Context<Setup>) -> AnyElement {
-        secondary_button("copy-backup-diagnostic", "Copy diagnostic details", cx, move |_, _, cx| {
-            #[cfg(target_os = "android")]
-            {
-                let _ = cx;
-                hng_android_platform::hint(if hng_android_platform::copy(&self.report()) {
-                    "Diagnostic details copied"
-                } else {
-                    "Clipboard unavailable"
-                });
-            }
-            #[cfg(not(target_os = "android"))]
-            cx.write_to_clipboard(ClipboardItem::new_string(self.report()))
-        }).into_any_element()
+        secondary_button(
+            "copy-backup-diagnostic",
+            "Copy diagnostic details",
+            cx,
+            move |_, _, cx| {
+                #[cfg(target_os = "android")]
+                {
+                    let _ = cx;
+                    hng_android_platform::hint(if hng_android_platform::copy(&self.report()) {
+                        "Diagnostic details copied"
+                    } else {
+                        "Clipboard unavailable"
+                    });
+                }
+                #[cfg(not(target_os = "android"))]
+                cx.write_to_clipboard(ClipboardItem::new_string(self.report()))
+            },
+        )
+        .into_any_element()
     }
 }
 
@@ -269,7 +282,9 @@ fn backup_problem(error: export::Error) -> Stop {
 #[cfg(windows)]
 pub(super) fn fixed_drive(path: &Path) -> bool {
     use std::path::{Component, Prefix};
-    use windows_sys::Win32::{Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED};
+    use windows_sys::Win32::{
+        Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED,
+    };
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return false;
     };
@@ -319,21 +334,23 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     if selection.backend != Backend::Usb {
         return Err(install::identity_stop());
     }
-    selection
-        .target
-        .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
+    if !selection.target.is_lan() {
+        selection
+            .target
+            .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
+    }
     let host = install::host_at(&selection.target.address)?;
     #[cfg(desktop_owner)]
     let (private, trusted_file) = selection.owner_paths()?;
     #[cfg(desktop_owner)]
     let hosts = trusted_file.as_path();
     #[cfg(desktop_owner)]
-    let session =
+    let mut session =
         ssh::Session::connect_trusted(&host, &private, hosts).map_err(|e| access_problem(&e))?;
     #[cfg(desktop_owner)]
     selection.owner_paths()?;
     #[cfg(not(desktop_owner))]
-    let session = {
+    let mut session = {
         let key = hng_core::owner_key::ssh_dir()
             .and_then(|dir| hng_core::owner_key::find_or_create(&dir))
             .map_err(|e| Stop::new("This computer's key cannot be prepared", format!("{e}.")))?;
@@ -350,6 +367,78 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
         ssh::Session::connect(&host, &key.private_path, &known_hosts)
             .map_err(|e| install::ssh_stop(&e))?
     };
+    if selection.target.is_lan() {
+        let expected = selection.unit()?;
+        if UnitId::from_session(&mut session).map_err(|e| install::ssh_stop(&e))? != Some(expected)
+        {
+            return Err(install::identity_stop());
+        }
+    }
+    Ok(session)
+}
+
+/// Root a stock Hub over LAN if port 22 is closed, wait for SSH (no reboot), and
+/// verify its factory identity over the resulting SSH session.
+#[cfg(not(desktop_owner))]
+fn prepare_lan_session(
+    selection: &Selection,
+    progress: &Arc<Mutex<String>>,
+) -> Result<ssh::Session, Stop> {
+    use hng_core::hub::lan_root::{self, Error as LanErr, Stage as LanStage};
+    use hng_core::net;
+
+    let set_progress = |msg: String| {
+        *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
+    };
+    let unit = selection.unit()?;
+    let expected_model = selection.target.lan_model.unwrap_or("Standard Hub");
+    let host = install::host_at(&selection.target.address)?;
+    let key = hng_core::owner_key::ssh_dir()
+        .and_then(|dir| hng_core::owner_key::find_or_create(&dir))
+        .map_err(|e| Stop::new("This computer's key cannot be made", format!("{e}.")))?;
+    let known_hosts = selection
+        .hosts
+        .clone()
+        .or_else(ssh::known_hosts_file)
+        .ok_or_else(|| {
+            Stop::new(
+                "This computer has no home folder for SSH",
+                "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
+            )
+        })?;
+
+    if !net::port_open(&host, lan_root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
+        let mut last = None;
+        lan_root::root_over_lan(&host, unit, expected_model, &key.public, &mut |stage| {
+            let words = match stage {
+                LanStage::Connecting => "Connecting to Hub over LAN".to_owned(),
+                LanStage::Probing => "Verifying Hub identity and model".to_owned(),
+                LanStage::Arming => "Arming SSH access on the Hub".to_owned(),
+                LanStage::Staging { sent, total } => {
+                    format!("Opening Hub for SSH, {}%", sent * 100 / total.max(1))
+                }
+                LanStage::Triggering => "Starting SSH on the Hub".to_owned(),
+                LanStage::WaitingForSsh => "Waiting for SSH on port 22".to_owned(),
+            };
+            if last.as_ref() != Some(&words) {
+                set_progress(words.clone());
+                last = Some(words);
+            }
+        })
+        .map_err(|e| match e {
+            LanErr::SerialMismatch | LanErr::ModelMismatch { .. } | LanErr::UnsupportedModel(_) => {
+                Stop::new("Could not verify this Hub", e.to_string())
+            }
+            other => Stop::new("Could not open the Hub over LAN", other.to_string()),
+        })?;
+    }
+
+    set_progress("Connecting to Hub over SSH".to_owned());
+    let mut session = ssh::Session::connect(&host, &key.private_path, &known_hosts)
+        .map_err(|e| install::ssh_stop(&e))?;
+    if UnitId::from_session(&mut session).map_err(|e| install::ssh_stop(&e))? != Some(unit) {
+        return Err(install::identity_stop());
+    }
     Ok(session)
 }
 
@@ -388,9 +477,9 @@ fn prepare_usb_session(
     if !net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
         let opened = hng_core::usb::device::open_hub().map_err(|e| install::usb_stop(&e))?;
         let mut client = hng_core::usb::client::Client::new(opened.transport);
-        selection
-            .target
-            .verify_usb(&status::read(opened.model, &mut client).map_err(|e| install::usb_stop(&e))?)?;
+        selection.target.verify_usb(
+            &status::read(opened.model, &mut client).map_err(|e| install::usb_stop(&e))?,
+        )?;
         let mut last = None;
         root::root(opened.model, &mut client, &key.public, true, &mut |stage| {
             let words = match stage {
@@ -529,7 +618,8 @@ fn progress_text(
                     Step::Permissions => "Setting permissions on the verified tool",
                     Step::Probe => "Testing TAR on the Hub",
                     Step::Cleanup => "Removing BusyBox and confirming removal",
-                }.into()
+                }
+                .into()
             }
             Checking => "Checking Hub identity and settings folders".into(),
             CheckingTools => "Checking available backup tools".into(),
@@ -564,7 +654,11 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             #[cfg(desktop_owner)]
             let mut remote = checked_session(&selected)?;
             #[cfg(not(desktop_owner))]
-            let mut remote = prepare_usb_session(&selected, progress)?;
+            let mut remote = if selected.target.is_lan() {
+                prepare_lan_session(&selected, progress)?
+            } else {
+                prepare_usb_session(&selected, progress)?
+            };
             let dir = unit.backup_dir(&private_root()?);
             #[allow(unused_mut)]
             let mut result = export::export(&mut remote, unit, &dir, &mut notify);
@@ -593,11 +687,13 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             }
             (result, Some(remote))
         }
-        Backend::Simulated=>{
-            #[cfg(all(not(test),not(target_os="android")))]
-            let dir=std::env::temp_dir().join("Harmony-NG Preview").join("Simulated Hub");
-            #[cfg(all(not(test),target_os="android"))]
-            let dir=private_root()?.join("Preview");
+        Backend::Simulated => {
+            #[cfg(all(not(test), not(target_os = "android")))]
+            let dir = std::env::temp_dir()
+                .join("Harmony-NG Preview")
+                .join("Simulated Hub");
+            #[cfg(all(not(test), target_os = "android"))]
+            let dir = private_root()?.join("Preview");
             #[cfg(test)]
             let dir = fixture_dir();
             let case=match selected.rehearsal {
@@ -678,12 +774,17 @@ impl Setup {
             return None;
         }
         let target = self.install_target()?;
+        if self.lan_stock.is_some() {
+            return Some(target);
+        }
         let hub = self.found()?;
         if !matches!(hub.system, System::Stock { .. }) {
             return None;
         }
         if self.backend == Backend::Usb
-            && (target.unit.is_none() || (cfg!(any(target_os = "linux", target_os = "android")) && !hub.standard_stock_hub()))
+            && (target.unit.is_none()
+                || (cfg!(any(target_os = "linux", target_os = "android"))
+                    && !hub.standard_stock_hub()))
         {
             return None;
         }
