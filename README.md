@@ -1,3 +1,10 @@
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/icon_dark.png">
+    <img src="docs/images/icon.png" alt="Harmony-NG icon" width="160">
+  </picture>
+</div>
+
 # Harmony-NG
 
 **Control your home theatre locally with a Logitech Harmony Hub.** Start activities, switch inputs and see which button presses the Hub received. Use your physical remote, the web console or a companion app.

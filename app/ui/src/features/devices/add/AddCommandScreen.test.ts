@@ -908,7 +908,7 @@ describe('AddCommandScreen', () => {
         const { hub } = await openCustom();
         await typeScript(` ${btScriptCodeFixture} `);
         expect(code()).toHaveAccessibleDescription(
-          'Test runs the script from here, a step at a time, as the macro studio does.',
+          'One step a line: TEXT words, KEY name (enter, ctrl+c, vol_up), WAIT milliseconds. A line starting with # is a comment.',
         );
 
         await userEvent.click(screen.getByRole('button', { name: 'Test' }));
@@ -933,7 +933,7 @@ describe('AddCommandScreen', () => {
 
         await typeScript('BT:SCRIPT:WAIT 10');
         expect(code()).toHaveAccessibleDescription(
-          'Test runs the script from here, a step at a time, as the macro studio does.',
+          'One step a line: TEXT words, KEY name (enter, ctrl+c, vol_up), WAIT milliseconds. A line starting with # is a comment.',
         );
       });
 
