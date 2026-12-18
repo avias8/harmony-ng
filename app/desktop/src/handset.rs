@@ -265,6 +265,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         "tools" => "Check the remote’s USB connection and try again.",
         "interrupted" => "Setup lost contact with the remote. Keep it powered, wait for it to start and check again.",
         "kernel6" => "This remote needs the move to the new system first. Check it again and choose Back up and move.",
+        "kernel6_first" => "This beta only moves remotes that already run Harmony-NG, and this one doesn’t yet. Nothing was changed. Install Harmony-NG on it with Setup 0.61.0 build 16, then check it here again.",
         "kernel6_bundle" | "kernel6_files" => "This Setup has no new system for touchscreen remotes. Use a Setup download that includes it.",
         "kernel6_runtime" => "The Harmony-NG software on the remote is too old for the move. Update it with an earlier Setup first, then check again.",
         "kernel6_key" => "The remote’s new system only accepts this computer’s newer owner key, and the remote doesn’t have it. Nothing was changed.",
@@ -869,6 +870,7 @@ mod tests {
         assert_eq!(next_action(&h), Some("kernel6"));
         for code in [
             "kernel6",
+            "kernel6_first",
             "kernel6_files",
             "kernel6_runtime",
             "kernel6_key",

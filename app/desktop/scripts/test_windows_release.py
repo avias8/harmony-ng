@@ -56,6 +56,26 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual((remote_folder / "bin/remote_ui").read_bytes(), b"remote-ui")
             self.assertFalse((folder / "remote.zip").exists())
 
+    def test_remote_bundle_python_tools_are_left_out(self):
+        def bundle(*extra):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                for name in ("bin/remote_ui", *extra):
+                    z.writestr(name, b"x")
+            return buf.getvalue()
+
+        pins = {"bin/remote_ui": sha256(b"x").hexdigest()}
+        for data, good in ((bundle("tools/install_remote_kernel6.py"), True), (bundle("tools/other.sh"), False)):
+            with (tempfile.TemporaryDirectory() as tmp, patch.object(runtime, "remote_pins", return_value=pins),
+                  patch.object(runtime, "REMOTE_SHA", sha256(data).hexdigest())):
+                folder = Path(tmp) / "remote"
+                if good:
+                    runtime.unpack_remote(data, folder)
+                    self.assertEqual([p.name for p in folder.rglob("*") if p.is_file()], ["remote_ui"])
+                else:
+                    with self.assertRaises(ValueError):
+                        runtime.unpack_remote(data, folder)
+
     def test_inventory_keeps_deployed_binaries_no_python_tools(self):
         pins = runtime.pins()
         self.assertIn("bin/hub_rf", pins)

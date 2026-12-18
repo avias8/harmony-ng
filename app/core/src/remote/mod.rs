@@ -429,6 +429,11 @@ fn run_inner(
                 // A stock remote is read-only here; converting it is a separate confirmed action.
                 return Err("changed");
             }
+            // A v4-time64 runtime has no first install for the stock kernel, and the move to
+            // 6.18 takes a remote on Harmony-NG only: stop before anything changes.
+            if bundle.platform != "v4" {
+                return Err("kernel6_first");
+            }
             // Verify backup destination before touching the stock remote.
             let hub_folder = folder.join("Hub files");
             backup::backup_folder(&hub_folder, target)?;
@@ -463,8 +468,11 @@ fn run_inner(
         .stdout_text();
     let needs_kernel6 = bundle.kernel_too_old(&release);
     let bundle = if needs_kernel6 {
-        if current_action != "check" {
-            return Err("kernel6");
+        match current_action {
+            "check" => {}
+            // `kernel6` takes a remote that already runs Harmony-NG
+            "first-install" => return Err("kernel6_first"),
+            _ => return Err("kernel6"),
         }
         bundle.for_stock_kernel()?
     } else {
