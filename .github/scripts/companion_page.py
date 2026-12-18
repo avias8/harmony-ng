@@ -9,7 +9,11 @@ import tomllib
 from pathlib import Path
 
 REPO = "avias8/harmony-ng"
-TAG = re.compile(r"(?:linux-companion-preview-|harmony-ng-([0-9]+\.[0-9]+\.[0-9]+)-preview\.)([1-9][0-9]*)")
+# linux-companion-preview-N, harmony-ng-X.Y.Z-preview.N, or a unified release harmony-ng-X.Y.Z
+# (published as a GitHub pre-release so a hub-v* release stays "latest" for Hub updates).
+TAG = re.compile(r"linux-companion-preview-(?P<n>[1-9][0-9]*)"
+                 r"|harmony-ng-(?P<v>[0-9]+\.[0-9]+\.[0-9]+)(?:-preview\.(?P<p>[1-9][0-9]*))?")
+RELEASE = 1 << 30  # a release outranks every preview of its version
 FILES = {
     "Harmony-NG-Companion-aarch64.flatpak",
     "Harmony-NG-Companion-x86_64.flatpak",
@@ -22,7 +26,8 @@ PAGE = Path("docs/companion/index.html")
 
 def order(match):
     # Unified app versions take priority over earlier standalone numbering.
-    return (*map(int, (match[1] or "0.0.0").split(".")), int(match[2]))
+    number = match["n"] or match["p"]
+    return (*map(int, (match["v"] or "0.0.0").split(".")), int(number) if number else RELEASE)
 
 
 def manifest(tag):
@@ -68,13 +73,15 @@ def render(html, tag, version):
     match = TAG.fullmatch(tag)
     if not match or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Invalid Companion tag or version")
-    if match[1] and match[1] != version:
+    if match["v"] and match["v"] != version:
         raise ValueError("Unified version and desktop crate disagree")
     # Rewrite only the standalone Companion download URLs.
     html = TAG.sub(tag, html)
     html = re.sub(rf"/releases/download/{re.escape(tag)}/(?:Linux-Companion-)?SHA256SUMS\.txt",
                   f"/releases/download/{tag}/{manifest(tag)}", html)
-    html, n = re.subn(r"Linux preview [0-9]+", f"Linux preview {match[2]}", html)
+    number = match["n"] or match["p"]
+    label = f"Linux preview {number}" if number else "Linux release"
+    html, n = re.subn(r"Linux (?:preview [0-9]+|release)", label, html)
     html, v = re.subn(r"Version [0-9]+\.[0-9]+\.[0-9]+", f"Version {version}", html)
     base = f"https://github.com/{REPO}"
     if n != 1 or v != 1 or f"{base}/releases/tag/{tag}" not in html or f"{base}/blob/{tag}/" not in html:

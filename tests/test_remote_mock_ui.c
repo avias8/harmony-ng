@@ -1420,7 +1420,15 @@ int main(void) {
         header_layout_t header;
         header_layout(&header);
         assert(header.link.state == LINK_NO_HUB);
-        assert(g_backbuffer[10 * FB_WIDTH + header.link_x + 1] == RGB_RED);
+        {
+            /* render_header draws the lost-link symbol at (link_x, 3), lightening the red on a dark bar. */
+            uint16_t lost_ink = (RGB_HEADER & 0x07e0) < 0x0400 ? fb_mix(RGB_RED, RGB_WHITE, 9) : RGB_RED;
+            bool drawn = false;
+            for (int y = 3; y < 3 + header.link_w && !drawn; y++)
+                for (int x = header.link_x; x < header.link_x + header.link_w && !drawn; x++)
+                    drawn = g_backbuffer[y * FB_WIDTH + x] == lost_ink;
+            assert(drawn);
+        }
         g_rf_link_connected = true;
         bool physical = g_physical_nav_enabled;
         g_physical_nav_enabled = true;

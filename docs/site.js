@@ -81,20 +81,28 @@
   const resolveReleases = async () => {
     const badge = document.querySelector('[data-release-status]');
     try {
-      const res = await fetch('https://api.github.com/repos/avias8/harmony-ng/releases?per_page=25', {
+      const res = await fetch('https://api.github.com/repos/avias8/harmony-ng/releases?per_page=60', {
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return;
-      const releases = await res.json();
-      const desktop = releases.find((r) => !r.draft && /^harmony-ng-0\.\d+\.\d+/.test(r.tag_name) && r.assets?.length);
-      if (!desktop) return;
-      if (badge) badge.textContent = `Live release: ${desktop.tag_name}`;
+      const releases = (await res.json()).filter(
+        (r) => !r.draft && /^harmony-ng-0\.\d+\.\d+/.test(r.tag_name) && r.assets?.length,
+      );
+      if (!releases.length) return;
+
+      // A platform can be missing from the newest release (e.g. Windows-only builds), so each
+      // link takes its asset from the newest release that has one, not only from releases[0].
+      if (badge) badge.textContent = `Live release: ${releases[0].tag_name}`;
 
       const matchAsset = (pattern) => {
         const re = new RegExp(pattern, 'i');
-        return desktop.assets.find((a) => a.state === 'uploaded' && a.size > 0 && re.test(a.name));
+        for (const release of releases) {
+          const asset = release.assets.find((a) => a.state === 'uploaded' && a.size > 0 && re.test(a.name));
+          if (asset) return asset;
+        }
+        return null;
       };
 
       document.querySelectorAll('[data-asset-re]').forEach((link) => {
