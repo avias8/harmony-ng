@@ -646,7 +646,14 @@ impl Setup {
                         .child(upgrade_card)
                         .map(|cards| {
                             #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
-                            let cards = cards.child(self.lan_button(cx));
+                            let cards = cards
+                                .child(div().flex().child(secondary_button(
+                                    "start-lan-install",
+                                    "Set up Hub over LAN (Pro 2400)",
+                                    cx,
+                                    |this, window, cx| this.start_lan_install(window, cx),
+                                )))
+                                .child(self.lan_button(cx));
                             cards
                         })
                         .child(

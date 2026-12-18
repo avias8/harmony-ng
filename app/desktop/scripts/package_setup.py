@@ -164,12 +164,24 @@ def owner_guide(mac=False, target=None):
         "  Keep Harmony-NG Setup.app, Remote files and Hub files together.\n"
         "  Open Setup from the complete extracted folder, with a USB data cable."
         if mac else
-        "Use a standard Hub (skin 97 or 106) on Logitech firmware 4.15.600.\n"
+        f"Windows Setup build {mac_build()}. Pro 2400 owners with existing SSH access can use Ethernet.\n"
+        "  For USB use a standard Hub (skin 97 or 106) on Logitech firmware 4.15.600.\n"
         "  Windows may warn about the publisher. This build is unsigned.\n"
         "  Keep Harmony-NG Setup.exe, Remote files and Hub files together.\n"
         "  In Parallels, use a private local C: folder and connect USB to Windows."
     )
     demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
+    lan_help = "" if mac else """
+Pro 2400 over Ethernet
+  Keep your original Python backups. To check a previous settings TAR, copy
+  golden_hub_backup.tar or stock_hub_backup_latest.tar beside Harmony-NG Setup.exe.
+  Choose Set up Hub over LAN (Pro 2400). Enter the IPv4 address and
+  factory serial. Check the owner file selections on this computer.
+  Select Check Pro 2400, Continue, then Verify owner access.
+  Go to step 2 below. Keep Ethernet connected throughout. Setup checks the
+  archive against the live Hub and saves a fresh copy if it cannot match it.
+  The separate six-part rollback backup must also finish before installation.
+"""
     return f"""Harmony-NG Setup {VERSION} for {platform_label}
 Includes Hub software {HUB_VERSION} and touchscreen software {REMOTE_VERSION} from avias8.
 
@@ -184,6 +196,7 @@ Before you start
   Extract everything into a new writable folder outside cloud sync.
   Keep earlier Hub files/backups folders. Never share keys, backups or codes.
 
+{lan_help}
 Save the Logitech settings first
   1. Connect one supported Hub by USB and keep it on its existing network.
      Choose Set up Hub. Check its address. Select the existing OpenSSH

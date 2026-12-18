@@ -723,9 +723,22 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             if selected.target.is_lan() && selected.target.lan_model == Some("Pro 2400") {
                 export::verify_selected(&mut remote, unit).map_err(backup_problem)?;
                 notify(export::Progress::Verifying);
-                if let Some(receipt) =
-                    export::existing_archive(&dir, unit).map_err(backup_problem)?
-                {
+                let mut prior = export::existing_archive(&dir, unit).map_err(backup_problem)?;
+                if prior.is_none() {
+                    if let Some(folder) = std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(Path::to_owned))
+                    {
+                        for file in ["golden_hub_backup.tar", "stock_hub_backup_latest.tar"] {
+                            prior = export::adopt_legacy(&mut remote, unit, &folder.join(file), &dir)
+                                .map_err(backup_problem)?;
+                            if prior.is_some() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if let Some(receipt) = prior {
                     return Ok(Page::Saved(Arc::new(Saved {
                         selected,
                         receipt,
@@ -933,7 +946,9 @@ impl Setup {
             return;
         }
         let progress = Arc::new(Mutex::new(
-            if cfg!(feature = "owner-setup") {
+            if selected.target.is_lan() {
+                "Checking LAN and owner access"
+            } else if cfg!(feature = "owner-setup") {
                 "Checking USB and existing owner access"
             } else {
                 "Checking USB and Hub SSH access"
@@ -1154,13 +1169,13 @@ impl Setup {
             Page::Limited(stage)=>self.compat_view(stage, narrow, cx),
             Page::Busy(progress)=>step_layout(
                 narrow,hub_illustration(HubLook::Working),"Checking your backup",
-                "Keep USB and Wi-Fi connected. Setup will pause before installation.",
+                if self.lan_stock.is_some() { "Keep Ethernet connected. Setup will pause before installation." } else { "Keep USB and Wi-Fi connected. Setup will pause before installation." },
                 notice_card(theme::primary(),"Logitech settings",progress.lock().unwrap_or_else(|e|e.into_inner()).clone()),
                 secondary_button("cancel-backup","Cancel installation",cx,|this,_,cx|this.cancel_backup(cx)),
             ).into_any_element(),
             Page::Cancelling(_)=>step_layout(
                 narrow,hub_illustration(HubLook::Idle),"Installation cancelled",
-                "Keep USB connected until the current check finishes.",
+                if self.lan_stock.is_some() { "Keep Ethernet connected until the current check finishes." } else { "Keep USB connected until the current check finishes." },
                 hng_desktop::account_form::info("Setup will keep any completed backup and return to the start screen."),
                 div(),
             ).into_any_element(),

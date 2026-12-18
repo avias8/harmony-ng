@@ -169,7 +169,8 @@ impl Setup {
         {
             self.owner = if self.backend == Backend::Usb
                 && (matches!(self.flow, Some(Flow::Update | Flow::Recover))
-                    || (self.flow == Some(Flow::Install) && self.found().is_some_and(supported)))
+                    || (self.flow == Some(Flow::Install)
+                        && (self.lan_install.is_some() || self.found().is_some_and(supported))))
             {
                 Choices::defaults()
             } else {
@@ -248,7 +249,7 @@ impl Setup {
     #[cfg(not(target_os = "android"))]
     pub(super) fn owner_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let demo = self.backend == Backend::Simulated;
-        if self.flow == Some(Flow::Install) {
+        if self.flow == Some(Flow::Install) && self.lan_install.is_none() {
             let Some(hub) = self
                 .found()
                 .filter(|h| matches!(h.system, System::Stock { .. }))
@@ -286,7 +287,9 @@ impl Setup {
         } else {
             self.owner
                 .problem()
-                .unwrap_or(if self.flow == Some(Flow::Install) {
+                .unwrap_or(if self.lan_install.is_some() {
+                    "Setup will verify owner access against the selected LAN Hub."
+                } else if self.flow == Some(Flow::Install) {
                     "Files selected. Access will be checked after Wi-Fi."
                 } else {
                     "Setup checks the existing host record and leaves both files unchanged."

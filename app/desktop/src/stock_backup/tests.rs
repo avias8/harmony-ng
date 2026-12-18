@@ -811,9 +811,10 @@ fn lan_install_flow_probes_binds_identity_and_preserves_backup_gate() {
     let mut app = TestAppContext::single();
     let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
     win.update(&mut app, |v, w, cx| {
-        v.begin(Flow::Install, w, cx);
         v.detection = Detection::Looking;
-        v.open_lan_install(w, cx);
+        v.start_lan_install(w, cx);
+        assert!(v.flow == Some(Flow::Install));
+        assert!(!v.on_install_network());
         assert!(!v.looks_on_usb());
         let lan = v.lan_install.as_ref().unwrap();
         lan.ip.update(cx, |f, cx| f.set_text("192.168.1.51", cx));
@@ -827,6 +828,7 @@ fn lan_install_flow_probes_binds_identity_and_preserves_backup_gate() {
         let stock = v.lan_stock.as_ref().expect("Pro 2400 should be confirmed");
         assert_eq!(stock.model, "Pro 2400");
         assert_eq!(stock.skin, "115");
+        assert!(v.on_install_network());
         v.go_to(WIFI, w, cx);
         v.go_to(INSTALL, w, cx);
         v.old_setup = Some(OldSetup::Keep);

@@ -1332,6 +1332,12 @@ fn logo_mark() -> impl IntoElement {
 }
 
 impl Setup {
+    #[cfg(any(test, all(not(target_os = "android"), not(feature = "upgrade-only"))))]
+    fn start_lan_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin(Flow::Install, window, cx);
+        self.open_lan_install(window, cx);
+    }
+
     fn open_lan_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ip = cx.new(|cx| TextField::new("Hub IPv4 address", "192.168.1.50", cx));
         let serial = cx.new(|cx| {
@@ -1349,6 +1355,8 @@ impl Setup {
             probing: false,
             error: None,
         });
+        #[cfg(desktop_owner)]
+        self.reset_owner(cx);
         cx.notify();
     }
 
@@ -1424,6 +1432,10 @@ impl Setup {
                             |this, _, cx| this.probe_lan_install("pro-2400", cx),
                         )),
                 );
+            #[cfg(desktop_owner)]
+            if self.backend == Backend::Usb {
+                content = content.child(self.owner_controls(cx));
+            }
             if lan.probing {
                 content = content.child(status_chip(
                     theme::primary(),
@@ -1975,9 +1987,8 @@ impl Setup {
             })
     }
 
-    fn on_wifi(&self) -> bool {
-        self.hub_network()
-            .is_some_and(|wifi| wifi.address.is_some())
+    fn on_install_network(&self) -> bool {
+        self.lan_stock.is_some() || self.hub_network().is_some_and(|wifi| wifi.address.is_some())
     }
 
     /// Runs the phases one after the other, off the UI thread; stops at the first that fails.
@@ -2098,7 +2109,9 @@ impl Setup {
                 .into_any_element(),
             )
         };
-        if matches!(self.found().map(|s| &s.system), Some(System::HarmonyNg)) {
+        if self.lan_stock.is_none()
+            && matches!(self.found().map(|s| &s.system), Some(System::HarmonyNg))
+        {
             return step_layout(
                 self.narrow,
                 hub_illustration(HubLook::Live),
@@ -2175,7 +2188,9 @@ impl Setup {
         let warning = || {
             notice_card(
                 theme::warning(),
-                if cfg!(target_os = "android") {
+                if self.lan_stock.is_some() {
+                    "Keep Ethernet connected and this computer awake"
+                } else if cfg!(target_os = "android") {
                     "Keep USB connected and the screen awake"
                 } else {
                     "Keep the USB data cable connected and this computer awake"
@@ -2191,7 +2206,7 @@ impl Setup {
         };
         // On Linux both the touchscreen check and the import decision
         // should be visible before the owner can commit to installation.
-        let beside = cfg!(target_os = "linux") && !single_column && !compact && self.on_wifi();
+        let beside = cfg!(target_os = "linux") && !single_column && !compact && self.on_install_network();
         let illustration = if beside {
             div()
                 .id("remote-review")
@@ -2216,7 +2231,7 @@ impl Setup {
             hub_illustration(HubLook::Idle).into_any_element()
         };
         let fw_notice = self.stock_fw_notice_card(cx);
-        let before = if self.on_wifi() {
+        let before = if self.on_install_network() {
             div()
                 .flex()
                 .flex_col()
@@ -2234,9 +2249,9 @@ impl Setup {
             )
             .into_any_element()
         };
-        let address = self
-            .hub_network()
-            .and_then(|w| w.address.as_deref())
+        let lan_address = self.lan_stock.as_ref().map(|lan| lan.ip.to_string());
+        let address = lan_address.as_deref()
+            .or_else(|| self.hub_network().and_then(|w| w.address.as_deref()))
             .unwrap_or("your Hub");
         let minimal = cfg!(feature = "owner-setup") && self.remotes.viewport_h < 600.;
         step_layout(
@@ -2265,7 +2280,7 @@ impl Setup {
                 .child(before)
                 .when(inline_warning, |v| v.child(warning())),
             div().flex_none().flex().flex_col().pt_2()
-                .when(compact && !inline_choices && self.on_wifi(), |v| {
+                .when(compact && !inline_choices && self.on_install_network(), |v| {
                     v.child(div().flex().justify_center().pb_2()
                         .child(old_setup_card(self.old_setup, true, cx)))
                 })
