@@ -85,7 +85,7 @@ impl Setup {
                 self.lan_backup = Some(Page::Busy("Copying settings and verifying the archive…"));
                 cx.background_executor().spawn(async move {
                     let receipt = selection
-                        .save(&mut *session, &private_root()?, &mut |_| {})
+                        .save(&mut session, &private_root()?, &mut |_| {})
                         .map_err(backup_problem)?;
                     Ok(Page::Saved(receipt))
                 })

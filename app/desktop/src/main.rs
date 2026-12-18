@@ -1524,7 +1524,7 @@ impl Setup {
                 .into_any_element(),
             None => content,
         };
-        let content = if !cfg!(target_os = "android") && !cfg!(desktop_owner) {
+        let content = if !cfg!(feature = "upgrade-only") {
             div()
                 .flex()
                 .flex_col()
