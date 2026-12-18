@@ -57,12 +57,9 @@
   import { shownPictures } from './shown-pictures';
   import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
   import {
-    DRAWINGS,
-    GESTURE_PAD,
     isHeadless,
     KEYBOARD,
     keyName,
-    NUMBER_PAD,
     PHYSICAL_NAV_KEYS,
     physicalNavOn,
     remoteModel,
@@ -152,11 +149,6 @@
    */
   let lastPressed = $state('');
   const slotNumber = $derived(remote?.slot);
-  let shownSlot: number | undefined;
-  $effect(() => {
-    if (slotNumber !== shownSlot) untrack(() => live.reset());
-    shownSlot = slotNumber;
-  });
   $effect(() => {
     const event = button;
     untrack(() => {
