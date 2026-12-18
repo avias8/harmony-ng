@@ -1407,7 +1407,7 @@ impl Setup {
                         "try-again",
                         if flow == Flow::Update && m.run.retry_check_only() {
                             "Check again"
-                        } else if cfg!(target_os = "android") && flow == Flow::Recover {
+                        } else if flow == Flow::Update || cfg!(target_os = "android") && flow == Flow::Recover {
                             "Review again"
                         } else {
                             "Try again"
@@ -1415,7 +1415,13 @@ impl Setup {
                         true,
                         cx,
                         |this, _, cx| {
-                            if cfg!(target_os = "android") && this.flow == Some(Flow::Recover) {
+                            if this.flow == Some(Flow::Update) && !this.maintain.run.retry_check_only() {
+                                this.step = HUB;
+                                this.maintain.info = None;
+                                this.maintain.job = None;
+                                this.maintain.run = InstallStep::default();
+                                this.look_at_hub(cx);
+                            } else if cfg!(target_os = "android") && this.flow == Some(Flow::Recover) {
                                 this.maintain.run = InstallStep::default();
                                 this.maintain.job = None;
                                 cx.notify();

@@ -209,7 +209,9 @@ impl Setup {
             } else {
                 match info.online.as_ref() {
                     Some(o) if o.bridge => format!("Setup installs {} first, then the Hub downloads signed stable {version}. Keep it online through both restarts.",install::preview_version()),
-                    Some(_) => format!("The Hub will download and verify signed stable {version}. Keep it online through restart."),
+                    Some(_) => format!("The Hub will download and verify signed stable {version}. Plugins may pause briefly. Keep the Hub online through restart."),
+                    None if self.backend != crate::detect::Backend::Simulated && !cfg!(target_os = "android") =>
+                        format!("Latest release unconfirmed. Offline files install {version} only. Reconnect and select the Hub again to check for updates."),
                     None => "Using the verified files included with Setup.".to_owned(),
                 }
             },
@@ -466,6 +468,7 @@ mod tests {
     fn upgrade_guide_is_bound_to_the_hub_and_version() {
         let address = "192.168.1.50";
         let info = HubInfo {
+            bridge_ready: false,
             online: None,
             #[cfg(desktop_owner)]
             access: None,
