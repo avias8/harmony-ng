@@ -157,28 +157,10 @@ impl Backend {
                 let found = find::discover(find::LISTEN);
                 #[cfg(all(windows, feature = "owner-setup"))]
                 let found = {
-                    use hng_core::remote::usb_net::{hub_adapter, HUB_IP};
                     let mut found = found;
-                    found.retain(|h| h.address != HUB_IP);
-                    if let Some((_, mac)) = hub_adapter() {
-                        let host = hng_core::net::Host::parse(&HUB_IP.to_string()).unwrap();
-                        if let Ok(hub) = status::over_network(&host) {
-                            if hub.system == System::HarmonyNg
-                                && hub_adapter().is_some_and(|(_, m)| m == mac)
-                            {
-                                found.insert(
-                                    0,
-                                    FoundHub {
-                                        id: String::new(),
-                                        name: "USB Hub".into(),
-                                        address: HUB_IP,
-                                        version: hub.version,
-                                        auth: true,
-                                        ram: None,
-                                    },
-                                );
-                            }
-                        }
+                    found.retain(|h| h.address != hng_core::remote::usb_net::HUB_IP);
+                    if let Some(usb) = direct_hub() {
+                        found.insert(0, usb);
                     }
                     found
                 };
@@ -407,6 +389,28 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
     }
 }
 
+/// The HID status can be incomplete while another Setup window is polling.
+/// Require a live Hub service on the same verified USB network interface.
+#[cfg(all(windows, feature = "owner-setup"))]
+fn direct_hub() -> Option<FoundHub> {
+    use hng_core::remote::usb_net::{hub_adapter, HUB_IP};
+    let adapter = hub_adapter()?;
+    let host = hng_core::net::Host::parse(&HUB_IP.to_string()).ok()?;
+    let hub = status::over_network(&host).ok()?;
+    if hub.system != System::HarmonyNg || hub_adapter() != Some(adapter) {
+        return None;
+    }
+    Some(FoundHub {
+        // A USB IP is never a factory ID. Account selection probes it separately.
+        id: String::new(),
+        name: "USB Hub".into(),
+        address: HUB_IP,
+        version: hub.version,
+        auth: true,
+        ram: None,
+    })
+}
+
 fn look_usb() -> Detection {
     match status::over_usb() {
         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -414,6 +418,11 @@ fn look_usb() -> Detection {
             title: "Couldn’t confirm a standard Logitech Hub",
             detail: "Setup needs a standard Hub with a readable factory ID. Connect one Hub directly, wait for it to start and try again. The Pro 2400 uses Ethernet.".to_owned(),
         },
+        #[cfg(all(windows, feature = "owner-setup"))]
+        Ok(mut found) if found.system == System::Unknown && direct_hub().is_some() => {
+            found.system = System::HarmonyNg;
+            Detection::Found(found)
+        }
         Ok(found) => Detection::Found(found),
         Err(UsbError::NotFound | UsbError::Gone) => Detection::Looking,
         Err(UsbError::NoAnswer { .. }) => Detection::Problem {

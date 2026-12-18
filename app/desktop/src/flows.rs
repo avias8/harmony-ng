@@ -952,6 +952,14 @@ impl Setup {
                     System::HarmonyNg => (theme::live(), "Harmony-NG installed".to_owned()),
                     System::Unknown => (theme::warning(), "Unknown firmware".to_owned()),
                 };
+                #[cfg(all(windows, feature = "owner-setup"))]
+                let detail = match hub.system {
+                    System::HarmonyNg => "Choose Update Hub or Manage on the main screen.".to_owned(),
+                    System::Unknown => "Wait for the Hub to start or reconnect the USB data cable.".to_owned(),
+                    System::Stock { .. } => self.hub_network().and_then(|w| w.address.as_deref())
+                        .map_or_else(|| "Wi-Fi setup needed for installation".to_owned(), |address| format!("Wi-Fi connected  |  {address}")),
+                };
+                #[cfg(not(all(windows, feature = "owner-setup")))]
                 let detail = self.hub_network().and_then(|w|w.address.as_deref())
                     .map_or_else(||"Wi-Fi setup needed".to_owned(), |address|format!("Wi-Fi connected  ·  {address}"));
                 (color,title,detail)
@@ -1109,10 +1117,6 @@ impl Setup {
             matches!(flow, Flow::Update | Flow::Recover) && self.backend == Backend::Usb;
         #[cfg(not(desktop_owner))]
         let needs_files = false;
-        #[cfg(desktop_owner)]
-        if needs_files && !looking {
-            content = content.child(self.owner_controls(cx));
-        }
         #[cfg(desktop_pick)]
         if matches!(flow, Flow::Update | Flow::Recover) && !looking {
             content = content.child(self.owner_pick_row(owner_pick::PickFor::Hub(None), cx));
@@ -1140,6 +1144,10 @@ impl Setup {
                 ).into_any_element(),
             });
         }
+        #[cfg(desktop_owner)]
+        if needs_files && !looking {
+            content = content.child(self.owner_controls(cx));
+        }
         if self.accounts.manage {
             content = content.child(self.saved_hubs(cx));
         }
@@ -1165,6 +1173,8 @@ impl Setup {
                 Flow::Plugins if self.plugins.matter_direct => {
                     "Which Hub should connect to your home?".into()
                 }
+                Flow::Plugins if cfg!(all(windows, feature = "owner-setup")) && self.gear_start =>
+                    "Choose a Hub to configure".into(),
                 Flow::Plugins => text::which_hub(Device::Computer).title,
                 Flow::Remotes => hng_core::hub::remotes::text::HUB_QUESTION.into(),
                 _ => "Which Hub needs help?".into(),

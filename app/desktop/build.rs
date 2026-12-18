@@ -3,10 +3,22 @@
 include!("../apple_library_build.rs");
 fn main() {
     let version = env!("CARGO_PKG_VERSION");
-    println!(
-        "cargo:rustc-env=HNG_SETUP_DISPLAY_VERSION={}",
-        version.strip_suffix(".0").unwrap_or(version)
-    );
+    let label = version.strip_suffix(".0").unwrap_or(version);
+    let display = if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_some()
+    {
+        // The packaging script uses the same build counter for both desktop platforms.
+        let number = include_str!("macos/Info.plist")
+            .split_once("<key>CFBundleVersion</key>")
+            .and_then(|(_, s)| s.trim_start().strip_prefix("<string>"))
+            .and_then(|s| s.split_once("</string>"))
+            .and_then(|(n, _)| n.parse::<u32>().ok())
+            .expect("Setup build number");
+        format!("{label}  /  Build {number}")
+    } else {
+        label.to_owned()
+    };
+    println!("cargo:rustc-env=HNG_SETUP_DISPLAY_VERSION={display}");
     let target = std::env::var("TARGET").unwrap_or_default();
     if target.ends_with("apple-darwin") {
         device_library(&target);
