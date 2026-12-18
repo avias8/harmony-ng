@@ -407,7 +407,7 @@ Check the [desktop requirements](#desktop-setup) and your recovery options befor
       <td width="65%" align="center">
         <b>Hub web console</b><br>
         <i>Local control from a browser</i><br><br>
-        <img src="docs/images/hub_webui.png" alt="Harmony Hub Web UI" width="100%">
+        <img src="docs/images/webapp_device.png" alt="Harmony Hub Web UI" width="100%">
       </td>
       <td width="35%" align="center">
         <b>Touchscreen remote</b><br>
