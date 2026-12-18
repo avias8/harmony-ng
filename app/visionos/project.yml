@@ -15,6 +15,8 @@ targets:
       - Vision
       - path: ../gpui-ios/assets/products
         buildPhase: resources
+      - path: ../../LICENSE
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng
@@ -32,6 +34,7 @@ targets:
         CFBundleDisplayName: Harmony-NG
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         NSHumanReadableCopyright: "Harmony-NG © iranl and contributors"
         NSLocalNetworkUsageDescription: Find and control Harmony-NG Hubs on your local network.
         NSBonjourServices: ["_harmony-ng._tcp"]
