@@ -14,7 +14,24 @@ This list covers what this repository owes. What upstream has to take before the
 - [ ] `ps3` output plugin on a real PS3, and the webMAN MOD plugin (plugins PR 9).
 - [ ] End to end on Apple: email username in Setup saved to Apple Passwords, AutoFill sign-in on Mac Companion and iOS, revoke a token from Setup's **Other remembered apps**, then recover a locked account with `hng hub reset-auth` and Setup's **Reset Hub web UI sign-in over SSH**.
 
-## 2. Open fork pull requests
+## 2. Setup: gaps against upstream's installer
+
+Setup 0.63 already does in-app LAN install (Pro 2400 and Hubs whose USB won't enumerate), remote moves to Linux 6.18, owner keys and plugins, none of which upstream's installer (`app/installer`, Svelte + Tauri) has. These are the things upstream's installer or tools do that ours doesn't, plus fixes our users have hit.
+
+| Need | Why | Where upstream has it |
+| --- | --- | --- |
+| Accept a Hub that is already rooted over LAN | Setup's LAN install refuses a Hub that already answers SSH on port 22 (`probe_stock_over_lan` in `app/core/src/hub/lan_control.rs`), so a Pro 2400 rooted with `root_hub_lan.py` can't be installed from Setup. It should skip rooting, connect over SSH and reuse the earlier backup, as `tools/install_hub.py --hub-ip` does. Workaround for now: `python tools/install_hub.py --hub-ip <ip>`. | `tools/install_hub.py` |
+| Windows RNDIS driver install | Windows users with a Hub that shows up without a network adapter have to install the driver by hand. | Installer installs it |
+| Find stock Hubs on the network (SSDP) | Our LAN path asks for the IP address and the factory serial (from sysinfo `serial_number`, not the label). | Installer discovery |
+| Languages | Setup is English only. | 8 locales (en, de, es, fr, it, nb, nl, nn) |
+| Export the install log | Support cases need the log; users copy text by hand today. | Installer log export |
+| Move a remote back from Linux 6.18 | Setup can move a remote to 6.18 but not back. | `tools/rollback_remote_kernel6.py` |
+| Factory reset | No Setup or `hng` action. | `tools/factory_reset.py` |
+| Developer deploy options and firmware extras | Our Setup offers only release builds. | `deploy_hub.py` options |
+| LAN install on real hardware | Never run on a standard Hub or a Pro 2400. Whizkid1962's rooted Pro 2400 (skin 115) is the first candidate once the first row is fixed. | n/a |
+| Say a newer Hub is newer | Setup reads platform `v4-time64` as unknown and offers a downgrade path. Fix is in [#54](https://github.com/avias8/harmony-ng/pull/54). | n/a |
+
+## 3. Open fork pull requests
 
 - [ ] [#54](https://github.com/avias8/harmony-ng/pull/54) Setup says a newer Hub is newer; the Hub clears a remote's stale update error.
 - [ ] [#50](https://github.com/avias8/harmony-ng/pull/50) The fork build can replace a plugin installed for the other platform.
@@ -23,13 +40,13 @@ This list covers what this repository owes. What upstream has to take before the
 - [ ] [#32](https://github.com/avias8/harmony-ng/pull/32) (draft) iOS removes stale saved Hubs; needs a Mac build.
 - [ ] [harmony-ng-plugins #10](https://github.com/avias8/harmony-ng-plugins/pull/10) preview catalog lists the other device plugins; [#9](https://github.com/avias8/harmony-ng-plugins/pull/9) webMAN MOD PS3 plugin.
 
-## 3. Failing checks on `main`
+## 4. Failing checks on `main`
 
 - [ ] Firmware tests group 2: `tests/test_bt_remote_live.c:289`, a key from a BLE remote also reaches `hub_daemon`. A real bug.
 - [ ] App UI end-to-end `remote.spec.ts:368`: activity tile outline in forced colours.
 - [ ] macOS jobs (App Rust, MCP, Installer, Shell) are often cancelled by the runner queue before any step runs.
 
-## 4. Releases and build inputs
+## 5. Releases and build inputs
 
 - [ ] Publish a `setup-runtime` build input with remote 4.1.2 (`kernel6/` and `busybox_stock`). The Windows, Linux and download workflows still fetch `setup-runtime-v4.0.5`, which carries remote 4.0.2.
 - [ ] Take the remote 4.1.2 Linux 6.18 bundle out of beta once Setup's move has passed the hardware test above.
@@ -38,13 +55,13 @@ This list covers what this repository owes. What upstream has to take before the
 - [ ] Next version bump: also raise the upper bounds in `app/desktop/linux/check-packages.sh` and `check-companion.sh`, `package_companion.py`, `test_companion_release.py` and the metainfo.
 - [ ] Apps releases stay pre-releases, so `releases/latest` (read by Hubs) stays a `hub-v*` release.
 
-## 5. Apple apps
+## 6. Apple apps
 
 - [ ] TestFlight: visionOS 2 is waiting for Beta App Review. Next build numbers: iOS 25, tvOS 10, visionOS 3. New builds go to the Public Beta group.
 - [ ] AutoFill association: `harmony-ng.downwithmusk.ca/.well-known/apple-app-site-association` and Apple's CDN still lack `ZAKNS6KQRV.com.avias8.harmonyng.watchkitapp`. Run `python3 app/apple-passwords/check_domains.py --live` after updating it. The domain itself is a placeholder until upstream owns one ([Discussion #584](https://github.com/iranl/harmony-ng/discussions/584)).
 - [ ] Decide whether SwiftUI becomes the only Mac Companion. Before dropping GPUI on the Mac, the SwiftUI app needs input switching, activity Help and Send again, removing a device, in-app plugin settings and per-step hold and delay. The two apps use different Keychain items, so switching means one more sign-in.
 
-## 6. Keeping up with upstream
+## 7. Keeping up with upstream
 
 - [ ] Sync with `iranl/harmony-ng:main`: 27 commits behind as of `d5cfac1f`. Conflict rules are in the sync PRs (#24, #34, #42).
 - [ ] Take the `app/core` USB client adapted to upstream's frame API (from [#794](https://github.com/iranl/harmony-ng/pull/794)) at the next sync.

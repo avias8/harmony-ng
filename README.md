@@ -137,7 +137,7 @@ The touchscreen remotes (Elite, Ultimate) get their `remote_ui` from the Hub, so
 
 ### 3. Our own to-do
 
-Tests owed on hardware, open fork PRs, failing checks and release steps are in [to-do.md](to-do.md).
+Tests owed on hardware, [Setup gaps against upstream's installer](to-do.md#2-setup-gaps-against-upstreams-installer) (including installing an already-rooted Pro 2400 over LAN), open fork PRs, failing checks and release steps are in [to-do.md](to-do.md).
 
 ### Fork deviations at a glance
 
