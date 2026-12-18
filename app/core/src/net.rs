@@ -251,6 +251,16 @@ pub fn request(
     request: &Request<'_>,
     timeout: Duration,
 ) -> Result<Response, NetError> {
+    request_with_origin(host, port, request, timeout, None)
+}
+
+pub(crate) fn request_with_origin(
+    host: &Host,
+    port: u16,
+    request: &Request<'_>,
+    timeout: Duration,
+    origin: Option<&str>,
+) -> Result<Response, NetError> {
     let (mut stream, addr) = connect(host, port, timeout)?;
     let io = |error: std::io::Error| NetError::Io {
         addr,
@@ -271,6 +281,15 @@ pub fn request(
         request.path,
         env!("CARGO_PKG_VERSION")
     );
+    if let Some(origin) = origin {
+        if !origin.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(NetError::BadResponse {
+                addr,
+                detail: "invalid origin",
+            });
+        }
+        head.push_str(&format!("Origin: {origin}\r\n"));
+    }
     if let Some(token) = request.token {
         if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(NetError::BadResponse {

@@ -1,4 +1,4 @@
-//! Logitech settings export for a USB-identified Hub over a single, already
+//! Logitech settings export for an identity-checked Hub over a single, already
 //! trusted owner session. The default export never stages a file. A separate
 //! opt-in backup for limited stock systems can use a pinned helper in RAM.
 use super::{backup, unit_id::UnitId};
@@ -13,6 +13,7 @@ use std::{
 
 #[cfg(any(test, feature = "stock-export-preview"))]
 pub mod fixture;
+pub mod lan;
 mod local_tar;
 mod readback;
 pub mod temporary;
@@ -495,7 +496,7 @@ impl Drop for Partial {
 }
 
 /// The caller supplies a strictly verified owner session and the identity
-/// selected over USB. The session never reconnects during a capture.
+/// selected independently of that session. The session never reconnects during a capture.
 pub fn export(
     remote: &mut dyn Remote,
     unit: UnitId,

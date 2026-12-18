@@ -111,15 +111,29 @@ pub enum OldSetup {
     StartFresh,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Medium {
+    Usb,
+    Lan,
+}
+
 /// What the install needs to know about the Hub.
 #[derive(Debug, Clone)]
 pub struct Target {
+    pub medium: Medium,
+    pub lan_model: Option<&'static str>,
     pub unit: Option<UnitId>,
     /// The Hub's address on the network.
     pub address: String,
     pub old_setup: OldSetup,
     /// Try again after phases went through: a Hub that runs Harmony-NG is this install's.
     pub resume: bool,
+}
+
+impl Target {
+    pub fn is_lan(&self) -> bool {
+        self.medium == Medium::Lan
+    }
 }
 
 /// What a finished install found.
@@ -647,14 +661,15 @@ fn preflight(target: &Target) -> Result<(), Stop> {
             ),
         )
     })?;
-    if !target.resume {
+    if !target.resume && !target.is_lan() {
         target.verify_usb(&status::over_usb().map_err(|e| usb_stop(&e))?)?;
     }
     Ok(())
 }
 
-/// Check the device again on the same USB handle used for the operation. After a
-/// system switch USB may be unavailable, so a retry needs a verified SSH session.
+/// Check the device again on the same USB handle used for the operation, or root
+/// over LAN when installing over Ethernet / Wi-Fi without USB. After a system switch
+/// USB may be unavailable, so a retry needs a verified SSH session.
 #[cfg(not(feature = "owner-setup"))]
 fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let host = host(target)?;
@@ -663,6 +678,54 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
         let (mut session, _) = setup.connect_any(&host).map_err(|e| ssh_stop(&e))?;
         target.verify_session(&mut session)?;
         return Ok(Ran::done("verified this Hub over SSH"));
+    }
+    if target.is_lan() {
+        use hng_core::hub::lan_root::{self, Error as LanErr, Stage as LanStage};
+        let unit = target.unit()?;
+        let expected_model = target.lan_model.unwrap_or("Standard Hub");
+        let key = owner_key::ssh_dir()
+            .and_then(|dir| owner_key::find_or_create(&dir))
+            .map_err(|e| Stop::new("This computer's key is gone", format!("{e}.")))?;
+        let mut last = None;
+        let rooted =
+            lan_root::root_over_lan(&host, unit, expected_model, &key.public, &mut |stage| {
+                let words = match stage {
+                    LanStage::Connecting => "connecting over LAN".to_owned(),
+                    LanStage::Probing => "verifying Hub identity".to_owned(),
+                    LanStage::Arming => "arming SSH access".to_owned(),
+                    LanStage::Staging { sent, total } => {
+                        format!("sending the SSH server, {}%", sent * 100 / total.max(1))
+                    }
+                    LanStage::Triggering => "starting SSH on the Hub".to_owned(),
+                    LanStage::WaitingForSsh => "waiting for SSH on port 22".to_owned(),
+                };
+                if last.as_ref() != Some(&words) {
+                    progress(words.clone());
+                    last = Some(words);
+                }
+            })
+            .map_err(|e| match e {
+                LanErr::SerialMismatch
+                | LanErr::ModelMismatch { .. }
+                | LanErr::UnsupportedModel(_) => {
+                    Stop::new("Could not verify this Hub", e.to_string())
+                }
+                LanErr::AlreadyRooted => Stop::new(
+                    "Port 22 is already open",
+                    "Reconnect and verify the Hub's factory identity over SSH.",
+                ),
+                other => Stop::new("Could not open the Hub over LAN", other.to_string()),
+            })?;
+        let setup = ssh_setup()?;
+        let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
+            .map_err(|e| ssh_stop(&e))?;
+        target.verify_session(&mut session)?;
+        let note = if rooted.session_only {
+            format!("SSH open at {} (session-only until deploy)", target.address)
+        } else {
+            format!("SSH open at {}", target.address)
+        };
+        return Ok(Ran::done(note));
     }
     let opened = hng_core::usb::device::open_hub().map_err(|e| usb_stop(&e))?;
     let mut client = hng_core::usb::client::Client::new(opened.transport);
@@ -739,7 +802,7 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
 /// retained for Hubs which already switched systems.
 fn verify_copy(target: &Target, receipt: &crate::stock_backup::Approval) -> Result<Ran, Stop> {
     receipt.verify_file(target)?;
-    if target.resume {
+    if target.resume && !target.is_lan() {
         let setup = install_ssh(receipt)?;
         let dir = target.backups(&setup.folder)?;
         if !has_backup(&dir, target.unit()?) {
@@ -1088,6 +1151,50 @@ pub(crate) fn host_at(address: &str) -> Result<Host, Stop> {
 /// reaches it, and that it runs the stock firmware.
 fn find_on_network(target: &Target) -> Result<Ran, Stop> {
     let host = host(target)?;
+    if target.is_lan() {
+        if let Ok(found) = status::over_network(&host) {
+            return match found.system {
+                System::HarmonyNg if target.resume => Ok(Ran::done(format!(
+                    "at {}, Harmony-NG running",
+                    target.address
+                ))),
+                System::HarmonyNg => Err(Stop::new(
+                    "This Hub runs Harmony-NG already",
+                    "There is nothing to install. Its web UI updates it.",
+                )),
+                System::Stock { .. } => Ok(Ran::done(format!("at {}", target.address))),
+                System::Unknown => Err(Stop::new(
+                    "The Hub's answer is not the stock firmware's",
+                    "Start over and confirm the Hub's address and serial.",
+                )),
+            };
+        }
+        if net::port_open(&host, root::SSH_PORT, Duration::from_secs(2)).unwrap_or(false) {
+            return Ok(Ran::done(format!(
+                "at {}, {}",
+                target.address,
+                if target.resume {
+                    "mid-install"
+                } else {
+                    "SSH open"
+                }
+            )));
+        }
+        let probe = hng_core::hub::lan_control::probe_stock_over_lan(&host).map_err(|e| {
+            Stop::new(
+                format!("This computer cannot verify the Hub at {}", target.address),
+                e.to_string(),
+            )
+        })?;
+        hng_core::hub::lan_root::check_identity(
+            probe.unit,
+            &probe.skin,
+            target.unit()?,
+            target.lan_model.unwrap_or("Standard Hub"),
+        )
+        .map_err(|e| Stop::new("Could not verify this Hub", e.to_string()))?;
+        return Ok(Ran::done(format!("at {}", target.address)));
+    }
     let found = status::over_network(&host).map_err(|e| {
         // Try again mid-install: on its new system, before Harmony-NG, the Hub answers SSH only
         if target.resume
@@ -1405,6 +1512,8 @@ mod tests {
     fn a_reused_address_or_changed_address_is_not_the_selected_usb_hub() {
         let mut hub = crate::detect::simulated_hub(Some("Home".into()));
         let target = Target {
+            medium: Medium::Usb,
+            lan_model: None,
             unit: UnitId::from_serial("12345678901234-123456"),
             address: "192.168.1.50".into(),
             old_setup: OldSetup::Keep,
@@ -1451,6 +1560,8 @@ mod tests {
         }
         let mut session = Answer(Vec::new());
         let target = Target {
+            medium: Medium::Usb,
+            lan_model: None,
             unit: UnitId::from_serial("12345678901234-123456"),
             address: "192.168.1.50".into(),
             old_setup: OldSetup::Keep,
@@ -1461,6 +1572,20 @@ mod tests {
         assert!(target.verify_session(&mut session).is_err());
         *session.0.last_mut().unwrap() = b'6';
         target.verify_session(&mut session).unwrap();
+    }
+
+    #[test]
+    fn lan_target_requires_matching_approval_and_verifies_ssh_identity() {
+        let target = Target {
+            medium: Medium::Lan,
+            lan_model: Some("Pro 2400"),
+            unit: UnitId::from_serial("12345678901234-123456"),
+            address: "192.168.1.51".into(),
+            old_setup: OldSetup::Keep,
+            resume: true,
+        };
+        assert!(target.is_lan());
+        assert!(run(Backend::Usb, None, Phase::Backup, &target, &mut |_| {}).is_err());
     }
 
     #[test]
@@ -1513,6 +1638,8 @@ mod tests {
         let address = std::env::var("HNG_TEST_ADDRESS").unwrap();
         let hub = status::over_usb().unwrap();
         let target = Target {
+            medium: Medium::Usb,
+            lan_model: None,
             unit: hub.unit,
             address,
             old_setup: OldSetup::Keep,

@@ -151,30 +151,51 @@ enum HubCommand {
         key: std::path::PathBuf,
     },
 
-    /// Root a Hub on the stock firmware, over USB: it lets this computer in over SSH.
+    /// Root a Hub on the stock firmware, over USB or LAN: it lets this computer in over SSH.
     ///
     /// Stages Dropbear (an SSH server) with your public key, arms the stock
-    /// system's boot trigger and restarts the Hub; the Hub then starts SSH on
-    /// port 22, for key logins only. Nothing of the stock firmware is replaced,
-    /// and `hng` asks nothing: pass --yes to go ahead.
+    /// system's boot trigger (and restarts the Hub on USB); the Hub then starts
+    /// SSH on port 22, for key logins only. Nothing of the stock firmware is
+    /// replaced, and `hng` asks nothing: pass --yes to go ahead.
     Root {
         /// The public key to let in (Ed25519). By default this computer's
         /// harmony_owner key in ~/.ssh, made when there is none.
         #[arg(long, value_name = "PUBKEY")]
         pubkey: Option<std::path::PathBuf>,
 
-        /// The Hub's address, to wait for SSH after the restart; by default the
+        /// The Hub's address, to wait for SSH after the USB restart; by default the
         /// address the Hub reports on USB.
-        #[arg(long, value_name = "ADDR")]
+        #[arg(long, value_name = "ADDR", conflicts_with = "lan")]
         ip: Option<String>,
 
-        /// Stage and arm only: SSH starts at the Hub's next restart.
+        /// Root over the network instead of USB (for Pro 2400 or Hubs without USB).
+        /// Reads the expected 21-character factory serial from stdin.
+        #[arg(long, value_name = "ADDR")]
+        lan: Option<String>,
+
+        /// Confirm the Hub model from your records when using --lan.
+        #[arg(long, value_parser = ["standard", "pro-2400"], requires = "lan")]
+        model: Option<String>,
+
+        /// Stage and arm only: SSH starts at the Hub's next restart (USB only).
         #[arg(long)]
         no_reboot: bool,
 
         /// Go ahead: without it nothing is sent to the Hub.
         #[arg(long)]
         yes: bool,
+    },
+
+    /// Save verified stock settings over trusted SSH. Read the expected factory serial from stdin.
+    BackupSettings {
+        ip: String,
+        /// Confirm the model from your records. This does not select firmware.
+        #[arg(long, value_parser = ["standard", "pro-2400"])]
+        model: String,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        #[arg(long)]
+        key: Option<std::path::PathBuf>,
     },
 
     /// Back up everything of a rooted stock Hub (/cache and /data), over SSH.
@@ -661,13 +682,32 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 HubCommand::Root {
                     pubkey,
                     ip,
+                    lan,
+                    model,
                     no_reboot,
                     yes,
                 },
-        } => hub_root(pubkey.as_deref(), ip.as_deref(), *no_reboot, *yes, cli.json),
+        } => hub_root(
+            pubkey.as_deref(),
+            ip.as_deref(),
+            lan.as_deref(),
+            model.as_deref(),
+            *no_reboot,
+            *yes,
+            cli.json,
+        ),
         Command::Remote {
             command: RemoteCommand::Kernel6 { folder, yes },
         } => remote_kernel6(folder.as_deref(), *yes, cli.json),
+        Command::Hub {
+            command:
+                HubCommand::BackupSettings {
+                    ip,
+                    model,
+                    dir,
+                    key,
+                },
+        } => backup_settings(ip, model, dir, key.as_deref(), cli.json),
         Command::Hub {
             command:
                 HubCommand::Backup {
@@ -1014,17 +1054,25 @@ fn hub_firmware(command: &FirmwareCommand, json: bool) -> Result<(), Error> {
     }
 }
 
-/// `hng hub root`: everything that can be checked here is, before USB is opened.
+/// `hng hub root`: everything that can be checked here is, before USB or LAN is opened.
 fn hub_root(
     pubkey: Option<&std::path::Path>,
     ip: Option<&str>,
+    lan: Option<&str>,
+    model: Option<&str>,
     no_reboot: bool,
     yes: bool,
     json: bool,
 ) -> Result<(), Error> {
+    use hng_core::hub::lan_root::{self, Stage as LanStage};
     use hng_core::hub::root::{self, SshWait, Stage};
 
     let host = ip.map(hng_core::net::Host::parse).transpose()?;
+    if lan.is_some() && model.is_none() {
+        return Err(Error::InvalidArguments {
+            message: "--lan requires --model (standard or pro-2400)".to_owned(),
+        });
+    }
     if !yes {
         return Err(Error::InvalidArguments {
             message: "rooting changes the Hub (Dropbear staged, the boot trigger armed, a \
@@ -1032,6 +1080,32 @@ fn hub_root(
                 .to_owned(),
         });
     }
+    let lan_target = if let Some(lan_ip) = lan {
+        use std::io::{BufRead, Read};
+        let model_arg = model.ok_or_else(|| Error::InvalidArguments {
+            message: "--lan requires --model (standard or pro-2400)".to_owned(),
+        })?;
+        note(json, "Enter the expected factory serial on stdin");
+        let mut serial = String::new();
+        io::stdin()
+            .lock()
+            .take(24)
+            .read_line(&mut serial)
+            .map_err(Error::Io)?;
+        let selection =
+            hng_core::hub::stock_export::lan::Selection::new(lan_ip, &serial, model_arg)
+                .ok_or_else(|| {
+                    Error::InvalidArguments {
+            message:
+                "Expected a private IPv4 address, 21-character factory serial, and supported model"
+                    .to_owned(),
+        }
+                })?;
+        Some(selection)
+    } else {
+        None
+    };
+
     let key = match pubkey {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|error| Error::InvalidArguments {
@@ -1054,6 +1128,35 @@ fn hub_root(
             owner.public
         }
     };
+
+    if let Some(selection) = lan_target {
+        let lan_host = hng_core::net::Host::parse(&selection.ip().to_string())?;
+        let mut last_tenth = None;
+        let rooted = lan_root::root_over_lan(
+            &lan_host,
+            selection.unit(),
+            selection.model(),
+            &key,
+            &mut |stage| match stage {
+                LanStage::Connecting => note(json, "Connecting to Hub over LAN"),
+                LanStage::Probing => note(json, "Verifying Hub identity and model"),
+                LanStage::Arming => note(json, "Arming SSH boot trigger"),
+                LanStage::Staging { sent, total } => {
+                    let tenth = sent * 10 / total.max(1);
+                    if last_tenth != Some(tenth) {
+                        last_tenth = Some(tenth);
+                        note(json, &format!("Staging Dropbear: {}%", tenth * 10));
+                    }
+                }
+                LanStage::Triggering => note(json, "Starting Dropbear SSH on the Hub"),
+                LanStage::WaitingForSsh => note(json, "Waiting for SSH on port 22"),
+            },
+        )
+        .map_err(|e| Error::NotReady {
+            message: e.to_string(),
+        })?;
+        return print_result(&rooted, json);
+    }
 
     let mut last_tenth = None;
     let mut rooted = root::root_over_usb(&key, !no_reboot, &mut |stage| match stage {
@@ -1795,6 +1898,46 @@ fn hub_restore_stock(
         }
     })?;
     print_result(&done, json)
+}
+
+fn backup_settings(
+    ip: &str,
+    model: &str,
+    dir: &std::path::Path,
+    key: Option<&std::path::Path>,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::stock_export::lan::Selection;
+    use std::io::{BufRead, Read};
+    note(json, "Enter the expected factory serial on stdin");
+    let mut serial = String::new();
+    io::stdin()
+        .lock()
+        .take(24)
+        .read_line(&mut serial)
+        .map_err(Error::Io)?;
+    let selection = Selection::new(ip, &serial, model).ok_or_else(|| Error::InvalidArguments {
+        message: "Expected a private IPv4 address, factory serial and supported model".into(),
+    })?;
+    let host = hng_core::net::Host::parse(&selection.ip().to_string())?;
+    let mut session =
+        hng_core::hub_ssh::Session::connect_trusted(&host, &private_key(key)?, &known_hosts()?)?;
+    let receipt = selection
+        .save(&mut session, dir, &mut |_| {})
+        .map_err(|e| Error::NotReady {
+            message: e.to_string(),
+        })?;
+    if json {
+        write_stdout(&format!(
+            "{{\"verified\":true,\"bytes\":{}}}",
+            receipt.bytes()
+        ))
+    } else {
+        write_stdout(&format!(
+            "Verified settings backup at {}",
+            receipt.path().display()
+        ))
+    }
 }
 
 fn hub_backup(
