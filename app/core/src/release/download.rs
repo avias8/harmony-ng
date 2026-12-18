@@ -120,6 +120,10 @@ fn signed_manifest(
 /// An HTTP client on rustls with ring, as the SSH client, and Mozilla's root
 /// certificates. A stalled transfer fails after a minute without data.
 fn agent() -> ureq::Agent {
+    agent_with_limit(None)
+}
+
+pub(super) fn agent_with_limit(limit: Option<Duration>) -> ureq::Agent {
     // rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider` for
     // its lack of post-quantum key exchange. That protects the privacy of a
     // transfer, which a public release does not need, and the other provider
@@ -131,6 +135,7 @@ fn agent() -> ureq::Agent {
         .build();
     ureq::Agent::config_builder()
         .tls_config(tls)
+        .timeout_global(limit)
         .user_agent(format!("hng/{}", crate::version::VERSION))
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_per_read(Some(Duration::from_secs(60)))
@@ -156,7 +161,7 @@ fn open(agent: &ureq::Agent, url: &str) -> Result<impl Read, Error> {
 }
 
 /// A file of up to `limit` bytes, the manifest or its signature.
-fn fetch_small(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
+pub(super) fn fetch_small(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
     open(agent, url)?
         .take(limit + 1)

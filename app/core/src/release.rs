@@ -34,6 +34,7 @@ mod channel;
 mod download;
 mod keys;
 mod manifest;
+pub mod stable;
 pub mod sums;
 
 use std::collections::BTreeMap;

@@ -191,7 +191,25 @@ pub fn run_with_key(
     target: &str,
     key: Option<&Path>,
 ) -> Result<Handset, String> {
-    run_inner(folder, version, pins_json, action, target, key).map_err(str::to_owned)
+    run_with_firmware(folder, version, pins_json, action, target, key, None)
+}
+
+/// Keep the packaged support files and backup destination. Only the ARM UI
+/// can come from a separately verified stable release.
+pub fn run_with_firmware(
+    folder: &Path,
+    version: &str,
+    pins_json: Option<&str>,
+    action: &str,
+    target: &str,
+    key: Option<&Path>,
+    image: Option<&crate::release::stable::Touchscreen>,
+) -> Result<Handset, String> {
+    if action == "kernel6" {
+        return kernel6_inner(folder, version, pins_json, target, &mut |_| {}, image)
+            .map_err(|e| e.code);
+    }
+    run_inner(folder, version, pins_json, action, target, key, image).map_err(str::to_owned)
 }
 
 /// Where [`kernel6`] is.
@@ -339,11 +357,23 @@ pub fn kernel6(
     target: &str,
     progress: &mut dyn FnMut(Kernel6Stage),
 ) -> Result<Handset, Kernel6Error> {
+    kernel6_inner(folder, version, pins_json, target, progress, None)
+}
+
+fn kernel6_inner(
+    folder: &Path,
+    version: &str,
+    pins_json: Option<&str>,
+    target: &str,
+    progress: &mut dyn FnMut(Kernel6Stage),
+    image: Option<&crate::release::stable::Touchscreen>,
+) -> Result<Handset, Kernel6Error> {
     if !valid_token(target) {
         return Err("request".into());
     }
     progress(Kernel6Stage::Checking);
-    let (bundle, files) = kernel6_bundle(folder, version, pins_json)?;
+    let (mut bundle, mut files) = kernel6_bundle(folder, version, pins_json)?;
+    files.static_remote_ui = select_ui(&mut bundle, image)?;
     let (mut session, keys) = usb_session(target)?;
     let (model, token, release) = identify_for(&mut session, &bundle)?;
     if token != target {
@@ -353,6 +383,7 @@ pub fn kernel6(
         // a remote without Harmony-NG goes through the first install
         return Err("changed".into());
     }
+    guard_version(&mut session, &bundle.version)?;
     let backup_dir = backup::backup_folder(&folder.join("Hub files"), &token)?;
 
     if bundle.kernel_too_old(&release) {
@@ -387,11 +418,14 @@ pub fn kernel6(
     }
     let hashes = deploy::remote_hashes(&mut session)?;
     deploy::preflight(&mut session, &bundle, &hashes)?;
+    if let Some(image) = image {
+        image.checked_path()?;
+    }
+    let ui = deploy::md5_hex(&fs::read(files.static_remote_ui).map_err(|_| "bundle")?);
     deploy::deploy(&mut session, &bundle)?;
     drop(session);
 
     progress(Kernel6Stage::WaitingForUi);
-    let ui = deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_ui")).map_err(|_| "bundle")?);
     let sync =
         deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_sync")).map_err(|_| "bundle")?);
     for _ in 0..30 {
@@ -421,6 +455,76 @@ pub fn kernel6(
     })
 }
 
+fn select_ui(
+    bundle: &mut deploy::Bundle,
+    image: Option<&crate::release::stable::Touchscreen>,
+) -> Result<PathBuf, &'static str> {
+    let Some(image) = image else {
+        return Ok(bundle.dir.join("bin/remote_ui"));
+    };
+    if bundle.platform != "v4-time64"
+        || crate::hub::plugins::compare_versions(image.version(), &bundle.version).is_lt()
+    {
+        return Err("bundle");
+    }
+    let path = image.checked_path()?;
+    let file = bundle
+        .files
+        .iter_mut()
+        .find(|f| f.remote == "/data/remote_ui")
+        .ok_or("bundle")?;
+    file.local = path.clone();
+    bundle.version = image.version().to_owned();
+    Ok(path)
+}
+
+// As on Android, HARMONY_REMOTE_VERSION is a NUL-terminated string in the ARM image.
+pub(crate) fn image_version(bytes: &[u8]) -> Result<&str, &'static str> {
+    if bytes.len() < 64 || !bytes.starts_with(b"\x7fELF\x01\x01") || bytes[18..20] != [40, 0] {
+        return Err("version");
+    }
+    let mut found = None;
+    for raw in bytes
+        .split(|b| *b == 0)
+        .filter(|s| (5..=40).contains(&s.len()))
+    {
+        let Ok(text) = std::str::from_utf8(raw) else {
+            continue;
+        };
+        let base = text.split(['-', '+']).next().unwrap_or("");
+        if base.split('.').count() != 3 || !base.split('.').all(|s| s.parse::<u32>().is_ok()) {
+            continue;
+        }
+        if base
+            .split('.')
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0)
+            < 4
+        {
+            continue;
+        }
+        if base != text || found.is_some_and(|v| v != base) {
+            return Err("version");
+        }
+        found = Some(base);
+    }
+    found.ok_or("version")
+}
+
+fn guard_version(session: &mut impl Remote, selected: &str) -> Result<(), &'static str> {
+    let out = session
+        .exec("cat /data/remote_ui", b"", MFG_TIMEOUT)
+        .map_err(|_| "version")?;
+    if !out.success() || out.stdout.len() > 8 * 1024 * 1024 {
+        return Err("version");
+    }
+    if crate::hub::plugins::compare_versions(image_version(&out.stdout)?, selected).is_gt() {
+        return Err("newer");
+    }
+    Ok(())
+}
+
 fn run_inner(
     folder: &Path,
     version: &str,
@@ -428,6 +532,7 @@ fn run_inner(
     action: &str,
     target: &str,
     chosen_key: Option<&Path>,
+    image: Option<&crate::release::stable::Touchscreen>,
 ) -> Result<Handset, &'static str> {
     // Enforce the public channel independently of the UI.
     #[cfg(feature = "remote-update-only")]
@@ -444,7 +549,8 @@ fn run_inner(
     }
 
     let remote_dir = resolve_remote_dir(folder, pins_json.is_some()).ok_or("bundle")?;
-    let bundle = deploy::check_bundle(&remote_dir, version, pins_json)?;
+    let mut bundle = deploy::check_bundle(&remote_dir, version, pins_json)?;
+    let ui_path = select_ui(&mut bundle, image)?;
 
     if action == "bundle-full" {
         #[cfg(feature = "remote-update-only")]
@@ -546,6 +652,9 @@ fn run_inner(
     remember_key(&token, &key);
 
     let state = classify_runtime(&mut session)?;
+    if state == State::Update && current_action == "install" {
+        guard_version(&mut session, &bundle.version)?;
+    }
     #[cfg(feature = "remote-update-only")]
     if state != State::Update {
         return Err("upgrade_only");
@@ -597,12 +706,14 @@ fn run_inner(
         return Err("changed");
     }
 
+    if let Some(image) = image {
+        image.checked_path()?;
+    }
+    let expected_ui_md5 = deploy::md5_hex(&fs::read(ui_path).map_err(|_| "bundle")?);
     deploy::deploy(&mut session, &bundle)?;
     drop(session);
 
     // Wait for the remote to come back with the installed binaries running.
-    let expected_ui_md5 =
-        deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_ui")).map_err(|_| "bundle")?);
     let expected_sync_md5 =
         deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_sync")).map_err(|_| "bundle")?);
 
@@ -1067,6 +1178,18 @@ pub(crate) mod tests {
             root.display()
         )
         .into_bytes()
+    }
+
+    #[test]
+    fn arm_image_requires_an_unambiguous_release_version() {
+        let mut image = vec![0; 64];
+        image[..6].copy_from_slice(b"\x7fELF\x01\x01");
+        image[18] = 40;
+        assert!(image_version(&image).is_err());
+        image.extend_from_slice(b"4.1.3\0");
+        assert_eq!(image_version(&image), Ok("4.1.3"));
+        image.extend_from_slice(b"4.1.2\0");
+        assert!(image_version(&image).is_err());
     }
 
     #[cfg(unix)]
