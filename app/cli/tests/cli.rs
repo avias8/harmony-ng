@@ -675,7 +675,15 @@ fn settings_backup_rejects_bad_selection_before_access() {
         ("192.168.1.50", "invalid-private-serial"),
     ] {
         hng()
-            .args(["hub", "backup-settings", host, "--model", "standard", "--dir", "."])
+            .args([
+                "hub",
+                "backup-settings",
+                host,
+                "--model",
+                "standard",
+                "--dir",
+                ".",
+            ])
             .write_stdin(serial)
             .assert()
             .failure()

@@ -17,6 +17,9 @@
 
 use std::time::{Duration, Instant};
 
+#[path = "lan_payload.rs"]
+pub mod lan_payload;
+
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
