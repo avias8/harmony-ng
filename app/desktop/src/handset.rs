@@ -136,6 +136,17 @@ pub fn run(
     token: &str,
     key: Option<&std::path::Path>,
 ) -> Result<Handset, String> {
+    run_selected(hub, action, token, key, None)
+}
+
+#[cfg(not(target_os = "android"))]
+fn run_selected(
+    hub: &std::path::Path,
+    action: &str,
+    token: &str,
+    key: Option<&std::path::Path>,
+    image: Option<&hng_core::release::stable::Touchscreen>,
+) -> Result<Handset, String> {
     if cfg!(feature = "existing-hub") {
         return Err("upgrade_only".to_owned());
     }
@@ -143,13 +154,14 @@ pub fn run(
         return Err("upgrade_only".to_owned());
     }
     let folder = hub.parent().ok_or("bundle")?;
-    hng_core::remote::run_with_key(
+    hng_core::remote::run_with_firmware(
         folder,
         install::remote_version(),
         Some(include_str!("../assets/remote-files.json")),
         action,
         token,
         key,
+        image,
     )
 }
 
@@ -176,13 +188,25 @@ fn simulated_report() -> Report {
             row("Remote on USB", "Connected, network mode", Some(true)),
             row("Network connection for the remote", "Present", Some(true)),
             row("Private address for the remote", "Set", Some(true)),
-            row("Other connection using the remote's address range", "None", Some(true)),
+            row(
+                "Other connection using the remote's address range",
+                "None",
+                Some(true),
+            ),
             row("Owner connection", "Trusted", Some(true)),
             row("Model", "Ultimate", None),
-            row("Software", "Ready for Harmony-NG, not installed yet", Some(false)),
+            row(
+                "Software",
+                "Ready for Harmony-NG, not installed yet",
+                Some(false),
+            ),
             row("Free storage on the remote", "24576 KB", None),
             row("Verified backups of this remote here", "0", None),
-            row("USB connection during this check", "Stayed the same", Some(true)),
+            row(
+                "USB connection during this check",
+                "Stayed the same",
+                Some(true),
+            ),
         ],
     }
 }
@@ -190,6 +214,7 @@ fn simulated_report() -> Report {
 /// The heading over [`help`].
 fn heading(code: &str) -> &'static str {
     match code {
+        "signature" => "The remote release could not be verified",
         "stock" if updates_only() => "This remote still runs Logitech software",
         "conflict" | "route" => "Another network is using the remote’s address",
         "address" => "Give the remote’s USB connection an address",
@@ -230,6 +255,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         "owner" if cfg!(target_os = "android") => "Setup needs the existing owner key for this remote. Import it from the Setup home screen, then check the USB connection again.",
         "space" if cfg!(target_os = "android") => "Free at least 512 MB of storage on this Android device for a verified backup.",
         "bundle" if cfg!(target_os = "android") => "The touchscreen files failed verification. Reinstall Harmony-NG from a verified APK.",
+        "signature" => "The signed stable release or remote image failed verification. No update was started.",
         "newer" => "The remote is running newer software. Setup won’t downgrade it. Use a newer version of Setup.",
         "version" => "Setup couldn’t verify the installed version. No update was started.",
         "remote_space" => "The touchscreen has too little free storage for a safe update.",
@@ -297,6 +323,7 @@ impl Setup {
         }
         #[cfg(desktop_pick)]
         self.owner_pick.reset();
+        self.handset_image = None;
         self.handset = Some(Page::Connect);
         cx.notify();
     }
@@ -318,8 +345,11 @@ impl Setup {
             "handset-done" => Page::Done(simulated(State::Installed)),
             "handset-owner" => Page::Problem("owner".into(), String::new()),
             "handset-stock" => Page::Ready(simulated(State::Stock)),
-            "handset-conflict" | "handset-address" | "handset-converted_address"
-            | "handset-host_key" | "handset-unreachable" => Page::Problem(
+            "handset-conflict"
+            | "handset-address"
+            | "handset-converted_address"
+            | "handset-host_key"
+            | "handset-unreachable" => Page::Problem(
                 state.trim_start_matches("handset-").to_owned(),
                 String::new(),
             ),
@@ -376,6 +406,10 @@ impl Setup {
         if upgrading && !matches!(action, "check" | "install" | "kernel6") {
             return;
         }
+        if action == "check" {
+            self.handset_image = None;
+        }
+        let selected = self.handset_image.clone();
         let previous = token.clone();
         self.handset = Some(next);
         let preview = self.backend == Backend::Simulated;
@@ -385,38 +419,82 @@ impl Setup {
         let key: Option<std::path::PathBuf> = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, selected) = cx
                 .background_executor()
                 .spawn(async move {
                     if preview {
-                        return Ok(simulated(if action != "check" {
-                            State::Installed
-                        } else if upgrading {
-                            State::Update
-                        } else if cfg!(target_os = "linux") || !token.is_empty() {
-                            State::Stock
-                        } else {
-                            State::FirstInstall
-                        }));
+                        return (
+                            Ok(simulated(if action != "check" {
+                                State::Installed
+                            } else if upgrading {
+                                State::Update
+                            } else if cfg!(target_os = "linux") || !token.is_empty() {
+                                State::Stock
+                            } else {
+                                State::FirstInstall
+                            })),
+                            None,
+                        );
                     }
                     #[cfg(target_os = "android")]
                     {
-                        hng_android_platform::handset::run(action, &token)
+                        (hng_android_platform::handset::run(action, &token), selected)
                     }
                     #[cfg(not(target_os = "android"))]
                     {
-                        let folder =
-                            hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
-                        run(&folder, action, &token, key.as_deref())
+                        let selected = if action == "check" {
+                            use hng_core::release::stable::{Failure, Stable};
+                            match Stable::latest().and_then(|s| {
+                                if s.digest("bin/arm/remote_ui").is_none() {
+                                    return Ok(None);
+                                }
+                                let ui = s.touchscreen()?;
+                                if hng_core::hub::plugins::compare_versions(
+                                    ui.version(),
+                                    install::remote_version(),
+                                )
+                                .is_lt()
+                                {
+                                    return Ok(None);
+                                }
+                                Ok(Some(Arc::new(ui)))
+                            }) {
+                                Ok(image) => image,
+                                Err(Failure::Offline) => None,
+                                Err(Failure::Invalid) => {
+                                    return (Err("signature".to_owned()), None)
+                                }
+                            }
+                        } else {
+                            selected
+                        };
+                        let result = hng_core::hub::backup::harmony_folder()
+                            .ok_or("bundle".to_owned())
+                            .and_then(|folder| {
+                                run_selected(
+                                    &folder,
+                                    action,
+                                    &token,
+                                    key.as_deref(),
+                                    selected.as_deref(),
+                                )
+                            });
+                        (result, selected)
                     }
                 })
                 .await;
             this.update(cx, |this, cx| {
+                this.handset_image = selected;
                 this.handset = Some(match result {
                     Ok(h) if h.state == State::Installed => {
                         if let Some(g) = this.upgrade.as_mut() {
-                            if !g.updated.contains(&h.model) {
-                                g.updated.push(h.model.clone());
+                            let version = this
+                                .handset_image
+                                .as_ref()
+                                .map_or(install::remote_version(), |image| image.version());
+                            let label = format!("{} - {version}", h.model);
+                            if !g.updated.contains(&label) {
+                                g.updated.push(label);
                             }
                         }
                         Page::Done(h)
@@ -652,10 +730,8 @@ impl Setup {
         let standalone = self.flow.is_none();
         let stock = !updates_only() && matches!(page, Page::Ready(h) if h.state == State::Stock);
         // A conversion would put the remote on an address this computer uses for something else.
-        let waiting =
-            stock && matches!(page, Page::Ready(h) if h.address == AddressCheck::InUse);
-        let paused =
-            waiting || matches!(page, Page::Problem(code, _) if code == "conflict");
+        let waiting = stock && matches!(page, Page::Ready(h) if h.address == AddressCheck::InUse);
+        let paused = waiting || matches!(page, Page::Problem(code, _) if code == "conflict");
         let return_label = if review { "Back to Hub" } else { "Back" };
         let (title, detail, label) = match page {
             Page::Connect if cfg!(target_os = "android") => ("Update your touchscreen".to_owned(),
@@ -766,7 +842,10 @@ impl Setup {
                 .gap_3()
                 .child(status_chip(
                     theme::primary(),
-                    &format!("Remote software  ·  {}", install::remote_version()),
+                    &match self.handset_image.as_ref() {
+                        Some(image) => format!("Signed stable  -  {}",image.version()),
+                        None => format!("Included remote software  -  {}",install::remote_version()),
+                    },
                     busy,
                 ))
                 .when_some(match page {
@@ -839,9 +918,19 @@ mod tests {
     #[test]
     fn every_remote_code_has_its_own_words() {
         for code in [
-            "conflict", "address", "converted_address", "converted_waiting", "host_key",
-            "unreachable", "not_installed", "partial", "not_running", "unrecorded",
-            "model_missing", "model_device", "model_read",
+            "conflict",
+            "address",
+            "converted_address",
+            "converted_waiting",
+            "host_key",
+            "unreachable",
+            "not_installed",
+            "partial",
+            "not_running",
+            "unrecorded",
+            "model_missing",
+            "model_device",
+            "model_read",
         ] {
             assert_ne!(help(code), help("unlisted"), "{code}");
             assert_ne!(heading(code), heading("unlisted"), "{code}");

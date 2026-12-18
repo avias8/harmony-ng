@@ -216,8 +216,10 @@ Save the Logitech settings first
      Keep the Hub powered and this computer awake through installation.
 
 Already running Harmony-NG
-  Choose Upgrade Harmony-NG on a compatible v4 Hub running 4.x through
-  {HUB_VERSION}. Leave a newer build in place. Use Manage a Hub for settings.
+  Upgrade Harmony-NG checks for signed stable Hub software. Older v4 Hubs
+  install {HUB_VERSION} first. Keep the Hub online for the next update.
+  Setup checks touchscreen software separately when you check the remote.
+  Offline, Setup uses compatible included files and blocks downgrades.
   This preview uses simulated backup tests. Hardware coverage is incomplete.
 
 Matter, plugins and remotes

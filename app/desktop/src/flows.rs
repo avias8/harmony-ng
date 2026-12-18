@@ -1094,7 +1094,13 @@ impl Setup {
                         #[cfg(not(desktop_owner))]
                         chosen,
                     )
-                    .map(|info| {
+                    .and_then(|mut info| {
+                        if flow == Some(Flow::Update)
+                            && backend != Backend::Simulated
+                            && !cfg!(target_os = "android")
+                        {
+                            info.check_stable()?;
+                        }
                         let lists = (
                             maintain::setup_backups(backend, &info),
                             maintain::switch_backups(backend, &info),
@@ -1102,7 +1108,7 @@ impl Setup {
                             maintain::bluetooth_backups(backend, &info),
                             maintain::release_version(backend),
                         );
-                        (info, lists)
+                        Ok((info, lists))
                     })
                 })
                 .await;
@@ -1240,6 +1246,7 @@ impl Setup {
             other => other.clone(),
         });
         let target = maintain::Target {
+            online: info.online.clone(),
             #[cfg(desktop_owner)]
             access: info.access,
             unit: info.unit,

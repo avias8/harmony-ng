@@ -53,13 +53,14 @@ impl Guide {
     fn new(info: &HubInfo, installed: &install::Installed) -> Option<Self> {
         let version = installed.version.as_deref()?;
         if installed.address != info.address
-            || version.strip_prefix('v').unwrap_or(version) != install::preview_version()
+            || version.strip_prefix('v').unwrap_or(version) != info.destination()
         {
             return None;
         }
         Some(Self {
             stage: Stage::Matter,
             target: Target {
+                online: info.online.clone(),
                 #[cfg(desktop_owner)]
                 access: info.access.clone(),
                 address: info.address.clone(),
@@ -82,11 +83,7 @@ impl Guide {
             }
             .into();
         }
-        format!(
-            "{} · {}",
-            self.updated.join(", "),
-            install::remote_version()
-        )
+        self.updated.join(", ")
     }
 }
 
@@ -153,7 +150,7 @@ impl Setup {
         back: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let version = install::preview_version();
+        let version = info.destination();
         let current = info.version.as_deref().unwrap_or("Unknown");
         let issue: Option<SharedString> = match info.mode {
             Mode::Stock=>Some("This Hub runs Logitech software. Return to the start screen and choose Set up Hub.".into()),
@@ -210,7 +207,11 @@ impl Setup {
             if issue.is_some() || cfg!(target_os = "android") {
                 format!("Selected Hub · {}", info.address)
             } else {
-                "Setup verifies the avias8 files even if the versions match.".to_owned()
+                match info.online.as_ref() {
+                    Some(o) if o.bridge => format!("Setup installs {} first, then the Hub downloads signed stable {version}. Keep it online through both restarts.",install::preview_version()),
+                    Some(_) => format!("The Hub will download and verify signed stable {version}. Keep it online through restart."),
+                    None => "Using the verified files included with Setup.".to_owned(),
+                }
             },
             body,
             div()
@@ -396,7 +397,7 @@ impl Setup {
         let Some(g) = self.upgrade.as_ref() else {
             return div().into_any_element();
         };
-        let version = install::preview_version();
+        let version = g.target.online.as_ref().map_or(install::preview_version(),|o|o.release.version());
         let chip = status_chip(
             theme::live(),
             &format!("avias8 {} verified  ·  {}", version, g.target.address),
@@ -430,7 +431,7 @@ impl Setup {
                                 if cfg!(target_os = "android") {
                                     format!("Back up and install avias8 {} over USB Ethernet with your existing owner key.", install::remote_version())
                                 } else {
-                                    format!("Back up and install avias8 {} over USB. Use the computer with the remote’s owner key.", install::remote_version())
+                                    "Check for signed stable touchscreen firmware over USB. Use the computer with the remote owner key.".to_owned()
                                 },
                                 cx,
                                 |this, _, cx| this.open_handset(cx),
@@ -465,6 +466,7 @@ mod tests {
     fn upgrade_guide_is_bound_to_the_hub_and_version() {
         let address = "192.168.1.50";
         let info = HubInfo {
+            online: None,
             #[cfg(desktop_owner)]
             access: None,
             address: address.into(),

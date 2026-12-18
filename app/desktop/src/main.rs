@@ -107,6 +107,7 @@ pub struct Setup {
     usb_page: linux::UsbPage,
     upgrade: Option<upgrade::Guide>,
     handset: Option<handset::Page>,
+    handset_image: Option<Arc<hng_core::release::stable::Touchscreen>>,
     remote_review: handset::Review,
     /// The step of the flow shown, from 0.
     step: usize,
@@ -301,6 +302,7 @@ impl Setup {
             usb_page: linux::UsbPage::Closed,
             upgrade: None,
             handset: None,
+            handset_image: None,
             remote_review: handset::Review::default(),
             step: CONNECT,
             detection: Detection::Looking,

@@ -1310,7 +1310,7 @@ pub(crate) fn check_at(address: &str, deployed: bool) -> Result<Ran, Stop> {
     })
 }
 
-fn verify_version(actual: Option<&str>, expected: &str) -> Result<(), Stop> {
+pub(crate) fn verify_version(actual: Option<&str>, expected: &str) -> Result<(), Stop> {
     if actual.map(|v| v.strip_prefix('v').unwrap_or(v)) != Some(expected) {
         return Err(Stop::new(
             "The new Hub version could not be confirmed",
