@@ -208,15 +208,35 @@ impl Backend {
         address: &str,
         serial: &str,
         expected_model: &str,
+        owner: Option<(std::path::PathBuf, std::path::PathBuf)>,
     ) -> Result<LanStock, LanProbeError> {
         use hng_core::hub::stock_export::lan::Selection;
+        use hng_core::hub::unit_id::UnitId;
 
-        let selection = Selection::new(address, serial, expected_model).ok_or_else(|| {
+        let invalid = || {
             LanProbeError::new(
-                "Check the Hub details",
-                "Use a private IPv4 address and the factory serial with 14 digits, a hyphen and 6 digits.",
-            )
-        })?;
+            "Check the Hub details",
+            "Use a private IPv4 address. A manual serial must have 14 digits, a hyphen and 6 digits.",
+        )
+        };
+        let ip = address
+            .trim()
+            .parse::<std::net::Ipv4Addr>()
+            .ok()
+            .filter(std::net::Ipv4Addr::is_private)
+            .ok_or_else(invalid)?;
+        let host = hng_core::net::Host::parse(&ip.to_string()).map_err(|_| invalid())?;
+        let selection = if serial.trim().is_empty() && expected_model == "pro-2400" {
+            let unit = if self == Self::Simulated {
+                UnitId::from_serial("00000000000000-000002").unwrap()
+            } else {
+                trusted_lan_unit(&host, owner)?
+            };
+            Selection::with_unit(address, unit, expected_model)
+        } else {
+            Selection::new(address, serial, expected_model)
+        }
+        .ok_or_else(invalid)?;
 
         if self == Self::Simulated {
             let expected = match expected_model {
@@ -250,8 +270,6 @@ impl Backend {
             });
         }
 
-        let host = hng_core::net::Host::parse(&selection.ip().to_string())
-            .map_err(|e| LanProbeError::new("Invalid Hub address", e.to_string()))?;
         if let Ok(found) = status::over_network(&host) {
             if found.system == System::HarmonyNg {
                 return Err(LanProbeError::new(
@@ -268,6 +286,28 @@ impl Backend {
         })?;
         verify_lan_probe(selection, probe)
     }
+}
+
+fn trusted_lan_unit(
+    host: &hng_core::net::Host,
+    owner: Option<(std::path::PathBuf, std::path::PathBuf)>,
+) -> Result<hng_core::hub::unit_id::UnitId, LanProbeError> {
+    let missing = || LanProbeError::new(
+        "Could not read the factory serial",
+        "Check your owner files or enter the factory serial from your records.",
+    );
+    let (key, hosts) = owner.ok_or_else(missing)?;
+    #[cfg(desktop_owner)]
+    let mut session = crate::install::selected_ssh(key, hosts)
+        .map_err(|_| missing())?
+        .connect_existing(host)
+        .map_err(|_| missing())?;
+    #[cfg(not(desktop_owner))]
+    let mut session =
+        hng_core::hub_ssh::Session::connect_trusted(host, &key, &hosts).map_err(|_| missing())?;
+    hng_core::hub::unit_id::UnitId::from_lan_session(&mut session)
+        .map_err(|_| missing())?
+        .ok_or_else(missing)
 }
 
 pub fn verify_lan_probe(
@@ -403,28 +443,40 @@ mod tests {
     #[test]
     fn simulated_lan_probe_supports_standard_and_pro_2400() {
         let std_hub = Backend::Simulated
-            .probe_stock_lan("192.168.1.50", "00000000000000-000001", "standard")
+            .probe_stock_lan("192.168.1.50", "00000000000000-000001", "standard", None)
             .unwrap();
         assert_eq!(std_hub.model, "Standard Hub");
         assert_eq!(std_hub.skin, "106");
 
         let pro_hub = Backend::Simulated
-            .probe_stock_lan("192.168.1.51", "00000000000000-000002", "pro-2400")
+            .probe_stock_lan("192.168.1.51", "00000000000000-000002", "pro-2400", None)
             .unwrap();
         assert_eq!(pro_hub.model, "Pro 2400");
         assert_eq!(pro_hub.skin, "115");
+        let automatic = Backend::Simulated
+            .probe_stock_lan("192.168.1.51", "", "pro-2400", None)
+            .unwrap();
+        assert_eq!(automatic, pro_hub);
+        for address in ["192.168.1.50", "8.8.8.8", "127.0.0.1"] {
+            assert!(Backend::Simulated
+                .probe_stock_lan(address, "", "pro-2400", None)
+                .is_err());
+        }
+        assert!(Backend::Simulated
+            .probe_stock_lan("192.168.1.51", "bad", "pro-2400", None)
+            .is_err());
     }
 
     #[test]
     fn lan_probe_rejects_bad_inputs_and_mismatches() {
         assert!(Backend::Simulated
-            .probe_stock_lan("8.8.8.8", "00000000000000-000001", "standard")
+            .probe_stock_lan("8.8.8.8", "00000000000000-000001", "standard", None)
             .is_err());
         assert!(Backend::Simulated
-            .probe_stock_lan("192.168.1.50", "bad", "standard")
+            .probe_stock_lan("192.168.1.50", "bad", "standard", None)
             .is_err());
         assert!(Backend::Simulated
-            .probe_stock_lan("192.168.1.50", "00000000000000-999999", "standard")
+            .probe_stock_lan("192.168.1.50", "00000000000000-999999", "standard", None)
             .is_err());
 
         let sel = Selection::new("192.168.1.50", "00000000000000-000001", "standard").unwrap();

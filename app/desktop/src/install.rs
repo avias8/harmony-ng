@@ -592,7 +592,12 @@ impl Target {
 
     fn verify_session(&self, remote: &mut dyn ssh::Remote) -> Result<(), Stop> {
         let expected = self.unit()?;
-        if UnitId::from_session(remote).map_err(|e| ssh_stop(&e))? != Some(expected) {
+        let found = if self.is_lan() && self.lan_model == Some("Pro 2400") {
+            UnitId::from_lan_session(remote)
+        } else {
+            UnitId::from_session(remote)
+        };
+        if found.map_err(|e| ssh_stop(&e))? != Some(expected) {
             return Err(identity_stop());
         }
         Ok(())

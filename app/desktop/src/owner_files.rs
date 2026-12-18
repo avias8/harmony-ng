@@ -234,6 +234,9 @@ impl Setup {
                     return;
                 }
                 view.invalidate_check();
+                if view.lan_install.is_some() {
+                    view.lan_stock = None;
+                }
                 if key {
                     view.owner.key = Some(path.clone())
                 } else {

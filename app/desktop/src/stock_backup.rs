@@ -397,6 +397,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     };
     if selection.target.is_lan() {
         let expected = selection.unit()?;
+        if selection.target.lan_model == Some("Pro 2400") {
+            session.bind_stock_lan(expected);
+        }
         if UnitId::from_session(&mut session).map_err(|e| install::ssh_stop(&e))? != Some(expected)
         {
             return Err(install::identity_stop());

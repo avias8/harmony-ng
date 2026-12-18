@@ -175,8 +175,9 @@ def owner_guide(mac=False, target=None):
 Pro 2400 over Ethernet
   Keep your original Python backups. To check a previous settings TAR, copy
   golden_hub_backup.tar or stock_hub_backup_latest.tar beside Harmony-NG Setup.exe.
-  Choose Set up Hub over LAN (Pro 2400). Enter the IPv4 address and
-  factory serial. Check the owner file selections on this computer.
+  Choose Set up Hub over LAN (Pro 2400). Enter the IPv4 address and check
+  the owner files. Leave the serial blank for automatic detection or enter
+  it for an extra check. Setup requires the factory identity and model to match.
   Select Check Pro 2400, Continue, then Verify owner access.
   Go to step 2 below. Keep Ethernet connected throughout. Setup checks the
   archive against the live Hub and saves a fresh copy if it cannot match it.

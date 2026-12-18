@@ -1343,7 +1343,11 @@ impl Setup {
     fn open_lan_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ip = cx.new(|cx| TextField::new("Hub IPv4 address", "192.168.1.50", cx));
         let serial = cx.new(|cx| {
-            TextField::new("Factory serial", "14 digits, hyphen, 6 digits", cx).password()
+            TextField::new("Factory serial", if cfg!(desktop_owner) {
+                "Leave blank to detect a Pro 2400"
+            } else {
+                "14 digits, hyphen, 6 digits"
+            }, cx).password()
         });
         if self.backend == Backend::Simulated {
             ip.update(cx, |f, cx| f.set_text("192.168.1.50", cx));
@@ -1371,19 +1375,37 @@ impl Setup {
         }
         let ip = lan.ip.read(cx).text().to_owned();
         let serial = lan.serial.read(cx).text().to_owned();
+        let field = lan.ip.clone();
+        #[cfg(desktop_owner)]
+        let owner = self.owner.key.clone().zip(self.owner.hosts.clone());
+        #[cfg(not(desktop_owner))]
+        let owner = None;
+        #[cfg(desktop_owner)]
+        let generation = self.owner.generation.clone();
         lan.probing = true;
         lan.error = None;
         self.lan_stock = None;
         let backend = self.backend;
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let requested = (ip.clone(), serial.clone());
             let result = cx
                 .background_executor()
-                .spawn(async move { backend.probe_stock_lan(&ip, &serial, model) })
+                .spawn(async move { backend.probe_stock_lan(&ip, &serial, model, owner) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if let Some(lan) = &mut view.lan_install {
+                    if lan.ip != field { return; }
                     lan.probing = false;
+                    #[cfg(desktop_owner)]
+                    if !std::sync::Arc::ptr_eq(&generation, &view.owner.generation) {
+                        cx.notify();
+                        return;
+                    }
+                    if lan.ip.read(cx).text() != requested.0 || lan.serial.read(cx).text() != requested.1 {
+                        cx.notify();
+                        return;
+                    }
                     match result {
                         Ok(stock) => {
                             lan.error = None;
@@ -1403,7 +1425,12 @@ impl Setup {
 
     fn connect_step(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(lan) = &self.lan_install {
-            let confirmed = self.lan_stock.as_ref();
+            let confirmed = self.lan_stock.as_ref().filter(|stock| {
+                let serial = lan.serial.read(cx).text().trim();
+                lan.ip.read(cx).text().trim() == stock.ip.to_string()
+                    && ((serial.is_empty() && stock.model == "Pro 2400")
+                        || hng_core::hub::unit_id::UnitId::from_serial(serial) == Some(stock.unit))
+            });
             let ready = confirmed.is_some() && !lan.probing && !self.missing_stock_key;
             let mut content = div()
                 .flex()
@@ -1411,7 +1438,9 @@ impl Setup {
                 .gap_3()
                 .child(field_label("Hub IPv4 address"))
                 .child(lan.ip.clone())
-                .child(field_label("Factory serial from your records"))
+                .child(field_label(if cfg!(desktop_owner) {
+                    "Factory serial (optional for Pro 2400)"
+                } else { "Factory serial from your records" }))
                 .child(lan.serial.clone())
                 .child(field_label(
                     "Confirm your Hub model to check it over the network",
@@ -1452,6 +1481,7 @@ impl Setup {
                 let mut rows = vec![
                     ("Model", stock.model.to_owned()),
                     ("Address", stock.ip.to_string()),
+                    ("Factory serial", "Verified".to_owned()),
                 ];
                 if let Some(fw) = &stock.firmware {
                     rows.push(("Firmware", fw.clone()));
@@ -1484,7 +1514,11 @@ impl Setup {
                     HubLook::Idle
                 }),
                 "Connect to your Hub over the network",
-                "For a Harmony Pro 2400 (Ethernet) or a Hub whose USB does not appear. Enter its IPv4 address and factory serial, then confirm your model.",
+                if cfg!(desktop_owner) {
+                    "For a Pro 2400, enter the IP address and choose Check Pro 2400. Setup verifies the serial using your owner files and checks the model."
+                } else {
+                    "For a Harmony Pro 2400 (Ethernet) or a Hub whose USB does not appear. Enter its IPv4 address and factory serial, then confirm your model."
+                },
                 content,
                 footer(
                     Some(

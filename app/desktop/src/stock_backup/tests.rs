@@ -819,7 +819,7 @@ fn lan_install_flow_probes_binds_identity_and_preserves_backup_gate() {
         let lan = v.lan_install.as_ref().unwrap();
         lan.ip.update(cx, |f, cx| f.set_text("192.168.1.51", cx));
         lan.serial
-            .update(cx, |f, cx| f.set_text("00000000000000-000002", cx));
+            .update(cx, |f, cx| f.set_text("", cx));
         v.probe_lan_install("pro-2400", cx);
     })
     .unwrap();
