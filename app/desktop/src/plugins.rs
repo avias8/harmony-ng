@@ -439,6 +439,21 @@ fn remove_plugin(
     Ok(result)
 }
 
+/// A catalog download can target a different platform than the installed bridge.
+fn bridge_notice(entry: &Entry) -> (bool, String) {
+    if let Some(plugin) = entry.installed.as_ref().filter(|_| !entry.can_install()) {
+        if plugin.running {
+            return (false, format!("Matter {} is running. Check pairing to keep an existing home connection.", plugin.version));
+        }
+        let state = if plugin.enabled { "stopped" } else { "disabled" };
+        return (true, format!("Matter {} is installed but {state}. Check pairing for details.", plugin.version));
+    }
+    match text::incompatible(entry) {
+        Some(reason) => (true, reason),
+        None => (false, text::row_line(entry)),
+    }
+}
+
 impl Setup {
     /// Continue the optional setup on the just-installed Hub only.
     pub fn plugins_for(&mut self, address: &str, matter: bool, cx: &mut Context<Self>) {
@@ -466,18 +481,13 @@ impl Setup {
             .enumerate()
             .find(|(_, e)| e.id() == matter::MATTER_ID)
         {
-            let reason = text::incompatible(entry);
-            let available = reason.is_none();
+            let (warning, detail) = bridge_notice(entry);
             content = content.child(notice_card(
-                if available {
-                    theme::primary()
-                } else {
-                    theme::warning()
-                },
+                if warning { theme::warning() } else { theme::primary() },
                 "Matter bridge",
-                reason.unwrap_or_else(|| text::row_line(entry)),
+                detail,
             ));
-            if available && entry.can_install() {
+            if entry.can_install() {
                 label = if entry.installed.is_some() {
                     "Update Matter"
                 } else {
@@ -2881,6 +2891,27 @@ pub(crate) mod sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_matter_status_is_independent_of_the_catalog_download() {
+        let hub: OnHub = serde_json::from_value(serde_json::json!({
+            "platform":"v4-time64", "ipv6_available":true, "plugins":[{
+                "id":"harmony-matter","name":"Matter","version":"0.3.1",
+                "compatible":true,"enabled":true,"running":true
+            }]
+        })).unwrap();
+        let mut entry = plugins::release_library(Vec::new(), &hub).into_iter()
+            .find(|e| e.id() == matter::MATTER_ID).unwrap();
+        assert!(!entry.can_install());
+        assert!(text::incompatible(&entry).is_some());
+        let (warning, detail) = bridge_notice(&entry);
+        assert!(!warning && detail.contains("running"));
+        entry.installed.as_mut().unwrap().running = false;
+        assert!(bridge_notice(&entry).0);
+        entry.installed = None;
+        assert!(bridge_notice(&entry).0);
+        assert!(!entry.can_install());
+    }
 
     #[test]
     fn setup_rechecks_storage_and_keeps_ram_advisory() {
