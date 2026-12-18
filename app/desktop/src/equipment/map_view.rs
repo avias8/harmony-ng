@@ -120,6 +120,7 @@ impl Panel {
         }
         // Each key's centre and size on a photo, or on the drawing if the plugin has no layout.
         type Spot = (&'static str, f32, f32, f32, f32);
+        #[cfg(remote_photos)]
         let spread = |keys: &[(&'static str, u16, u16)]| -> Vec<Spot> {
             keys.iter()
                 .map(|&(key, x, y)| {

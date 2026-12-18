@@ -185,7 +185,7 @@ mod tests {
             payload.chunks["f2.1"],
             key.line()
                 .bytes()
-                .chain([b'\n'])
+                .chain(*b"\n")
                 .map(|b| format!("{b:02x}"))
                 .collect::<String>()
         );
