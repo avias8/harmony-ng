@@ -37,6 +37,7 @@ pub mod stock_setup;
 pub mod system;
 pub mod unit_id;
 pub mod update_icons;
+pub mod update_plugins;
 pub mod wifi;
 
 pub use discover::{discover, DiscoveredHub, Discovery, SERVICE_TYPE};

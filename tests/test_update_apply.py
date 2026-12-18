@@ -621,6 +621,21 @@ class UpdateApply(unittest.TestCase):
         # blinking until the restarted hub_daemon sets the light again
         self.assertEqual((self.root / "sys_led").read_text().strip(), "15")
 
+    def test_bridge_flash_shortfall_with_matter_sized_program(self):
+        """Reproduce a 4.0.5 Hub after rootfs staging. Only the room estimate is fixed."""
+        prog = self.plugin_setup(kb=2120)
+        text = self.script.read_text()
+        self.assertIn("room_need_kb() {", text)
+        self.script.write_text(text.replace(
+            "room_need_kb() {", 'room_need_kb() {\n  if [ "$2" = data ]; then echo 1944; return 0; fi', 1))
+        result = self.run_apply(data_budget=self.data_used() + 1288 * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("the program of plugin big waits in RAM", result.stdout)
+        self.assert_new_installed()
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertEqual((self.data / "plugin-data/big/kv").read_text(), "fabric keys\n")
+        self.assertFalse((self.data / "ota_plugins_moved").exists())
+
     def test_plugin_stays_when_ram_is_short(self):
         """Too little RAM to hold the program: nothing moves, the refusal names the plugin, and the
         light goes back to the led_mode colour (red)"""
