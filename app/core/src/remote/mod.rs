@@ -175,13 +175,6 @@ pub fn run(
     action: &str,
     target: &str,
 ) -> Result<Handset, String> {
-pub fn run(
-    folder: &Path,
-    version: &str,
-    pins_json: Option<&str>,
-    action: &str,
-    target: &str,
-) -> Result<Handset, String> {
     if action == "kernel6" {
         return kernel6(folder, version, pins_json, target, &mut |_| {}).map_err(|e| e.code);
     }
@@ -288,7 +281,7 @@ pub fn kernel6_check(
     pins_json: Option<&str>,
 ) -> Result<Kernel6Check, Kernel6Error> {
     let (bundle, files) = kernel6_bundle(folder, version, pins_json)?;
-    let mut session = usb_session()?;
+    let (mut session, _) = usb_session("")?;
     let (model, token, release) = identify_for(&mut session, &bundle)?;
     let mode = system::plan(&mut session, &files)?;
     Ok(Kernel6Check {
@@ -299,15 +292,17 @@ pub fn kernel6_check(
     })
 }
 
-fn usb_session() -> Result<Session, Kernel6Error> {
+fn usb_session(target: &str) -> Result<(Session, Vec<PathBuf>), Kernel6Error> {
     if !matches!(usb_net::detect_usb_state()?, UsbLinkState::Ethernet { .. }) {
         usb_net::verify_usb_ethernet()?;
     }
+    let keys = owner_keys(None, target)?;
     // Only a remote this computer already knows: the switch is for one with Harmony-NG on it.
-    Ok(connect(true).map_err(|code| match code {
+    let (session, _) = connect(true, &keys).map_err(|code| match code {
         "unrecorded" => "owner",
         other => other,
-    })?)
+    })?;
+    Ok((session, keys))
 }
 
 /// The model, unit and kernel, the factory record read with a BusyBox that runs on that kernel.
@@ -349,7 +344,7 @@ pub fn kernel6(
     }
     progress(Kernel6Stage::Checking);
     let (bundle, files) = kernel6_bundle(folder, version, pins_json)?;
-    let mut session = usb_session()?;
+    let (mut session, keys) = usb_session(target)?;
     let (model, token, release) = identify_for(&mut session, &bundle)?;
     if token != target {
         return Err("changed".into());
@@ -371,7 +366,7 @@ pub fn kernel6(
     }
 
     let mut reconnect = || -> Option<Box<dyn Remote>> {
-        let session = connect(true).ok()?;
+        let (session, _) = connect(true, &keys).ok()?;
         Some(Box::new(session))
     };
     let installed = system::install(
@@ -385,7 +380,7 @@ pub fn kernel6(
     drop(session);
 
     progress(Kernel6Stage::Deploying);
-    let mut session = connect(true).map_err(Kernel6Error::code)?;
+    let (mut session, _) = connect(true, &keys).map_err(Kernel6Error::code)?;
     let bb = fs::read(bundle.busybox()).map_err(|_| "bundle")?;
     if identify_remote(&mut session, &bb)? != (model.clone(), token.clone()) {
         return Err("changed".into());
@@ -401,7 +396,7 @@ pub fn kernel6(
         deploy::md5_hex(&fs::read(bundle.dir.join("bin/remote_sync")).map_err(|_| "bundle")?);
     for _ in 0..30 {
         std::thread::sleep(Duration::from_secs(3));
-        let Ok(mut check) = connect(true) else {
+        let Ok((mut check, _)) = connect(true, &keys) else {
             continue;
         };
         if identify_remote(&mut check, &bb).is_ok_and(|id| id != (model.clone(), token.clone())) {

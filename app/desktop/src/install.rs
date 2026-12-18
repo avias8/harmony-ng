@@ -716,7 +716,7 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
                 ),
                 other => Stop::new("Could not open the Hub over LAN", other.to_string()),
             })?;
-        let setup = ssh_setup()?;
+        let setup = ssh_setup_for(target.unit, None)?;
         let mut session = ssh::Session::connect(&host, &setup.key, &setup.known_hosts)
             .map_err(|e| ssh_stop(&e))?;
         target.verify_session(&mut session)?;

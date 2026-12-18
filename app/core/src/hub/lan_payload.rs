@@ -201,7 +201,7 @@ mod tests {
             .split("'''\n")
             .next()
             .unwrap();
-        assert_eq!(STAGER.trim_start_matches('\n'), text);
+        assert_eq!(STAGER.replace("\r\n", "\n").trim_start_matches('\n'), text);
         assert!(stager("/data/test_stage").contains("local STAGE = \"/data/test_stage\""));
         for command in COMMANDS {
             assert!(
