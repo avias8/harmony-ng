@@ -57,6 +57,25 @@ class TestCompanionPage(unittest.TestCase):
         with self.assertRaises(ValueError):
             page.render(html, tag, "0.50.0")
 
+    def test_unified_release_outranks_its_previews(self):
+        def unified(tag):
+            release = preview(1, tag_name=tag)
+            release["assets"].append(dict(release["assets"][0], name="Linux-Companion-SHA256SUMS.txt"))
+            return release
+
+        items = [unified("harmony-ng-0.63.0-preview.4"), unified("harmony-ng-0.63.0"),
+                 unified("harmony-ng-0.62.0"), unified("harmony-ng-0.63.0.1")]
+        selected, _ = page.select_preview(items)
+        self.assertEqual(selected, "harmony-ng-0.63.0")
+        html = page.render(page.PAGE.read_text(), selected, "0.63.0")
+        self.assertIn("Linux release ", html)
+        self.assertIn("/harmony-ng-0.63.0/Linux-Companion-SHA256SUMS.txt", html)
+        self.assertNotIn("preview.1", html)
+        again = page.render(html, "harmony-ng-0.63.0-preview.5", "0.63.0")
+        self.assertIn("Linux preview 5 ", again)
+        with self.assertRaises(ValueError):
+            page.select_preview([unified("harmony-ng-0.63.0")], "harmony-ng-0.64.0-preview.1")
+
     def test_checksum_file_and_every_download_must_match(self):
         _, assets = page.select_preview([preview(3)])
         rows = []

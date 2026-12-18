@@ -11,7 +11,7 @@ deb="$out/harmony-ng-desktop-$(dpkg --print-architecture).deb"
 dpkg-deb --extract "$deb" deb
 test "$(dpkg-deb --field "$deb" Architecture)" = "$(dpkg --print-architecture)"
 version=$(dpkg-deb --field "$deb" Version)
-dpkg --compare-versions "$version" ge '0.62.0~'
+dpkg --compare-versions "$version" ge '0.63.0~'
 dpkg --compare-versions "$version" lt '0.62.1'
 depends=$(dpkg-deb --field "$deb" Depends)
 if grep -Eq 'openssh-client|iproute2|python' <<<"$depends"; then
