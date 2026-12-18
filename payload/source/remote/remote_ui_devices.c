@@ -269,8 +269,15 @@ void render_devices_screen(void) {
                             icon_key, sizeof(icon_key), &icon_id, &w_enum, &icon_only, &confirm);
         (void)bidx; (void)atype; (void)confirm;
 
-        if (confirming) ui_confirm_key(x, y, w, h);
-        else ui_cell(x, y, w, h, is_sel, ui_pressed(x, y, w, h));
+        if (g_theme.flat_rows && !confirming) {
+            fb_fill_rect(x, y + h - 1, w, 1, RGB_DIVIDER);
+            if (is_sel && (g_physical_nav_enabled || !g_touch_enabled))
+                fb_draw_rect(x, y, w, h, border);
+        } else if (confirming) {
+            ui_confirm_key(x, y, w, h);
+        } else {
+            ui_cell(x, y, w, h, is_sel, ui_pressed(x, y, w, h));
+        }
 
         char btn_icon_path[128] = {0};
         bool has_btn_icon = resolve_button_icon_id(icon_id, btn_icon_path, sizeof(btn_icon_path)) ||
@@ -281,6 +288,13 @@ void render_devices_screen(void) {
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
+        if(g_theme.flat_rows && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
+            char fit[64];
+            if(!confirming && has_btn_icon)blit_png_file(x+w-28,y+(h-22)/2,22,22,btn_icon_path);
+            fb_draw_text_aa(x+5,y+(h-g_font_title.height)/2,
+                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+            continue;
+        }
         if (!confirming && icon_only && has_btn_icon) {
             int isz = h - 12;
             if (isz > 28) isz = 28;
@@ -617,6 +631,7 @@ ui_view_t device_browser_parent(void) {
 }
 
 void open_device_browser(void) {
+    ui_clear_activity_confirm();
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = -1;
     g_browse_sel = 0;
@@ -743,6 +758,7 @@ void render_device_list(bool preview) {
     render_scroll_thumb(&g, scroll);
 }
 
+/* Render the device list, or the browsed device's heading and commands */
 void render_device_browser_view(void) {
     if (g_browse_dev >= g_rf_device_count) g_browse_dev = -1;
     int start_y = browser_list_y();
@@ -756,6 +772,8 @@ void render_device_browser_view(void) {
         render_device_list(false);
         return;
     }
+    if (g_theme.flat_rows && total > 0)
+        fb_fill_rect(0, UI_CONTENT_Y, FB_WIDTH, ui_content_bottom() - UI_CONTENT_Y, 0xef7d);
     int width = FB_WIDTH;
     if (can_pair()) {
         int w = pair_width(), x = FB_WIDTH - 8 - w;
