@@ -19,7 +19,7 @@ ROOT = DESKTOP.parents[1]
 sys.path.insert(0, str(DESKTOP / "scripts"))
 import upgrade_runtime as runtime
 
-RUNTIME_SHA256 = "f830bb1ca2957068af65081aa2df86eef1bd3931f4d5e95a5eeee4d9abd7e516"
+RUNTIME_SHA256 = "634695a711dd3b6631ff89949b11971f04b725103313887b3fe289a7ff73843b"
 NAMES = ("harmony-ng-setup", "harmony-ng-companion")
 VERSION = runtime.setup.VERSION + "~preview1-1"
 RULE = "70-harmony-ng.rules"
