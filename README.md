@@ -32,7 +32,7 @@ Use **Setup** for backups and installation. Use **Companion** for everyday contr
 
 Read the [Setup requirements and USB warnings](#desktop-setup) and [end-to-end walkthrough](docs/DESKTOP_SETUP_GUIDE.md) before installing. Windows Setup **0.63.0 build 18**, Mac Setup **0.63.0 build 18**, and Linux Setup **0.63.0~preview1-1** (`x86_64` & `ARM64`) are pure-Rust unified end-to-end builds supporting stock Logitech Hubs over USB or LAN/Ethernet (detection, optional stock firmware updates, 2.4 GHz Wi-Fi setup, automatic USB SSH enablement, verified `/cache` & `/data` backup with checkpoint pause, Linux 6.18 switch, and Harmony-NG deployment), plus upgrades and management for existing Harmony-NG Hubs. Mac Setup and both Mac Companion 0.63.0 builds are universal, Developer ID signed and **notarized by Apple**. Setup installs Hub firmware 4.0.5; then update the Hub to the current **[4.1.2](https://github.com/avias8/harmony-ng/releases/tag/hub-v4.1.2)** from its web page ([step 7](docs/DESKTOP_SETUP_GUIDE.md#7-update-the-hub-to-408)). A **Harmony Pro 2400** Hub (or a Hub whose USB won't enumerate) can be installed over Ethernet/LAN from inside Setup ([guide](docs/FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet)).
 
-[Upstream convergence tracker](#upstream-convergence-tracker-iranlharmony-ngmain) · [Mac and Apple release checklist](to-do.md)
+[Upstream convergence tracker](#upstream-convergence-tracker-iranlharmony-ngmain) · [Fork to-do](to-do.md)
 
 <p align="center">
   <img src=".github/images/iphone-activities.png" width="18%" alt="iPhone activity grid with Watch Apple TV active">
@@ -46,148 +46,111 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 ## Upstream Convergence Tracker (`iranl/harmony-ng:main`)
 
 > [!NOTE]
-> **Upstream snapshot · 15 December 2026**
+> **Snapshot · 18 December 2026**
 >
-> Fork main includes [`iranl/harmony-ng` through `42d05c93`](https://github.com/iranl/harmony-ng/commit/42d05c93) (roadmap 0.66), including our merged low-space plugin staging PR ([#561](https://github.com/iranl/harmony-ng/pull/561)) and the physical-Hub-verified UTF-8 boundary fix ([#592](https://github.com/iranl/harmony-ng/pull/592)). The [upstream roadmap](docs/ROADMAP.md) is at 0.66. The downloadable fork builds are **0.63.0**.
+> - Fork `main` ([`9ca721d9`](https://github.com/avias8/harmony-ng/commit/9ca721d9)) includes [`iranl/harmony-ng` through `174bc3bb`](https://github.com/iranl/harmony-ng/commit/174bc3bb). Upstream `main` is 27 commits further on ([`d5cfac1f`](https://github.com/iranl/harmony-ng/commit/d5cfac1f), [roadmap](https://github.com/iranl/harmony-ng/blob/main/docs/ROADMAP.md) 0.115). [Compare the branches](https://github.com/iranl/harmony-ng/compare/main...avias8:main).
+> - Fork Hubs run firmware **4.1.2** (Linux 6.18, `v4-time64`). Upstream's newest release is **v4.0.0**, a pre-release on its beta feed only.
+> - **34** of our upstream pull requests are merged, **8** are open and 13 were closed without merging (#565–#569, #571–#576, #600 and #698: moved to org repositories or superseded). [All our upstream PRs](https://github.com/iranl/harmony-ng/pulls?q=is%3Apr+author%3Aavias8).
 >
-> [Compare the current branches](https://github.com/iranl/harmony-ng/compare/main...avias8:main) to check for newer commits.
->
-> - **Transition point (2026-12-14 — Roadmap 5.17 Pure-Rust Device Tools)**: Desktop Setup no longer bundles a PyInstaller Python helper (`hng-remote`) or calls external `ssh`, `scp`, `ssh-keygen`, or `ip` (`iproute2`) binaries. Touchscreen rooting, USB Ethernet/route verification, stock backups, and runtime deployment now execute in-process in pure Rust inside [`app/core/src/remote`](app/core/src/remote/mod.rs) against a pinned `Remote files/` payload ([`assets/remote-files.json`](app/desktop/assets/remote-files.json)), and the Linux `.deb` drops `openssh-client` and `iproute2`.
-> - **Objective**: Land fork capabilities upstream in ordered waves until `iranl/harmony-ng:main` can completely take over Hub firmware, OTA feeds, plugin registries, and native clients—retiring the hard fork without stranding deployed Hubs.
+> **The goal**: no fork-specific Hub or remote firmware. Fork Hubs and Setup take upstream's own releases, upstream maintains the touchscreen remote firmware, and this repository keeps only what upstream doesn't want (the native apps move to [`Harmony-NG/harmony-ng-apps`](https://github.com/Harmony-NG/harmony-ng-apps)).
 
-### Major Deviation Status
+The tracker has three parts:
 
-| Area | Status | Key Fork Deviations | Upstream Readiness |
+1. [Switch fork Hubs to upstream's firmware](#1-switch-fork-hubs-to-upstreams-firmware): what has to land upstream before our Hubs and Setup can point at `iranl/harmony-ng` releases.
+2. [Hand the remote firmware to upstream](#2-hand-the-remote-firmware-to-upstream): what stands between our touchscreen remote code and upstream's.
+3. [Our own to-do](to-do.md): tests, releases and fixes owed in this repository.
+
+### Open upstream pull requests
+
+| PR | State | What it does | Part |
 | --- | --- | --- | --- |
-| **1. Networking (IPv4, IPv6 & LAN Discovery)** | 🟢 Ready | Kernel `CONFIG_IPV6=m` matches upstream; fork adds `plugin_mgr_ipv6_available()`, Hub-side mDNS (`net_discover.c`), `mem_total_kb`/`ram_mb` reporting, and `AUTOFILL_HOST` guard in `Host::parse` | Clean PRs; additive fields degrade cleanly on `4.0.x` Hubs |
-| **2. Token Auth, AutoFill & SSH Recovery** | 🟡 PR-Ready | Unified `1–63` `[A-Za-z0-9_.@+-]` usernames across C firmware, `hub_user.sh`, Rust, Swift, Web & Android; `/api/auth/me` `lifecycle`; `app/hub-account` vaults; `hng hub reset-auth` & Setup SSH reset; placeholder AASA `harmony-ng.downwithmusk.ca` | Firmware/UI changes PR-ready; replace AASA domain when upstream hosts one |
-| **3. Host Backup, Install & Migration Tooling** | 🟢 Ready | Pure-Rust Hub + touchscreen device tools in `app/core` (zero Python/PyInstaller/OpenSSH/`iproute2`), `backup_stock*.py`, `--start-fresh` / `--import-stock-setup`, offline icon extraction, `daemon_transaction.sh`, and `hng` CLI | Meets Roadmap 5.17 (pure-Rust device tools); ready as independent upstream PRs |
-| **4. Remote Firmware, RF Protocol & Bluetooth** | 🟡 Interoperable | Capability-gated RF opcodes `0x37`–`0x3B` (`rf_btpair`, `rf_netpair`, `rf_config_push`, `rf_keymap`), `device_layouts`, touchscreen BT/net pairing & i18n, `bt_bdr.c`, PS3 host/key fixes | Wire-compatible with older peers; needs firmware & remote PR batch for full parity |
-| **5. Plugin Library, Runtime & Network Pairing** | 🟠 Blocked | Transactional low-space staging (`plugin_stage.h`), versioned migrations (`plugin_migration.h`), activity-scoped connect, `/api/pair-session`, `ps3-bd-remote`, shared `web-shared/` UI, and `avias8` plugin repo pins | Blocked on upstreaming `/api/pair-session` + staging APIs and publishing plugins under `iranl/harmony-ng-plugins` |
-| **6. Native Clients (Desktop, Android, Apple & MCP)** | 🟡 Split | Unified Setup `hub-account` login across Windows/macOS/Linux, Companion (`app/desktop`, `app/gpui-ios`, `app/gpui-android` Android/Quest 3, macOS, tvOS, watchOS, visionOS), `app/apple-shared`, and `hng-mcp` | Control apps work against upstream `4.0.x` Hubs; **#314** proposes Svelte+Tauri in main repo, dedicated native SwiftUI Apple org repo, and separate Pebble/MCP repos |
-| **7. OTA Feeds, Signing Keys & Fork Identity** | 🔴 Final Cutover | Single `avias8` Ed25519 key in `ota_keys.h`, disabled dev keys, `hub-v*` / `desktop-setup-*` tags, and active `iranl → avias8` OTA URL rewrite in `ota_source.h`, `update.sh`, and `update_source.js` | Must happen **last** via an `avias8`-signed transition release |
+| [#742](https://github.com/iranl/harmony-ng/pull/742) | Ready, held for v4.1 | Touchscreen UI refresh: pages follow a swipe, page titles in the status bar, Aurora/Dusk/Tide colour themes. Carries most of our remote UI work. | 2 |
+| [#749](https://github.com/iranl/harmony-ng/pull/749) | Ready for review | Web UI: Linux 6.18 switch guidance for remotes whose RF slot reports `needs_kernel6`. | 2 |
+| [#794](https://github.com/iranl/harmony-ng/pull/794) | Draft | `hng hub status --usb`: read a Hub's state over USB (first slice of the Rust device tools, roadmap 5.17). Goes ready after a run on a stock and a Harmony-NG Hub. | 1 |
+| [#740](https://github.com/iranl/harmony-ng/pull/740) | Draft | Hubitat's Harmony driver over the Logitech protocol (port 8088). | 1 |
+| [#735](https://github.com/iranl/harmony-ng/pull/735) | Draft | Pick a device's input from its menu when an activity starts. | 1 |
+| [#694](https://github.com/iranl/harmony-ng/pull/694) | Draft | Svelte IR command editor: import ReadyWare JSON. | 1 |
+| [#563](https://github.com/iranl/harmony-ng/pull/563) | Draft | Versioned corrections for plugin device settings (evaluator and tests). | 1 |
+| [#535](https://github.com/iranl/harmony-ng/pull/535) | Draft, on hold | Read-only plugin resource planning in `hng-core`. | 1 |
 
-### Upstream Takeover Checklist
+> [!IMPORTANT]
+> **Upstream's rules for these PRs**: drafts aren't reviewed, so mark a PR ready when it's done. Answer review feedback in a separate comment that says how each point was handled. Say what was tested on hardware. Device specifics belong in plugins, and pairing doesn't belong on the remotes (maintainer feedback on [#437](https://github.com/iranl/harmony-ng/pull/437)).
 
-**How to read the screenshots.** These examples show the fork with sample data. The checkboxes track upstream work. The touchscreen images use the firmware’s own renderer with simulated Hub responses. Select any image to see it at full size.
+### 1. Switch fork Hubs to upstream's firmware
 
-[Bluetooth status](#fork-bluetooth) · [Setup and RAM](#fork-setup) · [Handset pairing](#fork-pairing) · [Plugin libraries](#fork-plugins) · [TV and Watch controls](#fork-controls) · [Updates](#fork-updates)
+Today every fork Hub follows `avias8/harmony-ng` OTA feeds signed with the fork key. To point them at upstream, upstream needs a release our Hubs will accept, the fork-only Hub features people use must be upstream (or in plugins, or dropped), and a last fork release hands the Hubs over.
 
-#### Open upstream pull requests · 15 December 2026
+**Already upstream**
 
-| PR | State | Scope and next step | Wave |
-| --- | --- | --- | --- |
-| [#535](https://github.com/iranl/harmony-ng/pull/535) | On hold | Plugin resource planning. Maintainers proposed starting in `app/ui`; the TypeScript marketplace fit-hint slice is now open as [#601](https://github.com/iranl/harmony-ng/pull/601). | 3 |
-| [#562](https://github.com/iranl/harmony-ng/pull/562) | Ready for review | Pin a marketplace update to one release and reject ambiguous sources (rebased onto post-#561 `main`). | 3 |
-| [#563](https://github.com/iranl/harmony-ng/pull/563) → [#564](https://github.com/iranl/harmony-ng/pull/564) | Drafts based on #562 | Validate settings corrections and confirm the new executable starts. | 3 |
-| [#565](https://github.com/iranl/harmony-ng/pull/565) → [#566](https://github.com/iranl/harmony-ng/pull/566) | On hold with #535 | Plugin manifest checks and resource measurements in `hng-core`. | 3 |
-| [#567](https://github.com/iranl/harmony-ng/pull/567) → [#568](https://github.com/iranl/harmony-ng/pull/568) → [#569](https://github.com/iranl/harmony-ng/pull/569) | On hold with #535 | Desktop inventory, visual catalog and Pebble setup previews. | 4 |
-| [#571](https://github.com/iranl/harmony-ng/pull/571) | Draft | Web plugin library and network pairing. Depends on #561–#564, Hub account and RAM reporting, and `/api/pair-session`. | 4 |
-| [#572](https://github.com/iranl/harmony-ng/pull/572) | Draft (splitting) | Svelte shell hooks & Tauri wiring held for #314 (pieces superseded by #514 to be dropped; `HubHttpClient` slice split into [#608](https://github.com/iranl/harmony-ng/pull/608)). | 4 |
-| [#573](https://github.com/iranl/harmony-ng/pull/573) | Draft | Android plugin library, pairing and launcher. Depends on #529, #571 and Hub support. | 4 |
-| [#574](https://github.com/iranl/harmony-ng/pull/574) | Draft | Desktop, iOS & Android/Quest GPUI clients (`app/gpui-android` + pure-Rust touchscreen remote port in `hng-core`). Per #314, `hng-core` device flows are wanted as small `#547` PRs (using upstream `OTA_RELEASE_PUBKEYS` and project IDs). | 4 |
-| [#575](https://github.com/iranl/harmony-ng/pull/575) | Draft | AppleHubKit and SwiftUI clients (synced with Mac Companion Apple TV/Matter setup and Watch/tvOS plugin status). Standalone Swift package split into [#600](https://github.com/iranl/harmony-ng/pull/600); Apple org-repo & AutoFill domain tracked in [#314](https://github.com/iranl/harmony-ng/discussions/314) & [#584](https://github.com/iranl/harmony-ng/discussions/584). | 4 |
-| [#576](https://github.com/iranl/harmony-ng/pull/576) | Draft | Pebble Companion for seven watch platforms (proposed as its own org repo in #314). | 4 |
-| [#577](https://github.com/iranl/harmony-ng/pull/577) | Draft | Local MCP server for Hub clients (proposed as its own org repo in #314). | 4 |
-| [#593](https://github.com/iranl/harmony-ng/pull/593) | Ready for review | `root_hub_usb`: report a refused Wi-Fi write clearly when the Hub could not join. | 1 |
-| [#594](https://github.com/iranl/harmony-ng/pull/594) | Ready for review | `restore_stock`: treat a reboot that drops the SSH session as expected, not a failure. | 1 |
-| [#595](https://github.com/iranl/harmony-ng/pull/595) | Ready for review | `deploy_hub`: `--start-fresh` leaves a second-hand Hub's old Logitech setup out. | 1 |
-| [#596](https://github.com/iranl/harmony-ng/pull/596) | Ready for review | `tools`: build the offline icon archive from a rooted remote's backup. | 1 |
-| [#597](https://github.com/iranl/harmony-ng/pull/597) | Ready for review | `auth`: `GET /api/auth/me` reports session and token lifecycle policy. | 1 |
-| [#598](https://github.com/iranl/harmony-ng/pull/598) | Ready for review | `status, mdns`: report Hub RAM total and 32/64 MB class. | 1 |
-| [#599](https://github.com/iranl/harmony-ng/pull/599) | Ready for review | `auth`: unified `1–63` `[A-Za-z0-9_.@+-]` username rule on the Hub and in every client. | 1 |
-| [#600](https://github.com/iranl/harmony-ng/pull/600) | Draft | Standalone Swift 6 `AppleHubKit` Hub client package (zero app/signing deps; split from #575 pending #314). | 4 |
-| [#601](https://github.com/iranl/harmony-ng/pull/601) | Ready for review | `ui`: show non-blocking plugin storage fit hints (`unpacked_bytes + 256 KiB <= storage.free_bytes`) in the marketplace. | 3 |
-| [#608](https://github.com/iranl/harmony-ng/pull/608) | Ready for review | `ui`: clear bearer token on Hub origin change, refuse redirects (`redirect: 'error'`), and add atomic `selectHub()` (split from #572). | 1 |
+- [x] Linux 6.18 kernel with IPv6 as a module ([#438](https://github.com/iranl/harmony-ng/pull/438)) and the PS3 host profile ([#437](https://github.com/iranl/harmony-ng/pull/437)). `build/kernel6/` config matches upstream.
+- [x] One username rule on the Hub and in every client ([#599](https://github.com/iranl/harmony-ng/pull/599)), `GET /api/auth/me` lifecycle ([#597](https://github.com/iranl/harmony-ng/pull/597)) and Hub RAM in status and mDNS ([#598](https://github.com/iranl/harmony-ng/pull/598)).
+- [x] Safe plugin updates: low-space staging ([#561](https://github.com/iranl/harmony-ng/pull/561)), one release per update ([#562](https://github.com/iranl/harmony-ng/pull/562)), wait for the new program to start ([#564](https://github.com/iranl/harmony-ng/pull/564)), storage fit hints ([#601](https://github.com/iranl/harmony-ng/pull/601)).
+- [x] Update and flash fixes: packed translations ([#560](https://github.com/iranl/harmony-ng/pull/560)), shallower OTA flash checks ([#579](https://github.com/iranl/harmony-ng/pull/579)), the web UI kept when the new one can't be unpacked ([#739](https://github.com/iranl/harmony-ng/pull/739)), correct time in Edmonton and four other zones ([#738](https://github.com/iranl/harmony-ng/pull/738)).
+- [x] Host tools: Wi-Fi refusal ([#593](https://github.com/iranl/harmony-ng/pull/593)), `restore_stock` reboot ([#594](https://github.com/iranl/harmony-ng/pull/594)), `--start-fresh` ([#595](https://github.com/iranl/harmony-ng/pull/595)), offline icons ([#596](https://github.com/iranl/harmony-ng/pull/596)), USB HID frames in `hng-core` ([#732](https://github.com/iranl/harmony-ng/pull/732)), MCP server ([#577](https://github.com/iranl/harmony-ng/pull/577)), remote simulator ([#730](https://github.com/iranl/harmony-ng/pull/730)).
+- [x] Svelte web UI: activity tiles ([#498](https://github.com/iranl/harmony-ng/pull/498), [#692](https://github.com/iranl/harmony-ng/pull/692)), key highlight ([#693](https://github.com/iranl/harmony-ng/pull/693)), IR learning formats ([#695](https://github.com/iranl/harmony-ng/pull/695)), keyboard Home ([#696](https://github.com/iranl/harmony-ng/pull/696)), plugin search ([#697](https://github.com/iranl/harmony-ng/pull/697)), Copy over HTTP ([#733](https://github.com/iranl/harmony-ng/pull/733)), token on Hub change ([#608](https://github.com/iranl/harmony-ng/pull/608)).
 
-[Discussion #314](https://github.com/iranl/harmony-ng/discussions/314) is converging (awaiting `@iranl`): `@alexdelprete` and `@Triskae` proposed Svelte 5 + Tauri 2 in `iranl/harmony-ng` (Hub web UI, Desktop + `hng-core` device tools, Android), a dedicated native SwiftUI org repo for all Apple platforms (iPhone, iPad, Watch, Apple TV, Vision Pro), and separate org repos for Pebble and MCP. Project domain and Apple Developer Team ownership for AutoFill are tracked in [Discussion #584](https://github.com/iranl/harmony-ng/discussions/584). The [plugin planning discussion](https://github.com/iranl/harmony-ng/pull/535) explains why `#535` and `#565`–`#569` are on hold.
+**Still needed**
 
-<a name="fork-bluetooth"></a>
-
-#### Wave 0 — Already Converged
-- [x] Sync kernel 6.18 `CONFIG_IPV6=m` and `/data/harmony/ipv6` gating in `build/kernel6/` — merged upstream as [#438](https://github.com/iranl/harmony-ng/pull/438) (`c04dd1ed`, 2026-12-14), including the atomic `ipv6` marker refresh in `plugin_mgr.c`, the `ipv6_available()` check, and `-p 0.0.0.0:22` on every Dropbear start — **Achieves**: zero kernel divergence from `iranl/harmony-ng:main`.
-- [x] Upstream the Hub-side PS3 host profile fix (generic `l2cap_set_security_exempt_handler()` in `btstack.patch`, `ps3_security_exempt()`, LIAC+GIAC, `0000` PIN, and input-agnostic `PS3:<hex>` routing) — merged upstream as [#437](https://github.com/iranl/harmony-ng/pull/437) (`89f911f4`, 2026-12-14) — **Achieves**: a paired PS3 host stays reachable from any input on upstream Hubs.
-- [x] Make i18n checker test run with `file://` URLs on Windows — merged upstream as [#559](https://github.com/iranl/harmony-ng/pull/559) (`e4b450f8`, 2026-12-14).
-- [x] Merge upstream `hng-ssh` ([#550](https://github.com/iranl/harmony-ng/pull/550), `fa9ab0e8`) alongside fork `hub_ssh` in `app/core`, plus upstream Svelte RF mapping ([#540](https://github.com/iranl/harmony-ng/pull/540)), save-bar/snackbar ([#555](https://github.com/iranl/harmony-ng/pull/555)), and remote swipe fixes ([#552](https://github.com/iranl/harmony-ng/pull/552)) — **Achieves**: upstream SSH client sits cleanly beside fork `hub_ssh` while `hub/*` callers migrate incrementally.
-- [x] Show responsive activity tiles on the idle web remote ([#498](https://github.com/iranl/harmony-ng/pull/498)).
-- [x] Document optional plugin `kind` and `unpacked_bytes` fields ([#570](https://github.com/iranl/harmony-ng/pull/570)). A missing size is unknown.
-- [x] Stage low-space plugin updates without removing the installed version — merged upstream as [#561](https://github.com/iranl/harmony-ng/pull/561) (`6cb16642`, 2026-12-15), including hard-link reuse of identical files, JFFS2 overlay-aware 64 KiB batching, `.start-failed` rollback, and leftover recovery — **Achieves**: safe low-space plugin updates upstream, unblocking `#562`–`#564`.
-- [x] Pack translated strings and limit the web cache on smaller Hubs ([#560](https://github.com/iranl/harmony-ng/pull/560)). Reduce shell nesting during OTA flash checks ([#579](https://github.com/iranl/harmony-ng/pull/579)). These changes are merged upstream. A successful OTA and peak memory use on a physical 32 MB Hub still need verification.
-- [x] **Transition point (Roadmap 5.17)**: Port the desktop touchscreen installer and updater from PyInstaller (`hng-remote`) + external `ssh`/`scp`/`ssh-keygen`/`ip` calls into pure Rust in [`app/core/src/remote`](app/core/src/remote/mod.rs), ship pinned `Remote files/` via [`remote-files.json`](app/desktop/assets/remote-files.json), and drop `openssh-client` & `iproute2` from the Linux `.deb` — **Achieves**: both Hub and touchscreen device flows run 100% in-process in Rust with zero external runtime tooling across Windows, macOS, and Linux.
-- [x] Integrate `app/gpui-android` (Android & Quest 3 GPUI proof, standalone regression tests, and shared `app/gpui-ios/src/hub/activities.rs` decoder), `release/mac-apple-pebble-060-rc2` (per-app Mac Keychain vault, Mac Companion Matter/Apple TV setup, Watch/tvOS plugin status), and `tools/stock-diagnostic/` into `main`, retiring 69 merged/superseded branches (down from 99 to 30 active branches: `main`, 4 OTA feeds, and 25 open upstream PR branches with zero orphaned branches) — **Achieves**: one clean consolidated fork `main` with zero stale feature or proof branches.
-- [x] Make clients treat `/api/auth/me` `lifecycle`, mDNS `ram_mb`, `/api/pair-session`, and legacy 31-byte `pat:`/username replies as optional/backward-compatible — **Achieves**: fork Companion and Apple clients already work safely against stock upstream `4.0.x` Hubs.
+- [ ] **A stable upstream release numbered above 4.1.2.** Fork Hubs only take a numerically newer version (`is_version_newer` in `update.sh`) and they are on 4.1.2, while upstream is still at 4.0.0. Until upstream passes 4.1.2 (or the hand-over release accepts a lower upstream number), our Hubs would see upstream as a downgrade. *Upstream's call.*
+- [ ] **Network pairing** (`/api/pair-session` in `pair_session.c`), activity-scoped plugin connections (`plugin_connect.c`), versioned plugin settings (`plugin_config.h`, `plugin_migration.h`) and Hub-side network discovery (`net_discover.c`), about 2,500 lines that only the fork has. The Svelte "Search the network" screen depends on them. The old PR (#571) was closed, so this needs new, smaller PRs. #563 covers the settings corrections.
+- [ ] **Room for updates with plugins installed**: during an update `update.sh` moves plugin programs to RAM when flash is short, with the slow red/green update light (fork PR 40, in 4.1.2, not yet seen on a Hub). Needs an upstream PR.
+- [ ] **Wrong-platform plugins**: let the right build replace a plugin installed for the other platform (fork PR 50, open). Upstream needs the same once all plugins come from one catalog.
+- [ ] **Sony BD remote input** (`bt_bdr.c`, `POST /api/bt-bd-remote`) and the held-key and forget fixes in `bt_remote.c`, as a separate PR or plugin as the maintainer asked. Not opened yet.
+- [ ] **Hubitat** over the Logitech protocol: [#740](https://github.com/iranl/harmony-ng/pull/740) (draft) to finish and mark ready.
+- [ ] **Plugins in one catalog**: publish `apple-tv` 1.1.2, `insignia-fire-tv`, `ps3` and `ps3-bd-remote`, `harmony-matter` and `webman-ps3` in [`Harmony-NG/harmony-ng-plugins`](https://github.com/Harmony-NG/harmony-ng-plugins) (branches are ready, PRs not opened). Then drop the `avias8` URL pins in `fork_format()` / `fork_platform_format()` and `app/plugins/plugins.json`.
+- [ ] **Web UI differences**: the fork serves the Svelte app at `/` (upstream at `/app/` beside the legacy page), plus its plugin type filter, illustrated remote tiles and the network pairing screen. Land #749 and #694, then decide each remaining difference.
+- [ ] **Setup downloads from upstream**: repoint Setup's Hub runtime (`setup-runtime-v4.0.5`) and remote bundle (4.1.2) pins to upstream release assets. Upstream has to publish an installable Hub bundle and a remote bundle with `kernel6/` for this.
+- [ ] **Hand-over release (last)**: one fork-signed OTA whose `ota_keys.h` trusts upstream's `OTA_RELEASE_PUBKEYS`, and whose `ota_source.h`, `update.sh` and `update_source.js` stop rewriting `iranl` feeds to `avias8`. After it, fork Hubs update from upstream like any other Hub.
 
 <p align="center">
-  <a href=".github/images/rollout/watch-bluetooth.png"><img src=".github/images/rollout/watch-bluetooth.png" width="21%" alt="Watch showing a connected PS3 Blu-ray remote and a disconnected handset"></a>
+  <a href=".github/images/rollout/windows-upgrade.png"><img src=".github/images/rollout/windows-upgrade.png" width="49%" alt="Windows Setup preview identifying the avias8 upgrade and backup step"></a>
+  <a href=".github/images/rollout/device-plugins.png"><img src=".github/images/rollout/device-plugins.png" width="21%" alt="iPhone Device plugins showing Apple TV running, a receiver likely to fit and a player needing more space"></a>
 </p>
-<p align="center"><em>The Watch shows Bluetooth connection status. Upstream merged the PS3 host profile. Pairing a physical Blu-ray remote to the Hub is a separate feature in Wave 2.</em></p>
+<p align="center"><em>Setup names the fork as the source of a Hub upgrade, and the plugin library still lists fork-hosted plugins. Both change at the hand-over.</em></p>
 
-<a name="fork-setup"></a>
+### 2. Hand the remote firmware to upstream
 
-#### Wave 1 — Standalone Tooling, Auth Hardening & Networking PRs
-- [ ] Upstream unified username rules (`1–63` `[A-Za-z0-9_.@+-]` across `http_auth.*`, `http_api_*.c`, `hub_user.sh`, Web, and Android) plus additive `GET /api/auth/me` `lifecycle` metadata — **Achieves**: eliminates email-username lockouts across every client and exposes session/PAT policy uniformly.
-- [ ] Upstream `net_discover.c` mDNS helper, additive `mem_total_kb`/`ram_mb` reporting, and `plugin_mgr_ipv6_available()` — **Achieves**: enables pre-install IPv6/RAM checks and Hub-side LAN discovery on upstream firmware.
-- [ ] Upstream host tooling (`backup_stock*.py`, `--start-fresh` / `--import-stock-setup`, offline icon extraction, `daemon_transaction.sh`) and `hng` CLI including `hng hub reset-auth` — **Achieves**: delivers owner backups, clean factory re-deploys, and self-service SSH password recovery directly in upstream.
+The touchscreen remotes (Elite, Ultimate) get their `remote_ui` from the Hub, so they follow whichever firmware the Hub runs. Fork `remote_ui` differs from upstream's by about 5,100 added lines. With [#742](https://github.com/iranl/harmony-ng/pull/742) merged that drops to about 1,700, all in the items below.
 
-<p align="center">
-  <a href=".github/images/rollout/windows-install.png"><img src=".github/images/rollout/windows-install.png" width="53%" alt="Simulated Windows Setup showing the two import choices before installation"></a>
-  <a href=".github/images/rollout/watch-status.png"><img src=".github/images/rollout/watch-status.png" width="22%" alt="Apple Watch showing a connected sample Hub running 4.0.3 with 64 MB RAM"></a>
-</p>
-<p align="center"><em>Windows Setup lets you keep devices and activities or start fresh. On Apple Watch, the connected Hub reports firmware and RAM.</em></p>
+**Already upstream**
 
-<a name="fork-pairing"></a>
+- [x] Fade up at wake and down at sleep instead of the white flash ([#721](https://github.com/iranl/harmony-ng/pull/721)).
+- [x] Touch down latched only on the first press ([#751](https://github.com/iranl/harmony-ng/pull/751)) and the RF status buffer test fix ([#750](https://github.com/iranl/harmony-ng/pull/750)).
+- [x] Linux 6.18 for the screen remotes exists upstream (experimental, installed by hand), with upstream's own fixes since (watchdog, USB DHCP, stale modules). `needs_kernel6` is reported per RF slot on both sides.
 
-#### Wave 2 — Remote Firmware, RF & Bluetooth Parity PRs
-- [ ] Upstream `bt_bdr.c` (`POST /api/bt-bd-remote`) and `bt_remote.c` held-key / forget fixes as a separate PR or plugin (the PS3 host-pairing half already landed in [#437](https://github.com/iranl/harmony-ng/pull/437); the maintainer asked for BD Remote input to stay out of that PR) — **Achieves**: full BD Remote pairing reliability on upstream Hubs.
-- [ ] Upstream capability-gated RF opcodes `0x37`–`0x3B`, `device_layouts`, and touchscreen remote BT/network pairing & localization UIs — **Achieves**: full on-remote pairing and structured device command layouts while keeping older upstream/fork remotes interoperable.
+**Still needed**
+
+- [ ] **Merge [#742](https://github.com/iranl/harmony-ng/pull/742)** (UI refresh, swipe pages, page titles, colour themes). Ready; iranl holds it for v4.1.
+- [ ] **Linux 6.18 guidance in the web UI** for remotes that still need the move: [#749](https://github.com/iranl/harmony-ng/pull/749), ready for review.
+- [ ] **On-remote pairing**: the Bluetooth and network pairing screens (`remote_ui_btpair.c`, `remote_ui_netpair.c`) and RF messages `0x37`, `0x38`, `0x3A`, `0x3B`. Upstream doesn't want pairing on the remotes. *Our call*: drop them from the fork (pairing stays in the web UI and apps), or keep them until upstream has a remote plugin system.
+- [ ] **Device command layouts**: RF message `0x39` (`RF_MSG_DEVICE_CMD_META`), the `pairable` flag and the Hub's `device_layouts`, which group a device's commands on its remote page. Needs an upstream PR, or drop it.
+- [ ] **12-hour clock** option (fork PR 38, open, not in fork `main` yet). Merge here, then offer upstream.
+- [ ] **Moving remotes to Linux 6.18 without a terminal**: the fork does it in Setup (pure Rust, fork PR 35) with the `remote-v4.1.2-kernel6-beta.1` bundle. Upstream still installs by hand. Needs the remote steps in `hng-core` (Rust tools slice 8), a remote bundle with `kernel6/` in upstream releases, and the `remote/setup_remote.py` changes (about 150 lines) upstreamed or dropped.
+- [ ] **Hardware evidence**: one user's Elite moved from stock to Linux 6.18 and remote 4.1.2 on 18 Dec. Our own test of Setup's move on a stock remote is still owed. The Ultimate's STC3115 battery gauge doesn't answer on 6.18 (the UI falls back to the TPS6507x).
 
 <p align="center">
   <a href=".github/images/rollout/bd-choose.png"><img src=".github/images/rollout/bd-choose.png" width="25%" alt="Bluetooth Pairing with Sony BD Remote to Hub highlighted"></a>
   <a href=".github/images/rollout/bd-search.png"><img src=".github/images/rollout/bd-search.png" width="25%" alt="Nine seconds left to hold START and ENTER while the Hub searches"></a>
-  <a href=".github/images/rollout/bd-paired.png"><img src=".github/images/rollout/bd-paired.png" width="25%" alt="Touchscreen confirming BD Remote registered with a Done button"></a>
-</p>
-<p align="center"><em>Pairing from the fork’s touchscreen remote. Choose Sony BD Remote to Hub, hold START and ENTER on the Sony handset, then wait for registration.</em></p>
-
-> [!IMPORTANT]
-> **Plugin-first constraint (maintainer feedback on [#437](https://github.com/iranl/harmony-ng/pull/437))**: upstream does not want on-remote pairing UI or RF-remote pairing opcodes in core firmware. Pairing is a one-time operation that does not belong on the Harmony remotes, device specifics belong in plugins so only their users carry the flash cost, and a remote plugin system is under consideration. The on-remote pairing parts of Wave 2 therefore stay fork-only until they can be reshaped as plugins or that remote plugin system exists.
->
-> **PR etiquette upstream asked for**: draft PRs are not reviewed, so mark them ready when done; answer review feedback in a separate comment that says how each point was addressed and when the PR is ready for review again.
-
-<a name="fork-plugins"></a>
-
-#### Wave 3 — Plugin Runtime, Network Pairing & Shared Library PRs
-- [ ] Upstream transactional low-space plugin staging (`plugin_stage.h`), versioned migrations (`plugin_migration.h`), activity-scoped plugin connections (`plugin_connect.c`), and `/api/pair-session` + `expectedPairHost` guards — **Achieves**: safe plugin upgrades on 32 MB Hubs and race-free Apple TV / Matter pairing.
-- [ ] Upstream the generic `bluetooth-bd-v1` remote plugin support (the firmware bundles no plugin; `ps3-bd-remote` is a catalog plugin), the `web-shared/` visual plugin library UI, and publish `ps3-bd-remote` and signed `apple-tv` (`1.1.0+`) & `harmony-matter` (`0.3.1+`) packages to `iranl/harmony-ng-plugins` — **Achieves**: removes every `avias8` plugin repository pin from `fork_format()` and `app/plugins/plugins.json`.
-
-<p align="center">
-  <a href=".github/images/rollout/remote-plugins.png"><img src=".github/images/rollout/remote-plugins.png" width="21%" alt="iPhone Remote plugins showing the PS3 Blu-ray remote plugin"></a>
-  <a href=".github/images/rollout/device-plugins.png"><img src=".github/images/rollout/device-plugins.png" width="21%" alt="iPhone Device plugins showing Apple TV running, a receiver likely to fit and a player needing more space"></a>
-  <a href=".github/images/rollout/plugin-usage.png"><img src=".github/images/rollout/plugin-usage.png" width="21%" alt="Expanded Hub details with storage, available memory and Apple TV plugin usage"></a>
-</p>
-<p align="center"><em>Remote plugins handle incoming button presses. Device plugins control equipment. Open Hub details to check storage and memory before installing.</em></p>
-
-<a name="fork-controls"></a>
-
-#### Wave 4 — Native Clients & AutoFill Domain Handoff
-- [ ] Adopt an upstream-owned AutoFill AASA domain (replacing the `harmony-ng.downwithmusk.ca` placeholder) and upstream Linux Flatpak/App IDs across `app/hub-account`, `app/apple-passwords`, `app/apple-shared`, `app/gpui-ios`, and `app/desktop` — **Achieves**: unified Apple Passwords AutoFill association and native packaging with zero fork domains or bundle IDs.
-- [ ] Switch Desktop Setup release pins (`package_setup.py`, `upgrade_runtime.py`, `app/desktop/assets/`) to upstream `iranl/harmony-ng` Hub & remote releases and upstream/align Companion, Apple apps, and `hng-mcp` — **Achieves**: fresh Hub/remote installations and all control apps ship directly from upstream.
-
-<p align="center">
-  <a href=".github/images/rollout/tvos-control.png"><img src=".github/images/rollout/tvos-control.png" width="61%" alt="Apple TV Companion showing activity selection, playback and navigation"></a>
-  <a href="app/watchos/Screenshots/Navigation.png"><img src="app/watchos/Screenshots/Navigation.png" width="21%" alt="Watch navigation pad for Apple TV with Crown volume"></a>
-</p>
-<p align="center"><em>Apple TV and Watch both offer playback and navigation. Use the Siri Remote to move between controls on the TV, or the Digital Crown to adjust volume from your wrist.</em></p>
-
-<a name="fork-updates"></a>
-
-#### Wave 5 — Final Cutover (Retire the Fork OTA Feed)
-- [ ] Publish one **`avias8`-signed transition OTA release** whose `ota_keys.h` trusts upstream `iranl/harmony-ng` `OTA_RELEASE_PUBKEYS` and whose `ota_source.h`, `update.sh`, and `update_source.js` remove the `iranl → avias8` URL rewrite — **Achieves**: every deployed fork Hub seamlessly migrates onto `iranl/harmony-ng:main` via normal OTA without USB or SSH intervention, letting `avias8/harmony-ng` retire into a clean mirror.
-
-<p align="center">
-  <a href=".github/images/rollout/windows-upgrade.png"><img src=".github/images/rollout/windows-upgrade.png" width="49%" alt="Windows Setup preview identifying the avias8 upgrade and backup step"></a>
   <a href=".github/images/rollout/remote-update.png"><img src=".github/images/rollout/remote-update.png" width="26%" alt="Touchscreen Firmware Update showing remote version 4.0.3 and Check for Updates"></a>
 </p>
-<p align="center"><em>Setup identifies the fork supplying the Hub upgrade. The handset checks for its own image on the Hub. The upstream feed transition is still planned.</em></p>
+<p align="center"><em>Pairing from the remote is fork-only and upstream doesn't want it. Remote updates come from the Hub, so they follow the Hub's firmware.</em></p>
+
+### 3. Our own to-do
+
+Tests owed on hardware, open fork PRs, failing checks and release steps are in [to-do.md](to-do.md).
+
+### Fork deviations at a glance
+
+| Area | Status | What only the fork has | Next step |
+| --- | --- | --- | --- |
+| **Kernel 6.18 & networking** | 🟢 Converged | Nothing in `build/kernel6/` config; `net_discover.c` only | Network discovery goes with the pairing PRs |
+| **Auth & accounts** | 🟢 Converged | AutoFill domain placeholder `harmony-ng.downwithmusk.ca` | Upstream-owned domain ([#584](https://github.com/iranl/harmony-ng/discussions/584)) |
+| **Plugins & pairing** | 🟠 Needs PRs | `/api/pair-session`, plugin connect, migrations, RAM move during OTA, `avias8` catalog pins | New PRs, plugins into `Harmony-NG/harmony-ng-plugins` |
+| **Bluetooth** | 🟡 Partly | Sony BD remote input (`bt_bdr.c`), held-key/forget fixes | Separate PR or plugin |
+| **Touchscreen remote** | 🟡 Waiting on #742 | On-remote pairing, device layouts, 12-hour clock | #742 merge; decide on pairing |
+| **Device tools (Rust)** | 🟡 Slicing | ~38k lines in `app/core` (Hub and remote flows, stock backup, release checks) | Slices after #794 ([plan](docs/APP_TOOLS_DESIGN.md)) |
+| **Native apps** | 🟡 Moving | Setup, Companion (Windows, Mac, Linux, iOS, tvOS, watchOS, visionOS, Android, Pebble) | `Harmony-NG/harmony-ng-apps` |
+| **OTA feeds & keys** | 🔴 Last | `avias8` key in `ota_keys.h`, `iranl → avias8` feed rewrite | Hand-over release, after everything above |
 
 <details>
 <summary><strong>Full technical deviation spec (file-level reference)</strong></summary>
@@ -301,7 +264,7 @@ This independent, open-source fork builds on [Harmony-NG by iranl and contributo
 
 **AltStore · 1.0.0 (8)** — The unsigned IPA includes the Device Library for iPhone and iPad only. Use TestFlight for Apple Watch support. To sideload build 8, sign it with your own Apple Account using AltStore Classic and AltServer.
 
-[AltStore source](https://www.avivarma.ca/harmony-ng-ios/altstore.json) · [0.60 Mobile source kit](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Apple-Mobile-0.60.0-source.zip) · [iOS source (`build 8`)](https://github.com/avias8/harmony-ng/tree/apple-preview-3/app/gpui-ios) · [Xcode instructions](APPLE-INSTALL.md) · [0.60 checksums](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/SHA256SUMS.txt) · [Mac & Apple Auth To-Do](to-do.md)
+[AltStore source](https://www.avivarma.ca/harmony-ng-ios/altstore.json) · [0.60 Mobile source kit](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/Harmony-NG-Apple-Mobile-0.60.0-source.zip) · [iOS source (`build 8`)](https://github.com/avias8/harmony-ng/tree/apple-preview-3/app/gpui-ios) · [Xcode instructions](APPLE-INSTALL.md) · [0.60 checksums](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.60.0-preview.2/SHA256SUMS.txt) · [Fork to-do](to-do.md)
 
 **Device Library** — On iPhone or iPad, sign in as a Hub administrator and open **Devices → Add or manage devices** to search the Harmony IR Archive or import READYWARE JSON.
 
@@ -328,7 +291,7 @@ Use **Setup** for firmware and backups. For everyday control, use [Companion](#c
 
 [Download Windows x64 Setup 0.63.0 build 18 (ZIP)](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip.sha256) · [Visual walkthrough](docs/DESKTOP_SETUP_GUIDE.md) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.63.0) · [Windows guide](https://www.avivarma.ca/harmony-ng/#windows)
 
-[Download Mac Setup 0.63.0 build 18 (Universal ZIP, notarized)](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-macOS-universal.zip) · [Build 18 SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-macOS-universal.zip.sha256) · [Mac Setup 0.2.0 (`arm64`, notarized)](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-legacy-2026-12-14/Harmony-NG-Setup-0.2.0-macos-arm64.zip) · [0.63 release notes](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.63.0) · [Mac & Apple release checklist](to-do.md)
+[Download Mac Setup 0.63.0 build 18 (Universal ZIP, notarized)](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-macOS-universal.zip) · [Build 18 SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-macOS-universal.zip.sha256) · [Mac Setup 0.2.0 (`arm64`, notarized)](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-legacy-2026-12-14/Harmony-NG-Setup-0.2.0-macos-arm64.zip) · [0.63 release notes](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.63.0) · [Fork to-do](to-do.md)
 
 **First installation on Windows or Mac** works end to end over USB on a standard Hub (skin 97 or 106) running Logitech firmware — see the [step-by-step walkthrough](docs/DESKTOP_SETUP_GUIDE.md). Connect one Hub by micro-USB data cable, optionally update older stock firmware in-app, connect to 2.4 GHz Wi-Fi (or keep the existing network), and choose whether to import your Logitech devices and activities.
 

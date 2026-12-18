@@ -57,7 +57,7 @@
       <span class="sep" aria-hidden="true">·</span>
       <a href="#smarthome">Matter · Apple Home · Google · Alexa</a>
       <span class="sep" aria-hidden="true">·</span>
-      <a href="https://github.com/iranl/harmony-ng/pulls?q=is%3Apr+author%3Aavias8">Upstream PRs →</a>
+      <a href="#upstream">Upstream tracker →</a>
     </div>
   </div>
 
@@ -463,17 +463,81 @@
     </div>
   </section>
 
-  <section aria-labelledby="conv-title">
-    <div class="banner-card">
-      <div>
-        <span class="pill merged" style="margin-bottom:8px;display:inline-block;">Synced with iranl/harmony-ng:main (v4.0)</span>
-        <h3 id="conv-title">Built to converge back upstream</h3>
-        <p>Fork 0.63.0 is synced with <code>iranl/harmony-ng:main</code> while carrying LAN stock install, touchscreen 4.1.2 Linux 6.18 migration, and per-Hub owner keys, alongside active upstream PRs (<code>#732</code>, <code>#749</code>, <code>#750</code>, <code>#751</code>, and <code>#742</code> for 4.1).</p>
-      </div>
-      <div class="dl-list" style="margin:0;">
-        <a class="btn primary" href="https://github.com/iranl/harmony-ng/pulls?q=is%3Apr+author%3Aavias8">Open upstream PRs →</a>
-        <a class="btn secondary" href="https://github.com/iranl/harmony-ng/discussions/314">Discussion #314 ↗</a>
-      </div>
+  <section id="upstream" aria-labelledby="conv-title">
+    <div class="sec-head">
+      <div class="kicker">Upstream convergence · 18 December 2026</div>
+      <h2 id="conv-title">Built to converge back upstream</h2>
+      <p>The goal is no fork-only firmware: fork Hubs take <code>iranl/harmony-ng</code> releases and upstream maintains the remote firmware. 34 of our upstream pull requests are merged and 8 are open. Fork Hubs run 4.1.2; upstream's newest release is 4.0.0 (beta).</p>
+    </div>
+
+    <div class="track-grid">
+      <article class="track-card">
+        <div class="eco-head">
+          <h3>Switch Hubs to upstream firmware</h3>
+          <span class="pill warn">6 of 16</span>
+        </div>
+        <div class="track-bar" role="img" aria-label="6 of 16 steps done"><span style="width:37.5%"></span></div>
+        <ul class="track-list">
+          <li class="done">Linux 6.18, IPv6 module and PS3 host profile</li>
+          <li class="done">One username rule, auth lifecycle, Hub RAM</li>
+          <li class="done">Safe low-space plugin updates</li>
+          <li class="done">Update and flash fixes, time zones</li>
+          <li class="done">Host tools, MCP server, remote simulator</li>
+          <li class="done">Svelte web UI fixes</li>
+          <li>Upstream release numbered above 4.1.2</li>
+          <li>Network pairing (<code>/api/pair-session</code>) and discovery</li>
+          <li>Plugins moved to RAM during an update</li>
+          <li>Wrong-platform plugin replacement</li>
+          <li>Sony BD remote input as a PR or plugin</li>
+          <li>Hubitat (<a href="https://github.com/iranl/harmony-ng/pull/740">#740</a>)</li>
+          <li>All plugins in <code>Harmony-NG/harmony-ng-plugins</code></li>
+          <li>Web UI differences settled (<a href="https://github.com/iranl/harmony-ng/pull/694">#694</a>)</li>
+          <li>Setup downloads upstream releases</li>
+          <li>Hand-over OTA trusting upstream keys (last)</li>
+        </ul>
+      </article>
+
+      <article class="track-card">
+        <div class="eco-head">
+          <h3>Hand remote firmware to upstream</h3>
+          <span class="pill warn">3 of 10</span>
+        </div>
+        <div class="track-bar" role="img" aria-label="3 of 10 steps done"><span style="width:30%"></span></div>
+        <ul class="track-list">
+          <li class="done">Fade at wake and sleep (<a href="https://github.com/iranl/harmony-ng/pull/721">#721</a>)</li>
+          <li class="done">Touch latch and RF buffer fixes</li>
+          <li class="done">Linux 6.18 for screen remotes (by hand)</li>
+          <li>UI refresh, swipe pages, themes (<a href="https://github.com/iranl/harmony-ng/pull/742">#742</a>, held for v4.1)</li>
+          <li>Linux 6.18 guidance in the web UI (<a href="https://github.com/iranl/harmony-ng/pull/749">#749</a>)</li>
+          <li>Decide on-remote pairing (upstream says no)</li>
+          <li>Device command layouts (RF <code>0x39</code>)</li>
+          <li>12-hour clock</li>
+          <li>Linux 6.18 move from Setup, upstream bundle</li>
+          <li>Setup's move tested on a stock remote</li>
+        </ul>
+      </article>
+
+      <article class="track-card">
+        <div class="eco-head">
+          <h3>Our own to-do</h3>
+          <span class="pill draft">Fork</span>
+        </div>
+        <ul class="track-list plain">
+          <li>Hardware tests: OTA with plugins, Setup's remote 6.18 move, 32 MB Hub</li>
+          <li>Open fork PRs: <a href="https://github.com/avias8/harmony-ng/pull/54">#54</a>, <a href="https://github.com/avias8/harmony-ng/pull/50">#50</a>, <a href="https://github.com/avias8/harmony-ng/pull/45">#45</a>, <a href="https://github.com/avias8/harmony-ng/pull/38">#38</a>, <a href="https://github.com/avias8/harmony-ng/pull/32">#32</a></li>
+          <li>Fix the BLE remote key test and forced-colours tile outline</li>
+          <li>Setup build input with remote 4.1.2; remote bundle out of beta</li>
+          <li>TestFlight review, AutoFill domain, Mac Companion choice</li>
+          <li>Sync with upstream (27 commits behind)</li>
+          <li>Native apps into <code>Harmony-NG/harmony-ng-apps</code></li>
+        </ul>
+      </article>
+    </div>
+
+    <div class="dl-list track-links">
+      <a class="btn primary" href="https://github.com/avias8/harmony-ng#upstream-convergence-tracker-iranlharmony-ngmain">Full tracker →</a>
+      <a class="btn secondary" href="https://github.com/avias8/harmony-ng/blob/main/to-do.md">Fork to-do ↗</a>
+      <a class="btn secondary" href="https://github.com/iranl/harmony-ng/pulls?q=is%3Apr+author%3Aavias8">Our upstream PRs ↗</a>
     </div>
   </section>
 
