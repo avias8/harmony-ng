@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		DA30C96C4A77057581470CBD /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 0033AE96863D4E20FF19F830 /* LICENSE */; };
 		2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AEADA7BC2AE1A427DA85DD5 /* Session.swift */; };
 		47ADA9BC88B76AE42612D176 /* AppleHubKit in Frameworks */ = {isa = PBXBuildFile; productRef = FE0E7726DCEEDFC5F59609E0 /* AppleHubKit */; };
 		482F1329DE59C43F3BDFBB38 /* HubAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 722ECC2C76FDCC7D0FFB5A6B /* HubAccess.swift */; };
@@ -39,6 +40,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		0033AE96863D4E20FF19F830 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dashboard.swift; sourceTree = "<group>"; };
 		0AEADA7BC2AE1A427DA85DD5 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		38E44AF93D15FD00B35BE5C8 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -69,6 +71,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		454C6D8FE04D6C7E641D0F0D /* harmony-ng */ = {
+			isa = PBXGroup;
+			children = (
+				0033AE96863D4E20FF19F830 /* LICENSE */,
+			);
+			name = "harmony-ng";
+			path = ../..;
+			sourceTree = "<group>";
+		};
 		052762AE60D6C8E970C02D85 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -123,6 +134,7 @@
 		FD4B6D489366A3D4E3B830D8 = {
 			isa = PBXGroup;
 			children = (
+				454C6D8FE04D6C7E641D0F0D /* harmony-ng */,
 				052762AE60D6C8E970C02D85 /* Packages */,
 				FBE839BC46D2B9A6CC6D00CD /* Tests */,
 				5D6CA6E86B30CAD75A738E28 /* TV */,
@@ -233,6 +245,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA30C96C4A77057581470CBD /* LICENSE in Resources */,
 				FA2A66C20027AF3DDF9A3914 /* Assets.xcassets in Resources */,
 				6E03624DFA5B2FB7CC02B109 /* PrivacyInfo.xcprivacy in Resources */,
 			);

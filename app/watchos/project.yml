@@ -36,6 +36,7 @@ targets:
         CFBundleDisplayName: Harmony-NG
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         NSHumanReadableCopyright: Harmony-NG by iranl and contributors
         WKWatchOnly: true
         NSLocalNetworkUsageDescription: Connect to your Harmony-NG Hub to show activities and send remote commands.
