@@ -38,6 +38,32 @@ pub enum Detection {
     },
 }
 
+/// A stock Hub confirmed over LAN (Ethernet or Wi-Fi without USB).
+/// Kept separate from `HubStatus` so USB model/Wi-Fi state is never fabricated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanStock {
+    pub ip: std::net::Ipv4Addr,
+    pub unit: hng_core::hub::unit_id::UnitId,
+    pub skin: String,
+    pub model: &'static str,
+    pub firmware: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanProbeError {
+    pub title: &'static str,
+    pub detail: String,
+}
+
+impl LanProbeError {
+    fn new(title: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            title,
+            detail: detail.into(),
+        }
+    }
+}
+
 /// Where the Hub is: on USB, or simulated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
@@ -48,7 +74,9 @@ pub enum Backend {
 impl Backend {
     pub fn from_env() -> Self {
         #[cfg(target_os = "android")]
-        if cfg!(feature = "lab") { return Self::Simulated; }
+        if cfg!(feature = "lab") {
+            return Self::Simulated;
+        }
         if std::env::var_os("HNG_SIMULATE").is_some_and(|v| v == "1")
             || std::env::args_os().any(|arg| arg == "--preview")
         {
@@ -85,10 +113,7 @@ impl Backend {
         _selected: Option<hng_core::hub::unit_id::UnitId>,
     ) -> Result<WifiChange, WifiError> {
         match self {
-            #[cfg(not(any(
-                target_os = "linux",
-                desktop_owner
-            )))]
+            #[cfg(not(any(target_os = "linux", desktop_owner)))]
             Self::Usb => wifi::set_over_usb(credentials, WIFI_WAIT, || {}),
             #[cfg(any(target_os = "linux", desktop_owner))]
             Self::Usb => {
@@ -176,6 +201,97 @@ impl Backend {
             }
         }
     }
+
+    /// Probes a stock Hub over LAN, confirming private IPv4, factory serial, and model/skin.
+    pub fn probe_stock_lan(
+        self,
+        address: &str,
+        serial: &str,
+        expected_model: &str,
+    ) -> Result<LanStock, LanProbeError> {
+        use hng_core::hub::stock_export::lan::Selection;
+
+        let selection = Selection::new(address, serial, expected_model).ok_or_else(|| {
+            LanProbeError::new(
+                "Check the Hub details",
+                "Use a private IPv4 address and the factory serial with 14 digits, a hyphen and 6 digits.",
+            )
+        })?;
+
+        if self == Self::Simulated {
+            let expected = match expected_model {
+                "pro-2400" => ("192.168.1.51", "00000000000000-000002", "115"),
+                _ => ("192.168.1.50", "00000000000000-000001", "106"),
+            };
+            let simulated = Selection::new(expected.0, expected.1, expected_model)
+                .expect("valid simulated LAN selection");
+            if selection.ip() != simulated.ip() {
+                return Err(LanProbeError::new(
+                    "No stock Hub answered at that address",
+                    format!(
+                        "In preview mode, use {} for {}.",
+                        expected.0,
+                        selection.model()
+                    ),
+                ));
+            }
+            if selection.unit() != simulated.unit() {
+                return Err(LanProbeError::new(
+                    "The factory serial did not match",
+                    "The Hub at this address reported a different factory serial.",
+                ));
+            }
+            return Ok(LanStock {
+                ip: selection.ip(),
+                unit: selection.unit(),
+                skin: expected.2.to_owned(),
+                model: selection.model(),
+                firmware: Some("4.15.600".to_owned()),
+            });
+        }
+
+        let host = hng_core::net::Host::parse(&selection.ip().to_string())
+            .map_err(|e| LanProbeError::new("Invalid Hub address", e.to_string()))?;
+        if let Ok(found) = status::over_network(&host) {
+            if found.system == System::HarmonyNg {
+                return Err(LanProbeError::new(
+                    "This Hub runs Harmony-NG already",
+                    "Go back to the start screen and choose Upgrade Harmony-NG.",
+                ));
+            }
+        }
+        let probe = hng_core::hub::lan_control::probe_stock_over_lan(&host).map_err(|e| {
+            LanProbeError::new(
+                "Could not verify a stock Hub at that address",
+                e.to_string(),
+            )
+        })?;
+        verify_lan_probe(selection, probe)
+    }
+}
+
+pub fn verify_lan_probe(
+    selection: hng_core::hub::stock_export::lan::Selection,
+    probe: hng_core::hub::lan_control::StockProbe,
+) -> Result<LanStock, LanProbeError> {
+    use hng_core::hub::lan_root;
+    lan_root::check_identity(probe.unit, &probe.skin, selection.unit(), selection.model())
+        .map_err(|e| match e {
+            lan_root::Error::SerialMismatch => {
+                LanProbeError::new("The factory serial did not match", e.to_string())
+            }
+            lan_root::Error::ModelMismatch { .. } | lan_root::Error::UnsupportedModel(_) => {
+                LanProbeError::new("Hub model mismatch", e.to_string())
+            }
+            other => LanProbeError::new("Could not verify this Hub", other.to_string()),
+        })?;
+    Ok(LanStock {
+        ip: selection.ip(),
+        unit: probe.unit,
+        skin: probe.skin,
+        model: selection.model(),
+        firmware: probe.firmware,
+    })
 }
 
 /// What the simulated Hub answers to a network: it joins any but one named "…5G…".
@@ -276,5 +392,56 @@ pub fn wifi_error_text(error: &WifiError) -> String {
                                    and the password, and try again."
             .to_owned(),
         WifiError::Usb(other) => format!("The Hub did not take the settings: {other}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hng_core::hub::{lan_control::StockProbe, stock_export::lan::Selection, unit_id::UnitId};
+
+    #[test]
+    fn simulated_lan_probe_supports_standard_and_pro_2400() {
+        let std_hub = Backend::Simulated
+            .probe_stock_lan("192.168.1.50", "00000000000000-000001", "standard")
+            .unwrap();
+        assert_eq!(std_hub.model, "Standard Hub");
+        assert_eq!(std_hub.skin, "106");
+
+        let pro_hub = Backend::Simulated
+            .probe_stock_lan("192.168.1.51", "00000000000000-000002", "pro-2400")
+            .unwrap();
+        assert_eq!(pro_hub.model, "Pro 2400");
+        assert_eq!(pro_hub.skin, "115");
+    }
+
+    #[test]
+    fn lan_probe_rejects_bad_inputs_and_mismatches() {
+        assert!(Backend::Simulated
+            .probe_stock_lan("8.8.8.8", "00000000000000-000001", "standard")
+            .is_err());
+        assert!(Backend::Simulated
+            .probe_stock_lan("192.168.1.50", "bad", "standard")
+            .is_err());
+        assert!(Backend::Simulated
+            .probe_stock_lan("192.168.1.50", "00000000000000-999999", "standard")
+            .is_err());
+
+        let sel = Selection::new("192.168.1.50", "00000000000000-000001", "standard").unwrap();
+        let wrong_unit = StockProbe {
+            unit: UnitId::from_serial("00000000000000-000002").unwrap(),
+            skin: "106".into(),
+            model: "Standard Hub",
+            firmware: None,
+        };
+        assert!(verify_lan_probe(sel, wrong_unit).is_err());
+
+        let wrong_model = StockProbe {
+            unit: sel.unit(),
+            skin: "115".into(),
+            model: "Pro 2400",
+            firmware: None,
+        };
+        assert!(verify_lan_probe(sel, wrong_model).is_err());
     }
 }

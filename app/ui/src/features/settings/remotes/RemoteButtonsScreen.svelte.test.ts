@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import { routerContext } from '../../../lib/router/context';
@@ -15,6 +16,7 @@ import type {
   RfStatusEvent,
 } from '../../../lib/services/types';
 import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
+import { holdNextCall } from '../../../test/mock-hub-http';
 import RemoteButtonsScreen from './RemoteButtonsScreen.svelte';
 
 const devices = [
@@ -346,46 +348,44 @@ describe('RemoteButtonsScreen', () => {
     await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads));
   });
 
-  it('lights and selects the key pressed on the physical remote', async () => {
-    const { hub } = setup();
+  it('keeps a key changed while a change on the Hub is read (UI_INVENTORY 19.04)', async () => {
+    const { hub, http, hubMap } = setup();
     await ready();
-    expect(screen.getByText('Press a key on the remote to find it here.')).toBeTruthy();
+    const release = holdNextCall(http.get);
+    hubMap.current = { activities: { '-1': { VolumeMute: tvMute } } };
+    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+    flushSync();
 
-    // A command a client sent gives a button event too: it is not a key of the remote.
-    hub.lastButton = {
-      type: 'button',
-      seq: 3,
-      button: 'VolumeMute',
-      action: 'press',
-      source: 'api',
-    };
-    await Promise.resolve();
-    expect(key('Mute')).not.toHaveClass('pressed');
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    release();
 
-    hub.lastButton = {
-      type: 'button',
-      seq: 4,
-      slot: 2,
-      button: 'VolumeMute',
-      action: 'press',
-      source: 'remote_rf',
-    };
-    await Promise.resolve();
-    expect(key('Mute')).not.toHaveClass('pressed');
+    expect(await screen.findByText(/The key map changed on the Hub/)).toBeTruthy();
+    expect(key('Mute')).toHaveAccessibleName('Mute: Unmapped (Unbound)');
+    // Reload drops the change made here for the Hub's map.
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)'));
+  });
 
-    hub.lastButton = {
-      type: 'button',
-      seq: 5,
-      slot: 1,
-      button: 'VolumeMute',
-      action: 'press',
-      source: 'remote_rf',
-    };
-    await waitFor(() => expect(key('Mute')).toHaveClass('pressed'));
-    expect(key('Mute')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Last pressed on the remote: Mute')).toBeTruthy();
-    // Selecting it opens no editor: the key's panel shows what it does.
-    expect(screen.queryByRole('dialog')).toBeNull();
+  it('keeps a key changed while a change on the Hub is read, when that read fails', async () => {
+    const { hub, http } = setup();
+    await ready();
+    const release = holdNextCall(http.get, new Error('Hub unreachable'));
+    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+    flushSync();
+
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    release();
+
+    expect(await screen.findByText(/The key map changed on the Hub/)).toBeTruthy();
+    expect(screen.queryByText(/Hub unreachable/)).toBeNull();
+    expect(key('Mute')).toHaveAccessibleName('Mute: Unmapped (Unbound)');
+    expect(save()).toBeEnabled();
   });
 
   it('keeps setup guidance off an unpaired slot', async () => {
@@ -435,6 +435,249 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
     expect(await screen.findByRole('dialog', { name: 'Copy to slot 1' })).toBeTruthy();
     expect(posts).toEqual([]);
+  });
+
+  it('lights and selects the key pressed on the physical remote', async () => {
+    const { hub } = setup();
+    await ready();
+    expect(screen.getByText('Press a key on the remote to find it here.')).toBeTruthy();
+
+    // A command a client sent gives a button event too: it is not a key of the remote.
+    hub.lastButton = {
+      type: 'button',
+      seq: 3,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'api',
+    };
+    await Promise.resolve();
+    expect(key('Mute')).not.toHaveClass('pressed');
+
+    hub.lastButton = {
+      type: 'button',
+      seq: 4,
+      slot: 2,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'remote_rf',
+    };
+    await Promise.resolve();
+    expect(key('Mute')).not.toHaveClass('pressed');
+
+    hub.lastButton = {
+      type: 'button',
+      seq: 5,
+      slot: 1,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'remote_rf',
+    };
+    await waitFor(() => expect(key('Mute')).toHaveClass('pressed'));
+    expect(key('Mute')).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.getByText('Last pressed on the remote: Mute: Amp › Mute (Set here)'),
+    ).toBeTruthy();
+    // Selecting it opens no editor: the key's panel shows what it does.
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  const pressed = (button: string, slot = 1, seq = 9): ButtonEvent => ({
+    type: 'button',
+    seq,
+    slot,
+    button,
+    action: 'press',
+    source: 'remote_rf',
+  });
+
+  const withGestures: RfStatusEvent = {
+    ...rfStatusFixture,
+    slots: rfStatusFixture.slots.map((slot) =>
+      slot.slot === 1 ? { ...slot, gestures: true } : slot,
+    ),
+  };
+
+  it('keeps the selection while a key is edited, and lights the pressed one', async () => {
+    const { hub } = setup();
+    await ready();
+    await userEvent.click(key('Guide'));
+    const editor = await screen.findByRole('dialog', { name: /Guide/ });
+    hub.lastButton = pressed('VolumeMute');
+
+    const named = (name: string) =>
+      screen.getByRole('button', { name: new RegExp(`^${name}:`), hidden: true });
+    await waitFor(() => expect(named('Mute')).toHaveClass('pressed'));
+    expect(named('Guide')).toHaveClass('selected');
+    expect(named('Mute')).not.toHaveClass('selected');
+    expect(screen.getByText(/^Last pressed on the remote: Mute:/)).toBeInTheDocument();
+    expect(editor).toBeVisible();
+  });
+
+  it('leaves a name no picture draws alone, as a held on-screen button sends', async () => {
+    const { hub } = setup();
+    await ready();
+    hub.lastButton = pressed('InputHdmi1');
+    await Promise.resolve();
+    expect(screen.getByText('Press a key on the remote to find it here.')).toBeVisible();
+    expect(screen.queryByText(/InputHdmi1/)).toBeNull();
+  });
+
+  /** The state before any press: the hint, and the first key selected. */
+  async function expectNoPress(): Promise<void> {
+    await Promise.resolve();
+    expect(screen.getByText('Press a key on the remote to find it here.')).toBeVisible();
+    expect(key('OK')).toHaveClass('selected');
+  }
+
+  it.each(['Number1', 'SwipeUp'])(
+    'leaves %s alone in Off, where the page shows no such key',
+    async (button) => {
+      const { hub } = setup({ rfStatus: withGestures });
+      await ready();
+      hub.lastButton = pressed(button);
+      await expectNoPress();
+    },
+  );
+
+  it('leaves a swipe alone on a remote without a gesture screen', async () => {
+    const { hub } = setup();
+    await ready();
+    await pickActivity('Watch TV');
+    hub.lastButton = pressed('SwipeUp');
+    await expectNoPress();
+  });
+
+  it("leaves a typing key's name alone on a remote without those keys", async () => {
+    const { hub } = setup();
+    await ready();
+    hub.lastButton = pressed('KeyA');
+    await expectNoPress();
+  });
+
+  it('lights and selects a key of the gesture screen in an activity', async () => {
+    const { hub } = setup({ rfStatus: withGestures });
+    await ready();
+    await pickActivity('Watch TV');
+    hub.lastButton = pressed('SwipeUp');
+    await waitFor(() => expect(key('Swipe up')).toHaveClass('pressed'));
+    expect(key('Swipe up')).toHaveClass('selected');
+  });
+
+  it('keeps the selection while a preset sheet is open', async () => {
+    const { hub } = setup();
+    await ready();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Navigation and volume from a device' }),
+    );
+    await screen.findByRole('dialog');
+    hub.lastButton = pressed('VolumeMute');
+    const named = (name: string) =>
+      screen.getByRole('button', { name: new RegExp(`^${name}:`), hidden: true });
+    await waitFor(() => expect(named('Mute')).toHaveClass('pressed'));
+    expect(named('OK')).toHaveClass('selected');
+    expect(named('Mute')).not.toHaveClass('selected');
+  });
+
+  it('announces a press once, not again when the context changes', async () => {
+    const { hub } = setup();
+    await ready();
+    hub.lastButton = pressed('VolumeMute');
+    const line = 'Last pressed on the remote: Mute: Amp › Mute (Set here)';
+    expect(await screen.findByText(line)).toBeVisible();
+    await pickActivity('Watch TV');
+    expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Inherited)');
+    expect(screen.getByText(line)).toBeVisible();
+  });
+
+  it('asks for no key press on an empty slot', async () => {
+    setup({ slot: '3' });
+    await ready();
+    expect(screen.queryByText('Press a key on the remote to find it here.')).toBeNull();
+  });
+
+  it('lights a key of the number pad', async () => {
+    const { hub } = setup();
+    await ready();
+    await pickActivity('Watch TV');
+    hub.lastButton = pressed('Number1');
+    const pad = within(screen.getByRole('group', { name: 'Number pad' }));
+    await waitFor(() =>
+      expect(pad.getByRole('button', { name: /^Number 1:/ })).toHaveClass('pressed'),
+    );
+  });
+
+  it("lights a Smart Keyboard's typing key", async () => {
+    const slots = rfStatusFixture.slots.map((slot) =>
+      slot.slot === 2 ? { ...slot, model: 'smart_keyboard' } : slot,
+    );
+    const { hub } = setup({ slot: '2', rfStatus: { ...rfStatusFixture, slots } });
+    await ready();
+    hub.lastButton = pressed('KeyA', 2);
+    const typing = within(screen.getByRole('group', { name: 'Keyboard' }));
+    await waitFor(() =>
+      expect(typing.getByRole('button', { name: /^Letter A:/ })).toHaveClass('pressed'),
+    );
+  });
+
+  async function copySheet(slot = '1') {
+    await ready();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
+    return within(await screen.findByRole('dialog', { name: 'Copy to slot ' + slot }));
+  }
+
+  it.each([
+    ['empty', '1', { activities: {} }],
+    ['device only', '2', { devices: { '1': { VolumeMute: tvMute } } }],
+    ['screen only', '2', { activities: { '7': { Tap: tvMute } } }],
+    ['failed', '1', new Error('offline')],
+  ] as const)('blocks a %s source before replacing buttons', async (_, slot, source) => {
+    const { hubMap, posts } = setup({ slot });
+    const sheet = await copySheet(slot);
+    hubMap.current = source;
+    await userEvent.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(
+      await sheet.findByText(source instanceof Error ? /offline/ : /Nothing copied/),
+    ).toBeVisible();
+    expect(posts).toEqual([]);
+  });
+
+  it.each(['slot', 'hub', 'close'])('cancels the source read on %s change', async (change) => {
+    const { http, posts, rerender } = setup();
+    const sheet = await copySheet();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    http.get.mockImplementationOnce(async () => {
+      await pending;
+      return { activities: { '-1': { VolumeMute: tvMute } } };
+    });
+    await userEvent.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(http.get).toHaveBeenCalledWith('/api/rf-mapping?slot=2');
+    if (change === 'slot') await rerender({ params: { slot: '2' } });
+    if (change === 'hub') http.baseUrl = 'http://other.test';
+    if (change === 'close') await userEvent.click(sheet.getByRole('button', { name: 'Close' }));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts).toEqual([]);
+  });
+
+  it('copies settings alone without reading source buttons', async () => {
+    const slots = rfStatusFixture.slots.map((entry) => ({
+      ...rfStatusFixture.slots[0],
+      slot: entry.slot,
+    }));
+    const { http, posts } = setup({ rfStatus: { ...rfStatusFixture, slots } });
+    const sheet = await copySheet();
+    await userEvent.click(sheet.getByRole('switch', { name: /Remote settings/ }));
+    await userEvent.click(sheet.getByRole('switch', { name: /Key mappings/ }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(http.get).not.toHaveBeenCalledWith('/api/rf-mapping?slot=2');
+    expect(posts[0]?.body).toEqual({
+      copyMappings: false,
+      copySettings: true,
+      targetHasScreen: true,
+    });
   });
 
   it("copies another slot's mappings to this one and shows the copy", async () => {
@@ -1091,7 +1334,9 @@ describe('RemoteButtonsScreen', () => {
   });
 
   it('loads the screen renderer only when the preview is opened', async () => {
-    const { loadRenderer } = setup();
+    const { loadRenderer } = setup({
+      config: { theme: 'colourful', layout: 'list', font_size: 1, language_id: 1 },
+    });
     const preview: RemotePreviewModule = {
       loadHubRenderer: vi.fn(),
       writeRemoteConfig: vi.fn(),
@@ -1110,7 +1355,14 @@ describe('RemoteButtonsScreen', () => {
       expect(preview.render).toHaveBeenLastCalledWith(
         'wasm',
         expect.any(HTMLCanvasElement),
-        expect.objectContaining({ view: 'activities', active: '' }),
+        expect.objectContaining({
+          view: 'activities',
+          active: '',
+          theme: 'colourful',
+          layout: 'list',
+          fontSize: 'large',
+          language: 'de',
+        }),
       ),
     );
     // The screen follows the edited activity, until a view is picked in the bar.
@@ -1119,7 +1371,12 @@ describe('RemoteButtonsScreen', () => {
       expect(preview.render).toHaveBeenLastCalledWith(
         'wasm',
         expect.anything(),
-        expect.objectContaining({ view: 'commands', active: '100' }),
+        expect.objectContaining({
+          view: 'commands',
+          active: '100',
+          fontSize: 'large',
+          language: 'de',
+        }),
       ),
     );
     await userEvent.click(screen.getByRole('tab', { name: 'Devices' }));

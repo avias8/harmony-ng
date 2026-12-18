@@ -81,7 +81,7 @@ fn inspect(kind: DeviceKind) -> Summary {
             .ok()
             .and_then(|exe| hng_core::hub::backup::packaged_folder(exe.parent()?))
             .ok_or_else(|| "bundle".to_string())
-            .and_then(|folder| handset::run(&folder, "bundle", ""))
+            .and_then(|folder| handset::run(&folder, "bundle", "", None))
             .and_then(|_| hng_core::remote::inspect_touchscreen_usb().map_err(str::to_owned));
         return remote_report(result);
     }

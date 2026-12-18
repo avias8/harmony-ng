@@ -1,4 +1,4 @@
-/* Header clock: 24-hour by default, 12-hour from Settings > Display > Clock, saved across restarts. */
+/* Header clock: 24-hour by default, 12-hour from Settings > System > Clock, saved across restarts. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +15,9 @@ static int value_hits;
 
 void __real_fb_draw_text_aa(int, int, const char *, uint16_t, const font_aa_t *);
 void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t color, const font_aa_t *font) {
-    if (y == 9 && strchr(text, ':')) snprintf(shown, sizeof(shown), "%s", text);
+    (void)y;
+    if (strchr(text, ':') && strspn(text, "0123456789:") == strlen(text))
+        snprintf(shown, sizeof(shown), "%s", text);
     if (want_value && !strcmp(text, want_value)) value_hits++;
     __real_fb_draw_text_aa(x, y, text, color, font);
 }
@@ -48,22 +50,22 @@ int main(void) {
     for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
         assert(!strcmp(header_at(cases[i].h, cases[i].m), cases[i].want));
 
-    /* Settings > Display, row 9: the value shown, the toggle and its persistence */
+    /* Settings > System, Clock row: the value shown, the toggle and its persistence */
     g_current_view = VIEW_SETTINGS;
-    g_settings_subview = SETTINGS_VIEW_DISPLAY;
-    assert(get_settings_sub_count() == 10);
+    g_settings_subview = SETTINGS_VIEW_SYSTEM;
+    assert(get_settings_sub_count() == SETTINGS_SYSTEM_COUNT);
     g_language = 0;
     g_clock_12h = false;
     for (int round = 0; round < 2; round++) {
-        execute_settings_action(9);
+        execute_settings_action(SETTINGS_SYSTEM_CLOCK);
         bool expect = (round == 0);
         assert(g_clock_12h == expect);
         g_clock_12h = !expect;
         load_settings_conf();
         assert(g_clock_12h == expect);
-        want_value = expect ? "[ 12-hour ]" : "[ 24-hour ]";
+        want_value = expect ? "12-hour" : "24-hour";
         value_hits = 0;
-        g_selected_sub_item = 9;   /* page that holds the Clock row */
+        g_selected_sub_item = SETTINGS_SYSTEM_CLOCK;
         render_settings_screen();
         assert(value_hits == 1);
     }
@@ -73,7 +75,7 @@ int main(void) {
         g_language = lang;
         assert(tr(STR_CLOCK_FORMAT)[0] && tr(STR_CLOCK_12H)[0] && tr(STR_CLOCK_24H)[0]);
     }
-    printf("PASS: header clock 24-hour by default and 12-hour on request (midnight/noon), Display setting toggles, shows and persists\n");
+    printf("PASS: header clock 24-hour by default and 12-hour on request (midnight/noon), System setting toggles, shows and persists\n");
     free(g_fb_mem);
     return 0;
 }

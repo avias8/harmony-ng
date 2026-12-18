@@ -174,7 +174,18 @@ static void *backlight_thread(void *arg) {
     return NULL;
 }
 
-/* With s_bl_lock held: a new request for the thread */
+/* With s_bl_lock held: a level at once, with nothing left for the thread to do */
+static void backlight_set_locked(int raw) {
+    s_bl_gen++;                 /* a fade in progress stops */
+    s_bl_done_gen = s_bl_gen;   /* and nothing is due */
+    s_bl_wait_frame = false;
+    s_bl_target = raw;
+    s_bl_raw = raw;
+    write_backlight_raw(raw);   /* under the lock, so a fade step can't land after it */
+}
+
+/* With s_bl_lock held: a new request for the thread. Without a thread (it could not be started;
+ * the next request tries again) the level is set at once: a wake must never stay dark. */
 static void backlight_request_locked(int raw, int ms, bool wait_frame) {
     if (!s_bl_thread_started) {
         pthread_t th;
@@ -185,6 +196,10 @@ static void backlight_request_locked(int raw, int ms, bool wait_frame) {
         if (pthread_create(&th, &attr, backlight_thread, NULL) == 0) s_bl_thread_started = true;
         pthread_attr_destroy(&attr);
     }
+    if (!s_bl_thread_started) {
+        backlight_set_locked(raw);
+        return;
+    }
     s_bl_target = raw;
     s_bl_fade_ms = ms;
     s_bl_wait_frame = wait_frame;
@@ -194,14 +209,8 @@ static void backlight_request_locked(int raw, int ms, bool wait_frame) {
 }
 
 void set_backlight_level(int level) {
-    int raw = backlight_raw(level);
     pthread_mutex_lock(&s_bl_lock);
-    s_bl_gen++;                 /* a fade in progress stops */
-    s_bl_done_gen = s_bl_gen;   /* and nothing is due */
-    s_bl_wait_frame = false;
-    s_bl_target = raw;
-    s_bl_raw = raw;
-    write_backlight_raw(raw);   /* under the lock, so a fade step can't land after it */
+    backlight_set_locked(backlight_raw(level));
     pthread_mutex_unlock(&s_bl_lock);
 }
 
@@ -307,6 +316,9 @@ bool is_night_time(void) {
 static bool s_panel_powered_down = true;
 
 void fb_set_blank(bool blank) {
+    /* A pan must finish before panel power changes, and the first frame must
+     * see the wake fade armed. Never hold this lock over RF or battery I/O. */
+    pthread_mutex_lock(&g_render_mutex);
     if (blank) transition_reset(); /* the frame before sleep isn't one to slide away from */
     bool was_on = g_screen_on;
     bool panel_powered_up = false;
@@ -350,6 +362,7 @@ void fb_set_blank(bool blank) {
         } else {
             set_backlight_level(g_brightness_val); /* already lit: a new level, or the same again */
         }
+        pthread_mutex_unlock(&g_render_mutex);
         read_remote_battery();
         rf_wake_and_reconnect();
         g_screen_dirty = true;
@@ -361,6 +374,7 @@ void fb_set_blank(bool blank) {
                         g_battery_info.powersource, g_battery_info.charging);
     } else {
         s_last_blank_time_ms = now_ms;
+        pthread_mutex_unlock(&g_render_mutex);
         if (g_gyro_fd >= 0) {
             struct input_event ev[16];
             while (read(g_gyro_fd, ev, sizeof(ev)) > 0) {}
@@ -556,7 +570,13 @@ void stop_usbeth_and_dropbear(void) {
 void start_usbeth_and_dropbear(void) {
     log_power_debug("[*] Starting USB Ethernet and Dropbear...\n");
     system("chmod -x /usr/bin/usbhid 2>/dev/null; killall -9 usbhid 2>/dev/null; "
-           "if [ ! -d /sys/class/net/usb0 ]; then /usr/bin/usbeth start 2>/dev/null & fi; "
+           /* Linux 6.18: usb_gadget.sh start is safe to repeat, and it starts udhcpd only when
+            * none serves the interface. It runs before system() returns, so the main loop's own
+            * stop cannot run in the middle of it. A usb0 left from before would otherwise skip
+            * the whole start, the DHCP server included, while dropbear below still came back.
+            * tests/test_remote_usb_start_cmd.py runs this command. */
+           "if [ -x /etc/usb_gadget.sh ]; then /etc/usb_gadget.sh start >/dev/null 2>&1; "
+           "elif [ ! -d /sys/class/net/usb0 ]; then /usr/bin/usbeth start 2>/dev/null & fi; "
            "if ! pidof dropbear >/dev/null 2>&1 && ! pidof dropbearmulti >/dev/null 2>&1; then "
            /* the Linux 6.18 root file system (it has /etc/usb_gadget.sh) ships its own dropbear */
            "if [ -x /etc/usb_gadget.sh ]; then /usr/sbin/dropbear -R -p 22 2>/dev/null & else "

@@ -108,7 +108,15 @@
   // svelte-ignore state_referenced_locally
   inventory.follow();
 
-  async function load(): Promise<void> {
+  /** One read of the slot: its map, the activities and its settings. */
+  interface Read {
+    readonly run: number;
+    readonly map: RemoteSlotMap;
+    readonly activities: Activity[];
+    readonly config: RemoteSlotConfig;
+  }
+
+  async function read(): Promise<Read> {
     const run = ++reads;
     const asked = slot;
     try {
@@ -122,23 +130,37 @@
         (list) => run === reads && (plugins = Array.isArray(list?.plugins) ? list.plugins : []),
         () => undefined,
       );
-      if (run !== reads) return;
-      activities = Array.isArray(list?.activities) ? list.activities : [];
-      // An old link may name a deleted activity: the map opens on Off rather than store keys
-      // under that id.
-      if (!activities.some(({ id }) => String(id) === activityId)) activityId = OFF_ID;
-      config = settings as RemoteSlotConfig;
-      stored = JSON.stringify(map);
-      draft = map;
-      loadError = null;
+      return {
+        run,
+        map,
+        activities: Array.isArray(list?.activities) ? list.activities : [],
+        config: settings as RemoteSlotConfig,
+      };
     } catch (error) {
-      if (run !== reads) return;
-      // Saving would replace the Hub's map with an empty one: the page keeps no map to save.
-      loadError = errorMessage(error);
-      draft = stored = null;
-      throw new Error(loadError, { cause: error });
+      const reason = errorMessage(error);
+      // Unsaved changes stay (the change waits). Otherwise saving would replace the Hub's map
+      // with an empty one: the page keeps no map to save.
+      if (run === reads && !dirty) {
+        loadError = reason;
+        draft = stored = null;
+      }
+      throw new Error(reason, { cause: error });
     }
   }
+
+  function show(answer: Read): void | false {
+    if (answer.run !== reads) return false;
+    activities = answer.activities;
+    // An old link may name a deleted activity: the map opens on Off rather than store keys
+    // under that id.
+    if (!activities.some(({ id }) => String(id) === activityId)) activityId = OFF_ID;
+    config = answer.config;
+    stored = JSON.stringify(answer.map);
+    draft = answer.map;
+    loadError = null;
+  }
+
+  const load = async (): Promise<void> => void show(await read());
 
   // The shell keeps this page when only the address's activity changes: the map follows it. Before
   // the first read, load() checks it against the activities.
@@ -150,6 +172,7 @@
     });
   });
 
+  let copySession = 0;
   // The shell keeps this page when only the slot changes: the next slot starts afresh.
   $effect(() => {
     if (!validSlot) return;
@@ -164,13 +187,19 @@
           () => undefined,
         );
     });
+    return () => {
+      copySession++;
+      copying = false;
+      if (busy === 'copy') busy = null;
+    };
   });
 
   // svelte-ignore state_referenced_locally
   const changes = followConfigChanges({
     files: ['remote_map', 'activities'],
     dirty: () => dirty,
-    reload: load,
+    read,
+    show,
     hub,
   });
 
@@ -214,29 +243,46 @@
   );
 
   function openCopy(): void {
+    if (busy) return;
     copyError = null;
     copying = true;
   }
 
   async function copy(from: number, what: SlotCopy): Promise<void> {
+    if (busy || !copying) return;
+    const target = slot;
+    const client = http;
+    const origin = client.baseUrl;
+    const session = ++copySession;
+    const current = () =>
+      session === copySession && slot === target && client === http && client.baseUrl === origin;
     busy = 'copy';
     copyError = null;
     try {
-      const reply = await copySlot(http, from, slot, what);
+      if (what.copyMappings) {
+        const source = await getButtonMap(client, from);
+        if (!current() || !copying || what.targetHasScreen !== pushable) return;
+        if (emptyButtonMap(source, !what.targetHasScreen)) {
+          copyError = t('remote_map.copy_empty');
+          return;
+        }
+      }
+      const reply = await copySlot(client, from, target, what);
+      if (!current()) return;
       copying = false;
       const settingsMissing = what.copySettings && reply.copiedSettings === false;
       snackbar.show(
         t(settingsMissing ? 'remote_map.copied_without_settings' : 'remote_map.copied', {
           from,
-          to: slot,
+          to: target,
         }),
       );
       // The Hub wrote this slot's map: the page shows it, dropping the edits the sheet named.
       await load().catch(() => undefined);
     } catch (error) {
-      copyError = t('remote_map.copy_failed', { error: errorMessage(error) });
+      if (current()) copyError = t('remote_map.copy_failed', { error: errorMessage(error) });
     } finally {
-      busy = null;
+      if (session === copySession) busy = null;
     }
   }
 </script>
@@ -260,7 +306,12 @@
       />
       <div class="actions">
         {#if !suggestCopy}
-          <Button size="small" variant="outlined" disabled={!draft || saving} onclick={openCopy}>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={!draft || saving || busy !== null}
+            onclick={openCopy}
+          >
             {t('remote_map.copy')}
           </Button>
         {/if}
@@ -305,7 +356,10 @@
       <Banner
         tone="warning"
         message={t('remote_map.changed_elsewhere')}
-        action={{ label: t('remote_map.reload'), onclick: () => void changes.reload() }}
+        action={{
+          label: t('remote_map.reload'),
+          onclick: () => void changes.reload().catch(() => undefined),
+        }}
       />
     {/if}
 

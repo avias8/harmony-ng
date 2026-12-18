@@ -1,7 +1,6 @@
 # Second half of the C unit tests, IR receiver, reconnect queue, safe_reboot.sh, co-simulation and Bluetooth power links
 # (moved from tests/run_mock_suite.sh; the suite sources this file)
 
-build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_hid_keyboard" "$SCRIPT_DIR/test_rf_hid_keyboard.c" && "$BUILD_DIR/test_rf_hid_keyboard"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_companion_timeout" "$SCRIPT_DIR/test_rf_companion_timeout.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_companion_timeout"
 # A companion key press is never seen half stored (strncpy wrapped to widen the window)
 build_test -Wall -O2 -fno-builtin-strncpy -Wl,--wrap=strncpy -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_companion_race" "$SCRIPT_DIR/test_rf_companion_race.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_companion_race"
@@ -13,6 +12,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     HARMONY_MOCK_DIR="/tmp/harmony_mock" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_wake_catchup"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_action_lifecycle" "$SCRIPT_DIR/test_action_lifecycle.c" "$REPO_ROOT/payload/source/hw_action.c" "$REPO_ROOT/payload/source/bt_ack.c" "$REPO_ROOT/payload/source/plugin_ipc.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_action_lifecycle"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DHARMONY_PLUGINS_RUN_DIR="\"$BUILD_DIR/macro_run\"" -o "$BUILD_DIR/test_hw_macro_and_classes" "$SCRIPT_DIR/test_hw_macro_and_classes.c" "$REPO_ROOT/payload/source/hw_action.c" "$REPO_ROOT/payload/source/bt_ack.c" "$REPO_ROOT/payload/source/hw_macro.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/config_sanitize.c" "$REPO_ROOT/payload/source/plugin_ipc.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_hw_macro_and_classes"
+# A Home Assistant tap or press refused with 503 at the send does not count for the 90 ms duplicate filter (12.4)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ha_refused_press" "$SCRIPT_DIR/test_ha_refused_press.c" "$REPO_ROOT/payload/source/hw_action.c" "$REPO_ROOT/payload/source/bt_ack.c" "$REPO_ROOT/payload/source/plugin_ipc.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_ha_refused_press"
 build_test -Wall -O2 -Wl,--wrap=fopen -Wl,--wrap=http_post_local -Wl,--wrap=get_monotonic_ms -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_long_double" "$SCRIPT_DIR/test_rf_keymap_long_double.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/rf_button_list.c" "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_keymap_long_double"
 # what hub_rf sends for a Home Assistant command (12.4): slot, origin and fixed values, key channel and fallback
 build_test -Wall -O2 -Wl,--wrap=fopen -Wl,--wrap=http_post_local -Wl,--wrap=get_monotonic_ms -I"$REPO_ROOT/payload/source" -DHUB_KEY_MAX_DGRAM=400 -o "$BUILD_DIR/test_rf_ha_values" "$SCRIPT_DIR/test_rf_ha_values.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/rf_button_list.c" "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_ha_values"
@@ -132,6 +133,8 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUIL
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUILD_DIR/test_bt_hid_queue" "$SCRIPT_DIR/test_bt_hid_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_hid_queue.c" && "$BUILD_DIR/test_bt_hid_queue"
 # The key pipe: hub_btstack's reader (bt_cmd.c with stubs), and hub_daemon's hand-off in one checked write
 build_test -Wall -Wextra -Wno-format-truncation -Wno-stringop-truncation -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUILD_DIR/test_bt_key_pipe" "$SCRIPT_DIR/test_bt_key_pipe.c" && "$BUILD_DIR/test_bt_key_pipe"
+# Saved Bluetooth scripts (bt_script.c), without hub_btstack
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_bt_script" "$SCRIPT_DIR/test_bt_script.c" -lpthread && "$BUILD_DIR/test_bt_script"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -Wl,--wrap=open -o "$BUILD_DIR/test_bt_key_handoff" "$SCRIPT_DIR/test_bt_key_handoff.c" "$REPO_ROOT/payload/source/hw_action.c" "$REPO_ROOT/payload/source/bt_ack.c" "$REPO_ROOT/payload/source/plugin_ipc.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_bt_key_handoff"
 # hub_rf's key queue: a quick tap keeps its press, a queued key is sent at once, the idle worker sleeps
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_key_queue" "$SCRIPT_DIR/test_rf_key_queue.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_key_queue"
@@ -176,17 +179,6 @@ python3 "$SCRIPT_DIR/test_update_repo_setting.py"
 # Hub boot scripts in a host sandbox (reboot counter, emergency recovery mode)
 python3 "$SCRIPT_DIR/test_hub_boot_counter.py"
 python3 "$SCRIPT_DIR/test_harmony_i2s_dma_uaf.py"
-# Per-device layouts (docs/device_layouts.json): the generated table matches the JSON, the rules,
-# and the Hub's RF_MSG_DEVICE_CMD_META frames (layout, groups, commands on the nav keys hidden)
-python3 "$REPO_ROOT/tools/gen_device_layouts.py" --check
-build_test -Wall -Wextra -O2 -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_device_layouts" \
-    "$SCRIPT_DIR/test_device_layouts.c" "$REPO_ROOT/payload/source/device_layouts.c" "$REPO_ROOT/payload/source/device_layouts_data.c" && "$BUILD_DIR/test_device_layouts"
-build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_device_meta" "$SCRIPT_DIR/test_rf_device_meta.c" \
-    $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
-ASAN_PRELOAD=$(ldd "$BUILD_DIR/test_rf_device_meta" 2>/dev/null | grep libasan | awk '{print $3}' || true)
-META_DIR="$(mktemp -d /tmp/hng_meta.XXXXXX)"
-HARMONY_MOCK_DIR="$META_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_device_meta"
-rm -rf "$META_DIR"
 
 # UTF-8 label fragments, capability gating and language settings on the real Hub push path.
 build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_hebrew_labels" "$SCRIPT_DIR/test_rf_push_hebrew_labels.c" \

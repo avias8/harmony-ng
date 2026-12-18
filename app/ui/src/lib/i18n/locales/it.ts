@@ -116,6 +116,51 @@ const it: Catalog = {
       other: '{count} comandi',
     },
   },
+  transition: {
+    title: 'Anteprima della transizione',
+    description:
+      'Simula il passaggio da un’attività a un’altra per vedere ogni comando inviato e quando.',
+    left_out:
+      'Non mostrato: come l’Hub accende e spegne i dispositivi Home Assistant (per classe di comando), il passo che chiude il collegamento di un dispositivo Bluetooth che si spegne, e cosa cambia un comando di accensione o spegnimento inviato poco prima.',
+    from: 'Da',
+    to: 'A',
+    simulate: 'Simula',
+    result: 'Transizione simulata',
+    same: 'Già su questa attività: niente da fare.',
+    pair: '{from} → {to}',
+    steps: {
+      one: '{count} passo',
+      other: '{count} passi',
+    },
+    switched_at: 'Cambiata a {sec} s ({ms} ms)',
+    end_at: 'Tutto inviato a {sec} s ({ms} ms)',
+    phase_exit: 'Esci da {name}',
+    phase_power_off: 'Spegni {name}',
+    phase_power_on: 'Accendi {name}',
+    phase_warmup: 'Riscaldamento',
+    phase_enter: 'Entra in {name}',
+    wait: 'Attendi {delay} ms (da {start} s a {end} s)',
+    send: 'Invia {command} a {device} ({delay} ms, a {start} s)',
+    send_hub: 'Invia {command} ({delay} ms, a {start} s)',
+    handover: 'Passaggio di consegne',
+    handover_row:
+      '{name} risulta fermata a {sec} s; il resto dei suoi passi di arresto continua in background',
+    switched: 'Cambiata',
+    switched_row: 'Il telecomando e l’app passano a {name} a {sec} s ({ms} ms)',
+    deferred: 'Coda in background',
+    deferred_count: {
+      one: '{count} comando',
+      other: '{count} comandi',
+    },
+    send_deferred: 'Invia {command} a {device} a {start} s ({ms} ms)',
+    send_deferred_hub: 'Invia {command} a {start} s ({ms} ms)',
+    source_stop: 'Coda di arresto di {name}',
+    source_start: 'Coda di avvio di {name}',
+    command: 'Comando',
+    delay: 'Ritardo',
+    deferred_badge: 'Differito',
+    device_id: 'Dispositivo {id}',
+  },
   devices: {
     settings: 'Impostazioni del dispositivo',
     search: 'Cerca dispositivi e comandi',
@@ -710,6 +755,14 @@ const it: Catalog = {
       other: 'Appreso: {count} frame, {ms} ms a {khz} kHz.',
     },
     learn_code: 'Codice appreso',
+    learn_format: 'Formato',
+    learn_format_auto: 'Automatico',
+    learn_format_keycode: 'Codice tasto Harmony',
+    learn_format_nec: 'Codice NEC (32 bit)',
+    learn_format_raw: 'Tempi grezzi',
+    learn_format_hex: 'NEC esadecimale',
+    learn_format_compact: 'Codice tasto Harmony',
+    learn_format_not_nec: 'Non è un codice NEC: usa Automatico o Tempi grezzi.',
     learn_first: 'Impara prima un codice.',
     learn_none: 'Nessuna pressione in 10 s: avvicina il telecomando e premi il tasto una volta.',
     learn_busy: 'Un altro apprendimento è in corso sull’Hub.',
@@ -900,6 +953,8 @@ const it: Catalog = {
     copied: 'Slot {from} copiato nello slot {to}.',
     copied_without_settings:
       'Assegnazioni dello slot {from} copiate nello slot {to}; lo slot {from} non ha impostazioni salvate.',
+    copy_empty:
+      'Nessuna copia. La sorgente non contiene assegnazioni di tasti utilizzabili da questo telecomando.',
     copy_failed: "L'Hub non ha copiato lo slot: {error}",
     picture_label: 'Tasti del telecomando',
     live_hint: 'Premi un tasto del telecomando per trovarlo qui.',
@@ -1138,6 +1193,18 @@ const it: Catalog = {
     hold_auto_single: 'Come il comando (una pressione)',
     hold_on: 'Ripeti sempre',
     hold_off: 'Non ripetere mai',
+    keypad_keys: 'Tasti del tastierino',
+    keypad_help:
+      'Ogni tasto invia il comando cambiato qui, altrimenti ciò che il passaggio Pulsanti dell’attività ha scelto per i telecomandi, altrimenti un comando trovato dal suo nome.',
+    key_saved: 'cambiato qui',
+    key_buttons_step: 'passaggio Pulsanti',
+    key_found: 'trovato dal nome',
+    key_none: 'Nessun comando',
+    key_reset: 'Ripristina predefinito',
+    key_title: 'Tasto: {key}',
+    key_shows: 'mostra «{label}»',
+    key_label_hint:
+      'Se vuoto, il tasto mostra il suo nome e la sua icona finché invia uno dei suoi comandi, altrimenti il nome del comando.',
   },
   unsaved: {
     title: 'Scartare le modifiche?',
@@ -1152,6 +1219,9 @@ const it: Catalog = {
   },
   plugins: {
     tabs: 'Viste dei plugin',
+    search: 'Cerca plugin',
+    no_match: 'Nessun plugin corrispondente',
+    one_column: 'Una colonna',
     installed: 'Installati',
     marketplace: 'Marketplace',
     repositories: 'Repository',
@@ -1406,6 +1476,8 @@ const it: Catalog = {
     locked: 'Bloccato mentre il telecomando nello slot {slot} si aggiorna.',
     update: 'Aggiorna',
     update_available: 'È disponibile un aggiornamento.',
+    update_kernel6:
+      'Questo telecomando ha prima bisogno del nuovo sistema Linux 6.18: collegalo via USB a un computer e trasferiscilo con Harmony-NG Setup, poi gli aggiornamenti arrivano via RF.',
     update_usb:
       'Precedente alla 2.4.0: installa un aggiornamento via USB, poi i successivi arrivano via RF.',
     update_same_build:
@@ -1472,10 +1544,14 @@ const it: Catalog = {
     night_start: 'Inizio della notte',
     night_end: 'Fine della notte',
     theme: 'Tema',
+    theme_on_remote: 'Impostato sul telecomando',
     theme_classic: 'Classico',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
     theme_colourful: 'Colorato',
+    theme_aurora: 'Aurora',
+    theme_dusk: 'Dusk',
+    theme_tide: 'Tide',
     layout: 'Layout della home',
     layout_theme: 'Quello del tema',
     layout_list: 'Elenco',
@@ -1534,6 +1610,7 @@ const it: Catalog = {
     zone: 'Zona {number}',
   },
   remote: {
+    pin_command: 'Fissa {command}',
     key_page_up: 'Pagina su',
     key_page_down: 'Pagina giù',
     control_layout: 'Disposizione comandi',
@@ -1656,6 +1733,7 @@ const it: Catalog = {
     key_caps_lock: 'Bloc Maiusc',
     key_enter: 'Invio',
     key_space: 'Spazio',
+    key_home: 'Home',
     key_end: 'Fine',
     key_page_up: 'Pag su',
     key_page_down: 'Pag giù',
@@ -1728,7 +1806,7 @@ const it: Catalog = {
     run_ps3: '{host} è una PlayStation 3: l’Hub digiterebbe solo le cifre del testo della macro.',
     save_title: 'Salva come comando',
     save_hint:
-      'L’Hub la conserva con i comandi del dispositivo; si esegue da questa pagina, non da un tasto del telecomando.',
+      'L’Hub la conserva con i comandi del dispositivo: anche i tasti del telecomando e le attività possono eseguirla.',
     save_device: 'Dispositivo',
     save_name: 'Nome del comando',
     save: 'Salva',
@@ -1807,10 +1885,7 @@ const it: Catalog = {
     running: 'In corso',
     no_devices: 'Nessun dispositivo',
     steps: 'Passi: {start} all’accensione, {stop} allo spegnimento',
-    steps_power_off: {
-      one: '{count} passo quando tutto si spegne',
-      other: '{count} passi quando tutto si spegne',
-    },
+    steps_power_off: 'Passi: {off} quando tutto si spegne, {leave} uscendo da Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Spegne tutto',
     turn_off_all: 'Spegni tutto',
@@ -1944,7 +2019,8 @@ const it: Catalog = {
     hide_on_remote_detail:
       'Escluso dalle pagine dispositivo e dalle schede attività del telecomando. I suoi comandi funzionano ancora dai tasti.',
     hide_in_devices: 'Nascondi in Dispositivi',
-    hide_in_devices_detail: 'Escluso dalla scheda Dispositivi delle app.',
+    hide_in_devices_detail:
+      'Escluso dalla scheda Dispositivi e dall’elenco dei dispositivi nella scheda Telecomando.',
     port: 'Emettitori IR',
     port_hint:
       'Gli emettitori da cui partono i suoi comandi infrarossi, salvo che un comando abbia il proprio.',
@@ -2086,7 +2162,8 @@ const it: Catalog = {
     sequences_help: 'Passi inviati dopo l’accensione dei dispositivi e prima del loro spegnimento.',
     review_question: 'Pronto a salvare?',
     review_help: 'Ecco cosa salverà l’Hub. Scegli una riga per modificarla.',
-    power_off_help: 'Questi passi vengono eseguiti ogni volta che tutto si spegne.',
+    power_off_help:
+      'Passi che l’Hub esegue quando tutto si spegne e quando un’attività parte da Power Off.',
     next: 'Avanti: {step}',
     save: 'Salva attività',
     name: 'Nome',
@@ -2123,6 +2200,12 @@ const it: Catalog = {
     turn_on_steps: 'Accensione',
     turn_off_steps: 'Spegnimento',
     power_off_steps: 'Passi dello spegnimento generale',
+    power_off_enter_steps: 'Quando tutto si spegne',
+    power_off_enter_help:
+      'Questi passi vengono eseguiti ogni volta che tutto si spegne, dopo che l’Hub ha spento i dispositivi dell’attività in corso.',
+    power_off_leave_steps: 'Uscendo da Power Off',
+    power_off_leave_help:
+      'Questi passi vengono eseguiti una volta quando avvii un’attività da Power Off, prima che l’Hub ne accenda i dispositivi e invii i suoi passi. Usali per alimentare ciò che serve a ogni attività, come una presa smart, la TV o il ricevitore.',
     turn_on_help: 'Inviati dopo che l’Hub ha acceso i dispositivi.',
     turn_off_help: 'Inviati prima che l’Hub spenga i dispositivi.',
     test_live: 'Prova dal vivo',
@@ -3115,6 +3198,8 @@ const it: Catalog = {
     licences_failed: 'Impossibile caricare le licenze: {error}',
     support: 'Assistenza',
     support_hint: 'Domande e segnalazioni di bug, su GitHub',
+    legacy_ui: 'Interfaccia web precedente',
+    legacy_ui_hint: 'L’interfaccia precedente dell’Hub, mantenuta finché questa app la sostituisce',
   },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',

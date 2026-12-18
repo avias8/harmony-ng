@@ -2,6 +2,62 @@
 
 This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`) on a stock Logitech Harmony Hub (Standard Model O-R0004 or Harmony Pro 2400).
 
+## The installer app
+
+The simplest way. Each release has the installer app, one download per system on the [**Releases Page**](https://github.com/iranl/harmony-ng/releases):
+
+| System | Download |
+| :--- | :--- |
+| Windows 10 and 11 (x64) | `harmony-ng-installer-v<version>-windows-x64.zip` |
+| macOS, Apple silicon | `harmony-ng-installer-v<version>-macos-arm64.zip` |
+| macOS, Intel | `harmony-ng-installer-v<version>-macos-x64.zip` |
+| Linux (x64) | `harmony-ng-installer-v<version>-linux-x64.tar.gz` |
+
+Unpack it and open the app. It brings what the tools need: Python 3.13, 7-Zip (for the Logitech icons of the deploy) and, in the Windows archive, the OpenSSH client (Microsoft's Win32-OpenSSH, a build it publishes as Preview; used only when Windows has none), with the Hub and remote files of the release; each in its own folder with its licence and a `SOURCE.txt`. Nothing is installed on the computer. It runs `tools/install_hub.py` (see [One command](#one-command)) and shows its steps, its questions and a debug log.
+
+What it still needs from the computer:
+
+- the hardware of section 1 (USB data cable, the Hub on your network);
+- macOS and Linux: the OpenSSH client (`ssh`, `scp`, `ssh-keygen`), part of both systems;
+- Internet access, to download the Logitech firmware the icons and a firmware update come from;
+- Linux: FUSE 2 for the AppImage, and the udev rule for USB, which needs root once (below);
+- Windows, remotes only: the USB network driver (`remote/drivers/windows/rndis/` in the archive, installed by `remote/tools/setup_remote_driver.ps1`), which needs administrator rights once.
+
+The app is not signed, so the system asks once before it opens it:
+
+- **Windows**: unpack the zip first (**Extract All**), then open `Harmony-NG-Installer.exe` in the unpacked folder. When SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. The window needs the WebView2 runtime, part of Windows 11 and of an up-to-date Windows 10.
+- **macOS**: double-click the zip to unpack it. The first time, Control-click (or right-click) **Harmony-NG Installer**, choose **Open**, then **Open** again. When macOS only offers **Done** or **Move to Trash** (macOS 15 and newer): click **Done**, open **System Settings**, **Privacy & Security**, click **Open Anyway** under the message about Harmony-NG Installer and confirm. Everything is inside the app: it can be moved, to **Applications** for example.
+- **Linux**: `tar -xzf harmony-ng-installer-v<version>-linux-x64.tar.gz`, then start `Harmony-NG-Installer.AppImage` in the unpacked folder (from the file manager or a terminal). For USB, install the udev rule once (in `tools/udev/` of that folder, see section 1): `sudo cp tools/udev/60-harmony.rules /etc/udev/rules.d/`, `sudo udevadm control --reload`, then connect the Hub again. An AppImage needs FUSE 2 (package `libfuse2`, `libfuse2t64` on Ubuntu 24.04); without it, start it with `./Harmony-NG-Installer.AppImage --appimage-extract-and-run`.
+
+On Windows and Linux the app finds its files beside it: keep it in the unpacked folder. On macOS it runs a copy of them in `~/Library/Application Support/org.harmony-ng.installer` (an app opened from a download may be read-only), where the icon archive and firmware downloads are written; a new version replaces that copy.
+
+**Backups.** The stock backup (the only way back to the Logitech firmware) and the other backups do not stay in the download: they go to `~/.local/state/harmony-ng/backups` in your home folder (`C:\Users\<you>\.local\state\harmony-ng\backups` on Windows; `$XDG_STATE_HOME/harmony-ng/backups` when that is set), the same folder for every download and version. Keep that folder; the command-line tools of the archive use it too (`--backup-dir` or `HNG_BACKUP_DIR` choose another). The release bundles for the command line keep `backups/` beside `tools/` as before.
+
+The command line below stays the reference: the same script, with all its options.
+
+## One command
+
+With the prerequisites of section 1 in place, `tools/install_hub.py` runs the whole install from the release bundle or the repository:
+
+```bash
+python tools/install_hub.py                          # offers the Hubs on the network, else asks how it is connected
+python tools/install_hub.py --discover               # lists the Hubs on the network and changes nothing
+python tools/install_hub.py --wifi-ssid "YourNetwork"  # sets the Hub's Wi-Fi over USB; asks for the password
+python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>   # Pro 2400, or a Hub USB does not see
+```
+
+It runs the tools of the manual steps below, one after the other: `root_hub_usb.py` (or `root_hub_lan.py <ip> --no-shell`), which roots the Hub and takes the stock backup; `--backup-only` when that backup is missing; `install_kernel6.py <ip> --no-deploy --yes` after it asks whether the Hub is on battery-backed power; `deploy_hub.py <ip> --skip-kernel-check`; then it checks that `hub_daemon` runs and that the web UI answers on port 8089, and prints its address.
+
+- Nothing more is written to the Hub until a stock backup taken in this run opens as a tar with entries. When there is none, it stops. A Hub rooted earlier keeps the stock backup taken then, and a Hub that already runs Harmony-NG 3.x is no longer stock: no new backup is taken (a warning says when the folder has none).
+- Without `--hub-ip` or `--method` it first looks for the Hubs on the network for about 2 seconds (`tools/hub_discovery.py`): a Hub on Harmony-NG answers mDNS (`_harmony-ng._tcp`, unless `mdns_enabled` is off), a stock Hub answers SSDP and its local API on port 8088. Each one found is offered before USB and the network: a Harmony-NG Hub is updated over the network (the answer offered when it is the only Hub that answered), a stock Hub is installed at its address (USB or the network is asked next). A Harmony-NG Hub where root does not log in over SSH (another computer installed it, with its own key) stops with a hint, as the root tools would refuse it. Both answer only on the computer's own network: a Hub behind a router, on another VLAN, or out of reach behind a VPN that takes the default route, is not found; give its `--hub-ip`. The app shows the same list on its start screen.
+- Run it again after any stop, with the `--hub-ip` the hint names: a Hub that answers over SSH is inspected, and the steps it has done (Wi-Fi, root, stock backup, an unchanged 6.18 system) are skipped. The deploy runs again: it only uploads what changed, but it restarts the services.
+- A Hub on USB that already runs Harmony-NG is not rooted again: the install reaches it over SSH on its USB network, `192.168.7.1` (the Linux 6.18 system: the computer sets up a USB network adapter, CDC NCM, and gets `192.168.7.2` from the Hub), else at the Wi-Fi address it reports over USB (Harmony-NG 3.x). When root does not log in yet, it sends your SSH key over USB (`set_wifi_usb.py --ssh-key`), which the Hub takes only when it has none. Then it goes on as for a Hub that answers over SSH.
+- A changed SSH host key stops it until you answer; `--yes` does not answer that question.
+- The Wi-Fi password is only asked (or read from the GUI's answer), never taken from the command line.
+- Other options: `--key <file>` (the SSH private key), `--no-kernel6` (keeps the 6.18 system of a Hub that runs it; refused on a stock Hub, which needs it), `--start-fresh` (a second-hand Hub: the deploy leaves the previous owner's Logitech setup out, see "A second-hand Hub" below), `--skip-fw-check` (no Logitech firmware check in the USB root step), `--yes` (answers yes to the battery question, keeps the Hub's Wi-Fi and, with `--json`, builds the icon archive; the firmware update question is still asked), `--verbose` (prints its SSH commands, HTTP requests and the Hub's answers to stderr) and `--json` (events for a graphical installer, [docs/INSTALL_HUB_EVENTS.md](INSTALL_HUB_EVENTS.md); the tools' questions, the firmware update included, become its prompts).
+
+The sections below are the same install step by step.
+
 ---
 
 ## 1. Prerequisites & Getting the Files
@@ -10,7 +66,7 @@ This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`
 - **Harmony Hub**: Standard Hub (Model O-R0004, USB `046D:C129`) or Harmony Pro 2400 (PoE/RJ45 Ethernet; Micro-USB port is power-only with no USB data).
 - **Micro-USB Cable**: Data-capable cable (not charge-only) for Standard Hub.
 - **Host PC**: Windows 10/11, macOS, or Linux.
-- **Python 3.13 or newer**: Installed on host PC (no external libraries needed; uses standard library). Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
+- **Python 3.13 or newer**: Installed on host PC (no external libraries needed; uses standard library). Not needed for [the installer app](#the-installer-app), which brings its own. Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
 - **OpenSSH client**: `ssh`, `scp` and `ssh-keygen` in the PATH. The tools run these programs.
 - **7-Zip** (`7z` or `7zz` in the PATH): only for the icon archive of the deploy (section 4).
 - **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node `/dev/bus/usb/<bus>/<device>` directly. No package is needed, only read and write access to that node: run the USB tools with `sudo`, or install the udev rule [`tools/udev/60-harmony.rules`](../tools/udev/60-harmony.rules) (in the checkout and in `tools/udev/` of both release bundles): `sudo cp tools/udev/60-harmony.rules /etc/udev/rules.d/`, run `sudo udevadm control --reload` and connect the device again. A distribution package can install the same file in `/usr/lib/udev/rules.d/`. Its rule gives the user logged in at the desktop access:
@@ -30,6 +86,7 @@ This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`
 ### Choose Your Installation Method
 
 #### Option A: Release Bundle (Recommended — No Compilation)
+The installer app's archive ([above](#the-installer-app)) holds these files too (on macOS inside the app, in `Contents/Resources/harmony-ng`), with a Python in `python/`. For the command line:
 1. Download the latest `harmony-hub-v*.zip` (Windows) or `harmony-hub-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases).
 2. Extract the archive into a folder on your computer.
 3. Open a terminal (PowerShell or Bash) in the extracted directory. All required binaries, scripts, modules, and deployment tools are pre-packaged and ready to run.
@@ -210,7 +267,7 @@ switches to the Linux 6.18 system with `python tools/install_kernel6.py <YOUR_HU
 itself at the end. `deploy_hub.py` refuses a Hub on the stock kernel: its binaries need the 6.18
 system and do not start there.
 
-On a Hub that runs the 6.18 system, the deployment script pushes `hub_daemon`, the WebUI and the
+On a Hub that runs the 6.18 system, the deployment script pushes `hub_daemon`, the web app, the legacy web UI and the
 scripts:
 
 ```bash
@@ -228,7 +285,7 @@ Other options: `--key <file>` or `-k` (the SSH private key; default: the file na
 
 **A second-hand Hub**: the first deployment brings the Logitech setup already on the Hub (its
 devices and activities) into Harmony-NG, and names the activities it brings in. When they are
-the previous owner's, deploy with `--start-fresh`: the Hub starts with no devices and activities,
+the previous owner's, deploy with `--start-fresh` (`install_hub.py --start-fresh` on a first install): the Hub starts with no devices and activities,
 later deployments leave the old setup out too, and the stock files stay on the Hub (a restore to
 stock uses them). To bring it in after all, deploy with `--import-stock-setup` while the Hub has
 no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
@@ -237,7 +294,7 @@ The installer automatically:
 1. Validates available flash memory before writing.
 2. Installs `hub_daemon` (Hub micro-daemon) to `/data/harmony/bin/`.
 3. Deploys the startup scripts, and the rescue BusyBox of the fallback boot to `/cache/kernel6` (`bin/busybox` of a git checkout, the `LINK=static` build; `tools/bin/busybox` of the release bundle).
-4. Deploys the lightweight Web UI to `/cache/www/`.
+4. Deploys the legacy web UI to `/cache/www/` and the web app to `/cache/www/app/`.
 5. **Device and activity icons**: when the icon archive is not built yet (`icons.tar.gz` in the folder of the release bundle, `build/icons.tar.gz` in a git checkout), the script offers to build it (with no input to read, as in a script, it goes ahead). It takes the 1,350 stock icons from a rooted Harmony remote's backup on this computer when there is one (`backups/remote/*.tar`, written by `setup_remote.py`: `remote/setup_remote.py` in a git checkout, `tools/setup_remote.py` in the release bundle; here or in a `harmony-remote-*` folder next to this one), else it downloads the Elite remote firmware (`remote_111_4.15.330.hfw2`) from Logitech and extracts them (7-Zip must be installed), and stages the archive to `/cache/icons.tar.gz` on the Hub. When Logitech's update service does not answer it gives up after one 5 s check. Without icons Harmony-NG works as before, with plain icons; put a `.hfw2` in `firmware/` or a remote backup in `backups/remote/` and deploy again to add them.
 6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to 60 s, that a new `hub_daemon` runs (one that was not running before the restart). When the Hub stops answering over SSH during that wait, it says so. With `--reboot` it reboots the Hub and checks nothing; with `--webui-only` it restarts nothing (only flushes the flash). It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
 
@@ -290,6 +347,7 @@ The host tools (`deploy_hub.py`, `backup_hub.py`, `root_hub_usb.py`, `restore_st
 - If the file cannot be written (for example a `~/.ssh` owned by root after a run with `sudo`), the tools stop at their start, before any USB or device work, and name the file; fix its owner or set `$HARMONY_KNOWN_HOSTS`.
 - `accept-new` needs OpenSSH 7.6 or newer (Windows 10 and 11 ship a newer one). An older client refuses the option, and the tools report that they cannot reach the device.
 - An entry for the remote that an older `setup_remote.py` wrote to `~/.ssh/config` is not changed; only `ssh` by hand uses it.
+- The remotes' USB address, `192.168.2.1`, is the exception: its keys are kept in `<file>_remotes` next to the file above (`~/.ssh/harmony_ng_known_hosts_remotes`), and a changed key there is replaced with a log line instead of stopping the tool (every remote answers there over its own cable; see the remote guide). The rule follows the address, not the tool, so a Hub at any address keeps the strict check. Keys of `192.168.2.1` recorded in the main file by an older release are no longer used.
 - The Hub's SSH server loads only an Ed25519 host key. A Hub that had only the stock RSA key gets an Ed25519 one when the server is installed; `deploy_hub.py` reads it over the connection it just checked and records it next to the RSA one. A Hub updated by OTA from v2.5.3 or older gets the key without that step: a client that recorded only its RSA key then reports a changed key, and `--reset-host-key` records the new one.
 - If `root_hub_usb.py` meets a changed key after rooting, the Hub is rooted and only the stock backup is missing: `python tools/backup_hub.py <YOUR_HUB_IP> --reset-host-key` records the new key.
 
@@ -383,6 +441,19 @@ The 4.0.6 kernel (a Web UI or daemon update alone is insufficient) saves the thr
 6. On a Linux 6.18 Hub, **leave USB connected after releasing Pair**. The Hub erases the `data` partition, including `/data` and `/cache`. This removes Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi settings and SSH keys. The 4.0.6 kernel restores the available Bluetooth defaults and boots the Linux 6.18 base system. USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) come back automatically. On a 64 MB Hub running 4.0.6 this took about two minutes from disconnection. To regain SSH access and reinstall the application, follow these steps.
    - Install your SSH public key (and optionally Wi-Fi) over USB: `python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub`
    - Connect via `ssh root@192.168.7.1` to re-deploy Harmony-NG (`python build/deploy_hub.py 192.168.7.1`, from the release bundle `python deploy_hub.py 192.168.7.1`) or revert to stock (`python tools/rollback_kernel6.py 192.168.7.1 <backup-dir>`).
+
+#### Bluetooth after a factory reset (Linux 6.18)
+The Bluetooth chip needs three files of the stock firmware (`csr8811-a06.psr`, `csr8811-a08.psr`, `csr8811-a08-pb1.psr`). No Harmony-NG download holds them: the switch to Linux 6.18 copies them from the stock system to `/kernel6/firmware` on the Hub. A hardware factory reset now keeps them, but a Hub with the kernel of v4.0.0 erased them. With v4.0.0 Bluetooth then stays off: the Bluetooth page says `BTstack daemon stopped`, and the system log repeats `Bluetooth radio did not attach`. Later versions start the chip with its basic settings about a minute after the boot; the system log then says that the file is missing. Bluetooth works that way, but without the chip maker's fixes, so putting the files back is better.
+
+To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are missing, put them back in one of these ways:
+
+- **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
+- **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
+- **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
+  1. In the web app, download the full backup bundle (**Settings**, **Backup**, **Full backup**, **Download**; **Backup & Restore** in the legacy web UI). It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
+  2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
+  3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
+  4. Restore the bundle in the web app (**Settings**, **Backup**, **Restore**) and install your plugins again.
 
 ### Restore Stock with Full Configuration
 On a **stock-kernel** Hub, to restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay. On a **Linux 6.18** Hub, `restore_stock.py` is not used—use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` instead.

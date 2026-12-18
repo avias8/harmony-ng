@@ -290,6 +290,16 @@ Touchscreen remote (Elite, Ultimate, 950, Touch, Pro 2400)
   Choose View connection details. This only reads, and tells you the next step.
   Copy diagnostic details leaves out keys, passwords and serial numbers.
 
+BETA: touchscreen software {REMOTE_VERSION} needs the remote's new Linux 6.18 system
+  A remote already on Harmony-NG: charge it above 40%, connect it by USB and
+  choose Back up and move. Setup backs up the whole remote first. Keep it on
+  USB and don't press its buttons until Setup says it's done.
+  A remote still on Logitech firmware: this beta can't convert it. Use Setup
+  0.61.0 build 16 first, then come back to this one.
+  This system has run on one Harmony Ultimate only, installed with the Python
+  tool. This Setup has not moved a remote yet, and these files have not been
+  tried on an Elite or Touch.
+
 Not yet tested on hardware
   This build passed automated and simulated tests only. It has not been run
   against a 32 MB Hub, a Harmony Elite or {untested}.

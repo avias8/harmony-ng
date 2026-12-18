@@ -1163,6 +1163,8 @@ flash_free_kb() { echo 69; }
 flash_reserve_kb() { echo 1; }
 room_hint() { :; }
 kpkg_hint() { :; }
+plugins_to_ram() { return 1; }
+plugins_back() { :; }
 gzip() { return 1; }
 """ + fault + '\ninstall_room_check pkg\n'
             r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)

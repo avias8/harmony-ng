@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7EEB1714E22CE2C505EC88D3 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = CF66E93BDFE622189C1CA0CC /* LICENSE */; };
+		962A10B454F5A1C1F1273E36 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D8736685F646FB4A52A33298 /* PrivacyInfo.xcprivacy */; };
 		05BE115CDB696CB76950ECB7 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FA7F63867C4EDDB90AEA4D5 /* Session.swift */; };
 		06114DDEB8997DEB6868CD5E /* Handsets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CDE8470964435A0261BDA22 /* Handsets.swift */; };
 		0F6FC087C1A59B419CA5DE2A /* harmony-elite.png in Resources */ = {isa = PBXBuildFile; fileRef = 32C695B77ABB8417B8F54A62 /* harmony-elite.png */; };
@@ -26,6 +28,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		CF66E93BDFE622189C1CA0CC /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
+		D8736685F646FB4A52A33298 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		061D822356E623C1864B37DB /* Picker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Picker.swift; sourceTree = "<group>"; };
 		06EA22E842F63C38A185C605 /* harmony-touch.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-touch.png"; sourceTree = "<group>"; };
 		0BB9DA24B0EEFEAD42D0D0C2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -58,6 +62,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		763A2D7F04DAAEAA26DF30F9 /* harmony-ng */ = {
+			isa = PBXGroup;
+			children = (
+				CF66E93BDFE622189C1CA0CC /* LICENSE */,
+			);
+			name = "harmony-ng";
+			path = ../..;
+			sourceTree = "<group>";
+		};
 		02FCBC2E4DD52C1F2925A20F /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -94,6 +107,7 @@
 		7E3181CF1B6CC7A3578F7AD3 = {
 			isa = PBXGroup;
 			children = (
+				763A2D7F04DAAEAA26DF30F9 /* harmony-ng */,
 				82DE33B2C4AA60A5A263E809 /* Packages */,
 				661AADE484D5629F6A74CE7A /* products */,
 				802D91C5A9C5C9A9FC1F9165 /* Vision */,
@@ -104,6 +118,7 @@
 		802D91C5A9C5C9A9FC1F9165 /* Vision */ = {
 			isa = PBXGroup;
 			children = (
+				D8736685F646FB4A52A33298 /* PrivacyInfo.xcprivacy */,
 				3682948E08891DB13D2D5741 /* App.swift */,
 				0BB9DA24B0EEFEAD42D0D0C2 /* Assets.xcassets */,
 				5CDE8470964435A0261BDA22 /* Handsets.swift */,
@@ -182,6 +197,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7EEB1714E22CE2C505EC88D3 /* LICENSE in Resources */,
+				962A10B454F5A1C1F1273E36 /* PrivacyInfo.xcprivacy in Resources */,
 				2C27624657ACA00009F862F0 /* Assets.xcassets in Resources */,
 				7C6E40D495014A7F979D6AA9 /* harmony-950.png in Resources */,
 				66DBBF2752E11B130DDD3A83 /* harmony-companion.png in Resources */,

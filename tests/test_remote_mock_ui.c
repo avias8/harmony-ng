@@ -64,6 +64,36 @@ static int file_exists(const char *path) {
     return stat(path, &st) == 0;
 }
 
+static void text_fit(void) {
+    char line[64], next[64];
+    const font_aa_t *f = &g_font_main;
+    int w = fb_text_width_aa("AVR-X1800H", f);
+    assert(fb_split_text(line, next, sizeof(line), "Denon AVR-X1800H", f, w, false) == 2);
+    assert(!strcmp(line, "Denon") && !strcmp(next, "AVR-X1800H"));
+    assert(fb_split_text(line, next, sizeof(line), "Audio/Video", f, fb_text_width_aa("Audio/", f), false) == 2);
+    assert(!strcmp(line, "Audio/") && !strcmp(next, "Video"));
+    assert(fb_split_text(line, next, sizeof(line), "HDMI2", f, w, false) == 1);
+    assert(!strcmp(line, "HDMI2"));
+    /* A label ending in real dots is still a complete label. */
+    w = fb_text_width_aa("Joining...", f);
+    assert(fb_split_text(line, next, sizeof(line), "WiFi Joining...", f, w, false) == 2);
+    assert(!strcmp(next, "Joining..."));
+    const char *raw = "\xd7\x91\xd7\x91\xd7\x91\xd7\x91";
+    w = fb_text_width_aa("\xd7\x91\xd7\x91", f);
+    assert(fb_split_text(line, next, sizeof(line), raw, f, w, true) == 2);
+    assert(strlen(line) == 4 && !strcmp(next, raw + 4));
+    /* Small buffers, a missing UTF-8 continuation and a width below one glyph. */
+    for (size_t n = 1; n <= sizeof(line); n++) {
+        for (int i = 0; i < 80; i++) {
+            const char *text = i % 2 ? "Subtitles" : "TV / \xd7\x91\xd7";
+            fb_split_text(line, next, n, text, f, i, true);
+            assert(strlen(line) < n && strlen(next) < n);
+            assert(fb_text_width_aa(line, f) <= i && fb_text_width_aa(next, f) <= i);
+        }
+    }
+    puts("[+] Remote labels: intact models, punctuation, dots, RTL and small buffers");
+}
+
 int main(void) {
     printf("[*] Running Headless Remote UI Engine Mock Test...\n");
 
@@ -86,6 +116,17 @@ int main(void) {
     fb_fill_rect(0, 2, -1, 1, 0xffff);
     assert(g_backbuffer[2 * FB_WIDTH] == 0x1234);
     assert(g_backbuffer[2 * FB_WIDTH + 3] == 0);
+    fb_clip_reset();
+
+    text_fit();
+    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+    fb_clip_rows(31, 35);
+    fb_light(20, 32, 80, 40, 0xffff, 32);
+    fb_light(INT_MIN, INT_MAX, 640, 640, 0xffff, 32);
+    fb_light(0, 0, 0, INT_MAX, 0xffff, 32);
+    assert(g_backbuffer[32 * FB_WIDTH + 20] == 0xffff);
+    for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++)
+        if (i / FB_WIDTH < 31 || i / FB_WIDTH >= 35) assert(!g_backbuffer[i]);
     fb_clip_reset();
 
     /* Compare the optimized fill to a per-pixel coverage reference. */
@@ -156,6 +197,22 @@ int main(void) {
     header_layout_t hl;
     header_layout(&hl);
     assert(hl.nav_x < 0);
+    assert(hl.link_x >= HDR_GEAR_W && hl.link_x + hl.link_w < FB_WIDTH / 2);
+    tap(hl.link_x + 7, 12);
+    assert(g_link_panel_open && !g_menu_open);
+    tap(120, 160);
+    assert(!g_link_panel_open);
+    bool old_update = g_update_config_available;
+    g_update_config_available = true;
+    header_layout(&hl);
+    assert(hl.update_x >= hl.battery_x - 4);
+    tap(hl.update_x + 7, 8); /* clock */
+    assert(g_current_view == VIEW_ACTIVITIES);
+    tap(hl.update_x + 7, 26);
+    assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_UPDATE);
+    g_current_view = VIEW_ACTIVITIES;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    g_update_config_available = old_update;
     g_selected_activity = 0;
     handle_navigation_key(74, 1); /* rocker down */
     assert(g_selected_activity == 0);
@@ -401,11 +458,19 @@ int main(void) {
     g_rf_link_connected = false;
     link_quality(T, &lq);
     assert(lq.state == LINK_NO_HUB);
+    g_is_syncing_config = false; /* the device list chunk above started a sync */
+    header_layout(&hl);
+    assert(hl.badge_w > 0 && hl.badge_x + hl.badge_w < FB_WIDTH / 2);
+    tap(FB_WIDTH / 2, 26);
+    assert(!g_link_panel_open);
+    tap(hl.badge_x + hl.badge_w - 1, 26);
+    assert(g_link_panel_open);
+    tap(120, 160);
+    assert(!g_link_panel_open);
     printf("[+] Link quality: bars from the weaker measure, late replies ignored, silent Hub detected\n");
 
     /* 11. Help: listed in the menu only while an activity runs; follows the Hub's
        status frames, ignores repeats and frames after it closed */
-    g_is_syncing_config = false; /* the device list chunk above started a sync */
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     g_current_view = VIEW_ACTIVITIES;
     ui_menu_open();
@@ -506,7 +571,7 @@ int main(void) {
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_active() && ui_sleep_timer_running());
     header_layout(&shl);
-    assert(shl.sleep_x > HDR_GEAR_W && shl.sleep_x < shl.link_x);
+    assert(shl.sleep_x >= shl.battery_x - 4 && shl.sleep_x > shl.link_x);
     SLEEP_ST(RF_SLEEP_OFF, 0, -1, 13);
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_timer_running());
@@ -718,6 +783,13 @@ int main(void) {
             assert(g_current_view == VIEW_NOT_PAIRED);
         }
 
+        g_theme.footer_navigation = true;
+        g_current_view = VIEW_NOT_PAIRED;
+        assert(!ui_footer_visible());
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES);
+        g_theme.footer_navigation = false;
         g_pairing_state = saved_pairing;
         g_rf_link_connected = saved_link;
         memcpy(g_paired_hub_addr, saved_addr, sizeof(saved_addr));
@@ -758,16 +830,16 @@ int main(void) {
         assert(transition_between(home, screen_place()) == TRANSITION_NONE);
         g_link_panel_open = false;
 
-        /* A slide halfway: the old screen's right half, then the new screen's left half;
+        /* A slide halfway: the page underneath travels one third as far as the new page;
            the status bar is the new screen's */
         static uint16_t from[FB_WIDTH * FB_HEIGHT], to[FB_WIDTH * FB_HEIGHT], out[FB_WIDTH * FB_HEIGHT];
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = (uint16_t)(i % FB_WIDTH); to[i] = (uint16_t)(0x8000 | (i % FB_WIDTH)); }
         transition_compose(TRANSITION_PUSH, from, to, out, 128);
         assert(out[10 * FB_WIDTH + 5] == to[10 * FB_WIDTH + 5]);
-        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == to[200 * FB_WIDTH + 0]);
         transition_compose(TRANSITION_POP, from, to, out, 128);
-        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == from[200 * FB_WIDTH + 0]);
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = 0x0000; to[i] = 0xFFFF; }
         transition_compose(TRANSITION_FADE, from, to, out, 256);
@@ -784,23 +856,34 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 10);
-        /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
+        assert(get_settings_sub_count() == 6);
+        int old_size = g_font_size;
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        assert(g_font_size == (old_size + 1) % 3);
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        assert(g_font_size == old_size);
+        /* Clean Wake now lives with the other wake controls. */
+        g_settings_subview = SETTINGS_VIEW_POWER;
         assert(!g_clean_wake);
-        execute_settings_action(7);
+        execute_settings_action(SETTINGS_POWER_CLEAN_WAKE);
         assert(g_clean_wake);
-        execute_settings_action(7);
+        execute_settings_action(SETTINGS_POWER_CLEAN_WAKE);
         assert(!g_clean_wake);
-        /* night start and end are two rows, one hour per tap, wrapping at midnight */
+        /* The theme schedule is the one editor for the shared night hours. */
+        g_settings_subview = SETTINGS_VIEW_DISPLAY;
+        execute_settings_action(SETTINGS_DISPLAY_THEME);
+        assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
         g_night_start_hour = 23; g_night_end_hour = 8;
-        execute_settings_action(3);
+        execute_settings_action(SETTINGS_NIGHT_START);
         assert(g_night_start_hour == 0 && g_night_end_hour == 8);
-        execute_settings_action(4);
+        execute_settings_action(SETTINGS_NIGHT_END);
         assert(g_night_start_hour == 0 && g_night_end_hour == 9);
         g_night_end_hour = 23;
-        execute_settings_action(4);
+        execute_settings_action(SETTINGS_NIGHT_END);
         assert(g_night_end_hour == 0);
         g_night_start_hour = 21; g_night_end_hour = 8;
+        assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);
         assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
         assert(ui_go_back() && g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
         g_current_view = VIEW_ACTIVITIES;
@@ -815,7 +898,15 @@ int main(void) {
         device_browser_activate(0);
         assert(g_browse_dev == 0 && g_browse_sel == 0 && browser_item_count() == 2 && browser_cmd(0) == &g_rf_dev_cmds[0]);
         assert(ui_go_back() && g_browse_dev == -1);
-        printf("[+] Back: one level up by swipe or key, no Back rows, device name as a heading\n");
+        device_browser_activate(0);
+        tap(21, UI_CONTENT_Y + 14);
+        assert(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = SETTINGS_VIEW_DISPLAY;
+        tap(90, UI_CONTENT_Y + 14);
+        assert(g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
+        open_device_browser();
+        printf("[+] Back: one level up by swipe, heading or key, no Back rows\n");
     }
 
     /* 15. Free-scrolling lists and device rows on the running activity's card */
@@ -830,6 +921,7 @@ int main(void) {
         list_geom_t g;
         assert(list_geometry(&g) && g.rows == 7 && g.count == MAX_RF_DEVICES && list_scroll_offset() == 0);
         int max = (MAX_RF_DEVICES - 7) * LIST_ROW_PITCH;
+        assert(g.row_pitch == LIST_ROW_PITCH && g.total_h - g.view_h == max);
 
         /* A slow drag moves the list with the finger and comes to rest with a row at the top */
         list_scroll_touch_down(120, 250, ms);
@@ -909,9 +1001,13 @@ int main(void) {
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
         g_current_view = VIEW_DEVICES;
         assert(get_active_dev_cmd_count() == 0);
-        int ry = FB_HEIGHT - 8 - 2 * 30;
+        int ry = FB_HEIGHT - 8 - 2 * 40;
         assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry - 1) == -1);
-        tap(120, ry + 30 + 5);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry) == 2);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 39) == 2);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 40) == 1);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 80) == -1);
+        tap(120, ry + 40 + 5);
         assert(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == 1);
         assert(ui_go_back() && g_current_view == VIEW_DEVICES && g_browse_dev == -1);
 
@@ -927,7 +1023,7 @@ int main(void) {
         g_home_layout = HOME_LAYOUT_CAROUSEL;
         snprintf(g_activities[0].id, sizeof(g_activities[0].id), "40001");
         g_selected_activity = 0;
-        int cry = UI_CONTENT_Y + HOME_PAGE_PITCH - 8 - 2 * 30;
+        int cry = UI_CONTENT_Y + HOME_PAGE_PITCH - 8 - 2 * 40;
         assert(home_card_device_at(cry + 5) == 2 && home_card_device_at(cry - 5) == -1);
         assert(home_activity_at(120, cry - 5) == 0);
         g_selected_activity = 1; /* not the running activity: its card has no device taps */
@@ -1153,6 +1249,26 @@ int main(void) {
         assert(!file_exists("/data/assets/custom/42.png.tmp"));
         printf("[+] Custom icon with a plain id saved (activity_42.png and 42.png)\n");
 
+        /* Contrasting category glyphs preserve alpha, coloured art and cache reuse. */
+        static const unsigned char tint_white[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,14,73,68,65,84,120,156,99,248,15,4,12,64,0,0,25,239,3,253,108,200,148,8,0,0,0,0,73,69,78,68,174,66,96,130};
+        static const unsigned char tint_red[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,15,73,68,65,84,120,156,99,248,207,192,0,68,12,12,0,12,252,1,255,92,253,20,149,0,0,0,0,73,69,78,68,174,66,96,130};
+        static const unsigned char tint_edge[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,18,73,68,65,84,120,156,99,248,244,229,199,255,39,159,126,218,0,0,33,164,6,233,6,56,176,217,0,0,0,0,73,69,78,68,174,66,96,130};
+        const unsigned char *tint_data[] = {tint_white, tint_red, tint_edge};
+        size_t tint_sizes[] = {sizeof(tint_white), sizeof(tint_red), sizeof(tint_edge)};
+        for (int n = 0; n < 3; n++) {
+            char path[80]; snprintf(path, sizeof(path), "/data/assets/custom/tint-%d.png", n);
+            FILE *f = fopen(path, "wb"); assert(f);
+            assert(fwrite(tint_data[n], 1, tint_sizes[n], f) == tint_sizes[n]); fclose(f);
+            fb_clip_reset(); fb_fill_rect(0, 0, 2, 1, 0x1234);
+            int decodes, scales; fb_png_work_take(&decodes, &scales);
+            assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
+            assert(g_backbuffer[0] == (n == 1 ? 0xf800 : 0x18e3));
+            assert(g_backbuffer[1] == (n == 2 ? 0x11cf : 0x1234));
+            fb_png_work_take(&decodes, &scales); assert(decodes == 1 && scales == 1);
+            assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
+            fb_png_work_take(&decodes, &scales); assert(decodes == 0 && scales == 0);
+        }
+        printf("[+] Category tint preserves alpha and colour and reuses its cache\n");
         /* Two activities can share a keyword while their distributed files stay distinct.
            The same resolver is used by the home list, hero and switching views. */
         send_icon("43", 3, png, sizeof(png), 11);
@@ -1231,6 +1347,297 @@ int main(void) {
         (void)rc;
     }
 
+    /* Original interface: the same geometry drives rendering, hit testing and scrolling.
+       No RF command is needed to navigate an already active activity. */
+    {
+        mkdir("/data/themes", 0755);
+        mkdir("/data/themes/example", 0755);
+        g_theme_auto = false;
+        const char *options[] = {
+            "{\"navigation\":true,\"rows\":[],\"keypad\":\"unknown\"}",
+            "{\"rows\":\"flat\"}",
+            "{\"keypad\":\"telephone\"}",
+            "{\"navigation\":\"footer\"}",
+            "{\"navigation\":\"footer\",\"rows\":\"flat\",\"keypad\":\"telephone\"}"
+        };
+        for (int i = 0; i < 5; ++i) {
+            apply_theme("classic");
+            FILE *manifest = fopen("/data/themes/example/theme.json", "w");
+            assert(manifest);
+            fputs(options[i], manifest);
+            fclose(manifest);
+            apply_theme("example");
+            assert(g_theme.flat_rows == (i == 1 || i == 4));
+            assert(g_theme.telephone_keypad == (i == 2 || i == 4));
+            assert(g_theme.footer_navigation == (i >= 3));
+            assert((numpad_key_at(40, 270) == -1) == g_theme.telephone_keypad);
+            if (i == 1) {
+                for (int size = 0; size <= RF_FONT_XLARGE; size++) {
+                    theme_apply_font_size(size);
+                    int h = ui_list_row_h();
+                    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+                    stock_label(10, 60, 100, h, "Very long device name", RGB_WHITE);
+                    for (int y = 40; y < 60 + h + 20; y++) {
+                        if (y >= 60 && y < 60 + h - 1) continue;
+                        for (int x = 0; x < FB_WIDTH; x++) assert(!g_backbuffer[y * FB_WIDTH + x]);
+                    }
+                }
+                theme_apply_font_size(g_font_size);
+            }
+            if (i >= 3) assert(numpad_key_at(120, STOCK_FOOTER_Y) == -1);
+        }
+        mkdir("/data/themes/scheduled", 0755);
+        FILE *scheduled = fopen("/data/themes/scheduled/theme.json", "w");
+        assert(scheduled);
+        fputs("{\"layout\":\"carousel\"}", scheduled);
+        fclose(scheduled);
+        snprintf(g_theme_day, sizeof(g_theme_day), "scheduled");
+        snprintf(g_theme_night, sizeof(g_theme_night), "scheduled");
+        g_screen_on = g_theme_auto = true;
+        theme_schedule_tick(time(NULL));
+        assert(!strcmp(g_theme.name, "scheduled") && !g_theme.flat_rows);
+        assert(g_theme.layout == THEME_LAYOUT_LIST);
+        assert(g_theme.footer_navigation && g_theme.telephone_keypad);
+        g_theme_auto = false;
+        apply_theme("scheduled");
+        assert(!g_theme.footer_navigation && !g_theme.telephone_keypad);
+        apply_theme("example");
+        g_screen_on=true;g_touch_enabled=true;g_cap_buttons_enabled=true;
+        g_pairing_state=2;g_initial_sync_received=true;g_rf_link_connected=true;
+        g_is_switching_activity=g_is_syncing_config=g_is_ota_updating=false;
+        g_menu_open=g_key_hint_pending=g_link_panel_open=false;
+        g_confirm_pending_idx=-1;g_notice_until_ms=0;
+        g_activity_count=7;g_selected_activity=0;
+        for(int i=0;i<7;i++) {
+            snprintf(g_activities[i].id,sizeof(g_activities[i].id),"%d",100+i);
+            snprintf(g_activities[i].name,sizeof(g_activities[i].name),"Activity %d",i);
+        }
+        snprintf(g_active_activity_id,sizeof(g_active_activity_id),"101");
+        g_current_view=VIEW_ACTIVITIES;list_scroll_to(0);
+        assert(home_layout()==HOME_LAYOUT_LIST);
+        g_rf_link_connected = false;
+        render_header();
+        header_layout_t header;
+        header_layout(&header);
+        assert(header.link.state == LINK_NO_HUB);
+        {
+            /* render_header draws the lost-link symbol at (link_x, 3), lightening the red on a dark bar. */
+            uint16_t lost_ink = (RGB_HEADER & 0x07e0) < 0x0400 ? fb_mix(RGB_RED, RGB_WHITE, 9) : RGB_RED;
+            bool drawn = false;
+            for (int y = 3; y < 3 + header.link_w && !drawn; y++)
+                for (int x = header.link_x; x < header.link_x + header.link_w && !drawn; x++)
+                    drawn = g_backbuffer[y * FB_WIDTH + x] == lost_ink;
+            assert(drawn);
+        }
+        g_rf_link_connected = true;
+        bool physical = g_physical_nav_enabled;
+        g_physical_nav_enabled = true;
+        render_activities_screen();
+        assert(g_backbuffer[42 * FB_WIDTH] == RGB_WHITE);
+        handle_navigation_key(74, 1);
+        render_activities_screen();
+        assert(g_selected_activity == 1 && g_backbuffer[114 * FB_WIDTH] == RGB_WHITE);
+        g_physical_nav_enabled = physical;
+        g_selected_activity = 0;
+        assert(home_activity_at(60,38)==0);
+        assert(home_activity_at(60,109)==0);
+        assert(home_activity_at(60,110)==1);
+        assert(home_activity_at(60,291)==3);
+        assert(home_activity_at(60,292)==-1);
+        g_confirm_key_count = 0;
+        g_confirm_pending_rf_code = 0;
+        tap(120,146);
+        assert(g_current_view == VIEW_DEVICES && !g_is_switching_activity);
+        stock_go_home();
+        g_touch_down_x = 61; g_touch_down_y = 146;
+        handle_screen_touch_tap(54,146); /* finger drift onto the power tile */
+        assert(g_current_view == VIEW_DEVICES && !g_is_switching_activity);
+        stock_go_home();
+        list_scroll_to(53);
+        tap(35,93);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"-1"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        g_confirm_key_count = 1;
+        g_confirm_keys[0].code = 0x01EC;
+        g_confirm_keys[0].off = false;
+        strcpy(g_confirm_keys[0].ctx, "101");
+        tap(35,146);
+        assert(!g_is_switching_activity && g_confirm_pending_rf_code == CONFIRM_TILE_OFF);
+        const int row_pixel = (UI_CONTENT_Y + STOCK_ROW_PITCH + 5) * FB_WIDTH + 220;
+        uint16_t saved_accent = g_theme.pal.accent;
+        g_theme.pal.accent = 0xf81f;
+        render_frame();
+        assert(g_backbuffer[row_pixel] == g_theme.pal.warning_bg);
+        assert(g_backbuffer[137 * FB_WIDTH + 35] == g_theme.pal.accent);
+        g_theme.pal.accent = saved_accent;
+        handle_navigation_key(158, 1);
+        render_frame();
+        assert(!g_is_switching_activity && !g_confirm_pending_rf_code);
+        assert(g_backbuffer[row_pixel] != g_theme.pal.warning_bg);
+        tap(35,146);
+        g_confirm_pending_rf_deadline_ms = get_monotonic_ms();
+        render_frame();
+        assert(g_backbuffer[row_pixel] != g_theme.pal.warning_bg);
+        tap(35,146);
+        assert(!g_is_switching_activity && power_tile_pending(get_monotonic_ms()));
+        tap(35,146);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"-1"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        g_physical_nav_enabled = true;
+        int saved_trigger_count = g_act_trigger_count;
+        activity_trigger_btn_t saved_trigger = g_act_triggers[0];
+        g_act_trigger_count = 1;
+        g_act_triggers[0].atype = 1;
+        g_act_triggers[0].rf_key_code = 0x01ec;
+        strcpy(g_act_triggers[0].target_act_id, "100");
+        tap(35,146);
+        assert(g_confirm_pending_rf_code < 0);
+        handle_navigation_key(148,1);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"-1"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        tap(35,146);
+        assert(g_confirm_pending_rf_code < 0);
+        strcpy(g_active_activity_id,"100");
+        handle_navigation_key(148,1);
+        assert(!g_is_switching_activity && !g_confirm_pending_rf_code);
+        strcpy(g_active_activity_id,"101");
+        g_act_triggers[0] = saved_trigger;
+        g_act_trigger_count = saved_trigger_count;
+        g_physical_nav_enabled = physical;
+        g_confirm_key_count = 0;
+        stock_go_home();
+        tap(35,74);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"100"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        printf("[+] Original active power, label, drift, scroll offset, confirmation and idle icon passed\n");
+        list_scroll_to(53);assert(home_activity_at(60,60)==1);
+        list_scroll_touch_down(80,210,1000);
+        assert(list_scroll_touch_move(80,150,1040));
+        assert(list_scroll_touch_up(80,130,1060));
+        assert(list_scroll_active());
+        list_scroll_tick(3000);
+        assert(list_scroll_offset()>53);
+        assert(!home_scroll_active());
+        list_scroll_to(53);ui_menu_open();list_scroll_to(40);ui_menu_close();
+        assert(list_scroll_offset()==53);
+        stock_go_home();assert(list_scroll_offset()==0);
+        static uint16_t old_frame[FB_WIDTH*FB_HEIGHT],new_frame[FB_WIDTH*FB_HEIGHT],mixed[FB_WIDTH*FB_HEIGHT];
+        for(int i=0;i<FB_WIDTH*FB_HEIGHT;i++){old_frame[i]=i%65535;new_frame[i]=65535-i%65535;}
+        transition_t slides[]={TRANSITION_MENU_UP,TRANSITION_MENU_DOWN};
+        for(int i=0;i<2;i++) {
+            transition_compose(slides[i],old_frame,new_frame,mixed,0);
+            assert(!memcmp(mixed,old_frame,sizeof(mixed)));
+            transition_compose(slides[i],old_frame,new_frame,mixed,256);
+            assert(!memcmp(mixed,new_frame,sizeof(mixed)));
+            transition_compose(slides[i],old_frame,new_frame,mixed,128);
+        }
+        request_activity_switch_with_confirm(1);
+        assert(g_current_view==VIEW_DEVICES && !g_is_switching_activity);
+        g_numpad_enabled=true;g_rf_activity_count=0;
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view==VIEW_NUMPAD);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_NUMPAD); /* Original stops here. */
+        g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
+        assert(g_current_view==VIEW_DEVICES);
+        g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
+        assert(g_current_view==VIEW_ACTIVITIES);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view==VIEW_DEVICES);
+
+        assert(ui_go_back() && g_current_view==VIEW_ACTIVITIES);
+        /* Favorites stays reachable without adding it to the stock-style swipe sequence. */
+        g_has_hub_config=true;g_rf_activity_count=1;g_rf_button_count=1;
+        snprintf(g_rf_activities[0].id,sizeof(g_rf_activities[0].id),"101");
+        g_rf_activities[0].ui_flags=RF_ACT_FLAG_FAVORITES_ENABLED | RF_ACT_FLAG_NUMPAD_DISABLED;
+        snprintf(g_rf_buttons[0].context_id,sizeof(g_rf_buttons[0].context_id),"101");
+        g_rf_buttons[0].context_type=RF_CTYPE_FAVORITE;
+        assert(ui_menu_item_count()==6);
+        list_scroll_to(53);
+        g_confirm_pending_idx = 2;
+        g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_DEVICES && g_confirm_pending_idx == -1);
+        assert(g_confirm_pending_deadline_ms == 0 && list_scroll_offset() == 0);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_DEVICES); /* No pad: Favorites is in the menu. */
+        stock_go_home();
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_ACTIVITIES && !g_is_switching_activity);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "101");
+        ui_menu_open();list_scroll_to(42);
+        ui_menu_handle_tap(80,300);
+        assert(g_current_view==VIEW_FAVORITES);
+        g_rf_activity_count=0;g_rf_button_count=0;
+        stock_go_home();
+        assert(stock_footer_tap(220,306) && g_menu_open);
+        render_menu();
+        assert(g_backbuffer[42 * FB_WIDTH] == RGB_WHITE);
+        assert(ui_menu_handle_key(108) && g_menu_sel == 1);
+        render_menu();
+        assert(g_backbuffer[42 * FB_WIDTH] != RGB_WHITE);
+        assert(g_backbuffer[96 * FB_WIDTH] == RGB_WHITE);
+        screen_place_t menu=screen_place();
+        ui_menu_handle_tap(220,12);assert(!g_menu_open && g_current_view==VIEW_ACTIVITIES);
+        assert(transition_between(screen_place(),menu)==TRANSITION_MENU_UP);
+        assert(transition_between(menu,screen_place())==TRANSITION_MENU_DOWN);
+        g_confirm_pending_idx = 2;
+        g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
+        assert(stock_footer_tap(20,306) && g_current_view==VIEW_DEVICE_BROWSER);
+        assert(g_confirm_pending_idx == -1 && g_confirm_pending_deadline_ms == 0);
+        int page;
+        assert(ui_top_nav_pages(NULL, 0, &page) > 1 && page == -1);
+        assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
+        assert(stock_footer_tap(20,306) && g_current_view == VIEW_DEVICE_BROWSER);
+        assert(stock_footer_tap(20,306) && g_current_view==VIEW_ACTIVITIES);
+        assert(ui_menu_item_count() == 5);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+        assert(ui_menu_item_count() == 4);
+        ui_menu_open();
+        ui_menu_handle_tap(80,110);assert(g_current_view==VIEW_SETTINGS);
+        stock_go_home();
+        g_current_view=VIEW_NUMPAD;
+        assert(numpad_key_at(40,45)==0);
+        assert(numpad_key_at(120,250)==10);
+        assert(numpad_key_at(40,250)==-1 && numpad_key_at(200,250)==-1);
+        assert(numpad_key_at(120,300)==-1);
+        assert(numpad_key_code(10)==0x27);
+        handle_navigation_key(102,1);assert(g_current_view==VIEW_ACTIVITIES);
+        assert(ui_top_nav_pages(NULL,0,NULL)<=3);
+        list_scroll_to(53);
+        tap(180, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_ACTIVITIES && list_scroll_offset() == 0);
+        g_settings_subview = SETTINGS_VIEW_TOUCH;
+        g_home_key_activities = true;
+        execute_settings_action(5);
+        assert(!home_opens_activities() && g_home_key_activities);
+        g_theme.footer_navigation = false;
+        g_original_home_activities = true;
+        load_settings_conf();
+        assert(g_theme.footer_navigation && !home_opens_activities() && g_home_key_activities);
+        handle_navigation_key(102, 1);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        g_current_view = VIEW_ACTIVITIES;
+        tap(180, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        execute_settings_action(5);
+        assert(home_opens_activities());
+        g_activity_count = 0;
+        g_current_view = VIEW_ACTIVITIES;
+        handle_navigation_key(102, 1);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        g_current_view = VIEW_ACTIVITIES;
+        tap(180, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        apply_theme("classic");
+        assert(!g_theme.footer_navigation);
+        printf("[+] Original UI geometry, scrolling, footer, menu, Home, digits and persistence passed\n");
+    }
     /* A local opt-in affects both reports of the capacitive house key, not AV keys. */
     g_pairing_state = 2; g_initial_sync_received = true;
     g_screen_on = g_touch_enabled = g_cap_buttons_enabled = true;
@@ -1285,6 +1692,25 @@ int main(void) {
     load_settings_conf(); /* The row itself must have saved the explicit zero. */
     assert(!g_home_key_activities);
     printf("[+] Home destination preference, both input paths, disabled keys and persistence passed\n");
+
+    /* Cancelling does not touch RF state. Two taps or two OK presses
+     * at the original position must never accept a destructive prompt. */
+    g_current_view = VIEW_PAIRING;
+    g_screen_on = g_touch_enabled = true;
+    g_pairing_state = 2;
+    g_unpair_confirm_active = false;
+    g_selected_pair_opt = 0;
+    int cy = pair_opt_y(0) + PAIR_ACTION_H / 2;
+    tap(120, cy);
+    assert(g_unpair_confirm_active && g_selected_pair_opt == 1);
+    assert(pair_opt_y(0) + PAIR_ACTION_H <= cy && pair_opt_y(1) + PAIR_ACTION_H / 2 == cy);
+    tap(120, cy);
+    assert(!g_unpair_confirm_active && g_selected_pair_opt == 0 && g_pairing_state == 2);
+    handle_navigation_key(148, 1);
+    assert(g_unpair_confirm_active && g_selected_pair_opt == 1);
+    handle_navigation_key(148, 1);
+    assert(!g_unpair_confirm_active && g_selected_pair_opt == 0 && g_pairing_state == 2);
+    puts("[+] Unpair defaults to Cancel on touch and hardware OK");
 
     free(g_fb_mem);
     printf("\n[+] ALL HEADLESS REMOTE UI CHECKS PASSED!\n");

@@ -239,28 +239,64 @@ describe('AddCommandScreen', () => {
       expect(screen.getByRole('button', { name: 'Learn' })).toBeVisible();
     });
 
-    it('tests and saves the selected NEC code while keeping the original capture', async () => {
-      const { http } = renderScreen('2001', 'ir', async (path) =>
-        path === '/api/capture' ? learnedCodeFixture : { ok: true, port: 7 },
+    const necPress =
+      'F9470P2328S1194' +
+      [...'00100000110111110001000011101111']
+        .map((bit) => (bit === '1' ? 'P230S69A' : 'P230S230'))
+        .join('') +
+      'P230S9C40';
+    const necCode = 'G:Toshiba 32 Bit:(0x20DF10EF)(Repeat)():3';
+    const learnFormat = async (raw: string) => {
+      const screenOf = renderScreen('2001', 'ir', async (path) =>
+        path === '/api/capture' ? { ...learnedCodeFixture, raw } : { ok: true, port: 7 },
       );
+      expect(screen.queryByLabelText('Format')).toBeNull();
       await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
-      await userEvent.selectOptions(screen.getByLabelText('Encoding Format'), 'nec');
-      expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
-      await userEvent.type(screen.getByLabelText('NEC Hex Code'), '20df10ef');
-      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
-      const code = 'G:NEC1:()(0x20DF10EF)():3';
-      expect(http.post).toHaveBeenLastCalledWith('/api/ir-test-learned', {
-        deviceId: '2001',
-        keycode: code,
-      });
-      expect(screen.getByLabelText('Learned code')).toHaveTextContent(learnedCodeFixture.raw);
-      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Cinema');
+      await screen.findByLabelText('Format');
+      return screenOf;
+    };
+    const saveAs = async (name: string) => {
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), name);
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
-        deviceId: '2001',
-        name: 'Cinema',
-        raw: code,
-      });
+    };
+
+    it('shows the NEC value of a press, and saves the press itself on Automatic', async () => {
+      const { http } = await learnFormat(necPress);
+      expect(screen.getByLabelText('NEC hex')).toHaveValue('20DF10EF');
+      expect(screen.getByLabelText('Harmony keycode')).toHaveValue(necCode);
+      await saveAs('Cinema');
+      const fields = { deviceId: '2001', name: 'Cinema', raw: necPress };
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', fields);
+      await waitFor(() => expect(screen.queryByLabelText('Format')).toBeNull());
+    });
+
+    it('tests and saves a learned NEC press as the keycode an import gives', async () => {
+      const { http } = await learnFormat(necPress);
+      await userEvent.selectOptions(screen.getByLabelText('Format'), 'nec');
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      const tested = { deviceId: '2001', keycode: necCode };
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-test-learned', tested);
+      expect(screen.getByLabelText('Learned code')).toHaveTextContent(necPress);
+      await saveAs('Cinema');
+      const fields = { deviceId: '2001', name: 'Cinema', raw: necCode };
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', fields);
+    });
+
+    it('says when the press is not NEC, and offers only a code of the chosen format', async () => {
+      await learnFormat(learnedCodeFixture.raw);
+      const notNec = 'Not an NEC code: use Automatic or Raw timings.';
+      expect(screen.queryByText(notNec)).toBeNull();
+      await userEvent.selectOptions(screen.getByLabelText('Format'), 'nec');
+      expect(screen.getByText(notNec)).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
+      await userEvent.selectOptions(screen.getByLabelText('Format'), 'keycode');
+      await userEvent.type(screen.getByLabelText('Harmony keycode'), 'volume up');
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      await userEvent.selectOptions(screen.getByLabelText('Format'), 'raw');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+      await userEvent.clear(screen.getByLabelText('Raw timings'));
+      await userEvent.type(screen.getByLabelText('Raw timings'), 'volume up');
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     });
 
     it('says what to do when no press came, and when another learn runs', async () => {
@@ -694,72 +730,6 @@ describe('AddCommandScreen', () => {
     });
   });
 
-  describe('ReadyWare', () => {
-    const PRONTO = '0000 006D 0002 0000 0010 0020 0030 0040';
-
-    it('opens Remote Finder on the search, then imports a HarmonyNG batch export', async () => {
-      const open = vi.spyOn(window, 'open').mockReturnValue(null);
-      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 1 }));
-      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
-      await userEvent.type(
-        screen.getByRole('searchbox', { name: 'Brand, model or device type' }),
-        'Sony',
-      );
-      await userEvent.click(screen.getByRole('button', { name: 'Open ReadyWare' }));
-      expect(open).toHaveBeenCalledWith(
-        'https://readyware.net/signal-editor.html?q=Sony#finder',
-        '_blank',
-        'noopener',
-      );
-
-      const file = new File(
-        [
-          JSON.stringify({
-            commands: [
-              { name: 'Netflix', raw: PRONTO },
-              { name: 'Wifi', raw: 'not infrared' },
-            ],
-          }),
-        ],
-        'sony.json',
-        { type: 'application/json' },
-      );
-      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
-      const rows = within(await screen.findByRole('list', { name: 'Commands of sony.json' }));
-      expect(rows.getByRole('checkbox', { name: 'Netflix' })).toBeChecked();
-      expect(status()).toHaveTextContent(
-        '1 command was skipped: only infrared commands can be imported.',
-      );
-      await userEvent.click(screen.getByRole('button', { name: 'Import selected (1)' }));
-      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
-        deviceId: '2001',
-        commands: [{ name: 'Netflix', raw: PRONTO }],
-      });
-    });
-
-    it('rejects an oversized file before reading it', async () => {
-      renderScreen('2001', 'ir');
-      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
-      const file = new File(['{}'], 'large.json', { type: 'application/json' });
-      Object.defineProperty(file, 'size', { value: 4_000_001 });
-      const read = vi.spyOn(file, 'text');
-      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
-      await waitFor(() => expect(status()).toHaveTextContent(/under 4 MB/));
-      expect(read).not.toHaveBeenCalled();
-    });
-
-    it('says why a file could not be read', async () => {
-      renderScreen('2001', 'ir');
-      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
-      const file = new File(['not json'], 'notes.json', { type: 'application/json' });
-      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
-      await waitFor(() =>
-        expect(status()).toHaveTextContent('Choose a HarmonyNG JSON export under 4 MB.'),
-      );
-      expect(screen.queryByRole('list', { name: /Commands of/ })).toBeNull();
-    });
-  });
-
   describe('Bluetooth standard keys', () => {
     it('marks the keys the device has, and filters by name or code', async () => {
       renderScreen('2002', 'bt');
@@ -933,24 +903,6 @@ describe('AddCommandScreen', () => {
         await userEvent.clear(code());
         await userEvent.type(code(), script);
       }
-
-      it('runs a script of several lines, one step a line, and saves its lines', async () => {
-        const { hub, http } = await openCustom();
-        await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Wake');
-        await typeScript('BT:SCRIPT:KEY enter{Enter}WAIT 1{Enter}KEY space');
-        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
-        await waitFor(() => expect(status()).toHaveTextContent('Macro finished'));
-        expect(hub.sendAction).toHaveBeenLastCalledWith('bt_key', {
-          key: 'space',
-          keyAction: 'tap',
-          target: 'AA:BB:CC:DD:EE:FF',
-        });
-        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-        await waitFor(() => expect(http.post).toHaveBeenCalled());
-        expect(JSON.stringify(http.post.mock.calls)).toContain(
-          'BT:SCRIPT:KEY enter\\nWAIT 1\\nKEY space',
-        );
-      });
 
       it('runs it on the device’s host a step at a time, as it would be saved', async () => {
         const { hub } = await openCustom();

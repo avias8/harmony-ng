@@ -5,6 +5,11 @@
 //! a new pair `harmony_owner_ed25519` and `harmony_owner_ed25519.pub` is made here, in the
 //! OpenSSH format `ssh-keygen` writes (the Python tool runs `ssh-keygen` for it; here no
 //! program outside is needed). The private key never leaves its file.
+//!
+//! One computer can hold several owner keys: a Hub and a remote opened at different times, or
+//! keys from an older layout in `~/.ssh/harmony/`. The key a device takes is remembered for it in
+//! `~/.ssh/harmony_ng_owner_keys` (see [`Device`]), so a newer `harmony_owner_*` key does not
+//! lock Setup out of a device that was opened with an older one.
 
 use std::fs;
 use std::io::Write as _;
@@ -253,6 +258,268 @@ fn encode(pair: &ed25519_compact::KeyPair, comment: &str) -> (String, String) {
     (pem, public_line)
 }
 
+/// The folder in `~/.ssh` where older tools and guides kept owner keys.
+pub const LEGACY_DIR: &str = "harmony";
+/// The file in `~/.ssh` that remembers which key each device takes.
+pub const CHOICES_FILE: &str = "harmony_ng_owner_keys";
+
+/// A device a key choice is remembered for, by a fingerprint of its factory serial: the serial
+/// itself is never written.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Device(String);
+
+impl Device {
+    /// A Hub, by its factory unit fingerprint ([`crate::hub::unit_id::UnitId::fingerprint`]).
+    pub fn hub(unit: crate::hub::unit_id::UnitId) -> Self {
+        Self(format!("hub-{}", unit.fingerprint()))
+    }
+
+    /// A touchscreen remote, by its factory token (a SHA-256 of its serial).
+    pub fn remote(token: &str) -> Option<Self> {
+        let token = token.trim();
+        (!token.is_empty() && token.bytes().all(|b| b.is_ascii_hexdigit())).then(|| {
+            Self(format!(
+                "remote-{}",
+                token[..token.len().min(32)].to_ascii_lowercase()
+            ))
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The remembered choices: device, then the private key's path, one per line.
+fn read_choices(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(text) = fs::read_to_string(dir.join(CHOICES_FILE)) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let (device, path) = l.split_once(char::is_whitespace)?;
+            let path = path.trim();
+            (!path.is_empty()).then(|| (device.to_owned(), PathBuf::from(path)))
+        })
+        .collect()
+}
+
+fn write_choices(dir: &Path, choices: &[(String, PathBuf)]) -> Result<(), KeyFileError> {
+    let path = dir.join(CHOICES_FILE);
+    let io = |source| KeyFileError::Io {
+        path: path.clone(),
+        source,
+    };
+    fs::create_dir_all(dir).map_err(io)?;
+    let mut text = String::from(
+        "# Which owner key Harmony-NG Setup uses for each Hub and remote (by a fingerprint of its\n\
+         # factory serial). Delete a line to go back to the newest harmony_owner_* key.\n",
+    );
+    for (device, key) in choices {
+        text.push_str(&format!("{device} {}\n", key.display()));
+    }
+    let temporary = dir.join(format!("{CHOICES_FILE}.{}.tmp", std::process::id()));
+    fs::write(&temporary, text).map_err(io)?;
+    fs::rename(&temporary, &path).map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        io(e)
+    })
+}
+
+/// The private key remembered for `device`, if any (whether or not it is still there).
+pub fn chosen(dir: &Path, device: &Device) -> Option<PathBuf> {
+    read_choices(dir)
+        .into_iter()
+        .find(|(d, _)| d == device.as_str())
+        .map(|(_, path)| path)
+}
+
+/// Remembers that `device` takes the key at `private`. Writes only when that changes it.
+pub fn remember(dir: &Path, device: &Device, private: &Path) -> Result<(), KeyFileError> {
+    let mut choices = read_choices(dir);
+    if let Some(entry) = choices.iter_mut().find(|(d, _)| d == device.as_str()) {
+        if entry.1 == private {
+            return Ok(());
+        }
+        entry.1 = private.to_owned();
+    } else {
+        choices.push((device.as_str().to_owned(), private.to_owned()));
+    }
+    write_choices(dir, &choices)
+}
+
+/// Forgets the key remembered for `device`: it takes the default key again.
+pub fn forget(dir: &Path, device: &Device) -> Result<(), KeyFileError> {
+    let mut choices = read_choices(dir);
+    let before = choices.len();
+    choices.retain(|(d, _)| d != device.as_str());
+    if choices.len() == before {
+        return Ok(());
+    }
+    write_choices(dir, &choices)
+}
+
+/// A key chosen by its file: the private key, or its `.pub` (the private key next to it is
+/// taken). The public key comes from the `.pub` next to the private key, or from the private key
+/// itself when there is no `.pub`. Ed25519 only, as the Hub's SSH server.
+pub fn open(path: &Path) -> Result<OwnerKey, KeyFileError> {
+    let is_pub = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pub"));
+    let private_path = if is_pub {
+        private_path(path)
+    } else {
+        path.to_owned()
+    };
+    if !private_path.is_file() {
+        return Err(KeyFileError::NoPrivateKey {
+            path: path.to_owned(),
+            private: private_path,
+        });
+    }
+    let public_path = private_path.with_file_name(format!(
+        "{}.pub",
+        private_path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+    ));
+    let text = match fs::read_to_string(&public_path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => derive_public(&private_path)?,
+        Err(source) => {
+            return Err(KeyFileError::Io {
+                path: public_path,
+                source,
+            })
+        }
+    };
+    let public = PublicKey::parse(&text).map_err(|_| KeyFileError::NotEd25519 {
+        path: private_path.clone(),
+    })?;
+    Ok(OwnerKey {
+        public,
+        public_path,
+        private_path,
+        created: false,
+    })
+}
+
+/// The public key line of an unencrypted OpenSSH private key.
+#[cfg(not(target_os = "android"))]
+fn derive_public(private: &Path) -> Result<String, KeyFileError> {
+    let not_usable = |reason: String| KeyFileError::Io {
+        path: private.to_owned(),
+        source: std::io::Error::new(std::io::ErrorKind::InvalidData, reason),
+    };
+    let key = russh::keys::load_secret_key(private, None).map_err(|e| not_usable(e.to_string()))?;
+    key.public_key()
+        .to_openssh()
+        .map_err(|e| not_usable(e.to_string()))
+}
+
+#[cfg(target_os = "android")]
+fn derive_public(private: &Path) -> Result<String, KeyFileError> {
+    Err(KeyFileError::NoPrivateKey {
+        path: private.to_owned(),
+        private: private.to_owned(),
+    })
+}
+
+/// The key for `device`: the one remembered for it, else the newest `harmony_owner_*` key.
+/// A remembered key that is gone or broken is an error, not a silent switch to another key.
+pub fn for_device(dir: &Path, device: Option<&Device>) -> Result<Option<OwnerKey>, KeyFileError> {
+    match device.and_then(|d| chosen(dir, d)) {
+        Some(path) => open(&path).map(Some),
+        None => find(dir),
+    }
+}
+
+/// [`for_device`], with a new key made when there is none at all.
+pub fn find_or_create_for(dir: &Path, device: Option<&Device>) -> Result<OwnerKey, KeyFileError> {
+    match for_device(dir, device)? {
+        Some(key) => Ok(key),
+        None => create(dir),
+    }
+}
+
+/// Every usable Ed25519 owner key on this computer, the likeliest first: the keys remembered
+/// for any device, then `harmony_owner_*` in `dir` (newest first), then the keys in the older
+/// `dir/harmony/` folder, then `id_ed25519` (which the Python tools also try). Each private key
+/// once; keys that cannot be read are left out.
+pub fn candidates(dir: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = read_choices(dir).into_iter().map(|(_, p)| p).collect();
+    let newest_pubs = |folder: &Path, owner_only: bool| -> Vec<PathBuf> {
+        let mut found: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.ends_with(".pub") && (!owner_only || name.starts_with(PREFIX))
+            })
+            .filter_map(|e| {
+                let meta = e.metadata().ok().filter(|m| m.is_file())?;
+                Some((meta.modified().ok()?, e.path()))
+            })
+            .collect();
+        found.sort_by_key(|c| std::cmp::Reverse(c.0));
+        found.into_iter().map(|(_, p)| private_path(&p)).collect()
+    };
+    paths.extend(newest_pubs(dir, true));
+    paths.extend(newest_pubs(&dir.join(LEGACY_DIR), false));
+    paths.push(dir.join("id_ed25519"));
+
+    let mut seen = std::collections::HashSet::new();
+    paths
+        .into_iter()
+        .filter(|p| p.is_file())
+        .filter(|p| {
+            match fs::read_to_string(p.with_file_name(format!(
+                "{}.pub",
+                p.file_name().unwrap_or_default().to_string_lossy()
+            ))) {
+                // with a .pub, only an Ed25519 one; without, the login will tell
+                Ok(text) => PublicKey::parse(&text).is_ok(),
+                Err(_) => true,
+            }
+        })
+        .filter(|p| seen.insert(fs::canonicalize(p).unwrap_or_else(|_| p.clone())))
+        .collect()
+}
+
+/// Logs in with the first of `keys` the device accepts: `connect` is tried with each in turn
+/// while the device answers that it does not know the key, or a key cannot be loaded (such as
+/// one with a passphrase). Any other failure stops at once: a changed host
+/// key or no answer is the same with every key. Returns the session and the key it took; with
+/// none accepted, the first key's refusal.
+pub fn try_keys<S>(
+    keys: impl IntoIterator<Item = PathBuf>,
+    mut connect: impl FnMut(&Path) -> Result<S, crate::hub_ssh::SshError>,
+) -> Result<(S, PathBuf), crate::hub_ssh::SshError> {
+    use crate::hub_ssh::SshError;
+    let mut first_error = None;
+    let mut tried = std::collections::HashSet::new();
+    for key in keys {
+        if !tried.insert(key.clone()) {
+            continue;
+        }
+        match connect(&key) {
+            Ok(session) => return Ok((session, key)),
+            Err(e @ (SshError::NotAuthorized { .. } | SshError::Key { .. })) => {
+                first_error.get_or_insert(e);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(first_error.unwrap_or_else(|| SshError::Key {
+        path: PathBuf::from("~/.ssh/harmony_owner_ed25519"),
+        reason: "no owner key was found on this computer".to_owned(),
+    }))
+}
+
 /// Ephemeral owner fixture for Android Keystore round trips. No file is created.
 #[cfg(all(target_os = "android", feature = "android-lab"))]
 pub fn lab_fixture() -> zeroize::Zeroizing<Vec<u8>> {
@@ -384,6 +651,148 @@ mod tests {
         fs::remove_file(&made.private_path).unwrap();
         assert!(matches!(find(&dir), Err(KeyFileError::NoPrivateKey { .. })));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A key pair named `name` in `dir`, as `ssh-keygen -f dir/name` leaves it.
+    fn pair_at(dir: &Path, name: &str) -> OwnerKey {
+        let made = create(&scratch(name)).unwrap();
+        fs::create_dir_all(dir).unwrap();
+        let private = dir.join(name);
+        let public = dir.join(format!("{name}.pub"));
+        fs::copy(&made.private_path, &private).unwrap();
+        fs::copy(&made.public_path, &public).unwrap();
+        fs::remove_dir_all(made.private_path.parent().unwrap()).unwrap();
+        OwnerKey {
+            public: made.public,
+            public_path: public,
+            private_path: private,
+            created: false,
+        }
+    }
+
+    #[test]
+    fn a_choice_is_remembered_per_device_and_wins_over_the_newest_key() {
+        let dir = scratch("choices");
+        let hub_key = pair_at(&dir.join(LEGACY_DIR), "hub_ed25519");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let newest = create(&dir).unwrap();
+        let hub = Device("hub-0123".into());
+        let elite = Device::remote(&"ab".repeat(32)).unwrap();
+        assert_eq!(elite.as_str(), format!("remote-{}", "ab".repeat(16)));
+
+        assert_eq!(
+            for_device(&dir, Some(&hub)).unwrap().unwrap().public,
+            newest.public
+        );
+        remember(&dir, &hub, &hub_key.private_path).unwrap();
+        assert_eq!(chosen(&dir, &hub), Some(hub_key.private_path.clone()));
+        assert_eq!(
+            for_device(&dir, Some(&hub)).unwrap().unwrap().public,
+            hub_key.public
+        );
+        // another device, and no device, keep the default
+        assert_eq!(
+            for_device(&dir, Some(&elite)).unwrap().unwrap().public,
+            newest.public
+        );
+        assert_eq!(
+            find_or_create_for(&dir, None).unwrap().public,
+            newest.public
+        );
+
+        // a remembered key that is gone is an error, not another key
+        let moved = dir.join("moved");
+        fs::rename(&hub_key.private_path, &moved).unwrap();
+        assert!(for_device(&dir, Some(&hub)).is_err());
+        fs::rename(&moved, &hub_key.private_path).unwrap();
+
+        remember(&dir, &elite, &newest.private_path).unwrap();
+        forget(&dir, &hub).unwrap();
+        assert_eq!(chosen(&dir, &hub), None);
+        assert_eq!(chosen(&dir, &elite), Some(newest.private_path.clone()));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_opens_from_either_file_and_without_its_pub() {
+        let dir = scratch("open");
+        let key = pair_at(&dir, "elite");
+        assert_eq!(open(&key.private_path).unwrap().public, key.public);
+        let by_pub = open(&key.public_path).unwrap();
+        assert_eq!(by_pub.private_path, key.private_path);
+        fs::remove_file(&key.public_path).unwrap();
+        let derived = open(&key.private_path).unwrap();
+        let two = |l: &str| l.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+        assert_eq!(two(derived.public.line()), two(key.public.line()));
+        assert!(matches!(
+            open(&dir.join("missing")),
+            Err(KeyFileError::NoPrivateKey { .. })
+        ));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn candidates_cover_choices_owner_keys_and_the_older_folder_once_each() {
+        let dir = scratch("candidates");
+        let legacy = pair_at(&dir.join(LEGACY_DIR), "hub_ed25519");
+        let owner = create(&dir).unwrap();
+        let chosen_key = pair_at(&dir.join("elsewhere"), "elite");
+        remember(&dir, &Device("remote-1".into()), &chosen_key.private_path).unwrap();
+        remember(&dir, &Device("hub-2".into()), &owner.private_path).unwrap();
+        fs::write(
+            dir.join(LEGACY_DIR).join("old_rsa.pub"),
+            "ssh-rsa AAAAB3NzaC1yc2E x\n",
+        )
+        .unwrap();
+        fs::write(dir.join(LEGACY_DIR).join("old_rsa"), "private").unwrap();
+        assert_eq!(
+            candidates(&dir),
+            vec![
+                chosen_key.private_path,
+                owner.private_path,
+                legacy.private_path
+            ]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn keys_are_tried_until_one_is_taken() {
+        use crate::hub_ssh::SshError;
+        let refused = |key: &Path| SshError::NotAuthorized {
+            host: "hub".into(),
+            key: key.to_owned(),
+        };
+        let keys = || vec![PathBuf::from("a"), PathBuf::from("b"), PathBuf::from("c")];
+        let mut tried = Vec::new();
+        let (session, key) = try_keys(keys(), |k| {
+            tried.push(k.to_owned());
+            if k == Path::new("b") {
+                Ok(7)
+            } else {
+                Err(refused(k))
+            }
+        })
+        .unwrap();
+        assert_eq!((session, key), (7, PathBuf::from("b")));
+        assert_eq!(tried, [PathBuf::from("a"), PathBuf::from("b")]);
+
+        // none taken: the first refusal
+        let error = try_keys(keys(), |k| Err::<(), _>(refused(k))).unwrap_err();
+        assert!(matches!(error, SshError::NotAuthorized { key, .. } if key == Path::new("a")));
+
+        // no answer is the same with every key: stop at once
+        let mut count = 0;
+        let error = try_keys(keys(), |_| {
+            count += 1;
+            Err::<(), _>(SshError::Connect {
+                host: "hub".into(),
+                reason: "x".into(),
+            })
+        })
+        .unwrap_err();
+        assert!(matches!(error, SshError::Connect { .. }));
+        assert_eq!(count, 1);
     }
 
     #[test]

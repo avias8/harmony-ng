@@ -600,7 +600,50 @@ fn hub_root_is_documented_with_its_guard() {
         .assert()
         .success()
         .stdout(predicate::str::contains("--yes"))
-        .stdout(predicate::str::contains("--no-reboot"));
+        .stdout(predicate::str::contains("--no-reboot"))
+        .stdout(predicate::str::contains("--lan"))
+        .stdout(predicate::str::contains("--model"));
+}
+
+#[test]
+fn hub_root_lan_requires_model_yes_and_valid_selection() {
+    hng()
+        .args(["--json", "hub", "root", "--lan", "192.168.1.50"])
+        .assert()
+        .code(2);
+    hng()
+        .args([
+            "--json",
+            "hub",
+            "root",
+            "--lan",
+            "192.168.1.50",
+            "--model",
+            "pro-2400",
+        ])
+        .assert()
+        .code(2);
+    hng()
+        .args([
+            "--json", "hub", "root", "--lan", "8.8.8.8", "--model", "pro-2400", "--yes",
+        ])
+        .write_stdin("12345678901234-123456\n")
+        .assert()
+        .code(2);
+    hng()
+        .args([
+            "--json",
+            "hub",
+            "root",
+            "--lan",
+            "192.168.1.50",
+            "--model",
+            "pro-2400",
+            "--yes",
+        ])
+        .write_stdin("bad-serial\n")
+        .assert()
+        .code(2);
 }
 
 #[test]
@@ -666,4 +709,28 @@ fn hub_reset_auth_help_and_flag_validation() {
     let value: Value =
         serde_json::from_slice(&assert.get_output().stderr).expect("error output is JSON");
     assert_eq!(value["kind"], "invalid_arguments");
+}
+
+#[test]
+fn settings_backup_rejects_bad_selection_before_access() {
+    for (host, serial) in [
+        ("127.0.0.1", "00000000000000-000001"),
+        ("192.168.1.50", "invalid-private-serial"),
+    ] {
+        hng()
+            .args([
+                "hub",
+                "backup-settings",
+                host,
+                "--model",
+                "standard",
+                "--dir",
+                ".",
+            ])
+            .write_stdin(serial)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("private IPv4"))
+            .stderr(predicate::str::contains(serial).not());
+    }
 }

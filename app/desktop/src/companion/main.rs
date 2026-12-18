@@ -38,7 +38,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-actions!(companion, [Submit, FocusNext, FocusPrevious]);
+actions!(companion, [Submit, FocusNext, FocusPrevious, Quit]);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -1292,6 +1292,70 @@ fn standalone_and_bundled_launchers_are_distinct() {
     assert_ne!(bundle.0, app.0);
 }
 
+/// Quit the Companion from the Quit menu item and Command-Q. Nothing the Companion does needs
+/// finishing before it exits: closing its window already quits it.
+#[cfg(target_os = "macos")]
+fn bind_quit(cx: &mut App, quit: impl Fn(&App) + 'static) {
+    cx.on_action(move |_: &Quit, cx| quit(cx));
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+}
+
+/// macOS gives an app no menus of its own: without these the app menu opens empty and greyed
+/// out, and Command-Q does nothing, because macOS sends it through the Quit menu item. The Edit
+/// menu shows the text fields' Cut, Copy, Paste and Select All, with their keys from
+/// `text_field::bind_keys`.
+#[cfg(target_os = "macos")]
+fn mac_menus(cx: &mut App) {
+    use gpui::{Menu, MenuItem, OsAction};
+    use text_field::{Copy, Cut, Paste, SelectAll};
+
+    bind_quit(cx, App::quit);
+    cx.set_menus(vec![
+        Menu {
+            name: "Harmony-NG Companion".into(),
+            items: vec![MenuItem::action("Quit Harmony-NG Companion", Quit)],
+            disabled: false,
+        },
+        Menu {
+            name: "Edit".into(),
+            items: vec![
+                MenuItem::os_action("Cut", Cut, OsAction::Cut),
+                MenuItem::os_action("Copy", Copy, OsAction::Copy),
+                MenuItem::os_action("Paste", Paste, OsAction::Paste),
+                MenuItem::separator(),
+                MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            ],
+            disabled: false,
+        },
+    ]);
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[gpui::test]
+fn quit_from_menu_and_command_q(cx: &mut gpui::TestAppContext) {
+    use std::{cell::Cell, rc::Rc};
+
+    struct Empty;
+    impl Render for Empty {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    // GPUI's test platform ignores quit, so count calls to the exit hook.
+    let exits = Rc::new(Cell::new(0));
+    let counter = exits.clone();
+    cx.update(|cx| bind_quit(cx, move |_| counter.set(counter.get() + 1)));
+    let win = cx.add_window(|_, _| Empty);
+    cx.dispatch_action(win.into(), Quit);
+    cx.simulate_keystrokes(win.into(), "cmd-q");
+    assert_eq!(
+        exits.get(),
+        2,
+        "the menu item and Command-Q should both quit"
+    );
+}
+
 fn main() {
     let (command, app_id) = launcher(&std::env::current_exe().unwrap_or_default());
     let mut preview = false;
@@ -1333,6 +1397,8 @@ fn main() {
     }
     gpui_platform::application().run(move |cx: &mut App| {
         text_field::bind_keys(cx);
+        #[cfg(target_os = "macos")]
+        mac_menus(cx);
         cx.bind_keys([
             KeyBinding::new("enter", Submit, Some("TextField")),
             KeyBinding::new("tab", FocusNext, None),

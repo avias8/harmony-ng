@@ -851,6 +851,44 @@ static void ipv6_marker_refresh(void) {
     pthread_mutex_unlock(&s_ipv6_lock);
 }
 
+/* A daemon can start with some standard descriptors closed. Keep the write
+ * end out of the range the child redirects before exec. */
+static int launch_pipe(int ack[2]) {
+    if (pipe2(ack, O_CLOEXEC)) return -1;
+    if (ack[1] > STDERR_FILENO) return 0;
+    int fd = fcntl(ack[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+    close(ack[1]);
+    if (fd < 0) { close(ack[0]); return -1; }
+    ack[1] = fd;
+    return 0;
+}
+
+/* A successful fork alone does not mean the program was executable. A child
+ * reports a setup/exec error on this close-on-exec pipe. This acknowledges
+ * launch only, not a plugin's later service health or pairing status. */
+static void launch_failed(int fd) {
+    char failed = 1;
+    ssize_t n;
+    do { n = write(fd, &failed, 1); } while (n < 0 && errno == EINTR);
+    _exit(127);
+}
+
+static int launch_confirmed(pid_t pid, int fd) {
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+    int rc;
+    do { rc = poll(&p, 1, 5000); } while (rc < 0 && errno == EINTR);
+    if (rc > 0 && (p.revents & (POLLHUP | POLLIN))) {
+        char failed;
+        ssize_t n;
+        do { n = read(fd, &failed, 1); } while (n < 0 && errno == EINTR);
+        if (!n) return 1;
+    }
+    /* Still our unreaped child, never a pid from a file or another plugin. */
+    kill(pid, SIGKILL);
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+    return 0;
+}
+
 /* Start and stop with the plugin's busy flag held by the caller */
 /* The profile is the plugin. Never fork, even for a damaged on-disk manifest. One remote
  * plugin holds the BD channel at a time. Another valid one is queued, not failed: its start
@@ -894,44 +932,6 @@ static int stop_bd_input(const char *plugin_id) {
     }
     pthread_mutex_unlock(&s_bd_lock);
     return rc;
-}
-
-/* A daemon can start with some standard descriptors closed. Keep the write
- * end out of the range the child redirects before exec. */
-static int launch_pipe(int ack[2]) {
-    if (pipe2(ack, O_CLOEXEC)) return -1;
-    if (ack[1] > STDERR_FILENO) return 0;
-    int fd = fcntl(ack[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-    close(ack[1]);
-    if (fd < 0) { close(ack[0]); return -1; }
-    ack[1] = fd;
-    return 0;
-}
-
-/* A successful fork alone does not mean the program was executable. A child
- * reports a setup/exec error on this close-on-exec pipe. This acknowledges
- * launch only, not a plugin's later service health or pairing status. */
-static void launch_failed(int fd) {
-    char failed = 1;
-    ssize_t n;
-    do { n = write(fd, &failed, 1); } while (n < 0 && errno == EINTR);
-    _exit(127);
-}
-
-static int launch_confirmed(pid_t pid, int fd) {
-    struct pollfd p = { .fd = fd, .events = POLLIN };
-    int rc;
-    do { rc = poll(&p, 1, 5000); } while (rc < 0 && errno == EINTR);
-    if (rc > 0 && (p.revents & (POLLHUP | POLLIN))) {
-        char failed;
-        ssize_t n;
-        do { n = read(fd, &failed, 1); } while (n < 0 && errno == EINTR);
-        if (!n) return 1;
-    }
-    /* Still our unreaped child, never a pid from a file or another plugin. */
-    kill(pid, SIGKILL);
-    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
-    return 0;
 }
 
 static int do_start(const char *plugin_id) {
@@ -2126,6 +2126,19 @@ static int check_sha256(const char *path, const char *want, char *err_msg, size_
  * down with it (OOM killer) */
 #define TMP_RAM_MARGIN (2ULL * 1024 * 1024)
 
+/* The official repository's old URL is its current one: else a Hub that saved it would take the
+ * official catalog as an unsigned community one, and plugins installed from it got no updates */
+static const char *current_repo_url(const char *url) {
+    return url && strcmp(url, HARMONY_OLD_REPO_URL) == 0 ? HARMONY_DEFAULT_REPO_URL : url;
+}
+
+/* Renames the old URL in the "repository" of a .source.json or a catalog entry */
+static void update_repo_field(cJSON *o) {
+    const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "repository"));
+    const char *now = current_repo_url(r);
+    if (now != r) cJSON_ReplaceItemInObjectCaseSensitive(o, "repository", cJSON_CreateString(now));
+}
+
 static cJSON *installed_source(const char *plugin_id) {
     char src_path[300];
     snprintf(src_path, sizeof(src_path), "%s/%s/.source.json", HARMONY_PLUGINS_DIR, plugin_id);
@@ -2133,6 +2146,7 @@ static cJSON *installed_source(const char *plugin_id) {
     char *txt = read_file_text_alloc(src_path, 4096, &flen);
     cJSON *src = txt ? cJSON_Parse(txt) : NULL;
     free(txt);
+    update_repo_field(src);
     return src;
 }
 
@@ -2925,7 +2939,17 @@ cJSON *plugin_mgr_get_repositories(void) {
     cJSON *root = txt ? cJSON_Parse(txt) : NULL;
     if (txt) free(txt);
 
-    if (root && cJSON_IsArray(root)) return root;
+    if (root && cJSON_IsArray(root)) {
+        int official = 0; /* listed once, also when both its URLs were saved */
+        for (int i = 0; i < cJSON_GetArraySize(root); i++) {
+            const char *url = cJSON_GetStringValue(cJSON_GetArrayItem(root, i));
+            const char *now = current_repo_url(url);
+            if (!url || strcmp(now, HARMONY_DEFAULT_REPO_URL) != 0) continue;
+            if (official++) cJSON_DeleteItemFromArray(root, i--);
+            else if (now != url) cJSON_ReplaceItemInArray(root, i, cJSON_CreateString(now));
+        }
+        return root;
+    }
     if (root) cJSON_Delete(root);
 
     cJSON *def = cJSON_CreateArray();
@@ -2948,6 +2972,7 @@ static int save_repositories(cJSON *arr) {
 
 int plugin_mgr_add_repository(const char *url) {
     if (!is_safe_url(url)) return -1;
+    url = current_repo_url(url);
     cJSON *repos = plugin_mgr_get_repositories();
     cJSON *it = NULL;
     cJSON_ArrayForEach(it, repos) {
@@ -2964,6 +2989,7 @@ int plugin_mgr_add_repository(const char *url) {
 
 int plugin_mgr_remove_repository(const char *url) {
     if (!url) return -1;
+    url = current_repo_url(url);
     cJSON *repos = plugin_mgr_get_repositories();
     cJSON *new_repos = cJSON_CreateArray();
     cJSON *it = NULL;
@@ -3008,7 +3034,11 @@ static cJSON *read_catalog_cache(const char *cache_path) {
     cJSON *entry = c_root->child;
     while (entry) {
         cJSON *next = entry->next;
-        if (!allowed_catalog_entry(entry)) cJSON_Delete(cJSON_DetachItemViaPointer(c_root, entry));
+        if (!allowed_catalog_entry(entry)) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(c_root, entry));
+        } else {
+            update_repo_field(entry);
+        }
         entry = next;
     }
     return c_root;

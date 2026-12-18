@@ -3358,6 +3358,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "ota_sent": null,
         "ota_available": false,
         "needs_usb": false,
+        "needs_kernel6": false,
         "config_version": 34,
         "battery": { "percent": 87, "charging": false, "voltage_mv": 3980, "reported_at": 1762387200, "restored": false },
         "link": { "frames_rx": 1520, "acked_sent": 412, "acked_ok": 398, "retries": 14, "naks": 9,
@@ -3382,6 +3383,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "ota_sent": null,
         "ota_available": false,
         "needs_usb": false,
+        "needs_kernel6": false,
         "config_version": 0,
         "battery": { "percent": 0, "charging": false, "voltage_mv": 0, "reported_at": null, "restored": false },
         "link": { "frames_rx": 310, "acked_sent": 0, "acked_ok": 0, "retries": 0, "naks": 0,
@@ -3411,6 +3413,10 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   `needs_usb`: the remote reports a version older than 2.4.0, which cannot install an RF update
   (its installer looks for `elite_ui`): it is not offered one and is updated once over USB
   (`remote/deploy_remote.py`); `false` while its version is unknown.
+  `needs_kernel6`: the Hub's remote image is `v4-time64` and the remote does not report the Linux
+  6.18 system (`RF_CAP_TIME64_KERNEL`): it is not offered an update and `ota-start` answers
+  `needs_kernel6`. Harmony-NG Setup moves it over USB (Set up a touchscreen remote; `hng remote
+  kernel6`), then RF updates work.
   `gestures`: the remote has the gesture screen (it reported `RF_CAP_GESTURES`,
   `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
   and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older
@@ -3552,8 +3558,9 @@ every setting each time.
     139, `navToggleMode` 1, `confirmActivity` false, `touchSensitivity` 2 (1 to 3), `usbEth` false.
   - More settings: `noScreen`, `debugLogging` (older name `powerDebug`), `language` (`en`, `de`,
     `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
-    `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
-    forces `layout` `list`). All false, `en` and not set when left out.
+    `colourful`, `aurora`, `dusk`, `tide`), `layout` (`theme`, `list`, `grid`, `carousel`) and
+    `physicalNavEnabled` (true forces `layout` `list`). All false, `en` and not set when left out.
+    Older remotes keep the current theme if they do not recognise its ID.
   - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
     `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
     frame ACK + 1 retry for remotes reporting `RF_CAP_KEY_ACK`), `longPressMs` (`long_press_ms`,

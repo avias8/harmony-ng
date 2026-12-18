@@ -144,12 +144,13 @@ describe('BtInput, keyboard', () => {
 
     await user.click(within(keyboard()).getByRole('button', { name: 'F5' }));
     await user.click(within(keyboard()).getByRole('button', { name: 'Page down' }));
-    // The keyboard has a Home key of its own (`keyboardhome`): this is Android's, in the D-pad.
-    const outsideKeyboard = (name: string) =>
-      screen.getAllByRole('button', { name }).filter((key) => !keyboard().contains(key));
+    await user.click(within(keyboard()).getByRole('button', { name: 'Home' }));
+    // Android's Home, in the navigation block, has the same name as the keyboard's.
     for (const name of ['Up', 'OK', 'Back', 'Home', 'Menu']) {
-      const [key] = outsideKeyboard(name);
-      await user.click(key);
+      const keys = screen.getAllByRole('button', { name });
+      const outside = keys.filter((key) => !keyboard().contains(key));
+      expect(outside).toHaveLength(1);
+      await user.click(outside[0]!);
     }
     const media = [
       'Previous track',
@@ -166,6 +167,7 @@ describe('BtInput, keyboard', () => {
     expect(sent().map(({ key, keyAction }) => `${key} ${keyAction}`)).toEqual([
       'f5 tap',
       'pagedown tap',
+      'keyboardhome tap',
       ...['up', 'select', 'back', 'home', 'menu'].map((key) => `${key} tap`),
       ...['prev', 'rewind', 'play_pause', 'fastforward', 'next', 'vol_down', 'mute', 'vol_up'].map(
         (key) => `${key} tap`,

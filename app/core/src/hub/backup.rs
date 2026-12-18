@@ -769,6 +769,13 @@ mod tests {
         assert_eq!(super::packaged_folder(&root), None);
         std::fs::write(payload.join("tools/bin/busybox"), b"test").unwrap();
         assert_eq!(super::packaged_folder(&root), Some(payload.clone()));
+        if std::env::var_os(super::BUSYBOX_ENV).is_none() {
+            // Setup's stock backup fallback uses the tool of the download it came in.
+            assert_eq!(
+                super::find_stock_busybox(Some(&payload)),
+                Some(payload.join("tools").join("bin").join("busybox"))
+            );
+        }
         assert_eq!(
             super::find_harmony_folder(None, [payload.clone()]),
             Some(payload)

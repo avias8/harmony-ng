@@ -11,6 +11,8 @@ targets:
     platform: tvOS
     sources:
       - TV
+      - path: ../../LICENSE
+        buildPhase: resources
     dependencies:
       - package: AppleHubKit
     settings:

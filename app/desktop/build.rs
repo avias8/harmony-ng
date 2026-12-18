@@ -22,6 +22,13 @@ fn main() {
     {
         println!("cargo:rustc-cfg=desktop_owner");
     }
+    // Full builds: an owner key can be chosen per Hub or remote (owner_pick.rs).
+    println!("cargo:rustc-check-cfg=cfg(desktop_pick)");
+    if matches!(os.as_str(), "windows" | "macos" | "linux")
+        && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_none()
+    {
+        println!("cargo:rustc-cfg=desktop_pick");
+    }
     let local_linux = os == "linux" && std::env::var("PROFILE").as_deref() == Ok("debug");
     if (os == "macos" || local_linux) && std::env::var_os("HNG_REMOTE_PHOTOS").is_none() {
         std::env::set_var("HNG_REMOTE_PHOTOS", std::fs::canonicalize("../gpui-ios/assets/products").unwrap());

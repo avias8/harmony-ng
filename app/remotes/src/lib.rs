@@ -46,6 +46,9 @@ pub struct Battery {
 pub enum TouchscreenFirmware {
     Unconfirmed,
     NeedsUsbUpdate,
+    /// The Hub's remote software needs the Linux 6.18 system and this remote still runs its
+    /// original kernel: Setup moves it over USB (`needs_kernel6`), then RF updates work.
+    NeedsKernel6,
     Reported,
 }
 
@@ -61,6 +64,9 @@ impl TouchscreenFirmware {
         };
         if !screen {
             return None;
+        }
+        if slot.get("needs_kernel6").and_then(Value::as_bool) == Some(true) {
+            return Some(Self::NeedsKernel6);
         }
         if slot.get("needs_usb").and_then(Value::as_bool) == Some(true) {
             return Some(Self::NeedsUsbUpdate);
@@ -538,6 +544,11 @@ mod tests {
             status["slots"][0]["needs_usb"] = json!(true);
             list.apply_rf_status(&status);
             assert_eq!(list.rf[0].touchscreen, Some(NeedsUsbUpdate));
+            // the move to 6.18 comes before any USB or RF update
+            status["slots"][0]["needs_kernel6"] = json!(true);
+            list.apply_rf_status(&status);
+            assert_eq!(list.rf[0].touchscreen, Some(NeedsKernel6));
+            status["slots"][0]["needs_kernel6"] = json!(false);
             status["slots"][0]["active"] = json!(false);
             list.apply_rf_status(&status);
             assert!(list.rf.is_empty());

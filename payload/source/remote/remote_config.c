@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_stock_icons.h"
 #include "remote_fb.h"
+#include "remote_ui_scroll.h"
 
 /* Settings, the Hub config and the usage counts are rewritten as a whole: to <path>.tmp, flushed
  * to flash, then renamed over the old file and the directory flushed. Writing in place truncated
@@ -118,7 +119,12 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
     } else if (icon_id > 0 && icon_id < 0x8000) {
         /* The Hub also sends a keyword's own stock image as an index; a theme draws its icon
            for the keyword instead, and only other stock images are drawn as they are */
-        if (image_key && lookup_stock_icon_id(image_key) == icon_id &&
+        /* Older Hub configs may use the file alias "switch.png" (the
+         * notification sliders) for the console keyword. Keep other explicit
+         * stock choices and per-activity uploads intact. */
+        bool console_alias = image_key && strcmp(image_key, "switch") == 0 &&
+                             icon_id == lookup_stock_icon_id("switch.png");
+        if (image_key && (lookup_stock_icon_id(image_key) == icon_id || console_alias) &&
             theme_keyword_icon(rf_activity_icon_keyword(rf_activity_icon_match(image_key)), out_path, max_len)) {
             return;
         }
@@ -356,6 +362,35 @@ bool resolve_button_icon_id(uint16_t icon_id, char *out_path, size_t max_len) {
     return true;
 }
 
+/* Use the theme's transport symbols for exact command names. A label like
+ * "Input Media Player" must never acquire a play triangle by substring. */
+static bool control_icon(const char *label, char *out, size_t len) {
+    if (!g_theme.dir[0]) return false;
+    char key[16];
+    size_t n = 0;
+    for (; *label; label++) {
+        if (*label == ' ' || *label == '_') continue;
+        if (n == sizeof(key) - 1) return false;
+        key[n++] = *label;
+    }
+    key[n] = 0;
+    static const struct { const char *alias, *icon; } aliases[] = {
+        {"ff", "fastforward"}, {"fwd", "fastforward"}, {"rew", "rewind"},
+        {"prev", "previous"}, {"skipback", "previous"}, {"skipforward", "next"},
+        {"vol+", "volumeup"}, {"volup", "volumeup"},
+        {"vol-", "volumedown"}, {"voldn", "volumedown"}, {"play/pause", "playpause"}
+    };
+    const char *stem = key;
+    for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++)
+        if (!strcmp(key, aliases[i].alias)) { stem = aliases[i].icon; break; }
+    if (!stem[0] || strspn(stem, "abcdefghijklmnopqrstuvwxyz") != strlen(stem)) return false;
+    char path[128];
+    snprintf(path, sizeof(path), "%s/controls/%s.png", g_theme.dir, stem);
+    if (!fs_readable(path)) return false;
+    snprintf(out, len, "%s", path);
+    return true;
+}
+
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -393,22 +428,23 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         }
         if (is_num && low[0]) {
             snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/%s.png", low);
-            if (access(out_path, R_OK) == 0) return true;
+            if (fs_readable(out_path)) return true;
             out_path[0] = '\0';
         }
     }
 
+    if (control_icon(low, out_path, max_len)) return true;
     if (strstr(low, "power") || strstr(low, "pwr") || strstr(low, "standby")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/116.png");
     } else if (strstr(low, "playpause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/playpause.png");
-    } else if (strstr(low, "play")) {
+    } else if (strstr(low, "play") && !strstr(low, "player") && !strstr(low, "display")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/113.png");
     } else if (strstr(low, "pause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (strstr(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (rf_has_word(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
@@ -462,13 +498,13 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/numpad.png");
     } else if (strstr(low, "seq") || strstr(low, "macro")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/sequence.png");
-    } else if (strstr(low, "red")) {
+    } else if (rf_has_word(low, "red")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/127.png");
-    } else if (strstr(low, "green")) {
+    } else if (rf_has_word(low, "green")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/83.png");
-    } else if (strstr(low, "yellow")) {
+    } else if (rf_has_word(low, "yellow")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/172.png");
-    } else if (strstr(low, "blue")) {
+    } else if (rf_has_word(low, "blue")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/40.png");
     } else {
         return false;
@@ -1074,10 +1110,24 @@ void record_activity_start(const char *id) {
     pthread_mutex_unlock(&g_render_mutex);
 }
 
-static void apply_theme_visual(const char *name) {
-    if (name && strcmp(name, g_theme.name) == 0) return;
+static void apply_theme_visual(const char *name, bool scheduled) {
+    /* A scheduled palette can have the requested name but still use manual navigation. */
+    if (name && !strcmp(name, g_theme.name) && (scheduled || !strcmp(name, g_theme_manual))) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
+    theme_layout_t manual_layout = g_theme.layout;
+    bool footer = g_theme.footer_navigation;
+    bool telephone = g_theme.telephone_keypad;
     theme_load(name);
+    /* Day/night changes must never remap navigation during use. */
+    if (scheduled) {
+        g_theme.layout = manual_layout;
+        g_theme.footer_navigation = footer;
+        g_theme.telephone_keypad = telephone;
+    } else if (footer != g_theme.footer_navigation || telephone != g_theme.telephone_keypad) {
+        home_scroll_cancel();
+        list_scroll_cancel();
+        g_numpad_sel = 0;
+    }
     /* Re-resolve icons from memory: a settings push can arrive mid-sync, and the file still
        holds the old config */
     if (g_has_hub_config) build_activity_list();
@@ -1091,7 +1141,7 @@ void apply_theme(const char *name) {
     if (!name) return;
     char copy[32];
     snprintf(copy, sizeof(copy), "%s", name);
-    apply_theme_visual(copy);
+    apply_theme_visual(copy, false);
     snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
 }
 
@@ -1112,7 +1162,7 @@ void theme_schedule_tick(time_t now) {
     /* A removed package must not cause a reload/fallback on every frame. */
     if (theme_available(target)) {
         unavailable[0] = '\0';
-        apply_theme_visual(target);
+        apply_theme_visual(target, true);
     } else {
         snprintf(unavailable, sizeof(unavailable), "%s", target);
     }
@@ -1123,6 +1173,7 @@ void theme_schedule_tick(time_t now) {
 
 void load_settings_conf(void) {
     bool theme_set = false;
+    g_original_home_activities = true;
     g_home_key_activities = false;
     g_theme_auto = false;
     snprintf(g_theme_day, sizeof(g_theme_day), "light");
@@ -1139,7 +1190,8 @@ void load_settings_conf(void) {
         char sval[64] = {0};
         if (sscanf(line, "%63[^=]=%63[^\n\r]", key, sval) == 2) {
             int val = atoi(sval);
-            if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
+            if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
+            else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
             else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
@@ -1231,6 +1283,7 @@ void save_settings_conf(void) {
         "touch=%d\n"
         "physical_nav=%d\n"
         "cap_buttons=%d\n"
+        "original_home_activities=%d\n"
         "home_key_activities=%d\n"
         "haptic=%d\n"
         "touch_sens=%d\n"
@@ -1266,6 +1319,7 @@ void save_settings_conf(void) {
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
         g_cap_buttons_enabled ? 1 : 0,
+        g_original_home_activities ? 1 : 0,
         g_home_key_activities ? 1 : 0,
         g_haptic_ms,
         g_touch_sensitivity,

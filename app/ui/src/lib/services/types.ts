@@ -83,7 +83,13 @@ export interface ButtonEvent extends HubEventEnvelope {
   /** Present only for a key of an RF remote. */
   slot?: number;
   button: string;
-  action: 'press' | 'release';
+  /**
+   * `tap`: one event with no release, for a key with a long or double press: its short press, or a
+   * long press the Hub saw only at its release.
+   */
+  action: 'press' | 'release' | 'tap';
+  /** Present only for a key with a long or double press. */
+  pressType?: 'short' | 'long' | 'double';
   source: string;
   deviceId?: string;
   command?: string;
@@ -304,6 +310,9 @@ export interface RfSlot {
   ota_sent?: string | null;
   /** Older than 2.4.0: updated once over USB, never offered an RF update. */
   needs_usb?: boolean;
+  /** The Hub's remote image needs the Linux 6.18 system and this remote runs its original kernel:
+   *  moved over USB with Harmony-NG Setup, never offered an RF update. */
+  needs_kernel6?: boolean;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */

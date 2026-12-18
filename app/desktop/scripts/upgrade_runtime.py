@@ -16,9 +16,10 @@ RUNTIME = f"setup-runtime-v{setup.HUB_VERSION}.zip"
 REMOTE = "remote.zip"
 # The touchscreen package has its own version and digest. A newer Hub release never changes it.
 REMOTE_VERSION = setup.REMOTE_VERSION
-REMOTE_SHA = "e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb"
+REMOTE_SHA = "637e7b8bc8f23dbbf69ef1a272ec6538af66eebc087c5e259099d98a07550bc7"
+REMOTE_TAG = f"remote-v{REMOTE_VERSION}-kernel6-beta.1"
 REMOTE_URL = (
-    f"https://github.com/avias8/harmony-ng/releases/download/hub-v{REMOTE_VERSION}/"
+    f"https://github.com/avias8/harmony-ng/releases/download/{REMOTE_TAG}/"
     f"harmony-remote-v{REMOTE_VERSION}.zip"
 )
 
@@ -58,7 +59,9 @@ def unpack_remote(data, destination):
             if (path.is_absolute() or ".." in path.parts or "\\" in info.filename
                     or ":" in info.filename or stat.S_ISLNK(info.external_attr >> 16)):
                 raise ValueError(f"Unexpected remote archive entry {info.filename}")
-            entries.append(info.filename)
+            # The release bundle's Python tools are not part of Setup (remote_pins)
+            if not info.filename.endswith(".py"):
+                entries.append(info.filename)
         if sorted(entries) != sorted(inventory):
             raise ValueError("Unexpected, duplicate or missing remote entries")
         contents = {}

@@ -432,24 +432,26 @@ int main(void) {
     header_layout_t hl;
     header_layout(&hl);
     int dx = page_dots_x(&hl, pages);
-    CHECK(dx >= HDR_GEAR_W && dx + (pages - 1) * PAGE_DOT_PITCH + PAGE_DOT_SIZE <= hl.link_x, "the dots sit between the gear and the link bars");
+    CHECK(hl.link_x >= HDR_GEAR_W && dx > hl.link_x + hl.link_w && FB_WIDTH - dx < hl.battery_x,
+          "the track sits between the left RF group and the right battery");
     header_layout_t crowded = hl;
-    crowded.update_x = HDR_GEAR_W + 10; /* an update badge, NAV and USB push everything left */
-    CHECK(page_dots_x(&crowded, 2) == -1, "no dots when the status bar has no room for them");
+    crowded.update_x = HDR_GEAR_W + 10;
+    CHECK(page_dots_x(&crowded, 2) == -1, "no marks when the status bar has no room for them");
     crowded.update_x = -1;
     crowded.nav_x = FB_WIDTH / 2;
-    int cx = page_dots_x(&crowded, 2);
-    CHECK(cx >= HDR_GEAR_W && cx + PAGE_DOT_PITCH + PAGE_DOT_SIZE <= crowded.nav_x, "the dots move left of the NAV badge");
+    CHECK(page_dots_x(&crowded, 2) == -1, "never push the track off centre to avoid an obstruction");
 
-    /* Drawn: the shown page's dot filled with the accent colour, the other ones hollow */
+    /* The active stroke occupies the second stop. */
     g_current_view = VIEW_NUMPAD;
     render_header();
-    int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
-    int dot_y = page_dots_y(true) + PAGE_DOT_SIZE / 2; /* the middle of the dots, under the page title */
-    int x2 = dx + pitch + PAGE_DOT_SIZE / 2, x1 = dx + PAGE_DOT_SIZE / 2;
+    ui_heading_t heading = ui_heading();
+    int width = (pages - 1) * heading.pitch + PAGE_MARK_W;
+    CHECK(heading.x == dx && dx == (FB_WIDTH - width)/2 && heading.position == 256,
+          "the whole track stays on the LCD centreline");
+    int dot_y = page_dots_y(true) + PAGE_MARK_H / 2;
+    int x2 = dx + heading.pitch + PAGE_MARK_W / 2, x1 = dx + PAGE_DOT_SIZE / 2;
     CHECK(g_backbuffer[dot_y * FB_WIDTH + x2] == RGB_TEAL && g_backbuffer[dot_y * FB_WIDTH + x1] != RGB_TEAL,
-          "on the number pad the second dot is filled, the first is not");
-
+          "on the number pad the second stop is active and the first is quiet");
 
     /* The page title in the status bar: the activity's name on its pages, the page's name elsewhere */
     const rf_activity_t *running = rf_activity_by_id(g_active_activity_id);
@@ -468,9 +470,9 @@ int main(void) {
     render_header();
     int lit = 0;
     for (int y = PAGE_TITLE_Y; y < PAGE_TITLE_Y + 15; y++)
-        for (int x = HDR_GEAR_W + 4; x < hl.link_x; x++)
+        for (int x = hl.link_x + hl.link_w + 4; x < hl.battery_x - 4; x++)
             if (g_backbuffer[y * FB_WIDTH + x] == RGB_WHITE) lit++;
-    CHECK(lit > 20, "the title is drawn between the gear and the link bars");
+    CHECK(lit > 20, "the title is drawn between the link bars and battery");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

@@ -18,6 +18,8 @@ pub mod config_backup;
 pub mod deploy;
 mod discover;
 pub mod find;
+pub mod lan_control;
+pub mod lan_root;
 pub mod live;
 pub mod plugins;
 pub mod preflight;

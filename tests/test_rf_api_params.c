@@ -152,6 +152,10 @@ int main(void) {
             const char *f = s1 ? strstr(s1, st_cases[i].want) : NULL;
             CHECK(st == 200 && f && (!s2 || f < s2), "status of a %s remote: %s missing in slot 1 (%d)",
                   st_cases[i].ver, st_cases[i].want, st);
+            /* the host build's image is v4: it runs on either kernel, no move to 6.18 needed */
+            const char *k = s1 ? strstr(s1, "\"needs_kernel6\":false") : NULL;
+            CHECK(st == 200 && k && (!s2 || k < s2), "status of a %s remote: needs_kernel6 false missing",
+                  st_cases[i].ver);
         }
         snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "%s", "unknown");
     }

@@ -192,8 +192,20 @@ pub fn run(folder: &Path, version: &str, pins_json: Option<&str>) -> Report {
         }
         return report;
     };
-    let mut session = match super::connect(true) {
-        Ok(session) => {
+    let keys = match super::owner_keys(None, "") {
+        Ok(keys) => keys,
+        Err(code) => {
+            report.row(
+                "Owner connection",
+                "No owner key was found on this computer",
+                false,
+            );
+            report.code = Some(code);
+            return report;
+        }
+    };
+    let mut session = match super::connect(true, &keys) {
+        Ok((session, _)) => {
             report.row("Owner connection", "Trusted", true);
             session
         }

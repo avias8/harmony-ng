@@ -1,7 +1,7 @@
 import { t, type MessageKey } from '../../lib/i18n/index.svelte';
 import { commandOf } from '../../lib/services/devices';
 import type { Activity, Device, DeviceCommand } from '../../lib/services/types';
-import { readSequence } from '../activities/sequence';
+import { activityDeviceIds } from '../activities/sequence';
 
 /** What a key sends: one command of one device. */
 export interface KeyBinding {
@@ -9,6 +9,11 @@ export interface KeyBinding {
   readonly command: DeviceCommand;
   /** The fixed value a saved button sends with a Home Assistant command (docs/API.md 12.4). */
   readonly value?: number | string;
+  /**
+   * The caption of a key saved in a layout, in place of its role's (docs/UI_DESIGN.md 7.3): the
+   * one the admin gave it, or its command's name when it sends none of the role's commands.
+   */
+  readonly label?: string;
 }
 
 /** A key of the remote: its caption (also its name), what it sends and how a hold acts. */
@@ -180,11 +185,17 @@ const LABELS: Readonly<Record<KeyRole, MessageKey>> = {
   blue: 'remote.key_blue',
 };
 
-/** The key of a role, with the command the remote's devices give it, if any. */
+/** The name of a role's key: `Menu`. */
+export const roleLabel = (role: KeyRole): string => t(LABELS[role]);
+
+/**
+ * The key of a role, with the command the remote's devices give it, if any, named as its binding
+ * says when a saved layout gave it a caption of its own.
+ */
 export function roleKey(role: KeyRole, bindings: KeyBindings): RemoteKey {
   const binding = bindings[role] ?? null;
   return {
-    label: t(LABELS[role]),
+    label: binding?.label ?? roleLabel(role),
     binding,
     repeats: binding !== null && holdRepeats(binding.command),
   };
@@ -199,6 +210,11 @@ export function keyTarget({ label, binding }: RemoteKey): string {
         command: binding.command.name,
       })
     : t('remote.key_unbound', { key: label });
+}
+
+/** Whether `name` is one of the commands the key of `role` looks for, matched as the legacy remote does. */
+export function isRoleCommand(role: KeyRole, name: string): boolean {
+  return (ROLES[role].names as readonly string[]).includes(commandKeyName(name));
 }
 
 /**
@@ -224,14 +240,7 @@ export function commandNamed(device: Device, name: string): DeviceCommand | unde
  * An activity that names none (an older file) gets every device, as in the legacy remote.
  */
 export function activityDevices(activity: Activity, devices: readonly Device[]): Device[] {
-  const ids = new Set(activity.deviceIds.map(String));
-  for (const step of [
-    ...readSequence(activity.startSequence),
-    ...readSequence(activity.stopSequence),
-  ]) {
-    const id = String(step.deviceId ?? '');
-    if (id !== '' && id !== '0') ids.add(id);
-  }
+  const ids = new Set(activityDeviceIds(activity));
   return ids.size === 0 ? [...devices] : devices.filter((device) => ids.has(device.id));
 }
 

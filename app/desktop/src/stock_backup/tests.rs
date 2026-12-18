@@ -289,6 +289,8 @@ fn approval_is_bound_to_both_selected_files_even_after_reboot() {
     std::fs::write(&key, "fictional").unwrap();
     std::fs::write(&hosts, "fictional").unwrap();
     let target = install::Target {
+        medium: install::Medium::Usb,
+        lan_model: None,
         unit: Some(fixture::unit()),
         address: "192.0.2.11".into(),
         old_setup: OldSetup::Keep,
@@ -637,7 +639,10 @@ fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
         (export::Error::FileMetadata, "FileMetadata"),
         (export::Error::ArchiveRead, "ArchiveRead"),
     ] {
-        assert!(backup_problem(problem).diagnostic.report().ends_with(&format!(" / Export({code})")));
+        assert!(backup_problem(problem)
+            .diagnostic
+            .report()
+            .ends_with(&format!(" / Export({code})")));
     }
     let mut stop = access_problem(&SshError::KnownHostsFile {
         path: "private-path".into(),
@@ -653,6 +658,33 @@ fn diagnostic_is_independent_of_paths_hosts_and_error_text() {
     assert_ne!(
         backup_problem(export::Error::Archive).diagnostic,
         backup_problem(export::Error::Digest).diagnostic
+    );
+}
+
+#[test]
+fn bundled_tool_failures_keep_their_own_diagnostic() {
+    use export::temporary::{Failure, Problem};
+    let missing = missing_busybox();
+    assert!(missing.diagnostic.report().ends_with(" / Temporary(Bundle)"));
+    assert!(missing.detail.contains("Extract the whole Setup ZIP"));
+    for (failure, code) in [
+        (Failure::Failed(Problem::Storage), "Temporary(Storage)"),
+        (Failure::Failed(Problem::Backup(export::Error::Read)), "Temporary(Backup(Read))"),
+        (Failure::CleanupUnconfirmed(Problem::Probe), "CleanupUnconfirmed(Probe)"),
+        (Failure::SavedWithoutCleanup { path: "private-path".into() }, "VerifiedCleanupUnconfirmed"),
+    ] {
+        let stop = helper_problem(failure);
+        let report = stop.diagnostic.report();
+        assert!(report.ends_with(&format!(" / {code}")), "{report}");
+        assert!(!report.contains("private-path") && !stop.detail.contains("private-path"));
+        if !code.starts_with("Temporary(Backup") {
+            assert!(stop.detail.ends_with("Nothing was installed."), "{}", stop.detail);
+        }
+    }
+    // A failure inside the tool keeps the matching backup title.
+    assert_eq!(
+        helper_problem(Failure::Failed(Problem::Backup(export::Error::Changed))).title,
+        backup_problem(export::Error::Changed).title
     );
 }
 
@@ -722,7 +754,10 @@ fn consent_and_install_stay_separate_across_window_and_display_changes() {
         }
         assert!(install.bottom() <= px(height) && stop.bottom() <= px(height));
         assert!(!install.intersects(&stop) && !install.intersects(&start));
-        assert!(!install.intersects(&allow), "{width}x{height} {install:?} {allow:?}");
+        assert!(
+            !install.intersects(&allow),
+            "{width}x{height} {install:?} {allow:?}"
+        );
         screen.simulate_keystrokes("enter enter");
         win.update(&mut app, |v, w, cx| {
             v.on_submit(&Submit, w, cx);
@@ -768,5 +803,57 @@ fn queued_continue_cannot_approve_a_reopened_checkpoint() {
         assert!(matches!(v.stock_backup, Some(Page::PreviewComplete)));
     })
     .unwrap();
+    discard_sample(&receipt);
+}
+
+#[test]
+fn lan_install_flow_probes_binds_identity_and_preserves_backup_gate() {
+    let mut app = TestAppContext::single();
+    let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+    win.update(&mut app, |v, w, cx| {
+        v.begin(Flow::Install, w, cx);
+        v.detection = Detection::Looking;
+        v.open_lan_install(w, cx);
+        assert!(!v.looks_on_usb());
+        let lan = v.lan_install.as_ref().unwrap();
+        lan.ip.update(cx, |f, cx| f.set_text("192.168.1.51", cx));
+        lan.serial
+            .update(cx, |f, cx| f.set_text("00000000000000-000002", cx));
+        v.probe_lan_install("pro-2400", cx);
+    })
+    .unwrap();
+    settle(&mut app);
+    win.update(&mut app, |v, w, cx| {
+        let stock = v.lan_stock.as_ref().expect("Pro 2400 should be confirmed");
+        assert_eq!(stock.model, "Pro 2400");
+        assert_eq!(stock.skin, "115");
+        v.go_to(WIFI, w, cx);
+        v.go_to(INSTALL, w, cx);
+        v.old_setup = Some(OldSetup::Keep);
+        let target = v.backup_target().expect("LAN backup_target without USB");
+        assert!(target.is_lan());
+        assert_eq!(target.lan_model, Some("Pro 2400"));
+        assert_eq!(target.address, "192.168.1.51");
+        v.begin_settings_backup(cx);
+    })
+    .unwrap();
+    settle(&mut app);
+    let receipt = win
+        .update(&mut app, |v, _, _| {
+            let Some(Page::Saved(saved)) = &v.stock_backup else {
+                panic!("expected saved LAN backup");
+            };
+            let mut changed_ip = v.install_target().unwrap();
+            changed_ip.address = "192.168.1.52".into();
+            assert!(!saved.selected.matches(&changed_ip, Backend::Simulated));
+            let mut changed_model = v.install_target().unwrap();
+            changed_model.lan_model = Some("Standard Hub");
+            assert!(!saved.selected.matches(&changed_model, Backend::Simulated));
+            let mut changed_unit = v.install_target().unwrap();
+            changed_unit.unit = UnitId::from_serial("00000000000000-000001");
+            assert!(!saved.selected.matches(&changed_unit, Backend::Simulated));
+            saved.receipt.clone()
+        })
+        .unwrap();
     discard_sample(&receipt);
 }

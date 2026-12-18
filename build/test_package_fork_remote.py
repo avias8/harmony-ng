@@ -65,6 +65,22 @@ class PackageTest(unittest.TestCase):
         with zipfile.ZipFile(a) as z:
             self.assertEqual((z.getinfo(p.FONT).external_attr >> 16) & 0o777, 0o644)
 
+    def test_shared_palettes_are_complete_and_have_no_extra_files(self):
+        self.assertFalse(p.palette_names(self.assemble()))
+        self.entries["themes/colourful/theme.json"] = b'{"name":"Colourful"}'
+        manifest = b'{"assets":"colourful","palette":{"accent":"#66DEFF"}}'
+        rows = [(f"themes/{name}/theme.json", manifest) for name in ("aurora", "dusk", "tide")]
+        bundle = self.assemble(rows)
+        self.assertEqual(p.palette_names(bundle), ("aurora", "dusk", "tide"))
+        for path, data in rows:
+            self.assertEqual(bundle["bin/" + path], data)
+        with self.assertRaisesRegex(ValueError, "Missing palette"):
+            self.assemble(rows[:-1])
+        with self.assertRaisesRegex(ValueError, "Invalid shared palette"):
+            self.assemble(rows[:-1] + [(rows[-1][0], b'{"assets":"../other","palette":{}}')])
+        with self.assertRaisesRegex(ValueError, "Unexpected entry"):
+            self.assemble(rows + [("themes/tide/extra.png", b"extra")])
+
     def test_no_kernel_fallback(self):
         (self.arm / "busybox_stock").unlink()
         with self.assertRaises(FileNotFoundError):

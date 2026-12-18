@@ -115,6 +115,51 @@ const nn: Catalog = {
       other: '{count} kommandoar',
     },
   },
+  transition: {
+    title: 'Førehandsvising av overgang',
+    description:
+      'Simuler byte frå éin aktivitet til ein annan for å sjå kvar kommando som blir send, og når.',
+    left_out:
+      'Visest ikkje: korleis Huben slår Home Assistant-einingar av og på (etter kommandoklasse), steget som lukkar sambandet til ei Bluetooth-eining som blir slått av, og kva ein av/på-kommando send like før endrar.',
+    from: 'Frå',
+    to: 'Til',
+    simulate: 'Simuler',
+    result: 'Simulert overgang',
+    same: 'Allereie på denne aktiviteten: ingenting å gjere.',
+    pair: '{from} → {to}',
+    steps: {
+      one: '{count} steg',
+      other: '{count} steg',
+    },
+    switched_at: 'Bytt etter {sec} s ({ms} ms)',
+    end_at: 'Alt sendt etter {sec} s ({ms} ms)',
+    phase_exit: 'Avslutt {name}',
+    phase_power_off: 'Slå av {name}',
+    phase_power_on: 'Slå på {name}',
+    phase_warmup: 'Oppvarming',
+    phase_enter: 'Start {name}',
+    wait: 'Vent {delay} ms ({start} s til {end} s)',
+    send: 'Send {command} til {device} ({delay} ms, ved {start} s)',
+    send_hub: 'Send {command} ({delay} ms, ved {start} s)',
+    handover: 'Overlevering',
+    handover_row:
+      '{name} blir rekna som stoppa etter {sec} s; resten av stoppstega køyrer i bakgrunnen',
+    switched: 'Bytt',
+    switched_row: 'Fjernkontrollen og appen byter til {name} etter {sec} s ({ms} ms)',
+    deferred: 'Bakgrunnskø',
+    deferred_count: {
+      one: '{count} kommando',
+      other: '{count} kommandoar',
+    },
+    send_deferred: 'Send {command} til {device} ved {start} s ({ms} ms)',
+    send_deferred_hub: 'Send {command} ved {start} s ({ms} ms)',
+    source_stop: 'Resten av stoppen av {name}',
+    source_start: 'Resten av starten av {name}',
+    command: 'Kommando',
+    delay: 'Forseinking',
+    deferred_badge: 'Utsett',
+    device_id: 'Eining {id}',
+  },
   devices: {
     settings: 'Einingsinnstillingar',
     search: 'Søk i einingar og kommandoar',
@@ -711,6 +756,14 @@ const nn: Catalog = {
       other: 'Lært inn: {count} rammer, {ms} ms ved {khz} kHz.',
     },
     learn_code: 'Innlært kode',
+    learn_format: 'Format',
+    learn_format_auto: 'Automatisk',
+    learn_format_keycode: 'Harmony-tastekode',
+    learn_format_nec: 'NEC-kode (32 bitar)',
+    learn_format_raw: 'Rå tidsverdiar',
+    learn_format_hex: 'NEC-heksverdi',
+    learn_format_compact: 'Harmony-tastekode',
+    learn_format_not_nec: 'Ikkje ein NEC-kode: bruk Automatisk eller Rå tidsverdiar.',
     learn_first: 'Lær inn ein kode først.',
     learn_none:
       'Ingen trykk kom inn på 10 s: hald fjernkontrollen nærare og trykk éin gong på tasten.',
@@ -904,6 +957,8 @@ const nn: Catalog = {
     copied: 'Plass {from} er kopiert til plass {to}.',
     copied_without_settings:
       'Tastetilordningane for plass {from} er kopierte til plass {to}; plass {from} har ingen lagra innstillingar.',
+    copy_empty:
+      'Ingenting vart kopiert. Kjelda har ingen knappetildelingar som denne fjernkontrollen kan bruke.',
     copy_failed: 'Huben kopierte ikkje plassen: {error}',
     picture_label: 'Tastar på fjernkontrollen',
     live_hint: 'Trykk på ein tast på fjernkontrollen for å finne han her.',
@@ -1143,6 +1198,18 @@ const nn: Catalog = {
     hold_auto_single: 'Som kommandoen seier (eitt trykk)',
     hold_on: 'Gjenta alltid',
     hold_off: 'Gjenta aldri',
+    keypad_keys: 'Tastane på tastaturet',
+    keypad_help:
+      'Kvar tast sender kommandoen som er endra her, elles det Knappar-steget i aktiviteten valde for fjernkontrollane, elles ein kommando funnen etter namnet.',
+    key_saved: 'endra her',
+    key_buttons_step: 'Knappar-steget',
+    key_found: 'funnen etter namn',
+    key_none: 'Ingen kommando',
+    key_reset: 'Tilbakestill til standard',
+    key_title: 'Tast: {key}',
+    key_shows: 'viser «{label}»',
+    key_label_hint:
+      'Står feltet tomt, viser tasten namnet og ikonet sitt så lenge han sender ein av sine eigne kommandoar, elles namnet på kommandoen.',
   },
   unsaved: {
     title: 'Forkaste endringane?',
@@ -1157,6 +1224,9 @@ const nn: Catalog = {
   },
   plugins: {
     tabs: 'Utvidingsvisingar',
+    search: 'Søk i utvidingar',
+    no_match: 'Ingen utvidingar passar',
+    one_column: 'Éi kolonne',
     installed: 'Installert',
     marketplace: 'Marknadsplass',
     repositories: 'Kodelager',
@@ -1407,6 +1477,8 @@ const nn: Catalog = {
     locked: 'Låst medan fjernkontrollen på plass {slot} blir oppdatert.',
     update: 'Oppdater',
     update_available: 'Ei oppdatering er tilgjengeleg.',
+    update_kernel6:
+      'Denne fjernkontrollen treng først det nye Linux 6.18-systemet: kopla han til ei datamaskin med USB og flytt han med Harmony-NG Setup, så kjem oppdateringane over RF.',
     update_usb: 'Eldre enn 2.4.0: installer éi oppdatering over USB, så kjem dei neste over RF.',
     update_same_build:
       'Fjernkontrollen rapporterer {version}. RF har tre versjonsfelt, så eit utviklingsbygg installert over USB blir òg vist som {version}: denne oppdateringa kan installere det same bygget på nytt.',
@@ -1472,10 +1544,14 @@ const nn: Catalog = {
     night_start: 'Natta startar',
     night_end: 'Natta sluttar',
     theme: 'Tema',
+    theme_on_remote: 'Valt på fjernkontrollen',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
     theme_colourful: 'Fargerikt',
+    theme_aurora: 'Aurora',
+    theme_dusk: 'Dusk',
+    theme_tide: 'Tide',
     layout: 'Oppsett for startskjermen',
     layout_theme: 'Temaet sitt',
     layout_list: 'Liste',
@@ -1534,6 +1610,7 @@ const nn: Catalog = {
     zone: 'Sone {number}',
   },
   remote: {
+    pin_command: 'Fest {command}',
     key_page_up: 'Side opp',
     key_page_down: 'Side ned',
     control_layout: 'Kontrolloppsett',
@@ -1656,6 +1733,7 @@ const nn: Catalog = {
     key_caps_lock: 'Caps',
     key_enter: 'Enter',
     key_space: 'Mellomrom',
+    key_home: 'Home',
     key_end: 'End',
     key_page_up: 'Page up',
     key_page_down: 'Page down',
@@ -1728,7 +1806,7 @@ const nn: Catalog = {
       '{host} er ein PlayStation 3: huben ville berre ha skrive siffera i teksten i makroen.',
     save_title: 'Lagre som kommando',
     save_hint:
-      'Huben lagrar han saman med kommandoane til eininga; han blir køyrd frå denne sida, ikkje frå ein knapp på fjernkontrollen.',
+      'Huben lagrar han saman med kommandoane til eininga: knappar på fjernkontrollen og aktivitetar kan òg køyre han.',
     save_device: 'Eining',
     save_name: 'Kommandonamn',
     save: 'Lagre',
@@ -1806,10 +1884,7 @@ const nn: Catalog = {
     running: 'Køyrer',
     no_devices: 'Ingen einingar',
     steps: 'Steg: {start} på, {stop} av',
-    steps_power_off: {
-      one: '{count} steg når alt blir slått av',
-      other: '{count} steg når alt blir slått av',
-    },
+    steps_power_off: 'Steg: {off} når alt blir slått av, {leave} når du går ut av «Slå av»',
     power_off: 'Slå av',
     power_off_detail: 'Slår av alt',
     turn_off_all: 'Slå av alt',
@@ -1942,7 +2017,7 @@ const nn: Catalog = {
     hide_on_remote_detail:
       'Utelaten frå einingssidene og aktivitetskorta på fjernkontrollen. Kommandoane verkar framleis frå tastar.',
     hide_in_devices: 'Skjul i Einingar',
-    hide_in_devices_detail: 'Utelaten frå fana Einingar i appane.',
+    hide_in_devices_detail: 'Utelaten frå fana Einingar og frå einingslista i fana Fjernkontroll.',
     port: 'IR-sendarar',
     port_hint:
       'Sendarane dei infraraude kommandoane går ut frå, med mindre ein kommando har sine eigne.',
@@ -2084,7 +2159,8 @@ const nn: Catalog = {
     sequences_help: 'Steg som blir sende etter at einingane er på, og før dei blir slått av.',
     review_question: 'Klar til å lagre?',
     review_help: 'Dette er det huben vil lagre. Vel ei linje for å endre ho.',
-    power_off_help: 'Desse stega blir køyrde kvar gong alt blir slått av.',
+    power_off_help:
+      'Steg huben køyrer når alt blir slått av, og når ein aktivitet blir starta frå «Slå av».',
     next: 'Neste: {step}',
     save: 'Lagre aktivitet',
     name: 'Namn',
@@ -2120,6 +2196,12 @@ const nn: Catalog = {
     turn_on_steps: 'Slå på',
     turn_off_steps: 'Slå av',
     power_off_steps: 'Steg for å slå av',
+    power_off_enter_steps: 'Når alt blir slått av',
+    power_off_enter_help:
+      'Desse stega blir køyrde kvar gong alt blir slått av, etter at huben har slått av einingane til aktiviteten som køyrde.',
+    power_off_leave_steps: 'Når du går ut av «Slå av»',
+    power_off_leave_help:
+      'Desse stega blir køyrde éin gong når du startar ein aktivitet frå «Slå av», før huben slår på einingane til aktiviteten og sender dei eigne stega hennar. Bruk dei til å slå på det alle aktivitetar treng, som ein smartplugg, TV-en eller receivaren.',
     turn_on_help: 'Blir sende etter at huben har slått på einingane.',
     turn_off_help: 'Blir sende før huben slår av einingane.',
     test_live: 'Test direkte',
@@ -3051,6 +3133,9 @@ const nn: Catalog = {
     licences_failed: 'Kunne ikkje laste inn lisensane: {error}',
     support: 'Støtte',
     support_hint: 'Spørsmål og feilrapportar, på GitHub',
+    legacy_ui: 'Gammalt nettgrensesnitt',
+    legacy_ui_hint:
+      'Det tidlegare grensesnittet til huben, halde på medan denne appen erstattar det',
   },
   errors: {
     generic: 'Noko gjekk gale: {error}',

@@ -34,6 +34,13 @@ describe('remote-config', () => {
     });
   });
 
+  it.each(['aurora', 'dusk', 'tide'])('keeps %s when editing another setting', (theme) => {
+    const stored = { ...remoteConfigFixture, theme };
+    const edited = { ...readRemoteSettings(stored), brightness: 4 };
+    expect(edited.theme).toBe(theme);
+    expect(remoteConfigBody(stored, edited, 1)).toMatchObject({ theme, brightness: 4 });
+  });
+
   it('reads the snake_case and older names, and defaults for what is missing or invalid', () => {
     const settings = readRemoteSettings({
       language_id: 3,
@@ -63,6 +70,16 @@ describe('remote-config', () => {
       longPressMs: DEFAULT_REMOTE_SETTINGS.longPressMs,
     });
     expect(readRemoteSettings({})).toEqual(DEFAULT_REMOTE_SETTINGS);
+  });
+
+  it('preserves handset themes on unrelated edits and allows an explicit Classic choice', () => {
+    for (const config of [{}, { theme: 'original' }]) {
+      const edited = { ...readRemoteSettings(config), brightness: 4 };
+      expect(remoteConfigBody(config, edited, 1)).not.toHaveProperty('theme');
+      const classic = { ...edited, theme: 'classic' as const };
+      expect(changedSettings(edited, classic)).toEqual(['theme']);
+      expect(remoteConfigBody(config, classic, 1).theme).toBe('classic');
+    }
   });
 
   it('sends the stored file back with every setting under every name', () => {

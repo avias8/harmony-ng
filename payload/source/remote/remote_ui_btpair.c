@@ -7,6 +7,7 @@
  * paired. The screen covers the content area until it closes; the back button at the left of its
  * title, a swipe to the right, Back or Exit close it, and stop a pairing that is still open. */
 #include "remote_ui.h"
+#include "remote_ui_scroll.h"
 #include "remote_fb.h"
 #include "remote_rf.h"
 #include "remote_input.h"
@@ -14,6 +15,7 @@
 #include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -22,15 +24,10 @@
 #define BTP_TRIES         3
 #define BTP_SILENT_MS     8000  /* no answer at all for this long: the Hub is silent */
 
-#define BTP_TITLE_ROW_H   34
-#define BTP_BACK_X        8
-#define BTP_BACK_W        30
-#define BTP_CELL_H        34
-#define BTP_CELL_GAP      6
-#define BTP_ROW_H         32
-#define BTP_LIST_Y        (UI_CONTENT_Y + 64)
+#define BTP_PROFILE_Y     (SETTINGS_LIST_Y + 47)
+#define BTP_ROW_H         40
+#define BTP_LIST_Y        (SETTINGS_LIST_Y + 41)
 #define BTP_LIST_ROWS     ((FB_HEIGHT - BTP_LIST_Y - 6) / BTP_ROW_H)
-#define BTP_BOTTOM_Y      (FB_HEIGHT - BTP_CELL_H - 8)
 #define BTP_PIN_MAX       16
 
 typedef enum {
@@ -290,141 +287,132 @@ void ui_btpair_tick(uint64_t now) {
 /* ── Drawing ── */
 
 static void draw_cell(int x, int y, int w, const char *label, bool sel, uint16_t text) {
-    fb_fill_rect(x, y, w, BTP_CELL_H, sel ? RGB_CARD_SEL : RGB_CARD);
-    fb_draw_rect(x, y, w, BTP_CELL_H, sel ? RGB_TEAL : RGB_CARD_BORDER);
-    char fit[48];
-    fb_fit_text_aa(fit, sizeof(fit), label, &g_font_title, w - 8);
-    int tw = fb_text_width_aa(fit, &g_font_title);
-    fb_draw_text_aa(x + (w - tw) / 2, y + 8, fit, sel ? RGB_WHITE : text, &g_font_title);
+    ui_key(x, y, w, SETTINGS_ACTION_H, sel, ui_panel_pressed(x, y, w, SETTINGS_ACTION_H));
+    ui_label(x + 4, y, w - 8, SETTINGS_ACTION_H, label, &g_font_title, text, true);
 }
 
 static void draw_line(int y, const char *text, uint16_t color) {
-    char fit[64];
-    fb_draw_text_aa(12, y, fb_fit_text_aa(fit, sizeof(fit), text, &g_font_main, FB_WIDTH - 24), color, &g_font_main);
+    ui_label(14, y, FB_WIDTH - 28, 28, text, &g_font_main, color, false);
+}
+
+static int profile_y(int i) {
+    return BTP_PROFILE_Y + i * (SETTINGS_ACTION_H + SETTINGS_ACTION_GAP);
+}
+
+/* Keep instructions legible at XL, including the last step of the PS3 menu. */
+static void draw_hints(int y, uint16_t text, uint16_t accent) {
+    bool ps3 = s_bt.profile == RF_BTP_PROFILE_PS3;
+    draw_line(y, tr(ps3 ? STR_BTP_PS3_HINT1 : STR_BTP_KBD_HINT1), text);
+    draw_line(y + 28, tr(ps3 ? STR_BTP_PS3_HINT2 : STR_BTP_KBD_HINT2), text);
+    draw_line(y + 56, tr(ps3 ? STR_BTP_PS3_HINT3 : STR_BTP_KBD_HINT3), accent);
 }
 
 /* The bottom buttons of a state: n of them side by side */
-static int bottom_cell_x(int i, int n) { return 12 + i * ((FB_WIDTH - 24 + BTP_CELL_GAP) / n); }
-static int bottom_cell_w(int n) { return (FB_WIDTH - 24 + BTP_CELL_GAP) / n - BTP_CELL_GAP; }
+static int bottom_cell_x(int i, int n) { return 12 + i * ((FB_WIDTH - 24 + SETTINGS_ACTION_GAP) / n); }
+static int bottom_cell_w(int n) { return (FB_WIDTH - 24 + SETTINGS_ACTION_GAP) / n - SETTINGS_ACTION_GAP; }
 
 static const char *dev_name(void) {
     return (s_bt.dev >= 0 && s_bt.dev < g_rf_device_count) ? g_rf_devices[s_bt.dev].name : "";
 }
 
 void render_btpair(void) {
+    /* The heading checks whether a panel is active, which takes s_bt_lock. */
+    ui_clear_panel();
+    ui_back_heading(tr(STR_BT_PAIRING), FB_WIDTH);
     pthread_mutex_lock(&s_bt_lock);
-    int y = UI_CONTENT_Y;
-    fb_fill_rect(0, y - 3, FB_WIDTH, FB_HEIGHT - y + 3, RGB_BG);
-    int by = y + 2, bh = 30, cx = BTP_BACK_X + BTP_BACK_W / 2 - 3, cy = by + bh / 2;
-    fb_fill_rect(BTP_BACK_X, by, BTP_BACK_W, bh, RGB_CARD);
-    fb_draw_rect(BTP_BACK_X, by, BTP_BACK_W, bh, RGB_CARD_BORDER);
-    for (int k = -7; k <= 7; k++) fb_fill_rect(cx - 3 + (k < 0 ? -k : k) * 6 / 7, cy + k, 3, 1, RGB_WHITE);
-    fb_draw_text_aa(BTP_BACK_X + BTP_BACK_W + 10, y + 8, tr(STR_BT_PAIRING), RGB_WHITE, &g_font_title);
-
+    int y = SETTINGS_LIST_Y + 6;
     char buf[80];
     switch (s_bt.state) {
-        case BTP_PROFILE:
-            draw_line(y + 40, tr(STR_BTP_PAIR_AS), RGB_TEXT_MUTED);
-            draw_cell(12, y + 70, FB_WIDTH - 24, tr(STR_BTP_PS3), s_bt.sel == 0, RGB_WHITE);
-            draw_cell(12, y + 70 + BTP_CELL_H + BTP_CELL_GAP, FB_WIDTH - 24, tr(STR_BTP_KEYBOARD), s_bt.sel == 1, RGB_WHITE);
-            draw_cell(12, y + 70 + 2 * (BTP_CELL_H + BTP_CELL_GAP), FB_WIDTH - 24, tr(STR_BTP_BDR), s_bt.sel == 2, RGB_WHITE);
+        case BTP_PROFILE: {
+            const remote_str_id_t profiles[] = { STR_BTP_PS3, STR_BTP_KEYBOARD, STR_BTP_BDR };
+            draw_line(y, tr(STR_BTP_PAIR_AS), RGB_TEXT_MUTED);
+            for (int i = 0; i < 3; i++)
+                draw_cell(12, profile_y(i), FB_WIDTH - 24, tr(profiles[i]), s_bt.sel == i, RGB_WHITE);
             break;
-        case BTP_DEVICE:
-            draw_line(y + 40, tr(STR_BTP_FOR_DEVICE), RGB_TEXT_MUTED);
+        }
+        case BTP_DEVICE: {
+            draw_line(y, tr(STR_BTP_FOR_DEVICE), RGB_TEXT_MUTED);
             if (g_rf_device_count <= 0) {
                 draw_line(BTP_LIST_Y + 8, tr(STR_BTP_NO_DEVICES), RGB_YELLOW);
                 break;
             }
             for (int r = 0; r < BTP_LIST_ROWS && s_bt.top + r < g_rf_device_count; r++) {
                 int i = s_bt.top + r, ry = BTP_LIST_Y + r * BTP_ROW_H;
-                bool sel = i == s_bt.sel;
-                fb_fill_rect(8, ry, FB_WIDTH - 16, BTP_ROW_H - 3, sel ? RGB_CARD_SEL : RGB_CARD);
-                if (sel) fb_draw_rect(8, ry, FB_WIDTH - 16, BTP_ROW_H - 3, RGB_TEAL);
-                char fit[48];
-                fb_draw_text_aa(16, ry + 6, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[i].name, &g_font_main, FB_WIDTH - 32),
-                                sel ? RGB_WHITE : RGB_TEXT_MUTED, &g_font_main);
+                bool down = ui_panel_pressed(0, ry, FB_WIDTH, BTP_ROW_H);
+                ui_row(8, ry, FB_WIDTH - 16, BTP_ROW_H, i == s_bt.sel, down, false);
+                ui_label(16, ry, FB_WIDTH - 32, BTP_ROW_H, g_rf_devices[i].name, &g_font_main, RGB_WHITE, false);
             }
+            list_geom_t list = { .y = BTP_LIST_Y, .view_h = BTP_ROW_H * BTP_LIST_ROWS,
+                                 .total_h = BTP_ROW_H * g_rf_device_count };
+            render_scroll_thumb(&list, s_bt.top * BTP_ROW_H);
             break;
+        }
         case BTP_STARTING:
         case BTP_STOPPING:
-            draw_line(y + 40, tr(STR_BTP_STARTING), RGB_TEXT_MUTED);
-            draw_line(y + 64, dev_name(), RGB_WHITE);
+            draw_line(y, tr(STR_BTP_STARTING), RGB_TEXT_MUTED);
+            draw_line(y + 38, dev_name(), RGB_WHITE);
             break;
         case BTP_OPEN: {
             if (is_bdr()) {
                 snprintf(buf, sizeof(buf), tr(STR_BTP_BDR_SEARCH), s_bt.secs_left);
-                draw_line(y + 40, buf, RGB_CYAN);
-                fb_fill_rect(12, y + 64, FB_WIDTH - 24, 1, RGB_DIVIDER);
-                draw_line(y + 74, tr(STR_BTP_BDR_HINT1), RGB_TEXT_MUTED);
-                draw_line(y + 96, tr(STR_BTP_BDR_HINT2), RGB_TEXT_MUTED);
-                draw_line(y + 118, tr(STR_BTP_BDR_HINT3), RGB_YELLOW);
+                draw_line(y, buf, RGB_TEAL);
+                fb_fill_rect(14, y + 47, FB_WIDTH - 28, 1, RGB_DIVIDER);
+                draw_line(y + 66, tr(STR_BTP_BDR_HINT1), RGB_TEXT_MUTED);
+                draw_line(y + 94, tr(STR_BTP_BDR_HINT2), RGB_TEXT_MUTED);
+                draw_line(y + 122, tr(STR_BTP_BDR_HINT3), RGB_YELLOW);
                 break;
             }
             snprintf(buf, sizeof(buf), tr(STR_BTP_OPEN_LEFT), s_bt.secs_left / 60, s_bt.secs_left % 60);
-            draw_line(y + 40, buf, RGB_CYAN);
-            draw_line(y + 64, dev_name(), RGB_WHITE);
-            fb_fill_rect(12, y + 88, FB_WIDTH - 24, 1, RGB_DIVIDER);
-            bool ps3 = s_bt.profile == RF_BTP_PROFILE_PS3;
-            draw_line(y + 98, tr(ps3 ? STR_BTP_PS3_HINT1 : STR_BTP_KBD_HINT1), RGB_TEXT_MUTED);
-            draw_line(y + 120, tr(ps3 ? STR_BTP_PS3_HINT2 : STR_BTP_KBD_HINT2), RGB_TEXT_MUTED);
-            draw_line(y + 142, tr(ps3 ? STR_BTP_PS3_HINT3 : STR_BTP_KBD_HINT3), RGB_YELLOW);
-            draw_cell(12, BTP_BOTTOM_Y, FB_WIDTH - 24, tr(STR_BTP_STOP), true, RGB_RED);
+            draw_line(y, buf, RGB_TEAL);
+            draw_line(y + 33, dev_name(), RGB_WHITE);
+            fb_fill_rect(14, y + 73, FB_WIDTH - 28, 1, RGB_DIVIDER);
+            draw_hints(y + 86, RGB_TEXT_MUTED, RGB_YELLOW);
+            draw_cell(12, SETTINGS_BOTTOM_Y, FB_WIDTH - 24, tr(STR_BTP_STOP), true, RGB_RED);
             break;
         }
         case BTP_PIN: {
             snprintf(buf, sizeof(buf), tr(STR_BTP_PIN_ASK), s_bt.host_name);
-            draw_line(y + 40, buf, RGB_YELLOW);
-            draw_line(y + 64, tr(STR_BTP_PIN_TYPE), RGB_TEXT_MUTED);
-            int boxy = y + 92;
+            ui_label(14, y, FB_WIDTH - 28, 44, buf, &g_font_main, RGB_YELLOW, false);
+            draw_line(y + 46, tr(STR_BTP_PIN_TYPE), RGB_TEXT_MUTED);
+            int boxy = y + 80;
             fb_fill_rect(12, boxy, FB_WIDTH - 24, 40, RGB_CARD);
             fb_draw_rect(12, boxy, FB_WIDTH - 24, 40, RGB_TEAL);
-            const char *shown = s_bt.pin[0] ? s_bt.pin : "_";
-            int tw = fb_text_width_aa(shown, &g_font_title);
-            fb_draw_text_aa((FB_WIDTH - tw) / 2, boxy + 11, shown, RGB_WHITE, &g_font_title);
+            ui_label(16, boxy, FB_WIDTH - 32, 40, s_bt.pin[0] ? s_bt.pin : "_", &g_font_title, RGB_WHITE, true);
             int n = 2, w = bottom_cell_w(n);
-            draw_cell(bottom_cell_x(0, n), BTP_BOTTOM_Y - BTP_CELL_H - BTP_CELL_GAP, w, tr(STR_BTP_SEND), s_bt.sel == 0, RGB_GREEN);
-            draw_cell(bottom_cell_x(1, n), BTP_BOTTOM_Y - BTP_CELL_H - BTP_CELL_GAP, w, tr(STR_BTP_CLEAR), s_bt.sel == 1, RGB_WHITE);
-            draw_cell(12, BTP_BOTTOM_Y, FB_WIDTH - 24, tr(STR_BTP_STOP), s_bt.sel == 2, RGB_RED);
+            draw_cell(bottom_cell_x(0, n), SETTINGS_BOTTOM_Y - SETTINGS_ACTION_H - SETTINGS_ACTION_GAP, w, tr(STR_BTP_SEND), s_bt.sel == 0, RGB_GREEN);
+            draw_cell(bottom_cell_x(1, n), SETTINGS_BOTTOM_Y - SETTINGS_ACTION_H - SETTINGS_ACTION_GAP, w, tr(STR_BTP_CLEAR), s_bt.sel == 1, RGB_WHITE);
+            draw_cell(12, SETTINGS_BOTTOM_Y, FB_WIDTH - 24, tr(STR_BTP_STOP), s_bt.sel == 2, RGB_RED);
             break;
         }
         case BTP_PAIRED:
-            if (is_bdr()) {
-                draw_line(y + 40, tr(STR_BTP_BDR_PAIRED), RGB_GREEN);
-                if (s_bt.host_addr[0]) draw_line(y + 64, s_bt.host_addr, RGB_TEXT_MUTED);
-                draw_line(y + 88, tr(STR_BTP_BDR_KEYS), RGB_WHITE);
-                draw_cell(12, BTP_BOTTOM_Y, FB_WIDTH - 24, tr(STR_BTP_DONE), true, RGB_WHITE);
-                break;
-            }
-            snprintf(buf, sizeof(buf), tr(STR_BTP_PAIRED), s_bt.host_name);
-            draw_line(y + 40, buf, RGB_GREEN);
-            if (s_bt.host_addr[0]) draw_line(y + 64, s_bt.host_addr, RGB_TEXT_MUTED);
-            draw_line(y + 88, dev_name(), RGB_WHITE);
-            draw_cell(12, BTP_BOTTOM_Y, FB_WIDTH - 24, tr(STR_BTP_DONE), true, RGB_WHITE);
+            if (is_bdr()) snprintf(buf, sizeof(buf), "%s", tr(STR_BTP_BDR_PAIRED));
+            else snprintf(buf, sizeof(buf), tr(STR_BTP_PAIRED), s_bt.host_name);
+            ui_label(14, y, FB_WIDTH - 28, 48, buf, &g_font_main, RGB_GREEN, false);
+            if (s_bt.host_addr[0]) draw_line(y + 56, s_bt.host_addr, RGB_TEXT_MUTED);
+            draw_line(y + 94, is_bdr() ? tr(STR_BTP_BDR_KEYS) : dev_name(), RGB_WHITE);
+            draw_cell(12, SETTINGS_BOTTOM_Y, FB_WIDTH - 24, tr(STR_BTP_DONE), true, RGB_WHITE);
             break;
         case BTP_PROMPT: {
             snprintf(buf, sizeof(buf), tr(s_bt.user_asked ? STR_BTP_PROMPT_USER : STR_BTP_PROMPT1),
                      s_bt.host_name[0] ? s_bt.host_name : "PS3");
-            draw_line(y + 40, buf, RGB_YELLOW);
-            draw_line(y + 64, tr(STR_BTP_PROMPT2), RGB_TEXT_MUTED);
-            draw_line(y + 86, tr(STR_BTP_PROMPT3), RGB_TEXT_MUTED);
-            fb_fill_rect(12, y + 110, FB_WIDTH - 24, 1, RGB_DIVIDER);
-            bool ps3 = s_bt.profile == RF_BTP_PROFILE_PS3;
-            draw_line(y + 120, tr(ps3 ? STR_BTP_PS3_HINT1 : STR_BTP_KBD_HINT1), RGB_WHITE);
-            draw_line(y + 142, tr(ps3 ? STR_BTP_PS3_HINT2 : STR_BTP_KBD_HINT2), RGB_WHITE);
-            draw_line(y + 164, tr(ps3 ? STR_BTP_PS3_HINT3 : STR_BTP_KBD_HINT3), RGB_CYAN);
+            ui_label(14, y, FB_WIDTH - 28, 36, buf, &g_font_main, RGB_YELLOW, false);
+            draw_line(y + 36, tr(STR_BTP_PROMPT2), RGB_TEXT_MUTED);
+            draw_line(y + 64, tr(STR_BTP_PROMPT3), RGB_TEXT_MUTED);
+            fb_fill_rect(14, y + 95, FB_WIDTH - 28, 1, RGB_DIVIDER);
+            draw_hints(y + 100, RGB_WHITE, RGB_TEAL);
             int n = 2, w = bottom_cell_w(n);
-            draw_cell(bottom_cell_x(0, n), BTP_BOTTOM_Y, w, tr(STR_BTP_PAIR_NOW), s_bt.sel == 0, RGB_GREEN);
-            draw_cell(bottom_cell_x(1, n), BTP_BOTTOM_Y, w, tr(STR_BTP_NOT_NOW), s_bt.sel == 1, RGB_WHITE);
+            draw_cell(bottom_cell_x(0, n), SETTINGS_BOTTOM_Y, w, tr(STR_BTP_PAIR_NOW), s_bt.sel == 0, RGB_GREEN);
+            draw_cell(bottom_cell_x(1, n), SETTINGS_BOTTOM_Y, w, tr(STR_BTP_NOT_NOW), s_bt.sel == 1, RGB_WHITE);
             break;
         }
         case BTP_ENDED:
         case BTP_ERROR: {
-            draw_line(y + 40, s_bt.state == BTP_ENDED ? tr(is_bdr() ? STR_BTP_BDR_NONE : STR_BTP_ENDED) : tr(s_bt.error),
+            draw_line(y, s_bt.state == BTP_ENDED ? tr(is_bdr() ? STR_BTP_BDR_NONE : STR_BTP_ENDED) : tr(s_bt.error),
                       s_bt.state == BTP_ENDED ? RGB_YELLOW : RGB_RED);
-            draw_line(y + 64, dev_name(), RGB_WHITE);
+            draw_line(y + 38, dev_name(), RGB_WHITE);
             int n = 2, w = bottom_cell_w(n);
-            draw_cell(bottom_cell_x(0, n), BTP_BOTTOM_Y, w, tr(STR_BTP_RETRY), s_bt.sel == 0, RGB_WHITE);
-            draw_cell(bottom_cell_x(1, n), BTP_BOTTOM_Y, w, tr(STR_BTP_DONE), s_bt.sel == 1, RGB_WHITE);
+            draw_cell(bottom_cell_x(0, n), SETTINGS_BOTTOM_Y, w, tr(STR_BTP_RETRY), s_bt.sel == 0, RGB_WHITE);
+            draw_cell(bottom_cell_x(1, n), SETTINGS_BOTTOM_Y, w, tr(STR_BTP_DONE), s_bt.sel == 1, RGB_WHITE);
             break;
         }
         default:
@@ -576,17 +564,36 @@ bool ui_btpair_handle_key(int code) {
     return true;
 }
 
+/* A swipe shifts only the device picker. Keep the key selection on screen,
+ * even at the last partial page. Never start pairing from a drag. */
+bool ui_btpair_scroll(int dy) {
+    pthread_mutex_lock(&s_bt_lock);
+    int before = s_bt.top;
+    if (s_bt.state == BTP_DEVICE && g_rf_device_count > BTP_LIST_ROWS) {
+        int rows = (abs(dy) + BTP_ROW_H / 2) / BTP_ROW_H;
+        if (rows < 1) rows = 1;
+        if (rows > BTP_LIST_ROWS) rows = BTP_LIST_ROWS;
+        s_bt.top += dy < 0 ? rows : -rows;
+        if (s_bt.top < 0) s_bt.top = 0;
+        if (s_bt.top > g_rf_device_count - BTP_LIST_ROWS) s_bt.top = g_rf_device_count - BTP_LIST_ROWS;
+        if (s_bt.sel < s_bt.top) s_bt.sel = s_bt.top;
+        if (s_bt.sel >= s_bt.top + BTP_LIST_ROWS) s_bt.sel = s_bt.top + BTP_LIST_ROWS - 1;
+    }
+    bool moved = s_bt.top != before;
+    pthread_mutex_unlock(&s_bt_lock);
+    return moved;
+}
+
 void ui_btpair_handle_tap(int x, int y) {
     pthread_mutex_lock(&s_bt_lock);
-    int top = UI_CONTENT_Y;
-    if (y >= top && y < top + BTP_TITLE_ROW_H && x < FB_WIDTH / 2) {
+    if (y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y) {
         back_locked();
     } else {
         switch (s_bt.state) {
             case BTP_PROFILE:
                 for (int i = 0; i < 3; i++) {
-                    int cy = top + 70 + i * (BTP_CELL_H + BTP_CELL_GAP);
-                    if (y >= cy && y < cy + BTP_CELL_H) { s_bt.sel = i; activate_locked(i); break; }
+                    int cy = profile_y(i);
+                    if (y >= cy && y < cy + SETTINGS_ACTION_H) { s_bt.sel = i; activate_locked(i); break; }
                 }
                 break;
             case BTP_DEVICE:
@@ -596,19 +603,19 @@ void ui_btpair_handle_tap(int x, int y) {
                 }
                 break;
             case BTP_PIN: {
-                int ry = BTP_BOTTOM_Y - BTP_CELL_H - BTP_CELL_GAP;
-                if (y >= BTP_BOTTOM_Y && y < BTP_BOTTOM_Y + BTP_CELL_H) activate_locked(2);
-                else if (y >= ry && y < ry + BTP_CELL_H) activate_locked(x < FB_WIDTH / 2 ? 0 : 1);
+                int ry = SETTINGS_BOTTOM_Y - SETTINGS_ACTION_H - SETTINGS_ACTION_GAP;
+                if (y >= SETTINGS_BOTTOM_Y && y < SETTINGS_BOTTOM_Y + SETTINGS_ACTION_H) activate_locked(2);
+                else if (y >= ry && y < ry + SETTINGS_ACTION_H) activate_locked(x < FB_WIDTH / 2 ? 0 : 1);
                 break;
             }
             case BTP_ENDED:
             case BTP_ERROR:
             case BTP_PROMPT:
-                if (y >= BTP_BOTTOM_Y && y < BTP_BOTTOM_Y + BTP_CELL_H) activate_locked(x < FB_WIDTH / 2 ? 0 : 1);
+                if (y >= SETTINGS_BOTTOM_Y && y < SETTINGS_BOTTOM_Y + SETTINGS_ACTION_H) activate_locked(x < FB_WIDTH / 2 ? 0 : 1);
                 break;
             case BTP_OPEN:
             case BTP_PAIRED:
-                if (y >= BTP_BOTTOM_Y && y < BTP_BOTTOM_Y + BTP_CELL_H) activate_locked(0);
+                if (y >= SETTINGS_BOTTOM_Y && y < SETTINGS_BOTTOM_Y + SETTINGS_ACTION_H) activate_locked(0);
                 break;
             default:
                 break;

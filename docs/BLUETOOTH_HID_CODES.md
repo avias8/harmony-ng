@@ -9,7 +9,7 @@ HID:<Page>:<Usage>
 - `<Page>` is a 2-digit hexadecimal HID Usage Page (`07` for Keyboard / Keypad, `0C` for Consumer / Media).
 - `<Usage>` is a 4-digit hexadecimal HID Usage ID.
 
-The Hub sends two ranges as codes: page `07` with usage `0001` to `00FF`, and page `0C` with usage `0001` to `03FF`. A code with another page or usage is not sent as a code: the Hub then sends the command by its name (see [Built-in Key Names](#built-in-key-names)). The stock Logitech keycode form `G:HID 16 Bit:()(PP00UUUU)():1` (page `PP`, usage `UUUU`) is accepted as well.
+The Hub sends two ranges as codes: page `07` with usage `0001` to `00FF`, and page `0C` with usage `0001` to `03FF`. A code with another page or usage is not sent as a code: the Hub then sends the command by its name. A command can also have one of the [Built-in Key Names](#built-in-key-names) as its code, or a [script](#scripts). The stock Logitech keycode form `G:HID 16 Bit:()(PP00UUUU)():1` (page `PP`, usage `UUUU`) is accepted as well. Such a code is sent without modifiers: the stock config migration (`tools/migrate_hub_configs.py`) therefore stores a stock key with Ctrl, Shift, Alt or Win as its key name with them in front (Win+1 becomes `win+1`, see [Built-in Key Names](#built-in-key-names)), and lists in its warnings each command whose modifier it could not keep (a key without a name, such as a Consumer key) or read from a modifier byte in a short bracket, a stock form not confirmed yet: check those commands.
 
 A tap sends the key down and up. A key held on a remote goes down at the press and stays down until the release (the Hub releases it by itself after 10 seconds when no release arrives); the hold events in between send nothing, the host repeats a held key itself.
 
@@ -22,7 +22,7 @@ Used for standard streaming box navigation, Android TV / NVIDIA Shield / Apple T
 |:---|:---|:---|
 | **Home** | `HID:0C:0223` | AC Home (Android TV / Shield / Fire TV / Apple TV Home) |
 | **Back** | `HID:0C:0224` | AC Back (Return to previous screen) |
-| **Menu** | `HID:0C:0040` | Menu / Context Options (a command named `Menu` without a code sends `HID:0C:008D` instead, see [Built-in Key Names](#built-in-key-names)) |
+| **Menu** | `HID:0C:0040` | Menu / Context Options (the key name `Menu` is `HID:0C:008D` instead, see [Built-in Key Names](#built-in-key-names)) |
 | **Play / Pause (Toggle)** | `HID:0C:00CD` | Play / Pause toggle |
 | **Play** | `HID:0C:00B0` | Dedicated Play |
 | **Pause** | `HID:0C:00B1` | Dedicated Pause |
@@ -72,11 +72,11 @@ Used for directional navigation, text input, Enter, and system shortcuts.
 | **4** | `HID:07:0021` | **9** | `HID:07:0026` |
 
 ### Built-in Key Names
+The code of a Bluetooth command (**HID Code or Script** in the editor) can be one of the key names below instead of a `HID:` code: the command `Seek Backward` with the code `comma` types a comma. The name of the command itself is then free text. Upper and lower case are the same, except for single letters.
 
-Use `keyboardhome` for keyboard Home (07:004A). The `home` name still sends Android Home (0C:0223).
-A command of a Bluetooth device that has no usable `HID:` code is sent by its name. The Hub knows the names below (upper and lower case are the same, except for single letters). A name that is not in the list sends nothing.
+Only when the code is neither a usable `HID:` code nor a key name does the Hub look the command's own name up in this list. A name that is not in the list either sends nothing.
 
-| Command name | Sent as |
+| Key name | Sent as |
 |:---|:---|
 | `DirectionUp` / `ArrowUp` / `up`, `DirectionDown` / `ArrowDown` / `down` | `HID:07:0052`, `HID:07:0051` |
 | `DirectionLeft` / `ArrowLeft` / `left`, `DirectionRight` / `ArrowRight` / `right` | `HID:07:0050`, `HID:07:004F` |
@@ -94,7 +94,7 @@ A command of a Bluetooth device that has no usable `HID:` code is sent by its na
 | `red`, `green`, `yellow`, `blue` | `HID:0C:0069`, `HID:0C:006A`, `HID:0C:006C`, `HID:0C:006B` |
 | `0` to `9`, `Number0` to `Number9` | the codes of the Numeric Keys table |
 | `escape` / `esc`, `backspace`, `tab`, `space` | `HID:07:0029`, `HID:07:002A`, `HID:07:002B`, `HID:07:002C` |
-| `insert`, `delete`, `end`, `pageup`, `pagedown`, `capslock` | `HID:07:0049`, `HID:07:004C`, `HID:07:004D`, `HID:07:004B`, `HID:07:004E`, `HID:07:0039` |
+| `insert`, `delete`, `keyboardhome`, `end`, `pageup`, `pagedown`, `capslock` | `HID:07:0049`, `HID:07:004C`, `HID:07:004A`, `HID:07:004D`, `HID:07:004B`, `HID:07:004E`, `HID:07:0039` |
 | `minus`, `equal`, `leftbracket`, `rightbracket`, `backslash` | `HID:07:002D`, `HID:07:002E`, `HID:07:002F`, `HID:07:0030`, `HID:07:0031` |
 | `semicolon`, `apostrophe`, `grave`, `comma`, `period`, `slash` | `HID:07:0033`, `HID:07:0034`, `HID:07:0035`, `HID:07:0036`, `HID:07:0037`, `HID:07:0038` |
 | `F1` to `F12` | `HID:07:003A` to `HID:07:0045` |
@@ -102,6 +102,17 @@ A command of a Bluetooth device that has no usable `HID:` code is sent by its na
 | `0x` and a hexadecimal number, for example `0x0221` | that Consumer usage |
 
 A keyboard name can carry modifiers in front: `ctrl+`, `shift+`, `alt+` and `win+` (also written `gui+` or `cmd+`), for example `ctrl+c`.
+
+### Scripts
+A code that starts with `BT:SCRIPT:` is a script of one or more lines, one step a line:
+
+- `TEXT words` types the words (at most 240 bytes; a character outside plain ASCII takes more than one).
+- `KEY name` taps a key: a name from the list above or a `HID:` code.
+- `WAIT ms` waits 0 to 10000 ms.
+
+Empty lines and lines that start with `#` are skipped. The Hub checks the whole script first: with a line that is none of these it sends nothing. A press runs the script once, also while the key stays held, and 35 ms pass between two steps. The Hub does not wait for the script: the next step of an activity starts while it runs. One script at a time runs on a host, and four on all hosts together; a press that would start another one meanwhile is refused. A script has at most 1013 bytes: a save (`command-save`, `commands-batch` or the `commands` list of `device-save`) refuses a longer one, or one with a bad line. An import or a restored backup is not checked; a script with a bad line in it is refused when it is pressed.
+
+Each step waits until it went out to the host, and the script stops at the first one that did not (the log has the line and the reason). When the host is not connected, the Hub connects it at the first step. A `KEY` waits for that, so a script that starts with a `KEY` also runs on a host that was asleep (when the Hub already keeps another key for that host, the script sends its own about 2 seconds after the host connected); a `TEXT` does not wait, and a script that starts with one stops there. A script that is cancelled while its `KEY` waits sends nothing more, but that key itself, like any key for a disconnected host, still goes out when the host connects within 10 seconds.
 
 ---
 
@@ -174,7 +185,7 @@ A command can name the remote's key in three ways:
 | Command value or name | Sent as |
 |:---|:---|
 | `PS3:<hex>`, for example `PS3:43` | that BD Remote key code |
-| a BD Remote key name (any case): `PS`, `Triangle`, `Circle`, `Cross`, `Square`, `Start`, `SelectButton`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `TopMenu`, `PopUpMenu`, `Eject`, `Display`, `Time`, `Clear`, `Subtitle`, `Audio`, `Angle`, `StepBack`, `StepForward`, `Return`, `Enter`, `Red`, `Green`, `Yellow`, `Blue`, `0`-`9`, `Dash` (`-/--`), `ChannelUp`, `ChannelDown`, `InstantLeft`, `InstantRight` | that key |
+| a BD Remote key name (any case): `PS`, `Triangle`, `Circle`, `Cross`, `Square`, `Start`, `SelectButton`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `TopMenu`, `PopUpMenu`, `Eject`, `Display`, `Time`, `Clear`, `Subtitle`, `Audio`, `Angle`, `StepBack`, `StepForward`, `Return`, `Enter`, `Red`, `Green`, `Yellow`, `Blue`, `0`-`9` | that key |
 | a keyboard or consumer key | the remote's key of the same meaning, where it has one |
 
 Translated keyboard and consumer keys: arrows, Enter (also `Select`/`OK`), Escape and Backspace
@@ -184,16 +195,12 @@ Stop, Next, Previous, Fast Forward, Rewind, Eject, Info (Display), the colour ke
 `PS3:<hex>` codes go only to a host paired with the PS3 profile; for any other host they are
 dropped and hub-btstack.log names the host ("has no PlayStation 3 profile saved").
 
-Codes: `1`-`9` `00`-`08`, `0` `09`, Enter `0B`, Dash `0C`, Return `0E`, Clear `0F`, Channel Up `10`,
-Channel Down `11`, Eject `16`, Top Menu `1A`,
+Codes: `1`-`9` `00`-`08`, `0` `09`, Enter `0B`, Return `0E`, Clear `0F`, Eject `16`, Top Menu `1A`,
 Time `28`, Previous `30`, Next `31`, Play `32`, Rewind `33`, Fast Forward `34`, Stop `38`, Pause
 `39`, Pop Up Menu `40`, PS `43`, Select `50`, L3 `51`, R3 `52`, Start `53`, Up `54`, Right `55`,
 Down `56`, Left `57`, L2 `58`, R2 `59`, L1 `5A`, R1 `5B`, Triangle `5C`, Circle `5D`, Cross `5E`,
 Square `5F`, Step Back `60`, Step Forward `61`, Subtitle `63`, Audio `64`, Angle `65`, Display
-`70`, Instant Right `75`, Instant Left `76`, Blue `80`, Red `81`, Green `82`, Yellow `83`. Dash,
-the channel keys and the instant keys are not in Linux's `hid-sony.c`: they are the codes the stock
-firmware sent for Logitech's PS3 commands of those names, so a PS3 brought over from a stock Hub
-keeps them; whether a PS3 acts on each was not tried.
+`70`, Blue `80`, Red `81`, Green `82`, Yellow `83`.
 
 ### PIN pairing
 Hosts with legacy PIN pairing (a PS3 registering the Hub as a keyboard, older PCs) get PIN `0000`
@@ -229,39 +236,4 @@ in `/data/harmony/bt_host_profiles`: `<addr> <paired pages> [<pages on>]`, for e
 For the usage definitions of the two pages the Hub sends (Keyboard `07` and Consumer `0C`, in the ranges given at the top) and of all other pages, consult the official standard:
 - [USB Implementers Forum: HID Usage Tables v1.5](https://usb.org/document-library/hid-usage-tables-15)
 
-## Bluetooth after reset
 
-The Linux 6.18 initramfs keeps only the Hub's stock CSR8811 defaults during a Pair-button
-reset. At boot Harmony-NG selects A06, A08, or A08-PB1 (A08 on board revision 00.40)
-and adds the local address in RAM. Pair devices again after setup. The firmware contains
-no Logitech settings files. If the log reports a missing file, use Setup with that Hub's
-original installation backup as described in [First install](FIRST_INSTALL_HUB.md).
-
-### Reset verification on 2026-12-16
-
-On a 64 MB Hub over powered USB, the test used the installed 4.0.2 kernel sources
-with the 4.0.6 initramfs reset code. All 91 modules matched the existing root file
-system. After a backup and verified kernel write, the test set the same reset flag
-that holding Pair sets and rebooted. The data partition was wiped. All three PSR
-files matched the original SHA-256 hashes. After installing only the owner SSH key
-and the 4.0.5 runtime, the A08 file loaded, HCI reached WORKING and pairing mode
-opened. A new host paired successfully on the second window (status 0x00).
-BTstack saved its link key and reported a connected HID host. No PSR or saved
-pairing was copied back from the backup.
-
-After a second backup, the same Hub received the full 4.0.6 build
-(`09d8a6ae5`). The owner held Pair while reconnecting USB and released it
-when the LED flashed red rapidly. The Hub came back over USB in about two
-minutes. The reset cleared the old application, configuration and SSH keys.
-After installing only the owner SSH public key, we verified that the kernel
-and root filesystem matched the build and that all three PSRs matched the
-backup by SHA-256. These checks ran before redeploying the application.
-
-After a fresh deployment of the 4.0.6 application, the Hub loaded
-`csr8811-a08.psr` automatically. BTstack reached `WORKING` and reported
-zero saved pairings. After one failed authentication attempt, a Windows PC
-paired over Classic Bluetooth (status `0x00`). BTstack saved a new link key
-and logged a connected HID host. Windows also reported the connection.
-The Bluetooth recovery action was never needed.
-
-The reset has not been tested on a 32 MB Hub.

@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Smart home guides · Harmony-NG</title>
+  <meta name="description" content="Step-by-step guides for connecting a Harmony-NG Hub to Home Assistant, MQTT, Matter (Apple Home, Google Home, Alexa), Hubitat, and any device with a web API or network port.">
+  <link rel="canonical" href="https://www.avivarma.ca/harmony-ng/smart-home/">
+  <link rel="icon" href="../companion/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../release-0.60/release.css">
+  <link rel="stylesheet" href="smart-home.css">
+</head>
+<body id="top">
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="../"><img src="../companion/icon.svg" alt="" width="28" height="28">Harmony-NG</a>
+    <nav class="topnav" aria-label="Primary">
+      <a class="hide-sm" href="../">Home</a>
+      <a class="hide-sm" href="../firmware/">Firmware</a>
+      <a class="hide-sm" href="../#windows">Setup &amp; Companion</a>
+      <a class="nav-cta" href="#pick">Pick a guide ↓</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="intro">
+    <h1>Smart home guides</h1>
+    <p>Your Harmony-NG Hub can talk to Home Assistant, Apple Home, Google Home, Alexa and Hubitat, and it can call any device or service on your network. Pick the route that fits your home and follow the steps.</p>
+  </div>
+
+  <section class="picker" id="pick" aria-labelledby="pick-title">
+    <h2 id="pick-title">Which guide do I need?</h2>
+    <p>Several routes can run on one Hub at the same time. If you just want your Hub in Home Assistant, start with the first one.</p>
+    <div class="routes">
+      <a class="route" href="#ha-integration">
+        <span class="num">Guide 1</span>
+        <strong>Home Assistant: harmony-ng integration</strong>
+        <span class="for">Everything the Hub can do, with every key press as an event. Installed from HACS.</span>
+        <span class="pill merged">Recommended for Home Assistant</span>
+      </a>
+      <a class="route" href="#ha-mqtt">
+        <span class="num">Guide 2</span>
+        <strong>Home Assistant: MQTT</strong>
+        <span class="for">No custom code in Home Assistant, if you already run an MQTT broker. Also feeds Node-RED.</span>
+        <span class="pill">No custom code</span>
+      </a>
+      <a class="route" href="#ha-logitech">
+        <span class="num">Guide 3</span>
+        <strong>Home Assistant: built-in Harmony integration</strong>
+        <span class="for">The Hub answers like a Logitech Hub, so old automations keep working.</span>
+        <span class="pill">No broker, no custom code</span>
+      </a>
+      <a class="route" href="#http">
+        <span class="num">Guide 4</span>
+        <strong>HTTP devices: call a web address</strong>
+        <span class="for">A remote key or an activity step calls a URL, such as Home Assistant's API or a device's own web API.</span>
+        <span class="pill">No Matter or Z-Wave needed</span>
+      </a>
+      <a class="route" href="#tcp">
+        <span class="num">Guide 5</span>
+        <strong>TCP devices: send text to a port</strong>
+        <span class="for">For receivers, projectors and other gear with a network control port.</span>
+        <span class="pill">Any network port</span>
+      </a>
+      <a class="route" href="#matter">
+        <span class="num">Guide 6</span>
+        <strong>Matter: Apple Home, Google Home, Alexa</strong>
+        <span class="for">Activities become switches for Siri and Google, and the smart-home keys become buttons.</span>
+        <span class="pill merged">Tested with Apple and Google Home</span>
+      </a>
+      <a class="route" href="#hubitat">
+        <span class="num">Guide 7</span>
+        <strong>Hubitat</strong>
+        <span class="for">Activity switches, volume and channel controls through Hubitat's community Harmony driver.</span>
+        <span class="pill warn">Not yet tested on a real Hubitat</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="basics" aria-labelledby="basics-title">
+    <h2 id="basics-title">Before you start</h2>
+    <ul>
+      <li>These steps follow Hub firmware <a href="../firmware/">4.1.2</a> and the Hub's web page at <code>http://&lt;hub-ip&gt;:8089</code>. Older firmware may name some settings differently.</li>
+      <li>Give the Hub a fixed address on your network (a DHCP reservation in your router), so other apps keep finding it.</li>
+      <li>If you turned on sign-in for the Hub (<strong>Settings › Users and access › Require sign-in</strong>), some routes need an access token. Make one under <strong>Settings › Users and access › Access tokens › Make an access token</strong>. Copy it right away: it is shown only once.</li>
+    </ul>
+  </section>
+
+  <!-- 1. harmony-ng integration -->
+  <article class="guide" id="ha-integration">
+    <div class="guide-head"><span class="num">Guide 1</span><span class="pill merged">Recommended for Home Assistant</span></div>
+    <h2>Home Assistant with the harmony-ng integration</h2>
+    <p class="what">A Home Assistant integration made for Harmony-NG, <a href="https://github.com/alexdelprete/ha-harmony-ng">ha-harmony-ng</a> by Alessandro Del Prete. The Hub pushes every change to Home Assistant straight away, so nothing is polled.</p>
+    <div class="guide-body single">
+      <div>
+        <h3>What you get</h3>
+        <ul>
+          <li>The Hub as a remote entity with your activities, plus an activity picker, sensors and buttons.</li>
+          <li>A device for each of your Hub's devices, each with its own remote for sending commands.</li>
+          <li>An event every time a key is pressed on a Harmony remote, so any key (including the Light and Plug keys) can start an automation.</li>
+          <li>The Hub's infrared blasters for other Home Assistant integrations to use, and a firmware update entity.</li>
+        </ul>
+        <h3>Set it up</h3>
+        <ol class="steps">
+          <li><strong>Hub:</strong> nothing to turn on. If sign-in is on, make an access token signed in as the administrator (see <a href="#basics-title">Before you start</a>). Without an administrator token, Home Assistant can run activities and commands, but not firmware updates or Sync.</li>
+          <li><strong>Home Assistant:</strong> you need Home Assistant 2026.11 or newer and <a href="https://hacs.xyz/">HACS</a>. In HACS, search for <strong>Harmony-NG</strong>, download it and restart Home Assistant. If it isn't listed, add <code>https://github.com/alexdelprete/ha-harmony-ng</code> under <strong>HACS › ⋮ › Custom repositories</strong> as an Integration first.</li>
+          <li>Go to <strong>Settings › Devices &amp; services</strong>. The Hub shows up as discovered. Choose <strong>Add</strong> and paste the token if you made one.</li>
+          <li>No discovered Hub? Choose <strong>Add integration</strong>, search for Harmony-NG and type the Hub's IP address. Discovery uses mDNS, which some networks block between subnets.</li>
+        </ol>
+      </div>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>Home Assistant must be able to reach the Hub's port 8089 directly.</li>
+        <li>Entities are tied to the Hub's factory id, so a new IP address doesn't break them.</li>
+        <li>Turning on sign-in later cuts off Home Assistant until you give it a token.</li>
+      </ul>
+    </div>
+    <p class="check"><strong>Status</strong> · The integration is a community project with its own releases and issue tracker. The Hub side is covered by Harmony-NG's automated tests. <a href="https://github.com/avias8/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#1-the-harmony-ng-integration">Technical details ↗</a></p>
+  </article>
+
+  <!-- 2. MQTT -->
+  <article class="guide" id="ha-mqtt">
+    <div class="guide-head"><span class="num">Guide 2</span><span class="pill">No custom code</span></div>
+    <h2>Home Assistant with MQTT</h2>
+    <p class="what">The Hub publishes its state to your MQTT broker and announces itself to Home Assistant's built-in MQTT integration. Node-RED and other MQTT tools can read the same topics.</p>
+    <div class="guide-body">
+      <div>
+        <h3>What you get</h3>
+        <p>One Home Assistant device with an <strong>Activity</strong> picker, sensors (activity, IP address, firmware, device and command counts) and buttons (<strong>Power Off</strong>, <strong>Sync</strong>, <strong>Remote 1 Sleep</strong>, <strong>Remote 2 Sleep</strong>). Commands to devices and remote key presses are available to automations through MQTT topics.</p>
+        <h3>Set it up</h3>
+        <ol class="steps">
+          <li><strong>Broker:</strong> you need an MQTT broker, such as the Mosquitto add-on in Home Assistant, and the <strong>MQTT</strong> integration set up in Home Assistant.</li>
+          <li><strong>Hub:</strong> open <strong>Settings › Integrations</strong>. Under <strong>MQTT broker</strong>, turn on <strong>Use MQTT</strong> and fill in the <strong>Broker address</strong>, <strong>Port</strong> (usually 1883), <strong>User name</strong> and <strong>Password</strong>.</li>
+          <li>Leave <strong>Base topic</strong> as <code>harmony/hub</code> unless you have a reason to change it. If you have more than one Hub, give each its own <strong>Client ID</strong>.</li>
+          <li>Keep <strong>Home Assistant entities</strong> on, with the <strong>Discovery prefix</strong> <code>homeassistant</code> (the MQTT integration's default). Choose <strong>Save</strong>.</li>
+          <li><strong>Home Assistant:</strong> nothing to do. Within seconds the Hub appears as a device under <strong>Settings › Devices &amp; services › MQTT</strong>.</li>
+        </ol>
+        <h3>Use it in automations</h3>
+        <ul>
+          <li><strong>Send commands:</strong> on the same Integrations page, open <strong>Send command script (scripts.yaml)</strong> and copy the script into Home Assistant. The <strong>Action builder</strong> below it writes the YAML for a command or a sequence, and <strong>Test on the Hub</strong> tries it.</li>
+          <li><strong>React to remote keys:</strong> use an MQTT trigger on <code>harmony/hub/remote/1/button</code> (slot 1). Every press arrives there, even on a key that isn't mapped to anything.</li>
+          <li>The full topic list is under <strong>MQTT topics</strong> on the same page.</li>
+        </ul>
+      </div>
+      <figure>
+        <img src="img/mqtt-settings.jpg" alt="The MQTT broker settings on the Hub's Integrations page: Use MQTT, broker address, port, user name, password, base topic, client ID, discovery prefix and Home Assistant entities." width="1100" height="1524" loading="lazy">
+        <figcaption>Settings › Integrations on the Hub's web page.</figcaption>
+      </figure>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>Anyone who can publish to your broker can control the Hub, and the Hub's sign-in does not apply to MQTT. Keep the broker private and use a password.</li>
+        <li>Running Guide 1 as well? Turn off <strong>Home Assistant entities</strong> here, or you get two sets of entities.</li>
+        <li>Entities missing after a Home Assistant restore? <strong>Publish the entities again</strong> under <strong>Home Assistant</strong> on the same page.</li>
+      </ul>
+    </div>
+    <p class="check"><strong>Status</strong> · Covered by Harmony-NG's automated tests, including the Home Assistant discovery messages. <a href="https://github.com/avias8/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#2-home-assistant-mqtt-discovery">Technical details ↗</a></p>
+  </article>
+
+  <!-- 3. Logitech-compatible mode -->
+  <article class="guide" id="ha-logitech">
+    <div class="guide-head"><span class="num">Guide 3</span><span class="pill">No broker, no custom code</span></div>
+    <h2>Home Assistant with the built-in Harmony integration</h2>
+    <p class="what">With <strong>Logitech-compatible mode</strong> on, the Hub answers on port 8088 the way a Logitech Harmony Hub did. Home Assistant's own <strong>Logitech Harmony Hub</strong> integration, and other apps built for Logitech Hubs, connect to it unchanged.</p>
+    <div class="guide-body">
+      <div>
+        <h3>What you get</h3>
+        <p>What a Logitech Hub gave you: a remote entity with your activities and devices, and an activity picker. A Hub that was used with this integration before Harmony-NG gets its old entities and history back.</p>
+        <h3>Set it up</h3>
+        <ol class="steps">
+          <li><strong>Hub:</strong> open <strong>Settings › Integrations</strong> and turn on <strong>Answer as a Logitech Hub</strong> under <strong>Logitech-compatible mode</strong>. It takes effect at once.</li>
+          <li><strong>Home Assistant:</strong> within a minute the Hub shows up as discovered under <strong>Settings › Devices &amp; services</strong>. Choose <strong>Add</strong>.</li>
+          <li>Not discovered? Choose <strong>Add integration</strong>, search for <strong>Logitech Harmony Hub</strong> and type the Hub's IP address.</li>
+        </ol>
+      </div>
+      <figure>
+        <img src="img/logitech-mode.jpg" alt="The Logitech-compatible mode switch, Answer as a Logitech Hub, on the Hub's Integrations page." width="1100" height="164" loading="lazy">
+        <figcaption>The switch is near the bottom of Settings › Integrations.</figcaption>
+      </figure>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>Port 8088 has no sign-in, just like on a Logitech Hub, even when sign-in is on for the Hub. Turn it on only on a network you trust.</li>
+        <li>You get only what the Logitech protocol carries: no key press events, Bluetooth status or raw infrared. For those, use Guide 1.</li>
+        <li>Turning the switch off closes the port and the entities become unavailable.</li>
+      </ul>
+    </div>
+    <p class="check"><strong>Status</strong> · Covered by automated tests that replay the Home Assistant library this integration uses (aioharmony). <a href="https://github.com/avias8/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#3-the-logitech-protocol-core-harmony-integration">Technical details ↗</a></p>
+  </article>
+
+  <!-- 4. HTTP devices -->
+  <article class="guide" id="http">
+    <div class="guide-head"><span class="num">Guide 4</span><span class="pill">No Matter or Z-Wave needed</span></div>
+    <h2>HTTP devices: make the Hub call a web address</h2>
+    <p class="what">An HTTP device turns each of its commands into a web request from the Hub to a host on your network. Put that command on a remote key, in an activity's start or turn-off steps, or in a device's power steps. It works with Home Assistant's API, a device's own web API, or anything you can trigger from a browser.</p>
+    <div class="guide-body">
+      <div>
+        <h3>1. Add the device</h3>
+        <ol class="steps">
+          <li>On the Hub's web page, open <strong>Devices › Add device</strong> and choose <strong>HTTP</strong>.</li>
+          <li>Give it a name, such as <em>Home Assistant</em> or <em>Office PC</em>, pick an icon and choose <strong>Create device</strong>.</li>
+          <li>Open the device's <strong>Commands</strong> and add a command. Under <strong>Connection</strong>, fill in the <strong>Host or IP address</strong> and the <strong>Port</strong>. Leave the port empty for 80, or 443 with <strong>Use TLS</strong> on.</li>
+          <li>Set <strong>Authentication</strong> if the service needs it: <strong>Bearer token</strong> or <strong>User name and password</strong>. Choose <strong>Save connection</strong>, then <strong>Test connection</strong>.</li>
+        </ol>
+      </div>
+      <figure>
+        <img src="img/add-device-type.jpg" alt="The first step of adding a device: Infrared, Bluetooth, MQTT, HTTP, TCP or Combined." width="1100" height="596" loading="lazy">
+        <figcaption>Devices › Add device. HTTP and TCP are on the first step.</figcaption>
+      </figure>
+    </div>
+
+    <div class="guide-body">
+      <div>
+        <h3>2. Add a command</h3>
+        <ol class="steps">
+          <li>Under <strong>New command</strong>, give it a <strong>Command name</strong>, such as <code>PowerOff</code>.</li>
+          <li>Choose the <strong>Method</strong> (<code>GET</code> is what a browser does) and type the <strong>Path</strong>, the part of the address after the host and port, with any <code>?query</code>. Use <code>%20</code> for a space.</li>
+          <li>For a <code>POST</code> or <code>PUT</code>, add a <strong>Body</strong>. A body that starts with <code>{</code> is sent as JSON unless you set a <strong>Content type</strong>.</li>
+          <li>Choose <strong>Save and test</strong>. The Hub sends the request and shows the answer, so you know it worked before you use it.</li>
+        </ol>
+        <p><strong>Example.</strong> You can turn a device off in a browser with <code>http://192.168.1.40/cm?cmnd=Power%20Off</code>. Make an HTTP device with host <code>192.168.1.40</code>, port empty, and a <code>GET</code> command with path <code>/cm?cmnd=Power%20Off</code>.</p>
+      </div>
+      <figure>
+        <img src="img/http-command.jpg" alt="A new HTTP command named OfficePcOff with method POST, path /api/services/switch/turn_off and a JSON body naming switch.office_pc." width="1100" height="497" loading="lazy">
+        <figcaption>A command that asks Home Assistant to turn a switch off (see below).</figcaption>
+      </figure>
+    </div>
+
+    <div class="guide-body">
+      <div>
+        <h3>3. Put it on a key or in an activity</h3>
+        <ul>
+          <li><strong>On a remote key:</strong> open <strong>Settings › Remotes</strong>, choose your remote's <strong>Button map</strong>, pick the activity (or <strong>Off / Idle</strong> for when nothing is on), then select the key on the drawing. Choose <strong>Device command</strong>, your HTTP device and the command, then <strong>Save</strong> and <strong>Save to the Hub</strong>. For a touchscreen remote, finish with <strong>Push to remote</strong>.</li>
+          <li><strong>When an activity ends:</strong> open <strong>Activities</strong>, edit the activity, go to <strong>Steps</strong> and add the command under <strong>Turn off</strong>. It runs before the Hub turns the activity's devices off.</li>
+          <li><strong>When an activity starts:</strong> the same, under <strong>Turn on</strong>.</li>
+        </ul>
+        <p>The Light 1, Light 2, Plug 1, Plug 2 and Dimmer keys on Harmony Companion, Elite and Ultimate Home remotes work like any other key here. If the Matter bridge (Guide 6) has claimed them, set them to your HTTP command instead.</p>
+      </div>
+      <figure>
+        <img src="img/key-edit.jpg" alt="Editing the Light 1 key: short press, action type Device command, target device Home Assistant, command OfficePcOff." width="800" height="823" loading="lazy">
+        <figcaption>Settings › Remotes › Button map, with the Light 1 key selected.</figcaption>
+      </figure>
+    </div>
+
+    <div class="sub">
+      <h3>Trigger Home Assistant without Matter or Z-Wave</h3>
+      <p>Home Assistant has a local web API, so the Hub can start anything in Home Assistant directly. Two ways, both local to your network:</p>
+      <div class="guide-body">
+        <div>
+          <p><strong>A. A webhook (simplest, no token).</strong></p>
+          <ol class="steps">
+            <li>In Home Assistant, create an automation with a <strong>Webhook</strong> trigger and note its webhook ID, for example <code>harmony_office_pc_off</code>. Add the actions you want.</li>
+            <li>On the Hub, make an HTTP device with your Home Assistant's IP address and port <code>8123</code>, with no authentication.</li>
+            <li>Add a command: method <code>POST</code>, path <code>/api/webhook/harmony_office_pc_off</code>, no body.</li>
+          </ol>
+          <p>Anyone on your network who knows the webhook ID can trigger it, so pick an ID that's hard to guess.</p>
+        </div>
+        <div>
+          <p><strong>B. The REST API (any service, with a token).</strong></p>
+          <ol class="steps">
+            <li>In Home Assistant, open your profile, then <strong>Security › Long-lived access tokens › Create token</strong>. Copy it.</li>
+            <li>On the Hub, make an HTTP device with your Home Assistant's IP address and port <code>8123</code>. Set <strong>Authentication</strong> to <strong>Bearer token</strong> and paste the token.</li>
+            <li>Add a command for each action. To turn off a switch:</li>
+          </ol>
+          <table>
+            <tr><th scope="row">Method</th><td><code>POST</code></td></tr>
+            <tr><th scope="row">Path</th><td><code>/api/services/switch/turn_off</code></td></tr>
+            <tr><th scope="row">Body</th><td><code>{"entity_id": "switch.office_pc"}</code></td></tr>
+          </table>
+          <p>Run a script with path <code>/api/services/script/turn_on</code> and body <code>{"entity_id": "script.movie_lights"}</code>, or a scene with <code>/api/services/scene/turn_on</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>A remote key sends the request once per press, even if you hold it. Activity steps always run, in order.</li>
+        <li>Requests go out one at a time in order and never hold up the remote. If a device doesn't answer within the timeout (3 seconds by default), the Hub moves on.</li>
+        <li>HTTPS: with <strong>Use TLS</strong> on, choose <strong>Trusted certificate authority</strong> for a normal certificate, <strong>Pin the device's key on first use</strong> for a self-signed one, or <strong>No check</strong>.</li>
+        <li>Put passwords and keys in <strong>Authentication</strong>, not in the path or a header: the Hub keeps those fields secret, while anyone who can see the device's settings can read its path and headers. Changing the host, port or TLS clears the stored secret, so type it again.</li>
+        <li>The Hub doesn't follow redirects. Use the final address.</li>
+      </ul>
+    </div>
+    <p class="check"><strong>Status</strong> · HTTP devices are covered by automated tests on every build. We haven't yet confirmed the Home Assistant examples above against a real Home Assistant, so please report anything that doesn't work. <a href="https://github.com/avias8/harmony-ng/blob/main/docs/API.md#39-http-and-tcp-devices">Technical details ↗</a></p>
+  </article>
+
+  <!-- 5. TCP devices -->
+  <article class="guide" id="tcp">
+    <div class="guide-head"><span class="num">Guide 5</span><span class="pill">Any network port</span></div>
+    <h2>TCP devices: send text or bytes to a port</h2>
+    <p class="what">Many receivers, projectors and media servers accept control commands on a network port. A TCP device opens a connection, sends the command and closes it.</p>
+    <div class="guide-body single">
+      <div>
+        <h3>Set it up</h3>
+        <ol class="steps">
+          <li>Find your device's network control port and command list in its manual. Look for terms like "IP control", "telnet" or "RS-232 over IP".</li>
+          <li>On the Hub, open <strong>Devices › Add device</strong>, choose <strong>TCP</strong>, name it and choose <strong>Create device</strong>.</li>
+          <li>Add a command. Under <strong>Connection</strong>, type the device's <strong>Host or IP address</strong> and its <strong>Port</strong>, then <strong>Save connection</strong> and <strong>Test connection</strong>.</li>
+          <li>Type the <strong>Data to send</strong>. With <strong>Format</strong> set to <strong>Text</strong>, <code>\r</code>, <code>\n</code> and <code>\t</code> send a carriage return, line feed and tab, and <code>\xHH</code> sends any byte. Choose <strong>Hex bytes</strong> for binary protocols.</li>
+          <li>Choose <strong>Save and test</strong>. The test shows the first reply the device sends back.</li>
+          <li>Use the command on a key or in an activity, as in step 3 of <a href="#http">Guide 4</a>.</li>
+        </ol>
+        <p><strong>Example.</strong> Many Denon and Marantz receivers take commands on port 23. A command named <code>PowerOff</code> with the text <code>PWSTANDBY\r</code> puts one in standby.</p>
+      </div>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>Want some commands over the network and others by infrared, on one device? Choose <strong>Combined</strong> when you add the device. Each command then picks its own way to reach the device.</li>
+        <li>Some devices allow only one control connection at a time. If another app keeps one open, the Hub's command may be refused.</li>
+      </ul>
+    </div>
+    <p class="check"><strong>Status</strong> · TCP devices are covered by automated tests on every build. <a href="https://github.com/avias8/harmony-ng/blob/main/docs/API.md#39-http-and-tcp-devices">Technical details ↗</a></p>
+  </article>
+
+  <!-- 6. Matter -->
+  <article class="guide" id="matter">
+    <div class="guide-head"><span class="num">Guide 6</span><span class="pill merged">Tested with Apple Home and Google Home</span></div>
+    <h2>Matter: Apple Home, Google Home and Alexa</h2>
+    <p class="what">The Matter bridge is a plugin that runs on the Hub itself. Each activity becomes a switch you can ask Siri, Google or Alexa to turn on, and the remote's smart-home keys become buttons you can give any job in your home app. No cloud and no extra server.</p>
+    <div class="guide-body single">
+      <div>
+        <h3>Install the bridge</h3>
+        <ol class="steps">
+          <li>Open Harmony-NG Setup on your computer (<a href="../#windows">download</a>), choose <strong>Manage an existing Hub</strong>, then <strong>Matter</strong>, and select your Hub. If the bridge isn't installed yet, Setup offers <strong>Add Matter support</strong>.</li>
+          <li>You can also install it from the Hub's web page: <strong>Settings › Plugins › Marketplace</strong>, then <strong>Matter bridge (Apple Home, Google Home)</strong>.</li>
+        </ol>
+        <h3>Add it to your home app</h3>
+        <p>Setup shows the pairing QR code and setup code. It reads them from the Hub with the owner key it made when it installed Harmony-NG, so use the computer that set up the Hub. Choose your home app, then:</p>
+        <ul>
+          <li><strong>Apple Home:</strong> on your iPhone or iPad, open Home and tap <strong>+ › Add Accessory</strong>. Scan the QR code, or tap <strong>More options…</strong> and type the setup code. At <strong>Uncertified Accessory</strong>, tap <strong>Add Anyway</strong>, then choose a room. Away from home and in automations, Apple Home needs a home hub (an Apple TV or HomePod).</li>
+          <li><strong>Google Home:</strong> once, before the first pairing, go to <a href="https://console.home.google.com">console.home.google.com</a>, create a project and add a Matter integration: <strong>Control Bridge</strong>, Vendor ID <code>0xFFF1</code>, Product ID <code>0x8001</code>. Then in the Google Home app tap <strong>+ › Device › New device</strong>, choose your home, then <strong>Matter-enabled device</strong>, and scan the code. You need a Google Matter hub, such as a Nest Hub, on your network.</li>
+          <li><strong>Amazon Alexa:</strong> with a Matter-capable Echo on your network, open the Alexa app, <strong>Devices › + › Add Device › Matter</strong>, and scan the code or type the setup code.</li>
+        </ul>
+        <p>The bridge accepts a new home for 15 minutes after it starts. If the time runs out, choose <strong>Start pairing again</strong> in Setup.</p>
+        <h3>Add a second home app</h3>
+        <p>One bridge can be in several home apps at once. Get a new code from the app that already has it: in Apple Home, open the bridge's settings and choose <strong>Turn On Pairing Mode</strong>; in Google Home, use <strong>Linked Matter apps &amp; services</strong>. Then add it in the second app with that code.</p>
+        <h3>The smart-home keys</h3>
+        <p>On Harmony Companion, Elite and Ultimate Home remotes, the <strong>Light 1</strong>, <strong>Light 2</strong>, <strong>Plug 1</strong>, <strong>Plug 2</strong> and <strong>Dimmer + / −</strong> keys show up as buttons in your home app, with nothing to set up. In Apple Home, open a button and choose what a single, double or long press does. Keys you already set to something else stay as they are.</p>
+      </div>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>Matter needs IPv6 on your network. The bridge turns IPv6 on for the Hub only while it runs.</li>
+        <li>The bridge listens on UDP port 5540. If your router lets incoming IPv6 traffic through, block that port from outside your network.</li>
+        <li>Use <strong>Update</strong>, not Uninstall, when a new version comes out. Uninstalling deletes the pairings and you'd have to add the bridge to your home apps again.</li>
+        <li>Home Assistant can also add the bridge through its own Matter integration, without any Matter radio, because the bridge works over your normal network. We haven't tested this yet.</li>
+      </ul>
+    </div>
+    <p class="check"><strong>Status</strong> · Tested on a real Hub with Apple Home and Google Home, including the smart-home keys. Alexa pairing and Home Assistant's Matter integration have not been tested yet. <a href="https://github.com/avias8/harmony-matter">Matter bridge ↗</a></p>
+  </article>
+
+  <!-- 7. Hubitat -->
+  <article class="guide" id="hubitat">
+    <div class="guide-head"><span class="num">Guide 7</span><span class="pill warn">Not yet tested on a real Hubitat</span></div>
+    <h2>Hubitat</h2>
+    <p class="what">Hubitat connects through the Hub's Logitech-compatible mode, using Dan Ogorchock's community <strong>Logitech Harmony Hub Parent</strong> driver. Nothing else needs to be installed on Hubitat.</p>
+    <div class="guide-body single">
+      <div>
+        <h3>What you get</h3>
+        <ul>
+          <li>A switch for each activity, plus a PowerOff switch. Turning a switch on starts the activity; turning it off powers off. The switches follow changes made anywhere else straight away.</li>
+          <li>On the parent device: volume up, down and mute, channel up, down and previous, channel numbers, play, pause and stop for the running activity, and <strong>Custom Command</strong> to send any command to any device.</li>
+        </ul>
+        <h3>Set it up</h3>
+        <ol class="steps">
+          <li><strong>Hub:</strong> open <strong>Settings › Integrations</strong> and turn on <strong>Answer as a Logitech Hub</strong> (see <a href="#ha-logitech">Guide 3</a>).</li>
+          <li><strong>Hubitat:</strong> open <strong>Drivers Code › New Driver › Import</strong>, paste<br><code>https://raw.githubusercontent.com/ogiewon/Hubitat/master/Drivers/logitech-harmony-hub-parent.src/logitech-harmony-hub-parent.groovy</code><br>and choose <strong>Save</strong>. Use driver version 0.2.20230311 or later.</li>
+          <li>Open <strong>Devices › Add Device › Virtual</strong> and pick the type <strong>Logitech Harmony Hub Parent</strong>. Give it a name: the activity switches are named after it.</li>
+          <li>In the new device's preferences, type the Hub's IP address and choose <strong>Save</strong>. The driver connects and creates the activity switches.</li>
+        </ol>
+      </div>
+    </div>
+    <div class="good-to-know">
+      <h3>Good to know</h3>
+      <ul>
+        <li>Volume, mute and channel buttons reach the device your activity uses for volume and channels. That device needs commands named <code>VolumeUp</code>, <code>VolumeDown</code>, <code>Mute</code>, <code>ChannelUp</code>, <code>ChannelDown</code> and <code>PrevChannel</code>. Rename commands on the Hub if yours are called something else. <strong>Custom Command</strong> works with any name.</li>
+        <li>The driver's Home Control buttons (Logitech's Hue and Z-Wave buttons) do nothing on a Harmony-NG Hub.</li>
+        <li>Port 8088 has no sign-in. Turn the mode on only on a network you trust.</li>
+      </ul>
+    </div>
+    <p class="check"><strong>Status</strong> · Not yet tested with a real Hubitat hub. Automated tests replay what the driver sends and check the Hub's answers, but one detail of Hubitat's connection can only be checked on real hardware. If the driver doesn't connect, please <a href="https://github.com/avias8/harmony-ng/issues">open an issue</a>. <a href="https://github.com/avias8/harmony-ng/blob/main/docs/HUBITAT.md">Technical details ↗</a></p>
+  </article>
+
+  <a class="back-top" href="#pick">↑ Back to the list of guides</a>
+</main>
+
+<footer class="wrap"><a href="../">Harmony-NG</a> · <a href="../guides/">How-to guides</a> · <a href="../firmware/">Hub firmware</a> · <a href="../#windows">Setup &amp; Companion</a> · <a href="../api.html">API</a> · <a href="https://github.com/avias8/harmony-ng/blob/main/docs/HOME_ASSISTANT.md">Home Assistant reference ↗</a></footer>
+</body>
+</html>

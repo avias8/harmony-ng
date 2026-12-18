@@ -332,18 +332,32 @@ impl Setup {
         {
             return;
         }
-        let Some(hub) = self.found().filter(|h| supported(h)) else {
-            return;
-        };
-        let Some(address) = self.hub_network().and_then(|w| w.address.clone()) else {
-            return;
-        };
-        let target = install::Target {
-            unit: hub.unit,
-            address,
-            // Read-only check. Never select an import policy on the user's behalf.
-            old_setup: OldSetup::Keep,
-            resume: false,
+        let target = if let Some(lan) = &self.lan_stock {
+            install::Target {
+                medium: install::Medium::Lan,
+                lan_model: Some(lan.model),
+                unit: Some(lan.unit),
+                address: lan.ip.to_string(),
+                // Read-only check. Never select an import policy on the user's behalf.
+                old_setup: OldSetup::Keep,
+                resume: false,
+            }
+        } else {
+            let Some(hub) = self.found().filter(|h| supported(h)) else {
+                return;
+            };
+            let Some(address) = self.hub_network().and_then(|w| w.address.clone()) else {
+                return;
+            };
+            install::Target {
+                medium: install::Medium::Usb,
+                lan_model: None,
+                unit: hub.unit,
+                address,
+                // Read-only check. Never select an import policy on the user's behalf.
+                old_setup: OldSetup::Keep,
+                resume: false,
+            }
         };
         let key = self.owner.key.clone();
         let hosts = self.owner.hosts.clone();
@@ -435,6 +449,8 @@ mod tests {
         assert!(supported(&hub));
         assert_eq!(hub.ssh_key, None);
         let target = install::Target {
+            medium: install::Medium::Usb,
+            lan_model: None,
             unit: hub.unit,
             address: "192.168.1.50".into(),
             old_setup: OldSetup::Keep,

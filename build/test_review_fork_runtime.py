@@ -21,24 +21,27 @@ def image(data=b"test", name=b"Linux-6.test", arch=5):
     return header[:4] + struct.pack(">I", zlib.crc32(header)) + header[8:] + data
 
 
-def web():
+def web(palettes=()):
     hub = {"www/index.html.gz": gzip.compress(b'<link href="./a.css"><script src="./a.js"></script>'),
            "www/a.css.gz": gzip.compress(b"body{}"), "www/a.js.gz": gzip.compress(b"foo()"),
            "www/assets/remote_render.wasm.gz": gzip.compress(b"\0asm\x01\0\0\0"),
            "www/assets/remote_render.js.gz": gzip.compress(b"start"),
            "www/assets/remote_preview.js.gz": gzip.compress(b"preview"),
            "www/assets/themes/index.json.gz": gzip.compress(json.dumps(
-               [{"id": name} for name in ("classic", *review.THEMES)]).encode())}
+               [{"id": name} for name in ("classic", *review.THEMES, *palettes)]).encode())}
     remote = {}
-    for name in review.THEMES:
-        data = name.encode()
+    for name in review.THEMES + palettes:
+        manifest = {"name": name}
+        if name in palettes:
+            manifest.update(assets="colourful", palette={"bg": "#000000"})
+        data = json.dumps(manifest).encode()
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w") as archive:
-            entry = tarfile.TarInfo("item")
+            entry = tarfile.TarInfo("theme.json")
             entry.size = len(data)
             archive.addfile(entry, io.BytesIO(data))
         hub["www/assets/themes/" + name + ".tar"] = stream.getvalue()
-        remote["bin/themes/" + name + "/item"] = data
+        remote["bin/themes/" + name + "/theme.json"] = data
     return hub, remote
 
 
@@ -86,9 +89,30 @@ class ReviewTest(unittest.TestCase):
     def test_every_theme_member_must_match(self):
         hub, remote = web()
         self.assertEqual(review.web_and_themes(hub, remote), len(review.THEMES))
-        for bad in ({"bin/themes/light/item": b"different"}, {"bin/themes/light/other": b"extra"}):
+        for bad in ({"bin/themes/light/theme.json": b"different"}, {"bin/themes/light/other": b"extra"}):
             with self.assertRaises(ValueError):
                 review.web_and_themes(hub, {**remote, **bad})
+
+    def test_local_review_includes_palettes_and_tuned_assets(self):
+        palettes = ("aurora", "dusk", "tide")
+        hub, remote = web(palettes)
+        self.assertEqual(review.web_and_themes(hub, remote), len(review.THEMES) + len(palettes))
+        self.assertEqual(review.theme_additions("hub", palettes),
+                         {f"www/assets/themes/{name}.tar" for name in palettes})
+        extra = review.theme_additions("remote", palettes)
+        for name in review.THEMES:
+            self.assertIn(f"bin/themes/{name}/fonts/display.faa", extra)
+            self.assertIn(f"bin/themes/{name}/controls/play.png", extra)
+            self.assertIn(f"bin/themes/{name}/settings/language.png", extra)
+        self.assertIn("bin/themes/light/categories/controls.png", extra)
+        self.assertNotIn("bin/themes/colourful/categories/controls.png", extra)
+        self.assertFalse(review.theme_additions("remote", ()))
+        for name in palettes:
+            self.assertIn(f"bin/themes/{name}/theme.json", extra)
+            with self.assertRaisesRegex(ValueError, "Missing palette"):
+                review.web_and_themes(hub, {k: v for k, v in remote.items() if f"/{name}/" not in k})
+        with self.assertRaisesRegex(ValueError, "Wrong remote theme index"):
+            review.web_and_themes(web()[0], remote)
 
     def test_reject_missing_preload_and_invalid_renderer(self):
         hub, remote = web()

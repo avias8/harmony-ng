@@ -10,6 +10,8 @@ pub enum Page {
     #[cfg_attr(target_os = "android", allow(dead_code))] // No stock conversion on Android.
     Converting(String),
     Installing(String),
+    /// The move to the Linux 6.18 system, then the install.
+    MovingSystem(String),
     Done(Handset),
     Problem(String, String),
     /// The read-only diagnostic: `None` while it runs. The token is the last check's remote.
@@ -92,8 +94,11 @@ pub(super) fn drawing(model: &str) -> Model {
     }
 }
 
-fn next_action(state: State) -> Option<&'static str> {
-    match state {
+fn next_action(h: &Handset) -> Option<&'static str> {
+    if h.needs_kernel6 && h.state == State::Update {
+        return Some("kernel6");
+    }
+    match h.state {
         State::Stock => Some("check"),
         State::FirstInstall if updates_only() => Some("check"),
         State::FirstInstall => Some("first-install"),
@@ -113,6 +118,7 @@ fn simulated(state: State) -> Handset {
             _ => Condition::Running,
         },
         address: AddressCheck::Free,
+        needs_kernel6: false,
         state,
     }
 }
@@ -122,21 +128,28 @@ pub(crate) fn updates_only() -> bool {
         || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1")
 }
 
+/// Runs a remote action. `key`: an owner key chosen for this remote, tried first.
 #[cfg(not(target_os = "android"))]
-pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, String> {
+pub fn run(
+    hub: &std::path::Path,
+    action: &str,
+    token: &str,
+    key: Option<&std::path::Path>,
+) -> Result<Handset, String> {
     if cfg!(feature = "existing-hub") {
         return Err("upgrade_only".to_owned());
     }
-    if updates_only() && !matches!(action, "bundle" | "check" | "install") {
+    if updates_only() && !matches!(action, "bundle" | "check" | "install" | "kernel6") {
         return Err("upgrade_only".to_owned());
     }
     let folder = hub.parent().ok_or("bundle")?;
-    hng_core::remote::run(
+    hng_core::remote::run_with_key(
         folder,
         install::remote_version(),
         Some(include_str!("../assets/remote-files.json")),
         action,
         token,
+        key,
     )
 }
 
@@ -189,6 +202,7 @@ fn heading(code: &str) -> &'static str {
         "not_running" => "Harmony-NG is installed but not running",
         "model_missing" | "model_device" | "model_read" => "Setup couldn’t read the remote’s model",
         "unrecorded" => "Check this remote first",
+        c if c.starts_with("kernel6") => "The move to the new system stopped",
         _ => "Check the remote",
     }
 }
@@ -257,6 +271,17 @@ pub(crate) fn help(code: &str) -> &'static str {
         "bundle" => "The remote software is incomplete or doesn’t match this version. Extract a fresh Setup download.",
         "tools" => "Check the remote’s USB connection and try again.",
         "interrupted" => "Setup lost contact with the remote. Keep it powered, wait for it to start and check again.",
+        "kernel6" => "This remote needs the move to the new system first. Check it again and choose Back up and move.",
+        "kernel6_first" => "This beta only moves remotes that already run Harmony-NG, and this one doesn’t yet. Nothing was changed. Install Harmony-NG on it with Setup 0.61.0 build 16, then check it here again.",
+        "kernel6_bundle" | "kernel6_files" => "This Setup has no new system for touchscreen remotes. Use a Setup download that includes it.",
+        "kernel6_runtime" => "The Harmony-NG software on the remote is too old for the move. Update it with an earlier Setup first, then check again.",
+        "kernel6_key" => "The remote’s new system only accepts this computer’s newer owner key, and the remote doesn’t have it. Nothing was changed.",
+        "kernel6_volume" | "kernel6_unknown" => "The remote’s storage or kernel isn’t what Setup expects. Nothing was changed.",
+        "kernel6_image" => "The new system didn’t start on this remote, so it went back to its previous one. Keep the remote plugged in and check again.",
+        "kernel6_fallback" => "Setup couldn’t keep the original system on the remote as a fallback, so it stopped before changing the system. Check again.",
+        "kernel6_write" => "Writing the new system failed. Keep the remote plugged in and don’t restart it. Check again now to finish the move.",
+        "kernel6_not_back" | "kernel6_timeout" => "The remote didn’t come back on its new system. Unplug and reconnect the USB cable, wait a minute, then check again. If it stays off the new system, it goes back to its original one at its next restart.",
+        "kernel6_failed" => "A step of the move failed before the restart. Keep the remote plugged in and check again.",
         "deploy" | "unconfirmed" => "Installation could not be confirmed. Keep the remote powered, wait for it to start, then check the USB connection again.",
         _ => "Connect one touchscreen remote directly by USB data cable. A charging dock won’t connect it to Setup.",
     }
@@ -270,6 +295,8 @@ impl Setup {
         if let Some(g) = self.upgrade.as_mut() {
             g.attempted = true;
         }
+        #[cfg(desktop_pick)]
+        self.owner_pick.reset();
         self.handset = Some(Page::Connect);
         cx.notify();
     }
@@ -305,6 +332,10 @@ impl Setup {
                 },
                 ..simulated(State::Stock)
             }),
+            "handset-kernel6" => Page::Ready(Handset {
+                needs_kernel6: true,
+                ..simulated(State::Update)
+            }),
             "handset-partial" | "handset-not_running" => Page::Ready(Handset {
                 condition: if state == "handset-partial" {
                     Condition::Partial
@@ -323,11 +354,13 @@ impl Setup {
     fn run_handset(&mut self, cx: &mut Context<Self>) {
         let (action, token, next) = match &self.handset {
             Some(Page::Ready(h)) => {
-                let Some(action) = next_action(h.state) else {
+                let Some(action) = next_action(h) else {
                     return;
                 };
                 let next = if action == "check" {
                     Page::Checking
+                } else if action == "kernel6" {
+                    Page::MovingSystem(h.model.clone())
                 } else {
                     Page::Installing(h.model.clone())
                 };
@@ -340,12 +373,16 @@ impl Setup {
             _ => return,
         };
         let upgrading = updates_only() || self.upgrade.is_some();
-        if upgrading && !matches!(action, "check" | "install") {
+        if upgrading && !matches!(action, "check" | "install" | "kernel6") {
             return;
         }
         let previous = token.clone();
         self.handset = Some(next);
         let preview = self.backend == Backend::Simulated;
+        #[cfg(desktop_pick)]
+        let key = self.owner_pick.key.clone();
+        #[cfg(all(not(desktop_pick), not(target_os = "android")))]
+        let key: Option<std::path::PathBuf> = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -370,7 +407,7 @@ impl Setup {
                     {
                         let folder =
                             hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
-                        run(&folder, action, &token)
+                        run(&folder, action, &token, key.as_deref())
                     }
                 })
                 .await;
@@ -537,6 +574,10 @@ impl Setup {
         let previous = token.clone();
         self.handset = Some(Page::Converting(model));
         let preview = self.backend == Backend::Simulated;
+        #[cfg(desktop_pick)]
+        let key = self.owner_pick.key.clone();
+        #[cfg(not(desktop_pick))]
+        let key: Option<std::path::PathBuf> = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -547,7 +588,7 @@ impl Setup {
                     }
                     let folder =
                         hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
-                    run(&folder, "root", &token)
+                    run(&folder, "root", &token, key.as_deref())
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -567,6 +608,27 @@ impl Setup {
         .detach();
     }
 
+    /// Choosing the owner key, where a key matters: before the check, before a conversion
+    /// (which opens the remote for that key), and when the remote refused the key.
+    fn handset_key_row(&self, page: &Page, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(desktop_pick)]
+        {
+            let shown = match page {
+                Page::Connect => true,
+                Page::Ready(h) => h.state == State::Stock && !updates_only(),
+                Page::Problem(code, _) => matches!(code.as_str(), "owner" | "unrecorded"),
+                Page::Diagnostic(Some(report), _) => report.code == Some("owner"),
+                _ => false,
+            };
+            shown.then(|| self.owner_pick_row(crate::owner_pick::PickFor::Remote, cx))
+        }
+        #[cfg(not(desktop_pick))]
+        {
+            let _ = (page, cx);
+            None
+        }
+    }
+
     pub fn handset_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = self.handset.as_ref().expect("visible handset page");
         let busy = matches!(
@@ -574,12 +636,15 @@ impl Setup {
             Page::Checking
                 | Page::Converting(_)
                 | Page::Installing(_)
+                | Page::MovingSystem(_)
                 | Page::Diagnostic(None, _)
         );
         let done = matches!(page, Page::Done(_));
         let model = match page {
             Page::Ready(h) | Page::Done(h) => h.model.as_str(),
-            Page::Converting(model) | Page::Installing(model) => model.as_str(),
+            Page::Converting(model) | Page::Installing(model) | Page::MovingSystem(model) => {
+                model.as_str()
+            }
             _ => "",
         };
         let drawing = drawing(model);
@@ -611,6 +676,8 @@ impl Setup {
                 "Converting the remote and waiting for it to restart once. Leave Setup open, keep the cable connected and keep your computer awake.", "Converting…"),
             Page::Ready(h) if !updates_only() && h.state == State::FirstInstall => (format!("Install Harmony-NG on your {model}?"),
                 "The remote is open for its owner and no longer starts the Logitech interface, so it stays on the Harmony logo until this step finishes. Setup will save and verify a backup on this computer before installing. Keep the remote plugged in until verification finishes.", "Back up and install"),
+            Page::Ready(h) if h.needs_kernel6 => (format!("Move your {model} to the new system?"),
+                "This software runs on the remote’s new Linux 6.18 system, and the remote still runs its original one. Setup backs up the whole remote on this computer, keeps the original system on it as a fallback, installs the new system and restarts the remote, then installs the software. It takes a few minutes.", "Back up and move"),
             Page::Ready(h) if h.condition == Condition::Partial => (format!("Finish installing Harmony-NG on your {model}?"),
                 "An earlier installation stopped part way. Setup will save and verify a new backup, then install the complete software and restart the remote. Nothing changes until you continue.", "Back up and finish"),
             Page::Ready(h) if h.condition == Condition::NotRunning => (format!("Repair Harmony-NG on your {model}?"),
@@ -621,6 +688,8 @@ impl Setup {
                 "Install the matching avias8 software. Setup saves and verifies a backup first, then restarts the remote and checks both files. Keep the USB cable connected.", "Back up and update"),
             Page::Ready(_) => (format!("Update your Harmony {model}?"),
                 "Setup will back up this remote on your computer, install the matching software and restart it. Keep it connected until verification finishes.", "Install on remote"),
+            Page::MovingSystem(_) => ("Moving the remote to its new system".to_owned(),
+                "Backing up the whole remote, installing the new system, restarting the remote and installing its software. This takes a few minutes. Keep the cable connected, don’t press the remote’s buttons and keep your computer awake.", "Moving…"),
             Page::Installing(_) if cfg!(target_os = "android") => ("Installing remote software".to_owned(),
                 "Backing up, installing and verifying. Keep Setup open and the remote connected until this finishes.", "Installing…"),
             Page::Installing(_) => ("Installing remote software".to_owned(),
@@ -714,6 +783,10 @@ impl Setup {
                     notice_card(theme::warning(), "This change happens before backup",
                         "Keep the cable connected. An interruption can leave the remote unable to start. The next step saves and verifies a backup before replacing the interface.")))
                 .children(self.handset_help(page, cx))
+                .when(matches!(page, Page::Ready(h) if h.needs_kernel6), |v| v.child(
+                    notice_card(theme::warning(), "Keep the remote on USB until it’s back",
+                        "The remote restarts on the new system part way through. Don’t unplug it or press its buttons until Setup says it’s done. If the new system doesn’t start, the remote goes back to its original one at its next restart.")))
+                .children(self.handset_key_row(page, cx))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
@@ -758,7 +831,7 @@ mod tests {
             "unknown",
         ] {
             assert!(
-                matches!(run(std::path::Path::new(""), action, "x"), Err(e) if e == "upgrade_only")
+                matches!(run(std::path::Path::new(""), action, "x", None), Err(e) if e == "upgrade_only")
             );
         }
     }
@@ -815,15 +888,39 @@ mod tests {
 
     #[test]
     fn stock_can_only_recheck_and_install_requires_an_authorized_review() {
-        assert_eq!(next_action(State::Stock), Some("check"));
+        assert_eq!(next_action(&simulated(State::Stock)), Some("check"));
         let first = if updates_only() {
             "check"
         } else {
             "first-install"
         };
-        assert_eq!(next_action(State::FirstInstall), Some(first));
-        assert_eq!(next_action(State::Update), Some("install"));
-        assert_eq!(next_action(State::Installed), None);
-        assert_eq!(next_action(State::Bundle), None);
+        assert_eq!(next_action(&simulated(State::FirstInstall)), Some(first));
+        assert_eq!(next_action(&simulated(State::Update)), Some("install"));
+        assert_eq!(next_action(&simulated(State::Installed)), None);
+        assert_eq!(next_action(&simulated(State::Bundle)), None);
+    }
+
+    #[test]
+    fn a_remote_on_the_stock_kernel_is_moved_to_6_18_not_installed() {
+        let h = Handset {
+            needs_kernel6: true,
+            ..simulated(State::Update)
+        };
+        assert_eq!(next_action(&h), Some("kernel6"));
+        for code in [
+            "kernel6",
+            "kernel6_first",
+            "kernel6_files",
+            "kernel6_runtime",
+            "kernel6_key",
+            "kernel6_image",
+            "kernel6_fallback",
+            "kernel6_write",
+            "kernel6_timeout",
+            "kernel6_failed",
+        ] {
+            assert_ne!(help(code), help("unlisted"), "{code}");
+        }
+        assert!(help("kernel6_write").contains("don’t restart it"));
     }
 }

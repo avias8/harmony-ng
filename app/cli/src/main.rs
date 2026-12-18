@@ -50,6 +50,33 @@ enum Command {
         #[command(subcommand)]
         command: ReleaseCommand,
     },
+
+    /// Touchscreen remote operations, over its USB network.
+    Remote {
+        #[command(subcommand)]
+        command: RemoteCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum RemoteCommand {
+    /// Move the Harmony-NG remote on USB (Elite, Ultimate, Touch) from the stock 2.6.37 kernel
+    /// to the Linux 6.18 system and install the 6.18 runtime, or update a remote on 6.18.
+    ///
+    /// On the stock kernel: the runtime's stock-kernel part (SSH tools, scripts, a BusyBox for
+    /// that kernel), a backup of every flash volume, the stock kernel kept on the remote and in
+    /// "kernel2", the 6.18 files staged, the kernel written, the restart, the new system
+    /// confirmed, then the 6.18 runtime and its restart. The remote must stay on USB throughout.
+    /// Without --yes it only checks.
+    Kernel6 {
+        /// The folder with "Remote files" (Setup's) or a checkout with remote/ and the 6.18
+        /// build (build/output/kernel6_remote); default: the Harmony-NG folder.
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// Go ahead (the remote restarts on the new kernel).
+        #[arg(long, short)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -124,30 +151,51 @@ enum HubCommand {
         key: std::path::PathBuf,
     },
 
-    /// Root a Hub on the stock firmware, over USB: it lets this computer in over SSH.
+    /// Root a Hub on the stock firmware, over USB or LAN: it lets this computer in over SSH.
     ///
     /// Stages Dropbear (an SSH server) with your public key, arms the stock
-    /// system's boot trigger and restarts the Hub; the Hub then starts SSH on
-    /// port 22, for key logins only. Nothing of the stock firmware is replaced,
-    /// and `hng` asks nothing: pass --yes to go ahead.
+    /// system's boot trigger (and restarts the Hub on USB); the Hub then starts
+    /// SSH on port 22, for key logins only. Nothing of the stock firmware is
+    /// replaced, and `hng` asks nothing: pass --yes to go ahead.
     Root {
         /// The public key to let in (Ed25519). By default this computer's
         /// harmony_owner key in ~/.ssh, made when there is none.
         #[arg(long, value_name = "PUBKEY")]
         pubkey: Option<std::path::PathBuf>,
 
-        /// The Hub's address, to wait for SSH after the restart; by default the
+        /// The Hub's address, to wait for SSH after the USB restart; by default the
         /// address the Hub reports on USB.
-        #[arg(long, value_name = "ADDR")]
+        #[arg(long, value_name = "ADDR", conflicts_with = "lan")]
         ip: Option<String>,
 
-        /// Stage and arm only: SSH starts at the Hub's next restart.
+        /// Root over the network instead of USB (for Pro 2400 or Hubs without USB).
+        /// Reads the expected 21-character factory serial from stdin.
+        #[arg(long, value_name = "ADDR")]
+        lan: Option<String>,
+
+        /// Confirm the Hub model from your records when using --lan.
+        #[arg(long, value_parser = ["standard", "pro-2400"], requires = "lan")]
+        model: Option<String>,
+
+        /// Stage and arm only: SSH starts at the Hub's next restart (USB only).
         #[arg(long)]
         no_reboot: bool,
 
         /// Go ahead: without it nothing is sent to the Hub.
         #[arg(long)]
         yes: bool,
+    },
+
+    /// Save verified stock settings over trusted SSH. Read the expected factory serial from stdin.
+    BackupSettings {
+        ip: String,
+        /// Confirm the model from your records. This does not select firmware.
+        #[arg(long, value_parser = ["standard", "pro-2400"])]
+        model: String,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        #[arg(long)]
+        key: Option<std::path::PathBuf>,
     },
 
     /// Back up everything of a rooted stock Hub (/cache and /data), over SSH.
@@ -634,10 +682,32 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 HubCommand::Root {
                     pubkey,
                     ip,
+                    lan,
+                    model,
                     no_reboot,
                     yes,
                 },
-        } => hub_root(pubkey.as_deref(), ip.as_deref(), *no_reboot, *yes, cli.json),
+        } => hub_root(
+            pubkey.as_deref(),
+            ip.as_deref(),
+            lan.as_deref(),
+            model.as_deref(),
+            *no_reboot,
+            *yes,
+            cli.json,
+        ),
+        Command::Remote {
+            command: RemoteCommand::Kernel6 { folder, yes },
+        } => remote_kernel6(folder.as_deref(), *yes, cli.json),
+        Command::Hub {
+            command:
+                HubCommand::BackupSettings {
+                    ip,
+                    model,
+                    dir,
+                    key,
+                },
+        } => backup_settings(ip, model, dir, key.as_deref(), cli.json),
         Command::Hub {
             command:
                 HubCommand::Backup {
@@ -984,17 +1054,25 @@ fn hub_firmware(command: &FirmwareCommand, json: bool) -> Result<(), Error> {
     }
 }
 
-/// `hng hub root`: everything that can be checked here is, before USB is opened.
+/// `hng hub root`: everything that can be checked here is, before USB or LAN is opened.
 fn hub_root(
     pubkey: Option<&std::path::Path>,
     ip: Option<&str>,
+    lan: Option<&str>,
+    model: Option<&str>,
     no_reboot: bool,
     yes: bool,
     json: bool,
 ) -> Result<(), Error> {
+    use hng_core::hub::lan_root::{self, Stage as LanStage};
     use hng_core::hub::root::{self, SshWait, Stage};
 
     let host = ip.map(hng_core::net::Host::parse).transpose()?;
+    if lan.is_some() && model.is_none() {
+        return Err(Error::InvalidArguments {
+            message: "--lan requires --model (standard or pro-2400)".to_owned(),
+        });
+    }
     if !yes {
         return Err(Error::InvalidArguments {
             message: "rooting changes the Hub (Dropbear staged, the boot trigger armed, a \
@@ -1002,6 +1080,32 @@ fn hub_root(
                 .to_owned(),
         });
     }
+    let lan_target = if let Some(lan_ip) = lan {
+        use std::io::{BufRead, Read};
+        let model_arg = model.ok_or_else(|| Error::InvalidArguments {
+            message: "--lan requires --model (standard or pro-2400)".to_owned(),
+        })?;
+        note(json, "Enter the expected factory serial on stdin");
+        let mut serial = String::new();
+        io::stdin()
+            .lock()
+            .take(24)
+            .read_line(&mut serial)
+            .map_err(Error::Io)?;
+        let selection =
+            hng_core::hub::stock_export::lan::Selection::new(lan_ip, &serial, model_arg)
+                .ok_or_else(|| {
+                    Error::InvalidArguments {
+            message:
+                "Expected a private IPv4 address, 21-character factory serial, and supported model"
+                    .to_owned(),
+        }
+                })?;
+        Some(selection)
+    } else {
+        None
+    };
+
     let key = match pubkey {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|error| Error::InvalidArguments {
@@ -1024,6 +1128,35 @@ fn hub_root(
             owner.public
         }
     };
+
+    if let Some(selection) = lan_target {
+        let lan_host = hng_core::net::Host::parse(&selection.ip().to_string())?;
+        let mut last_tenth = None;
+        let rooted = lan_root::root_over_lan(
+            &lan_host,
+            selection.unit(),
+            selection.model(),
+            &key,
+            &mut |stage| match stage {
+                LanStage::Connecting => note(json, "Connecting to Hub over LAN"),
+                LanStage::Probing => note(json, "Verifying Hub identity and model"),
+                LanStage::Arming => note(json, "Arming SSH boot trigger"),
+                LanStage::Staging { sent, total } => {
+                    let tenth = sent * 10 / total.max(1);
+                    if last_tenth != Some(tenth) {
+                        last_tenth = Some(tenth);
+                        note(json, &format!("Staging Dropbear: {}%", tenth * 10));
+                    }
+                }
+                LanStage::Triggering => note(json, "Starting Dropbear SSH on the Hub"),
+                LanStage::WaitingForSsh => note(json, "Waiting for SSH on port 22"),
+            },
+        )
+        .map_err(|e| Error::NotReady {
+            message: e.to_string(),
+        })?;
+        return print_result(&rooted, json);
+    }
 
     let mut last_tenth = None;
     let mut rooted = root::root_over_usb(&key, !no_reboot, &mut |stage| match stage {
@@ -1416,6 +1549,102 @@ fn run_system(
     }
 }
 
+/// `hng remote kernel6`.
+fn remote_kernel6(folder: Option<&std::path::Path>, yes: bool, json: bool) -> Result<(), Error> {
+    use hng_core::remote::{self, system, Kernel6Stage};
+
+    let folder = match folder {
+        Some(f) => f.to_owned(),
+        None => hng_core::hub::backup::harmony_folder().ok_or_else(|| Error::NotReady {
+            message: "the Harmony-NG folder was not found: run from it, or name it with --folder"
+                .to_owned(),
+        })?,
+    };
+    let remote_dir = ["Remote files", "remote"]
+        .iter()
+        .map(|d| folder.join(d))
+        .find(|d| d.is_dir())
+        .ok_or_else(|| Error::NotReady {
+            message: format!(
+                "{} has no \"Remote files\" or remote/ folder",
+                folder.display()
+            ),
+        })?;
+    let version = std::fs::read_to_string(remote_dir.join("VERSION"))
+        .map(|v| v.trim().to_owned())
+        .map_err(|_| Error::NotReady {
+            message: format!("{} has no VERSION", remote_dir.display()),
+        })?;
+    let failed = |e: remote::Kernel6Error| Error::NotReady {
+        message: format!("remote: {e}"),
+    };
+
+    note(json, "Checking the remote on USB");
+    let check = remote::kernel6_check(&folder, &version, None).map_err(failed)?;
+    let what = match check.mode {
+        system::Mode::Stock => "switch it to the Linux 6.18 system",
+        system::Mode::Current => "update its Linux 6.18 system",
+    };
+    if !yes {
+        let line = format!(
+            "{} {} runs kernel {}: this would {what} and install the {version} runtime. {} \
+             Run again with --yes to go ahead",
+            check.model,
+            &check.token[..8],
+            check.release,
+            system::WARNING
+        );
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"check": check, "runtime": version, "next": line})
+            );
+        } else {
+            println!("{line}");
+        }
+        return Ok(());
+    }
+    let mut last = String::new();
+    let mut progress = |stage: Kernel6Stage| {
+        let words = match stage {
+            Kernel6Stage::Checking => "Checking the remote".to_owned(),
+            Kernel6Stage::Preparing => "Installing the stock-kernel part of the runtime".to_owned(),
+            Kernel6Stage::System(s) => match s {
+                system::Stage::Checking => "Checking for the switch".to_owned(),
+                system::Stage::BackingUp { volume, .. } => {
+                    format!("Backing up the {volume} volume")
+                }
+                system::Stage::KeepingStockKernel => "Keeping the stock kernel".to_owned(),
+                system::Stage::Sending { what, sent, total } => {
+                    format!("Copying {what}: {}%", sent * 100 / total.max(1) / 25 * 25)
+                }
+                system::Stage::WritingKernel => {
+                    "Writing the 6.18 kernel (keep the remote on USB)".to_owned()
+                }
+                system::Stage::Restarting => "Restarting the remote".to_owned(),
+                system::Stage::Waiting => "Waiting for the remote on its new system".to_owned(),
+            },
+            Kernel6Stage::Deploying => "Installing the 6.18 runtime".to_owned(),
+            Kernel6Stage::WaitingForUi => "Waiting for the remote's screen to start".to_owned(),
+        };
+        if words != last {
+            note(json, &words);
+            last = words;
+        }
+    };
+    let done =
+        remote::kernel6(&folder, &version, None, &check.token, &mut progress).map_err(failed)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({"model": done.model, "token": done.token, "installed": version})
+        );
+    } else {
+        println!("{} is on Linux 6.18 with the {version} runtime", done.model);
+    }
+    Ok(())
+}
+
 /// `hng hub update`: the setup backed up, the system updated where it differs, the deploy.
 fn hub_update(
     ip: &str,
@@ -1669,6 +1898,46 @@ fn hub_restore_stock(
         }
     })?;
     print_result(&done, json)
+}
+
+fn backup_settings(
+    ip: &str,
+    model: &str,
+    dir: &std::path::Path,
+    key: Option<&std::path::Path>,
+    json: bool,
+) -> Result<(), Error> {
+    use hng_core::hub::stock_export::lan::Selection;
+    use std::io::{BufRead, Read};
+    note(json, "Enter the expected factory serial on stdin");
+    let mut serial = String::new();
+    io::stdin()
+        .lock()
+        .take(24)
+        .read_line(&mut serial)
+        .map_err(Error::Io)?;
+    let selection = Selection::new(ip, &serial, model).ok_or_else(|| Error::InvalidArguments {
+        message: "Expected a private IPv4 address, factory serial and supported model".into(),
+    })?;
+    let host = hng_core::net::Host::parse(&selection.ip().to_string())?;
+    let mut session =
+        hng_core::hub_ssh::Session::connect_trusted(&host, &private_key(key)?, &known_hosts()?)?;
+    let receipt = selection
+        .save(&mut session, dir, &mut |_| {})
+        .map_err(|e| Error::NotReady {
+            message: e.to_string(),
+        })?;
+    if json {
+        write_stdout(&format!(
+            "{{\"verified\":true,\"bytes\":{}}}",
+            receipt.bytes()
+        ))
+    } else {
+        write_stdout(&format!(
+            "Verified settings backup at {}",
+            receipt.path().display()
+        ))
+    }
 }
 
 fn hub_backup(

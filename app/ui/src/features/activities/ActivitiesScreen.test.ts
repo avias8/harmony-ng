@@ -156,7 +156,7 @@ describe('ActivitiesScreen', () => {
   it('lists each activity with its devices and step counts, old text steps included', async () => {
     renderScreen();
 
-    expect(await screen.findByText('Watch TV')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Start Watch TV' })).toBeInTheDocument();
     expect(rows().getAllByRole('listitem')).toHaveLength(2);
     expect(rows().getByText('TV, Receiver · Steps: 1 on, 0 off')).toBeInTheDocument();
     expect(rows().getByText('Receiver · Steps: 2 on, 1 off')).toBeInTheDocument();
@@ -172,7 +172,9 @@ describe('ActivitiesScreen', () => {
     );
     expect(screen.getByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
     // Power Off is its own entry, with the steps it runs, not one of the activities.
-    expect(screen.getByText('1 step when everything turns off')).toBeInTheDocument();
+    expect(
+      screen.getByText('Steps: 1 when everything turns off, 0 when leaving Power Off'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Turn everything off' })).toBeDisabled();
   });
 

@@ -155,7 +155,7 @@ def walkthrough(binary, output, case=None):
                 return
 
             expect("start", "Hub or remote", "Check USB connection")
-            click(610, 390)
+            click(609, 359)
             expect("touchscreen", "Set up a touchscreen remote", "charging dock")
             click(797, 718)
             expect("convert", "Convert your Harmony Ultimate", "Logitech USB mode")
@@ -165,7 +165,7 @@ def walkthrough(binary, output, case=None):
             expect("complete", "Harmony Ultimate is ready")
             click(94, 719)
             expect("back", "Hub or remote")
-            click(424, 390)
+            click(430, 359)
             expect("connected", "right Hub", "Logitech firmware")
             click(800, 718)
             expect("wifi", "Your Hub is on")
