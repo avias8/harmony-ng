@@ -30,6 +30,8 @@ mod linux;
 mod owner_files;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(desktop_pick)]
+mod owner_pick;
 mod maintain;
 mod pebble;
 mod plugins;
@@ -124,6 +126,9 @@ pub struct Setup {
     backup_rehearsal: Option<stock_backup::Rehearsal>,
     #[cfg(desktop_owner)]
     owner: owner_files::Choices,
+    /// An owner key chosen for the Hub or remote of this flow.
+    #[cfg(desktop_pick)]
+    owner_pick: owner_pick::OwnerPick,
     missing_stock_key: bool,
     /// The window is too narrow for the Hub drawing beside the words ([`NARROW_BELOW`]).
     narrow: bool,
@@ -306,6 +311,8 @@ impl Setup {
             backup_rehearsal: None,
             #[cfg(desktop_owner)]
             owner: Default::default(),
+            #[cfg(desktop_pick)]
+            owner_pick: Default::default(),
             missing_stock_key: false,
             narrow: false,
             old_setup: None,
@@ -1261,6 +1268,19 @@ impl Setup {
             .gap_3()
             .child(content)
             .child(self.owner_controls(cx));
+        // Only with the Hub's factory identity: the choice is remembered for that Hub, which is
+        // how the install's phases find it.
+        #[cfg(desktop_pick)]
+        let content = match self.found().and_then(|h| h.unit).filter(|_| stock) {
+            Some(unit) => div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(content)
+                .child(self.owner_pick_row(owner_pick::PickFor::Hub(Some(unit)), cx))
+                .into_any_element(),
+            None => content,
+        };
         step_layout(
             self.narrow,
             hub_illustration(if found {
@@ -3277,7 +3297,7 @@ fn main() {
                 if full && handset::updates_only() {
                     return Err("Stock remote installation is disabled".into());
                 }
-                handset::run(&folder, if full { "bundle-full" } else { "bundle" }, "").map(|_| ())
+                handset::run(&folder, if full { "bundle-full" } else { "bundle" }, "", None).map(|_| ())
             });
         if let Err(error) = result {
             eprintln!("{error}");

@@ -214,10 +214,14 @@ fn compatible_markers(markers: &str) -> bool {
 }
 
 /// Looks at the Hub over SSH: what it runs. Blocking.
+///
+/// `chosen` (full builds): an owner key picked in Setup, tried first; whichever key the Hub
+/// takes is remembered for it.
 pub fn look(
     backend: Backend,
     address: &str,
     #[cfg(desktop_owner)] access: Option<install::SshSetup>,
+    #[cfg(not(desktop_owner))] chosen: Option<PathBuf>,
 ) -> Result<HubInfo, Stop> {
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_millis(800));
@@ -238,7 +242,7 @@ pub fn look(
     #[cfg(desktop_owner)]
     let (mut session, setup) = connect_selected(address, access.as_ref())?;
     #[cfg(not(desktop_owner))]
-    let (mut session, _) = connect(address)?;
+    let (mut session, setup) = connect_for(address, None, chosen.as_deref())?;
     let run = |session: &mut ssh::Session, command: &str| {
         session
             .exec(command, b"", Duration::from_secs(30))
@@ -279,10 +283,15 @@ pub fn look(
     let no_room = health
         .as_ref()
         .and_then(|health| no_room(&mut session, health).ok().flatten());
+    let unit = UnitId::from_session(&mut session).map_err(|e| install::ssh_stop(&e))?;
+    #[cfg(not(desktop_owner))]
+    if let Some(unit) = unit {
+        install::remember_key(&hng_core::owner_key::Device::hub(unit), &setup.key);
+    }
     Ok(HubInfo {
         #[cfg(desktop_owner)]
         access: Some(setup),
-        unit: UnitId::from_session(&mut session).map_err(|e| install::ssh_stop(&e))?,
+        unit,
         address: address.to_owned(),
         tag,
         mode,
@@ -631,16 +640,41 @@ impl Target {
         #[cfg(desktop_owner)]
         return connect_selected(&self.address, self.access.as_ref());
         #[cfg(not(desktop_owner))]
-        connect(&self.address)
+        connect_for(&self.address, self.unit, None)
     }
 }
 
 pub(crate) fn connect(address: &str) -> Result<(ssh::Session, install::SshSetup), Stop> {
+    #[cfg(desktop_owner)]
+    {
+        let host = install::host_at(address)?;
+        let setup = install::ssh_setup()?;
+        let session = setup
+            .connect_existing(&host)
+            .map_err(|e| install::ssh_stop(&e))?;
+        Ok((session, setup))
+    }
+    #[cfg(not(desktop_owner))]
+    connect_for(address, None, None)
+}
+
+/// [`connect`] to the Hub `unit` (when known), with `chosen` tried first. The setup returned
+/// names the key the Hub took, so reconnections (after a restart) go straight to it.
+#[cfg(not(desktop_owner))]
+pub(crate) fn connect_for(
+    address: &str,
+    unit: Option<UnitId>,
+    chosen: Option<&Path>,
+) -> Result<(ssh::Session, install::SshSetup), Stop> {
     let host = install::host_at(address)?;
-    let setup = install::ssh_setup()?;
-    let session = setup
-        .connect_existing(&host)
+    let mut setup = install::ssh_setup_for(unit, chosen)?;
+    let (session, key) = setup
+        .connect_any(&host)
         .map_err(|e| install::ssh_stop(&e))?;
+    if key != setup.key {
+        setup.others.retain(|k| *k != key);
+        setup.others.insert(0, std::mem::replace(&mut setup.key, key));
+    }
     Ok((session, setup))
 }
 
@@ -695,6 +729,8 @@ fn reach(target: &Target) -> Result<Ran, Stop> {
         &target.address,
         #[cfg(desktop_owner)]
         target.access.clone(),
+        #[cfg(not(desktop_owner))]
+        None,
     )?;
     if info.unit.is_none() || info.unit != target.unit {
         return Err(install::identity_stop());
@@ -1308,7 +1344,7 @@ mod tests {
         }
         target.job = Job::RestoreSetup { backup: PathBuf::new(), network: false };
         assert!(run(Backend::Simulated, Phase::Reach, &target, &mut |_| panic!("unexpected work")).is_err());
-        assert!(crate::handset::run(Path::new(""), "check", "").is_err());
+        assert!(crate::handset::run(Path::new(""), "check", "", None).is_err());
     }
 
     #[test]
@@ -1463,7 +1499,7 @@ mod tests {
     fn live_bluetooth_restore() {
         let address = std::env::var("HNG_TEST_BT_HUB").unwrap();
         let backup = std::env::var_os("HNG_TEST_BT_BACKUP").unwrap().into();
-        let info = look(Backend::Usb, &address).unwrap_or_else(|e| panic!("{e:?}"));
+        let info = look(Backend::Usb, &address, None).unwrap_or_else(|e| panic!("{e:?}"));
         println!("before: {}", info.health.as_ref().unwrap().text("test"));
         println!("offered: {}", info.bluetooth_files_missing());
         println!("found: {}", bluetooth_backups(Backend::Usb, &info).len());
@@ -1478,7 +1514,7 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e:?}"));
             println!("{}: {} ({:?})", phase.title(), ran.summary, start.elapsed());
         }
-        let after = look(Backend::Usb, &target.address).unwrap_or_else(|e| panic!("{e:?}"));
+        let after = look(Backend::Usb, &target.address, None).unwrap_or_else(|e| panic!("{e:?}"));
         assert!(!after.bluetooth_files_missing());
         println!("after: {}", after.health.unwrap().text("test"));
     }

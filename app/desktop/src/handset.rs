@@ -128,8 +128,14 @@ pub(crate) fn updates_only() -> bool {
         || option_env!("HNG_EXISTING_REMOTES_ONLY") == Some("1")
 }
 
+/// Runs a remote action. `key`: an owner key chosen for this remote, tried first.
 #[cfg(not(target_os = "android"))]
-pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, String> {
+pub fn run(
+    hub: &std::path::Path,
+    action: &str,
+    token: &str,
+    key: Option<&std::path::Path>,
+) -> Result<Handset, String> {
     if cfg!(feature = "existing-hub") {
         return Err("upgrade_only".to_owned());
     }
@@ -137,12 +143,13 @@ pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, 
         return Err("upgrade_only".to_owned());
     }
     let folder = hub.parent().ok_or("bundle")?;
-    hng_core::remote::run(
+    hng_core::remote::run_with_key(
         folder,
         install::remote_version(),
         Some(include_str!("../assets/remote-files.json")),
         action,
         token,
+        key,
     )
 }
 
@@ -288,6 +295,8 @@ impl Setup {
         if let Some(g) = self.upgrade.as_mut() {
             g.attempted = true;
         }
+        #[cfg(desktop_pick)]
+        self.owner_pick.reset();
         self.handset = Some(Page::Connect);
         cx.notify();
     }
@@ -370,6 +379,10 @@ impl Setup {
         let previous = token.clone();
         self.handset = Some(next);
         let preview = self.backend == Backend::Simulated;
+        #[cfg(desktop_pick)]
+        let key = self.owner_pick.key.clone();
+        #[cfg(all(not(desktop_pick), not(target_os = "android")))]
+        let key: Option<std::path::PathBuf> = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -394,7 +407,7 @@ impl Setup {
                     {
                         let folder =
                             hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
-                        run(&folder, action, &token)
+                        run(&folder, action, &token, key.as_deref())
                     }
                 })
                 .await;
@@ -561,6 +574,10 @@ impl Setup {
         let previous = token.clone();
         self.handset = Some(Page::Converting(model));
         let preview = self.backend == Backend::Simulated;
+        #[cfg(desktop_pick)]
+        let key = self.owner_pick.key.clone();
+        #[cfg(not(desktop_pick))]
+        let key: Option<std::path::PathBuf> = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -571,7 +588,7 @@ impl Setup {
                     }
                     let folder =
                         hng_core::hub::backup::harmony_folder().ok_or("bundle".to_owned())?;
-                    run(&folder, "root", &token)
+                    run(&folder, "root", &token, key.as_deref())
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -589,6 +606,27 @@ impl Setup {
             .ok();
         })
         .detach();
+    }
+
+    /// Choosing the owner key, where a key matters: before the check, before a conversion
+    /// (which opens the remote for that key), and when the remote refused the key.
+    fn handset_key_row(&self, page: &Page, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(desktop_pick)]
+        {
+            let shown = match page {
+                Page::Connect => true,
+                Page::Ready(h) => h.state == State::Stock && !updates_only(),
+                Page::Problem(code, _) => matches!(code.as_str(), "owner" | "unrecorded"),
+                Page::Diagnostic(Some(report), _) => report.code == Some("owner"),
+                _ => false,
+            };
+            shown.then(|| self.owner_pick_row(crate::owner_pick::PickFor::Remote, cx))
+        }
+        #[cfg(not(desktop_pick))]
+        {
+            let _ = (page, cx);
+            None
+        }
     }
 
     pub fn handset_view(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -748,6 +786,7 @@ impl Setup {
                 .when(matches!(page, Page::Ready(h) if h.needs_kernel6), |v| v.child(
                     notice_card(theme::warning(), "Keep the remote on USB until it’s back",
                         "The remote restarts on the new system part way through. Don’t unplug it or press its buttons until Setup says it’s done. If the new system doesn’t start, the remote goes back to its original one at its next restart.")))
+                .children(self.handset_key_row(page, cx))
                 .when(matches!(page,Page::Ready(h) if h.state == State::FirstInstall), |v| v.child(
                     notice_card(theme::warning(), "Keep the USB cable connected",
                         "An interruption can leave the remote unable to start. This installation changes only the remote.")))
@@ -792,7 +831,7 @@ mod tests {
             "unknown",
         ] {
             assert!(
-                matches!(run(std::path::Path::new(""), action, "x"), Err(e) if e == "upgrade_only")
+                matches!(run(std::path::Path::new(""), action, "x", None), Err(e) if e == "upgrade_only")
             );
         }
     }
