@@ -208,6 +208,8 @@ impl Setup {
                 format!("Selected Hub · {}", info.address)
             } else {
                 match info.online.as_ref() {
+                    Some(_) if cfg!(all(windows,feature="owner-setup")) && info.address=="192.168.7.1" =>
+                        format!("This PC downloads and verifies signed {version}, then sends it through USB. Keep the Hub connected through restart. No Hub Wi-Fi needed."),
                     Some(o) if o.bridge => format!("Setup installs {} first, then the Hub downloads signed stable {version}. Keep it online through both restarts.",install::preview_version()),
                     Some(_) => format!("The Hub will download and verify signed stable {version}. Plugins may pause briefly. Keep the Hub online through restart."),
                     None if self.backend != crate::detect::Backend::Simulated && !cfg!(target_os = "android") =>

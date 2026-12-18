@@ -128,6 +128,7 @@ pub struct HubInfo {
 pub struct Online {
     pub release: hng_core::release::stable::Stable,
     pub bridge: bool,
+    pc: std::sync::Arc<std::sync::OnceLock<hng_core::release::stable::HubFiles>>,
     backup: std::sync::Arc<std::sync::OnceLock<hng_core::hub::update_plugins::Saved>>,
     from: String,
 }
@@ -145,6 +146,8 @@ fn upgrade_route(platform: &str, current: &str, latest: &str, bridge_ready: bool
         "v4" if !compare_versions(current, install::preview_version()).is_gt() => {
             Some(current != install::preview_version() || !bridge_ready)
         }
+        // Later v4 releases already contain the platform transition verifier.
+        "v4" if matches!(current, "4.0.6" | "4.0.7") => Some(false),
         "v4-time64" => Some(false),
         _ => None,
     }
@@ -161,6 +164,9 @@ impl HubInfo {
         }
         let release = match Stable::latest() {
             Ok(release) => release,
+            Err(Failure::Offline) if usb_address(&self.address) => return Err(Stop::new(
+                "Connect this PC to the internet",
+                "Setup needs to verify the latest signed release. The Hub can stay offline.")),
             Err(Failure::Offline) => return Ok(()),
             Err(Failure::Invalid) => return Err(Stop::new(
                 "Stable firmware could not be verified",
@@ -179,6 +185,7 @@ impl HubInfo {
             self.online = Some(Online {
                 release,
                 bridge,
+                pc: Default::default(),
                 backup: Default::default(),
                 from: from.to_owned(),
             });
@@ -696,7 +703,21 @@ pub fn run(
         install::verify_update_bundle()?;
     }
     match phase {
-        Phase::Reach => reach(target),
+        Phase::Reach => {
+            let reached = reach(target)?;
+            if usb_address(&target.address) {
+                if let Some(o) = target.online.as_ref().filter(|o| o.pc.get().is_none()) {
+                    progress(format!(
+                        "downloading and verifying {} on this PC",
+                        o.release.version()
+                    ));
+                    let files=o.release.hub_files(true).map_err(|_| Stop::new(
+                        "Could not verify the USB update","Check this PC's internet connection and try again. Nothing was written."))?;
+                    let _ = o.pc.set(files);
+                }
+            }
+            Ok(reached)
+        }
         Phase::SetupBackup => back_up_setup(target, progress),
         Phase::SystemUpdate if target.online.as_ref().is_some_and(|o| !o.bridge) => {
             Ok(Ran::done("The signed updater will check the system images"))
@@ -1028,6 +1049,9 @@ fn back_up_setup(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
 /// restart and the wait for the Hub.
 fn update_system(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
     let (mut session, setup) = target.connect()?;
+    if usb_address(&target.address) && Some(recovery_unit(&mut session)?) != target.unit {
+        return Err(install::identity_stop());
+    }
     let images = system::Files::in_folder(&setup.folder)
         .load()
         .map_err(|e| install::system_stop(&e))?;
@@ -1171,20 +1195,118 @@ fn update_online(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     } else {
         &online.from
     };
-    progress(format!("checking signed stable {version} from the Hub"));
+    let usb = usb_address(&target.address);
+    progress(if usb {
+        format!("sending signed {version} over USB")
+    } else {
+        format!("checking signed stable {version} from the Hub")
+    });
     let (mut session, _) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
-    let check = run_updater(&mut session, source, false).map_err(|e| install::ssh_stop(&e))?;
+    let cache = if usb {
+        Some(send_usb(
+            &mut session,
+            online.pc.get().ok_or_else(install::identity_stop)?,
+            progress,
+        )?)
+    } else {
+        None
+    };
+    let result = apply_reviewed(
+        &mut session,
+        source,
+        local,
+        version,
+        cache.as_deref(),
+        progress,
+    );
+    if let Some(cache) = cache {
+        let _ = session.exec(&format!("rm -rf '{cache}'"), b"", Duration::from_secs(8));
+    }
+    result
+}
+
+fn usb_address(address: &str) -> bool {
+    cfg!(all(windows, feature = "owner-setup")) && address == "192.168.7.1"
+}
+
+fn cache_path(path: &str) -> bool {
+    path.strip_prefix("/tmp/setup-files.")
+        .is_some_and(|id| id.len() == 6 && id.bytes().all(|c| c.is_ascii_alphanumeric()))
+}
+
+fn send_usb(
+    session: &mut dyn Remote,
+    files: &hng_core::release::stable::HubFiles,
+    progress: &mut dyn FnMut(String),
+) -> Result<String, Stop> {
+    let need = files
+        .values()
+        .map(|v| v.len().div_ceil(1024))
+        .sum::<usize>()
+        + 1024;
+    let cmd = format!(
+        r#"free=$(df -k /tmp | awk 'END {{print $4}}')
+ram=$(awk '/^MemAvailable:/ {{print $2}}' /proc/meminfo)
+[ "$free" -ge {need} ] && [ "$ram" -ge {} ] && mktemp -d /tmp/setup-files.XXXXXX"#,
+        need + 4096
+    );
+    let result = session
+        .exec(&cmd, b"", Duration::from_secs(15))
+        .map_err(|e| install::ssh_stop(&e))?;
+    let dir = result.stdout_text().trim().to_owned();
+    if !result.success() || !cache_path(&dir) {
+        return Err(Stop::new(
+            "Not enough temporary memory on the Hub",
+            "Restart the Hub and try again. Setup kept your backup.",
+        ));
+    }
+    for (i, (name, data)) in files.iter().enumerate() {
+        progress(format!(
+            "verifying USB transfer {} of {}",
+            i + 1,
+            files.len()
+        ));
+        let hash = hng_core::remote::identity::sha256_hex(data);
+        let cmd = format!(
+            r#"cd '{dir}' && mkdir -p kernel6/pkg && cat > '{name}' && [ "$(sha256sum '{name}' | cut -d' ' -f1)" = "{hash}" ]"#
+        );
+        if !session
+            .exec(&cmd, data, Duration::from_secs(120))
+            .is_ok_and(|o| o.success())
+        {
+            let _ = session.exec(&format!("rm -rf '{dir}'"), b"", Duration::from_secs(8));
+            return Err(Stop::new(
+                "USB transfer interrupted",
+                "Reconnect the same Hub and try again. Setup kept your backup.",
+            ));
+        }
+    }
+    Ok(dir)
+}
+
+fn apply_reviewed(
+    session: &mut dyn Remote,
+    source: &str,
+    local: &str,
+    version: &str,
+    cache: Option<&str>,
+    progress: &mut dyn FnMut(String),
+) -> Result<Ran, Stop> {
+    let check = run_updater(session, source, false, cache).map_err(|e| install::ssh_stop(&e))?;
     if !check.success() || !accepts_check(&check.stdout, local, version) {
+        if cache.is_some() {
+            return Err(Stop::new("The USB Hub did not confirm the update", format!("Expected {local} on the Stable channel and signed {version}. Your backup is preserved.")));
+        }
         return Err(Stop::new(format!("The Hub could not confirm stable {version}"),
             format!("Check the Hub's internet access and Stable channel. The expected starting version is {local}. Your backup is preserved.")));
     }
     progress(format!(
         "installing signed {version} with temporary space for plugin programs"
     ));
-    match run_updater(&mut session, source, true) {
+    match run_updater(session, source, true, cache) {
         Ok(out) if out.success() => Ok(Ran::done(format!(
             "signed {version} sent, checking restart"
         ))),
@@ -1205,14 +1327,18 @@ fn run_updater(
     session: &mut dyn Remote,
     source: &str,
     apply: bool,
+    cache: Option<&str>,
 ) -> Result<ssh::Output, ssh::SshError> {
     let hash = hng_core::remote::identity::sha256_hex(UPDATER);
     let action = if apply { "apply" } else { "check" };
+    let transport = cache
+        .map(|dir| format!("HNG_SETUP_CACHE='{dir}' HNG_SETUP_SOURCE='{source}' "))
+        .unwrap_or_default();
     let cmd = format!(
         r#"f=$(mktemp /tmp/setup-ota.XXXXXX) || exit 1
 trap 'rm -f "$f"' EXIT
 cat > "$f" && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "{hash}" ] || exit 1
-sh "$f" {action} '{source}' </dev/null"#
+{transport}sh "$f" {action} '{source}' </dev/null"#
     );
     session.exec(
         &cmd,
@@ -1710,6 +1836,10 @@ mod tests {
             Some(false)
         );
         assert_eq!(upgrade_route("v4", "4.0.5", "4.1.2", true), Some(false));
+        assert_eq!(upgrade_route("v4", "4.0.6", "4.1.2", false), Some(false));
+        assert!(cache_path("/tmp/setup-files.aB3Def"));
+        assert!(!cache_path("/tmp/setup-files.abc/.."));
+        assert!(!cache_path("/tmp/setup-files.abc'de"));
         assert_eq!(upgrade_route("v4", "4.0.2", "4.1.2", true), Some(true));
         for (platform, current) in [
             ("v4", "4.0.9"),

@@ -1264,7 +1264,13 @@ impl Setup {
                     }
                 };
                 #[cfg(not(target_os="android"))]
-                let checkpoint = if demo{format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")}else{format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")};
+                let checkpoint = if demo {
+                    format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")
+                } else if cfg!(all(windows, feature = "owner-setup")) && saved.selected.target.lan_model == Some("Pro 2400") {
+                    format!("Settings saved for {address}. Continue to download signed Harmony-NG {} on this PC and install it over Ethernet. Keep the Hub powered.", hng_core::release::stable::PRO_VERSION)
+                } else {
+                    format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")
+                };
                 step_layout(narrow,hub_illustration(HubLook::Live),
                     if demo{"Preview backup verified"}else{"Backup complete"},
                     checkpoint,

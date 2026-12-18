@@ -153,7 +153,37 @@ impl Backend {
     /// Simulated: two made-up Hubs.
     pub fn find_hubs(self) -> Vec<FoundHub> {
         match self {
-            Self::Usb => find::discover(find::LISTEN),
+            Self::Usb => {
+                let found = find::discover(find::LISTEN);
+                #[cfg(all(windows, feature = "owner-setup"))]
+                let found = {
+                    use hng_core::remote::usb_net::{hub_adapter, HUB_IP};
+                    let mut found = found;
+                    found.retain(|h| h.address != HUB_IP);
+                    if let Some((_, mac)) = hub_adapter() {
+                        let host = hng_core::net::Host::parse(&HUB_IP.to_string()).unwrap();
+                        if let Ok(hub) = status::over_network(&host) {
+                            if hub.system == System::HarmonyNg
+                                && hub_adapter().is_some_and(|(_, m)| m == mac)
+                            {
+                                found.insert(
+                                    0,
+                                    FoundHub {
+                                        id: String::new(),
+                                        name: "USB Hub".into(),
+                                        address: HUB_IP,
+                                        version: hub.version,
+                                        auth: true,
+                                        ram: None,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    found
+                };
+                found
+            }
             Self::Simulated => {
                 std::thread::sleep(Duration::from_millis(800));
                 let hub = |id: &str, name: &str, last| FoundHub {

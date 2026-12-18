@@ -189,6 +189,10 @@ fn open(
         };
         (parsed.clone(), preview(&parsed), auth)
     } else {
+        #[cfg(all(windows, feature = "owner-setup"))]
+        if parsed.as_str() == "192.168.7.1" && hng_core::remote::usb_net::hub_adapter().is_none() {
+            return Err(Stop::new("USB Hub disconnected", "Reconnect one Hub and choose Look again."));
+        }
         let selection = Selection::local(CLIENT, parsed.as_str(), found).map_err(stopped)?;
         let target = selection
             .target
@@ -481,7 +485,7 @@ impl Setup {
             .as_deref()
             .unwrap_or_default()
             .iter()
-            .find(|h| h.address.to_string() == address)
+            .find(|h| !h.id.is_empty() && h.address.to_string() == address)
             .cloned();
         let task = cx.spawn(async move |this, cx| {
             let fence = attempt.clone();

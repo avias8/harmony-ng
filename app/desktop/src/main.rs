@@ -103,6 +103,8 @@ pub struct Setup {
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
     managing: bool,
+    #[cfg(all(windows, feature = "owner-setup"))]
+    start_choice: Option<Flow>,
     #[cfg(target_os = "linux")]
     usb_page: linux::UsbPage,
     upgrade: Option<upgrade::Guide>,
@@ -295,6 +297,8 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
+            #[cfg(all(windows, feature = "owner-setup"))]
+            start_choice: None,
             gear: None,
             gear_demo: None,
             gear_start: false,

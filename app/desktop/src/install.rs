@@ -269,6 +269,8 @@ fn not_an_install_phase(phase: Phase) -> Stop {
 pub(crate) struct SshSetup {
     #[cfg(desktop_owner)]
     revision: crate::owner_files::Files,
+    #[cfg(all(windows, desktop_owner))]
+    pub usb_pin: Option<std::sync::Arc<tempfile::NamedTempFile>>,
     pub key: PathBuf,
     pub known_hosts: PathBuf,
     pub folder: PathBuf,
@@ -336,6 +338,8 @@ pub(crate) fn ssh_setup_for(unit: Option<UnitId>, chosen: Option<&Path>) -> Resu
         )
     })?;
     Ok(SshSetup {
+        #[cfg(all(desktop_owner, windows))]
+        usb_pin: None,
         #[cfg(desktop_owner)]
         revision: crate::owner_files::files(Some(&key), Some(&known_hosts))?,
         key,
@@ -363,6 +367,8 @@ pub(crate) fn selected_ssh(key: PathBuf, known_hosts: PathBuf) -> Result<SshSetu
     let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
     Ok(SshSetup {
         revision,
+        #[cfg(windows)]
+        usb_pin: None,
         key,
         known_hosts,
         folder,
@@ -384,6 +390,8 @@ fn reconnect_rejects_changed_owner_files() {
         std::fs::write(path, "fixture").unwrap();
     }
     let setup = SshSetup {
+        #[cfg(windows)]
+        usb_pin: None,
         revision: crate::owner_files::files(Some(&key), Some(&known_hosts)).unwrap(),
         key,
         known_hosts,
@@ -414,6 +422,13 @@ impl SshSetup {
         #[cfg(desktop_owner)]
         {
             self.confirm_files()?;
+            #[cfg(windows)]
+            let session = if host.as_str() == "192.168.7.1" {
+                ssh::Session::connect_usb_hub(&self.key, &self.known_hosts)?
+            } else {
+                ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?
+            };
+            #[cfg(not(windows))]
             let session = ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?;
             self.confirm_files()?;
             Ok(session)
@@ -652,10 +667,22 @@ pub(crate) fn verify_update_bundle() -> Result<(), Stop> {
     verify_bundle(&folder).map_err(files_stop)
 }
 
+fn pro_payload(target: &Target, base: &Path) -> Result<Option<tempfile::TempDir>, Stop> {
+    #[cfg(all(windows, feature = "owner-setup"))]
+    if target.is_lan() && target.lan_model == Some("Pro 2400") {
+        verify_bundle(base).map_err(files_stop)?;
+        return hng_core::release::stable::pro_install(base).map(Some).map_err(|e|
+            Stop::new("Could not verify the Pro 2400 firmware", format!("{e}. Check this computer's internet connection and the extracted Setup folder, then retry.")));
+    }
+    let _ = (target, base);
+    Ok(None)
+}
+
 fn preflight(target: &Target) -> Result<(), Stop> {
     let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
     validate_files(&folder)?;
     verify_bundle(&folder).map_err(files_stop)?;
+    pro_payload(target, &folder)?;
     let dir = target.backups(&folder)?;
     check_backup_dir(&dir).map_err(|e| {
         Stop::new(
@@ -834,9 +861,14 @@ fn switch_system(
     receipt.verify_file(target)?;
     let host = host(target)?;
     let setup = install_ssh(receipt)?;
-    let images = system::Files::in_folder(&setup.folder)
-        .load()
-        .map_err(|e| system_stop(&e))?;
+    let compact = pro_payload(target, &setup.folder)?;
+    let images = system::Files::in_folder(
+        compact
+            .as_ref()
+            .map_or(&setup.folder as &Path, |d| d.path()),
+    )
+    .load()
+    .map_err(|e| system_stop(&e))?;
     let backups = target.backups(&setup.folder)?;
 
     progress("connecting over SSH".to_owned());
@@ -954,7 +986,12 @@ fn deploy_harmony(
     receipt.verify_file(target)?;
     let host = host(target)?;
     let setup = install_ssh(receipt)?;
-    let payload = deploy::Payload::in_folder(&setup.folder);
+    let compact = pro_payload(target, &setup.folder)?;
+    let payload = deploy::Payload::in_folder(
+        compact
+            .as_ref()
+            .map_or(&setup.folder as &Path, |d| d.path()),
+    );
     let request = deploy::Request {
         backups: Some(crate::maintain::writable_backups(&setup.folder)?),
         stock_setup: match target.old_setup {
@@ -1251,7 +1288,16 @@ fn network_stop(target: &Target, e: &net::NetError) -> Stop {
 
 /// The end: Harmony-NG answers at the address, with its version and web UI.
 fn check_installed(target: &Target) -> Result<Ran, Stop> {
-    let mut ran = check_at(&target.address, true)?;
+    let pro = cfg!(all(windows, feature = "owner-setup"))
+        && target.is_lan()
+        && target.lan_model == Some("Pro 2400");
+    let mut ran = check_at(&target.address, !pro)?;
+    if pro {
+        verify_version(
+            ran.installed.as_ref().and_then(|v| v.version.as_deref()),
+            hng_core::release::stable::PRO_VERSION,
+        )?;
+    }
     // A protected or still-starting RF service must never fail a completed Hub install.
     if let Some(hub) = &mut ran.installed {
         hub.remote_notice = check_touchscreens(&target.address);

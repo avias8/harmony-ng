@@ -172,10 +172,20 @@ def owner_guide(mac=False, target=None):
     )
     demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
     lan_help = "" if mac else """
+USB or LAN
+  Choose Manage or Update Hub, then select the connected USB Hub or a LAN Hub.
+  A Harmony-NG USB Hub needs its USB network adapter and a data cable.
+  Connect only one. Confirm its fingerprint only on a trusted direct cable.
+  Keep this PC online for signed downloads. The USB Hub can stay off Wi-Fi.
+  Leave the cable connected through verification after restart.
+  Update remote offers USB updates and checks through a paired Hub.
+
 Pro 2400 over Ethernet
+  Keep the PC online. It downloads the signed 4.1.2 system and matching
+  programs. The compact image needs 2,972 KB including the safety margin.
   Keep your original Python backups. To check a previous settings TAR, copy
   golden_hub_backup.tar or stock_hub_backup_latest.tar beside Harmony-NG Setup.exe.
-  Choose Set up Hub over LAN (Pro 2400). Enter the IPv4 address and check
+  Choose Install, then Pro 2400 over LAN. Enter the IPv4 address and check
   the owner files. Leave the serial blank for automatic detection or enter
   it for an extra check. Setup requires the factory identity and model to match.
   Select Check Pro 2400, Continue, then Verify owner access.
@@ -217,8 +227,8 @@ Save the Logitech settings first
      Keep the Hub powered and this computer awake through installation.
 
 Already running Harmony-NG
-  Upgrade Harmony-NG checks for signed stable Hub software. Older v4 Hubs
-  install {HUB_VERSION} first. Keep the Hub online for the next update.
+  Setup checks for signed stable Hub software. Older v4 Hubs
+  install {HUB_VERSION} first. For LAN updates keep the Hub online.
   Setup checks touchscreen software separately when you check the remote.
   Offline, Setup uses compatible included files and blocks downgrades.
   This preview uses simulated backup tests. Hardware coverage is incomplete.

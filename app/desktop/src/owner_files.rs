@@ -285,7 +285,17 @@ impl Setup {
                     .child(div().flex_1().min_w_0().truncate().child(name)),
             );
         }
-        let note = if demo {
+        let note = if cfg!(all(windows, feature = "owner-setup"))
+            && !demo
+            && matches!(self.flow, Some(Flow::Update | Flow::Recover))
+            && self.maintain.address.read(cx).text().trim() == "192.168.7.1"
+        {
+            if self.owner.key.is_some() {
+                "Your saved files stay unchanged. Setup checks the USB key again after restart."
+            } else {
+                "Choose the private owner key for this USB Hub."
+            }
+        } else if demo {
             "Preview uses example files only. No keys are read."
         } else {
             self.owner
