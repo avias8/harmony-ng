@@ -393,6 +393,11 @@ void handle_rf_frame(const rf_frame_t *f) {
                before: its pairing pushes anyway. */
             bool caps_changed = g_remote_versions[idx].caps != caps &&
                                 strcmp(g_remote_versions[idx].sw_version, "unknown") != 0;
+            /* A remote changed over USB (another version, or the Linux 6.18 bit now set) is not
+             * the one a failed update was refused for: its error ("does not report the Linux
+             * 6.18 system", "too old") would stay on its card until the Hub restarts */
+            if (strcmp(g_remote_versions[idx].sw_version, new_ver) != 0 || g_remote_versions[idx].caps != caps)
+                rf_ota_forget_failure(slot);
             snprintf(g_remote_versions[idx].sw_version, sizeof(g_remote_versions[idx].sw_version), "%s", new_ver);
             /* the version the last RF update sent counts while the report matches its first three
              * fields; another report means the remote was changed (USB): it goes */

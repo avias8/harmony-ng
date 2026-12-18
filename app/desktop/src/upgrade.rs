@@ -170,7 +170,11 @@ impl Setup {
         let mut body = div().flex().flex_col().gap_2()
             .child(status_chip(theme::primary(), &versions, false));
         if let Some(reason) = issue.clone() {
-            body = body.child(notice_card(theme::warning(), "Upgrade unavailable", reason));
+            body = body.child(if reason.as_ref() == crate::maintain::NEWER_THAN_BUNDLE {
+                notice_card(theme::primary(), "Already newer than this Setup", reason)
+            } else {
+                notice_card(theme::warning(), "Upgrade unavailable", reason)
+            });
         } else {
             body = body
                 .child(item(

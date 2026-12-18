@@ -136,28 +136,24 @@ impl HubInfo {
         if release != Some(install::preview_version()) {
             return Some("This download is incomplete or mixed with another release. Extract a fresh copy of Setup.");
         }
-        if self.platform != "v4" {
-            return Some("This package requires the v4 platform. Setup couldn't confirm a match. Keep your current firmware.");
-        }
         let Some(current) = self.version.as_deref() else {
             return Some("Setup couldn't read the installed Harmony-NG version. Check this Hub before upgrading.");
         };
-        let base = current
-            .trim_start_matches('v')
-            .split(['-', '+'])
-            .next()
-            .unwrap_or_default();
-        let parts: Vec<_> = base.split('.').collect();
-        if parts.len() != 3
-            || parts[0] != "4"
-            || parts.iter().any(|part| part.parse::<u32>().is_err())
-        {
+        let Some(base) = harmony_ng_4(current) else {
             return Some(
                 "This upgrade supports Harmony-NG 4.x on v4 Hubs. Keep your current installation.",
             );
-        }
+        };
+        // Before the platform: a Hub moved to the Linux 6.18 system ("v4-time64", 4.0.8 and
+        // later) is newer than an older Setup's bundle, and that, not the platform, is the news.
         if hng_core::hub::plugins::compare_versions(base, install::preview_version()).is_gt() {
-            return Some("This Hub is newer than the bundled release. Use a newer Setup download to avoid a downgrade.");
+            return Some(NEWER_THAN_BUNDLE);
+        }
+        if self.platform == "v4-time64" {
+            return Some("This Hub runs the Linux 6.18 system, and the release in this Setup is for the older system. Update it from the Hub's web page: Settings, Hub, Software update.");
+        }
+        if self.platform != "v4" {
+            return Some("This package requires the v4 platform. Setup couldn't confirm a match. Keep your current firmware.");
         }
         None
     }
@@ -213,6 +209,33 @@ fn compatible_markers(markers: &str) -> bool {
     markers.split_whitespace().eq(["v4", "v4"])
 }
 
+/// The platform both markers name (the root file system's and the programs'), when they agree
+/// on one Setup knows: "v4" or "v4-time64" (the Linux 6.18 system). Else "unknown".
+fn platform_of(markers: &str) -> &'static str {
+    if compatible_markers(markers) {
+        "v4"
+    } else if markers.split_whitespace().eq(["v4-time64", "v4-time64"]) {
+        "v4-time64"
+    } else {
+        "unknown"
+    }
+}
+
+/// Shown when the Hub runs a newer Harmony-NG than the release this Setup carries.
+pub const NEWER_THAN_BUNDLE: &str = "This Hub already runs a newer Harmony-NG than the release in this Setup, so there is nothing to upgrade here. Keep it up to date from the Hub's web page: Settings, Hub, Software update.";
+
+/// "4.1.2" from "v4.1.2-rc1+abc", when it is a Harmony-NG 4.x.y version.
+fn harmony_ng_4(version: &str) -> Option<&str> {
+    let base = version
+        .trim_start_matches('v')
+        .split(['-', '+'])
+        .next()
+        .unwrap_or_default();
+    let parts: Vec<_> = base.split('.').collect();
+    (parts.len() == 3 && parts[0] == "4" && parts.iter().all(|part| part.parse::<u32>().is_ok()))
+        .then_some(base)
+}
+
 /// Looks at the Hub over SSH: what it runs. Blocking.
 ///
 /// `chosen` (full builds): an owner key picked in Setup, tried first; whichever key the Hub
@@ -266,11 +289,7 @@ pub fn look(
         // init.sh defines *absent* platform markers as legacy v4. Never
         // treat an unreadable or contradictory marker as an absent one.
         let markers=run(&mut session, "for p in /rom/etc/harmony/platform /data/harmony/platform; do if [ -e \"$p\" ]; then cat \"$p\" || exit 1; else echo v4; fi; echo; done")?;
-        if compatible_markers(&markers) {
-            "v4".into()
-        } else {
-            "unknown".into()
-        }
+        platform_of(&markers).into()
     } else {
         String::new()
     };
@@ -1419,7 +1438,7 @@ mod tests {
         assert!(hub
             .upgrade_issue(Backend::Simulated, release)
             .unwrap()
-            .contains("downgrade"));
+            .contains("newer"));
         for bad in ["4.99.0", "3.1.0", "unknown", "4.0"] {
             hub.version = Some(bad.into());
             assert!(hub.upgrade_issue(Backend::Simulated, release).is_some());
@@ -1429,6 +1448,34 @@ mod tests {
         for other in ["v4-time64", ""] {
             hub.platform = other.into();
             assert!(hub.upgrade_issue(Backend::Simulated, release).is_some());
+        }
+        // A Hub already on the 6.18 system with a newer release (Stephen's 4.1.2 against
+        // Setup's 4.0.5): told it is newer, not that the platform is unconfirmed.
+        hub.platform = "v4-time64".into();
+        hub.version = Some(newer_preview_version().expect("numeric release"));
+        assert_eq!(
+            hub.upgrade_issue(Backend::Simulated, release),
+            Some(NEWER_THAN_BUNDLE)
+        );
+        hub.platform = "unknown".into();
+        assert_eq!(
+            hub.upgrade_issue(Backend::Simulated, release),
+            Some(NEWER_THAN_BUNDLE)
+        );
+        hub.version = Some(install::preview_version().into());
+        hub.platform = "v4-time64".into();
+        assert!(hub
+            .upgrade_issue(Backend::Simulated, release)
+            .unwrap()
+            .contains("6.18"));
+    }
+
+    #[test]
+    fn platform_markers_name_the_system() {
+        assert_eq!(platform_of("v4\n\nv4\n"), "v4");
+        assert_eq!(platform_of("v4-time64\n\nv4-time64\n"), "v4-time64");
+        for markers in ["", "v4-time64", "v4-time64 v4", "v4 v4-time64"] {
+            assert_eq!(platform_of(markers), "unknown");
         }
     }
 

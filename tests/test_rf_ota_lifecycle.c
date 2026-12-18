@@ -571,6 +571,22 @@ int main(void) {
         s_mock_ack_res = 0;
     }
 
+    /* 7b. A failed update's error goes once the remote is changed: only for that slot, never
+     * while an update runs (Stephen's Elite kept "does not report the Linux 6.18 system" after
+     * its move to 6.18 and its USB update to 4.1.2) */
+    {
+        ota_set_status(-1, false, "This remote does not report the Linux 6.18 system");
+        g_rf_ota.target_slot = 1;
+        rf_ota_forget_failure(2);
+        CHECK(g_rf_ota.status_code == -1 && g_rf_ota.error_msg[0], "another slot's report keeps the failure");
+        rf_ota_forget_failure(1);
+        CHECK(g_rf_ota.status_code == 0 && !g_rf_ota.error_msg[0], "the changed remote's failure is cleared");
+        ota_set_status(3, true, "Sending");
+        rf_ota_forget_failure(1);
+        CHECK(g_rf_ota.status_code == 3 && g_rf_ota.in_progress, "a running update is left alone");
+        ota_set_status(0, false, NULL);
+    }
+
     /* 8. Clean up */
     unlink(RF_OTA_IMAGE_RECORD);
     unlink("/tmp/remote_ui.ota.gz");

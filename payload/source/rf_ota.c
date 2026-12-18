@@ -123,6 +123,16 @@ void ota_set_progress(uint32_t sent_bytes, uint16_t sent_chunks) {
     pthread_mutex_unlock(&g_ota_lock);
 }
 
+void rf_ota_forget_failure(uint8_t slot) {
+    pthread_mutex_lock(&g_ota_lock);
+    if (!g_rf_ota.in_progress && g_rf_ota.status_code < 0 && g_rf_ota.target_slot == slot) {
+        g_rf_ota.status_code = 0;
+        g_rf_ota.error_msg[0] = '\0';
+        printf("[*] Slot %d reported another version or capabilities: its last update error is cleared\n", slot);
+    }
+    pthread_mutex_unlock(&g_ota_lock);
+}
+
 void ota_set_status(int status, bool in_prog, const char *err) {
     pthread_mutex_lock(&g_ota_lock);
     g_rf_ota.status_code = status;
