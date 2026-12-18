@@ -390,7 +390,7 @@ impl<W: Write> Write for Limited<W> {
 }
 
 struct Capture<'a> {
-    writer: Limited<&'a mut File>,
+    writer: Limited<&'a mut dyn Write>,
     hash: Sha256,
 }
 impl Write for Capture<'_> {
@@ -526,6 +526,51 @@ impl Drop for Partial {
             }
         }
     }
+}
+
+/// Adopt a private copy only after matching the complete legacy archive to
+/// this live Hub. Never edit the original or trust its filename as identity.
+pub fn adopt_legacy(
+    remote: &mut dyn Remote,
+    unit: UnitId,
+    source: &Path,
+    dir: &Path,
+) -> Result<Option<Receipt>, Error> {
+    let meta = match fs::symlink_metadata(source) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        other => other?,
+    };
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return Ok(None);
+    }
+    verify_selected(remote, unit)?;
+    let (partial, mut file) = Partial::begin(dir, unit)?;
+    io::copy(&mut File::open(source)?.take(MAX_BYTES + 1), &mut file)?;
+    file.sync_all()?;
+    drop(file);
+    let empty = cache_empty(remote)? == Some(true);
+    let Ok((bytes, entries, empty_cache)) = readback::check(&partial.part, empty, None) else {
+        return Ok(None);
+    };
+    let digest = disk_digest(&partial.part)?;
+    match local_tar::matches_live(remote, &partial.part) {
+        Ok(true) => (),
+        Err(Error::Connection | Error::Identity) => return Err(Error::Connection),
+        _ => return Ok(None),
+    }
+    verify_selected(remote, unit)?;
+    let path = partial.final_path.clone();
+    partial
+        .publish(Receipt {
+            unit,
+            path,
+            method: Method::ExistingArchive,
+            digest,
+            entries,
+            bytes,
+            empty_cache,
+        })
+        .map(Some)
 }
 
 /// The caller supplies a strictly verified owner session and the identity

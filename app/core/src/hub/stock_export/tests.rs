@@ -33,6 +33,29 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn python_tar_requires_an_exact_live_match_and_is_never_replaced() {
+    let dir = Scratch::new();
+    let input = Scratch::new();
+    let original = capture(Case::Good, &input.0, &mut |_| {}).unwrap();
+    let path = input.0.join("golden_hub_backup.tar");
+    let bytes = fs::read(original.path()).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let attempt =
+        || adopt_legacy(&mut fixture::session(Case::Good), unit(), &path, &dir.0).unwrap();
+    let receipt = attempt().unwrap();
+    receipt.verify(unit()).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    let mut changed = bytes;
+    let i = changed.windows(7).position(|v| v == b"offline").unwrap();
+    changed[i] ^= 1;
+    fs::write(&path, changed).unwrap();
+    assert!(attempt().is_none());
+    fs::write(&path, b"short").unwrap();
+    assert!(attempt().is_none());
+    assert_eq!(dir.count(), 2);
+}
+
+#[test]
 fn reuse_only_intact_settings_for_the_selected_hub() {
     let dir = Scratch::new();
     assert!(existing_archive(&dir.0, unit()).unwrap().is_none());

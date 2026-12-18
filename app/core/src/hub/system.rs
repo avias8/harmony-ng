@@ -655,6 +655,28 @@ struct Hub<'a> {
     remote: &'a mut dyn Remote,
 }
 
+fn lan_partition(table: &str, part: &str) -> Result<(String, usize), SystemError> {
+    let missing = || SystemError::NoPartition(part.to_owned());
+    let mut entries = table
+        .lines()
+        .filter(|line| line.split_whitespace().nth(3) == Some(&format!("\"{part}\"")));
+    let mut fields = entries.next().ok_or_else(missing)?.split_whitespace();
+    let id = fields
+        .next()
+        .and_then(|s| s.strip_suffix(':'))
+        .and_then(|s| s.strip_prefix("mtd"))
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or_else(missing)?;
+    let size = fields
+        .next()
+        .and_then(|s| usize::from_str_radix(s, 16).ok())
+        .ok_or_else(missing)?;
+    if entries.next().is_some() || size == 0 || size > 128 * 1024 * 1024 || size % 4096 != 0 {
+        return Err(missing());
+    }
+    Ok((format!("/dev/mtd{id}"), size))
+}
+
 impl Hub<'_> {
     /// A command that must succeed (the Python tool's `run`, `check=True`); its output.
     fn run(&mut self, command: &str) -> Result<String, SystemError> {
@@ -753,6 +775,61 @@ impl Hub<'_> {
             return Err(SystemError::Mismatch(format!("the copy of {path}")));
         }
         Ok(())
+    }
+
+    /// Keep each LAN read bounded. Retry a stalled block once from the
+    /// same offset, never append a partial reply or publish before verification.
+    fn pull_lan(
+        &mut self,
+        device: &str,
+        size: usize,
+        local: &Path,
+        part: &'static str,
+        progress: &mut dyn FnMut(Stage),
+    ) -> Result<(), SystemError> {
+        use std::io::Write;
+        let fail = |error| SystemError::Local {
+            path: local.to_owned(),
+            error,
+        };
+        let tmp = local.with_extension("partial");
+        let mut file = fs::File::create_new(&tmp).map_err(fail)?;
+        let mut hash = Md5::new();
+        const BLOCK: usize = 256 * 1024;
+        for offset in (0..size).step_by(BLOCK) {
+            let len = BLOCK.min(size - offset);
+            let cmd = format!(
+                "dd if={device} bs=4096 skip={} count={}",
+                offset / 4096,
+                len / 4096
+            );
+            let mut result = self.remote.exec(&cmd, b"", READ_IDLE);
+            if matches!(result, Err(SshError::Timeout { .. })) {
+                result = self.remote.exec(&cmd, b"", READ_IDLE);
+            }
+            let block = result?;
+            if !block.success() || block.stdout.len() != len {
+                return Err(SystemError::Mismatch(format!(
+                    "the {part} backup at byte {offset}"
+                )));
+            }
+            file.write_all(&block.stdout).map_err(fail)?;
+            hash.update(&block.stdout);
+            progress(Stage::BackingUp {
+                part,
+                bytes: (offset + len) as u64,
+            });
+        }
+        file.sync_all().map_err(fail)?;
+        drop(file);
+        let expected: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let hub = self.run(&format!("md5sum '{device}'"))?;
+        if hub.split_whitespace().next() != Some(&expected)
+            || md5_hex(&fs::read(&tmp).map_err(fail)?) != expected
+        {
+            return Err(SystemError::Mismatch(format!("the copy of {device}")));
+        }
+        fs::rename(tmp, local).map_err(fail)
     }
 
     fn mtd(&mut self, name: &str) -> Result<String, SystemError> {
@@ -1413,13 +1490,24 @@ impl Switch<'_, '_> {
 
     fn backup(&mut self) -> Result<(PathBuf, bool), SystemError> {
         let host = self.hub.remote.host().to_owned();
-        let earlier = if let Some(unit) = self.lan_unit {
+        let table = self
+            .lan_unit
+            .map(|_| self.hub.run("cat /proc/mtd"))
+            .transpose()?;
+        let earlier = if let (Some(unit), Some(table)) = (self.lan_unit, table.as_deref()) {
             // The LAN install uses a per-unit folder. Include legacy flat backups
             // after a reboot or DHCP change, but never trust an address alone.
             let root = self.backups.parent().unwrap_or(&self.backups);
             super::rollback::unit_backups(root, unit)
                 .into_iter()
-                .next()
+                .find(|backup| {
+                    BACKUP_PARTS.iter().all(|part| {
+                        lan_partition(table, part).is_ok_and(|(_, size)| {
+                            fs::symlink_metadata(backup.dir.join(format!("{part}.bin")))
+                                .is_ok_and(|m| m.is_file() && m.len() == size as u64)
+                        })
+                    })
+                })
                 .map(|backup| backup.dir)
         } else {
             // a run before this one in the same boot took the backup and may have removed files since:
@@ -1462,11 +1550,27 @@ impl Switch<'_, '_> {
         }
         let date = crate::hub::backup::timestamp(SystemTime::now()).replace('_', "-");
         let dir = self.backups.join(format!("{host}-{date}"));
-        fs::create_dir_all(&dir).map_err(|error| SystemError::Local {
+        if table.is_some() {
+            fs::create_dir_all(&self.backups).and_then(|_| fs::create_dir(&dir))
+        } else {
+            fs::create_dir_all(&dir)
+        }
+        .map_err(|error| SystemError::Local {
             path: dir.clone(),
             error,
         })?;
         for part in BACKUP_PARTS {
+            if let Some(table) = table.as_deref() {
+                let (device, size) = lan_partition(table, part)?;
+                self.hub.pull_lan(
+                    &device,
+                    size,
+                    &dir.join(format!("{part}.bin")),
+                    part,
+                    self.progress,
+                )?;
+                continue;
+            }
             let device = self.hub.mtd(part)?;
             self.hub.pull(
                 &device,
@@ -1740,7 +1844,7 @@ mod tests {
     ];
 
     fn partition(name: &str) -> Vec<u8> {
-        name.as_bytes().repeat(1000)
+        vec![name.as_bytes()[0]; 0x50000]
     }
 
     /// A PSKEY file of the stock root folder (the update case).
@@ -1756,6 +1860,7 @@ mod tests {
         kernel: &'static str,
         flash_answer: &'static str,
         backup_mark: Option<String>,
+        stalls: usize,
         incomplete: bool,
         /// A 6.18 Hub on the old flash layout, its mounts ("overlay", "usb").
         old_layout: bool,
@@ -1778,6 +1883,7 @@ mod tests {
                 kernel: "2.6.31",
                 flash_answer: "flash-image: wrote 2000 bytes\nrc=0\n",
                 backup_mark: None,
+                stalls: 0,
                 incomplete: false,
                 old_layout: false,
                 mounts: "",
@@ -1819,7 +1925,7 @@ mod tests {
                     if n == "cache" && self.kernel.contains("harmony") && !self.old_layout {
                         continue;
                     }
-                    out.push_str(&format!("{m}: 00100000 00010000 \"{n}\"\n"));
+                    out.push_str(&format!("{m}: 00050000 00010000 \"{n}\"\n"));
                 }
                 return out;
             }
@@ -1928,6 +2034,39 @@ mod tests {
 
     impl Remote for FakeHub {
         fn exec(&mut self, command: &str, input: &[u8], _: Duration) -> Result<Answer, SshError> {
+            if let Some(rest) = command.strip_prefix("dd if=/dev/") {
+                self.log.push(serde_json::json!(["run", command]));
+                if self.stalls > 0 {
+                    self.stalls -= 1;
+                    return Err(SshError::Timeout {
+                        host: self.host().to_owned(),
+                        what: "read".into(),
+                        after: READ_IDLE,
+                    });
+                }
+                let mut fields = rest.split_whitespace();
+                let device = fields.next().unwrap();
+                let name = MTD.iter().find(|(_, m)| *m == device).unwrap().0;
+                assert_eq!(fields.next(), Some("bs=4096"));
+                let mut number = || {
+                    fields
+                        .next()
+                        .unwrap()
+                        .split('=')
+                        .nth(1)
+                        .unwrap()
+                        .parse::<usize>()
+                        .unwrap()
+                        * 4096
+                };
+                let start = number();
+                let end = start + number();
+                return Ok(Answer {
+                    status: Some(0),
+                    stdout: partition(name)[start..end].to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
             let stdout = if let Some(rest) = command.strip_prefix("cat > '") {
                 self.log
                     .push(serde_json::json!(["send", command, input.len()]));
@@ -2159,6 +2298,22 @@ mod tests {
     }
 
     #[test]
+    fn lan_retries_a_stall_and_never_publishes_a_failed_partition() {
+        let dir = Dir::new("lan-retry");
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut fake = FakeHub::new(false);
+        for stalls in [1, 2] {
+            fake.stalls = stalls;
+            let path = dir.0.join(format!("{stalls}.bin"));
+            let mut hub = Hub { remote: &mut fake };
+            let result = hub.pull_lan("/dev/mtd5", 0x50000, &path, "data", &mut |_| {});
+            assert_eq!(result.is_ok(), stalls == 1);
+            assert_eq!(path.exists(), stalls == 1);
+        }
+        assert!(lan_partition("mtd4: 00000101 00010000 \"data\"", "data").is_err());
+    }
+
+    #[test]
     fn lan_reuses_only_the_selected_units_partitions_without_a_boot_marker() {
         use super::super::unit_id::UnitId;
         let dir = Dir::new("lan-reuse");
@@ -2166,10 +2321,11 @@ mod tests {
         let earlier = unit.backup_dir(&dir.0).join("10.0.0.8-20261211-090000");
         fs::create_dir_all(&earlier).unwrap();
         for p in BACKUP_PARTS {
-            fs::write(earlier.join(format!("{p}.bin")), b"x").unwrap();
+            fs::write(earlier.join(format!("{p}.bin")), partition(p)).unwrap();
         }
         let mut record = vec![0; 0x9000];
         record.extend_from_slice(b"harmony!\0\0\0\x06unitid\0\0\0\x1512345678901234-123456");
+        record.resize(0x50000, 0);
         fs::write(earlier.join("mfg.bin"), record).unwrap();
         let mut hub = FakeHub::new(false);
         let s = switch_from_stock_lan(&mut hub, &images(), &dir.0, unit, &mut |_| {}).unwrap();
@@ -2180,6 +2336,11 @@ mod tests {
         let mut hub = FakeHub::new(false);
         let s = switch_from_stock_lan(&mut hub, &images(), &dir.0, other, &mut |_| {}).unwrap();
         assert!(!s.backup_reused);
+        assert_eq!(
+            fs::read(s.backup.join("data.bin")).unwrap(),
+            partition("data")
+        );
+        assert!(hub.ran("dd if=/dev/mtd5 bs=4096 skip=64 count=16"));
     }
 
     #[test]

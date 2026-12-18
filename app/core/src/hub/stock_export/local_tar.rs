@@ -244,6 +244,63 @@ fn inventory(remote: &mut dyn Remote) -> Result<Inventory, Error> {
     Ok(inventory)
 }
 
+/// A Python TAR has no factory identity. Compare every regular file with
+/// the live inventory. Only names from the checked Hub inventory reach SSH.
+pub(super) fn matches_live(remote: &mut dyn Remote, path: &Path) -> Result<bool, Error> {
+    let before = inventory(remote)?;
+    let mut remaining: BTreeMap<_, _> = before
+        .iter()
+        .map(|(k, v)| (k.0.as_bytes(), (k, v)))
+        .collect();
+    let mut tar = tar::Archive::new(File::open(path)?);
+    for item in tar.entries()?.raw(true) {
+        let mut item = item?;
+        let raw = item.path_bytes();
+        let key = raw.strip_suffix(b"/").unwrap_or(&raw);
+        let Some((name, meta)) = remaining.remove(key) else {
+            return Ok(false);
+        };
+        if meta.directory() != item.header().entry_type().is_dir() {
+            return Ok(false);
+        }
+        if meta.directory() {
+            continue;
+        }
+        if meta.size != item.size() {
+            return Ok(false);
+        }
+        let mut archived = Sha256::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = item.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            archived.update(&buf[..n]);
+        }
+        let mut sink = io::sink();
+        let mut live = Capture {
+            writer: Limited::new(&mut sink, meta.size),
+            hash: Sha256::new(),
+        };
+        let cmd = format!(
+            "{} && test -f '{}' && cat '{}'",
+            name.guarded(),
+            name.0,
+            name.0
+        );
+        let (code, err) = remote.exec_to(&cmd, &mut live, STREAM_IDLE, &mut |_| {})?;
+        if !status(code)?
+            || !err.is_empty()
+            || live.writer.left != 0
+            || live.hash.finalize() != archived.finalize()
+        {
+            return Ok(false);
+        }
+    }
+    Ok(remaining.is_empty() && inventory(remote)? == before)
+}
+
 pub(super) fn build(
     remote: &mut dyn Remote,
     out: &mut dyn Write,
