@@ -783,7 +783,7 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
     path = theme_stock_path(path, themed, sizeof(themed));
     snprintf(key, sizeof(key), "%s@%dx%d!%04x", path, tw, th, colour);
     cached_png_t *cached = png_cache_find(key);
-    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false); return true; }
+    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false, ICON_PLAIN); return true; }
     int w = 0, h = 0, comp = 0;
     cached_png_t *original = png_cache_find(path);
     unsigned char *raw = original ? original->rgba : stbi_load(remote_fs_path(path, fs_path, sizeof(fs_path)), &w, &h, &comp, 4);
@@ -805,7 +805,7 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
         scaled[n * 4 + 1] = ((colour >> 5) & 63) * 255 / 63;
         scaled[n * 4 + 2] = (colour & 31) * 255 / 31;
     }
-    blit_rgba(x, y, scaled, tw, th, false);
+    blit_rgba(x, y, scaled, tw, th, false, ICON_PLAIN);
     if (!png_cache_add(key, tw, th, scaled)) free(scaled);
     return true;
 }

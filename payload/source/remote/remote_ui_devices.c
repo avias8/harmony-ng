@@ -272,7 +272,7 @@ void render_devices_screen(void) {
         if (g_theme.flat_rows && !confirming) {
             fb_fill_rect(x, y + h - 1, w, 1, RGB_DIVIDER);
             if (is_sel && (g_physical_nav_enabled || !g_touch_enabled))
-                fb_draw_rect(x, y, w, h, border);
+                fb_draw_rect(x, y, w, h, RGB_TEAL);
         } else if (confirming) {
             ui_confirm_key(x, y, w, h);
         } else {

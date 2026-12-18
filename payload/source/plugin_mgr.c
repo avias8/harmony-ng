@@ -934,44 +934,6 @@ static int stop_bd_input(const char *plugin_id) {
     return rc;
 }
 
-/* A daemon can start with some standard descriptors closed. Keep the write
- * end out of the range the child redirects before exec. */
-static int launch_pipe(int ack[2]) {
-    if (pipe2(ack, O_CLOEXEC)) return -1;
-    if (ack[1] > STDERR_FILENO) return 0;
-    int fd = fcntl(ack[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-    close(ack[1]);
-    if (fd < 0) { close(ack[0]); return -1; }
-    ack[1] = fd;
-    return 0;
-}
-
-/* A successful fork alone does not mean the program was executable. A child
- * reports a setup/exec error on this close-on-exec pipe. This acknowledges
- * launch only, not a plugin's later service health or pairing status. */
-static void launch_failed(int fd) {
-    char failed = 1;
-    ssize_t n;
-    do { n = write(fd, &failed, 1); } while (n < 0 && errno == EINTR);
-    _exit(127);
-}
-
-static int launch_confirmed(pid_t pid, int fd) {
-    struct pollfd p = { .fd = fd, .events = POLLIN };
-    int rc;
-    do { rc = poll(&p, 1, 5000); } while (rc < 0 && errno == EINTR);
-    if (rc > 0 && (p.revents & (POLLHUP | POLLIN))) {
-        char failed;
-        ssize_t n;
-        do { n = read(fd, &failed, 1); } while (n < 0 && errno == EINTR);
-        if (!n) return 1;
-    }
-    /* Still our unreaped child, never a pid from a file or another plugin. */
-    kill(pid, SIGKILL);
-    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
-    return 0;
-}
-
 static int do_start(const char *plugin_id) {
     char plug_dir[256];
     snprintf(plug_dir, sizeof(plug_dir), "%s/%s", HARMONY_PLUGINS_DIR, plugin_id);
@@ -2163,11 +2125,6 @@ static int check_sha256(const char *path, const char *want, char *err_msg, size_
 /* /tmp is RAM: an unpack that leaves less than this free has taken hub_rf and hub_daemon
  * down with it (OOM killer) */
 #define TMP_RAM_MARGIN (2ULL * 1024 * 1024)
-
-static int pm_fail(char *err, size_t cap, const char *why) {
-    if (err) snprintf(err, cap, "%s", why);
-    return -1;
-}
 
 /* The official repository's old URL is its current one: else a Hub that saved it would take the
  * official catalog as an unsigned community one, and plugins installed from it got no updates */
