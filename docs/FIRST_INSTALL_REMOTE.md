@@ -181,7 +181,7 @@ Other options: `--key <file>` (the SSH private key; default: the file named by `
 
 1. On the remote, open **Settings** (the gear in the status bar) -> **SYSTEM** -> **RF Pairing & Link**.
 2. Select **Start Pairing to Hub**.
-3. In the Hub Web console (`http://<YOUR_HUB_IP>:8089`), open the RF remote page and click **Pair Slot 1** (or **Pair Slot 2**); in the new web UI the button is **Pair Remote (Hub Listen)**. The Hub keeps pairing open for 30 seconds.
+3. In the Hub's web app (`http://<YOUR_HUB_IP>:8089`), open **Settings**, **Remotes** and click **Pair** on the card of slot 1 (or slot 2); in the legacy web UI (`/index.html`) open the RF remote page and click **Pair Slot 1** (or **Pair Slot 2**). The Hub keeps pairing open for 30 seconds.
 4. Within 5 seconds, the Hub and remote exchange RF security tokens, the status badge turns green, and activities and button maps synchronize automatically over 2.4 GHz RF.
 
 ---
@@ -349,5 +349,5 @@ Other differences from the Elite 950:
 
 - **Skin 100.** Logitech's update service has no firmware entry for it; `setup_remote.py` looks up the remote firmware under skin 111 (the 4.15.330 remote bundle lists skin 100 among its intended devices).
 - **Touch controller.** The Synaptics ClearPad TM2176-003 reports `ABS_X` 0-782 and `ABS_Y` 0-1009 instead of screen pixels; `remote_ui` scales these to the 240x320 screen.
-- **Capacitive keys.** The star and home touch keys send `KEY_FAVORITES` (364) and `KEY_HOME` (102), like the Elite's capacitive buttons. The star opens **ACTIVITIES**. Home opens **DEVICES** by default. To have Home open **ACTIVITIES**, choose **Settings → Touch → Home key → Activities**. One touch can register as 2 or 3 presses.
+- **Capacitive keys.** The star and home touch keys send `KEY_FAVORITES` (364) and `KEY_HOME` (102), like the Elite's capacitive buttons. The star opens **ACTIVITIES**. Home defaults to **DEVICES** in Harmony-NG and **ACTIVITIES** in Original. Choose the destination for the current interface in **Settings → Touch → Home key**. One touch can register as 2 or 3 presses.
 - **No `tar`, `find` or `dd`** in the stock BusyBox (the same as on a stock Elite); `setup_remote.py` stages the project's own BusyBox in RAM for its backup, see section 3. Harmony-NG Setup reads the factory model record without `dd`; on a stock Elite it is `/dev/mtd9` (volume `mfg`; there are no `/dev/ubi*` files). Only when a remote has no device file for that record at all, it uses the same BusyBox and a temporary device file in `/tmp`, and removes both.

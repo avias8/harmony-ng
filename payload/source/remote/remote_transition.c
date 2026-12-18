@@ -17,7 +17,7 @@
 #define PAD_MS           208
 #define SHADOW           10
 
-enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER };
+enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER, SECTION_MENU };
 
 static uint16_t s_from[FB_WIDTH * FB_HEIGHT];
 static uint16_t s_to[FB_WIDTH * FB_HEIGHT];
@@ -156,6 +156,11 @@ screen_place_t screen_place(void) {
         case VIEW_PAIRING:    p.section = SECTION_SETTINGS; p.depth = 2; p.id = 100; break;
         default: break;
     }
+    if (g_theme.footer_navigation && g_menu_open) {
+        p.section = SECTION_MENU;
+        p.depth = 0;
+        p.id = 0;
+    }
     return p;
 }
 
@@ -167,6 +172,10 @@ static bool same_page(screen_place_t a, screen_place_t b) {
 
 transition_t transition_between(screen_place_t from, screen_place_t to) {
     if (from.overlay || to.overlay || same_page(from, to)) return TRANSITION_NONE;
+    if (g_theme.footer_navigation && from.section != to.section) {
+        if (to.section == SECTION_MENU) return TRANSITION_MENU_UP;
+        if (from.section == SECTION_MENU) return TRANSITION_MENU_DOWN;
+    }
     if (from.switching != to.switching) return to.switching ? TRANSITION_REVEAL : TRANSITION_ARRIVE;
     if (from.menu != to.menu) return TRANSITION_FADE;
     if (from.section == SECTION_HOME && to.section == SECTION_DEVICES && to.depth > 0)
@@ -344,6 +353,16 @@ void transition_compose(transition_t t, const uint16_t *from, const uint16_t *to
     const int top = FB_WIDTH * TRANSITION_TOP;
     if (progress >= 256 || t == TRANSITION_NONE) {
         memcpy(out, to, FB_SIZE);
+        return;
+    }
+    if (t == TRANSITION_MENU_UP || t == TRANSITION_MENU_DOWN) {
+        int shift = FB_HEIGHT * (progress < 0 ? 0 : progress) / 256;
+        for (int y = 0; y < FB_HEIGHT; y++) {
+            const uint16_t *src = t == TRANSITION_MENU_UP
+                ? (y < FB_HEIGHT - shift ? from + y * FB_WIDTH : to + (y - (FB_HEIGHT - shift)) * FB_WIDTH)
+                : (y < shift ? to + y * FB_WIDTH : from + (y - shift) * FB_WIDTH);
+            memcpy(out + y * FB_WIDTH, src, FB_WIDTH * sizeof(*out));
+        }
         return;
     }
     if (t == TRANSITION_REVEAL || t == TRANSITION_ARRIVE) {

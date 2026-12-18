@@ -21,9 +21,11 @@ The owner can separately enable activity controls on enrolled Hubs.
 |---|---|---|
 | `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)); fork device modules (`usb`, `hub::*`, `hub_ssh`, `net`, `owner_key`, `release`, `remote`, `stock_fw`). |
 | `cli/` | `hng` | Command-line front end. |
+| `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
-will come later; this workspace only contains the library and the CLI.
+will come later; apart from the installer, this workspace contains the library
+and the CLI.
 
 ## Requirements
 

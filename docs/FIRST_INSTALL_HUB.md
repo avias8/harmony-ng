@@ -2,6 +2,26 @@
 
 This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`) on a stock Logitech Harmony Hub (Standard Model O-R0004 or Harmony Pro 2400).
 
+## One command
+
+With the prerequisites of section 1 in place, `tools/install_hub.py` runs the whole install from the release bundle or the repository:
+
+```bash
+python tools/install_hub.py                          # asks how the Hub is connected
+python tools/install_hub.py --wifi-ssid "YourNetwork"  # sets the Hub's Wi-Fi over USB; asks for the password
+python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>   # Pro 2400, or a Hub USB does not see
+```
+
+It runs the tools of the manual steps below, one after the other: `root_hub_usb.py` (or `root_hub_lan.py <ip> --no-shell`), which roots the Hub and takes the stock backup; `--backup-only` when that backup is missing; `install_kernel6.py <ip> --no-deploy --yes` after it asks whether the Hub is on battery-backed power; `deploy_hub.py <ip> --skip-kernel-check`; then it checks that `hub_daemon` runs and that the web UI answers on port 8089, and prints its address.
+
+- Nothing more is written to the Hub until a stock backup taken in this run opens as a tar with entries. When there is none, it stops. A Hub rooted earlier keeps the stock backup taken then, and a Hub that already runs Harmony-NG 3.x is no longer stock: no new backup is taken (a warning says when the folder has none).
+- Run it again after any stop, with the `--hub-ip` the hint names: a Hub that answers over SSH is inspected, and the steps it has done (Wi-Fi, root, stock backup, an unchanged 6.18 system) are skipped. The deploy runs again: it only uploads what changed, but it restarts the services.
+- A changed SSH host key stops it until you answer; `--yes` does not answer that question.
+- The Wi-Fi password is only asked (or read from the GUI's answer), never taken from the command line.
+- Other options: `--key <file>` (the SSH private key), `--no-kernel6` (keeps the 6.18 system of a Hub that runs it; refused on a stock Hub, which needs it), `--start-fresh` (a second-hand Hub: the deploy leaves the previous owner's Logitech setup out, see "A second-hand Hub" below), `--skip-fw-check` (no Logitech firmware check in the USB root step), `--yes` (answers yes to the battery question, keeps the Hub's Wi-Fi and, with `--json`, builds the icon archive; the firmware update question is still asked), `--verbose` (prints its SSH commands, HTTP requests and the Hub's answers to stderr) and `--json` (events for a graphical installer, [docs/INSTALL_HUB_EVENTS.md](INSTALL_HUB_EVENTS.md); the tools' questions, the firmware update included, become its prompts).
+
+The sections below are the same install step by step.
+
 ---
 
 ## 1. Prerequisites & Getting the Files
@@ -210,7 +230,7 @@ switches to the Linux 6.18 system with `python tools/install_kernel6.py <YOUR_HU
 itself at the end. `deploy_hub.py` refuses a Hub on the stock kernel: its binaries need the 6.18
 system and do not start there.
 
-On a Hub that runs the 6.18 system, the deployment script pushes `hub_daemon`, the WebUI and the
+On a Hub that runs the 6.18 system, the deployment script pushes `hub_daemon`, the web app, the legacy web UI and the
 scripts:
 
 ```bash
@@ -228,7 +248,7 @@ Other options: `--key <file>` or `-k` (the SSH private key; default: the file na
 
 **A second-hand Hub**: the first deployment brings the Logitech setup already on the Hub (its
 devices and activities) into Harmony-NG, and names the activities it brings in. When they are
-the previous owner's, deploy with `--start-fresh`: the Hub starts with no devices and activities,
+the previous owner's, deploy with `--start-fresh` (`install_hub.py --start-fresh` on a first install): the Hub starts with no devices and activities,
 later deployments leave the old setup out too, and the stock files stay on the Hub (a restore to
 stock uses them). To bring it in after all, deploy with `--import-stock-setup` while the Hub has
 no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
@@ -237,7 +257,7 @@ The installer automatically:
 1. Validates available flash memory before writing.
 2. Installs `hub_daemon` (Hub micro-daemon) to `/data/harmony/bin/`.
 3. Deploys the startup scripts, and the rescue BusyBox of the fallback boot to `/cache/kernel6` (`bin/busybox` of a git checkout, the `LINK=static` build; `tools/bin/busybox` of the release bundle).
-4. Deploys the lightweight Web UI to `/cache/www/`.
+4. Deploys the legacy web UI to `/cache/www/` and the web app to `/cache/www/app/`.
 5. **Device and activity icons**: when the icon archive is not built yet (`icons.tar.gz` in the folder of the release bundle, `build/icons.tar.gz` in a git checkout), the script offers to build it (with no input to read, as in a script, it goes ahead). It takes the 1,350 stock icons from a rooted Harmony remote's backup on this computer when there is one (`backups/remote/*.tar`, written by `setup_remote.py`: `remote/setup_remote.py` in a git checkout, `tools/setup_remote.py` in the release bundle; here or in a `harmony-remote-*` folder next to this one), else it downloads the Elite remote firmware (`remote_111_4.15.330.hfw2`) from Logitech and extracts them (7-Zip must be installed), and stages the archive to `/cache/icons.tar.gz` on the Hub. When Logitech's update service does not answer it gives up after one 5 s check. Without icons Harmony-NG works as before, with plain icons; put a `.hfw2` in `firmware/` or a remote backup in `backups/remote/` and deploy again to add them.
 6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to 60 s, that a new `hub_daemon` runs (one that was not running before the restart). When the Hub stops answering over SSH during that wait, it says so. With `--reboot` it reboots the Hub and checks nothing; with `--webui-only` it restarts nothing (only flushes the flash). It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
 
@@ -383,6 +403,19 @@ The 4.0.6 kernel (a Web UI or daemon update alone is insufficient) saves the thr
 6. On a Linux 6.18 Hub, **leave USB connected after releasing Pair**. The Hub erases the `data` partition, including `/data` and `/cache`. This removes Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi settings and SSH keys. The 4.0.6 kernel restores the available Bluetooth defaults and boots the Linux 6.18 base system. USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) come back automatically. On a 64 MB Hub running 4.0.6 this took about two minutes from disconnection. To regain SSH access and reinstall the application, follow these steps.
    - Install your SSH public key (and optionally Wi-Fi) over USB: `python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub`
    - Connect via `ssh root@192.168.7.1` to re-deploy Harmony-NG (`python build/deploy_hub.py 192.168.7.1`, from the release bundle `python deploy_hub.py 192.168.7.1`) or revert to stock (`python tools/rollback_kernel6.py 192.168.7.1 <backup-dir>`).
+
+#### Bluetooth after a factory reset (Linux 6.18)
+The Bluetooth chip needs three files of the stock firmware (`csr8811-a06.psr`, `csr8811-a08.psr`, `csr8811-a08-pb1.psr`). No Harmony-NG download holds them: the switch to Linux 6.18 copies them from the stock system to `/kernel6/firmware` on the Hub. A hardware factory reset now keeps them, but a Hub with the kernel of v4.0.0 erased them. With v4.0.0 Bluetooth then stays off: the Bluetooth page says `BTstack daemon stopped`, and the system log repeats `Bluetooth radio did not attach`. Later versions start the chip with its basic settings about a minute after the boot; the system log then says that the file is missing. Bluetooth works that way, but without the chip maker's fixes, so putting the files back is better.
+
+To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are missing, put them back in one of these ways:
+
+- **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
+- **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
+- **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
+  1. In the web app, download the full backup bundle (**Settings**, **Backup**, **Full backup**, **Download**; **Backup & Restore** in the legacy web UI). It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
+  2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
+  3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
+  4. Restore the bundle in the web app (**Settings**, **Backup**, **Restore**) and install your plugins again.
 
 ### Restore Stock with Full Configuration
 On a **stock-kernel** Hub, to restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay. On a **Linux 6.18** Hub, `restore_stock.py` is not used—use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` instead.

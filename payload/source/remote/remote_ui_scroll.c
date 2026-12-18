@@ -54,7 +54,7 @@ static int pitch(void) {
 }
 
 static bool can_scroll(void) {
-    return g_current_view == VIEW_ACTIVITIES && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_netpair_active() && !ui_sleep_active() && !ui_btpair_active() &&
+    return !g_theme.footer_navigation && g_current_view == VIEW_ACTIVITIES && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_netpair_active() && !ui_sleep_active() && !ui_btpair_active() &&
            !g_link_panel_open && !g_key_hint_pending && !ui_charging_page_active() && g_confirm_pending_idx < 0 &&
            !g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating && page_count() > 1;
 }
@@ -241,7 +241,13 @@ static void device_list_geometry(list_geom_t *g, int selected) {
 }
 
 static bool page_geometry(ui_view_t page, list_geom_t *g) {
-    if (page == VIEW_DEVICES) {
+    if (g_theme.footer_navigation && g_menu_open) {
+        int count = ui_menu_item_count();
+        *g = (list_geom_t){200, 38, count, count, g_menu_sel, 282, 54, count * 54};
+    } else if (g_theme.footer_navigation && page == VIEW_ACTIVITIES) {
+        *g = (list_geom_t){201, UI_CONTENT_Y, 4, activity_list_count(), g_selected_activity,
+            ui_content_bottom() - UI_CONTENT_Y, STOCK_ROW_PITCH, activity_list_count() * STOCK_ROW_PITCH};
+    } else if (page == VIEW_DEVICES) {
         int total_h = 0;
         /* Opening the running activity from Home selects the first key. */
         int selected = g_current_view == VIEW_ACTIVITIES ? 0 : g_selected_device_cmd;
@@ -263,7 +269,7 @@ static bool page_geometry(ui_view_t page, list_geom_t *g) {
         int total_h = 0;
         browser_item_y(selected, NULL, NULL, &total_h);
         /* Command lists can mix headings, full rows and columns. */
-        int vh = FB_HEIGHT - browser_list_y() - 6;
+        int vh = g_theme.footer_navigation ? ui_content_bottom() - browser_list_y() : FB_HEIGHT - browser_list_y() - 6;
         *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, selected, vh, pitch, total_h };
     } else if (page == VIEW_FAVORITES) {
         int total_h = 0;
@@ -330,7 +336,7 @@ static bool list_sync(list_geom_t *g) {
 }
 
 static bool list_can_scroll(list_geom_t *g) {
-    return list_sync(g) && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_netpair_active() && !ui_sleep_active() && !ui_btpair_active() && !g_link_panel_open &&
+    return list_sync(g) && g_touch_enabled && (!g_menu_open || g_theme.footer_navigation) && !ui_help_active() && !ui_netpair_active() && !ui_sleep_active() && !ui_btpair_active() && !g_link_panel_open &&
            !g_key_hint_pending && !ui_charging_page_active() && !g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating &&
            list_max(g) > 0;
 }
@@ -407,7 +413,7 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     if (!l.dragging) {
         if (!l.caught) return false;
         l.caught = false;
-        list_settle_to(resting_offset(&g, l.scroll), LIST_SETTLE_MS, ms);
+        list_settle_to(g_theme.footer_navigation ? clamp_scroll(&g, l.scroll) : resting_offset(&g, l.scroll), LIST_SETTLE_MS, ms);
         return true;
     }
     l.dragging = l.caught = false;
@@ -420,7 +426,7 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     }
     float v = release_velocity(&l.finger);
     float rest = (float)l.scroll - v * LIST_FLING_TAU;
-    int target = resting_offset(&g, (int)rest);
+    int target = g_theme.footer_navigation ? clamp_scroll(&g, (int)rest) : resting_offset(&g, (int)rest);
     /* Ease-out cubic starts at 3 * distance / duration: the list leaves at the finger's speed */
     float speed = fabsf(v);
     float dur = speed > 0.05f ? 3.0f * (float)abs(target - l.scroll) / speed : LIST_SETTLE_MS;
@@ -494,13 +500,14 @@ void list_scroll_to(int px) {
 int list_item_at(int x, int y) {
     list_geom_t g;
     if (!list_sync(&g)) return -1;
+    if(g_theme.footer_navigation && (y<g.y || y>=g.y+g.view_h))return -1;
     if (g.key == 1) return screen_btns_hit(x, y, l.scroll);
     if (g.key == 100) return favorites_item_at(x, y, l.scroll);
     if (g_current_view == VIEW_DEVICE_BROWSER) {
         if (y < g.y || y >= g.y + g.view_h + LIST_ROW_GAP) return -1;
         return browser_item_at(x, y - g.y + l.scroll);
     }
-    if (y < g.y || y >= g.y + g.rows * g.row_pitch) return -1;
+    if (x < 0 || x >= FB_WIDTH || y < g.y || y >= g.y + (g_theme.footer_navigation ? g.view_h : g.rows * g.row_pitch)) return -1;
     int idx = (y - g.y + l.scroll) / g.row_pitch;
     return idx >= 0 && idx < g.count ? idx : -1;
 }

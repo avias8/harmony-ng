@@ -111,7 +111,10 @@ class ReleaseBundles(unittest.TestCase):
         for kind, top in self.bundle.items():
             readme = (top / "README.md").read_text(encoding="utf-8")
             self.assertIn("docs/API.md", page.findall(readme))
-            self.assertIn("docs/images/hub_webui.png", image.findall(readme))
+            images = image.findall(readme)
+            self.assertIn("docs/images/webapp_device.png", images)
+            # srcset of the <picture> with the icon for a dark page
+            self.assertIn("docs/images/icon_dark.png", images)
             for doc in [top / "README.md", *(top / "docs").glob("*.md")]:
                 text = doc.read_text(encoding="utf-8")
                 for path in page.findall(text) + image.findall(text):
@@ -154,7 +157,7 @@ class ReleaseBundles(unittest.TestCase):
             self.assertIn("--ref", err.getvalue())
 
     def test_hub_tools_start_from_the_bundle(self):
-        for tool in ("root_hub_usb.py", "root_hub_lan.py", "set_wifi_usb.py"):
+        for tool in ("install_hub.py", "root_hub_usb.py", "root_hub_lan.py", "set_wifi_usb.py"):
             with self.subTest(tool=tool):
                 self.assertIn(f"tools/{tool}", self.zipped["hub"])
                 res = subprocess.run([sys.executable, "-I", str(self.bundle["hub"] / "tools" / tool), "--help"],

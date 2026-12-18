@@ -2248,20 +2248,38 @@ do_apply() {
       mkdir -p /cache/www 2>/dev/null
       [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ] && rm -rf /data/harmony/www 2>/dev/null || true
       ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-      # This archive also replaces all hashed chunks and the old preview. Remove them only once it
-      # is unpacked: until then the installed index.html still needs them (preflight reserved room).
-      if $TAR -xzf "$TMPDIR/www.tar.gz" -C /cache/www/ 2>/dev/null; then
-        WWW_LIST=$($TAR -tzf "$TMPDIR/www.tar.gz" 2>/dev/null | sed 's#^\./##')
+      # Unpacked in RAM, then file by file (install_file): a failed write leaves each installed file
+      # whole. The start pages go last, so they never name a script that is not there
+      mkdir -p "$FB_PKG/www" 2>/dev/null
+      FB_WWW_OK=0
+      if $TAR -xzf "$TMPDIR/www.tar.gz" -C "$FB_PKG/www" 2>/dev/null; then
+        (cd "$FB_PKG/www" && find . -type f) | sed 's#^\./##' > "$TMPDIR/www.names"
+        {
+          grep -vxE '(app/)?index\.html(\.gz)?' "$TMPDIR/www.names"
+          grep -xE '(app/)?index\.html(\.gz)?' "$TMPDIR/www.names"
+        } > "$TMPDIR/www.order"
+        [ -s "$TMPDIR/www.order" ] && FB_WWW_OK=1
+        while read -r _wf; do
+          case "$_wf" in */*) mkdir -p "/cache/www/${_wf%/*}" 2>/dev/null ;; esac
+          install_file "$FB_PKG/www/$_wf" "/cache/www/$_wf" 644 || { FB_WWW_OK=0; break; }
+        done < "$TMPDIR/www.order"
+      fi
+      if [ "$FB_WWW_OK" = 1 ]; then
+        # Remove obsolete hashed chunks and old /app/ files only once the new web UI is installed
         for f in /cache/www/assets/*-*.js* /cache/www/assets/*-*.css*; do
           [ -e "$f" ] || continue
-          printf '%s\n' "$WWW_LIST" | grep -qxF "${f#/cache/www/}" || rm -f "$f" 2>/dev/null || true
+          grep -qxF "${f#/cache/www/}" "$TMPDIR/www.names" || rm -f "$f" 2>/dev/null || true
         done
-        printf '%s\n' "$WWW_LIST" | grep -q '^app/' || rm -rf /cache/www/app 2>/dev/null || true
+        [ -d /cache/www/app ] && (cd /cache/www && find app -type f 2>/dev/null) | while read -r _wf; do
+          grep -qxF "$_wf" "$TMPDIR/www.names" || rm -f "/cache/www/$_wf" 2>/dev/null
+        done
+        grep -q '^app/' "$TMPDIR/www.names" || rm -rf /cache/www/app 2>/dev/null || true
         echo "[+] WebUI bundle updated in /cache/www."
       else
         echo "[-] WebUI bundle could not be unpacked to /cache/www (flash full?)."
         INSTALL_OK=0
       fi
+      rm -rf "$FB_PKG/www" "$TMPDIR/www.names" "$TMPDIR/www.order" 2>/dev/null
       rm -f "$TMPDIR/www.tar.gz"
     fi
     OTA_FALLBACK_OK=1

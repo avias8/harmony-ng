@@ -249,7 +249,7 @@ test('opens More keys in a sheet on a phone: saved buttons, numbers and every co
 
   await sheet.getByRole('button', { name: 'All device commands' }).click();
   await sheet.getByRole('searchbox', { name: 'Search commands' }).fill('hdmi');
-  await sheet.getByRole('button', { name: /InputHdmi1/ }).click();
+  await sheet.getByRole('button', { name: /^InputHdmi1/ }).click();
   await expect
     .poll(() => irSends(hub).at(-1))
     .toEqual({
@@ -364,6 +364,18 @@ for (const [width, height] of [
     }
   });
 }
+
+test('the activity tiles keep an outline in forced colours, where fills are dropped', async ({
+  page,
+}) => {
+  await fakeHub(page);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/#/remote');
+  const tile = cards(page).getByRole('button', { name: /Watch TV/ });
+  await expect(tile).toHaveCSS('border-top-style', 'solid');
+  await expect(tile).toHaveCSS('border-top-width', '1px');
+});
+
 test('keeps the keypad’s layout on a phone at 125 % text, and stacks it, in reading order, past it', async ({
   page,
 }) => {

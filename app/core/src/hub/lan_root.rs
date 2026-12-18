@@ -330,6 +330,7 @@ fn parse_df_available_kb(payload: &str) -> Option<u64> {
 
 /// Root a stock Hub over an already-connected control-service transport.
 /// Never falls back to USB and never writes anything before verifying serial and model.
+#[allow(clippy::too_many_arguments)]
 pub fn root_with_transport(
     transport: &mut dyn Transport,
     mut ws: Option<&mut dyn WebSocketFallback>,
