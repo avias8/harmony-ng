@@ -389,7 +389,7 @@
 
   .shell {
     min-height: 100dvh;
-    background: var(--canvas);
+    background: var(--shell-background, var(--canvas));
   }
 
   .shell--expanded {
