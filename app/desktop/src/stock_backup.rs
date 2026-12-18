@@ -87,6 +87,11 @@ impl Approval {
     pub(super) fn matches(&self, target: &install::Target, backend: Backend) -> bool {
         self.0.selected.matches(target, backend)
     }
+    /// The approved Hub's factory identity: its owner key is the one remembered for it.
+    #[cfg(not(desktop_owner))]
+    pub(super) fn unit(&self) -> Option<UnitId> {
+        self.0.selected.target.unit
+    }
     pub(super) fn verify_file(&self, target: &install::Target) -> Result<(), Stop> {
         if !self.matches(target, self.0.selected.backend) {
             return Err(install::identity_stop());
@@ -359,8 +364,7 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     selection.owner_paths()?;
     #[cfg(not(desktop_owner))]
     let session = {
-        let key = hng_core::owner_key::ssh_dir()
-            .and_then(|dir| hng_core::owner_key::find_or_create(&dir))
+        let key = usb_owner_key(selection)
             .map_err(|e| Stop::new("This computer's key cannot be prepared", format!("{e}.")))?;
         let known_hosts = selection
             .hosts
@@ -372,10 +376,19 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
                     "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
                 )
             })?;
-        ssh::Session::connect(&host, &key.private_path, &known_hosts)
-            .map_err(|e| install::ssh_stop(&e))?
+        usb_connect(selection, &host, &key.private_path, &known_hosts)?
     };
     Ok(session)
+}
+
+/// The owner key for the selected USB Hub: the one remembered for it, else the newest
+/// `harmony_owner` key (made when there is none).
+#[cfg(not(desktop_owner))]
+fn usb_owner_key(
+    selection: &Selection,
+) -> Result<hng_core::owner_key::OwnerKey, hng_core::owner_key::KeyFileError> {
+    let device = selection.target.unit.map(hng_core::owner_key::Device::hub);
+    hng_core::owner_key::find_or_create_for(&hng_core::owner_key::ssh_dir()?, device.as_ref())
 }
 
 /// In full (non-`owner-setup`) builds, a factory/stock Hub does not have SSH open yet.
@@ -396,8 +409,7 @@ fn prepare_usb_session(
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
     };
     let host = install::host_at(&selection.target.address)?;
-    let key = hng_core::owner_key::ssh_dir()
-        .and_then(|dir| hng_core::owner_key::find_or_create(&dir))
+    let key = usb_owner_key(selection)
         .map_err(|e| Stop::new("This computer's key cannot be made", format!("{e}.")))?;
     let known_hosts = selection
         .hosts
@@ -480,7 +492,30 @@ fn prepare_usb_session(
     }
 
     set_progress("Connecting to Hub over SSH".to_owned());
-    ssh::Session::connect(&host, &key.private_path, &known_hosts).map_err(|e| install::ssh_stop(&e))
+    usb_connect(selection, &host, &key.private_path, &known_hosts)
+}
+
+/// Logs in to the selected USB Hub with `key`, else with another owner key on this computer
+/// (a Hub opened earlier from another key); the key it takes is remembered for it.
+#[cfg(not(desktop_owner))]
+fn usb_connect(
+    selection: &Selection,
+    host: &hng_core::net::Host,
+    key: &std::path::Path,
+    known_hosts: &std::path::Path,
+) -> Result<ssh::Session, Stop> {
+    let others = hng_core::owner_key::ssh_dir()
+        .map(|dir| hng_core::owner_key::candidates(&dir))
+        .unwrap_or_default();
+    let keys = std::iter::once(key.to_owned()).chain(others);
+    let (session, used) = hng_core::owner_key::try_keys(keys, |key| {
+        ssh::Session::connect(host, key, known_hosts)
+    })
+    .map_err(|e| install::ssh_stop(&e))?;
+    if let Some(unit) = selection.target.unit {
+        install::remember_key(&hng_core::owner_key::Device::hub(unit), &used);
+    }
+    Ok(session)
 }
 
 #[cfg(desktop_owner)]

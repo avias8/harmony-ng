@@ -210,6 +210,8 @@ impl Setup {
         self.stock_fw = None;
         self.backup_approval = None;
         self.backup_rehearsal = None;
+        #[cfg(desktop_pick)]
+        self.owner_pick.reset();
         #[cfg(target_os = "android")]
         {
             self.mobile.review_recovery = false;
@@ -247,6 +249,8 @@ impl Setup {
         self.gear = None;
         self.gear_start = false;
         self.gear_demo = None;
+        #[cfg(desktop_pick)]
+        self.owner_pick.reset();
         if (cfg!(feature = "upgrade-only") && flow == Flow::Install)
             || (cfg!(feature = "existing-hub") && flow == Flow::Recover)
         {
@@ -922,6 +926,10 @@ impl Setup {
         if needs_files && !looking {
             content = content.child(self.owner_controls(cx));
         }
+        #[cfg(desktop_pick)]
+        if matches!(flow, Flow::Update | Flow::Recover) && !looking {
+            content = content.child(self.owner_pick_row(owner_pick::PickFor::Hub(None), cx));
+        }
         if self.accounts.manage {
             content = content.child(self.saved_hubs(cx));
         }
@@ -1030,6 +1038,15 @@ impl Setup {
         let owner = self.owner.key.clone().zip(self.owner.hosts.clone());
         #[cfg(desktop_owner)]
         let generation = self.owner.generation.clone();
+        #[cfg(not(desktop_owner))]
+        let chosen: Option<std::path::PathBuf> = {
+            #[cfg(desktop_pick)]
+            {
+                self.owner_pick.key.clone().filter(|_| backend != Backend::Simulated)
+            }
+            #[cfg(not(desktop_pick))]
+            None
+        };
         let task = cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
@@ -1044,6 +1061,8 @@ impl Setup {
                         &address,
                         #[cfg(desktop_owner)]
                         access,
+                        #[cfg(not(desktop_owner))]
+                        chosen,
                     )
                     .map(|info| {
                         let lists = (
@@ -1969,6 +1988,8 @@ impl Setup {
             backend,
             "192.168.1.50",
             #[cfg(desktop_owner)]
+            None,
+            #[cfg(not(desktop_owner))]
             None,
         )
         .map(|info| {

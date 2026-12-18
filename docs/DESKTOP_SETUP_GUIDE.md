@@ -84,12 +84,22 @@ Before any firmware is changed, choose whether to bring your existing Logitech c
 
 Click **Back up settings** (it reads **Back up Hub settings** when a remote you checked still needs its install). In a full Setup build, Setup handles everything automatically:
 
-1. Creates your computer’s Ed25519 owner key (`~/.ssh/harmony_owner_ed25519`) if you don’t have one yet.
+1. Creates your computer’s Ed25519 owner key (`~/.ssh/harmony_owner_ed25519`) if you don’t have one yet. If this Hub should use another key (one you made for another Hub, or one in an older `~/.ssh/harmony/` folder), choose **Use another owner key…** on the step that shows the Hub. See [More than one owner key](#more-than-one-owner-key).
 2. If SSH is not yet enabled on the stock Hub, stages Dropbear over USB HID, arms `/tde/enable`, restarts the Hub, and waits for SSH to come up on port 22.
 3. Saves a verified `/cache` and `/data` `.tar` archive plus `.sha256` checksum privately on your computer (automatically falling back to the bundled stock BusyBox in RAM if the Hub lacks `tar`).
 4. **Pauses at a confirmation checkpoint** showing the saved archive path so you can inspect or copy your backup before clicking **Continue installation**.
 
 ![Step 3 — Choose migration and back up stock settings](images/setup/04-install-choice.png)
+
+---
+
+### More than one owner key
+
+Each Hub and touchscreen remote lets in the owner key it was opened with. If you opened devices at different times, or on different computers, you can end up with several keys. Full Setup handles that:
+
+- **It remembers the key each device takes**, in `~/.ssh/harmony_ng_owner_keys` (one line per device: a fingerprint of its factory serial, never the serial, and the path of the private key). Delete a line to make that device use the newest `harmony_owner_*` key again.
+- **It tries your other owner keys** when a Hub or remote refuses the first one: every `~/.ssh/harmony_owner_*` key, every Ed25519 key in `~/.ssh/harmony/`, and `~/.ssh/id_ed25519`. The one that works is remembered.
+- **You can choose a key outright** with **Use another owner key…**: on the install step that shows a stock Hub, on **Choose a Hub to upgrade** / **Which Hub needs help?**, and on the touchscreen remote's **Check** and **Convert** pages (and when a remote refuses the key). Pick the private key or its `.pub`; it must be an Ed25519 key without a passphrase. A key chosen before a conversion is the one the Hub or remote is opened for.
 
 ---
 

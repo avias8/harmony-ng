@@ -93,10 +93,22 @@ pub fn build_payload(key: &PublicKey) -> Vec<u8> {
 /// Converts this exact stock remote (`expected` factory token), then waits for its SSH server
 /// on its own USB interface. Refuses before any write when this computer already uses the
 /// remote's network range for something else.
-pub fn root_stock_over_usb(expected: &str) -> Result<(), &'static str> {
+///
+/// The remote is opened for `chosen` when given (a key picked in Setup), else for the key
+/// remembered for this remote, else for the newest owner key (made when there is none). The key
+/// used is remembered for this remote.
+pub fn root_stock_over_usb(
+    expected: &str,
+    chosen: Option<&std::path::Path>,
+) -> Result<(), &'static str> {
     usb_net::check_range_is_free()?;
     let ssh_dir = crate::owner_key::ssh_dir().map_err(|_| "owner")?;
-    let owner = crate::owner_key::find_or_create(&ssh_dir).map_err(|_| "owner")?;
+    let this_remote = crate::owner_key::Device::remote(expected);
+    let owner = match chosen {
+        Some(path) => crate::owner_key::open(path),
+        None => crate::owner_key::find_or_create_for(&ssh_dir, this_remote.as_ref()),
+    }
+    .map_err(|_| "owner")?;
     {
         let opened = device::open_remote().map_err(|e| usb_code(&e))?;
         let mut client = Client::new(opened.transport);
@@ -110,6 +122,10 @@ pub fn root_stock_over_usb(expected: &str) -> Result<(), &'static str> {
         client
             .write_file("/sys/dropbear", &payload, WriteOptions::default())
             .map_err(|_| "root")?;
+        if let Some(this_remote) = &this_remote {
+            // best effort: the check after the restart tries every owner key anyway
+            let _ = crate::owner_key::remember(&ssh_dir, this_remote, &owner.private_path);
+        }
         client
             .write_file("/tde/enable", b"1", WriteOptions::default())
             .map_err(|_| "root")?;

@@ -101,20 +101,61 @@ pub enum AddressCheck {
 }
 
 /// A session with the remote over its USB interface, never over another route. `existing`
-/// accepts only a remote already on record.
-fn connect(existing: bool) -> Result<Session, &'static str> {
-    let key = find_owner_private_key()?;
+/// accepts only a remote already on record. The keys are tried in turn (see
+/// [`owner_keys`]); returns the session and the key it took.
+fn connect(existing: bool, keys: &[PathBuf]) -> Result<(Session, PathBuf), &'static str> {
     let known_hosts = hub_ssh::known_hosts_file().ok_or("owner")?;
     let host = Host::parse(&REMOTE_IP.to_string()).map_err(|_| "route")?;
-    let socket = usb_net::connect_remote(Duration::from_secs(5))?;
-    Session::connect_bound(&host, socket, &key, &known_hosts, existing).map_err(|e| match e {
-        SshError::HostKeyChanged { .. } => "host_key",
-        SshError::KnownHostsFile { .. } if existing => "unrecorded",
-        SshError::Connect { .. } | SshError::Broken { .. } | SshError::Timeout { .. } => {
+    // A USB route that cannot be opened keeps its own code, as before keys were tried.
+    let mut route = None;
+    owner_key::try_keys(keys.iter().cloned(), |key| {
+        let socket = usb_net::connect_remote(Duration::from_secs(5)).map_err(|code| {
+            route = Some(code);
+            SshError::Connect {
+                host: REMOTE_IP.to_string(),
+                reason: code.to_owned(),
+            }
+        })?;
+        Session::connect_bound(&host, socket, key, &known_hosts, existing)
+    })
+    .map_err(|e| match (route, e) {
+        (Some(code), _) => code,
+        (None, SshError::HostKeyChanged { .. }) => "host_key",
+        (None, SshError::KnownHostsFile { .. }) if existing => "unrecorded",
+        (None, SshError::Connect { .. } | SshError::Broken { .. } | SshError::Timeout { .. }) => {
             "unreachable"
         }
         _ => "owner",
     })
+}
+
+/// The keys to try with a remote, the likeliest first: `chosen` (picked in Setup for this
+/// remote), `SSH_KEY`, the key remembered for the remote `token` (when known) or the default
+/// key, then every other owner key on this computer.
+fn owner_keys(chosen: Option<&Path>, token: &str) -> Result<Vec<PathBuf>, &'static str> {
+    let dir = owner_key::ssh_dir().map_err(|_| "owner")?;
+    let mut keys: Vec<PathBuf> = chosen.map(Path::to_owned).into_iter().collect();
+    if let Some(env_key) = std::env::var_os("SSH_KEY").filter(|p| !p.is_empty()) {
+        keys.push(PathBuf::from(env_key));
+    }
+    let device = owner_key::Device::remote(token);
+    if let Ok(Some(key)) = owner_key::for_device(&dir, device.as_ref()) {
+        keys.push(key.private_path);
+    }
+    keys.extend(owner_key::candidates(&dir));
+    keys.dedup();
+    if keys.is_empty() {
+        return Err("owner");
+    }
+    Ok(keys)
+}
+
+/// Remembers the key a remote took, so it is tried first next time. Best effort: a choice that
+/// cannot be written only costs a retry with the other keys.
+fn remember_key(token: &str, key: &Path) {
+    if let (Ok(dir), Some(device)) = (owner_key::ssh_dir(), owner_key::Device::remote(token)) {
+        let _ = owner_key::remember(&dir, &device, key);
+    }
 }
 
 /// Runs a touchscreen remote action (`bundle`, `bundle-full`, `usb-check`, `check`, `root`,
@@ -129,7 +170,20 @@ pub fn run(
     action: &str,
     target: &str,
 ) -> Result<Handset, String> {
-    run_inner(folder, version, pins_json, action, target).map_err(str::to_owned)
+    run_with_key(folder, version, pins_json, action, target, None)
+}
+
+/// [`run`], with an owner key chosen for this remote tried first. The key the remote takes is
+/// remembered for it (by its factory token) on this computer.
+pub fn run_with_key(
+    folder: &Path,
+    version: &str,
+    pins_json: Option<&str>,
+    action: &str,
+    target: &str,
+    key: Option<&Path>,
+) -> Result<Handset, String> {
+    run_inner(folder, version, pins_json, action, target, key).map_err(str::to_owned)
 }
 
 fn run_inner(
@@ -138,6 +192,7 @@ fn run_inner(
     pins_json: Option<&str>,
     action: &str,
     target: &str,
+    chosen_key: Option<&Path>,
 ) -> Result<Handset, &'static str> {
     // Enforce the public channel independently of the UI.
     #[cfg(feature = "remote-update-only")]
@@ -199,7 +254,7 @@ fn run_inner(
             // Verify backup destination before touching the stock remote.
             let hub_folder = folder.join("Hub files");
             backup::backup_folder(&hub_folder, target)?;
-            root::root_stock_over_usb(target)?;
+            root::root_stock_over_usb(target, chosen_key)?;
             link = usb_net::detect_usb_state()?;
             if matches!(link, UsbLinkState::Hid) {
                 return Err("interrupted");
@@ -217,16 +272,20 @@ fn run_inner(
     }
 
     let trusted_only = cfg!(feature = "remote-update-only");
-    let mut session = connect(trusted_only).map_err(|code| match code {
+    let keys = owner_keys(chosen_key, target)?;
+    let (mut session, key) = connect(trusted_only, &keys).map_err(|code| match code {
         "unrecorded" => "owner",
         other => other,
     })?;
+    // The key that got in goes first from here on, through the restart after the install.
+    let keys = vec![key.clone()];
 
     let busybox_bytes = fs::read(bundle.busybox()).map_err(|_| "bundle")?;
     let (model, token) = identify_remote(&mut session, &busybox_bytes)?;
     if (!target.is_empty() || current_action != "check") && target != token {
         return Err("changed");
     }
+    remember_key(&token, &key);
 
     let state = classify_runtime(&mut session)?;
     #[cfg(feature = "remote-update-only")]
@@ -292,8 +351,8 @@ fn run_inner(
     for _ in 0..20 {
         std::thread::sleep(Duration::from_secs(3));
         // The host key was recorded or matched above, so only that remote can answer now.
-        let mut check_sess = match connect(true) {
-            Ok(session) => session,
+        let mut check_sess = match connect(true, &keys) {
+            Ok((session, _)) => session,
             Err("host_key") => return Err("host_key"),
             Err(_) => continue,
         };
@@ -375,38 +434,6 @@ fn resolve_remote_dir(folder: &Path, require_packaged: bool) -> Option<PathBuf> 
         }
     }
     None
-}
-
-fn find_owner_private_key() -> Result<PathBuf, &'static str> {
-    if let Some(env_key) = std::env::var_os("SSH_KEY").filter(|p| !p.is_empty()) {
-        let path = PathBuf::from(env_key);
-        if path.is_file() {
-            return Ok(path);
-        }
-    }
-    let dir = owner_key::ssh_dir().map_err(|_| "owner")?;
-    if let Ok(Some(owner)) = owner_key::find(&dir) {
-        return Ok(owner.private_path);
-    }
-    // Also accept any newest harmony_owner_* private key file (matching deploy_remote.py).
-    let mut keys: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if !name.starts_with("harmony_owner_") || name.ends_with(".pub") {
-                return None;
-            }
-            let meta = e.metadata().ok()?;
-            if !meta.is_file() {
-                return None;
-            }
-            Some((meta.modified().ok()?, e.path()))
-        })
-        .collect();
-    keys.sort_by_key(|k| std::cmp::Reverse(k.0));
-    keys.into_iter().next().map(|(_, p)| p).ok_or("owner")
 }
 
 /// Checks `uname -m` starts with `arm` and reads the factory `mfg` identity block over SSH.
