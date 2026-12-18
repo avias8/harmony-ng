@@ -285,6 +285,23 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual((self.data / "cacert.pem").read_text(), "new ca\n")
         self.assertEqual((self.root / "cache/icons.tar.gz").read_text(), "new icons\n")
 
+    def test_usb_setup_uses_only_transferred_files(self):
+        self.serve_bundle()
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        result = self.run_apply(extra_env={"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_new_installed()
+        self.assertFalse((cache / "hub_ota.tar.gz").exists())
+
+    def test_usb_setup_missing_files_never_fall_back_to_network(self):
+        self.serve_bundle()
+        cache = self.root / "tmp/empty"
+        cache.mkdir()
+        result = self.run_apply(extra_env={"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.version(), OLD_VER)
+
     def test_bundle_installs_everything(self):
         self.serve_bundle()
         # what a reboot cleared: old extracted icons and a kept remote image of the old version

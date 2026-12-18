@@ -21,6 +21,32 @@ use crate::usb::device::VENDOR_ID;
 #[cfg(target_os = "linux")]
 use crate::usb::UsbError;
 
+pub const HUB_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 7, 1);
+#[cfg(windows)]
+pub(super) const HUB_PC: Ipv4Addr = Ipv4Addr::new(192, 168, 7, 2);
+
+#[cfg(windows)]
+pub fn hub_adapter() -> Option<(u32, [u8; 6])> {
+    let link = super::usb_windows::hub_link()?;
+    (udp_route_local_ip(HUB_IP, 22) == Some(HUB_PC)).then_some(link)
+}
+
+#[cfg(windows)]
+pub(crate) fn hub_socket() -> Result<(TcpStream, [u8; 6]), &'static str> {
+    let (index, mac) =
+        hub_adapter().ok_or("Connect one Harmony Hub by USB and check its USB network adapter.")?;
+    let stream = connect_from(
+        index,
+        HUB_PC,
+        SocketAddr::from((HUB_IP, 22)),
+        Duration::from_secs(5),
+    )?;
+    if hub_adapter() != Some((index, mac)) {
+        return Err("USB adapter changed");
+    }
+    Ok((stream, mac))
+}
+
 pub const REMOTE_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 2, 1);
 pub const REMOTE_SSH_PORT: u16 = 22;
 

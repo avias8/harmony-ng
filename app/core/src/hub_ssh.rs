@@ -159,6 +159,88 @@ pub trait Remote {
     }
 }
 
+/// USB addresses are shared by all Hubs. Read a candidate key over the
+/// physical link without authenticating. Only the owner can approve a pin.
+#[cfg(windows)]
+#[derive(Clone)]
+pub struct UsbIdentity {
+    key: keys::PublicKey,
+    mac: [u8; 6],
+}
+
+#[cfg(windows)]
+impl UsbIdentity {
+    pub fn read() -> Option<Self> {
+        struct Observe(Arc<Mutex<Option<keys::PublicKey>>>);
+        impl client::Handler for Observe {
+            type Error = russh::Error;
+            async fn check_server_key(
+                &mut self,
+                server: &PublicKeyOrCertificate,
+            ) -> Result<bool, Self::Error> {
+                if let PublicKeyOrCertificate::PublicKey { key, .. } = server {
+                    *self.0.lock().unwrap() = Some(key.clone());
+                }
+                Ok(false)
+            }
+        }
+        let (socket, mac) = crate::remote::usb_net::hub_socket().ok()?;
+        socket.set_nonblocking(true).ok()?;
+        let key = Arc::new(Mutex::new(None));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?;
+        runtime.block_on(async {
+            if let Ok(stream) = tokio::net::TcpStream::from_std(socket) {
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(4),
+                    client::connect_stream(
+                        Arc::new(client::Config::default()),
+                        stream,
+                        Observe(key.clone()),
+                    ),
+                )
+                .await;
+            }
+        });
+        let key = key.lock().ok()?.take()?;
+        Some(Self { key, mac })
+    }
+
+    pub fn fingerprint(&self) -> String {
+        self.key
+            .fingerprint(keys::ssh_key::HashAlg::Sha256)
+            .to_string()
+    }
+
+    /// Make a private, operation-scoped pin only after review. Never replace
+    /// an existing USB entry or modify the owner's original file.
+    pub fn confirmed_pin(
+        &self,
+        original: Option<&Path>,
+    ) -> Result<tempfile::NamedTempFile, String> {
+        let address = crate::remote::usb_net::HUB_IP.to_string();
+        if let Some(path) = original {
+            std::fs::File::open(path).map_err(|e| e.to_string())?;
+            keys::check_known_hosts_path(&address, PORT, &self.key, path)
+                .map_err(|e| e.to_string())?;
+        }
+        if crate::remote::usb_net::hub_adapter().map(|(_, mac)| mac) != Some(self.mac) {
+            return Err("The USB adapter changed. Look again.".into());
+        }
+        let mut file = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
+        writeln!(
+            file,
+            "{} {}",
+            address,
+            self.key.to_openssh().map_err(|e| e.to_string())?
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(file)
+    }
+}
+
 /// An SSH session with a Hub, logged in as root.
 pub struct Session {
     runtime: tokio::runtime::Runtime,
@@ -196,6 +278,38 @@ impl Session {
         known_hosts: &Path,
     ) -> Result<Self, SshError> {
         Self::connect_with_trust(host, PORT, private_key, known_hosts, Trust::Existing)
+    }
+
+    /// A Hub changes address when plugged in. Require the owner-confirmed public
+    /// key and prove that the authenticated Hub owns this physical NCM adapter.
+    #[cfg(windows)]
+    pub fn connect_usb_hub(private_key: &Path, known_hosts: &Path) -> Result<Self, SshError> {
+        use crate::remote::usb_net;
+        let host = Host::parse(&usb_net::HUB_IP.to_string()).expect("USB IPv4");
+        let fail = |why: &str| SshError::Connect {
+            host: host.as_str().into(),
+            reason: why.into(),
+        };
+        let (socket, mac) = usb_net::hub_socket().map_err(fail)?;
+        let mut session = Self::open(
+            &host,
+            PORT,
+            private_key,
+            known_hosts,
+            Trust::Existing,
+            Some(socket),
+        )?;
+        let tag = crate::hub::config_backup::hub_tag(&mut session)
+            .map_err(|_| fail("Cannot read Hub identity"))?;
+        let want = mac.map(|v| format!("{v:02x}")).join("");
+        if mac[0] != 6
+            || tag.len() != 12
+            || tag.get(2..) != want.get(2..)
+            || !tag.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(fail("The connected Hub does not match the USB adapter"));
+        }
+        Ok(session)
     }
 
     fn connect_with_trust(
@@ -704,6 +818,28 @@ pub(crate) mod tests {
     use russh::keys::ssh_key::{LineEnding, PrivateKey};
     use russh::server::{self, Auth, Msg, Server as _};
     use russh::{Channel, ChannelId};
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Read-only owner check on a connected USB Hub"]
+    fn live_usb_identity() {
+        let hosts = known_hosts_file().unwrap();
+        let identity = UsbIdentity::read().unwrap();
+        let fingerprint = identity.fingerprint();
+        if std::env::var("HNG_USB_APPROVED").ok().as_ref() != Some(&fingerprint) {
+            println!("USB device detected, no login without approval");
+            return;
+        }
+        let pin = identity.confirmed_pin(Some(&hosts)).unwrap();
+        let mut session =
+            Session::connect_usb_hub(&hosts.with_file_name("harmony_owner_ed25519"), pin.path())
+                .unwrap();
+        assert!(crate::hub::unit_id::UnitId::from_session(&mut session)
+            .unwrap()
+            .is_some());
+        let result=session.exec("cat /rom/etc/harmony/platform /data/harmony/platform /data/harmony/VERSION; grep MemAvailable /proc/meminfo; df -k /tmp",b"",Duration::from_secs(6)).unwrap();
+        println!("{}", result.stdout_text());
+    }
 
     pub(crate) fn key(seed: u8) -> PrivateKey {
         PrivateKey::new(

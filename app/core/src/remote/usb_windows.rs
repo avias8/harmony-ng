@@ -27,6 +27,33 @@ const NETWORK_KEY: &str =
 
 /// The computer's enabled network adapters, also those without IPv4. `None`: Windows didn't say.
 pub fn interfaces() -> Option<Vec<NetInterface>> {
+    adapters().map(|rows| rows.into_iter().map(|(net, _)| net).collect())
+}
+
+/// Match the actual composite NCM function, never a friendly name or IP alone.
+pub(super) fn hub_link() -> Option<(u32, [u8; 6])> {
+    let rows = adapters()?;
+    let mut hubs = rows.iter().filter(|(_, mac)| mac.is_some());
+    let (link, mac) = hubs.next()?;
+    let local = super::usb_net::HUB_PC;
+    if hubs.next().is_some()
+        || !link.up
+        || !link.addresses.contains(&(local, 24))
+        || rows.iter().any(|(other, _)| {
+            other.up
+                && other.index != link.index
+                && other
+                    .addresses
+                    .iter()
+                    .any(|(addr, _)| addr.octets()[..3] == local.octets()[..3])
+        })
+    {
+        return None;
+    }
+    Some((link.index, (*mac)?))
+}
+
+fn adapters() -> Option<Vec<(NetInterface, Option<[u8; 6]>)>> {
     // u64 for the structures' alignment.
     let mut buf = vec![0u64; 4096];
     let mut filled = false;
@@ -64,14 +91,25 @@ pub fn interfaces() -> Option<Vec<NetInterface>> {
         next = adapter.Next;
         // SAFETY: both names are null-terminated strings in `buf`.
         let (guid, name) = unsafe { (ansi(adapter.AdapterName), wide(adapter.FriendlyName)) };
-        found.push(NetInterface {
-            name,
-            // SAFETY: both sides of this union are plain integers.
-            index: unsafe { adapter.Anonymous1.Anonymous.IfIndex },
-            up: adapter.OperStatus == IfOperStatusUp,
-            addresses: ipv4_addresses(adapter),
-            remote_usb: instance_id(&guid).is_some_and(|id| is_remote_instance(&id)),
-        });
+        let id = instance_id(&guid).unwrap_or_default().to_ascii_uppercase();
+        let mac = if id.starts_with(r"USB\VID_046D&PID_C129&MI_01\")
+            && adapter.PhysicalAddressLength == 6
+        {
+            Some(adapter.PhysicalAddress[..6].try_into().ok()?)
+        } else {
+            None
+        };
+        found.push((
+            NetInterface {
+                name,
+                // SAFETY: both sides of this union are plain integers.
+                index: unsafe { adapter.Anonymous1.Anonymous.IfIndex },
+                up: adapter.OperStatus == IfOperStatusUp,
+                addresses: ipv4_addresses(adapter),
+                remote_usb: is_remote_instance(&id),
+            },
+            mac,
+        ));
     }
     Some(found)
 }

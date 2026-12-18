@@ -217,6 +217,22 @@ fetch_once() {
 # the token. Anything else (VERSION files, the GitHub release list) is not: an unchecked server
 # could show any version and would get the token of a private source.
 download_retry() {
+  # Setup can deliver one pinned release over authenticated USB SSH. Stay
+  # offline even if a file is missing. Manifest and image checks below remain
+  # identical. Move large one-use files within tmpfs instead of copying them.
+  if [ -n "$HNG_SETUP_CACHE" ]; then
+    local item
+    case "$1" in "$HNG_SETUP_SOURCE"/*) ;; *) return 1 ;; esac
+    item=${1#"$HNG_SETUP_SOURCE"/}
+    item=${item%%\?*}
+    case "$item" in
+      VERSION|manifest.json|manifest.json.sig) cp "$HNG_SETUP_CACHE/$item" "$2" ;;
+      hub_ota.tar.gz|kernel6/harmony-hub-flash.uImage|kernel6/harmony-hub-rootfs.sqfs|kernel6/kbuild-id|kernel6/pkg/usb-storage.tar.gz|kernel6/pkg/usb-wifi.tar.gz)
+        mv "$HNG_SETUP_CACHE/$item" "$2" ;;
+      *) return 1 ;;
+    esac
+    return $?
+  fi
   local url="$1"
   local dst="$2"
   local timeout="${3:-12}"
