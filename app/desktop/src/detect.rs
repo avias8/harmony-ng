@@ -315,6 +315,10 @@ impl Backend {
                                 "This Hub runs Harmony-NG already"
                                     | "Hub model mismatch"
                                     | "The factory serial did not match"
+                                    | "This Hub's SSH host key changed"
+                                    | "Owner key not accepted"
+                                    | "No trusted host record for this address"
+                                    | "Could not read owner files"
                             ) =>
                         {
                             return Err(err);
@@ -344,14 +348,18 @@ fn probe_switched_lan(
     let fail = |title: &'static str, detail: String| LanProbeError::new(title, detail);
     #[cfg(desktop_owner)]
     let mut session = crate::install::selected_ssh(key, hosts)
-        .map_err(|e| fail("Could not verify owner files", e.detail))?
+        .map_err(|e| fail("Could not read owner files", e.detail))?
         .connect_existing(host)
-        .map_err(|e| fail("SSH connection failed", e.to_string()))?;
+        .map_err(|e| lan_ssh_error(&e))?;
     #[cfg(not(desktop_owner))]
-    let mut session = hng_core::hub_ssh::Session::connect_trusted(host, &key, &hosts)
-        .map_err(|e| fail("SSH connection failed", e.to_string()))?;
-    let unit = UnitId::from_lan_session(&mut session)
-        .map_err(|e| fail("SSH connection failed", e.to_string()))?;
+    let mut session = {
+        #[cfg(factory_install)]
+        let res = hng_core::hub_ssh::Session::connect_trusted_or_relocated(host, &key, &hosts);
+        #[cfg(not(factory_install))]
+        let res = hng_core::hub_ssh::Session::connect_trusted(host, &key, &hosts);
+        res.map_err(|e| lan_ssh_error(&e))?
+    };
+    let unit = UnitId::from_lan_session(&mut session).map_err(|e| lan_ssh_error(&e))?;
     if unit != Some(selection.unit()) {
         return Err(fail(
             "The factory serial did not match",
@@ -415,25 +423,54 @@ fn probe_switched_lan(
     })
 }
 
+fn lan_ssh_error(err: &hng_core::hub_ssh::SshError) -> LanProbeError {
+    use hng_core::hub_ssh::SshError;
+    match err {
+        SshError::HostKeyChanged { .. } => {
+            LanProbeError::new("This Hub's SSH host key changed", err.to_string())
+        }
+        SshError::NotAuthorized { .. } => {
+            LanProbeError::new("Owner key not accepted", err.to_string())
+        }
+        SshError::KnownHostsFile { .. } => LanProbeError::new(
+            "No trusted host record for this address",
+            "The Hub's SSH host key did not match any trusted record in your SSH files. Select the right file under Trusted hosts… or verify the Hub's IP address.",
+        ),
+        SshError::Connect { .. } | SshError::Timeout { .. } | SshError::Broken { .. } => {
+            LanProbeError::new("Could not reach SSH on this Hub", err.to_string())
+        }
+        SshError::Key { .. } | SshError::Local(_) => {
+            LanProbeError::new("Could not read owner files", err.to_string())
+        }
+    }
+}
+
 fn trusted_lan_unit(
     host: &hng_core::net::Host,
     owner: Option<(std::path::PathBuf, std::path::PathBuf)>,
 ) -> Result<hng_core::hub::unit_id::UnitId, LanProbeError> {
-    let missing = || LanProbeError::new(
-        "Could not read the factory serial",
-        "Check your owner files or enter the factory serial from your records.",
-    );
+    let missing = || {
+        LanProbeError::new(
+            "Could not read the factory serial",
+            "Check your owner files or enter the factory serial from your records.",
+        )
+    };
     let (key, hosts) = owner.ok_or_else(missing)?;
     #[cfg(desktop_owner)]
     let mut session = crate::install::selected_ssh(key, hosts)
-        .map_err(|_| missing())?
+        .map_err(|e| LanProbeError::new("Could not read owner files", e.detail))?
         .connect_existing(host)
-        .map_err(|_| missing())?;
+        .map_err(|e| lan_ssh_error(&e))?;
     #[cfg(not(desktop_owner))]
-    let mut session =
-        hng_core::hub_ssh::Session::connect_trusted(host, &key, &hosts).map_err(|_| missing())?;
+    let mut session = {
+        #[cfg(factory_install)]
+        let res = hng_core::hub_ssh::Session::connect_trusted_or_relocated(host, &key, &hosts);
+        #[cfg(not(factory_install))]
+        let res = hng_core::hub_ssh::Session::connect_trusted(host, &key, &hosts);
+        res.map_err(|e| lan_ssh_error(&e))?
+    };
     hng_core::hub::unit_id::UnitId::from_lan_session(&mut session)
-        .map_err(|_| missing())?
+        .map_err(|e| lan_ssh_error(&e))?
         .ok_or_else(missing)
 }
 

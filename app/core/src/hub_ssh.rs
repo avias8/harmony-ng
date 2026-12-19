@@ -282,17 +282,95 @@ pub fn pinned_keys_for_host(known_hosts: &Path, host: &str) -> Vec<String> {
     keys
 }
 
+/// Locate the sibling OpenSSH trust file (`harmony_ng_known_hosts` ↔ `known_hosts`) in the same
+/// folder, only when it is a non-symlink regular non-empty file.
+pub fn sibling_known_hosts(known_hosts: &Path) -> Option<PathBuf> {
+    let other_name = match known_hosts.file_name()?.to_str()? {
+        "harmony_ng_known_hosts" => "known_hosts",
+        "known_hosts" => "harmony_ng_known_hosts",
+        _ => return None,
+    };
+    let sibling = known_hosts.parent()?.join(other_name);
+    let meta = std::fs::symlink_metadata(&sibling).ok()?;
+    if !meta.file_type().is_symlink() && meta.is_file() && meta.len() > 0 {
+        Some(sibling)
+    } else {
+        None
+    }
+}
+
+/// Extract public key entries (`"<type> <base64>"`) pinned for other private IPv4 addresses in
+/// the same `/24` subnet as `ip`. Ignores comments, `@cert-authority`, `@revoked`, non-private
+/// addresses, and `ip` itself.
+pub fn pinned_keys_in_subnet(known_hosts: &Path, ip: std::net::Ipv4Addr) -> Vec<String> {
+    if !ip.is_private() {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(known_hosts) else {
+        return Vec::new();
+    };
+    let octets = ip.octets();
+    let prefix = [octets[0], octets[1], octets[2]];
+    let mut keys = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('@') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let (Some(hosts), Some(key_type), Some(key_data)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let same_subnet = hosts.split(',').any(|entry| {
+            let bare = if let Some(rest) = entry.strip_prefix('[') {
+                rest.split_once("]:").map(|(h, _)| h).unwrap_or(entry)
+            } else {
+                entry
+            };
+            bare.parse::<std::net::Ipv4Addr>()
+                .ok()
+                .is_some_and(|other| {
+                    other.is_private() && other != ip && other.octets()[..3] == prefix
+                })
+        });
+        if same_subnet {
+            let entry = format!("{key_type} {key_data}");
+            if !keys.contains(&entry) {
+                keys.push(entry);
+            }
+        }
+    }
+    keys
+}
+
+/// Write a temporary `known_hosts` file pinning `keys` to `ip` (and `port` when non-default)
+/// without touching the user's file.
+pub fn temp_known_hosts_for_ip_port(
+    ip: &str,
+    port: u16,
+    keys: &[String],
+) -> std::io::Result<tempfile::NamedTempFile> {
+    let host_col = if port == PORT {
+        ip.to_owned()
+    } else {
+        format!("[{ip}]:{port}")
+    };
+    let mut file = tempfile::NamedTempFile::new()?;
+    for key in keys {
+        writeln!(file, "{host_col} {key}")?;
+    }
+    file.flush()?;
+    Ok(file)
+}
+
 /// Write a temporary `known_hosts` file pinning `keys` to `ip` without touching the user's file.
 pub fn temp_known_hosts_for_ip(
     ip: &str,
     keys: &[String],
 ) -> std::io::Result<tempfile::NamedTempFile> {
-    let mut file = tempfile::NamedTempFile::new()?;
-    for key in keys {
-        writeln!(file, "{ip} {key}")?;
-    }
-    file.flush()?;
-    Ok(file)
+    temp_known_hosts_for_ip_port(ip, PORT, keys)
 }
 
 /// An SSH session with a Hub, logged in as root.
@@ -332,6 +410,110 @@ impl Session {
         known_hosts: &Path,
     ) -> Result<Self, SshError> {
         Self::connect_with_trust(host, PORT, private_key, known_hosts, Trust::Existing)
+    }
+
+    /// Connect using an existing trust record in `known_hosts`, else in its sibling OpenSSH trust
+    /// file (`harmony_ng_known_hosts` ↔ `known_hosts`), else matching a host key already pinned
+    /// to another private IPv4 address in the same `/24` subnet via a temporary pin file.
+    ///
+    /// Never modifies any user trust file, and aborts immediately on `HostKeyChanged` from either
+    /// the primary or sibling file.
+    pub fn connect_trusted_or_relocated(
+        host: &Host,
+        private_key: &Path,
+        known_hosts: &Path,
+    ) -> Result<Self, SshError> {
+        Self::connect_trusted_or_relocated_on(host, PORT, private_key, known_hosts)
+    }
+
+    /// [`Session::connect_trusted_or_relocated`] on another port: used by tests.
+    pub fn connect_trusted_or_relocated_on(
+        host: &Host,
+        port: u16,
+        private_key: &Path,
+        known_hosts: &Path,
+    ) -> Result<Self, SshError> {
+        let primary_err =
+            match Self::connect_with_trust(host, port, private_key, known_hosts, Trust::Existing) {
+                Ok(session) => return Ok(session),
+                Err(e) if matches!(e, SshError::KnownHostsFile { .. }) => e,
+                Err(e) => return Err(e),
+            };
+
+        let sibling = sibling_known_hosts(known_hosts);
+        if let Some(ref sibling_path) = sibling {
+            match Self::connect_with_trust(host, port, private_key, sibling_path, Trust::Existing) {
+                Ok(session) => return Ok(session),
+                Err(SshError::KnownHostsFile { .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+
+        if let Some(ip) = host
+            .as_str()
+            .parse::<std::net::Ipv4Addr>()
+            .ok()
+            .filter(std::net::Ipv4Addr::is_private)
+        {
+            let mut candidates = pinned_keys_in_subnet(known_hosts, ip);
+            if let Some(ref sibling_path) = sibling {
+                for key in pinned_keys_in_subnet(sibling_path, ip) {
+                    if !candidates.contains(&key) {
+                        candidates.push(key);
+                    }
+                }
+            }
+            if !candidates.is_empty() {
+                return Self::connect_with_pinned_keys(
+                    host,
+                    port,
+                    private_key,
+                    &candidates,
+                    primary_err,
+                );
+            }
+        }
+
+        Err(primary_err)
+    }
+
+    /// Try connecting to `host:port` using a temporary pin file for `candidates` without modifying
+    /// any user trust file. Returns `primary_err` if no candidate key matches.
+    fn connect_with_pinned_keys(
+        host: &Host,
+        port: u16,
+        private_key: &Path,
+        candidates: &[String],
+        primary_err: SshError,
+    ) -> Result<Self, SshError> {
+        let pin = match temp_known_hosts_for_ip_port(host.as_str(), port, candidates) {
+            Ok(file) => file,
+            Err(_) => return Err(primary_err),
+        };
+        match Self::connect_with_trust(host, port, private_key, pin.path(), Trust::Existing) {
+            Ok(session) => return Ok(session),
+            Err(SshError::HostKeyChanged { .. } | SshError::KnownHostsFile { .. }) => {}
+            Err(e) => return Err(e),
+        }
+
+        for candidate in candidates.iter().take(16) {
+            let single = match temp_known_hosts_for_ip_port(
+                host.as_str(),
+                port,
+                std::slice::from_ref(candidate),
+            ) {
+                Ok(file) => file,
+                Err(_) => return Err(primary_err),
+            };
+            match Self::connect_with_trust(host, port, private_key, single.path(), Trust::Existing)
+            {
+                Ok(session) => return Ok(session),
+                Err(SshError::HostKeyChanged { .. } | SshError::KnownHostsFile { .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+
+        Err(primary_err)
     }
 
     /// A Hub changes address when plugged in. Require the owner-confirmed public
@@ -1394,5 +1576,171 @@ pub(crate) mod tests {
              192.168.1.127 ssh-ed25519 AAAAMATCH3\n"
         );
         assert!(pinned_keys_for_host(&dir.path().join("missing"), "192.168.1.128").is_empty());
+    }
+
+    #[test]
+    fn sibling_known_hosts_resolves_pair_and_ignores_other_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let hng = dir.path().join("harmony_ng_known_hosts");
+        let ssh = dir.path().join("known_hosts");
+        let other = dir.path().join("custom_hosts");
+        std::fs::write(&hng, "192.168.1.10 ssh-ed25519 AAAA1\n").unwrap();
+        std::fs::write(&ssh, "").unwrap();
+        std::fs::write(&other, "192.168.1.10 ssh-ed25519 AAAA2\n").unwrap();
+
+        // Empty sibling is ignored.
+        assert_eq!(sibling_known_hosts(&hng), None);
+        // Non-empty sibling resolves both ways.
+        std::fs::write(&ssh, "192.168.1.11 ssh-ed25519 AAAA3\n").unwrap();
+        assert_eq!(sibling_known_hosts(&hng), Some(ssh.clone()));
+        assert_eq!(sibling_known_hosts(&ssh), Some(hng));
+        // Unrelated filename returns None.
+        assert_eq!(sibling_known_hosts(&other), None);
+    }
+
+    #[test]
+    fn pinned_keys_in_subnet_collects_private_same_slash24_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("known_hosts");
+        std::fs::write(
+            &path,
+            "# comment\n\
+             @revoked 192.168.1.128 ssh-ed25519 AAAAREVOKED\n\
+             @cert-authority 192.168.1.128 ssh-ed25519 AAAACA\n\
+             192.168.1.127 ssh-ed25519 AAAASELF\n\
+             192.168.1.128 ssh-ed25519 AAAAMATCH1 user@hub\n\
+             [192.168.1.129]:22 ssh-rsa AAAAMATCH2\n\
+             [192.168.1.130]:2222 ssh-ed25519 AAAAMATCH3\n\
+             192.168.1.128 ssh-ed25519 AAAAMATCH1 dup\n\
+             192.168.2.128 ssh-ed25519 AAAAOTHERSUBNET\n\
+             10.0.0.1 ssh-ed25519 AAAATEN\n\
+             127.0.0.1 ssh-ed25519 AAAALOOP\n\
+             8.8.8.8 ssh-ed25519 AAAAPUB\n",
+        )
+        .unwrap();
+        let keys = pinned_keys_in_subnet(&path, std::net::Ipv4Addr::new(192, 168, 1, 127));
+        assert_eq!(
+            keys,
+            vec![
+                "ssh-ed25519 AAAAMATCH1",
+                "ssh-rsa AAAAMATCH2",
+                "ssh-ed25519 AAAAMATCH3",
+            ]
+        );
+        assert!(pinned_keys_in_subnet(&path, std::net::Ipv4Addr::new(127, 0, 0, 1)).is_empty());
+        assert!(pinned_keys_in_subnet(&path, std::net::Ipv4Addr::new(8, 8, 8, 8)).is_empty());
+    }
+
+    #[test]
+    fn connect_trusted_or_relocated_uses_sibling_known_hosts() {
+        let host_key = key(21);
+        let client = key(22);
+        let (port, _) = start(host_key.clone(), &client);
+        let dir = tempfile::tempdir().unwrap();
+        let id = dir.path().join("id");
+        client.write_openssh_file(&id, LineEnding::LF).unwrap();
+        let primary = dir.path().join("harmony_ng_known_hosts");
+        let sibling = dir.path().join("known_hosts");
+        let other_line = format!(
+            "192.168.1.200 {}\n",
+            key(23).public_key().to_openssh().unwrap()
+        );
+        let right_line = format!(
+            "[127.0.0.1]:{port} {}\n",
+            host_key.public_key().to_openssh().unwrap()
+        );
+        std::fs::write(&primary, &other_line).unwrap();
+        std::fs::write(&sibling, &right_line).unwrap();
+
+        let session = Session::connect_trusted_or_relocated_on(&localhost(), port, &id, &primary)
+            .expect("sibling known_hosts should satisfy trust");
+        drop(session);
+        assert_eq!(std::fs::read_to_string(&primary).unwrap(), other_line);
+    }
+
+    #[test]
+    fn connect_trusted_or_relocated_aborts_on_primary_host_key_changed() {
+        let host_key = key(31);
+        let wrong_key = key(32);
+        let client = key(33);
+        let (port, _) = start(host_key.clone(), &client);
+        let dir = tempfile::tempdir().unwrap();
+        let id = dir.path().join("id");
+        client.write_openssh_file(&id, LineEnding::LF).unwrap();
+        let primary = dir.path().join("harmony_ng_known_hosts");
+        let sibling = dir.path().join("known_hosts");
+        std::fs::write(
+            &primary,
+            format!(
+                "[127.0.0.1]:{port} {}\n",
+                wrong_key.public_key().to_openssh().unwrap()
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            &sibling,
+            format!(
+                "[127.0.0.1]:{port} {}\n",
+                host_key.public_key().to_openssh().unwrap()
+            ),
+        )
+        .unwrap();
+
+        let err = match Session::connect_trusted_or_relocated_on(&localhost(), port, &id, &primary)
+        {
+            Ok(_) => panic!("primary host key mismatch must abort immediately"),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, SshError::HostKeyChanged { ref path, .. } if path == &primary),
+            "expected HostKeyChanged on primary, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn connect_with_pinned_keys_matches_second_key_and_rejects_unknown() {
+        let host_key = key(41);
+        let wrong_key = key(42);
+        let client = key(43);
+        let (port, _) = start(host_key.clone(), &client);
+        let dir = tempfile::tempdir().unwrap();
+        let id = dir.path().join("id");
+        client.write_openssh_file(&id, LineEnding::LF).unwrap();
+        let orig_path = dir.path().join("harmony_ng_known_hosts");
+        let wrong_entry = wrong_key.public_key().to_openssh().unwrap();
+        let right_entry = host_key.public_key().to_openssh().unwrap();
+
+        let primary_err = SshError::KnownHostsFile {
+            path: orig_path.clone(),
+            reason: "no matching trusted host key".into(),
+        };
+        let session = Session::connect_with_pinned_keys(
+            &localhost(),
+            port,
+            &id,
+            &[wrong_entry.clone(), right_entry],
+            primary_err,
+        )
+        .expect("should match second candidate key");
+        drop(session);
+
+        let primary_err = SshError::KnownHostsFile {
+            path: orig_path.clone(),
+            reason: "no matching trusted host key".into(),
+        };
+        let err = match Session::connect_with_pinned_keys(
+            &localhost(),
+            port,
+            &id,
+            &[wrong_entry],
+            primary_err,
+        ) {
+            Ok(_) => panic!("unknown key must be rejected"),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, SshError::KnownHostsFile { ref path, .. } if path == &orig_path),
+            "expected original KnownHostsFile error, got {err:?}"
+        );
     }
 }

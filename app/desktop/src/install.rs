@@ -473,7 +473,18 @@ impl SshSetup {
             let session = if host.as_str() == "192.168.7.1" {
                 ssh::Session::connect_usb_hub(&self.key, &self.known_hosts)?
             } else {
-                ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?
+                #[cfg(factory_install)]
+                {
+                    ssh::Session::connect_trusted_or_relocated(
+                        host,
+                        &self.key,
+                        &self.known_hosts,
+                    )?
+                }
+                #[cfg(not(factory_install))]
+                {
+                    ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?
+                }
             };
             self.confirm_files()?;
             Ok(session)
@@ -539,8 +550,15 @@ impl SshSetup {
                     })
                 };
                 unchanged()?;
-                let hosts = relocated.unwrap_or(self.known_hosts.as_path());
-                let session = ssh::Session::connect_trusted(host, &self.key, hosts)?;
+                let session = if let Some(pin) = relocated {
+                    ssh::Session::connect_trusted(host, &self.key, pin)?
+                } else {
+                    ssh::Session::connect_trusted_or_relocated(
+                        host,
+                        &self.key,
+                        &self.known_hosts,
+                    )?
+                };
                 unchanged()?;
                 Ok(session)
             } else if let Some(pin) = relocated {
@@ -1066,7 +1084,14 @@ fn switch_system(
         other => other.map_err(|e| system_stop(&e))?,
     };
     drop(session);
-    let pinned_keys = ssh::pinned_keys_for_host(&setup.known_hosts, &target.address);
+    let mut pinned_keys = ssh::pinned_keys_for_host(&setup.known_hosts, &target.address);
+    if let Some(sibling) = ssh::sibling_known_hosts(&setup.known_hosts) {
+        for key in ssh::pinned_keys_for_host(&sibling, &target.address) {
+            if !pinned_keys.contains(&key) {
+                pinned_keys.push(key);
+            }
+        }
+    }
     let orig_ip = target.address.parse::<std::net::Ipv4Addr>().ok();
     let mut attempts = 0u32;
     let mut found_relocated: Option<(String, std::sync::Arc<tempfile::NamedTempFile>)> = None;

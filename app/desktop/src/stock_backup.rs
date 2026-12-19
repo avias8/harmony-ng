@@ -425,8 +425,9 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
     #[cfg(factory_install)]
     let mut session = if selection.revision.is_some() {
         let (private, trusted_file) = selection.owner_paths()?;
-        let session = ssh::Session::connect_trusted(&host, &private, trusted_file.as_path())
-            .map_err(|e| access_problem(&e))?;
+        let session =
+            ssh::Session::connect_trusted_or_relocated(&host, &private, trusted_file.as_path())
+                .map_err(|e| access_problem(&e))?;
         selection.owner_paths()?;
         session
     } else {
