@@ -4,9 +4,7 @@
 //! macOS Internet Sharing use the same range. The registry ties a BSD name to its USB device.
 //! Nothing here opens a device, sends a packet or changes a setting.
 
-use std::collections::BTreeMap;
 use std::ffi::{c_char, CStr};
-use std::net::Ipv4Addr;
 
 use core_foundation::base::{kCFAllocatorDefault, CFAllocatorRef, CFType, CFTypeRef, TCFType as _};
 use core_foundation::dictionary::{CFDictionaryRef, CFMutableDictionaryRef};
@@ -84,13 +82,23 @@ impl Drop for Object {
 }
 
 /// The USB device behind a BSD interface; `None` for built-in and virtual interfaces.
-fn usb_ids_of(name: &CStr) -> Option<(u16, u16)> {
+fn usb_device(name: &CStr) -> Option<Object> {
     let matching = unsafe { IOBSDNameMatching(0, 0, name.as_ptr()) };
     if matching.is_null() {
         return None;
     }
-    Object::new(unsafe { IOServiceGetMatchingService(0, matching.cast_const()) })?
-        .usb_ids(SEARCH_PARENTS)
+    Object::new(unsafe { IOServiceGetMatchingService(0, matching.cast_const()) })
+}
+
+fn usb_ids_of(name: &CStr) -> Option<(u16, u16)> {
+    usb_device(name)?.usb_ids(SEARCH_PARENTS)
+}
+
+pub(super) fn hub_device(name: &CStr) -> bool {
+    usb_device(name).is_some_and(|device| {
+        device.usb_ids(SEARCH_PARENTS) == Some((VENDOR_ID, 0xc129))
+            && device.number("bInterfaceNumber", SEARCH_PARENTS) == Some(1)
+    })
 }
 
 /// How many USB network gadgets are attached, with or without a network interface. Logitech's
@@ -120,55 +128,9 @@ pub(super) fn gadget_devices() -> Option<usize> {
 
 /// Every network interface with its IPv4 addresses and the USB device behind it.
 pub(super) fn interfaces() -> Option<Vec<NetInterface>> {
-    struct Guard(*mut libc::ifaddrs);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            unsafe { libc::freeifaddrs(self.0) };
-        }
-    }
-    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
-    if unsafe { libc::getifaddrs(&mut head) } != 0 {
-        return None;
-    }
-    let _guard = Guard(head);
-
-    let mut found: BTreeMap<String, NetInterface> = BTreeMap::new();
-    let mut next = head;
-    while !next.is_null() {
-        let entry = unsafe { &*next };
-        next = entry.ifa_next;
-        if entry.ifa_name.is_null() {
-            continue;
-        }
-        let raw_name = unsafe { CStr::from_ptr(entry.ifa_name) };
-        let Ok(name) = raw_name.to_str() else {
-            continue;
-        };
-        let interface = found
-            .entry(name.to_owned())
-            .or_insert_with(|| NetInterface {
-                name: name.to_owned(),
-                index: unsafe { libc::if_nametoindex(entry.ifa_name) },
-                up: entry.ifa_flags & (libc::IFF_UP as u32) != 0,
-                addresses: Vec::new(),
-                remote_usb: usb_ids_of(raw_name).is_some_and(|ids| RNDIS_VID_PIDS.contains(&ids)),
-            });
-        if let Some(address) = ipv4(entry.ifa_addr) {
-            let mask = ipv4(entry.ifa_netmask).map_or(u32::MAX, u32::from);
-            interface
-                .addresses
-                .push((address, mask.leading_ones() as u8));
-        }
-    }
-    Some(found.into_values().collect())
-}
-
-fn ipv4(address: *const libc::sockaddr) -> Option<Ipv4Addr> {
-    if address.is_null() || i32::from(unsafe { (*address).sa_family }) != libc::AF_INET {
-        return None;
-    }
-    let address = unsafe { &*address.cast::<libc::sockaddr_in>() };
-    Some(Ipv4Addr::from(u32::from_be(address.sin_addr.s_addr)))
+    super::usb_net::unix::interfaces(|name| {
+        usb_ids_of(name).is_some_and(|ids| RNDIS_VID_PIDS.contains(&ids))
+    })
 }
 
 #[cfg(test)]

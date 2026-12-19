@@ -21,22 +21,28 @@ use crate::usb::device::VENDOR_ID;
 #[cfg(target_os = "linux")]
 use crate::usb::UsbError;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) mod unix;
+
 pub const HUB_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 7, 1);
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(super) const HUB_PC: Ipv4Addr = Ipv4Addr::new(192, 168, 7, 2);
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub fn hub_adapter() -> Option<(u32, [u8; 6])> {
+    #[cfg(windows)]
     let link = super::usb_windows::hub_link()?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let link = unix::hub_link()?;
     (udp_route_local_ip(HUB_IP, 22) == Some(HUB_PC)).then_some(link)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(crate) fn hub_socket() -> Result<(TcpStream, [u8; 6]), &'static str> {
     hub_port(22)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(crate) fn hub_port(port: u16) -> Result<(TcpStream, [u8; 6]), &'static str> {
     let (index, mac) =
         hub_adapter().ok_or("Connect one Harmony Hub by USB and check its USB network adapter.")?;

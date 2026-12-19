@@ -161,14 +161,14 @@ pub trait Remote {
 
 /// USB addresses are shared by all Hubs. Read a candidate key over the
 /// physical link without authenticating. Only the owner can approve a pin.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[derive(Clone)]
 pub struct UsbIdentity {
     key: keys::PublicKey,
     mac: [u8; 6],
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 impl UsbIdentity {
     pub fn read() -> Option<Self> {
         struct Observe(Arc<Mutex<Option<keys::PublicKey>>>);
@@ -291,7 +291,7 @@ impl Session {
 
     /// A Hub changes address when plugged in. Require the owner-confirmed public
     /// key and prove that the authenticated Hub owns this physical NCM adapter.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub fn connect_usb_hub(private_key: &Path, known_hosts: &Path) -> Result<Self, SshError> {
         use crate::remote::usb_net;
         let host = Host::parse(&usb_net::HUB_IP.to_string()).expect("USB IPv4");

@@ -22,9 +22,9 @@ use crate::usb::device::{self, Model};
 use crate::usb::frame::cmd;
 use crate::usb::UsbError;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod upgraded_usb;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use upgraded_usb::join;
 
 /// The file the settings are written to, and the status read from.

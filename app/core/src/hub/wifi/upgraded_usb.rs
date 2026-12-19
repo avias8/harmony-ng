@@ -52,7 +52,7 @@ fn result(code: u16, reply: &[u8]) -> Result<(), &'static str> {
 /// Called only after a user submits the network form. Keep the API socket
 /// open across the last owner-key check to rule out a USB swap. The Hub
 /// tests the network before committing it. Never retry a write automatically.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub fn join(
     unit: UnitId,
     credentials: &Credentials,
