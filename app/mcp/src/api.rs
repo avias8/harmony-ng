@@ -49,6 +49,13 @@ pub enum Operation {
         source: String,
         max_lines: usize,
     },
+    RemoteConfig {
+        slot: u8,
+        include_direct_buttons: bool,
+    },
+    BtRemoteMapping,
+    VirtualRemoteLayout,
+    BackupSummary,
 
     // Tier 2: Day-to-Day Controls (`--enable-controls` + per-Hub grant)
     Start {
@@ -109,6 +116,20 @@ pub enum Operation {
         mode: String,
         dry_run: bool,
     },
+    SetRfLayer {
+        slot: u8,
+        on: bool,
+        name: Option<String>,
+        dry_run: bool,
+    },
+    RemoteSleep {
+        slot: u8,
+        dry_run: bool,
+    },
+    ActivityTestSequence {
+        steps: Vec<Value>,
+        dry_run: bool,
+    },
 
     // Tier 3: Authoring & Maintenance (`--enable-admin` + `hub.admin`)
     SaveActivity {
@@ -154,6 +175,25 @@ pub enum Operation {
     UpdateCheck {
         dry_run: bool,
     },
+    SaveRemoteConfig {
+        slot: u8,
+        settings: Option<Value>,
+        direct_buttons: Option<Value>,
+        dry_run: bool,
+    },
+    SaveBtRemoteMapping {
+        mapping: Value,
+        dry_run: bool,
+    },
+    SaveVirtualRemoteLayout {
+        layouts: Value,
+        dry_run: bool,
+    },
+    CommandsBatch {
+        device_id: String,
+        commands: Vec<Value>,
+        dry_run: bool,
+    },
 }
 
 impl Operation {
@@ -169,7 +209,11 @@ impl Operation {
             | Operation::RemoteMapping { .. }
             | Operation::SleepTimer
             | Operation::Health
-            | Operation::Logs { .. } => None,
+            | Operation::Logs { .. }
+            | Operation::RemoteConfig { .. }
+            | Operation::BtRemoteMapping
+            | Operation::VirtualRemoteLayout
+            | Operation::BackupSummary => None,
             Operation::Start { .. }
             | Operation::PowerOff { .. }
             | Operation::SendCommand { .. }
@@ -180,7 +224,10 @@ impl Operation {
             | Operation::ActivityHelp { .. }
             | Operation::ActivityCancel { .. }
             | Operation::RemoteSync { .. }
-            | Operation::SetLed { .. } => Some("control"),
+            | Operation::SetLed { .. }
+            | Operation::SetRfLayer { .. }
+            | Operation::RemoteSleep { .. }
+            | Operation::ActivityTestSequence { .. } => Some("control"),
             Operation::SaveActivity { .. }
             | Operation::DeleteActivity { .. }
             | Operation::SaveDevice { .. }
@@ -189,7 +236,11 @@ impl Operation {
             | Operation::DeleteCommand { .. }
             | Operation::SaveRemoteMapping { .. }
             | Operation::PluginManage { .. }
-            | Operation::UpdateCheck { .. } => Some("admin"),
+            | Operation::UpdateCheck { .. }
+            | Operation::SaveRemoteConfig { .. }
+            | Operation::SaveBtRemoteMapping { .. }
+            | Operation::SaveVirtualRemoteLayout { .. }
+            | Operation::CommandsBatch { .. } => Some("admin"),
         }
     }
 }
@@ -594,11 +645,34 @@ pub(crate) fn authorize(hub: &Hub, op: &Operation) -> Result<(), ToolError> {
         Operation::SendCommand { device_id, .. } if !hub.can_send_command(device_id) => {
             Err(not_approved("sending commands to this device"))
         }
-        Operation::ActivityKey { .. } | Operation::Favorite { .. } if !hub.can_activity_key() => {
-            Err(not_approved("remote keys or favorites"))
+        Operation::ActivityKey { .. }
+        | Operation::Favorite { .. }
+        | Operation::SetRfLayer { .. }
+            if !hub.can_activity_key() =>
+        {
+            Err(not_approved("remote keys, layers, or favorites"))
         }
         Operation::DevicePower { device_id, .. } if !hub.can_device_power(device_id) => {
             Err(not_approved("powering this device"))
+        }
+        Operation::ActivityTestSequence { steps, .. } => {
+            if !hub.commands && !hub.daily_controls {
+                return Err(not_approved("running test sequences"));
+            }
+            for step in steps {
+                if let Some(did) = step
+                    .get("deviceId")
+                    .or_else(|| step.get("device_id"))
+                    .and_then(id)
+                {
+                    if !hub.can_send_command(&did) {
+                        return Err(not_approved(
+                            "sending commands to a device in this sequence",
+                        ));
+                    }
+                }
+            }
+            Ok(())
         }
         Operation::SleepTimerSet { .. } if !hub.can_sleep_timer() => {
             Err(not_approved("setting the sleep timer"))
@@ -606,9 +680,10 @@ pub(crate) fn authorize(hub: &Hub, op: &Operation) -> Result<(), ToolError> {
         Operation::ActivityHelp { .. }
         | Operation::ActivityCancel { .. }
         | Operation::RemoteSync { .. }
+        | Operation::RemoteSleep { .. }
             if !hub.can_remote_sync() =>
         {
-            Err(not_approved("sync, help, or cancel controls"))
+            Err(not_approved("sync, sleep, help, or cancel controls"))
         }
         Operation::SetLed { .. } if !hub.can_set_led() => Err(not_approved("changing the Hub LED")),
         Operation::SaveActivity { .. }
@@ -620,6 +695,10 @@ pub(crate) fn authorize(hub: &Hub, op: &Operation) -> Result<(), ToolError> {
         | Operation::SaveRemoteMapping { .. }
         | Operation::PluginManage { .. }
         | Operation::UpdateCheck { .. }
+        | Operation::SaveRemoteConfig { .. }
+        | Operation::SaveBtRemoteMapping { .. }
+        | Operation::SaveVirtualRemoteLayout { .. }
+        | Operation::CommandsBatch { .. }
             if !hub.can_admin() =>
         {
             Err(not_approved("admin authoring or maintenance"))
@@ -2320,6 +2399,453 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 "ota_installable": resp["ota_installable"].as_bool(),
                 "channel": text(&resp["channel"]),
                 "message": text_cap(&resp["message"], 200),
+            }))
+        }
+
+        // ----------------------------------------------------------- Gap-Closure Reads
+        Operation::RemoteConfig {
+            slot,
+            include_direct_buttons,
+        } => {
+            let slot = valid_slot(slot)?;
+            let cfg = api.get(&format!("/api/rf/remote-config?slot={slot}"))?;
+            let mut out = json!({
+                "slot": slot,
+                "model": text(&cfg["model"]),
+                "has_screen": cfg["has_screen"].as_bool(),
+                "supports_ota": cfg["supports_ota"].as_bool(),
+                "in_sync": cfg["in_sync"].as_bool(),
+                "brightness": cfg["brightness"].as_u64(),
+                "timeout": cfg["timeout"].as_u64(),
+                "touch_enabled": cfg["touchEnabled"].as_bool().or_else(|| cfg["touch"].as_bool()),
+                "cap_buttons_enabled": cfg["capButtonsEnabled"].as_bool().or_else(|| cfg["cap_buttons"].as_bool()),
+                "gyro_enabled": cfg["gyroEnabled"].as_bool().or_else(|| cfg["gyro"].as_bool()),
+                "btn_backlight": cfg["btnBacklight"].as_u64().or_else(|| cfg["btn_backlight"].as_u64()),
+                "night_start": cfg["nightStart"].as_u64().or_else(|| cfg["night_start"].as_u64()),
+                "night_end": cfg["nightEnd"].as_u64().or_else(|| cfg["night_end"].as_u64()),
+                "confirm_activity": cfg["confirmActivity"].as_bool().or_else(|| cfg["confirm_act"].as_bool()),
+                "touch_sensitivity": cfg["touchSensitivity"].as_u64().or_else(|| cfg["touch_sensitivity"].as_u64()),
+                "language": text(&cfg["language"]),
+                "theme": text(&cfg["theme"]),
+                "layout": text(&cfg["layout"]),
+                "font_size": text(&cfg["fontSize"]).or_else(|| text(&cfg["font_size"])),
+                "numpad_enabled": cfg["numpadEnabled"].as_bool(),
+                "key_ack_enabled": cfg["keyAckEnabled"].as_bool().or_else(|| cfg["key_ack"].as_bool()),
+                "long_press_ms": cfg["longPressMs"].as_u64().or_else(|| cfg["long_press_ms"].as_u64()),
+                "double_press_ms": cfg["doublePressMs"].as_u64().or_else(|| cfg["double_press_ms"].as_u64()),
+                "physical_nav_enabled": cfg["physicalNavEnabled"].as_bool().or_else(|| cfg["physical_nav"].as_bool()),
+                "usb_eth": cfg["usbEth"].as_bool().or_else(|| cfg["usbeth"].as_bool()),
+            });
+            if include_direct_buttons {
+                if let Ok(db) = api.get(&format!("/api/rf/remote-direct-buttons?slot={slot}")) {
+                    out["direct_buttons"] = json!({
+                        "page1": db["page1"],
+                        "page2": db["page2"],
+                        "buttons": db["buttons"],
+                    });
+                }
+            }
+            Ok(out)
+        }
+        Operation::BtRemoteMapping => {
+            let map = api.get("/api/remote-mapping")?;
+            let remote_name = map.pointer("/remote/name").and_then(text);
+            let activities = map["activities"]
+                .as_object()
+                .map(|m| {
+                    let mut out = serde_json::Map::new();
+                    for (aid, body) in m.iter().take(64) {
+                        if let Some(caid) = text(&json!(aid)) {
+                            out.insert(caid, sanitize_binding_map(body));
+                        }
+                    }
+                    Value::Object(out)
+                })
+                .unwrap_or_else(|| json!({}));
+            // Omit remote.bdaddr strictly.
+            Ok(json!({
+                "remote_name": remote_name,
+                "activities": activities,
+            }))
+        }
+        Operation::VirtualRemoteLayout => {
+            let raw = api.get("/api/ui-remote-layout")?;
+            let layouts = raw.get("layouts").cloned().unwrap_or_else(|| {
+                if let Some(obj) = raw.as_object() {
+                    let mut clean = obj.clone();
+                    clean.remove("ok");
+                    Value::Object(clean)
+                } else {
+                    json!({})
+                }
+            });
+            Ok(json!({ "layouts": layouts }))
+        }
+        Operation::BackupSummary => {
+            let disk = api.get("/api/disk-space").ok();
+            let acts = api.get("/api/activities").ok();
+            let inv = api.get("/api/inventory").ok();
+            let plugins = api.get("/api/plugins").ok();
+            let rf = api.get("/api/rf/status").ok();
+            let bt = api.get("/api/bt-status").ok();
+
+            let mut device_types: std::collections::BTreeMap<String, usize> =
+                std::collections::BTreeMap::new();
+            let device_count = inv
+                .as_ref()
+                .and_then(|v| v["devices"].as_array())
+                .map(|arr| {
+                    for d in arr {
+                        let t = text(&d["type"]).unwrap_or_else(|| "Unknown".into());
+                        *device_types.entry(t).or_default() += 1;
+                    }
+                    arr.len()
+                });
+            let activity_count = acts
+                .as_ref()
+                .and_then(|v| v["activities"].as_array())
+                .map(Vec::len);
+            let plugin_count = plugins
+                .as_ref()
+                .and_then(|v| v["plugins"].as_array())
+                .map(Vec::len);
+            let remotes_summary = rf
+                .as_ref()
+                .and_then(|v| v["slots"].as_array())
+                .map(|slots| {
+                    slots
+                        .iter()
+                        .filter(|r| {
+                            r["active"] == true
+                                || !matches!(r["model"].as_str(), None | Some("" | "unknown"))
+                        })
+                        .map(|r| {
+                            json!({
+                                "slot": r["slot"].as_u64(),
+                                "model": text(&r["model_name"]).or_else(|| text(&r["model"])),
+                                "in_sync": r["in_sync"].as_bool(),
+                                "sync_pending": r["sync_pending"].as_bool(),
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                });
+            Ok(json!({
+                "verified": true,
+                "name": text(&status["hub_name"]),
+                "version": text(&status["version"]),
+                "config_size": {
+                    "devices_bytes": status["devicesBytes"].as_u64(),
+                    "config_max_bytes": status["configMaxBytes"].as_u64(),
+                },
+                "storage": disk.map(|d| json!({
+                    "total_kb": d["total_kb"].as_u64(),
+                    "free_kb": d["free_kb"].as_u64(),
+                    "used_kb": d["used_kb"].as_u64(),
+                    "percent_free": d["percent_free"].as_u64(),
+                    "cache_total_kb": d["cache_total_kb"].as_u64(),
+                    "cache_free_kb": d["cache_free_kb"].as_u64(),
+                    "cache_percent_free": d["cache_percent_free"].as_u64(),
+                })),
+                "counts": {
+                    "activities": activity_count,
+                    "devices": device_count,
+                    "devices_by_type": device_types,
+                    "plugins": plugin_count,
+                    "bt_known_hosts": bt.and_then(|b| b["hosts"].as_array().map(Vec::len)),
+                },
+                "remotes": remotes_summary,
+                "note": "Redacted summary only. Full backup bundles contain Wi-Fi, MQTT, HTTP, and Bluetooth keys and are exported only in the Hub web UI or Setup app."
+            }))
+        }
+
+        // ----------------------------------------------------------- Gap-Closure Controls
+        Operation::SetRfLayer {
+            slot,
+            on,
+            name,
+            dry_run,
+        } => {
+            let slot = valid_slot(slot)?;
+            if let Some(n) = &name {
+                if n.is_empty()
+                    || n.len() > 23
+                    || !n
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                    || n.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return Err(invalid_input(
+                        "layer name must be 1..23 chars of A-Z, a-z, 0-9, _ or - (and not digits only).",
+                    ));
+                }
+            }
+            if dry_run {
+                let current = api.get("/api/rf/layer").ok().and_then(|l| {
+                    l["slots"]
+                        .as_array()?
+                        .iter()
+                        .find(|s| s["slot"].as_u64() == Some(u64::from(slot)))
+                        .cloned()
+                });
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "slot": slot,
+                    "on": on,
+                    "name": name,
+                    "current": current.map(|s| json!({
+                        "on": s["on"].as_bool(),
+                        "activity": id(&s["activity"]),
+                        "name": text(&s["name"]),
+                    })),
+                }));
+            }
+            let mut body = json!({"slot": slot, "on": if on { 1 } else { 0 }});
+            if let Some(n) = &name {
+                body["name"] = json!(n);
+            }
+            let resp = api.post("/api/rf/layer", body)?;
+            let slot_state = resp["slots"].as_array().and_then(|arr| {
+                arr.iter()
+                    .find(|s| s["slot"].as_u64() == Some(u64::from(slot)))
+                    .map(|s| {
+                        json!({
+                            "slot": slot,
+                            "on": s["on"].as_bool(),
+                            "activity": id(&s["activity"]),
+                            "name": text(&s["name"]),
+                        })
+                    })
+            });
+            Ok(json!({
+                "sent": true,
+                "ok": resp["ok"].as_bool().unwrap_or(true),
+                "slot_state": slot_state,
+            }))
+        }
+        Operation::RemoteSleep { slot, dry_run } => {
+            if slot > 6 {
+                return Err(invalid_input("slot must be 0 (all remotes) or 1..6."));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "slot": slot,
+                    "target": if slot == 0 { "all_remotes" } else { "single_slot" },
+                }));
+            }
+            let resp = api.post(&format!("/api/rf/sleep?slot={slot}"), json!({}))?;
+            Ok(json!({
+                "sent": true,
+                "ok": resp["ok"].as_bool().unwrap_or(true),
+                "slot": resp["slot"].as_u64().unwrap_or(u64::from(slot)),
+                "dispatched": resp["sent"].as_u64(),
+                "status": text(&resp["status"]),
+            }))
+        }
+        Operation::ActivityTestSequence { steps, dry_run } => {
+            if steps.is_empty() {
+                return Err(invalid_input("steps must contain at least 1 step."));
+            }
+            if steps.len() > 64 {
+                return Err(invalid_input("steps cannot exceed 64 entries."));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "step_count": steps.len(),
+                    "steps": sanitize_sequence(&Value::Array(steps)),
+                }));
+            }
+            let resp = api.post("/api/activity-test-sequence", json!({"steps": steps}))?;
+            Ok(json!({
+                "sent": true,
+                "ok": resp["ok"].as_bool().unwrap_or(true),
+                "executed": resp["executed"].as_u64(),
+            }))
+        }
+
+        // ----------------------------------------------------------- Gap-Closure Admin
+        Operation::SaveRemoteConfig {
+            slot,
+            settings,
+            direct_buttons,
+            dry_run,
+        } => {
+            let slot = valid_slot(slot)?;
+            if settings.is_none() && direct_buttons.is_none() {
+                return Err(invalid_input(
+                    "Provide settings and/or direct_buttons to update.",
+                ));
+            }
+            let mut merged_out = None;
+            let mut changed_keys = Vec::new();
+            if let Some(patch) = settings {
+                let patch_obj = patch
+                    .as_object()
+                    .ok_or_else(|| invalid_input("settings must be a JSON object."))?;
+                // Read-merge-write so omitted settings are preserved instead of reset to defaults.
+                let current = api.get(&format!("/api/rf/remote-config?slot={slot}"))?;
+                let mut merged = serde_json::Map::new();
+                for key in [
+                    "brightness",
+                    "timeout",
+                    "touchEnabled",
+                    "capButtonsEnabled",
+                    "gyroEnabled",
+                    "btnBacklight",
+                    "nightStart",
+                    "nightEnd",
+                    "navToggleKey",
+                    "navToggleMode",
+                    "confirmActivity",
+                    "touchSensitivity",
+                    "usbEth",
+                    "noScreen",
+                    "debugLogging",
+                    "language",
+                    "theme",
+                    "layout",
+                    "physicalNavEnabled",
+                    "fontSize",
+                    "numpadEnabled",
+                    "keyAckEnabled",
+                    "longPressMs",
+                    "doublePressMs",
+                ] {
+                    if let Some(v) = current.get(key) {
+                        merged.insert(key.to_string(), v.clone());
+                    }
+                }
+                for (k, v) in patch_obj {
+                    changed_keys.push(k.clone());
+                    merged.insert(k.clone(), v.clone());
+                }
+                merged_out = Some(Value::Object(merged));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "slot": slot,
+                    "changed_settings": changed_keys,
+                    "has_direct_buttons": direct_buttons.is_some(),
+                }));
+            }
+            let mut status_out = None;
+            if let Some(merged) = merged_out {
+                let r = api.post(&format!("/api/rf/remote-config?slot={slot}"), merged)?;
+                status_out = text(&r["status"]);
+            }
+            let mut direct_saved = false;
+            if let Some(db) = direct_buttons {
+                if !db.is_object() {
+                    return Err(invalid_input("direct_buttons must be a JSON object."));
+                }
+                let r = api.post(&format!("/api/rf/remote-direct-buttons?slot={slot}"), db)?;
+                direct_saved = r["ok"].as_bool().unwrap_or(true);
+            }
+            Ok(json!({
+                "saved": true,
+                "slot": slot,
+                "changed_settings": changed_keys,
+                "status": status_out,
+                "direct_buttons_saved": direct_saved,
+            }))
+        }
+        Operation::SaveBtRemoteMapping { mapping, dry_run } => {
+            if !mapping.is_object() {
+                return Err(invalid_input("mapping must be a JSON object."));
+            }
+            if let Some(secret_key) = contains_secret_key(&mapping) {
+                return Err(invalid_input(format!(
+                    "Field \"{secret_key}\" is not permitted over MCP."
+                )));
+            }
+            if mapping.pointer("/remote/bdaddr").is_some() || mapping.get("bdaddr").is_some() {
+                return Err(invalid_input("Modifying bdaddr is not permitted over MCP."));
+            }
+            let size = mapping.to_string().len();
+            if size >= MAX_MAPPING_BYTES {
+                return Err(invalid_input(format!(
+                    "mapping exceeds the Hub's {MAX_MAPPING_BYTES}-byte limit ({size} bytes)."
+                )));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "byte_size": size,
+                }));
+            }
+            let resp = api.post("/api/remote-mapping-save", mapping)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "byte_size": size,
+            }))
+        }
+        Operation::SaveVirtualRemoteLayout { layouts, dry_run } => {
+            if !layouts.is_object() {
+                return Err(invalid_input("layouts must be a JSON object."));
+            }
+            let size = layouts.to_string().len();
+            if size >= MAX_MAPPING_BYTES {
+                return Err(invalid_input(format!(
+                    "layouts exceeds the Hub's {MAX_MAPPING_BYTES}-byte limit ({size} bytes)."
+                )));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "byte_size": size,
+                }));
+            }
+            let resp = api.post("/api/ui-remote-layout", layouts)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "byte_size": size,
+            }))
+        }
+        Operation::CommandsBatch {
+            device_id,
+            commands,
+            dry_run,
+        } => {
+            if !valid_device_id(&device_id) {
+                return Err(invalid_input("device_id contains invalid characters."));
+            }
+            if commands.is_empty() {
+                return Err(invalid_input("commands must contain at least 1 entry."));
+            }
+            if let Some(secret_key) = contains_secret_key(&Value::Array(commands.clone())) {
+                return Err(invalid_input(format!(
+                    "Field \"{secret_key}\" is not permitted over MCP."
+                )));
+            }
+            let body = json!({"deviceId": device_id, "commands": commands});
+            let size = body.to_string().len();
+            if size > 65_536 {
+                return Err(invalid_input(format!(
+                    "batch body exceeds the Hub's 64 KB limit ({size} bytes); split into smaller batches."
+                )));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "device_id": device_id,
+                    "command_count": commands.len(),
+                    "byte_size": size,
+                }));
+            }
+            let resp = api.post("/api/commands-batch", body)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "device_id": device_id,
+                "count": resp["count"].as_u64(),
             }))
         }
     }

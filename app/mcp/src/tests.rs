@@ -352,6 +352,16 @@ impl Api for Fake {
             "/api/logs?source=daemon" => {
                 json!({"ok":true,"source":"daemon","logs":"line1 ok\nAuthorization: Bearer SECRET123\npassword=SECRET456\ntoken=SECRET789\nline5 ok"})
             }
+            "/api/rf/remote-config?slot=1" => {
+                json!({"slot":1,"model":"elite","has_screen":true,"supports_ota":true,"in_sync":true,"brightness":2,"timeout":60,"gyroEnabled":true,"touchEnabled":true,"theme":"dark","layout":"grid","fontSize":"large","numpadEnabled":true,"keyAckEnabled":true,"longPressMs":500,"doublePressMs":280})
+            }
+            "/api/rf/remote-direct-buttons?slot=1" => {
+                json!({"page1":["8"],"page2":[],"buttons":{}})
+            }
+            "/api/remote-mapping" => {
+                json!({"ok":true,"remote":{"name":"Homatics B25","bdaddr":"SECRET"},"activities":{"12":{"Select":{"action":"device_cmd","deviceId":"8","command":"Select"}}}})
+            }
+            "/api/ui-remote-layout" => json!({"ok":true,"layouts":{"8":{"rows":[]}}}),
             other => panic!("unexpected endpoint {other}"),
         })
     }
@@ -869,13 +879,25 @@ fn audit_log_appends_jsonl_entries() {
 fn resources_and_prompts_metadata_and_parsing() {
     let cfg = config(false);
     let list = resources::list_resources(&cfg);
-    // 1 harmony://hubs + 6 per hub * 2 hubs = 13
-    assert_eq!(list.resources.len(), 13);
+    // 1 harmony://hubs + 8 per hub * 2 hubs = 17
+    assert_eq!(list.resources.len(), 17);
     assert_eq!(
         resources::list_resource_templates()
             .resource_templates
             .len(),
-        8
+        10
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/backup-summary").unwrap(),
+        resources::Target::BackupSummary {
+            alias: "lab".into(),
+        }
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/events").unwrap(),
+        resources::Target::Events {
+            alias: "lab".into(),
+        }
     );
     assert_eq!(
         resources::parse_uri("harmony://hubs").unwrap(),
@@ -1290,4 +1312,178 @@ fn errors_are_structured() {
         ToolError::new(Code::Conflict, "x").to_json()["error"]["retryable"],
         false
     );
+}
+
+#[test]
+fn gap_closure_reads_controls_admin_and_redaction() {
+    let cfg = daily_config(true, true);
+    let hub = cfg.hub("lab").unwrap();
+    let fake = Fake::new();
+
+    // Reads
+    let rcfg = api::execute(
+        hub,
+        &fake,
+        Operation::RemoteConfig {
+            slot: 1,
+            include_direct_buttons: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(rcfg["brightness"], 2);
+    assert_eq!(rcfg["direct_buttons"]["page1"], json!(["8"]));
+
+    let bt_map = api::execute(hub, &fake, Operation::BtRemoteMapping)
+        .unwrap()
+        .to_string();
+    assert!(!bt_map.contains("SECRET") && !bt_map.contains("bdaddr"));
+
+    let vlayout = api::execute(hub, &fake, Operation::VirtualRemoteLayout).unwrap();
+    assert!(vlayout["layouts"]["8"].is_object());
+
+    let backup = api::execute(hub, &fake, Operation::BackupSummary).unwrap();
+    assert_eq!(backup["counts"]["activities"], 2);
+    assert_eq!(backup["counts"]["devices"], 1);
+    assert!(!backup.to_string().contains("SECRET"));
+
+    // Controls
+    api::execute(
+        hub,
+        &fake,
+        Operation::SetRfLayer {
+            slot: 1,
+            on: true,
+            name: Some("amp".into()),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::RemoteSleep {
+            slot: 0,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::ActivityTestSequence {
+            steps: vec![json!({"type":"Command","deviceId":"8","command":"Mute"})],
+            dry_run: false,
+        },
+    )
+    .unwrap();
+
+    // Admin: SaveRemoteConfig must merge with current config so omitted keys survive
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveRemoteConfig {
+            slot: 1,
+            settings: Some(json!({"brightness": 3})),
+            direct_buttons: Some(json!({"page1":["8"]})),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    {
+        let calls = fake.calls.borrow();
+        let merged = calls
+            .iter()
+            .find(|(_, p, _)| p == "/api/rf/remote-config?slot=1")
+            .map(|(_, _, b)| b.clone())
+            .unwrap();
+        assert_eq!(merged["brightness"], 3);
+        assert_eq!(merged["timeout"], 60);
+        assert_eq!(merged["gyroEnabled"], true);
+    }
+
+    // SaveBtRemoteMapping rejects bdaddr edits
+    let err = api::execute(
+        hub,
+        &fake,
+        Operation::SaveBtRemoteMapping {
+            mapping: json!({"remote":{"bdaddr":"AA:BB:CC:DD:EE:FF"},"activities":{}}),
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Code::InvalidInput);
+
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveBtRemoteMapping {
+            mapping: json!({"activities":{}}),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveVirtualRemoteLayout {
+            layouts: json!({"8":{}}),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::CommandsBatch {
+            device_id: "8".into(),
+            commands: vec![json!({"name":"Mute","raw":"0000"})],
+            dry_run: false,
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn websocket_event_capture_sanitizes_frames() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: dummy\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
+        let ev1 =
+            json!({"type":"activity_state","activity":"12","token":"SECRET","bdaddr":"SECRET"})
+                .to_string();
+        let ev2 = json!({"type":"button","button":"VolumeUp","raw":"0000 SECRET"}).to_string();
+        for ev in [ev1, ev2] {
+            let b = ev.as_bytes();
+            let mut frame = vec![0x81u8, b.len() as u8];
+            frame.extend_from_slice(b);
+            let _ = stream.write_all(&frame);
+        }
+        let _ = stream.write_all(&[0x88, 0x00]);
+        let _ = stream.flush();
+    });
+    let raw = crate::events::read_ws_events(addr, None, Duration::from_secs(2), 10).unwrap();
+    assert_eq!(raw.len(), 2);
+    let clean: Vec<Value> = raw.iter().map(crate::events::sanitize_event).collect();
+    let store = crate::events::EventStore::new();
+    for ev in clean {
+        store.push("lab", ev);
+    }
+    let all = store.recent("lab", &[], 10);
+    assert_eq!(all.len(), 2);
+    assert!(!json!(all).to_string().contains("SECRET"));
+    let buttons = store.recent("lab", &["button".into()], 10);
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0]["button"], "VolumeUp");
 }

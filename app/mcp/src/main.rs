@@ -2,6 +2,7 @@
 mod api;
 mod audit;
 mod error;
+mod events;
 mod http;
 mod identity;
 mod init;

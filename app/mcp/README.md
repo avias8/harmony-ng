@@ -42,9 +42,9 @@ hng-mcp --version
 - `--http [ADDR]` — serves MCP Streamable HTTP at `http://ADDR/mcp` (default `127.0.0.1:8790`).
 - `--allow-lan` — allows binding a private LAN address; requires `HNG_MCP_HTTP_TOKEN` (32+ printable ASCII chars).
 
-## Tools (34 total across 3 tiers)
+## Tools (46 total across 3 tiers)
 
-### Tier 1 — Read & Diagnostics (14 tools, always available)
+### Tier 1 — Read & Diagnostics (19 tools, always available)
 | Tool | Description |
 | --- | --- |
 | `harmony_hubs` | Enrolled Hub aliases and effective three-tier permissions (no network traffic). |
@@ -61,8 +61,13 @@ hng-mcp --version
 | `harmony_sleep_timer` | Current sleep timer state and remaining seconds. |
 | `harmony_health` | Aggregated CPU/RAM/swap, `/data` & `/cache` storage, services, sanitized network/MQTT, settings, update status. |
 | `harmony_logs` | Tail of `daemon`, `btstack`, `rf`, `system`, or `network` logs with secret redaction. |
+| `harmony_remote_config` | Touchscreen remote brightness, timeout, gyro, theme, layout, press timing & optional direct buttons. |
+| `harmony_bt_remote_mapping` | Sanitized B25 Bluetooth remote key mappings (omits `bdaddr`). |
+| `harmony_virtual_remote_layout` | WebUI / Companion virtual remote keypad layout JSON. |
+| `harmony_backup_summary` | Redacted config size, flash storage, and device/activity/plugin counts (never exports secrets). |
+| `harmony_events` | Live sanitized WebSocket (`/ws`) push event capture & ring-buffer viewer (`wait_ms=0` for buffer only). |
 
-### Tier 2 — Day-to-Day Controls (11 tools, require `--enable-controls` + per-Hub grant)
+### Tier 2 — Day-to-Day Controls (14 tools, require `--enable-controls` + per-Hub grant)
 Every Tier 2 tool supports `dry_run: true` to validate and preview without executing.
 
 | Tool | Config grant | Description |
@@ -78,8 +83,11 @@ Every Tier 2 tool supports `dry_run: true` to validate and preview without execu
 | `harmony_activity_cancel` | `remote_sync` or `daily_controls` | Cancel an in-progress activity transition and clear stuck queues. |
 | `harmony_remote_sync` | `remote_sync` or `daily_controls` | `push_config`, `sync`, or `wake` a remote slot. |
 | `harmony_set_led` | `led` or `daily_controls` | Set Hub front LED (`green`, `amber`, `red`, `off`). |
+| `harmony_set_rf_layer` | `activity_keys` or `daily_controls` | Turn a remote slot's key layer on/off (activity or named layer). |
+| `harmony_remote_sleep` | `remote_sync` or `daily_controls` | Put one touchscreen remote (`1..6`) or all (`0`) to sleep. |
+| `harmony_activity_test_sequence` | `commands` (+ `allowed_devices`) or `daily_controls` | Run a bounded test sequence (max 64 steps) without changing activity state. |
 
-### Tier 3 — Authoring & Maintenance (9 tools, require `--enable-admin` + `hub.admin: true`)
+### Tier 3 — Authoring & Maintenance (13 tools, require `--enable-admin` + `hub.admin: true`)
 Every Tier 3 tool supports `dry_run: true`.
 
 | Tool | Description |
@@ -93,6 +101,10 @@ Every Tier 3 tool supports `dry_run: true`.
 | `harmony_save_remote_mapping` | Save a slot button/layer/screen mapping (< 256 KB) or copy between slots. |
 | `harmony_plugin_action` | `start`, `stop`, `restart`, `enable`, `disable`, `install` (HTTPS + 64-hex SHA-256 only), `uninstall`, or `pull`. |
 | `harmony_update_check` | Check the Hub's official channel for updates (never installs firmware or overrides repo URLs). |
+| `harmony_save_remote_config` | Read-merge-write touchscreen remote settings (omitted keys preserved) and/or direct buttons. |
+| `harmony_save_bt_remote_mapping` | Save B25 Bluetooth remote key mappings (`< 256 KB`; `bdaddr` changes rejected). |
+| `harmony_save_virtual_remote_layout` | Save WebUI / Companion virtual remote keypad layout JSON (`< 256 KB`). |
+| `harmony_commands_batch` | Atomically batch-import commands into a device (`<= 64 KB`, secret keys rejected). |
 
 ## MCP Resources & Templates
 
@@ -105,6 +117,8 @@ Every Tier 3 tool supports `dry_run: true`.
 - `harmony://hub/{alias}/remotes/{slot}/mapping`
 - `harmony://hub/{alias}/health`
 - `harmony://hub/{alias}/plugins`
+- `harmony://hub/{alias}/backup-summary`
+- `harmony://hub/{alias}/events`
 
 ## MCP Prompts
 

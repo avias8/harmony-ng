@@ -1,9 +1,11 @@
-//! The MCP server: 14 read tools, up to 11 day-to-day control tools (`--enable-controls`),
-//! up to 9 authoring/maintenance tools (`--enable-admin`), MCP Resources, and MCP Prompts.
+//! The MCP server: 19 read tools, up to 14 day-to-day control tools (`--enable-controls`),
+//! up to 13 authoring/maintenance tools (`--enable-admin`), live `/ws` events, MCP Resources,
+//! and MCP Prompts.
 use crate::{
     api::{self, Context, Operation},
     audit::{now_epoch_s, AuditEntry, AuditLog},
     error::{unknown_hub, Code, Reply, ToolError},
+    events::{self, EventStore},
     identity,
     policy::Config,
     prompts, resources,
@@ -365,6 +367,137 @@ pub struct PluginActionParams {
     pub dry_run: bool,
 }
 
+fn default_event_wait_ms() -> u64 {
+    2000
+}
+fn default_event_limit() -> usize {
+    50
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteConfigParams {
+    /// Enrolled Hub alias.
+    pub hub: String,
+    /// Remote slot number (1..6, default 1).
+    #[serde(default = "default_slot")]
+    pub slot: u8,
+    /// Also return direct-buttons configuration for touchscreen remotes.
+    #[serde(default)]
+    pub include_direct_buttons: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventsParams {
+    /// Enrolled Hub alias.
+    pub hub: String,
+    /// How long to listen on /ws in ms (0 = cached buffer only, max 15000, default 2000).
+    #[serde(default = "default_event_wait_ms")]
+    pub wait_ms: u64,
+    /// Optional event type filter (e.g. ["activity_state", "button", "sleep_timer"]).
+    #[serde(default)]
+    pub types: Vec<String>,
+    /// Maximum number of recent events to return (1..100, default 50).
+    #[serde(default = "default_event_limit")]
+    pub limit: usize,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetRfLayerParams {
+    /// Approved Hub alias.
+    pub hub: String,
+    /// Remote slot (1..6, default 1).
+    #[serde(default = "default_slot")]
+    pub slot: u8,
+    /// True to enable the layer, false to turn it off.
+    pub on: bool,
+    /// Optional named layer (omit for the running activity's own layer).
+    pub name: Option<String>,
+    /// When true, read current layer state without changing it.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteSleepParams {
+    /// Approved Hub alias.
+    pub hub: String,
+    /// Remote slot (1..6), or 0 to sleep all active touchscreen remotes.
+    pub slot: u8,
+    /// When true, preview without sleeping the remote.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TestSequenceParams {
+    /// Approved Hub alias.
+    pub hub: String,
+    /// Sequence steps (max 64) such as [{"type":"Command","deviceId":"8","command":"Mute"}].
+    pub steps: Vec<Value>,
+    /// When true, validate and preview without executing.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SaveRemoteConfigParams {
+    /// Admin-approved Hub alias.
+    pub hub: String,
+    /// Remote slot (1..6).
+    pub slot: u8,
+    /// Partial settings object merged into the current remote config (e.g. {"brightness": 3}).
+    pub settings: Option<Value>,
+    /// Optional direct-buttons object for touchscreen remotes.
+    pub direct_buttons: Option<Value>,
+    /// When true, preview changed keys without saving or pushing over RF.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SaveBtRemoteMappingParams {
+    /// Admin-approved Hub alias.
+    pub hub: String,
+    /// Complete BLE remote mapping JSON object (< 256 KB; bdaddr is forbidden).
+    pub mapping: Value,
+    /// When true, validate size and keys without saving.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SaveVirtualRemoteLayoutParams {
+    /// Admin-approved Hub alias.
+    pub hub: String,
+    /// Virtual remote layout JSON object (< 256 KB).
+    pub layouts: Value,
+    /// When true, validate size without saving.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommandsBatchParams {
+    /// Admin-approved Hub alias.
+    pub hub: String,
+    /// Target device ID.
+    pub device_id: String,
+    /// List of command objects to import atomically (total body <= 64 KB).
+    pub commands: Vec<Value>,
+    /// When true, validate count/size/secret fields without importing.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
 // ------------------------------------------------------------------ Shared state
 
 /// State shared by every session of one server process.
@@ -372,6 +505,7 @@ pub struct Shared {
     pub config: Config,
     pub ctx: Context,
     pub audit: AuditLog,
+    pub events: EventStore,
     gate: Arc<Semaphore>,
     controls: BTreeMap<String, Arc<Mutex<()>>>,
 }
@@ -392,6 +526,7 @@ impl Shared {
             config,
             ctx,
             audit,
+            events: EventStore::new(),
             gate: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             controls,
         })
@@ -436,10 +571,12 @@ impl Harmony {
         }
         if !c.send_command {
             router.remove_route("harmony_send_command");
+            router.remove_route("harmony_activity_test_sequence");
         }
         if !c.activity_keys {
             router.remove_route("harmony_activity_key");
             router.remove_route("harmony_favorite");
+            router.remove_route("harmony_set_rf_layer");
         }
         if !c.device_power {
             router.remove_route("harmony_device_power");
@@ -451,6 +588,7 @@ impl Harmony {
             router.remove_route("harmony_activity_help");
             router.remove_route("harmony_activity_cancel");
             router.remove_route("harmony_remote_sync");
+            router.remove_route("harmony_remote_sleep");
         }
         if !c.led {
             router.remove_route("harmony_set_led");
@@ -466,6 +604,10 @@ impl Harmony {
                 "harmony_save_remote_mapping",
                 "harmony_plugin_action",
                 "harmony_update_check",
+                "harmony_save_remote_config",
+                "harmony_save_bt_remote_mapping",
+                "harmony_save_virtual_remote_layout",
+                "harmony_commands_batch",
             ] {
                 router.remove_route(name);
             }
@@ -1423,6 +1565,259 @@ impl Harmony {
             s.dry_run,
             json!({}),
             Operation::UpdateCheck { dry_run: s.dry_run },
+        )
+        .await
+    }
+
+    // -------------------------------------------------------------- Gap-Closure Read Tools (+5)
+
+    /// Read touchscreen remote hardware/UI settings (brightness, timeout, theme, layout, press timing) and optional direct buttons.
+    #[tool(annotations(read_only_hint = true))]
+    async fn harmony_remote_config(
+        &self,
+        Parameters(s): Parameters<RemoteConfigParams>,
+    ) -> CallToolResult {
+        self.read_op(
+            s.hub,
+            Operation::RemoteConfig {
+                slot: s.slot,
+                include_direct_buttons: s.include_direct_buttons,
+            },
+        )
+        .await
+    }
+
+    /// Read sanitized key mappings for the paired Bluetooth remote (B25) without its Bluetooth address.
+    #[tool(annotations(read_only_hint = true))]
+    async fn harmony_bt_remote_mapping(&self, Parameters(s): Parameters<Select>) -> CallToolResult {
+        self.read_op(s.hub, Operation::BtRemoteMapping).await
+    }
+
+    /// Read the WebUI and Companion virtual remote keypad layout configuration.
+    #[tool(annotations(read_only_hint = true))]
+    async fn harmony_virtual_remote_layout(
+        &self,
+        Parameters(s): Parameters<Select>,
+    ) -> CallToolResult {
+        self.read_op(s.hub, Operation::VirtualRemoteLayout).await
+    }
+
+    /// Read a redacted config and storage summary (config size, flash free, device/activity/plugin counts) without exporting secrets.
+    #[tool(annotations(read_only_hint = true))]
+    async fn harmony_backup_summary(&self, Parameters(s): Parameters<Select>) -> CallToolResult {
+        self.read_op(s.hub, Operation::BackupSummary).await
+    }
+
+    /// Capture live sanitized WebSocket (/ws) push events from the Hub (wait_ms=0 reads buffered events only).
+    #[tool(annotations(read_only_hint = true))]
+    async fn harmony_events(&self, Parameters(s): Parameters<EventsParams>) -> CallToolResult {
+        let EventsParams {
+            hub,
+            wait_ms,
+            types,
+            limit,
+        } = s;
+        self.work(Some(&hub.clone()), false, move |sh| {
+            let h = sh.config.hub(&hub).ok_or_else(unknown_hub)?;
+            events::capture(events::CaptureRequest {
+                port: sh.ctx.port,
+                alias: &hub,
+                hub: h,
+                identity: &sh.ctx.identity,
+                finder: sh.ctx.finder.as_ref(),
+                store: &sh.events,
+                wait_ms,
+                types: &types,
+                limit,
+            })
+        })
+        .await
+    }
+
+    // -------------------------------------------------------------- Gap-Closure Control Tools (+3)
+
+    /// Turn a remote slot's key layer on or off (activity layer or named layer). Supports dry_run.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true
+    ))]
+    async fn harmony_set_rf_layer(
+        &self,
+        Parameters(s): Parameters<SetRfLayerParams>,
+    ) -> CallToolResult {
+        let summary = json!({
+            "slot": s.slot,
+            "on": s.on,
+            "name": s.name,
+        });
+        self.mutate_op(
+            "harmony_set_rf_layer",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::SetRfLayer {
+                slot: s.slot,
+                on: s.on,
+                name: s.name,
+                dry_run: s.dry_run,
+            },
+        )
+        .await
+    }
+
+    /// Put one paired touchscreen remote (slot 1..6) or all (slot 0) into sleep mode. Supports dry_run.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true
+    ))]
+    async fn harmony_remote_sleep(
+        &self,
+        Parameters(s): Parameters<RemoteSleepParams>,
+    ) -> CallToolResult {
+        let summary = json!({ "slot": s.slot });
+        self.mutate_op(
+            "harmony_remote_sleep",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::RemoteSleep {
+                slot: s.slot,
+                dry_run: s.dry_run,
+            },
+        )
+        .await
+    }
+
+    /// Run a bounded test sequence (max 64 steps) without changing activity state. Supports dry_run.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = false
+    ))]
+    async fn harmony_activity_test_sequence(
+        &self,
+        Parameters(s): Parameters<TestSequenceParams>,
+    ) -> CallToolResult {
+        let summary = json!({ "step_count": s.steps.len() });
+        self.mutate_op(
+            "harmony_activity_test_sequence",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::ActivityTestSequence {
+                steps: s.steps,
+                dry_run: s.dry_run,
+            },
+        )
+        .await
+    }
+
+    // -------------------------------------------------------------- Gap-Closure Admin Tools (+4)
+
+    /// Update touchscreen remote settings (read-merge-write so omitted fields are preserved) and/or direct buttons (admin only).
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = true
+    ))]
+    async fn harmony_save_remote_config(
+        &self,
+        Parameters(s): Parameters<SaveRemoteConfigParams>,
+    ) -> CallToolResult {
+        let summary = json!({
+            "slot": s.slot,
+            "has_settings": s.settings.is_some(),
+            "has_direct_buttons": s.direct_buttons.is_some(),
+        });
+        self.mutate_op(
+            "harmony_save_remote_config",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::SaveRemoteConfig {
+                slot: s.slot,
+                settings: s.settings,
+                direct_buttons: s.direct_buttons,
+                dry_run: s.dry_run,
+            },
+        )
+        .await
+    }
+
+    /// Save Bluetooth remote (B25) key mappings (< 256 KB; modifying bdaddr is blocked) (admin only).
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = false
+    ))]
+    async fn harmony_save_bt_remote_mapping(
+        &self,
+        Parameters(s): Parameters<SaveBtRemoteMappingParams>,
+    ) -> CallToolResult {
+        let summary = json!({ "byte_size": s.mapping.to_string().len() });
+        self.mutate_op(
+            "harmony_save_bt_remote_mapping",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::SaveBtRemoteMapping {
+                mapping: s.mapping,
+                dry_run: s.dry_run,
+            },
+        )
+        .await
+    }
+
+    /// Save the WebUI/Companion virtual remote keypad layout JSON (< 256 KB) (admin only).
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = true
+    ))]
+    async fn harmony_save_virtual_remote_layout(
+        &self,
+        Parameters(s): Parameters<SaveVirtualRemoteLayoutParams>,
+    ) -> CallToolResult {
+        let summary = json!({ "byte_size": s.layouts.to_string().len() });
+        self.mutate_op(
+            "harmony_save_virtual_remote_layout",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::SaveVirtualRemoteLayout {
+                layouts: s.layouts,
+                dry_run: s.dry_run,
+            },
+        )
+        .await
+    }
+
+    /// Atomically batch-import commands into a device (<= 64 KB body, secret keys rejected) (admin only).
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = false
+    ))]
+    async fn harmony_commands_batch(
+        &self,
+        Parameters(s): Parameters<CommandsBatchParams>,
+    ) -> CallToolResult {
+        let summary = json!({
+            "device_id": s.device_id,
+            "command_count": s.commands.len(),
+        });
+        self.mutate_op(
+            "harmony_commands_batch",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::CommandsBatch {
+                device_id: s.device_id,
+                commands: s.commands,
+                dry_run: s.dry_run,
+            },
         )
         .await
     }

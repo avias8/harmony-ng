@@ -86,7 +86,7 @@ fn client_sees_only_read_tools_resources_and_prompts_by_default() {
         let list = request(2, "tools/list", json!({}));
         let tools = list["result"]["tools"].as_array().unwrap();
         let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 14, "expected 14 read tools: {names:?}");
+        assert_eq!(names.len(), 19, "expected 19 read tools: {names:?}");
         assert!(tools
             .iter()
             .all(|t| t["annotations"]["readOnlyHint"] == true));
@@ -138,7 +138,7 @@ fn client_sees_only_read_tools_resources_and_prompts_by_default() {
                 .as_array()
                 .unwrap()
                 .len(),
-            8
+            10
         );
         let read_hubs = request(15, "resources/read", json!({"uri":"harmony://hubs"}));
         assert!(read_hubs["result"]["contents"][0]["text"]
@@ -180,14 +180,14 @@ fn tier_flags_expose_controls_and_admin_tools() {
     .unwrap();
     let cfg_s = cfg.to_str().unwrap();
 
-    assert_eq!(session_tool_names(&["--config", cfg_s]).len(), 14);
+    assert_eq!(session_tool_names(&["--config", cfg_s]).len(), 19);
     assert_eq!(
         session_tool_names(&["--config", cfg_s, "--enable-controls"]).len(),
-        25
+        33
     );
     assert_eq!(
         session_tool_names(&["--config", cfg_s, "--enable-controls", "--enable-admin"]).len(),
-        34
+        46
     );
     std::fs::remove_dir_all(&dir).ok();
 }

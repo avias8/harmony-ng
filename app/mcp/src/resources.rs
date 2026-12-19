@@ -26,6 +26,8 @@ pub enum Target {
     RemoteMapping { alias: String, slot: u8 },
     Health { alias: String },
     Plugins { alias: String },
+    BackupSummary { alias: String },
+    Events { alias: String },
 }
 
 pub fn list_resources(cfg: &Config) -> ListResourcesResult {
@@ -65,6 +67,16 @@ pub fn list_resources(cfg: &Config) -> ListResourcesResult {
                 "plugins",
                 "Plugins",
                 "Installed plugins, versions, runtime state, and storage",
+            ),
+            (
+                "backup-summary",
+                "Backup summary",
+                "Redacted config size, storage, device/activity counts (no secrets)",
+            ),
+            (
+                "events",
+                "Recent events",
+                "Buffered sanitized WebSocket push events for this Hub",
             ),
         ] {
             items.push(
@@ -111,6 +123,15 @@ pub fn list_resource_templates() -> ListResourceTemplatesResult {
             .with_mime_type(MIME_JSON),
         ResourceTemplate::new("harmony://hub/{alias}/plugins", "Hub plugins")
             .with_description("Installed plugins, runtime status, and storage.")
+            .with_mime_type(MIME_JSON),
+        ResourceTemplate::new(
+            "harmony://hub/{alias}/backup-summary",
+            "Redacted backup summary",
+        )
+        .with_description("Config sizes, storage, and inventory counts without secrets.")
+        .with_mime_type(MIME_JSON),
+        ResourceTemplate::new("harmony://hub/{alias}/events", "Buffered Hub events")
+            .with_description("Recent sanitized WebSocket push events for an enrolled Hub.")
             .with_mime_type(MIME_JSON),
     ];
     ListResourceTemplatesResult::with_all_items(templates)
@@ -164,6 +185,12 @@ pub fn parse_uri(uri: &str) -> Result<Target, McpError> {
         [alias, "plugins"] if !alias.is_empty() => Ok(Target::Plugins {
             alias: (*alias).to_string(),
         }),
+        [alias, "backup-summary"] if !alias.is_empty() => Ok(Target::BackupSummary {
+            alias: (*alias).to_string(),
+        }),
+        [alias, "events"] if !alias.is_empty() => Ok(Target::Events {
+            alias: (*alias).to_string(),
+        }),
         _ => Err(McpError::resource_not_found(
             format!("Unknown Harmony resource URI: {uri}"),
             None,
@@ -212,6 +239,21 @@ pub fn read_resource_sync(shared: &Shared, uri: &str) -> Result<ReadResourceResp
                 include_marketplace: false,
             },
         )?,
+        Target::BackupSummary { alias } => run_target(shared, &alias, Operation::BackupSummary)?,
+        Target::Events { alias } => {
+            if shared.config.hub(&alias).is_none() {
+                return Err(McpError::resource_not_found(
+                    format!("Unknown Hub alias: {alias}"),
+                    None,
+                ));
+            }
+            let events = shared.events.recent(&alias, &[], 50);
+            json!({
+                "hub": alias,
+                "returned": events.len(),
+                "events": events,
+            })
+        }
     };
     let text = serde_json::to_string_pretty(&value)
         .map_err(|_| McpError::internal_error("Failed to serialize resource payload", None))?;
