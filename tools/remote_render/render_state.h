@@ -26,6 +26,12 @@ typedef struct {
     int scroll;          /* home pages or a list dragged this many pixels (carousel: sideways); positive shows the previous page or rows */
     int list_top;        /* with has_list_top: a list scrolled this many pixels down, within its ends */
     bool has_list_top;
+    int np_state;        /* RF_NP_STOPPED..RF_NP_LOADING */
+    const char *np_title;
+    const char *np_artist;
+    const char *np_app;
+    uint32_t np_elapsed_s;
+    uint32_t np_duration_s;
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

@@ -197,6 +197,16 @@ void render_load(const render_options_t *o) {
         }
     }
     set_view(o);
+    memset(&g_now_playing, 0, sizeof(g_now_playing));
+    if (o->np_state != RF_NP_STOPPED && o->np_title && o->np_title[0]) {
+        g_now_playing.state = (uint8_t)o->np_state;
+        snprintf(g_now_playing.title, sizeof(g_now_playing.title), "%s", o->np_title);
+        if (o->np_artist) snprintf(g_now_playing.artist, sizeof(g_now_playing.artist), "%s", o->np_artist);
+        if (o->np_app) snprintf(g_now_playing.app, sizeof(g_now_playing.app), "%s", o->np_app);
+        g_now_playing.elapsed_s = o->np_elapsed_s;
+        g_now_playing.duration_s = o->np_duration_s;
+        g_now_playing.updated_ms = get_monotonic_ms();
+    }
     if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER)
         settings_open_theme_picker(SETTINGS_COLOUR);
     home_scroll_set_offset(o->scroll);

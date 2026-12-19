@@ -280,6 +280,18 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--sync")) { TAKE(); if (sscanf(v, "%d/%d", &o.sync_done, &o.sync_total) != 2) usage(); }
         else if (!strcmp(a, "--set")) { TAKE(); if (set_count < 16) sets[set_count++] = v; }
         else if (!strcmp(a, "--scale")) { TAKE(); scale = atoi(v) > 0 ? atoi(v) : 1; }
+        else if (!strcmp(a, "--np-state")) {
+            TAKE();
+            if (!strcmp(v, "playing")) o.np_state = RF_NP_PLAYING;
+            else if (!strcmp(v, "paused")) o.np_state = RF_NP_PAUSED;
+            else if (!strcmp(v, "loading")) o.np_state = RF_NP_LOADING;
+            else o.np_state = atoi(v);
+        }
+        else if (!strcmp(a, "--np-title")) { TAKE(); o.np_title = v; }
+        else if (!strcmp(a, "--np-artist")) { TAKE(); o.np_artist = v; }
+        else if (!strcmp(a, "--np-app")) { TAKE(); o.np_app = v; }
+        else if (!strcmp(a, "--np-elapsed")) { TAKE(); o.np_elapsed_s = (uint32_t)strtoul(v, NULL, 10); }
+        else if (!strcmp(a, "--np-duration")) { TAKE(); o.np_duration_s = (uint32_t)strtoul(v, NULL, 10); }
         else if (!strcmp(a, "--svg")) { TAKE(); svg = v; }
         else if (!strcmp(a, "--size")) { TAKE(); size = atoi(v); }
         else if (!strcmp(a, "--color")) { TAKE(); color = v; }
