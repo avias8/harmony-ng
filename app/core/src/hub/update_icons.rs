@@ -1,5 +1,5 @@
-//! Make room for the root image only after the regular update checks refused
-//! for space. Keep a verified per-Hub copy across reboot and application exits.
+//! Keep a verified per-Hub icon copy across reboots and application exits.
+//! The system installer and signed USB updater decide separately when space is tight.
 use super::system::{self, Images, Installed, Plan, Request, Stage, SystemError};
 use super::unit_id::UnitId;
 use crate::hub_ssh::Remote;
@@ -119,21 +119,45 @@ impl Reserve {
     }
 
     fn take(&self, remote: &mut dyn Remote, need_kib: usize) -> Result<bool> {
+        let Some(digest) = self.save(remote, Some(need_kib))? else {
+            return Ok(false);
+        };
+        self.verify(remote)?;
+        run(
+            remote,
+            &format!(
+                r#"test ! -L {FILE} && test "$(sha256sum {FILE} | cut -d' ' -f1)" = {digest} && rm {FILE}"#
+            ),
+            &[],
+        )?;
+        Ok(true)
+    }
+
+    /// Return only the hash of an archive backed up on this computer. The
+    /// signed updater can then borrow that exact file under its update lock.
+    pub fn save_for_usb(&self, remote: &mut dyn Remote) -> Result<Option<String>> {
+        self.save(remote, None)
+    }
+
+    fn save(&self, remote: &mut dyn Remote, need_kib: Option<usize>) -> Result<Option<String>> {
         self.verify(remote)?;
         let Some(digest) = current(remote)? else {
-            return Ok(false);
+            self.pending()?;
+            return Ok(None);
         };
         let bytes = run(remote, "cat /cache/icons.tar.gz", &[])?;
         if bytes.is_empty() || bytes.len() > MAX || hash(&bytes) != digest {
             return Err(error("The icon copy did not match. No icons were removed."));
         }
-        let raw = run(remote, "df -k /cache | awk 'NR==2 {print $4}'", &[])?;
-        let free = String::from_utf8_lossy(&raw)
-            .trim()
-            .parse::<usize>()
-            .map_err(|_| error("Cannot measure available space."))?;
-        if free >= need_kib || free.saturating_add(bytes.len() / 1024) < need_kib {
-            return Ok(false);
+        if let Some(need_kib) = need_kib {
+            let raw = run(remote, "df -k /cache | awk 'NR==2 {print $4}'", &[])?;
+            let free = String::from_utf8_lossy(&raw)
+                .trim()
+                .parse::<usize>()
+                .map_err(|_| error("Cannot measure available space."))?;
+            if free >= need_kib || free.saturating_add(bytes.len() / 1024) < need_kib {
+                return Ok(None);
+            }
         }
         let path = self.dir.join(format!("{digest}.pending"));
         if let Some((old, _)) = self.pending()? {
@@ -155,15 +179,7 @@ impl Reserve {
         if !matches!(self.pending()?,Some((_,data)) if data==bytes) {
             return Err(error("Setup could not verify its saved icons."));
         }
-        self.verify(remote)?;
-        run(
-            remote,
-            &format!(
-                r#"test ! -L {FILE} && test "$(sha256sum {FILE} | cut -d' ' -f1)" = {digest} && rm {FILE}"#
-            ),
-            &[],
-        )?;
-        Ok(true)
+        Ok(Some(digest))
     }
 
     /// Never replace a different archive, including one created during reboot.
@@ -334,6 +350,25 @@ mod tests {
                 changed: false,
             },
         )
+    }
+    #[test]
+    fn usb_save_never_removes_icons_and_restores_after_interruption() {
+        let (r, mut h) = fixture("usb");
+        let original = h.icons.clone().unwrap();
+        assert_eq!(r.save_for_usb(&mut h).unwrap(), Some(hash(&original)));
+        assert_eq!(h.icons.as_ref(), Some(&original));
+        h.icons = Some(vec![12; 1024]);
+        assert!(r.save_for_usb(&mut h).is_err());
+        assert!(r.restore(&mut h).is_err());
+        h.icons = None;
+        let reopened = Reserve {
+            unit: r.unit,
+            dir: r.dir.clone(),
+        };
+        assert_eq!(reopened.save_for_usb(&mut h).unwrap(), None);
+        reopened.restore(&mut h).unwrap();
+        assert_eq!(h.icons, Some(original));
+        assert!(reopened.pending().unwrap().is_none());
     }
     #[test]
     fn preserves_cache_on_short_read_or_insufficient_gain() {

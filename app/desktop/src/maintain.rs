@@ -730,9 +730,18 @@ pub fn run(
                 let version = online.release.version();
                 progress(format!("waiting for signed {version} and the Hub services"));
                 let checked = wait_verified(target, version)?;
-                let (mut session, _) = target.connect()?;
+                let (mut session, setup) = target.connect()?;
                 if Some(recovery_unit(&mut session)?) != target.unit {
                     return Err(install::identity_stop());
+                }
+                if usb_address(&target.address) {
+                    progress("checking the Hub's icons after restart".into());
+                    usb_icons(target, &setup.folder)?.restore(&mut session).map_err(|_| {
+                        Stop::new(
+                            "Hub updated, icon recovery needs attention",
+                            "Keep this Setup folder and reconnect the same Hub. Check again to finish restoring its icons.",
+                        )
+                    })?;
                 }
                 progress("checking plugin programs after restart".into());
                 online.backup.get().ok_or_else(install::identity_stop)?
@@ -1170,6 +1179,18 @@ fn accepts_check(bytes: &[u8], local: &str, expected: &str) -> bool {
         && report["remote_version"] == expected
 }
 
+fn usb_icons(target: &Target, folder: &Path) -> Result<hng_core::hub::update_icons::Reserve, Stop> {
+    Ok(hng_core::hub::update_icons::Reserve::new(
+        target.unit.ok_or_else(install::identity_stop)?,
+        &writable_backups(folder)?,
+    ))
+}
+
+struct UsbCache {
+    dir: String,
+    icons: Option<String>,
+}
+
 /// Keep the platform crossing inside the Hub's signed updater. Never copy
 /// time64 executables directly onto a running 32-bit-time system.
 fn update_online(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
@@ -1201,16 +1222,21 @@ fn update_online(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     } else {
         format!("checking signed stable {version} from the Hub")
     });
-    let (mut session, _) = target.connect()?;
+    let (mut session, setup) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
     }
     let cache = if usb {
-        Some(send_usb(
+        progress("saving the Hub's icons on this computer".into());
+        let icons = usb_icons(target, &setup.folder)?
+            .save_for_usb(&mut session)
+            .map_err(|e| update_stop(&e))?;
+        let dir = send_usb(
             &mut session,
             online.pc.get().ok_or_else(install::identity_stop)?,
             progress,
-        )?)
+        )?;
+        Some(UsbCache { dir, icons })
     } else {
         None
     };
@@ -1219,11 +1245,11 @@ fn update_online(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
         source,
         local,
         version,
-        cache.as_deref(),
+        cache.as_ref(),
         progress,
     );
     if let Some(cache) = cache {
-        let _ = session.exec(&format!("rm -rf '{cache}'"), b"", Duration::from_secs(8));
+        let _ = session.exec(&format!("rm -rf '{}'", cache.dir), b"", Duration::from_secs(8));
     }
     result
 }
@@ -1292,7 +1318,7 @@ fn apply_reviewed(
     source: &str,
     local: &str,
     version: &str,
-    cache: Option<&str>,
+    cache: Option<&UsbCache>,
     progress: &mut dyn FnMut(String),
 ) -> Result<Ran, Stop> {
     let check = run_updater(session, source, false, cache).map_err(|e| install::ssh_stop(&e))?;
@@ -1327,12 +1353,18 @@ fn run_updater(
     session: &mut dyn Remote,
     source: &str,
     apply: bool,
-    cache: Option<&str>,
+    cache: Option<&UsbCache>,
 ) -> Result<ssh::Output, ssh::SshError> {
     let hash = hng_core::remote::identity::sha256_hex(UPDATER);
     let action = if apply { "apply" } else { "check" };
     let transport = cache
-        .map(|dir| format!("HNG_SETUP_CACHE='{dir}' HNG_SETUP_SOURCE='{source}' "))
+        .map(|cache| {
+            format!(
+                "HNG_SETUP_CACHE='{}' HNG_SETUP_SOURCE='{source}' HNG_SETUP_ICONS='{}' ",
+                cache.dir,
+                cache.icons.as_deref().unwrap_or_default()
+            )
+        })
         .unwrap_or_default();
     let cmd = format!(
         r#"f=$(mktemp /tmp/setup-ota.XXXXXX) || exit 1
@@ -1348,6 +1380,19 @@ cat > "$f" && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "{hash}" ] || exit 1
 }
 
 fn apply_failure(output: &str) -> Stop {
+    // A late generic summary hides the first failed operation. Only show
+    // fixed text here since cp diagnostics can contain private paths.
+    if output.lines().any(|s| s.starts_with("[-] WebUI bundle could not be copied")) {
+        let why = if output.lines().any(|s| s.starts_with("[-] WebUI bundle could not be copied: no space")) {
+            "The Hub ran out of space while copying the web interface."
+        } else {
+            "The Hub could not copy all the web interface files."
+        };
+        return Stop::new(
+            "The Hub update is incomplete",
+            format!("{why} Some files changed, but the version stayed the same. Keep the Hub powered and keep this Setup folder with your backup."),
+        );
+    }
     let reason = output
         .lines()
         .rev()
@@ -1883,6 +1928,18 @@ mod tests {
         let stop = apply_failure("[-] The update needs about 1944 KB on flash and 1288 KB are free. Nothing was changed: free at least 656 KB on flash (largest you can remove: private)\n[-] The software update ended with exit code 1.");
         assert!(stop.detail.contains("656 KB"));
         assert!(!stop.detail.contains("private"));
+    }
+
+    #[test]
+    fn web_copy_error_survives_the_generic_update_summary() {
+        for (cause, full) in [(" to /cache/www (flash full?).", false), (": no space left.", true)] {
+            let stop = apply_failure(&format!(
+                "[-] WebUI bundle could not be copied{cause}\n[-] Software update incomplete: the binaries were installed but not all files.\n[-] The software update ended with exit code 1."
+            ));
+            assert!(stop.detail.contains("web interface"));
+            assert_eq!(stop.detail.contains("ran out of space"), full);
+            assert!(!stop.detail.contains("/cache"));
+        }
     }
 
     #[test]

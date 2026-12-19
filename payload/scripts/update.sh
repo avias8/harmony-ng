@@ -720,6 +720,14 @@ drop_icons() {
   case "$2" in ''|*[!0-9]*) return 1 ;; esac
   flash_bytes "$_di" || return 1
   [ $(( $1 + _fb_bytes / 1024 )) -ge "$2" ] || return 1
+  if [ -n "$HNG_SETUP_CACHE" ]; then
+    # Only borrow the archive for which Setup holds a verified, per-Hub copy.
+    # Keep its symlink so restoring the file after reboot also restores the UI.
+    [ -n "$HNG_SETUP_ICONS" ] && [ "$(sha256sum "$_di" | cut -d' ' -f1)" = "$HNG_SETUP_ICONS" ] || return 1
+    rm -f "$_di" 2>/dev/null || return 1
+    echo "[*] Setup saved the icon archive on the PC for restoration after restart."
+    return 0
+  fi
   rm -f "$_di" 2>/dev/null || return 1
   [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
   echo "[!] Not enough room on flash: the icon archive ($_di) was removed for this update. To put it back, run build/deploy_hub.py from a PC once there is room (it builds the archive from the official remote firmware), for example after moving the data to a USB stick."
@@ -776,6 +784,31 @@ www_room_bytes() {
     fi
   } | awk '$1 !~ /^-?[0-9]+$/ { bad = 1 } { s += $1 } END { if (bad) exit 1; print s + 0 }'
 }
+
+# On a USB retry the signed package may already be partly installed. Keep
+# matching assets in place, copy only the rest and verify the whole result.
+# The file list and digests stay in RAM. Never print paths from cp errors.
+copy_web_bundle() (
+  cd "$1" || exit 1
+  if [ -z "$HNG_SETUP_CACHE" ]; then
+    cp -rf ./* /cache/www/ 2>"$TMPDIR/web-error"
+    exit $?
+  fi
+  find . -type f > "$TMPDIR/web-files" || exit 1
+  [ -s "$TMPDIR/web-files" ] || exit 1
+  while IFS= read -r _file; do
+    sha256sum "$_file" || exit 1
+    _old="/cache/www/$_file"
+    if [ -f "$_old" ] && [ ! -L "$_old" ] && cmp -s "$_file" "$_old"; then
+      rm -f "$_file" || exit 1
+    fi
+  done < "$TMPDIR/web-files" > "$TMPDIR/web-sha256" || exit 1
+  set -- ./*
+  if [ -e "$1" ]; then
+    cp -rf "$@" /cache/www/ 2>"$TMPDIR/web-error" || exit 1
+  fi
+  cd /cache/www/ && sha256sum -c "$TMPDIR/web-sha256" >/dev/null 2>&1
+)
 
 # flash_bytes FILE sets _fb_bytes to what FILE takes on JFFS2, which compresses each 4 KB block with zlib: its
 # gzip size and a quarter (the 4 KB blocks compress worse than the whole file: measured on a Hub,
@@ -903,6 +936,12 @@ room_need_kb() {
     _fr=$(flash_reserve_kb) || return 1
     case "$_fr" in ''|*[!0-9]*) return 1 ;; esac
     _rn=$((_rn + _fr))
+    # A USB bundle replaces many small compressed files on JFFS2. Net sizes
+    # miss dirty blocks, directory entries and files still held by services.
+    # Budget another 12 erase blocks while the staged root shares the flash.
+    if [ -n "$HNG_SETUP_CACHE" ] && [ -z "$2" ] && [ "$K6" = 1 ] && [ -d "$1/www" ]; then
+      _rn=$((_rn + 3 * _fr))
+    fi
   fi
   echo "$_rn"
 }
@@ -920,7 +959,13 @@ install_room_check() {
   while [ $# -ge 3 ]; do
     _rc_name="$1"; _rc_part="$2"; _rc_free="$3"
     shift 3
-    case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
+    case "$_rc_free" in ''|*[!0-9]*)
+      if [ -n "$HNG_SETUP_CACHE" ]; then
+        echo "[-] Could not check free space for the USB update."
+        return 1
+      fi
+      echo "[!] Free space on $_rc_name unknown: not checked."; continue ;;
+    esac
     _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
     case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed: restart the Hub and run the update again."; return 1 ;; esac
     [ "$_rc_free" -ge "$_rc_need" ] && continue
@@ -2131,11 +2176,14 @@ do_apply() {
           rm -rf /data/harmony/www 2>/dev/null || true
         fi
         ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-        rm -f /cache/www/assets/*-*.js* /cache/www/assets/*-*.css* 2>/dev/null || true
+        for _asset in /cache/www/assets/*-*.js* /cache/www/assets/*-*.css*; do
+          [ -n "$HNG_SETUP_CACHE" ] && [ -f "$TMPDIR/pkg/www/assets/${_asset##*/}" ] && continue
+          rm -f "$_asset" 2>/dev/null || true
+        done
         rm -rf /cache/www/assets/icons 2>/dev/null || true
         # Reclaim the old /app/ preview before installing Svelte at the root.
         rm -rf /cache/www/app 2>/dev/null || true
-        if cp -rf "$TMPDIR/pkg/www/"* /cache/www/ 2>/dev/null; then
+        if copy_web_bundle "$TMPDIR/pkg/www"; then
           # Prune raw uncompressed assets where .gz exists to save flash
           for f in /cache/www/assets/*.js /cache/www/assets/*.css /cache/www/index.html; do
             [ -f "${f}.gz" ] && rm -f "$f" 2>/dev/null || true
@@ -2143,7 +2191,11 @@ do_apply() {
           rm -f /cache/www/assets/*.png.gz /cache/www/*.png.gz 2>/dev/null || true
           echo "[+] WebUI bundle updated in /cache/www (raw files pruned, .gz preserved)."
         else
-          echo "[-] WebUI bundle could not be copied to /cache/www (flash full?)."
+          if grep -qi 'no space left' "$TMPDIR/web-error" 2>/dev/null; then
+            echo "[-] WebUI bundle could not be copied: no space left."
+          else
+            echo "[-] WebUI bundle could not be copied or verified."
+          fi
           INSTALL_OK=0
         fi
       fi

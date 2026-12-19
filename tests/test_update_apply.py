@@ -13,6 +13,7 @@ fallback installs only when every binary the release lists was downloaded.
 from __future__ import annotations
 
 import hashlib
+import os
 import io
 import pathlib
 import re
@@ -407,6 +408,9 @@ class UpdateApply(unittest.TestCase):
                 self.assertIn("dropbearmulti not updated", r.stdout)
                 self.assertEqual((self.data / "bin" / "hub_daemon").read_text(), self.new_files["bin/hub_daemon"])
                 self.assertEqual(self.version(), NEW_VER)
+                # The restart runs in the background. Finish it before the
+                # next subtest removes this Hub's temporary directory.
+                self.assertTrue(self.restarted().endswith("restart"))
                 self.assertEqual(self.leftovers(), [])
 
     def test_key_with_options_counts(self):
@@ -943,9 +947,78 @@ done
                 self.assertTrue((self.data / "bin" / "dropbear").is_symlink())
                 self.assertEqual(self.version(), NEW_VER)
 
+    def test_usb_web_retry_keeps_identical_assets_and_repairs_partial_files(self):
+        self.serve_bundle()
+        asset = self.root / "cache/www/assets/index-new.js.gz"
+        self.write(asset, self.new_files["www/assets/index-new.js.gz"])
+        os.utime(asset, (100, 100))
+        self.write(self.root / "cache/www/index.html.gz", "partial")
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        result = self.run_apply(extra_env={"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(asset.stat().st_mtime, 100)
+        self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
+
+    def test_usb_retry_after_partial_web_copy_on_shared_flash(self):
+        """2,912 KiB free, signed root still in RAM, stock icons on the same partition."""
+        del self.new_files["icons.tar.gz"]
+        self.serve_bundle()
+        archive = self.root / "cache/icons.tar.gz"
+        archive.write_bytes(b"i" * (2048 * 1024))
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.write(self.root / "fakebin/df", f"""#!/bin/sh
+free=2912
+[ -f '{archive}' ] || free=4960
+echo 'Filesystem 1K-blocks Used Available Use% Mounted on'
+echo "/dev/mtdblock4 10176 0 $free 0% /overlay"
+""", 0o755)
+        # Simulate the kernel download and handoff, keeping the real combined
+        # room check. No image is flashed by this harness.
+        script = self.script.read_text().replace(
+            "if ! kernel6_fetch; then", "K6=1; K6_DEFER_KB=2780; if false; then", 1
+        ).replace("kernel6_store() {", "kernel6_store() { K6=0; return 0;", 1)
+        self.script.write_text(script)
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        result = self.run_apply(extra_env={
+            "HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO, "HNG_SETUP_ICONS": digest,
+        })
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Setup saved the icon archive", result.stdout)
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertTrue(self.restarted().endswith("restart"))
+
+    def test_usb_space_recovery_requires_the_exact_saved_icons(self):
+        budget = self.full_cache()
+        self.stock_layout()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        archive = self.root / "cache/icons.tar.gz"
+        link = self.data / "icons.tar.gz"
+        link.symlink_to(archive)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        bundle = (cache / "hub_ota.tar.gz").read_bytes()
+        for pin in ("", "0" * 64, digest):
+            env = {"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO, "HNG_SETUP_ICONS": pin}
+            result = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024, extra_env=env)
+            if pin != digest:
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
+                self.assertEqual(self.version(), OLD_VER)
+                (cache / "hub_ota.tar.gz").write_bytes(bundle)
+            else:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(archive.exists())
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(self.version(), NEW_VER)
+
     def test_web_ui_failure_keeps_version(self):
         self.serve_bundle()
         r = self.run_apply(fail_cp="www")
+        self.assertIn("WebUI bundle could not be copied: no space left.", r.stdout)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertEqual(self.version(), OLD_VER)
         self.assertFalse((self.root / "tmp" / "restarted").exists())
