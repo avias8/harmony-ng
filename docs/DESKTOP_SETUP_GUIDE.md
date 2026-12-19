@@ -5,9 +5,9 @@
 Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-process in pure Rust (`hng-core`): USB HID detection, optional Logitech stock firmware updates, 2.4 GHz Wi-Fi provisioning, USB SSH enablement, verified stock `/cache` & `/data` backups, Linux 6.18 system migration, Harmony-NG deployment, and Logitech device/activity import.
 
 > [!NOTE]
-> **Full Setup vs. Owner-Setup Preview Builds:**
-> - **Full Setup** — published on [`harmony-ng-0.61.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.61.0-preview.1) for **Windows x64** (`Harmony-NG-Setup-0.61.0-build16-windows-x64-unsigned.zip`, on [`windows-setup-0.61.0-build16`](https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.61.0-build16)), **macOS Universal build 15 (notarized)** (`Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip`), and **Linux `x86_64` / `aarch64`** (`harmony-ng-desktop-*.deb` / `Harmony-NG-Linux-*.tar.gz`), or built from source with `cargo run --manifest-path app/desktop/Cargo.toml --bin harmony-ng-setup` — supports factory/stock Hubs end to end, including USB SSH enablement, automatic owner key creation, and in-app stock firmware updates.
-> - **Owner-Setup Preview builds** (`--features owner-setup`, used for owner-only CI builds) require a Hub that already accepts your existing owner SSH key and trusted-hosts record.
+> **Which Windows download should I use?**
+> - **Build 29** is the latest Windows Setup for updates, management, [Matter pairing](PLUGIN_LIBRARY.md#pairing-help-matter) and supported touchscreen remotes. Installation on Logitech firmware requires existing SSH owner access.
+> - **Build 18** is for a standard factory Hub without owner access. Follow the USB walkthrough below, then switch to Build 29 for updates and management.
 
 ---
 
@@ -16,14 +16,16 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 - **Cable:** A **micro-USB data cable** plugged directly into your computer (many charging cables have no data lines; avoid unpowered hubs or monitor ports).
 - **Network:** A **2.4 GHz Wi-Fi** network (Harmony Hubs do not support 5 GHz). Your computer and Hub must be on the same local network with AP/client isolation disabled.
 - **Power:** Keep the USB cable connected and your computer awake throughout the firmware switch.
-- **Which Hub:** Setup installs the standard Harmony Hub (model O-R0004, skins `97` and `106`) on Logitech stock firmware. The **Harmony Pro 2400 Hub** has a power-only USB port, so Setup can't do its first install: follow [Harmony Pro 2400 (Ethernet)](FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet) instead. After that you can still use Setup for your remotes: pairing goes over the network and touchscreen installs go over the remote's own USB cable.
+- **Which Hub:** Setup installs the standard Harmony Hub (model O-R0004, skins `97` and `106`) on Logitech stock firmware. The **Harmony Pro 2400** has a power-only USB port. Use Ethernet with Build 29 if the Hub already accepts your owner key. See [Harmony Pro 2400 (Ethernet)](FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet) for prerequisites.
 - **Remotes:** Find your remote in [Remotes](#remotes) before you start. Harmony Companion and Smart Control remotes just pair with the Hub after setup. **Touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, Touch, 950 and the Pro 2400 remote) need their own Harmony-NG software, installed over USB with **Set up a remote**. A touchscreen remote still on Logitech software stops working with the Hub once the Hub is converted.
-- **What you end up with:** Setup 0.61.0 installs Hub software **4.0.5**. Right after, you update the Hub to **4.0.8** from its web page ([step 7](#7-update-the-hub-to-408)).
+- **After installation** check for [Hub updates](#7-update-the-hub).
 
 ### Launching Desktop Setup
 
-Download a prebuilt unified end-to-end package from [`harmony-ng-0.61.0-preview.1`](https://github.com/avias8/harmony-ng/releases/tag/harmony-ng-0.61.0-preview.1) and extract the complete ZIP into a private folder:
-- **Windows x64:** [`Harmony-NG-Setup-0.61.0-build16-windows-x64-unsigned.zip`](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.61.0-build16/Harmony-NG-Setup-0.61.0-build16-windows-x64-unsigned.zip) ([SHA-256](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.61.0-build16/Harmony-NG-Setup-0.61.0-build16-windows-x64-unsigned.zip.sha256))
+Extract the entire ZIP to a new private, writable folder outside cloud sync. Keep your earlier backups.
+
+- **Windows x64, latest** · [Setup 0.63.0 Build 29 ZIP](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build29/Harmony-NG-Setup-0.63.0-build29-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build29/Harmony-NG-Setup-0.63.0-build29-windows-x64-unsigned.zip.sha256) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.63.0-build29)
+- **Windows x64, standard factory Hub without owner access** · [Setup 0.63.0 Build 18 ZIP](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip.sha256)
 - **macOS Universal (`arm64` + `x86_64`, notarized):** [`Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip) ([SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip.sha256))
 - **Linux (`x86_64` & `aarch64`, `0.61.0~preview1-1`):** [`harmony-ng-desktop-amd64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/harmony-ng-desktop-amd64.deb) · [`Harmony-NG-Linux-x86_64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Linux-x86_64.tar.gz) · [`harmony-ng-desktop-arm64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/harmony-ng-desktop-arm64.deb) · [`Harmony-NG-Linux-aarch64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Linux-aarch64.tar.gz) ([`SHA256SUMS.txt`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/SHA256SUMS.txt))
 
@@ -133,9 +135,13 @@ To have the Hub select the right TV or receiver input in each activity, choose *
 
 ---
 
-### 7. Update the Hub to 4.0.8
+<a id="7-update-the-hub-to-408"></a>
 
-Setup 0.61.0 installs Hub software **4.0.5**. The current release is **4.0.8**, and the Hub installs it itself over Wi-Fi:
+### 7. Update the Hub
+
+On Windows, open Build 29, choose **Update Hub**, select the Hub and choose **Check for updates**. A supported Harmony-NG Hub can use USB and your PC’s internet connection. If the stable version already matches, choose **Manage** or **Done**.
+
+You can also update from the Hub web page over your home network.
 
 1. On a computer or phone on the same network, open **`http://<hub-ip>:8089`** (the address Setup showed at the end, for example `http://192.168.1.50:8089`). Include `:8089`.
 2. If a **Hub Software Update Available** banner shows at the top, choose **Update Hub**. Otherwise open **System** (*Logs, update & reboot*) and find the **Software Update** card.
