@@ -99,6 +99,10 @@ jobs:
           member='Harmony-NG/Hub files/tools/bin/busybox'
           tar -xzf "target/downloads/Harmony-NG-Linux-$(uname -m).tar.gz" -C "$RUNNER_TEMP" "$member"
           HNG_TEST_STOCK_HELPER="$RUNNER_TEMP/$member" cargo test --locked --manifest-path ../Cargo.toml -p hng-core --lib packaged_helper_round_trip -- --ignored
+      - name: Package shared desktop Setup with existing owner access
+        run: |
+          cargo build --locked --release --features owner-setup,companion --bins
+          python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.5.zip" --owner-setup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}

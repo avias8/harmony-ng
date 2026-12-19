@@ -108,12 +108,24 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "verified Windows runtime"):
                 release.setup.package(None, b"", owner_setup=True)
 
-    def test_windows_guide_describes_automatic_hub_routing(self):
-        guide = release.setup.owner_guide()
-        self.assertIn("Setup looks for USB and LAN Hubs", guide)
-        self.assertIn("Choose Install Harmony-NG", guide)
-        self.assertIn("Other connections, then Pro 2400", guide)
-        self.assertNotIn("Choose Install, then Pro 2400", guide)
+    def test_desktop_guides_describe_automatic_hub_routing(self):
+        for target, program in (("windows-x64", "Harmony-NG Setup.exe"),
+                                ("macos-arm64", "Harmony-NG Setup.app"),
+                                ("macos-x86_64", "Harmony-NG Setup.app"),
+                                ("linux-x86_64", "harmony-ng-setup"),
+                                ("linux-aarch64", "harmony-ng-setup")):
+            with self.subTest(target=target):
+                guide = release.setup.owner_guide(mac=target.startswith("macos"), target=target)
+                self.assertIn("Setup looks for USB and LAN Hubs", guide)
+                self.assertIn("Choose Install Harmony-NG", guide)
+                self.assertIn("Other connections, then Pro 2400", guide)
+                self.assertIn(f"beside {program}.", guide)
+                self.assertIn("Home Assistant", guide)
+                self.assertNotIn("Choose Set up Hub", guide)
+                if target.startswith("linux"):
+                    self.assertIn("Check USB connection", guide)
+                    self.assertIn("70-harmony-ng.rules", guide)
+                    self.assertNotIn(".exe", guide)
 
     def test_owner_checkpoints_have_matching_actions_and_platform_guidance(self):
         for mac, show, absent in ((False, "Show in File Explorer", "Show in Finder"),
@@ -145,6 +157,10 @@ class ReleaseTests(unittest.TestCase):
             desktop = tree / "app/desktop"
             folder = tree / "out"
             (tree / "LICENSE").write_bytes(b"fixture")
+
+            info = Path("macos/Info.plist")
+            (desktop / info).parent.mkdir(parents=True)
+            (desktop / info).write_bytes((setup.DESKTOP / info).read_bytes())
 
             def copy_app(root, mac):
                 self.assertTrue(mac)

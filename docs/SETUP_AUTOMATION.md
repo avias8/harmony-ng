@@ -5,7 +5,36 @@ permission checks and pairing preparation. Creating the Hub admin account and
 choosing its password should be the only routine credential step. A returning
 owner with a valid saved grant should go straight to the requested task.
 
-## Windows Setup 30
+## Desktop owner Setup 31
+
+Windows, macOS and Linux use the same Hub list, owner checks, signed updates,
+backup review and Matter guides in the `owner-setup` profile. A USB and LAN
+match is shown once when the same unit can be identified. USB updates use
+the computer’s internet connection. A LAN-only Hub remains selectable.
+
+- Choose **Other connections** on Linux for **Check USB connection**. The
+  diagnostics check device access without installing software on a Hub.
+- The USB network check requires one matching Harmony interface with the
+  expected address and route. A competing LAN, missing USB identity or
+  changed device stops the direct connection. Use the Hub’s verified LAN
+  address if the USB network is unavailable.
+- A remembered cable approval stays local to the user and is rechecked
+  against the selected key and Hub. It grants no LAN trust. **Owner access
+  options** lets you forget it. Keep keys, backups and home codes private.
+- **Manage → Matter** covers Apple Home, Google Home, Home Assistant and
+  experimental Alexa. Keep existing pairings and use a sharing code to add
+  another home app.
+- For a previous Pro 2400 settings archive, place the file beside the Mac
+  app or portable executable. The archive still has to match the live Hub.
+
+The Linux workflow builds a separately named owner archive and Debian package
+using `linux/package.py package <runtime.zip> --owner-setup`. Its bundle check
+rejects a different Setup profile. The Debian packages are alternatives and
+share one package name. Hardware validation needs a spare Hub on each OS.
+Check cable reconnect, overlapping subnets, multiple Hubs, an interrupted
+update and preservation of a saved pairing before promoting a download.
+
+## Hub selection introduced in Windows Setup 30
 
 Setup checks USB and listens for Harmony-NG Hubs on the local network when the
 Hub list opens. Choose **Look again** after a network change.

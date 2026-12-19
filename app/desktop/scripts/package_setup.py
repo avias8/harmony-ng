@@ -136,7 +136,10 @@ def upgrade_guide(label="Unsigned preview"):
 
 def owner_guide(mac=False, target=None):
     """The checked public runtime never enrols a new owner or converts a handset."""
-    if target == "macos-universal":
+    linux = (target or "").startswith("linux-")
+    if linux:
+        platform_label = f"Linux {target.removeprefix('linux-')} | Preview"
+    elif target == "macos-universal":
         platform_label = "Intel and Apple silicon | Experimental preview"
     elif mac:
         platform_label = ("Intel Mac (x86_64) | Experimental preview"
@@ -144,7 +147,7 @@ def owner_guide(mac=False, target=None):
                           else "Apple silicon | Experimental preview")
     else:
         platform_label = "Windows x64 | Unsigned preview"
-    show = "Show in Finder" if mac else "Show in File Explorer"
+    show = "Show in folder" if linux else "Show in Finder" if mac else "Show in File Explorer"
     backup_help = (
         "Setup never uploads a tool during its automatic read-only checks.\n"
         "     If the Hub lacks tools or file metadata, Allow once lets Setup copy\n"
@@ -154,7 +157,7 @@ def owner_guide(mac=False, target=None):
         "     Retry read-only checks again without uploading. Stop here declines."
     )
     platform_help = (
-        "Build 9 completed a verified temporary backup on an Intel Mac.\n"
+        f"macOS Setup build {mac_build()}. Allow Local Network access when macOS asks.\n"
         "  Recheck this build on a spare Hub. Installation, restore and the\n"
         "  Apple silicon fallback still need hardware testing.\n"
         "  Use a standard Hub (skin 97 or 106) with Logitech firmware 4.15.600.\n"
@@ -171,7 +174,23 @@ def owner_guide(mac=False, target=None):
         "  In Parallels, use a private local C: folder and connect USB to Windows."
     )
     demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
-    lan_help = "" if mac else """
+    if linux:
+        platform_help = (
+            f"Linux Setup build {mac_build()}. Run as your normal desktop user.\n"
+            "  Use a standard Hub (skin 97 or 106) with Logitech firmware 4.15.600 for first install.\n"
+            "  Keep the programs, Hub files and Remote files together.\n"
+            "  For device permissions, choose Other connections, then Check USB connection.\n"
+            "  Use a graphical desktop with X11 or Wayland, glibc 2.39 or later and Vulkan.\n"
+            "  The Debian package includes the USB access rule. For the portable download,\n"
+            "  if USB diagnostics report a permission problem, run these commands from the\n"
+            "  extracted Harmony-NG folder after verifying the download.\n\n"
+            "    sudo install -m 0644 70-harmony-ng.rules /etc/udev/rules.d/70-harmony-ng.rules\n"
+            "    sudo udevadm control --reload-rules\n\n"
+            "  Reconnect the USB cable and reopen Setup as your normal user."
+        )
+        demo = "./harmony-ng-setup"
+    app = "Harmony-NG Setup.app" if mac else "harmony-ng-setup" if linux else "Harmony-NG Setup.exe"
+    lan_help = f"""
 USB or LAN
   Setup looks for USB and LAN Hubs. Choose Install Harmony-NG for a supported
   Logitech USB Hub with owner access, or Update for an existing Harmony-NG Hub.
@@ -181,20 +200,20 @@ USB or LAN
   needs no update. Choose Done or Manage to continue without reinstalling.
   A Harmony-NG USB Hub needs its USB network adapter and a data cable.
   Connect only one. Confirm its fingerprint only on a trusted direct cable.
-  After verification, Setup remembers the USB Hub for this Windows user.
+  After verification, Setup remembers the USB Hub for your user account.
   To forget it, choose Update for that Hub and open Owner access options.
   Manage > Matter guides Apple Home, Google Home, Home Assistant and
   experimental Alexa pairing. Already paired? Choose Add another app.
   Get a temporary code from the current app. Keep your original pairing.
-  Keep this PC online for signed downloads. The USB Hub can stay off Wi-Fi.
+  Keep this computer online for signed downloads. The USB Hub can stay off Wi-Fi.
   Leave the cable connected through verification after restart.
   Update remote offers USB updates and checks through a paired Hub.
 
 Pro 2400 over Ethernet
-  Keep the PC online. It downloads the signed 4.1.2 system and matching
+  Keep the computer online. It downloads the signed 4.1.2 system and matching
   programs. The compact image needs 2,972 KB including the safety margin.
   Keep your original Python backups. To check a previous settings TAR, copy
-  golden_hub_backup.tar or stock_hub_backup_latest.tar beside Harmony-NG Setup.exe.
+  golden_hub_backup.tar or stock_hub_backup_latest.tar beside {app}.
   Choose Other connections, then Pro 2400 over LAN. Enter the IPv4 address and check
   the owner files. Leave the serial blank for automatic detection or enter
   it for an extra check. Setup requires the factory identity and model to match.
@@ -213,14 +232,14 @@ Before you start
   Keep a stock touchscreen and its Hub together on Logitech firmware.
 
   {platform_help}
-  Compare the ZIP's SHA-256 with the supplied checksum before opening Setup.
+  Compare the download’s SHA-256 with the supplied checksum before opening Setup.
   Extract everything into a new writable folder outside cloud sync.
   Keep earlier Hub files/backups folders. Never share keys, backups or codes.
 
 {lan_help}
 Save the Logitech settings first
   1. Connect one supported Hub by USB and keep it on its existing network.
-     Choose {"Set up Hub" if mac else "Install Harmony-NG"}. Check its address. Select the existing OpenSSH
+     Choose Install Harmony-NG. Check its address. Select the existing OpenSSH
      private key (without .pub) and the matching trusted-hosts file.
      Keep Wi-Fi and choose Verify owner access. Stop on any mismatch.
   2. Choose whether to keep your devices and activities. Select Back up settings.
@@ -355,7 +374,7 @@ Image credits
 
 
 def mac_build():
-    """One build number for the Mac and Windows downloads of the same source."""
+    """One build number for desktop Setup downloads from the same source."""
     return plistlib.loads((DESKTOP / "macos/Info.plist").read_bytes())["CFBundleVersion"]
 
 

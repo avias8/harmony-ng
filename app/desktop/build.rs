@@ -4,10 +4,11 @@ include!("../apple_library_build.rs");
 fn main() {
     let version = env!("CARGO_PKG_VERSION");
     let label = version.strip_suffix(".0").unwrap_or(version);
-    let display = if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let display = if matches!(os.as_str(), "windows" | "macos" | "linux")
         && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_some()
     {
-        // The packaging script uses the same build counter for both desktop platforms.
+        // The packaging script uses the same build counter for all desktop platforms.
         let number = include_str!("macos/Info.plist")
             .split_once("<key>CFBundleVersion</key>")
             .and_then(|(_, s)| s.trim_start().strip_prefix("<string>"))
@@ -25,7 +26,6 @@ fn main() {
     }
     // Use the checked-in handset artwork for Linux development. Distribution
     // builds retain explicit photo staging until redistribution is cleared.
-    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     // Full builds with platform support for selecting and tracking both SSH files.
     println!("cargo:rustc-check-cfg=cfg(desktop_owner)");
     if matches!(os.as_str(), "windows" | "macos" | "linux")
