@@ -32,6 +32,26 @@ Key additions for UI iteration:
 - **Live Now Playing injection:** Left-sidebar presets (`Severance · Playing`, `LOTR 2-Line · Paused`, `Dune · Max`, `F1 Live · Loading`, `Clear / Idle`) or MCP `hng_sim_inject` with `{"change":{"now_playing":{"state":"playing","device_id":"8","title":"...","artist":"...","app":"...","elapsed_s":1340,"duration_s":2940}}}`.
 - **Build hot-swap & dynamic catalog:** `hng_sim_reset` accepts optional `build_id`, `fixture`, and `options`, and `server.mjs` refreshes newly built bundles in the browser dropdown automatically via `watch`.
 
+## UI Review Accelerators & Rapid Agent Submission
+
+All additions below run purely on Node 24 standard library APIs with zero extra packages and keep `payload/source/remote/*` untouched:
+
+| Capability | Usage / Shortcut | Module |
+| --- | --- | --- |
+| Focus-safe keyboard shortcuts | Press `?` (`? Keys`) for full modal sheet. Arrows/Enter/Backspace/A/D/M/E/I/G/`+`/`-`/`U`/`[`/`]`/`P`/`K`/`X` drive held hardware keys; `Space`/`.`/`;`/`C`/`O`/`Z`/`F`/`1`/`2`/`3` drive timeline & views. Ignored inside inputs/selects/dialogs. | `ui.js`, `index.html` |
+| Firmware-derived hit/coord overlay | Toggle `Overlay` (`O`). Queries compiled firmware hit predicates (`probe_ui`) plus non-destructive `HEAPU8` `dryTap()` verification for overlays/group headings/pair actions; live LCD `(x,y)`, RGB565, and dispatch readout in `#hud`. | `host.c`, `firmware.mjs`, `ui.js` |
+| Scenario bookmarks & session hygiene | **Bookmarks** panel saves/restores/copies/imports credential-free `BookmarkV1` JSON (`model`, `fixture`, `options`, `route`, `now_playing`, `scroll_px`). Primary shell session is pinned (`[PIN]`); `maxSessions=12` with oldest same-owner unpinned auto-eviction and **Prune test** cleanup button. | `bookmarks.mjs`, `runtime.mjs`, `server.mjs` |
+| Quick route presets | Left-sidebar **Quick routes** grid (`Home`, `Hero`, `Hero + NP`, `Grid`, `Devices`, `Dev detail`, `Numpad`, `Favorites`, `Settings`, `Theme picker`) navigates via real firmware inputs and `probe()` hit discovery. | `routes.mjs` |
+| Compact integer LCD view | Toolbar `Fit` (`F`), `1× LCD` (`1` = `240×320`), `2× LCD` (`2` = `480×640`), `3× LCD` (`3` = `720×960`), and **Compact** (`Z`) collapse sidebars with `image-rendering: pixelated` and zero cropping. | `style.css`, `ui.js` |
+| Live compare + RGB565 heatmap | **Compare builds** defaults to `Current live view` (or `apple-v1` checkpoints) with `A \| B \| Heatmap`, `Flip A`, `Flip B`, `Heatmap`, `50% Onion`, `2× Zoom`, and `band_only` vs `structural` pixel counts. | `scenario.mjs`, `ui.js` |
+| Transition frame strip | Timeline **Transition strip** or `node transitions.mjs [build_id] [action] --out <DIR>` captures deterministic `28 ms` frames, counts transient single-frame flashes/static header tears, and exports a labelled PNG strip. | `transitions.mjs`, `bitmap-font.mjs` |
+| Configurable labelled matrix | `node matrix.mjs [build_id] --preset theatre-10\|all-themes\|fonts [--themes a,b] [--routes r1,r2] [--cols N] [--scale 1\|2] --out <DIR>` emits a labelled contact sheet with build/commit/source banners. | `matrix.mjs`, `bitmap-font.mjs` |
+| Bounded hit & layout checks | `node checks.mjs [build_id] --out <DIR>` verifies bounds, minimum touch sizes, overlaps, RGB565 contrast, edge clipping, dead zones, and actual `dryTap()` dispatch agreement with actionable `fix_hint`s. | `checks.mjs` |
+| Iterate summary & live hot-swap | `node iterate.mjs [build_id] [--out <DIR>] [--no-hotswap] [--attach <UUID>]` runs dynamic Hero hit-tests, `checks.mjs` on all 10 screens, labelled `contact_sheet.png`, `summary.md`, `report.json`, and preserves `session_id`, route, view, device, `scroll_px`, `theme`, and `now_playing` across hot-swap. | `iterate.mjs` |
+| Rapid screen submission to agent | Press **`S`** (`Send to Agent`) to write `shot-NNN.png` (`2×`), `shot-NNN-native.png`, optional `shot-NNN-annotated.png`, stable `builds/agent_inbox/latest.png`, `latest.md`, and `queue.jsonl` (copies prompt snippet). **`Shift+S`** opens the note bar; **`Alt+Drag`** / **`Shift+Drag`** on `#lcd` pins a callout box; **`Y`** (`Copy PNG`) copies a crisp `2×` PNG to the clipboard. Agents inspect via `node agent-inbox.mjs --latest` / `--pending` / `--watch` / `--ack <id\|all>` / `--clear`. | `agent-inbox.mjs`, `server.mjs`, `ui.js` |
+
+Run `node test-improvements.mjs [build_id] --out <DIR>` to verify all accelerators, inbox CLI, and ephemeral-port HTTP hot-swap end-to-end without touching production firmware.
+
 ## Build and run
 
 From this directory, use Node 24 or newer, Git, tar and Docker with Linux containers and the local image `emscripten/emsdk:6.0.13`. The stdio adapter also needs a recent Rust toolchain with Cargo.lock dependencies cached. No npm install is required to run the simulator. On Windows the Rust MSVC toolchain needs the C++ build tools. The same commands work in a Linux shell with `./target/debug/hng-sim-mcp` as the executable.
