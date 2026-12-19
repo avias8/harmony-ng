@@ -111,28 +111,21 @@
 
       <div class="platform-panel" role="tabpanel" data-panel="win">
         <div class="platform-info">
-          <span class="pill">Windows x64 · Setup &amp; Companion 0.63.0</span>
+          <span class="pill">Windows x64 · Unified Setup &amp; Companion 0.63.0</span>
           <h3>Windows Setup &amp; Companion</h3>
-          <p>Use <strong>Setup Build 29</strong> to update or manage your Hub over USB or LAN, set up Matter or update a touchscreen remote. USB updates use your PC’s internet connection. Choose <strong>Manage → Matter</strong> to pair Apple Home, Google Home, Home Assistant or Amazon Alexa (experimental).</p>
+          <p>Use <strong>Setup Build 32</strong> as a single download for factory Logitech Hubs, previously rooted Hubs, Harmony-NG updates over USB or LAN, guided Matter setup, and touchscreen remotes. USB updates use your PC’s internet connection without requiring Hub Wi-Fi. Choose <strong>Manage → Matter</strong> to pair Apple Home, Google Home, Home Assistant or Amazon Alexa (experimental).</p>
           <ol class="platform-steps">
-            <li>Extract either ZIP to a private folder outside cloud sync and launch <strong>Harmony-NG Setup.exe</strong> or <strong>Harmony-NG Companion.exe</strong>.</li>
-            <li>Installing on a Logitech Hub, including a Pro 2400 over Ethernet, requires existing SSH owner access in Build 29. For a standard factory Hub without it, use Build 18 below.</li>
+            <li>Extract the ZIP to a private folder outside cloud sync and launch <strong>Harmony-NG Setup.exe</strong> or <strong>Harmony-NG Companion.exe</strong>.</li>
+            <li>Connect one Hub or touchscreen remote by USB data cable (or use LAN). Setup detects whether it needs first installation, access verification, a Linux 6.18 move, an update, or management—no separate Build 18 needed on Windows.</li>
             <li>For everyday control, launch Companion (or pass <code>--demo</code> to explore without a Hub).</li>
           </ol>
           <div class="dl-groups">
             <div>
-              <div class="dl-group-label">Latest Windows Setup · Build 29 · Unsigned</div>
+              <div class="dl-group-label">Latest Windows Setup · Build 32 (Unified) · Unsigned</div>
               <div class="dl-list">
-                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build29/Harmony-NG-Setup-0.63.0-build29-windows-x64-unsigned.zip">Setup x64 Build 29 (.zip) ↓</a>
-                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build29/Harmony-NG-Setup-0.63.0-build29-windows-x64-unsigned.zip.sha256">Build 29 SHA-256</a>
-                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.63.0-build29">Release notes</a>
-              </div>
-            </div>
-            <div>
-              <div class="dl-group-label">First install · Standard factory Hub without owner access</div>
-              <div class="dl-list">
-                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip">Build 18 (.zip) ↓</a>
-                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip.sha256">Build 18 SHA-256</a>
+                <a class="dl-btn primary" href="https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build32/Harmony-NG-Setup-0.63.0-build32-windows-x64-unsigned.zip">Setup x64 Build 32 (.zip) ↓</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build32/Harmony-NG-Setup-0.63.0-build32-windows-x64-unsigned.zip.sha256">Build 32 SHA-256</a>
+                <a class="dl-btn" href="https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.63.0-build32">Release notes</a>
                 <a class="dl-btn" href="https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md">Setup Guide</a>
               </div>
             </div>
@@ -330,8 +323,8 @@
 
       <article class="bento-card bento-5">
         <span class="pill" style="width:fit-content;">Touchscreen Remotes 4.1.2</span>
-        <h3>Linux 6.18 move &amp; refreshed UI</h3>
-        <p>Move Harmony Ultimate, Touch, Elite, 950, and Pro 2400 remotes to Linux 6.18 directly inside Setup, with Aurora, Dusk, Tide, and Original themes.</p>
+        <h3>Unified Linux 6.18 move &amp; refreshed UI</h3>
+        <p>Move Harmony Ultimate, Touch, Elite, 950, and Pro 2400 remotes from stock, partial, or earlier Harmony-NG installs to Linux 6.18 directly inside unified Setup—with a 2-step stock flow, live 6-step progress, safe up-to-date checks, and Aurora, Dusk, Tide, and Original themes.</p>
         <div class="bento-media">
           <img src="images/remote_touch_home.png" alt="Touchscreen remote home screen">
           <img src="images/remote_touch_aurora.png" alt="Touchscreen remote Aurora theme">
@@ -441,7 +434,7 @@
 
       <details class="faq" open>
         <summary>Stock Logitech Hub vs. Upgrading an existing Harmony-NG Hub</summary>
-        <p><strong>Stock Logitech firmware:</strong> Connect one Hub via USB data cable—or choose <strong>Connect over network (Pro 2400 / Ethernet)</strong>—launch Setup, save your verified <code>/cache</code> &amp; <code>/data</code> backup at the checkpoint, and choose to import your setup or start fresh. <strong>Existing Harmony-NG Hub:</strong> On the same LAN, use <em>Manage a Hub</em> or <em>Upgrade</em>. Touchscreen remotes move to Linux 6.18 (4.1.2) directly inside Setup.</p>
+        <p><strong>Unified Setup routing:</strong> Connect one Hub via USB data cable (or Ethernet/LAN for Pro 2400 and networked Hubs). Setup automatically detects factory Logitech firmware, previously rooted Hubs, Harmony-NG Hubs needing an update (including direct USB updates without Hub Wi-Fi), or already up-to-date Hubs ready to manage. <strong>Touchscreen remotes:</strong> Plug in over USB and Setup shows one proactive card to convert stock remotes (2-step journey with frozen-logo resume), repair partial installs, move to Linux 6.18 (4.1.2) with live 6-step progress, or confirm the remote is up to date.</p>
       </details>
 
       <details class="faq" id="console">

@@ -6,8 +6,8 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 
 > [!NOTE]
 > **Which Windows download should I use?**
-> - **Build 29** is the latest Windows Setup for updates, management, [Matter pairing](PLUGIN_LIBRARY.md#pairing-help-matter) and supported touchscreen remotes. Installation on Logitech firmware requires existing SSH owner access.
-> - **Build 18** is for a standard factory Hub without owner access. Follow the USB walkthrough below, then switch to Build 29 for updates and management.
+> - **Build 32 (Unified)** is the single Windows Setup download. It supersedes both Build 29 and Build 18, automatically handling factory Logitech Hub first installs, previously rooted Hub resume, Harmony-NG updates over direct USB or LAN, [Matter pairing](PLUGIN_LIBRARY.md#pairing-help-matter) across all four supported home apps, and unified touchscreen remote conversion, repair, and Linux 6.18 moves.
+> - **Verification status:** Build 32 passed automated unit, clippy, bundle, smoke, and simulated/transcript checks. Live physical hardware validation on spare Hubs and touchscreen remotes is still recommended before converting primary devices.
 
 ---
 
@@ -16,7 +16,7 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 - **Cable:** A **micro-USB data cable** plugged directly into your computer (many charging cables have no data lines; avoid unpowered hubs or monitor ports).
 - **Network:** A **2.4 GHz Wi-Fi** network (Harmony Hubs do not support 5 GHz). Your computer and Hub must be on the same local network with AP/client isolation disabled.
 - **Power:** Keep the USB cable connected and your computer awake throughout the firmware switch.
-- **Which Hub:** Setup installs the standard Harmony Hub (model O-R0004, skins `97` and `106`) on Logitech stock firmware. The **Harmony Pro 2400** has a power-only USB port. Use Ethernet with Build 29 if the Hub already accepts your owner key. See [Harmony Pro 2400 (Ethernet)](FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet) for prerequisites.
+- **Which Hub:** Setup installs the standard Harmony Hub (model O-R0004, skins `97` and `106`) on Logitech stock firmware. The **Harmony Pro 2400** has a power-only USB port. Use Ethernet with Build 32 if the Hub already accepts your owner key. See [Harmony Pro 2400 (Ethernet)](FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet) for prerequisites.
 - **Remotes:** Find your remote in [Remotes](#remotes) before you start. Harmony Companion and Smart Control remotes just pair with the Hub after setup. **Touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, Touch, 950 and the Pro 2400 remote) need their own Harmony-NG software, installed over USB with **Set up a remote**. A touchscreen remote still on Logitech software stops working with the Hub once the Hub is converted.
 - **After installation** check for [Hub updates](#7-update-the-hub).
 
@@ -24,8 +24,7 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 
 Extract the entire ZIP to a new private, writable folder outside cloud sync. Keep your earlier backups.
 
-- **Windows x64, latest** · [Setup 0.63.0 Build 29 ZIP](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build29/Harmony-NG-Setup-0.63.0-build29-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build29/Harmony-NG-Setup-0.63.0-build29-windows-x64-unsigned.zip.sha256) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.63.0-build29)
-- **Windows x64, standard factory Hub without owner access** · [Setup 0.63.0 Build 18 ZIP](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.63.0/Harmony-NG-Setup-0.63.0-build18-windows-x64-unsigned.zip.sha256)
+- **Windows x64, latest (Unified)** · [Setup 0.63.0 Build 32 ZIP](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build32/Harmony-NG-Setup-0.63.0-build32-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build32/Harmony-NG-Setup-0.63.0-build32-windows-x64-unsigned.zip.sha256) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.63.0-build32)
 - **macOS Universal (`arm64` + `x86_64`, notarized):** [`Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip) ([SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip.sha256))
 - **Linux (`x86_64` & `aarch64`, `0.61.0~preview1-1`):** [`harmony-ng-desktop-amd64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/harmony-ng-desktop-amd64.deb) · [`Harmony-NG-Linux-x86_64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Linux-x86_64.tar.gz) · [`harmony-ng-desktop-arm64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/harmony-ng-desktop-arm64.deb) · [`Harmony-NG-Linux-aarch64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Linux-aarch64.tar.gz) ([`SHA256SUMS.txt`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/SHA256SUMS.txt))
 
@@ -139,7 +138,7 @@ To have the Hub select the right TV or receiver input in each activity, choose *
 
 ### 7. Update the Hub
 
-On Windows, open Build 29, choose **Update Hub**, select the Hub and choose **Check for updates**. A supported Harmony-NG Hub can use USB and your PC’s internet connection. If the stable version already matches, choose **Manage** or **Done**.
+On Windows, open Build 32, choose **Update Hub**, select the Hub and choose **Check for updates**. A supported Harmony-NG Hub can use USB and your PC’s internet connection. If the stable version already matches, choose **Manage** or **Done**.
 
 You can also update from the Hub web page over your home network.
 
@@ -208,19 +207,19 @@ If it says **The Hub did not find the remote**, keep the remote close to the Hub
 A touchscreen remote runs its own software, so it needs Harmony-NG installed on it before it works with a Harmony-NG Hub. You can do this before converting the Hub (Setup suggests it, see step 4) or any time after. Setup works on one remote at a time.
 
 > [!IMPORTANT]
-> Setup marks converting a remote from Logitech software as **unverified**. It has been done on a real Elite, but not yet on every model. The first step changes the remote **before a backup is possible**. If you depend on this remote and have no other way to control your Hub, wait, and keep the remote and the Hub on Logitech software for now.
+> Setup marks converting a remote from Logitech software as **unverified**. It has been done on a real Elite, but not yet on every model (Ultimate, Ultimate Home, Touch, 950, Pro 2400). Build 32's unified touchscreen Linux 6.18 move has passed automated simulation and transcript tests but still needs live validation on spare hardware. The first step changes the remote **before a backup is possible**. If you depend on this remote and have no other way to control your Hub, wait, and keep the remote and the Hub on Logitech software for now.
 
-**What you need:** the remote **charged**, a **micro-USB data cable** plugged straight into the computer (not the charging dock, not a USB hub), and about 15 minutes. Keep the computer awake.
+**What you need:** the remote **charged**, a **micro-USB data cable** plugged straight into the computer (not the charging dock, not a USB hub), and about 15–20 minutes. Keep the computer awake.
 
-1. **Start.** On Setup's start screen choose **Set up a remote** (*Install or update touchscreen remotes over USB*), or **Check a remote** on the Hub install screen. Take the remote off its dock and connect it. Setup shows **Set up a touchscreen remote**; choose **Check remote**.
-2. **Convert it (Logitech remotes only).** Setup asks **Convert your Harmony *model*?** This switches the remote from Logitech USB mode to USB network access so Setup can install. Choose **Convert and continue** and don't unplug the cable. The remote restarts once and then **stays on the Harmony logo** until the install finishes. That's expected: don't reset it or convert it again.
-3. **If Setup asks for an address** (*Give the remote's USB connection an address* or *The remote switched over. One step left on this computer*), the remote's USB connection needs a fixed address on this computer only. Setup shows these steps and an **Open Network settings** button. On Windows:
+1. **Start.** Plug the remote in over USB—Unified Setup detects it right on the start screen and shows a one-click remote card (or choose **Set up a remote** / **Check a remote** on the Hub install screen). Setup checks whether the remote is stock, frozen on the Harmony logo awaiting Step 2, partially installed, on Linux 2.6.37, on Linux 6.18, or already up to date.
+2. **Convert it (Logitech remotes only — Step 1 of 2).** Setup shows a **2-step stock journey banner** and asks **Convert your Harmony *model*?** This switches the remote from Logitech USB mode to USB network access so Setup can install. Choose **Convert and continue** and don't unplug the cable. The remote restarts once and then **stays on the Harmony logo** until Step 2 finishes—that's expected; don't reset it or convert it again.
+3. **If Setup asks for an address** (*Give the remote's USB connection an address* or *Step 1 finished — remote is waiting for Step 2*), the remote's USB connection needs a fixed address on this computer only. Setup shows these steps and an **Open Network settings** button. On Windows:
    1. Open **Settings → Network & internet → Ethernet** and choose the remote's connection. It's usually called **USB Ethernet/RNDIS Gadget**.
    2. Next to **IP assignment**, choose **Edit**, then **Manual**, and turn on **IPv4**.
    3. Enter IP address **192.168.2.2** and subnet mask **255.255.255.0** (or prefix length 24). Leave Gateway and DNS empty and choose **Save**.
    4. Back in Setup, choose **Check again**. Your Wi-Fi and other connections are not changed.
-4. **Back up and install.** Setup asks **Install Harmony-NG on your *model*?** Choose **Back up and install**. Setup saves and verifies a backup of the remote on your computer first, then installs and restarts the remote (**Installing remote software**). Leave Setup open and the cable connected.
-5. **Done.** Setup shows **Harmony *model* is ready** and **Backup saved on this computer**. On Windows the backup is in `%LOCALAPPDATA%\Harmony-NG\Backups\Remotes`; keep that folder private. You can unplug the remote now.
+4. **Back up and install (Step 2 of 2).** Setup shows a summary review screen with status pills, your backup location (with **Copy path**), and safety details. Choose **Back up and install** (or **Back up and move** for Linux 6.18). Setup saves and verifies a backup of the remote on your computer first, then tracks all 6 move/install steps live with completed checkmarks, live volume progress, and restart verification. Leave Setup open and the cable connected.
+5. **Done.** Setup shows **Harmony *model* is ready** with a completion summary, the wrapped backup path, **Show backup folder**, and **Copy path**. You can unplug the remote now.
 6. **Pair it with the Hub.** Choose **Test buttons**, or **Choose a Hub** if you started from **Set up a remote**, to reach the [Remotes screen](#open-the-remotes-screen). If pressing a button already lights it up, you're done. Otherwise:
    1. Choose **Pair remote**. Keep the remote close to the Hub.
    2. On the remote, open **Settings → System → RF Pairing & Link** and select **Start Pairing to Hub**.
@@ -229,7 +228,7 @@ A touchscreen remote runs its own software, so it needs Harmony-NG installed on 
 
    Both the remote and the Hub only search for **30 seconds**, so they have to overlap. It often takes a few tries: if you see **Pairing wasn't confirmed**, wait about 30 seconds and start both sides again.
 
-To update a touchscreen that already runs Harmony-NG later, use the same **Set up a remote** steps. Setup skips the conversion and asks **Update your Harmony *model*?** instead, and the existing pairing usually keeps working.
+To update a touchscreen that already runs Harmony-NG later, use the same card or **Set up a remote**. Setup skips conversion and asks **Update your Harmony *model*?** instead, or reports **Up to date** with **Test buttons / Choose a Hub** as the primary action (and an optional **Reinstall software** button). The existing pairing usually keeps working.
 
 If the Remotes screen shows **Check your *model*** with *Each touchscreen remote needs its own Harmony-NG firmware to work*, wake the remote so the Hub can check again. If it still runs Logitech software, it needs the install above.
 
