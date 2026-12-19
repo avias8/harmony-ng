@@ -2,6 +2,9 @@
 
 The LCD is 240 × 320 in RGB565. Judge a screen at arm's length on its handset. On a monitor, look at the native frame and a smaller version in the bezel before zooming in to debug pixels.
 
+> [!TIP]
+> **Fast interactive & AI UI iteration loop:** Don't rely on static one-shot renders alone. Run `cd tools/remote_simulator && node iterate.mjs --out <OUT_DIR>` to compile your C edits with cached themes, render 10 interactive Theatre Hub scenarios + a 5×2 `contact_sheet.png`, verify real touch hit-tests on Hero device rows, and hot-swap a live browser tab showing **real Harmony Elite and Ultimate product photos**. See [`FIRMWARE_UI_ITERATION_LOOP.md`](FIRMWARE_UI_ITERATION_LOOP.md) and [`.agents/rules/remote_ui_iteration.md`](../.agents/rules/remote_ui_iteration.md).
+
 | Activities | Running activity | Receiver commands | Settings |
 | :---: | :---: | :---: | :---: |
 | <img src="images/remote_touch_home.png" width="170" alt="Activities"> | <img src="images/remote_touch_overview.png" width="170" alt="Running activity"> | <img src="images/remote_touch_receiver.png" width="170" alt="Receiver commands"> | <img src="images/remote_touch_settings.png" width="170" alt="Settings"> |

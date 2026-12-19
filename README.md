@@ -789,6 +789,17 @@ bash tests/run_mock_suite.sh  # firmware tests
 
 CI runs both test suites on Python 3.13 against mock hardware; neither needs a Hub or a remote.
 
+### Fast Touchscreen UI Iteration Loop (Humans & AI Agents)
+
+For iterating on the `240×320` Harmony Elite / Ultimate touchscreen firmware without flashing hardware, use the offline simulator loop ([full guide](docs/FIRMWARE_UI_ITERATION_LOOP.md) · [agent rules](.agents/rules/remote_ui_iteration.md)):
+
+```bash
+cd tools/remote_simulator
+SIM_PORT=55090 node server.mjs ui-01   # live browser tab with real Elite & Ultimate photos
+node iterate.mjs --out <OUT_DIR>       # theme-cached build, 10-screen sheet, 6 tap hit-tests, live hot-swap
+node test.mjs                          # full MCP, determinism, transition, and 49-case matrix suite
+```
+
 The web UIs come in six languages; see [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) for how texts are translated and how to check them.
 
 ---

@@ -77,6 +77,12 @@ You may use AI tools. You are the author all the same: understand the change, ch
 you open the pull request, and be able to answer the review. Do not let a tool reply to reviewers
 in your place without reading what it says.
 
+Point AI agents at [`.agents/rules/remote_ui_iteration.md`](.agents/rules/remote_ui_iteration.md) and
+[`.agents/rules/embedded_devices.md`](.agents/rules/embedded_devices.md). For touchscreen remote UI work,
+use the offline [high-speed firmware UI iteration loop](docs/FIRMWARE_UI_ITERATION_LOOP.md)
+(`tools/remote_simulator/iterate.mjs`) so every change is compiled, hit-tested, and visually inspected
+inside real Elite/Ultimate product photos before review.
+
 ## Privacy
 
 Never put these in code, documentation, pull requests, comments, logs or screenshots:

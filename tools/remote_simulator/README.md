@@ -2,6 +2,36 @@
 
 Local firmware lab for the [simulator brief](../../docs/REMOTE_SIMULATOR.md). Works on synthetic homes. There is no discovery, enrollment, USB, serial, pairing, SSH, Hub client or device configuration in the interactive service. Use only trusted local source trees and build outputs. Treat the printed URL and attachment ID as private local capabilities. Closing the server discards the homes.
 
+For the full AI-agent and contributor workflow guide (architecture diagram, all 4 iteration loops, real photo-shell specs, fixture authoring, and RGB565 pitfalls), see [`docs/FIRMWARE_UI_ITERATION_LOOP.md`](../../docs/FIRMWARE_UI_ITERATION_LOOP.md) and [`.agents/rules/remote_ui_iteration.md`](../../.agents/rules/remote_ui_iteration.md).
+
+## High-speed firmware UI iteration loop (`iterate.mjs`)
+
+After editing `payload/source/remote/*.c`, run one command from this directory:
+
+```sh
+node iterate.mjs --out <OUT_DIR>
+```
+
+Each run automatically:
+
+1. Auto-increments a build ID (`ui-01`, `ui-02`, …) and compiles the current working tree offline via `emscripten/emsdk:6.0.13`, **reusing cached themes** (`USE_THEME_CACHE=1`) whenever a completed build in `builds/` shares the same `themes_source` hash (cutting `build_theme.py` overhead).
+2. Runs 10 interactive Theatre Hub scenarios against the real C firmware using `fixture-theatre.json` (`fixture: "theatre"`), exporting `2×` (`480×640`) PNGs, raw `.rgb565` dumps, a 5×2 `contact_sheet.png`, and `report.json` (with `diff_vs_prev` pixel counts) to `<OUT_DIR>/<build_id>/` (or `$HNG_SIM_OUT`, defaulting to `<tmpdir>/hng-sim-loop`).
+3. Executes **6 real touch hit-test assertions** on the Hero device rows (`BenQ Projector`, `Apple TV (network)`, `Reciever`) in both Playing and Idle modes, failing immediately if visual positions drift from `activity_card_device_at()`.
+4. **Hot-swaps every live session** in a running `server.mjs` browser tab (found via gitignored `builds/server.json` IPC pipe), calling `hng_sim_reset` with the new `build_id` and replaying the active activity and `now_playing` metadata. Pass `--no-hotswap` to skip live reloading.
+
+Keep a persistent photo-shell browser tab open on a fixed port with:
+
+```sh
+SIM_PORT=55090 node server.mjs ui-01
+```
+
+Key additions for UI iteration:
+
+- **Real photo shells:** `server.mjs` serves `app/gpui-ios/assets/products/harmony-elite.png` (`/elite.png`, `160×515`) and `harmony-ultimate.png` (`/ultimate.png`, `152×503`) with calibrated 3:4 LCD overlays and transparent physical/capacitive button hit-boxes. `2× LCD` hides the bezel for pixel-peeping.
+- **Fixtures:** `five` (`fixture.json`) and `theatre` (`fixture-theatre.json`: `Watch Apple TV` with 0 `screen_buttons`, `Cinema 4-Device` with 4 devices, and `Custom Controls` with 9 mixed-width `screen_buttons`).
+- **Live Now Playing injection:** Left-sidebar presets (`Severance · Playing`, `LOTR 2-Line · Paused`, `Dune · Max`, `F1 Live · Loading`, `Clear / Idle`) or MCP `hng_sim_inject` with `{"change":{"now_playing":{"state":"playing","device_id":"8","title":"...","artist":"...","app":"...","elapsed_s":1340,"duration_s":2940}}}`.
+- **Build hot-swap & dynamic catalog:** `hng_sim_reset` accepts optional `build_id`, `fixture`, and `options`, and `server.mjs` refreshes newly built bundles in the browser dropdown automatically via `watch`.
+
 ## Build and run
 
 From this directory, use Node 24 or newer, Git, tar and Docker with Linux containers and the local image `emscripten/emsdk:6.0.13`. The stdio adapter also needs a recent Rust toolchain with Cargo.lock dependencies cached. No npm install is required to run the simulator. On Windows the Rust MSVC toolchain needs the C++ build tools. The same commands work in a Linux shell with `./target/debug/hng-sim-mcp` as the executable.

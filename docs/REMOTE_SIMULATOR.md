@@ -1,6 +1,6 @@
 # Harmony-NG Simulator
 
-Project brief for the standalone device and remote simulator. The proposed interface below is a design contract. See the [simulator operator guide](../tools/remote_simulator/README.md) for the working subset, offline build, stdio server, tests and fidelity limits.
+Project brief for the standalone device and remote simulator. The proposed interface below is a design contract. See the [simulator operator guide](../tools/remote_simulator/README.md) for the working subset, offline build, stdio server, tests and fidelity limits, and the [high-speed firmware UI iteration loop](FIRMWARE_UI_ITERATION_LOOP.md) for `iterate.mjs`, live browser hot-swap, real Elite/Ultimate photo shells, and `now_playing` injection.
 
 ## The experience to deliver
 
@@ -29,7 +29,7 @@ Three users share a runtime.
 | Themes | `remote/themes`, `tools/remote_render/build_theme.py` and `build/vendor/theme-sources` provide reproducible assets. Record asset hashes, include licenses, and exercise missing-asset fallbacks. Use a user-supplied stock asset pack locally only if permitted. |
 | Hardware and RF | Inspect `tests/mock_hardware/mock_hardware.c`, `mock_controller.py`, `mock_rf_router.py`, `payload/source/rf_proto.h` and the remote RF decoders. `tests/test_co_simulation.py` exercises the mock Hub without a remote process. Verify the router against current framing before claiming co-simulation. |
 | MCP | The adapter in `tools/remote_simulator/src/main.rs` uses Rust and rmcp, and `tools/remote_simulator/test.mjs` holds the wire tests. It has no live tools, configuration or discovery. |
-| Device shell | The shells are drawn in CSS, without product pictures. Check their button maps against `linux_to_harmony_rf_key()` in `remote_input.c` and a real remote. Confirm asset rights before adding a picture. |
+| Device shell | `server.mjs` serves `app/gpui-ios/assets/products/harmony-elite.png` and `harmony-ultimate.png` with calibrated LCD overlays and physical/capacitive button hit-boxes. Verify any future model profile against `linux_to_harmony_rf_key()` in `remote_input.c` and a real remote. |
 | Regression tests | Start with `tests/test_remote_mock_ui.c`, `test_remote_key_wake.c`, `test_remote_settings_screens.c`, `test_remote_render_select.sh` and the remote sections of `tests/suite.d`. |
 
 ## Architecture and fidelity
