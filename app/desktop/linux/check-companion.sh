@@ -16,8 +16,8 @@ print(*c.versions(os.getenv("HNG_COMPANION_PREVIEW"), os.getenv("HNG_UNIFIED_REV
 read -r version deb_version <<<"$versions"
 test "$(dpkg-deb --field "$deb" Version)" = "$deb_version"
 if [[ -n ${HNG_UNIFIED_REVISION:-} ]]; then
-    dpkg --compare-versions "$deb_version" ge '0.63.0~'
-    dpkg --compare-versions "$deb_version" lt '0.63.1'
+    dpkg --compare-versions "$deb_version" ge '0.64.0~'
+    dpkg --compare-versions "$deb_version" lt '0.64.1'
 fi
 if [[ -n ${HNG_COMPANION_PREVIEW:-} ]]; then
     dpkg --compare-versions "$deb_version" gt "${deb_version%~*}~preview$((HNG_COMPANION_PREVIEW - 1))"
