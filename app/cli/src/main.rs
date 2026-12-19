@@ -1608,6 +1608,7 @@ fn remote_kernel6(folder: Option<&std::path::Path>, yes: bool, json: bool) -> Re
     let mut progress = |stage: Kernel6Stage| {
         let words = match stage {
             Kernel6Stage::Checking => "Checking the remote".to_owned(),
+            Kernel6Stage::BackingUpFiles => "Backing up remote files".to_owned(),
             Kernel6Stage::Preparing => "Installing the stock-kernel part of the runtime".to_owned(),
             Kernel6Stage::System(s) => match s {
                 system::Stage::Checking => "Checking for the switch".to_owned(),

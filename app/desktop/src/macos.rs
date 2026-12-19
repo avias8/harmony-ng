@@ -81,7 +81,7 @@ pub fn find_folder_when_translocated() {
 
 /// Resolve only the package beside this app, including Gatekeeper translocation.
 /// Never choose a helper from the working directory or an environment override.
-#[cfg(feature = "owner-setup")]
+#[cfg(desktop_owner)]
 pub(crate) fn bundled_archiver() -> Option<PathBuf> {
     let bundle = bundle_of(&std::env::current_exe().ok()?)?;
     let original = translocation::original_path(&bundle).unwrap_or(bundle);

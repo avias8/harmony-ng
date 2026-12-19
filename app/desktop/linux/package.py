@@ -127,7 +127,7 @@ def package(data, build, output, owner_setup=False, unified_setup=False):
         copy_file(ROOT / "LICENSE", folder / "LICENSE")
         copy_file(HERE / RULE, folder / RULE)
         if unified_setup:
-            guide = runtime.setup.owner_guide(target=f"linux-{platform.machine()}")
+            guide = runtime.setup.unified_guide(target=f"linux-{platform.machine()}")
             (folder / "LINUX.md").write_text(guide, encoding="utf-8")
             suffix = f"-build{runtime.setup.mac_build()}"
         elif owner_setup:
