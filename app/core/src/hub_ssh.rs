@@ -250,6 +250,51 @@ impl UsbIdentity {
     }
 }
 
+/// Extract public key entries (`"<type> <base64>"`) pinned for `host` (or `[host]:22`)
+/// from an OpenSSH `known_hosts` file. Ignores comments, `@cert-authority`, and `@revoked`.
+pub fn pinned_keys_for_host(known_hosts: &Path, host: &str) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(known_hosts) else {
+        return Vec::new();
+    };
+    let bracketed = format!("[{host}]:{PORT}");
+    let mut keys = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('@') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let (Some(hosts), Some(key_type), Some(key_data)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if hosts
+            .split(',')
+            .any(|entry| entry == host || entry == bracketed)
+        {
+            let entry = format!("{key_type} {key_data}");
+            if !keys.contains(&entry) {
+                keys.push(entry);
+            }
+        }
+    }
+    keys
+}
+
+/// Write a temporary `known_hosts` file pinning `keys` to `ip` without touching the user's file.
+pub fn temp_known_hosts_for_ip(
+    ip: &str,
+    keys: &[String],
+) -> std::io::Result<tempfile::NamedTempFile> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    for key in keys {
+        writeln!(file, "{ip} {key}")?;
+    }
+    file.flush()?;
+    Ok(file)
+}
+
 /// An SSH session with a Hub, logged in as root.
 pub struct Session {
     runtime: tokio::runtime::Runtime,
@@ -1312,5 +1357,42 @@ pub(crate) mod tests {
             recorded.starts_with(&format!("[127.0.0.1]:{port} ssh-rsa ")),
             "{recorded}"
         );
+    }
+
+    #[test]
+    fn pinned_keys_extracts_matching_host_entries_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("known_hosts");
+        std::fs::write(
+            &path,
+            "# comment\n\
+             \n\
+             @revoked 192.168.1.128 ssh-ed25519 AAAAREVOKED\n\
+             @cert-authority 192.168.1.128 ssh-ed25519 AAAACA\n\
+             192.168.1.50 ssh-ed25519 AAAAOTHER\n\
+             192.168.1.128 ssh-ed25519 AAAAMATCH1 user@hub\n\
+             10.0.0.1,192.168.1.128 ssh-rsa AAAAMATCH2\n\
+             [192.168.1.128]:22 ssh-ed25519 AAAAMATCH3\n\
+             192.168.1.128 ssh-ed25519 AAAAMATCH1 dup\n",
+        )
+        .unwrap();
+        let keys = pinned_keys_for_host(&path, "192.168.1.128");
+        assert_eq!(
+            keys,
+            vec![
+                "ssh-ed25519 AAAAMATCH1",
+                "ssh-rsa AAAAMATCH2",
+                "ssh-ed25519 AAAAMATCH3",
+            ]
+        );
+        let pin = temp_known_hosts_for_ip("192.168.1.127", &keys).unwrap();
+        let written = std::fs::read_to_string(pin.path()).unwrap();
+        assert_eq!(
+            written,
+            "192.168.1.127 ssh-ed25519 AAAAMATCH1\n\
+             192.168.1.127 ssh-rsa AAAAMATCH2\n\
+             192.168.1.127 ssh-ed25519 AAAAMATCH3\n"
+        );
+        assert!(pinned_keys_for_host(&dir.path().join("missing"), "192.168.1.128").is_empty());
     }
 }

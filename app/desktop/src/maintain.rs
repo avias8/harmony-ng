@@ -233,7 +233,11 @@ impl HubInfo {
             return Some("This download is incomplete or mixed with another release. Extract a fresh copy of Setup.");
         }
         let Some(current) = self.version.as_deref() else {
-            return Some("Setup couldn't read the installed Harmony-NG version. Check this Hub before upgrading.");
+            return Some(if self.mode == Mode::Current {
+                "This Hub is already on Linux 6.18 and waiting to finish installation. Go back, choose Other connections → Pro 2400 over LAN, and enter this address to finish setup."
+            } else {
+                "Setup couldn't read the installed Harmony-NG version. Check this Hub before upgrading."
+            });
         };
         let Some(base) = harmony_ng_4(current) else {
             return Some(
@@ -2239,6 +2243,8 @@ mod walkthroughs {
             address: "192.0.2.1".into(),
             old_setup: install::OldSetup::StartFresh,
             resume: false,
+            switched_618: false,
+            relocated_hosts: None,
         };
         for phase in install::PHASES {
             let result =
@@ -2258,6 +2264,8 @@ mod walkthroughs {
             address: "192.0.2.1".into(),
             old_setup: install::OldSetup::Keep,
             resume: false,
+            switched_618: false,
+            relocated_hosts: None,
         };
         let mut backed_up = false;
         for phase in install::PHASES {

@@ -58,10 +58,14 @@ impl Selection {
         ))
     }
     fn matches(&self, current: &install::Target, backend: Backend) -> bool {
+        let same_host = self.target.address == current.address
+            || (current.relocated_hosts.is_some()
+                && self.target.unit.is_some()
+                && self.target.unit == current.unit);
         self.backend == backend
             && self.target.medium == current.medium
             && self.target.lan_model == current.lan_model
-            && self.target.address == current.address
+            && same_host
             && self.target.unit == current.unit
             && self.target.old_setup == current.old_setup
             && (backend == Backend::Simulated || current.unit.is_some())
@@ -77,7 +81,7 @@ impl Selection {
 #[derive(Clone)]
 pub(super) struct Saved {
     selected: Selection,
-    receipt: Receipt,
+    receipt: Option<Receipt>,
     temporary: bool,
 }
 
@@ -93,6 +97,39 @@ impl Approval {
     pub(super) fn has_owner_files(&self) -> bool {
         self.0.selected.revision.is_some()
     }
+    pub(super) fn is_resumed_618(&self) -> bool {
+        self.0.receipt.is_none()
+    }
+    pub(super) fn resumed_618(
+        target: install::Target,
+        backend: Backend,
+        #[cfg(desktop_owner)] key: Option<PathBuf>,
+        #[cfg(desktop_owner)] revision: Option<owner_files::Files>,
+        hosts: Option<PathBuf>,
+    ) -> Result<Self, Stop> {
+        if !target.switched_618 || !target.is_lan() {
+            return Err(install::identity_stop());
+        }
+        let selected = Selection {
+            target,
+            backend,
+            #[cfg(desktop_owner)]
+            key,
+            #[cfg(desktop_owner)]
+            revision,
+            hosts,
+            rehearsal: None,
+        };
+        #[cfg(desktop_owner)]
+        if backend == Backend::Usb {
+            selected.owner_paths()?;
+        }
+        Ok(Self(Saved {
+            selected,
+            receipt: None,
+            temporary: false,
+        }))
+    }
     pub(super) fn matches(&self, target: &install::Target, backend: Backend) -> bool {
         self.0.selected.matches(target, backend)
     }
@@ -105,10 +142,13 @@ impl Approval {
         if !self.matches(target, self.0.selected.backend) {
             return Err(install::identity_stop());
         }
-        self.0
-            .receipt
-            .verify(self.0.selected.unit()?)
-            .map_err(backup_problem)
+        match &self.0.receipt {
+            Some(receipt) => receipt
+                .verify(self.0.selected.unit()?)
+                .map_err(backup_problem),
+            None if target.switched_618 => Ok(()),
+            None => Err(install::identity_stop()),
+        }
     }
 }
 
@@ -651,6 +691,39 @@ pub(super) fn check_owner(
         rehearsal: None,
     };
     let mut session = checked_session(&selection)?;
+    if selection.target.switched_618 {
+        let unit = selection.unit()?;
+        if UnitId::from_lan_session(&mut session).map_err(|e| install::ssh_stop(&e))? != Some(unit)
+        {
+            return Err(install::identity_stop());
+        }
+        let run = |s: &mut ssh::Session, cmd: &str| {
+            ssh::Remote::exec(s, cmd, b"", Duration::from_secs(15))
+                .map(|o| o.stdout_text().trim().to_owned())
+                .map_err(|e| install::ssh_stop(&e))
+        };
+        let kernel = run(&mut session, "uname -r")?;
+        let mtd = run(&mut session, "cat /proc/mtd")?;
+        if hng_core::hub::system::detect_mode(&kernel, &mtd).ok()
+            != Some(hng_core::hub::system::Mode::Current)
+        {
+            return Err(Stop::new(
+                "The Hub is not on Linux 6.18",
+                "Go back and check this Hub again before continuing.",
+            ));
+        }
+        let version = run(
+            &mut session,
+            "[ -x /data/harmony/init.sh ] && cat /data/harmony/VERSION 2>/dev/null; true",
+        )?;
+        if !version.is_empty() {
+            return Err(Stop::new(
+                "This Hub runs Harmony-NG already",
+                "Go back to the start screen and choose Update Hub.",
+            ));
+        }
+        return Ok(revision);
+    }
     export::verify_selected(&mut session, selection.unit()?).map_err(backup_problem)?;
     Ok(revision)
 }
@@ -795,7 +868,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 if let Some(receipt) = prior {
                     return Ok(Page::Saved(Arc::new(Saved {
                         selected,
-                        receipt,
+                        receipt: Some(receipt),
                         temporary,
                     })));
                 }
@@ -862,7 +935,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
     let receipt = result.map_err(backup_problem)?;
     Ok(Page::Saved(Arc::new(Saved {
         selected,
-        receipt,
+        receipt: Some(receipt),
         temporary,
     })))
 }
@@ -927,6 +1000,38 @@ impl Setup {
             return None;
         }
         Some(target)
+    }
+
+    pub(super) fn begin_resumed_618_install(&mut self, cx: &mut Context<Self>) {
+        if self.stock_backup.is_some() {
+            return;
+        }
+        let Some(target) = self.backup_target().filter(|t| t.switched_618 && t.is_lan()) else {
+            return;
+        };
+        #[cfg(desktop_owner)]
+        let hosts = self.owner.hosts.clone();
+        #[cfg(not(desktop_owner))]
+        let hosts = if self.backend == Backend::Usb {
+            ssh::known_hosts_file()
+        } else {
+            None
+        };
+        match Approval::resumed_618(
+            target,
+            self.backend,
+            #[cfg(desktop_owner)]
+            self.owner.key.clone(),
+            #[cfg(desktop_owner)]
+            self.owner.verified(),
+            hosts,
+        ) {
+            Ok(approval) => self.start_confirmed_install(approval, cx),
+            Err(stop) => {
+                self.install.stop = Some(stop);
+                cx.notify();
+            }
+        }
     }
 
     pub(super) fn begin_settings_backup(&mut self, cx: &mut Context<Self>) {
@@ -1169,7 +1274,9 @@ impl Setup {
         let backend = self.backend;
         let resume = self.install.stop.is_some()
             && self.backup_approval.as_ref().is_some_and(|prior| {
-                prior.matches(&target, backend) && prior.0.receipt.path() == saved.receipt.path()
+                prior.matches(&target, backend)
+                    && prior.0.receipt.as_ref().map(Receipt::path)
+                        == saved.receipt.as_ref().map(Receipt::path)
             })
             && self
                 .install
@@ -1257,7 +1364,9 @@ impl Setup {
                 ).into_any_element()
             }
             Page::Saved(saved)=>{
-                let r=&saved.receipt;
+                let Some(r)=saved.receipt.as_ref() else {
+                    return div().into_any_element();
+                };
                 let path=r.path().to_path_buf();
                 let demo=saved.selected.backend==Backend::Simulated;
                 let method=match r.method(){

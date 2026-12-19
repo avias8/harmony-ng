@@ -53,7 +53,7 @@ fn stopped(stop: Stop, saved: Option<PathBuf>) -> Page {
 // cleanup failed. Retain the saved path for manual recovery.
 pub(super) fn outcome(selected: Selection, result: Result<Receipt, ToolFailure>) -> Page {
     match result {
-        Ok(receipt) => Page::Saved(Arc::new(Saved { selected, receipt, temporary: true })),
+        Ok(receipt) => Page::Saved(Arc::new(Saved { selected, receipt: Some(receipt), temporary: true })),
         Err(ToolFailure::SavedWithoutCleanup { path }) => stopped(
             Stop::new("Backup verified • removal unconfirmed",
                 "Keep the TAR and its SHA-256 file. Setup couldn’t confirm removal of BusyBox from Hub memory. Stop here and check the Hub before retrying.")
@@ -168,7 +168,7 @@ impl Setup {
                 view.stock_backup = Some(match page {
                     Page::Saved(saved) if !view.same_selection(&saved.selected) => stopped(
                         install::identity_stop(),
-                        Some(saved.receipt.path().to_owned()),
+                        saved.receipt.as_ref().map(|r| r.path().to_owned()),
                     ),
                     other => other,
                 });

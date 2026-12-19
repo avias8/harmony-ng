@@ -527,6 +527,8 @@ impl Setup {
                 // Read-only check. Never select an import policy on the user's behalf.
                 old_setup: OldSetup::Keep,
                 resume: false,
+                switched_618: lan.switched_618,
+                relocated_hosts: None,
             }
         } else {
             let Some(hub) = self.found().filter(|h| supported(h)) else {
@@ -543,6 +545,8 @@ impl Setup {
                 // Read-only check. Never select an import policy on the user's behalf.
                 old_setup: OldSetup::Keep,
                 resume: false,
+                switched_618: false,
+                relocated_hosts: None,
             }
         };
         let key = self.owner.key.clone();
@@ -679,6 +683,8 @@ mod tests {
             address: "192.168.1.50".into(),
             old_setup: OldSetup::Keep,
             resume: false,
+            switched_618: false,
+            relocated_hosts: None,
         };
         assert!(target.verify_usb(&hub).is_ok());
         hub.model = Model::HubPro;

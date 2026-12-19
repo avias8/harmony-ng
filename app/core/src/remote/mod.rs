@@ -408,8 +408,8 @@ pub fn kernel6_with_options(
     if !matches!(state, State::Update | State::FirstInstall) {
         return Err("changed".into());
     }
-    let condition = diagnose::read_facts(&mut session)
-        .map_or(Condition::Unknown, |facts| facts.condition());
+    let condition =
+        diagnose::read_facts(&mut session).map_or(Condition::Unknown, |facts| facts.condition());
     guard_version_for_condition(&mut session, &bundle.version, state, condition)?;
     let backup_dir = backup::backup_folder(&folder.join("Hub files"), &token)?;
 
@@ -714,8 +714,8 @@ fn run_inner(
     remember_key(&token, &key);
 
     let state = classify_runtime(&mut session)?;
-    let condition = diagnose::read_facts(&mut session)
-        .map_or(Condition::Unknown, |facts| facts.condition());
+    let condition =
+        diagnose::read_facts(&mut session).map_or(Condition::Unknown, |facts| facts.condition());
     if state == State::Update && current_action == "install" {
         guard_version_for_condition(&mut session, &bundle.version, state, condition)?;
     }
@@ -1328,7 +1328,12 @@ pub(crate) mod tests {
             );
         }
         assert_eq!(
-            guard_version_for_condition(&mut newer, "4.1.2", State::FirstInstall, Condition::Converted),
+            guard_version_for_condition(
+                &mut newer,
+                "4.1.2",
+                State::FirstInstall,
+                Condition::Converted
+            ),
             Ok(())
         );
 
@@ -1345,7 +1350,12 @@ pub(crate) mod tests {
             Ok(())
         );
         assert_eq!(
-            guard_version_for_condition(&mut corrupt, "4.1.2", State::Update, Condition::NotRunning),
+            guard_version_for_condition(
+                &mut corrupt,
+                "4.1.2",
+                State::Update,
+                Condition::NotRunning
+            ),
             Ok(())
         );
     }

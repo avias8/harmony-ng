@@ -47,6 +47,8 @@ pub struct LanStock {
     pub skin: String,
     pub model: &'static str,
     pub firmware: Option<String>,
+    /// True when the Hub already switched to Linux 6.18 and is awaiting Harmony-NG deploy.
+    pub switched_618: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,7 +254,7 @@ impl Backend {
             let unit = if self == Self::Simulated {
                 UnitId::from_serial("00000000000000-000002").unwrap()
             } else {
-                trusted_lan_unit(&host, owner)?
+                trusted_lan_unit(&host, owner.clone())?
             };
             Selection::with_unit(address, unit, expected_model)
         } else {
@@ -289,6 +291,7 @@ impl Backend {
                 skin: expected.2.to_owned(),
                 model: selection.model(),
                 firmware: Some("4.15.600".to_owned()),
+                switched_618: false,
             });
         }
 
@@ -300,14 +303,116 @@ impl Backend {
                 ));
             }
         }
-        let probe = hng_core::hub::lan_control::probe_stock_over_lan(&host).map_err(|e| {
-            LanProbeError::new(
-                "Could not verify a stock Hub at that address",
-                e.to_string(),
-            )
-        })?;
-        verify_lan_probe(selection, probe)
+        match hng_core::hub::lan_control::probe_stock_over_lan(&host) {
+            Ok(probe) => verify_lan_probe(selection, probe),
+            Err(stock_err) => {
+                if let Some((key, hosts)) = owner {
+                    match probe_switched_lan(&host, &selection, key, hosts) {
+                        Ok(stock) => return Ok(stock),
+                        Err(err)
+                            if matches!(
+                                err.title,
+                                "This Hub runs Harmony-NG already"
+                                    | "Hub model mismatch"
+                                    | "The factory serial did not match"
+                            ) =>
+                        {
+                            return Err(err);
+                        }
+                        Err(_) => {}
+                    }
+                }
+                Err(LanProbeError::new(
+                    "Could not verify a stock Hub at that address",
+                    stock_err.to_string(),
+                ))
+            }
+        }
     }
+}
+
+fn probe_switched_lan(
+    host: &hng_core::net::Host,
+    selection: &hng_core::hub::stock_export::lan::Selection,
+    key: std::path::PathBuf,
+    hosts: std::path::PathBuf,
+) -> Result<LanStock, LanProbeError> {
+    use hng_core::hub::{lan_root, system, unit_id::UnitId};
+    use hng_core::hub_ssh::Remote;
+    use std::time::Duration;
+
+    let fail = |title: &'static str, detail: String| LanProbeError::new(title, detail);
+    #[cfg(desktop_owner)]
+    let mut session = crate::install::selected_ssh(key, hosts)
+        .map_err(|e| fail("Could not verify owner files", e.detail))?
+        .connect_existing(host)
+        .map_err(|e| fail("SSH connection failed", e.to_string()))?;
+    #[cfg(not(desktop_owner))]
+    let mut session = hng_core::hub_ssh::Session::connect_trusted(host, &key, &hosts)
+        .map_err(|e| fail("SSH connection failed", e.to_string()))?;
+    let unit = UnitId::from_lan_session(&mut session)
+        .map_err(|e| fail("SSH connection failed", e.to_string()))?;
+    if unit != Some(selection.unit()) {
+        return Err(fail(
+            "The factory serial did not match",
+            "The Hub at this address reported a different factory serial.".to_owned(),
+        ));
+    }
+    let exec = |s: &mut hng_core::hub_ssh::Session, cmd: &str| {
+        s.exec(cmd, b"", Duration::from_secs(15))
+            .map(|o| o.stdout_text().trim().to_owned())
+            .map_err(|e| fail("SSH connection failed", e.to_string()))
+    };
+    let kernel = exec(&mut session, "uname -r")?;
+    let mtd = exec(&mut session, "cat /proc/mtd")?;
+    if system::detect_mode(&kernel, &mtd).ok() != Some(system::Mode::Current) {
+        return Err(fail(
+            "Not on Linux 6.18",
+            "The Hub is not running the Linux 6.18 system.".to_owned(),
+        ));
+    }
+    let version = exec(
+        &mut session,
+        "[ -x /data/harmony/init.sh ] && cat /data/harmony/VERSION 2>/dev/null; true",
+    )?;
+    if !version.is_empty() {
+        return Err(fail(
+            "This Hub runs Harmony-NG already",
+            "Go back to the start screen and choose Update Hub.".to_owned(),
+        ));
+    }
+    let skin = exec(
+        &mut session,
+        "cat /data/harmony/skin 2>/dev/null || /usr/lib/kernel6/bin/hub_util mfg skin 2>/dev/null; true",
+    )?;
+    let skin = skin.lines().last().unwrap_or("").trim().to_owned();
+    match lan_root::model_for_skin(&skin) {
+        Some(found) if found == selection.model() => {}
+        Some(found) => {
+            return Err(fail(
+                "Hub model mismatch",
+                format!(
+                    "Expected {} but found {found} (skin {skin}).",
+                    selection.model()
+                ),
+            ));
+        }
+        None => {
+            return Err(fail(
+                "Hub model mismatch",
+                format!("Unrecognized Hub skin '{skin}'."),
+            ));
+        }
+    }
+    let short_kernel = kernel.split('-').next().unwrap_or(&kernel);
+    Ok(LanStock {
+        ip: selection.ip(),
+        unit: selection.unit(),
+        skin,
+        model: selection.model(),
+        firmware: Some(format!("Linux {short_kernel}")),
+        switched_618: true,
+    })
 }
 
 fn trusted_lan_unit(
@@ -353,6 +458,7 @@ pub fn verify_lan_probe(
         skin: probe.skin,
         model: selection.model(),
         firmware: probe.firmware,
+        switched_618: false,
     })
 }
 

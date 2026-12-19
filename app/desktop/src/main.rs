@@ -2043,7 +2043,9 @@ impl Setup {
                 unit: Some(lan.unit),
                 address: lan.ip.to_string(),
                 old_setup,
-                resume: false,
+                resume: lan.switched_618,
+                switched_618: lan.switched_618,
+                relocated_hosts: None,
             });
         }
         #[cfg(desktop_owner)]
@@ -2059,6 +2061,8 @@ impl Setup {
                 address,
                 old_setup,
                 resume: false,
+                switched_618: false,
+                relocated_hosts: None,
             })
     }
 
@@ -2086,12 +2090,13 @@ impl Setup {
         }
         self.backup_approval = Some(approval.clone());
         // Try again: the phases run again, each knowing its work done
-        target.resume = self
-            .install
-            .phases
-            .iter()
-            .zip(PHASES)
-            .any(|(state, phase)| phase == Phase::Root && matches!(state, PhaseState::Done(_)));
+        target.resume = target.switched_618
+            || self
+                .install
+                .phases
+                .iter()
+                .zip(PHASES)
+                .any(|(state, phase)| phase == Phase::Root && matches!(state, PhaseState::Done(_)));
         let doing = Arc::new(Mutex::new(None));
         self.install_unit = target.unit;
         self.install = InstallStep {
@@ -2143,6 +2148,15 @@ impl Setup {
                     match result {
                         Ok(ran) => {
                             this.install.phases[i] = PhaseState::Done(ran.summary);
+                            if let Some((new_ip, pin)) = ran.relocated {
+                                if let Ok(ip) = new_ip.parse::<std::net::Ipv4Addr>() {
+                                    if let Some(lan) = &mut this.lan_stock {
+                                        lan.ip = ip;
+                                    }
+                                }
+                                target.address = new_ip;
+                                target.relocated_hosts = Some(pin);
+                            }
                             if ran.installed.is_some() {
                                 this.install.installed = ran.installed;
                             }
@@ -2219,6 +2233,7 @@ impl Setup {
             .into_any_element();
         }
 
+        let resumed_618 = self.lan_stock.as_ref().is_some_and(|l| l.switched_618);
         if let Some(stop) = &self.install.stop {
             return step_layout(
                 self.narrow,
@@ -2247,7 +2262,13 @@ impl Setup {
                         "Try again",
                         target.is_some(),
                         cx,
-                        |this, _, cx| this.begin_settings_backup(cx),
+                        move |this, _, cx| {
+                            if resumed_618 {
+                                this.begin_resumed_618_install(cx);
+                            } else {
+                                this.begin_settings_backup(cx);
+                            }
+                        },
                     ),
                 ),
             )
@@ -2311,6 +2332,16 @@ impl Setup {
                 .flex()
                 .flex_col()
                 .gap_4()
+                .children(resumed_618.then(|| {
+                    notice_card(
+                        theme::live(),
+                        "Linux 6.18 system ready",
+                        format!(
+                            "The system switch already finished. Continuing deploys Harmony-NG {} without changing your saved stock backups.",
+                            hng_core::release::stable::PRO_VERSION
+                        ),
+                    )
+                }))
                 .children(fw_notice)
                 .when(!beside, |v| v.child(self.remote_review.card()))
                 .when(!compact || inline_choices, |v| {
@@ -2334,11 +2365,15 @@ impl Setup {
             illustration,
             if cfg!(target_os = "android") {
                 "Back up Hub settings".to_owned()
+            } else if resumed_618 {
+                format!("Finish installing on {address}")
             } else {
                 format!("Save settings from {address}")
             },
             if cfg!(target_os = "android") {
                 format!("Save /cache and /data from {address} privately on this device. You can review the backup before installation.")
+            } else if resumed_618 {
+                "Linux 6.18 is already running on this Hub. Choose whether to import your Logitech setup or start fresh, then deploy Harmony-NG.".to_owned()
             } else if cfg!(desktop_owner) && self.backend == Backend::Usb {
                 "Logitech firmware · Owner access verified. Back up /cache and /data before deciding whether to install.".to_owned()
             } else if minimal {
@@ -2377,10 +2412,20 @@ impl Setup {
                     ),
                     primary_button(
                         "start",
-                        self.remote_review.install_label(),
+                        if resumed_618 {
+                            "Finish installation"
+                        } else {
+                            self.remote_review.install_label()
+                        },
                         target.is_some(),
                         cx,
-                        |this, _, cx| this.begin_settings_backup(cx),
+                        move |this, _, cx| {
+                            if resumed_618 {
+                                this.begin_resumed_618_install(cx);
+                            } else {
+                                this.begin_settings_backup(cx);
+                            }
+                        },
                     ),
                 )),
         )

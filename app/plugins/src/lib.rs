@@ -1285,7 +1285,8 @@ pub(crate) mod tests {
 
     #[test]
     fn time64_uses_reviewed_variants_and_keeps_capability_checks() {
-        let mut hub: OnHub = serde_json::from_str(r#"{"platform":"v4-time64","plugins":[]}"#).unwrap();
+        let mut hub: OnHub =
+            serde_json::from_str(r#"{"platform":"v4-time64","plugins":[]}"#).unwrap();
         let entries = release_library(vec![], &hub);
         assert!(!entries[0].can_install());
         assert!(text::incompatible(&entries[0]).unwrap().contains("IPv6"));
@@ -1303,7 +1304,10 @@ pub(crate) mod tests {
         }
         let matter = entries[0].offer.as_ref().unwrap();
         assert_eq!(matter.unpacked_bytes, Some(2168993));
-        assert_eq!(matter.sha256, "1c8a1871022d888fed7ea51d067c7986079c44c5c42369d5cfd1273e67a39716");
+        assert_eq!(
+            matter.sha256,
+            "1c8a1871022d888fed7ea51d067c7986079c44c5c42369d5cfd1273e67a39716"
+        );
     }
 
     #[test]

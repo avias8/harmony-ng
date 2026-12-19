@@ -128,6 +128,10 @@ pub struct Target {
     pub old_setup: OldSetup,
     /// Try again after phases went through: a Hub that runs Harmony-NG is this install's.
     pub resume: bool,
+    /// True when a LAN Hub is already running Linux 6.18 and only needs Harmony-NG deployed.
+    pub switched_618: bool,
+    /// Temporary known_hosts pin when the Hub changed DHCP IP across the Linux 6.18 reboot.
+    pub relocated_hosts: Option<std::sync::Arc<tempfile::NamedTempFile>>,
 }
 
 impl Target {
@@ -152,6 +156,8 @@ pub struct Ran {
     pub installed: Option<Installed>,
     /// What became of the Logitech setup on the Hub, from the deploy.
     pub setup: Option<SetupDone>,
+    /// Set when `switch_system` rediscovered the Hub at a new LAN IP using its pinned host key.
+    pub relocated: Option<(String, std::sync::Arc<tempfile::NamedTempFile>)>,
 }
 
 impl Ran {
@@ -160,6 +166,7 @@ impl Ran {
             summary: summary.into(),
             installed: None,
             setup: None,
+            relocated: None,
         }
     }
 }
@@ -494,6 +501,15 @@ impl SshSetup {
         host: &Host,
         _receipt: &crate::stock_backup::Approval,
     ) -> Result<ssh::Session, SshError> {
+        self.connect_install_at(host, _receipt, None)
+    }
+
+    fn connect_install_at(
+        &self,
+        host: &Host,
+        _receipt: &crate::stock_backup::Approval,
+        relocated: Option<&Path>,
+    ) -> Result<ssh::Session, SshError> {
         #[cfg(all(desktop_owner, not(factory_install)))]
         {
             // Especially important for wait_back, which can span a reboot.
@@ -506,7 +522,8 @@ impl SshSetup {
                 })
             };
             unchanged()?;
-            let session = ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?;
+            let hosts = relocated.unwrap_or(self.known_hosts.as_path());
+            let session = ssh::Session::connect_trusted(host, &self.key, hosts)?;
             unchanged()?;
             Ok(session)
         }
@@ -522,15 +539,22 @@ impl SshSetup {
                     })
                 };
                 unchanged()?;
-                let session = ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?;
+                let hosts = relocated.unwrap_or(self.known_hosts.as_path());
+                let session = ssh::Session::connect_trusted(host, &self.key, hosts)?;
                 unchanged()?;
                 Ok(session)
+            } else if let Some(pin) = relocated {
+                ssh::Session::connect_trusted(host, &self.key, pin)
             } else {
                 self.connect_any(host).map(|(session, _)| session)
             }
         }
         #[cfg(not(desktop_owner))]
-        self.connect_any(host).map(|(session, _)| session)
+        if let Some(pin) = relocated {
+            ssh::Session::connect_trusted(host, &self.key, pin)
+        } else {
+            self.connect_any(host).map(|(session, _)| session)
+        }
     }
 }
 
@@ -891,6 +915,9 @@ fn open_hub(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, St
 /// retained for Hubs which already switched systems.
 fn verify_copy(target: &Target, receipt: &crate::stock_backup::Approval) -> Result<Ran, Stop> {
     receipt.verify_file(target)?;
+    if receipt.is_resumed_618() {
+        return Ok(Ran::done("Already switched to Linux 6.18"));
+    }
     if target.resume && !target.is_lan() {
         let setup = install_ssh(receipt)?;
         let dir = target.backups(&setup.folder)?;
@@ -907,6 +934,76 @@ fn has_backup(dir: &Path, unit: UnitId) -> bool {
             system::complete_backup(&e.path()) && UnitId::from_backup(&e.path()) == Some(unit)
         })
     })
+}
+
+/// Private `/24` sibling IPv4 addresses ordered by proximity to `ip`'s last octet.
+pub(crate) fn nearby_lan_ips(ip: std::net::Ipv4Addr) -> Vec<std::net::Ipv4Addr> {
+    if !ip.is_private() {
+        return Vec::new();
+    }
+    let [a, b, c, d] = ip.octets();
+    let mut out = Vec::with_capacity(253);
+    for delta in 1u16..=254 {
+        if let Some(low) = d.checked_sub(delta as u8) {
+            if delta <= d as u16 && low >= 1 {
+                out.push(std::net::Ipv4Addr::new(a, b, c, low));
+            }
+        }
+        if let Some(high) = (d as u16).checked_add(delta) {
+            if high <= 254 {
+                out.push(std::net::Ipv4Addr::new(a, b, c, high as u8));
+            }
+        }
+    }
+    out
+}
+
+/// Probe `nearby_lan_ips(orig_ip)` for port 22 and return the first host matching both the
+/// pinned SSH host key and the Hub's factory `UnitId`. Never modifies the user's `known_hosts`.
+fn find_relocated_hub(
+    orig_ip: std::net::Ipv4Addr,
+    target: &Target,
+    setup: &SshSetup,
+    pinned_keys: &[String],
+) -> Option<(String, std::sync::Arc<tempfile::NamedTempFile>, ssh::Session)> {
+    let candidates = nearby_lan_ips(orig_ip);
+    for chunk in candidates.chunks(16) {
+        let open_ips: Vec<std::net::Ipv4Addr> = std::thread::scope(|s| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .copied()
+                .map(|ip| {
+                    s.spawn(move || {
+                        let addr = std::net::SocketAddr::from((ip, root::SSH_PORT));
+                        std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(250))
+                            .is_ok()
+                            .then_some(ip)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok().flatten())
+                .collect()
+        });
+        for ip in open_ips {
+            let cand_ip = ip.to_string();
+            let Ok(cand_host) = Host::parse(&cand_ip) else {
+                continue;
+            };
+            let Ok(pin) = ssh::temp_known_hosts_for_ip(&cand_ip, pinned_keys) else {
+                continue;
+            };
+            let Ok(mut session) = ssh::Session::connect_trusted(&cand_host, &setup.key, pin.path())
+            else {
+                continue;
+            };
+            if target.verify_session(&mut session).is_ok() {
+                return Some((cand_ip, std::sync::Arc::new(pin), session));
+            }
+        }
+    }
+    None
 }
 
 /// The switch to the Linux 6.18 system, then the wait for its first boot.
@@ -930,7 +1027,11 @@ fn switch_system(
 
     progress("connecting over SSH".to_owned());
     let mut session = setup
-        .connect_install(&host, receipt)
+        .connect_install_at(
+            &host,
+            receipt,
+            target.relocated_hosts.as_deref().map(|f| f.path()),
+        )
         .map_err(|e| ssh_stop(&e))?;
     target.verify_session(&mut session)?;
     let mut last = None;
@@ -965,11 +1066,36 @@ fn switch_system(
         other => other.map_err(|e| system_stop(&e))?,
     };
     drop(session);
+    let pinned_keys = ssh::pinned_keys_for_host(&setup.known_hosts, &target.address);
+    let orig_ip = target.address.parse::<std::net::Ipv4Addr>().ok();
+    let mut attempts = 0u32;
+    let mut found_relocated: Option<(String, std::sync::Arc<tempfile::NamedTempFile>)> = None;
     let (mut back, kernel) = system::wait_back(
         &mut || {
-            setup
-                .connect_install(&host, receipt)
-                .map(|s| Box::new(s) as Box<dyn ssh::Remote>)
+            match setup.connect_install(&host, receipt) {
+                Ok(s) => Ok(Box::new(s) as Box<dyn ssh::Remote>),
+                Err(
+                    err @ (SshError::Connect { .. }
+                    | SshError::Broken { .. }
+                    | SshError::Timeout { .. }),
+                ) => {
+                    attempts += 1;
+                    if attempts >= 3 && attempts % 2 == 1 {
+                        if let (Some(ip), true, true) =
+                            (orig_ip, !pinned_keys.is_empty(), target.unit.is_some())
+                        {
+                            if let Some((new_ip, pin, s)) =
+                                find_relocated_hub(ip, target, &setup, &pinned_keys)
+                            {
+                                found_relocated = Some((new_ip, pin));
+                                return Ok(Box::new(s) as Box<dyn ssh::Remote>);
+                            }
+                        }
+                    }
+                    Err(err)
+                }
+                Err(other) => Err(other),
+            }
         },
         &mut std::thread::sleep,
         &mut words,
@@ -977,10 +1103,13 @@ fn switch_system(
     .map_err(|e| system_stop(&e))?;
     target.verify_session(back.as_mut())?;
     let done = system::finish(back.as_mut(), &images, switched, kernel, &mut words);
-    Ok(Ran::done(format!(
-        "Linux {}",
-        done.kernel.split('-').next().unwrap_or(&done.kernel)
-    )))
+    let short = done.kernel.split('-').next().unwrap_or(&done.kernel);
+    let mut ran = Ran::done(match &found_relocated {
+        Some((new_ip, _)) => format!("Linux {short} (moved to {new_ip})"),
+        None => format!("Linux {short}"),
+    });
+    ran.relocated = found_relocated;
+    Ok(ran)
 }
 
 pub fn system_stop(error: &SystemError) -> Stop {
@@ -1068,7 +1197,11 @@ fn deploy_harmony(
 
     progress("connecting over SSH".to_owned());
     let mut session = setup
-        .connect_install(&host, receipt)
+        .connect_install_at(
+            &host,
+            receipt,
+            target.relocated_hosts.as_deref().map(|f| f.path()),
+        )
         .map_err(|e| ssh_stop(&e))?;
     target.verify_session(&mut session)?;
     let mut last = None;
@@ -1420,6 +1553,7 @@ pub(crate) fn check_at(address: &str, deployed: bool) -> Result<Ran, Stop> {
             remote_notice: None,
         }),
         setup: None,
+        relocated: None,
     })
 }
 
@@ -1522,6 +1656,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         summary,
         installed,
         setup,
+        relocated: None,
     })
 }
 
@@ -1537,6 +1672,7 @@ pub(crate) fn check_simulated(address: &str) -> Ran {
             remote_notice: None,
         }),
         setup: None,
+        relocated: None,
     }
 }
 
@@ -1637,6 +1773,8 @@ mod tests {
             address: "192.168.1.50".into(),
             old_setup: OldSetup::Keep,
             resume: false,
+            switched_618: false,
+            relocated_hosts: None,
         };
         assert!(target.verify_usb(&hub).is_err());
         hub.unit = UnitId::from_serial("12345678901234-123457");
@@ -1685,6 +1823,8 @@ mod tests {
             address: "192.168.1.50".into(),
             old_setup: OldSetup::Keep,
             resume: true,
+            switched_618: false,
+            relocated_hosts: None,
         };
         assert!(target.verify_session(&mut session).is_err());
         session.0 = b"harmony!\0\0\0\x06unitid\0\0\0\x1512345678901234-123457".to_vec();
@@ -1702,9 +1842,30 @@ mod tests {
             address: "192.168.1.51".into(),
             old_setup: OldSetup::Keep,
             resume: true,
+            switched_618: false,
+            relocated_hosts: None,
         };
         assert!(target.is_lan());
         assert!(run(Backend::Usb, None, Phase::Backup, &target, &mut |_| {}).is_err());
+    }
+
+    #[test]
+    fn nearby_lan_ips_orders_closest_private_siblings_first() {
+        let ips = nearby_lan_ips(std::net::Ipv4Addr::new(192, 168, 1, 128));
+        assert_eq!(ips.len(), 253);
+        assert_eq!(
+            &ips[..4],
+            &[
+                std::net::Ipv4Addr::new(192, 168, 1, 127),
+                std::net::Ipv4Addr::new(192, 168, 1, 129),
+                std::net::Ipv4Addr::new(192, 168, 1, 126),
+                std::net::Ipv4Addr::new(192, 168, 1, 130),
+            ]
+        );
+        assert!(!ips.contains(&std::net::Ipv4Addr::new(192, 168, 1, 128)));
+        assert!(!ips.contains(&std::net::Ipv4Addr::new(192, 168, 1, 0)));
+        assert!(!ips.contains(&std::net::Ipv4Addr::new(192, 168, 1, 255)));
+        assert!(nearby_lan_ips(std::net::Ipv4Addr::new(8, 8, 8, 8)).is_empty());
     }
 
     #[test]
@@ -1763,6 +1924,8 @@ mod tests {
             address,
             old_setup: OldSetup::Keep,
             resume: false,
+            switched_618: false,
+            relocated_hosts: None,
         };
         target.verify_usb(&hub).unwrap();
         preflight(&target).unwrap();

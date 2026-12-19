@@ -16,7 +16,7 @@ fn sample(view: &Setup) -> Receipt {
     let Some(Page::Saved(saved)) = &view.stock_backup else {
         panic!("expected a saved, verified preview")
     };
-    saved.receipt.clone()
+    saved.receipt.clone().expect("expected backup receipt")
 }
 
 // Each sample was created by this specific preview with create_new.
@@ -295,6 +295,8 @@ fn approval_is_bound_to_both_selected_files_even_after_reboot() {
         address: "192.0.2.11".into(),
         old_setup: OldSetup::Keep,
         resume: true,
+        switched_618: false,
+        relocated_hosts: None,
     };
     for changed in [&key, &hosts] {
         let selected = Selection {
@@ -308,7 +310,7 @@ fn approval_is_bound_to_both_selected_files_even_after_reboot() {
         let receipt = fixture::capture(fixture::Case::Good, &fixture_dir(), &mut |_| {}).unwrap();
         let approval = Approval(Saved {
             selected,
-            receipt,
+            receipt: Some(receipt),
             temporary: false,
         });
         assert_eq!(
@@ -326,7 +328,7 @@ fn approval_is_bound_to_both_selected_files_even_after_reboot() {
             &mut |_| {}
         )
         .is_err());
-        discard_sample(&approval.0.receipt);
+        discard_sample(approval.0.receipt.as_ref().unwrap());
     }
 }
 
@@ -794,7 +796,7 @@ fn queued_continue_cannot_approve_a_reopened_checkpoint() {
             v.continue_displayed(&shown, cx);
             v.continue_displayed(&shown, cx);
             assert!(matches!(v.stock_backup, Some(Page::Busy(_))));
-            shown.receipt.clone()
+            shown.receipt.clone().expect("expected backup receipt")
         })
         .unwrap();
     settle(&mut app);
@@ -854,7 +856,7 @@ fn lan_install_flow_probes_binds_identity_and_preserves_backup_gate() {
             let mut changed_unit = v.install_target().unwrap();
             changed_unit.unit = UnitId::from_serial("00000000000000-000001");
             assert!(!saved.selected.matches(&changed_unit, Backend::Simulated));
-            saved.receipt.clone()
+            saved.receipt.clone().expect("expected backup receipt")
         })
         .unwrap();
     discard_sample(&receipt);
