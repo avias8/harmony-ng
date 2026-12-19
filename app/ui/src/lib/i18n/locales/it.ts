@@ -1167,6 +1167,10 @@ const it: Catalog = {
     state_stopped: 'Arrestato',
     state_disabled: 'Disattivato',
     state_incompatible: 'Serve un aggiornamento',
+    update_build: 'Aggiorna',
+    updated_build: '{name} aggiornato per questo Hub',
+    update_build_failed:
+      'Impossibile aggiornare dal suo repository ({error}): sceglilo nel marketplace',
     version: 'Versione {version}',
     restarts: {
       one: 'riavviato {count} volta',

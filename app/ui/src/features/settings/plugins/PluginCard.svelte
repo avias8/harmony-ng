@@ -28,9 +28,11 @@
     /** Pulling the files again needs sign-in on, as an install does. */
     canInstall: boolean;
     onchanged: () => Promise<void>;
+    /** Shows this plugin in the marketplace, where its build for this Hub is offered. */
+    onupdate?: () => void;
   }
 
-  let { http, plugin, canInstall, onchanged }: Props = $props();
+  let { http, plugin, canInstall, onchanged, onupdate }: Props = $props();
 
   const states: Record<PluginState, { tone: StatusTone; key: MessageKey }> = {
     running: { tone: 'live', key: 'plugins.state_running' },
@@ -83,6 +85,22 @@
     busy = false;
   }
 
+  // The build for this Hub, from the repository the plugin came from (the same release pulled
+  // again picks this Hub's platform). When that repository no longer lists it, the marketplace
+  // shows where else it is offered.
+  async function update(): Promise<void> {
+    busy = true;
+    try {
+      await pullPlugin(http, plugin.id);
+      appSnackbar().show(t('plugins.updated_build', { name: plugin.name }));
+      await onchanged().catch(() => undefined);
+    } catch (error) {
+      appSnackbar().show(t('plugins.update_build_failed', { error: errorMessage(error) }));
+      onupdate?.();
+    }
+    busy = false;
+  }
+
   const lifecycle = (action: PluginAction) =>
     void act(action, () => pluginAction(http, plugin.id, action));
 </script>
@@ -111,6 +129,11 @@
   />
 
   {#snippet actions()}
+    {#if plugin.compatible === false && onupdate}
+      <Button size="small" variant="filled" disabled={busy || !canInstall} onclick={update}>
+        {t('plugins.update_build')}
+      </Button>
+    {/if}
     {#if plugin.running}
       <Button size="small" variant="tonal" disabled={busy} onclick={() => lifecycle('stop')}>
         {t('plugins.stop')}

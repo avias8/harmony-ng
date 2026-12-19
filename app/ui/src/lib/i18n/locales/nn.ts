@@ -1172,6 +1172,9 @@ const nn: Catalog = {
     state_stopped: 'Stoppa',
     state_disabled: 'Av',
     state_incompatible: 'Må oppdaterast',
+    update_build: 'Oppdater',
+    updated_build: '{name} oppdatert for denne huben',
+    update_build_failed: 'Kunne ikkje oppdatere frå kjelda ({error}): vel han i marknadsplassen',
     version: 'Versjon {version}',
     restarts: {
       one: 'starta på nytt {count} gong',

@@ -1165,6 +1165,10 @@ const es: Catalog = {
     state_stopped: 'Detenido',
     state_disabled: 'Desactivado',
     state_incompatible: 'Necesita una actualización',
+    update_build: 'Actualizar',
+    updated_build: '{name} actualizado para este Hub',
+    update_build_failed:
+      'No se pudo actualizar desde su repositorio ({error}): elígelo en el mercado',
     version: 'Versión {version}',
     restarts: {
       one: 'reiniciado {count} vez',

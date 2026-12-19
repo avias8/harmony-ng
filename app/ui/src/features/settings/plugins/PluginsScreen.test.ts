@@ -117,6 +117,42 @@ describe('PluginsScreen, installed', () => {
     expect(oneColumnToggle()).toBeNull();
   });
 
+  it('updates a plugin built for another platform from its card by pulling it again', async () => {
+    const http = renderScreen();
+    const old = await screen.findByRole('article', { name: 'Demo Old' });
+    expect(
+      within(screen.getByRole('article', { name: 'Demo TV' })).queryByRole('button', {
+        name: 'Update',
+      }),
+    ).toBeNull();
+
+    await userEvent.click(within(old).getByRole('button', { name: 'Update' }));
+
+    await waitFor(() => expect(posts(http)).toEqual([['/api/plugins/pull', { id: 'demo-old' }]]));
+    expect(screen.getByRole('tab', { name: 'Installed' })).toHaveAttribute('aria-selected', 'true');
+    expect(gets(http)).not.toContain('/api/plugins/marketplace');
+  });
+
+  it('opens the marketplace on the plugin when its repository no longer lists it', async () => {
+    const http = renderScreen({
+      post: async () => {
+        throw new HubError('http', "Its repository no longer lists 'demo-old'", { status: 400 });
+      },
+      marketplace: [
+        ...marketplaceFixture,
+        { ...marketplaceFixture[0], id: 'demo-old', name: 'Demo Old', version: '1.0.0' },
+      ],
+    });
+    const old = await screen.findByRole('article', { name: 'Demo Old' });
+
+    await userEvent.click(within(old).getByRole('button', { name: 'Update' }));
+
+    expect(await screen.findByRole('button', { name: 'Update to v1.0.0' })).toBeEnabled();
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('searchbox')).toHaveValue('Demo Old');
+    expect(gets(http)).toContain('/api/plugins/marketplace');
+  });
+
   it('runs the lifecycle actions and reads the list again', async () => {
     const http = renderScreen();
     const tv = await screen.findByRole('article', { name: 'Demo TV' });

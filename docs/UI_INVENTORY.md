@@ -449,7 +449,7 @@ Legacy: `#view-plugins`, `app/app_plugins.js`. `frontend/`: `views/setup/plugins
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 15.01 | Installed: Hub storage bar, status (running, stopped, disabled), enable, start, stop, restart, uninstall | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☑ #516 |
+| 15.01 | Installed: Hub storage bar, status (running, stopped, disabled, needs an update), enable, start, stop, restart, uninstall; Update on a card built for another platform pulls it again (this Hub's build), or opens the marketplace on that plugin when its repository no longer lists it | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☑ #516 |
 | 15.02 | Pull a plugin's files again | `renderInstalledPlugins` (`/api/plugins/pull`) | ❌ | 7.6 Plugins | ☑ #516 |
 | 15.03 | "Add device" and "Pair with TV" from a plugin card | `renderInstalledPlugins`, `openAddDeviceForPlugin` | ❌ | 7.6 Plugins, 7.5 | ☑ Pair with TV: #516; Add device: #537 |
 | 15.04 | Marketplace: catalog, supported devices, install, installed mark, "Update to v{version}", "Needs Harmony-NG {version}" badge in place of Install; an installed plugin built for the other system that the entry cannot replace shows "Needs an update" and the reason instead of the installed mark | `renderMarketplaceCatalog` | ✅ plus a docs link | 7.6 Plugins | ☑ #516 |

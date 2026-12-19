@@ -1180,6 +1180,10 @@ const fr: Catalog = {
     state_stopped: 'Arrêté',
     state_disabled: 'Désactivé',
     state_incompatible: 'Mise à jour requise',
+    update_build: 'Mettre à jour',
+    updated_build: '{name} mis à jour pour ce Hub',
+    update_build_failed:
+      'Mise à jour impossible depuis son dépôt ({error}) : choisissez-le dans le catalogue',
     version: 'Version {version}',
     restarts: {
       one: 'redémarré {count} fois',
