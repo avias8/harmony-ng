@@ -8,7 +8,7 @@
  * Breaking changes: No backward compatibility with legacy codex naming.
  * Deployment requires force deploy using updated deploy scripts.
  */
-#define HARMONY_VERSION "4.1.8"
+#define HARMONY_VERSION "4.1.9"
 #define HARMONY_REMOTE_VERSION HARMONY_VERSION
 
 #ifndef HARMONY_COMMIT
