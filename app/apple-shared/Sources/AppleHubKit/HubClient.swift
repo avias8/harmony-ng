@@ -362,6 +362,23 @@ extension HubClient {
         body["plugin"] = entry.plugin
         _ = try await request("ir-send", body)
     }
+
+    public func mapperRequest(_ route:String, slot:Int, payload:Data?) async throws -> Data {
+        guard (0...6).contains(slot) else { throw HubError.invalidAddress }
+        let read = slot == 0 ? "remote-mapping" : "rf-mapping?slot=\(slot)"
+        let write = slot == 0 ? "remote-mapping-save" : "rf-mapping-save?slot=\(slot)"
+        if let payload {
+            guard route == write, let body = try JSONSerialization.jsonObject(with:payload) as? Object
+            else { throw HubError.invalidAddress }
+            return try JSONSerialization.data(withJSONObject:await request(write,body))
+        }
+        guard ["status","inventory","activities","bt-status","rf/status","plugins",read].contains(route)
+        else { throw HubError.invalidAddress }
+        do { return try JSONSerialization.data(withJSONObject:await request(route)) }
+        catch HubError.http(404) where route == "plugins" {
+            return Data(#"{"plugins":[],"unsupported":true}"#.utf8)
+        }
+    }
 }
 
 extension HubClient {
@@ -431,23 +448,6 @@ extension HubClient {
     public func writeEquipmentPlugin(_ path: String, unit: String, payload: Data) async throws -> Data {
         try await checkEquipmentAdmin(unit: unit, stamp: generation)
         return try await equipmentPlugins(path, payload: payload)
-    }
-
-    public func mapperRequest(_ route:String, slot:Int, payload:Data?) async throws -> Data {
-        guard (0...6).contains(slot) else { throw HubError.invalidAddress }
-        let read = slot == 0 ? "remote-mapping" : "rf-mapping?slot=\(slot)"
-        let write = slot == 0 ? "remote-mapping-save" : "rf-mapping-save?slot=\(slot)"
-        if let payload {
-            guard route == write, let body = try JSONSerialization.jsonObject(with:payload) as? Object
-            else { throw HubError.invalidAddress }
-            return try JSONSerialization.data(withJSONObject:await request(write,body))
-        }
-        guard ["status","inventory","activities","bt-status","rf/status","plugins",read].contains(route)
-        else { throw HubError.invalidAddress }
-        do { return try JSONSerialization.data(withJSONObject:await request(route)) }
-        catch HubError.http(404) where route == "plugins" {
-            return Data(#"{"plugins":[],"unsupported":true}"#.utf8)
-        }
     }
 
     /// Keep catalog requests on the already authenticated Hub session.

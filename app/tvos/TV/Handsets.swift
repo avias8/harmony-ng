@@ -44,7 +44,7 @@ struct Handsets: View {
                                     Label("Map buttons", systemImage: "square.grid.3x3.topleft.filled")
                                 }
                                 .buttonStyle(.borderedProminent)
-                            }.focusable()
+                            }
                         }
                         Button("Refresh") { Task { if let api = model.client { await model.loadRemotes(api) } } }
                     }.padding(25)

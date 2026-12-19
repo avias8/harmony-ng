@@ -158,6 +158,35 @@ struct HarmonyRemoteSpec {
         ].contains(lower)
     }
 
+    static func zoneTitle(for button: String) -> String {
+        let lower = button.lowercased()
+        let numberTopExact: Set<String> = [
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+            "eject", "audio", "angle", "subtitle", "clear", "time", "display",
+            "poweroffactivity"
+        ]
+        if numberTopExact.contains(lower) || lower.hasPrefix("number") || lower.hasSuffix("activity") {
+            return "Numbers & Top"
+        }
+        let navExact: Set<String> = [
+            "up", "down", "left", "right", "select", "back", "return",
+            "menu", "exit", "home", "topmenu", "popupmenu",
+            "triangle", "square", "cross"
+        ]
+        if navExact.contains(lower) || lower.hasPrefix("direction") || lower.hasPrefix("volume") || lower.hasPrefix("channel") {
+            return "D-Pad & Nav"
+        }
+        let playbackExact: Set<String> = [
+            "play", "pause", "stop", "rewind", "fastforward", "record",
+            "previoustrack", "nexttrack", "stepback", "stepforward",
+            "dvr", "guide", "info"
+        ]
+        if playbackExact.contains(lower) {
+            return "Playback"
+        }
+        return "Colors & Extras"
+    }
+
     private static let eliteSpots: [String: [Int]] = [
         "PowerOffActivity": [43, 26],
         "Rewind": [42, 244], "Play": [79, 244], "FastForward": [116, 244],
@@ -259,6 +288,14 @@ struct ButtonMapper: View {
         case hold = "Hold"
         case double = "Double"
         var id: String { rawValue }
+
+        var indicatorColor: Color {
+            switch self {
+            case .short: return sky
+            case .hold: return .yellow
+            case .double: return .purple
+            }
+        }
     }
 
     enum ButtonStateKind: Equatable {
@@ -288,6 +325,26 @@ struct ButtonMapper: View {
         var id: String { rawValue }
     }
 
+    struct RemoteZone: Identifiable, Hashable {
+        let id: String
+        let title: String
+        let buttons: [String]
+    }
+
+    private struct LeaderLine: Shape {
+        var start: CGPoint
+        var knee: CGPoint
+        var end: CGPoint
+
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: start)
+            path.addLine(to: knee)
+            path.addLine(to: end)
+            return path
+        }
+    }
+
     @Environment(Session.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -308,12 +365,14 @@ struct ButtonMapper: View {
     @State private var filter: ButtonFilter = .all
     @State private var focusZoom = false
     @State private var listening = false
+    @State private var testing = false
     @State private var lastPressedButton: String?
     @State private var pressPulseID = 0
     @FocusState private var focusedButton: String?
 
     @State private var showCommandPicker = false
     @State private var showDefaultsPicker = false
+    @State private var showDiscardAlert = false
     @State private var loading = true
     @State private var saving = false
     @State private var statusMessage = ""
@@ -335,6 +394,62 @@ struct ButtonMapper: View {
         return (rfSpec.width, rfSpec.height, rfSpec.spots)
     }
 
+    private var remoteZones: [RemoteZone] {
+        let spots = canvasSize.spots
+        var buckets: [String: [String]] = [:]
+        for btn in activeButtons {
+            let title = HarmonyRemoteSpec.zoneTitle(for: btn)
+            buckets[title, default: []].append(btn)
+        }
+        return buckets
+            .filter { !$0.value.isEmpty }
+            .map { title, buttons in
+                RemoteZone(id: title, title: title, buttons: buttons)
+            }
+            .sorted { a, b in
+                avgY(for: a.buttons, in: spots) < avgY(for: b.buttons, in: spots)
+            }
+    }
+
+    private func avgY(for buttons: [String], in spots: [String: [Int]]) -> Double {
+        let ys = buttons.compactMap { spots[$0].flatMap { $0.count == 2 ? Double($0[1]) : nil } }
+        guard !ys.isEmpty else { return 0 }
+        return ys.reduce(0, +) / Double(ys.count)
+    }
+
+    private func primaryButton(in zone: RemoteZone) -> String? {
+        let spots = canvasSize.spots
+        let preferred = ["select", "play", "5", "number5"]
+        for candidate in preferred {
+            if let hit = zone.buttons.first(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) {
+                return hit
+            }
+        }
+        let sorted = zone.buttons.sorted { a, b in
+            let ya = spots[a]?[safe: 1] ?? 0
+            let yb = spots[b]?[safe: 1] ?? 0
+            return ya < yb
+        }
+        guard !sorted.isEmpty else { return nil }
+        return sorted[sorted.count / 2]
+    }
+
+    private var filteredButtons: [String] {
+        let spots = canvasSize.spots
+        return activeButtons
+            .filter { matchesFilter($0) }
+            .sorted { a, b in
+                let xa = spots[a]?[safe: 0] ?? 0
+                let ya = spots[a]?[safe: 1] ?? 0
+                let xb = spots[b]?[safe: 0] ?? 0
+                let yb = spots[b]?[safe: 1] ?? 0
+                let rowA = ya / 14
+                let rowB = yb / 14
+                if rowA != rowB { return rowA < rowB }
+                return xa < xb
+            }
+    }
+
     private func displayName(for button: String) -> String {
         if let input { return input.displayName(for: button) }
         return HarmonyRemoteSpec.displayName(for: button)
@@ -345,16 +460,52 @@ struct ButtonMapper: View {
         return HarmonyRemoteSpec.defaultCandidates[button]
     }
 
-    private func defaultCommand(for button: String, on device: Device) -> Command? {
-        if let input { return input.defaultCommand(for: button, on: device) }
-        guard let candidates = HarmonyRemoteSpec.defaultCandidates[button] else { return nil }
+    private func defaultDeviceCommand(for button: String, on device: Device) -> DeviceCommand? {
+        guard let candidates = defaultCandidates(for: button) else { return nil }
         for candidate in candidates {
             if let match = device.catalog.first(where: { $0.name.caseInsensitiveCompare(candidate) == .orderedSame }) {
-                var cmd = Command(deviceID: device.id, name: match.name)
-                cmd.commandID = match.id
-                cmd.transport = match.transport
-                cmd.plugin = match.plugin
-                return cmd
+                return match
+            }
+        }
+        return nil
+    }
+
+    private func makeDeviceBinding(device: Device, entry: DeviceCommand) -> [String: Any] {
+        var binding: [String: Any] = [
+            "action": "device_cmd",
+            "type": "command",
+            "deviceId": device.id,
+            "command": entry.name
+        ]
+        if let id = entry.id { binding["commandId"] = id }
+        if let transport = entry.transport { binding["transport"] = transport }
+        if let plugin = entry.plugin { binding["plugin"] = plugin }
+        return binding
+    }
+
+    private func suggestedDefault(for button: String) -> (device: Device, entry: DeviceCommand)? {
+        let pool: [Device]
+        if let act = activeActivity {
+            let inAct = act.deviceIDs.compactMap { id in model.devices.first(where: { $0.id == id }) }
+            pool = inAct.isEmpty ? model.devices : inAct
+        } else {
+            pool = model.devices
+        }
+        guard !pool.isEmpty else { return nil }
+
+        let audioRanked = pool.sorted(by: { rankAudioDevice($0) < rankAudioDevice($1) })
+        let audioDevice = audioRanked.first!
+        let sourceDevice = pool.first(where: { rankAudioDevice($0) == 2 }) ?? pool.first!
+        let primary = HarmonyRemoteSpec.isVolumeButton(button) ? audioDevice : sourceDevice
+
+        var ordered = [primary]
+        if audioDevice.id != primary.id { ordered.append(audioDevice) }
+        for device in pool where !ordered.contains(where: { $0.id == device.id }) {
+            ordered.append(device)
+        }
+        for device in ordered {
+            if let entry = defaultDeviceCommand(for: button, on: device) {
+                return (device, entry)
             }
         }
         return nil
@@ -362,10 +513,6 @@ struct ButtonMapper: View {
 
     private var activitiesRoot: [String: Any] {
         (rawMap["activities"] as? [String: Any]) ?? rawMap
-    }
-
-    private var currentBindings: [String: Any] {
-        (activitiesRoot[scopeID] as? [String: Any]) ?? [:]
     }
 
     private var activeActivity: Activity? {
@@ -380,22 +527,38 @@ struct ButtonMapper: View {
         return current != originalData
     }
 
-    private var changedCount: Int {
+    private var diffStats: (added: Int, modified: Int, cleared: Int) {
         guard isDirty,
               let orig = try? JSONSerialization.jsonObject(with: originalData) as? [String: Any]
-        else { return 0 }
+        else { return (0, 0, 0) }
         let origActs = (orig["activities"] as? [String: Any]) ?? orig
-        var diffs = 0
+        var added = 0
+        var modified = 0
+        var cleared = 0
         for s in Set(activitiesRoot.keys).union(origActs.keys) {
             let a = (activitiesRoot[s] as? [String: Any]) ?? [:]
             let b = (origActs[s] as? [String: Any]) ?? [:]
             for k in Set(a.keys).union(b.keys) {
-                let da = (try? JSONSerialization.data(withJSONObject: a[k] ?? NSNull(), options: [.sortedKeys])) ?? Data()
-                let db = (try? JSONSerialization.data(withJSONObject: b[k] ?? NSNull(), options: [.sortedKeys])) ?? Data()
-                if da != db { diffs += 1 }
+                let va = a[k]
+                let vb = b[k]
+                if va == nil && vb == nil { continue }
+                if vb == nil && va != nil { added += 1; continue }
+                if va == nil && vb != nil { cleared += 1; continue }
+                let da = (try? JSONSerialization.data(withJSONObject: ["v": va!], options: [.sortedKeys])) ?? Data()
+                let db = (try? JSONSerialization.data(withJSONObject: ["v": vb!], options: [.sortedKeys])) ?? Data()
+                if da != db { modified += 1 }
             }
         }
-        return diffs
+        return (added, modified, cleared)
+    }
+
+    private var diffSummaryText: String {
+        let d = diffStats
+        var parts: [String] = []
+        if d.added > 0 { parts.append("+\(d.added) mapped") }
+        if d.modified > 0 { parts.append("\(d.modified) updated") }
+        if d.cleared > 0 { parts.append("\(d.cleared) cleared") }
+        return parts.isEmpty ? "Unsaved changes" : parts.joined(separator: " · ")
     }
 
     private func mapKey(for button: String) -> String {
@@ -475,15 +638,19 @@ struct ButtonMapper: View {
         return .unmapped
     }
 
-    private func matchesFilter(_ button: String) -> Bool {
+    private func matchesFilter(_ button: String, _ targetFilter: ButtonFilter? = nil) -> Bool {
         let state = buttonState(for: button)
-        switch filter {
+        switch targetFilter ?? filter {
         case .all: return true
         case .mapped: return state == .mapped || state == .inherited
         case .unmapped: return state == .unmapped || state == .hasDefault
         case .defaults: return state == .hasDefault
         case .issues: return state == .stale
         }
+    }
+
+    private func filterCount(_ item: ButtonFilter) -> Int {
+        activeButtons.filter { matchesFilter($0, item) }.count
     }
 
     private var coverageStats: (mapped: Int, total: Int, issues: Int) {
@@ -498,6 +665,11 @@ struct ButtonMapper: View {
             }
         }
         return (mapped, total, issues)
+    }
+
+    private var focusedStateColor: Color {
+        guard let btn = selectedButton else { return sky }
+        return buttonState(for: btn).color
     }
 
     private func describeBinding(_ entry: [String: Any]?) -> String? {
@@ -526,8 +698,30 @@ struct ButtonMapper: View {
         guard let entry else { return "Unmapped" }
         let action = (entry["action"] as? String) ?? (entry["type"] as? String) ?? "device_cmd"
         if action == "activity_stop" { return "Off" }
-        if action == "activity_start" { return "Start" }
+        if action == "activity_start" {
+            if let id = entry["activityId"] as? String,
+               let act = model.activities.first(where: { $0.id == id }) {
+                return act.name
+            }
+            return "Start"
+        }
         return (entry["command"] as? String) ?? "Mapped"
+    }
+
+    private func testableCommand(for entry: [String: Any]?) -> (device: Device, entry: DeviceCommand?, command: String)? {
+        guard let entry, !isStaleBinding(entry) else { return nil }
+        let action = (entry["action"] as? String) ?? (entry["type"] as? String) ?? "device_cmd"
+        guard action == "device_cmd" || action == "command",
+              let devID = entry["deviceId"] as? String,
+              let cmd = entry["command"] as? String, !cmd.isEmpty,
+              let dev = model.devices.first(where: { $0.id == devID })
+        else { return nil }
+        let cmdID = entry["commandId"] as? String
+        let matched = dev.catalog.first(where: {
+            if let cmdID, let eid = $0.id { return eid == cmdID }
+            return $0.name.caseInsensitiveCompare(cmd) == .orderedSame
+        })
+        return (dev, matched, matched?.name ?? cmd)
     }
 
     private func setBinding(_ value: [String: Any]?, for button: String, stage targetStage: PressStage) {
@@ -573,16 +767,26 @@ struct ButtonMapper: View {
         statusMessage = ""
     }
 
+    private func stepFiltered(_ delta: Int) {
+        let list = filteredButtons
+        guard !list.isEmpty else { return }
+        let next: String
+        if let current = selectedButton, let idx = list.firstIndex(of: current) {
+            next = list[(idx + delta + list.count) % list.count]
+        } else {
+            next = delta >= 0 ? list[0] : list[list.count - 1]
+        }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            selectedButton = next
+            focusedButton = next
+        }
+    }
+
     private func applyDefaults(using device: Device) {
         var applied = 0
         for btn in activeButtons where stageEntry(for: btn, stage: .short) == nil {
-            guard let cmd = defaultCommand(for: btn, on: device) else { continue }
-            setBinding([
-                "action": "device_cmd",
-                "type": "command",
-                "deviceId": device.id,
-                "command": cmd.name
-            ], for: btn, stage: .short)
+            guard let entry = defaultDeviceCommand(for: btn, on: device) else { continue }
+            setBinding(makeDeviceBinding(device: device, entry: entry), for: btn, stage: .short)
             applied += 1
         }
         statusMessage = applied > 0
@@ -613,21 +817,11 @@ struct ButtonMapper: View {
         var applied = 0
         for btn in activeButtons where stageEntry(for: btn, stage: .short) == nil {
             let target = HarmonyRemoteSpec.isVolumeButton(btn) ? audioDevice : sourceDevice
-            if let cmd = defaultCommand(for: btn, on: target) {
-                setBinding([
-                    "action": "device_cmd",
-                    "type": "command",
-                    "deviceId": target.id,
-                    "command": cmd.name
-                ], for: btn, stage: .short)
+            if let entry = defaultDeviceCommand(for: btn, on: target) {
+                setBinding(makeDeviceBinding(device: target, entry: entry), for: btn, stage: .short)
                 applied += 1
-            } else if target.id != audioDevice.id, let cmd = defaultCommand(for: btn, on: audioDevice) {
-                setBinding([
-                    "action": "device_cmd",
-                    "type": "command",
-                    "deviceId": audioDevice.id,
-                    "command": cmd.name
-                ], for: btn, stage: .short)
+            } else if target.id != audioDevice.id, let entry = defaultDeviceCommand(for: btn, on: audioDevice) {
+                setBinding(makeDeviceBinding(device: audioDevice, entry: entry), for: btn, stage: .short)
                 applied += 1
             }
         }
@@ -635,6 +829,37 @@ struct ButtonMapper: View {
         statusMessage = applied > 0
             ? "Smart-filled \(applied) keys for \(scopeName) (\(sourceDevice.name) + \(audioDevice.name) volume)."
             : "All matching default keys for \(scopeName) are already mapped."
+    }
+
+    private func testFocusedButton() async {
+        guard !testing, let btn = selectedButton, let api = model.client else { return }
+        let entry = stageEntry(for: btn, stage: stage) ?? inheritedEntry(for: btn, stage: stage)
+        guard let target = testableCommand(for: entry) else {
+            statusMessage = "No testable device command on \(displayName(for: btn))."
+            return
+        }
+        testing = true
+        defer { testing = false }
+        do {
+            if let catalogEntry = target.entry {
+                try await api.send(deviceID: target.device.id, entry: catalogEntry)
+            } else {
+                try await api.send(deviceID: target.device.id, command: target.command)
+            }
+            lastPressedButton = btn
+            pressPulseID += 1
+            statusMessage = "Sent \(target.device.name) · \(target.entry?.label ?? target.command)"
+        } catch {
+            statusMessage = HubError.message(for: error)
+        }
+    }
+
+    private func requestClose() {
+        if isDirty {
+            showDiscardAlert = true
+        } else {
+            dismiss()
+        }
     }
 
     var body: some View {
@@ -650,7 +875,7 @@ struct ButtonMapper: View {
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 24) {
+            VStack(spacing: 18) {
                 headerBar
                 if loading {
                     Spacer()
@@ -667,8 +892,8 @@ struct ButtonMapper: View {
                     }
                     Spacer()
                 } else {
-                    HStack(alignment: .center, spacing: 56) {
-                        VStack(spacing: 14) {
+                    HStack(alignment: .center, spacing: 52) {
+                        VStack(spacing: 12) {
                             HStack(spacing: 12) {
                                 Button {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
@@ -692,39 +917,59 @@ struct ButtonMapper: View {
                                 .buttonStyle(.bordered)
                                 .tint(listening ? .mint : .white)
                             }
+                            zoneQuickJumps
                             remoteCanvas
                         }
+                        .focusSection()
+
                         inspectorPanel
+                            .focusSection()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    Text("Move focus to inspect · Click to map · Play/Pause to test · Menu to close")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .tracking(0.4)
                 }
             }
-            .padding(.horizontal, 68)
-            .padding(.vertical, 36)
+            .padding(.horizontal, 64)
+            .padding(.vertical, 28)
+        }
+        .onExitCommand { requestClose() }
+        .onPlayPauseCommand { Task { await testFocusedButton() } }
+        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
+            Button("Keep editing", role: .cancel) {}
+            Button("Discard", role: .destructive) { dismiss() }
+        } message: {
+            Text("\(diffSummaryText) will be lost.")
         }
         .task { await load() }
         .task(id: listening) { await listenForPresses() }
         .sheet(isPresented: $showCommandPicker) {
             CommandPickerSheet(
                 buttonLabel: "\(selectedLabel) · \(stage.rawValue)",
-                devices: model.devices
-            ) { device, cmdName in
-                if let btn = selectedButton {
-                    setBinding([
-                        "action": "device_cmd",
-                        "type": "command",
-                        "deviceId": device.id,
-                        "command": cmdName
-                    ], for: btn, stage: stage)
+                activities: model.activities,
+                activeActivity: activeActivity,
+                devices: model.devices,
+                onPickCommand: { device, entry in
+                    if let btn = selectedButton {
+                        setBinding(makeDeviceBinding(device: device, entry: entry), for: btn, stage: stage)
+                    }
+                },
+                onPickActivityAction: { payload in
+                    if let btn = selectedButton {
+                        setBinding(payload, for: btn, stage: stage)
+                    }
                 }
-            }
+            )
         }
         .sheet(isPresented: $showDefaultsPicker) {
             DefaultsDeviceSheet(
                 activity: activeActivity,
                 devices: model.devices,
                 matchCounter: { device in
-                    activeButtons.filter { defaultCommand(for: $0, on: device) != nil }.count
+                    activeButtons.filter { defaultDeviceCommand(for: $0, on: device) != nil }.count
                 },
                 onSmartFill: { applySmartActivityDefaults() },
                 onPick: { device in applyDefaults(using: device) }
@@ -739,10 +984,10 @@ struct ButtonMapper: View {
 
     private var headerBar: some View {
         HStack(spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 14) {
                     Text(remoteTitle)
-                        .font(.system(size: 38, weight: .bold, design: .rounded))
+                        .font(.system(size: 36, weight: .bold, design: .rounded))
                     if listening {
                         Label("Live", systemImage: "dot.radiowaves.left.and.right")
                             .font(.caption.weight(.bold))
@@ -758,7 +1003,7 @@ struct ButtonMapper: View {
             }
             Spacer()
             if isDirty {
-                Text("\(changedCount) unsaved change\(changedCount == 1 ? "" : "s")")
+                Text(diffSummaryText)
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.yellow)
                     .padding(.horizontal, 18)
@@ -776,19 +1021,73 @@ struct ButtonMapper: View {
                 .disabled(saving)
                 .buttonStyle(.borderedProminent)
             }
-            Button("Done") { dismiss() }
+            Button("Done") { requestClose() }
         }
+    }
+
+    private var zoneQuickJumps: some View {
+        let zones = remoteZones
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(zones) { zone in
+                    let isActive = selectedButton.map { zone.buttons.contains($0) } ?? false
+                    Button {
+                        if let target = primaryButton(in: zone) {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                selectedButton = target
+                                focusedButton = target
+                            }
+                        }
+                    } label: {
+                        Text(zone.title)
+                            .font(.caption2.weight(isActive ? .bold : .medium))
+                            .foregroundStyle(isActive ? .black : .white.opacity(0.82))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(isActive ? sky : .white.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .frame(maxWidth: 520)
     }
 
     private var remoteCanvas: some View {
         let layout = canvasSize
+        let spotlightColor = listening ? Color.mint : focusedStateColor
         return ZStack {
             RoundedRectangle(cornerRadius: 36, style: .continuous)
                 .fill(.white.opacity(0.05))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 36, style: .continuous)
-                        .strokeBorder(listening ? Color.mint.opacity(0.45) : Color.white.opacity(0.12), lineWidth: 1.5)
+                    RadialGradient(
+                        colors: [spotlightColor.opacity(0.22), spotlightColor.opacity(0.0)],
+                        center: .center,
+                        startRadius: 20,
+                        endRadius: 290
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+                    .animation(.easeInOut(duration: 0.35), value: spotlightColor)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 36, style: .continuous)
+                        .strokeBorder(
+                            listening
+                                ? LinearGradient(
+                                    colors: [Color.mint.opacity(0.65), Color.mint.opacity(0.25)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                : LinearGradient(
+                                    colors: [Color.white.opacity(0.22), Color.white.opacity(0.06)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                            lineWidth: 1.5
+                        )
+                )
+
             GeometryReader { geo in
                 let pad: CGFloat = 24
                 let innerW = max(1, geo.size.width - pad * 2)
@@ -799,6 +1098,8 @@ struct ButtonMapper: View {
                 let offX = pad + (innerW - imgW) / 2
                 let offY = pad + (innerH - imgH) / 2
                 let zoom: CGFloat = focusZoom ? 1.55 : 1.0
+                let cx = geo.size.width / 2
+                let cy = geo.size.height / 2
 
                 let selectedPoint: CGPoint? = selectedButton.flatMap { btn in
                     guard let xy = layout.spots[btn], xy.count == 2 else { return nil }
@@ -807,12 +1108,19 @@ struct ButtonMapper: View {
 
                 let panX: CGFloat = {
                     guard focusZoom, let pt = selectedPoint else { return 0 }
-                    return (geo.size.width / 2 - pt.x) * (zoom - 1.0) * 0.65
+                    return (cx - pt.x) * (zoom - 1.0) * 0.65
                 }()
                 let panY: CGFloat = {
                     guard focusZoom, let pt = selectedPoint else { return 0 }
-                    return (geo.size.height / 2 - pt.y) * (zoom - 1.0) * 0.85
+                    return (cy - pt.y) * (zoom - 1.0) * 0.85
                 }()
+
+                let screenPoint: CGPoint? = selectedPoint.map { pt in
+                    CGPoint(
+                        x: cx + (pt.x - cx) * zoom + panX,
+                        y: cy + (pt.y - cy) * zoom + panY
+                    )
+                }
 
                 ZStack {
                     ZStack {
@@ -820,7 +1128,8 @@ struct ButtonMapper: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: innerW, height: innerH)
-                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                            .shadow(color: .black.opacity(0.75), radius: 26, x: 0, y: 14)
+                            .position(x: cx, y: cy)
 
                         ForEach(activeButtons, id: \.self) { btn in
                             if let xy = layout.spots[btn], xy.count == 2 {
@@ -833,59 +1142,113 @@ struct ButtonMapper: View {
                                 )
                             }
                         }
-
-                        if let btn = selectedButton, let pt = selectedPoint {
-                            calloutOverlay(for: btn, at: pt, containerWidth: geo.size.width)
-                                .allowsHitTesting(false)
-                        }
                     }
                     .scaleEffect(zoom, anchor: .center)
                     .offset(x: panX, y: panY)
                     .animation(.spring(response: 0.34, dampingFraction: 0.86), value: selectedButton)
                     .animation(.spring(response: 0.34, dampingFraction: 0.86), value: focusZoom)
+
+                    // Un-scaled HUD callout overlay so text stays crisp at 1× and never clips off-stage.
+                    if let btn = selectedButton, let pt = screenPoint {
+                        calloutOverlay(for: btn, at: pt, containerSize: geo.size)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .allowsHitTesting(false)
+                            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: selectedButton)
+                            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: focusZoom)
+                    }
+
+                    // Stage hardware badge (top-left)
+                    HStack(spacing: 6) {
+                        Circle().fill(spotlightColor).frame(width: 6, height: 6)
+                        Text("\(remoteModel) · \(activeButtons.count) keys")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                    .position(x: 112, y: 26)
+                    .allowsHitTesting(false)
+
+                    // Active zoom indicator (bottom-center)
+                    if focusZoom {
+                        Text("1.55× Zoom · \(selectedLabel)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(Capsule().strokeBorder(sky.opacity(0.45), lineWidth: 1))
+                            .position(x: cx, y: geo.size.height - 26)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
             }
         }
-        .frame(width: 470, height: 730)
+        .frame(width: 520, height: 660)
     }
 
-    /// Leader line + floating frosted pill pointing directly to the focused/selected button.
-    private func calloutOverlay(for btn: String, at point: CGPoint, containerWidth: CGFloat) -> some View {
+    /// Un-scaled elbow leader line + floating frosted pill clamped cleanly within the stage bounds.
+    private func calloutOverlay(for btn: String, at point: CGPoint, containerSize: CGSize) -> some View {
         let state = buttonState(for: btn)
         let entry = stageEntry(for: btn, stage: stage) ?? inheritedEntry(for: btn, stage: stage)
         let summary = shortSummary(for: entry)
-        let pillRight = point.x < containerWidth * 0.52
+        let pillRight = point.x < containerSize.width * 0.52
+
+        let halfW: CGFloat = 128
         let targetX: CGFloat = pillRight
-            ? min(containerWidth - 110, point.x + 86)
-            : max(110, point.x - 86)
-        let lineEndX: CGFloat = pillRight ? targetX - 58 : targetX + 58
+            ? min(containerSize.width - halfW, max(halfW, containerSize.width - halfW - 6))
+            : max(halfW, min(containerSize.width - halfW, halfW + 6))
+        let targetY: CGFloat = min(containerSize.height - 68, max(68, point.y))
+        let shelfEdgeX: CGFloat = pillRight ? targetX - 112 : targetX + 112
+        let kneeX: CGFloat = pillRight
+            ? min(shelfEdgeX, max(point.x + 14, shelfEdgeX - 24))
+            : max(shelfEdgeX, min(point.x - 14, shelfEdgeX + 24))
 
         return ZStack {
-            Path { path in
-                path.move(to: point)
-                path.addLine(to: CGPoint(x: lineEndX, y: point.y))
-            }
-            .stroke(state.color.opacity(0.85), lineWidth: 1.5)
+            LeaderLine(
+                start: point,
+                knee: CGPoint(x: kneeX, y: targetY),
+                end: CGPoint(x: shelfEdgeX, y: targetY)
+            )
+            .stroke(state.color.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
 
-            HStack(spacing: 6) {
-                Circle().fill(state.color).frame(width: 6, height: 6)
-                Text(displayName(for: btn))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text("→ \(summary)")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(state == .stale ? .orange : .white.opacity(0.8))
-                    .lineLimit(1)
+            Circle()
+                .fill(state.color)
+                .frame(width: 8, height: 8)
+                .shadow(color: state.color.opacity(0.9), radius: 6)
+                .position(point)
+
+            HStack(spacing: 8) {
+                Circle().fill(state.color).frame(width: 7, height: 7)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(displayName(for: btn))
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text("→ \(summary)")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(state == .stale ? .orange : .white.opacity(0.84))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(state.color.opacity(0.6), lineWidth: 1))
-            .position(x: targetX, y: point.y)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 240, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(state.color.opacity(0.65), lineWidth: 1.25)
+            )
+            .position(x: targetX, y: targetY)
         }
     }
 
@@ -948,8 +1311,9 @@ struct ButtonMapper: View {
     private var inspectorPanel: some View {
         let stats = coverageStats
         let fraction = stats.total > 0 ? Double(stats.mapped) / Double(stats.total) : 0
+        let listCount = filteredButtons.count
 
-        return VStack(alignment: .leading, spacing: 20) {
+        return VStack(alignment: .leading, spacing: 18) {
             // Activity scope selector
             VStack(alignment: .leading, spacing: 10) {
                 Text("ACTIVITY SCOPE")
@@ -966,7 +1330,7 @@ struct ButtonMapper: View {
                 }
             }
 
-            // Coverage bar + Filter pills
+            // Coverage bar + Filter pills + Prev/Next filtered stepper
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("\(stats.mapped) / \(stats.total) mapped")
@@ -989,19 +1353,49 @@ struct ButtonMapper: View {
                 GeometryReader { bar in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.10))
-                        Capsule().fill(sky).frame(width: max(0, bar.size.width * fraction))
+                        Capsule()
+                            .fill(sky)
+                            .frame(width: max(0, bar.size.width * fraction))
+                            .animation(.easeOut(duration: 0.25), value: fraction)
                     }
                 }
                 .frame(height: 6)
 
                 HStack(spacing: 10) {
-                    ForEach(ButtonFilter.allCases) { item in
-                        filterPill(item)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(ButtonFilter.allCases) { item in
+                                filterPill(item)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    HStack(spacing: 6) {
+                        Button {
+                            stepFiltered(-1)
+                        } label: {
+                            Label("Prev", systemImage: "chevron.left")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(listCount == 0)
+
+                        Button {
+                            stepFiltered(1)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Next")
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(listCount == 0)
                     }
                 }
             }
 
-            // Selected button inspector card with Short / Hold / Double tabs
+            // Selected button inspector card with 3-stage overview tiles, Quick-bind, and Live Test
             VStack(alignment: .leading, spacing: 16) {
                 if let btn = selectedButton {
                     let explicit = stageEntry(for: btn, stage: stage)
@@ -1009,6 +1403,11 @@ struct ButtonMapper: View {
                     let explicitText = describeBinding(explicit)
                     let inheritedText = describeBinding(inherited)
                     let stale = isStaleBinding(explicit ?? inherited)
+                    let canTest = testableCommand(for: explicit ?? inherited) != nil
+                    let suggestion = (stage == .short && explicit == nil) ? suggestedDefault(for: btn) : nil
+                    let ctaTitle = (scopeID != "-1" && explicit == nil && inherited != nil)
+                        ? "Override for \(activeActivity?.name ?? "activity")…"
+                        : "Choose command…"
 
                     HStack(alignment: .firstTextBaseline) {
                         Text(selectedLabel)
@@ -1019,30 +1418,17 @@ struct ButtonMapper: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    // Short / Hold / Double segmented pills
-                    HStack(spacing: 10) {
+                    // 3-Stage Overview Tiles (Short · Hold · Double)
+                    HStack(spacing: 12) {
                         ForEach(PressStage.allCases) { s in
-                            let hasValue = stageEntry(for: btn, stage: s) != nil || inheritedEntry(for: btn, stage: s) != nil
-                            let active = stage == s
-                            Button {
-                                stage = s
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text(s.rawValue)
-                                    if hasValue {
-                                        Circle()
-                                            .fill(s == .hold ? Color.yellow : (s == .double ? Color.purple : sky))
-                                            .frame(width: 7, height: 7)
-                                    }
-                                }
-                                .font(.caption.weight(active ? .bold : .medium))
-                                .foregroundStyle(active ? .black : .white)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(active ? .white : .white.opacity(0.10), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
+                            stageTile(for: btn, targetStage: s)
                         }
+                    }
+
+                    if slot == 0 && stage != .short {
+                        Text("Saved in map · RF remotes execute Hold & Double natively.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
 
                     if let explicitText {
@@ -1069,20 +1455,44 @@ struct ButtonMapper: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    HStack(spacing: 16) {
-                        Button("Choose command…") { showCommandPicker = true }
+                    if let suggestion {
+                        Button {
+                            setBinding(makeDeviceBinding(device: suggestion.device, entry: suggestion.entry), for: btn, stage: .short)
+                            statusMessage = "Quick-bound \(displayName(for: btn)) → \(suggestion.device.name) · \(suggestion.entry.label ?? suggestion.entry.name)"
+                        } label: {
+                            Label(
+                                "Quick bind: \(suggestion.device.name) · \(suggestion.entry.label ?? suggestion.entry.name)",
+                                systemImage: "sparkles"
+                            )
+                            .font(.callout.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.mint)
+                    }
+
+                    HStack(spacing: 14) {
+                        Button(ctaTitle) { showCommandPicker = true }
                             .buttonStyle(.borderedProminent)
+                        if canTest {
+                            Button {
+                                Task { await testFocusedButton() }
+                            } label: {
+                                Label(testing ? "Sending…" : "Test", systemImage: "paperplane.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(testing)
+                        }
                         if explicitText != nil {
                             Button("Clear") { setBinding(nil, for: btn, stage: stage) }
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.top, 2)
                 } else {
                     Text("Move focus onto any button dot on the remote to view or change its command.")
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(28)
+            .padding(26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -1121,6 +1531,54 @@ struct ButtonMapper: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func stageTile(for btn: String, targetStage: PressStage) -> some View {
+        let explicit = stageEntry(for: btn, stage: targetStage)
+        let inherited = inheritedEntry(for: btn, stage: targetStage)
+        let entry = explicit ?? inherited
+        let isActive = stage == targetStage
+        let stale = isStaleBinding(entry)
+        let summaryText: String = {
+            guard let entry else { return "—" }
+            let raw = shortSummary(for: entry)
+            return explicit == nil ? "Inherited · \(raw)" : raw
+        }()
+
+        return Button {
+            stage = targetStage
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(entry == nil ? .white.opacity(0.25) : (stale ? .orange : targetStage.indicatorColor))
+                        .frame(width: 8, height: 8)
+                    Text(targetStage.rawValue)
+                        .font(.caption.weight(isActive ? .bold : .semibold))
+                        .foregroundStyle(isActive ? .white : .white.opacity(0.78))
+                }
+                Text(summaryText)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(stale ? .orange : (entry == nil ? .white.opacity(0.4) : .white.opacity(0.88)))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(isActive ? targetStage.indicatorColor.opacity(0.18) : .white.opacity(0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(
+                                isActive ? targetStage.indicatorColor.opacity(0.8) : .white.opacity(0.10),
+                                lineWidth: isActive ? 1.5 : 1
+                            )
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
     private func scopeChip(id: String, title: String) -> some View {
         let active = scopeID == id
         return Button {
@@ -1138,15 +1596,31 @@ struct ButtonMapper: View {
 
     private func filterPill(_ item: ButtonFilter) -> some View {
         let active = filter == item
+        let count = filterCount(item)
+        let isIssuesWarning = item == .issues && count > 0
         return Button {
             filter = item
         } label: {
-            Text(item.rawValue)
-                .font(.caption.weight(active ? .bold : .medium))
-                .foregroundStyle(active ? .black : .white.opacity(0.85))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(active ? Color.white : Color.white.opacity(0.08), in: Capsule())
+            HStack(spacing: 6) {
+                Text(item.rawValue)
+                Text("\(count)")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(
+                        active
+                            ? (isIssuesWarning ? .orange : .black.opacity(0.7))
+                            : (isIssuesWarning ? .orange : .white.opacity(0.6))
+                    )
+            }
+            .font(.caption.weight(active ? .bold : .medium))
+            .foregroundStyle(active ? .black : (isIssuesWarning ? .orange : .white.opacity(0.85)))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 6)
+            .background(
+                active
+                    ? Color.white
+                    : (isIssuesWarning ? Color.orange.opacity(0.16) : Color.white.opacity(0.08)),
+                in: Capsule()
+            )
         }
         .buttonStyle(.plain)
     }
@@ -1162,7 +1636,7 @@ struct ButtonMapper: View {
         guard listening, let api = model.client else { return }
         let socket: URLSessionWebSocketTask
         do {
-            socket = try api.eventSocket()
+            socket = try await api.eventSocket()
         } catch {
             statusMessage = "Live listen unavailable: \(HubError.message(for: error))"
             listening = false
@@ -1265,21 +1739,133 @@ struct ButtonMapper: View {
     }
 }
 
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}
+
 private struct CommandPickerSheet: View {
+    private enum PickerTab: Hashable {
+        case all
+        case activityActions
+        case device(String)
+    }
+
     @Environment(\.dismiss) private var dismiss
     let buttonLabel: String
+    let activities: [Activity]
+    let activeActivity: Activity?
     let devices: [Device]
-    let onPick: (Device, String) -> Void
+    let onPickCommand: (Device, DeviceCommand) -> Void
+    let onPickActivityAction: ([String: Any]) -> Void
+
+    @State private var selectedTab: PickerTab = .all
+
+    private var sortedDevices: [Device] {
+        guard let ids = activeActivity?.deviceIDs else { return devices }
+        let set = Set(ids)
+        return devices.sorted { a, b in
+            let aIn = set.contains(a.id)
+            let bIn = set.contains(b.id)
+            if aIn != bIn { return aIn }
+            return a.name < b.name
+        }
+    }
+
+    private func transportBadge(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        switch raw.lowercased() {
+        case "ir": return "IR"
+        case "network", "net", "ip", "plugin": return "Net"
+        case "ble", "bluetooth": return "BT"
+        default: return raw.capitalized
+        }
+    }
+
+    private var showActivityActions: Bool {
+        selectedTab == .all || selectedTab == .activityActions
+    }
+
+    private var visibleDevices: [Device] {
+        switch selectedTab {
+        case .all: return sortedDevices
+        case .activityActions: return []
+        case .device(let id): return sortedDevices.filter { $0.id == id }
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(devices) { device in
-                    Section(device.name) {
-                        ForEach(device.catalog, id: \.name) { entry in
-                            Button(entry.label ?? entry.name) {
-                                onPick(device, entry.name)
+            VStack(spacing: 12) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        tabChip(.all, title: "All", highlightDot: false)
+                        tabChip(.activityActions, title: "Activity actions", highlightDot: false)
+                        ForEach(sortedDevices) { device in
+                            let inAct = activeActivity?.deviceIDs.contains(device.id) ?? false
+                            tabChip(.device(device.id), title: device.name, highlightDot: inAct)
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                }
+
+                List {
+                    if showActivityActions {
+                        Section("Activity actions") {
+                            Button {
+                                onPickActivityAction([
+                                    "action": "activity_stop",
+                                    "type": "activity_stop"
+                                ])
                                 dismiss()
+                            } label: {
+                                Label("Power Off (Stop current activity)", systemImage: "power")
+                                    .foregroundStyle(.red)
+                            }
+                            ForEach(activities.filter { $0.id != "-1" }) { act in
+                                Button {
+                                    onPickActivityAction([
+                                        "action": "activity_start",
+                                        "type": "activity_start",
+                                        "activityId": act.id
+                                    ])
+                                    dismiss()
+                                } label: {
+                                    Label("Start \(act.name)", systemImage: "play.circle.fill")
+                                }
+                            }
+                        }
+                    }
+
+                    ForEach(visibleDevices) { device in
+                        Section(device.name) {
+                            ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
+                                Button {
+                                    onPickCommand(device, entry)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text(entry.label ?? entry.name)
+                                        Spacer()
+                                        if let transport = transportBadge(entry.transport) {
+                                            Text(transport)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(sky)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 3)
+                                                .background(sky.opacity(0.14), in: Capsule())
+                                        }
+                                        if let badge = entry.holdBadge {
+                                            Text(badge)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.white.opacity(0.75))
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 3)
+                                                .background(.white.opacity(0.10), in: Capsule())
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1292,6 +1878,26 @@ private struct CommandPickerSheet: View {
                 }
             }
         }
+    }
+
+    private func tabChip(_ tab: PickerTab, title: String, highlightDot: Bool) -> some View {
+        let active = selectedTab == tab
+        return Button {
+            selectedTab = tab
+        } label: {
+            HStack(spacing: 6) {
+                if highlightDot {
+                    Circle().fill(active ? .black : sky).frame(width: 7, height: 7)
+                }
+                Text(title)
+            }
+            .font(.caption.weight(active ? .bold : .medium))
+            .foregroundStyle(active ? .black : .white.opacity(0.88))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(active ? Color.white : Color.white.opacity(0.10), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
