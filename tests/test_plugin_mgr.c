@@ -14,6 +14,7 @@
 #include <arpa/inet.h>
 
 #include "../payload/source/plugin_mgr.h"
+#include "../payload/source/ota_source.h"
 #include "../payload/source/remote_input.h"
 #include "../payload/source/tweetnacl.h"
 #include "../payload/source/cJSON.h"
@@ -425,6 +426,41 @@ int main(void) {
                    "{\"url\":\"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.0.0/apple-tv-plugin.tar.gz\"}", 0);
         assert(plugin_mgr_offer_ok(e, err, sizeof(err)) == 0);
         cJSON_Delete(e);
+        /* A plugin installed from another configured repository is bound to it, unless its build
+         * is for another platform than the Hub's (an OTA crossed v4 -> v4-time64): then the fork
+         * catalog's build may replace it, and only the fork catalog's */
+        {
+            const char *other_pf = strcmp(HARMONY_OTA_PLATFORM, "v4") ? "v4" : "v4-time64";
+            char m[160];
+            write_file(ROOT "/config/repositories.json",
+                       "[\"" HARMONY_FORK_REPO_URL "\", \"http://127.0.0.1:9988/repository.json\"]\n", 0);
+            sh("mkdir -p " ROOT "/plugins/sony-bravia");
+            write_file(ROOT "/plugins/sony-bravia/.source.json",
+                       "{\"url\":\"http://127.0.0.1:9988/sony-bravia-plugin.tar.gz\","
+                       "\"repository\":\"http://127.0.0.1:9988/repository.json\"}", 0);
+            snprintf(m, sizeof(m), "{\"id\":\"sony-bravia\",\"version\":\"1.0.1\",\"platform\":\"%s\"}",
+                     HARMONY_OTA_PLATFORM);
+            write_file(ROOT "/plugins/sony-bravia/manifest.json", m, 0);
+            cJSON *sb = cJSON_Parse("{\"id\":\"sony-bravia\",\"version\":\"1.0.1\","
+                "\"repository\":\"" HARMONY_FORK_REPO_URL "\","
+                "\"download_url\":\"https://github.com/avias8/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz\","
+                "\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}");
+            cJSON *sb_other = cJSON_Parse("{\"id\":\"sony-bravia\",\"version\":\"1.0.1\","
+                "\"repository\":\"http://127.0.0.1:9977/third.json\","
+                "\"download_url\":\"http://127.0.0.1:9977/sony-bravia.tar.gz\","
+                "\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}");
+            /* runs here: stays with its repository */
+            assert(plugin_mgr_offer_ok(sb, err, sizeof(err)) != 0 && strstr(err, "source"));
+            snprintf(m, sizeof(m), "{\"id\":\"sony-bravia\",\"version\":\"1.0.1\",\"platform\":\"%s\"}", other_pf);
+            write_file(ROOT "/plugins/sony-bravia/manifest.json", m, 0);
+            /* built for the other platform: the fork build is offered, a third repository's is not */
+            assert(plugin_mgr_offer_ok(sb, err, sizeof(err)) == 0);
+            assert(plugin_mgr_offer_ok(sb_other, err, sizeof(err)) != 0 && strstr(err, "source"));
+            cJSON_Delete(sb);
+            cJSON_Delete(sb_other);
+            sh("rm -rf " ROOT "/plugins/sony-bravia");
+            write_file(ROOT "/config/repositories.json", "[]\n", 0);
+        }
         e = cJSON_Parse("{\"id\":\"harmony-matter\"}");
         assert(plugin_mgr_offer_ok(e, err, sizeof(err)) != 0 && strstr(err, "IPv6"));
         cJSON_Delete(e);

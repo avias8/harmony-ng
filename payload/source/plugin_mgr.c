@@ -2209,6 +2209,14 @@ static int installed_repo(const char *id, char repo[512]) {
     return ok;
 }
 
+/* Whether the installed plugin's binaries are for this Hub's platform (see manifest_platform) */
+static int installed_platform_ok(const char *id) {
+    char dir[256], pf[32];
+    snprintf(dir, sizeof(dir), "%s/%s", HARMONY_PLUGINS_DIR, id);
+    plugin_dir_platform(dir, pf, sizeof(pf));
+    return platform_ok(pf);
+}
+
 static int repo_is_configured(const char *repo) {
     if (!repo || !*repo) return 0;
     cJSON *repos = plugin_mgr_get_repositories();
@@ -2246,6 +2254,13 @@ static int release_ok(const char *id, const char *version, const char *url, cons
     int conflict = reserved ? !installed_fork(id, v, src) :
                               (old_repo && *old_repo &&
                                (!repo || !*repo || (strcmp(old_repo, repo) && repo_is_configured(old_repo))));
+    /* An installed build of another platform cannot run on this Hub (an OTA crossed from v4 to
+     * v4-time64 under it) and its own repository has no build for this one: the official catalog
+     * carries no v4-time64 builds and a fork Hub cannot verify it. The fork catalog's build of
+     * the same plugin may replace it, so the user is not left uninstalling (which deletes the
+     * plugin's settings and pairings in plugin-data; an install keeps them). */
+    if (conflict && !reserved && repo && !strcmp(repo, HARMONY_FORK_REPO_URL) && !installed_platform_ok(id))
+        conflict = 0;
     int downgrade = reserved && v && harmony_version_compare(v, version) > 0;
     cJSON_Delete(old);
     cJSON_Delete(src);
@@ -2785,6 +2800,12 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
             rc = -1;
         } else {
             int pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, repo, NULL, &selected);
+            /* A build for another platform whose repository has none for this one (see
+             * release_ok): the fork catalog's build of the same plugin replaces it */
+            if (pmatch == -1 && strcmp(repo, HARMONY_FORK_REPO_URL) && !installed_platform_ok(plugin_id) &&
+                !fork_format(plugin_id) &&
+                (pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, HARMONY_FORK_REPO_URL, NULL, &selected)) != -1)
+                snprintf(repo, sizeof(repo), "%s", HARMONY_FORK_REPO_URL);
             if (!pmatch || pmatch == CATALOG_SHARED) {
                 if (pmatch == CATALOG_SHARED) {
                     selected.version[0] = '\0';
