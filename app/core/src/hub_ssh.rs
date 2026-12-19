@@ -214,6 +214,15 @@ impl UsbIdentity {
             .to_string()
     }
 
+    /// Local comparison only. A cable address is shared by all Hubs.
+    pub fn local_pin_id(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(self.mac);
+        hash.update(self.fingerprint().as_bytes());
+        hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     /// Make a private, operation-scoped pin only after review. Never replace
     /// an existing USB entry or modify the owner's original file.
     pub fn confirmed_pin(

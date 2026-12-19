@@ -85,6 +85,10 @@ enum Page {
     Remotes,
 }
 
+fn needs_admin(page: Page, role: &str) -> bool {
+    matches!(page, Page::Plugins { .. } | Page::Remotes) && role != "admin"
+}
+
 enum View {
     Connected(Vec<DeviceGrant>, Option<&'static str>),
     Plugins(OnHub, Vec<Entry>, Option<Vec<String>>),
@@ -106,6 +110,10 @@ fn content(
     let view = (|| {
         if !simulated {
             if let Some(access) = session.access() {
+                if needs_admin(page, access.role()) {
+                    return Err(Stop::new("Sign in as the Hub admin",
+                        "This account can control the Hub. Device setup and pairing need the Hub admin account."));
+                }
                 if let Err(error) = ui::accounts(CLIENT).setup_ram(access, nearby, history) {
                     session.invalidate();
                     return Err(stopped(error));
@@ -689,7 +697,12 @@ impl Setup {
         self.plugins.username.update(cx, |f, cx| f.set_text("", cx));
         self.plugins.password.update(cx, |f, cx| f.set_text("", cx));
         self.plugins.confirm.update(cx, |f, cx| f.set_text("", cx));
-        if !session.expired() && session.signed_in() {
+        if !session.expired()
+            && session.signed_in()
+            && session
+                .access()
+                .is_none_or(|a| !needs_admin(self.page(), a.role()))
+        {
             if let Some(access) = session.access() {
                 self.ram.remember(access);
             }
@@ -709,6 +722,10 @@ impl Setup {
                 self.plugins.on_hub = Some(hub);
                 self.plugins.entries = entries;
                 self.plugins.set_review(names);
+                #[cfg(all(windows, desktop_owner))]
+                if self.plugins.ready_for_matter() && self.backend == Backend::Usb {
+                    self.open_matter(None, cx);
+                }
             }
             Ok(View::Remotes(list)) => self.remotes_open(session, list, cx),
             Err(e) => self.account_error(e),
@@ -717,7 +734,7 @@ impl Setup {
     /// A failed portal request or WebSocket may invalidate the same grant
     /// held by another step. Never silently replay the action after login.
     pub fn check_expiry(&mut self, cx: &mut Context<Self>) {
-        if self.step != flows::WORK
+        if (self.step != flows::WORK && self.plugins.matter.is_none())
             || !matches!(self.flow, Some(Flow::Remotes | Flow::Plugins))
             || !self.accounts.active.as_ref().is_some_and(Session::expired)
         {
@@ -1221,6 +1238,18 @@ impl Setup {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    #[test]
+    fn limited_grants_do_not_authorize_setup_or_trigger_pairing() {
+        for matter in [false, true] {
+            let page = Page::Plugins { matter };
+            assert!(needs_admin(page, "user"));
+            assert!(needs_admin(page, ""));
+            assert!(!needs_admin(page, "admin"));
+        }
+        assert!(!needs_admin(Page::Account, "user"));
+        assert!(needs_admin(Page::Remotes, "user"));
+    }
 
     #[test]
     fn usb_handoff_finds_only_the_matching_factory_unit_on_lan() {

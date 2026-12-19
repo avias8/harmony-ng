@@ -312,7 +312,12 @@ pub(crate) fn ssh_setup_for(unit: Option<UnitId>, chosen: Option<&Path>) -> Resu
         )
     })?
     .map(|key| key.private_path);
-    #[cfg_attr(desktop_owner, allow(unused_mut))]
+    #[cfg(all(windows, desktop_owner))]
+    let first = first.or_else(|| crate::owner_files::usb::standard_key(&dir));
+    // Automatic Windows Setup access is restricted to Harmony owner files.
+    #[cfg(all(windows, desktop_owner))]
+    let mut others: Vec<PathBuf> = Vec::new();
+    #[cfg(not(all(windows, desktop_owner)))]
     let mut others = owner_key::candidates(&dir);
     let key = first.or_else(|| (!others.is_empty()).then(|| others.remove(0))).ok_or_else(|| {
         Stop::new(
@@ -420,6 +425,11 @@ fn reconnect_rejects_changed_owner_files() {
 }
 
 impl SshSetup {
+    #[cfg(all(windows, desktop_owner))]
+    pub(super) fn owner_revision(&self) -> crate::owner_files::Files {
+        self.revision
+    }
+
     #[cfg(desktop_owner)]
     fn confirm_files(&self) -> Result<(), SshError> {
         let files = crate::owner_files::files(Some(&self.key), Some(&self.known_hosts));

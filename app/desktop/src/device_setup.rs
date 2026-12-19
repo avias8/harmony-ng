@@ -33,6 +33,41 @@ fn apple_problem(detail: &str) -> Stop {
     Stop::new("Check your Apple TV devices", detail)
 }
 
+// Use only an unambiguous existing connection. Combining devices, repairing
+// incomplete records and adding a second device remain explicit decisions.
+fn saved_apple_target(inventory: &Inventory) -> Option<pair::AppleTvTarget> {
+    let mut saved = inventory.saved();
+    let (_, target) = saved.next()?;
+    if saved.next().is_some()
+        || !matches!(
+            inventory.choices(&target).ok()?.as_slice(),
+            [Choice::Use(_)]
+        )
+    {
+        return None;
+    }
+    Some(target)
+}
+
+#[test]
+fn only_a_single_existing_apple_connection_is_automatic() {
+    let saved = |id, host| {
+        serde_json::json!({
+            "id":id,"type":"plugin:apple-tv","plugin":"apple-tv","config":{"host":host,"port":0}
+        })
+    };
+    let pick = |devices: Vec<Value>| {
+        let body = serde_json::json!({"devices":devices}).to_string();
+        saved_apple_target(&apple_tv::read(200, body.as_bytes()).unwrap())
+    };
+    let first = saved(1, "192.0.2.42");
+    assert_eq!(pick(vec![first.clone()]).unwrap().host(), "192.0.2.42");
+    assert!(pick(vec![]).is_none());
+    assert!(pick(vec![first.clone(), saved(2, "192.0.2.43")]).is_none());
+    let ir = serde_json::json!({"id":3,"type":"IR","name":"Apple TV","manufacturer":"Apple","commands":[]});
+    assert!(pick(vec![first, ir]).is_none());
+}
+
 // A private plugin can have the same id. Recheck before sending a PIN or
 // writing a device, even if the library was opened before a plugin change.
 fn check_apple_plugin(
@@ -258,12 +293,12 @@ impl Setup {
         });
         self.step = FINISHED;
         if id == "apple-tv" {
-            self.refresh_apple_devices(cx);
+            self.refresh_apple_devices(true, cx);
         }
         cx.notify();
     }
 
-    fn refresh_apple_devices(&mut self, cx: &mut Context<Self>) {
+    fn refresh_apple_devices(&mut self, initial: bool, cx: &mut Context<Self>) {
         let Some(session) = self.plugins.session.clone() else {
             return;
         };
@@ -288,7 +323,21 @@ impl Setup {
                 if let Some(d) = this.plugins.device.as_mut().filter(|d| d.code == field) {
                     d.loading = false;
                     match result {
-                        Ok(inventory) => d.apple_devices = Some(inventory),
+                        Ok(inventory) => {
+                            let saved = if initial
+                                && d.pairing == PairState::Idle
+                                && d.host(cx).is_empty()
+                                && d.text_of("port", cx).is_empty()
+                            {
+                                saved_apple_target(&inventory)
+                            } else {
+                                None
+                            };
+                            d.apple_devices = Some(inventory);
+                            if let Some(target) = saved {
+                                this.use_apple_connection(&target, cx);
+                            }
+                        }
                         Err(e) => d.problem = Some(e),
                     }
                     cx.notify();
@@ -1049,7 +1098,7 @@ fn apple_options(d: &DeviceSetup, cx: &mut Context<Setup>) -> impl IntoElement {
             "apple-refresh",
             "Refresh devices",
             cx,
-            |this, cx| this.refresh_apple_devices(cx),
+            |this, cx| this.refresh_apple_devices(false, cx),
         ));
     }
     card

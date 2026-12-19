@@ -7,6 +7,9 @@ use std::path::Path;
 #[cfg(desktop_owner)]
 use std::path::PathBuf;
 
+#[cfg(all(windows, desktop_owner))]
+pub(super) mod usb;
+
 #[cfg(desktop_owner)]
 pub(super) fn supported(hub: &HubStatus) -> bool {
     hub.standard_stock_hub()
@@ -28,6 +31,8 @@ pub(super) fn issue(hub: &HubStatus) -> Option<&'static str> {
 #[cfg(desktop_owner)]
 #[derive(Default)]
 pub(super) struct Choices {
+    #[cfg(windows)]
+    expanded: bool,
     // Invalidate an outstanding file dialog on reconnect, even at the same address.
     pub(super) generation: Arc<()>,
     access: Access,
@@ -46,6 +51,16 @@ impl Choices {
             hosts: hub_ssh::known_hosts_file().filter(|p| p.is_file()),
             ..Self::default()
         }
+    }
+    #[cfg(windows)]
+    pub fn management() -> Self {
+        let mut choices = Self::defaults();
+        if choices.key.is_none() {
+            choices.key = owner_key::ssh_dir()
+                .ok()
+                .and_then(|dir| usb::standard_key(&dir));
+        }
+        choices
     }
     fn problem(&self) -> Option<&'static str> {
         inspect(self.key.as_deref(), self.hosts.as_deref()).err()
@@ -155,6 +170,10 @@ pub(super) fn files(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, i
 #[cfg(desktop_owner)]
 impl Setup {
     pub(super) fn reset_owner(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            self.maintain.usb_approval = None;
+        }
         self.old_setup = None;
         self.wifi.attempt = Attempt::None;
         self.wifi.changing = false;
@@ -172,6 +191,13 @@ impl Setup {
                     || (self.flow == Some(Flow::Install)
                         && (self.lan_install.is_some() || self.found().is_some_and(supported))))
             {
+                #[cfg(windows)]
+                if matches!(self.flow, Some(Flow::Update | Flow::Recover)) {
+                    Choices::management()
+                } else {
+                    Choices::defaults()
+                }
+                #[cfg(not(windows))]
                 Choices::defaults()
             } else {
                 Choices::default()
@@ -181,6 +207,10 @@ impl Setup {
     }
 
     pub(super) fn invalidate_check(&mut self) {
+        #[cfg(windows)]
+        {
+            self.maintain.usb_approval = None;
+        }
         self.owner.access = Access::Unchecked;
         self.owner.generation = Arc::new(());
     }
@@ -265,6 +295,52 @@ impl Setup {
             }
         }
         let mut rows = div().flex().flex_col().gap_2();
+        #[cfg(windows)]
+        if !demo && matches!(self.flow, Some(Flow::Update | Flow::Recover)) {
+            let usb = maintain::usb_address(self.maintain.address.read(cx).text().trim());
+            let ready = self.owner.key.is_some() && (usb || !self.missing_stock_key);
+            if ready && !self.owner.expanded && self.maintain.problem.is_none() {
+                let note = if usb && self.maintain.usb_approval.is_some() {
+                    "Remembered USB Hub. Setup will recheck its identity."
+                } else {
+                    "Setup found an owner key on this PC."
+                };
+                return rows
+                    .child(field_label(note))
+                    .child(secondary_button(
+                        "show-owner-files",
+                        "Owner access options",
+                        cx,
+                        |view, _, cx| {
+                            view.owner.expanded = true;
+                            cx.notify();
+                        },
+                    ))
+                    .into_any_element();
+            }
+            if usb {
+                if let Some(saved) = self.maintain.usb_approval.clone() {
+                    rows = rows.child(secondary_button(
+                        "forget-usb",
+                        "Forget this USB Hub",
+                        cx,
+                        move |view, _, cx| {
+                            if view.maintain.usb_approval.as_ref() == Some(&saved) {
+                                if saved.forget() {
+                                    view.invalidate_check();
+                                } else {
+                                    view.maintain.problem = Some(install::Stop::new(
+                                        "Couldn’t forget USB access",
+                                        "Choose Look again and retry.",
+                                    ));
+                                }
+                                cx.notify();
+                            }
+                        },
+                    ));
+                }
+            }
+        }
         for (id, label, key, path) in [
             ("owner-key", "Private key…", true, &self.owner.key),
             ("owner-hosts", "Trusted hosts…", false, &self.owner.hosts),

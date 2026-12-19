@@ -176,6 +176,9 @@ USB or LAN
   Choose Manage or Update Hub, then select the connected USB Hub or a LAN Hub.
   A Harmony-NG USB Hub needs its USB network adapter and a data cable.
   Connect only one. Confirm its fingerprint only on a trusted direct cable.
+  After verification, Setup remembers the USB Hub for this Windows user.
+  To forget it, choose Update Hub, select it and open Owner access options.
+  Manage > Matter checks an installed bridge and keeps existing pairings.
   Keep this PC online for signed downloads. The USB Hub can stay off Wi-Fi.
   Leave the cable connected through verification after restart.
   Update remote offers USB updates and checks through a paired Hub.

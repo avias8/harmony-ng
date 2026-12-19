@@ -293,6 +293,25 @@ impl PluginStep {
         self.session.as_ref().is_some_and(Session::signed_in)
     }
 
+    // Manage → Matter is itself the request to check pairing. Only go
+    // straight there with a live, identified admin grant and a running bridge.
+    #[cfg(all(windows, desktop_owner))]
+    pub(super) fn ready_for_matter(&self) -> bool {
+        self.matter_direct
+            && !self.after_install
+            && self.busy.is_none()
+            && self.session.as_ref().is_some_and(|s| {
+                !s.expired()
+                    && self.host.as_ref() == Some(&s.host)
+                    && s.access()
+                        .is_some_and(|a| a.role() == "admin" && a.target().identified())
+            })
+            && self
+                .entries
+                .iter()
+                .any(|e| e.installed.as_ref().is_some_and(running_bridge))
+    }
+
     fn free_bytes(&self) -> Option<u64> {
         self.on_hub.as_ref()?.storage.map(|s| s.free_bytes)
     }
@@ -428,6 +447,7 @@ fn verify_install(offer: &Offer, hub: &OnHub, before: &OnHub) -> Result<(), Stop
 struct UsbReview {
     identity: ssh::UsbIdentity,
     selected: AccountTarget,
+    saved: Option<owner_files::usb::Approval>,
 }
 
 enum BridgeRoute {
@@ -462,7 +482,11 @@ impl BridgeRoute {
             return None;
         }
         let identity = ssh::UsbIdentity::read()?;
-        Some(Arc::new(UsbReview { identity, selected }))
+        Some(Arc::new(UsbReview {
+            identity,
+            selected,
+            saved: None,
+        }))
     }
 
     fn connect(&self) -> Result<ssh::Session, Stop> {
@@ -473,7 +497,7 @@ impl BridgeRoute {
                 .map_err(bridge_access_error),
             #[cfg(all(windows, desktop_owner))]
             Self::Usb(review) => {
-                let files = crate::owner_files::Choices::defaults();
+                let files = crate::owner_files::Choices::management();
                 let key = files.key.ok_or_else(|| {
                     Stop::new(
                         "Owner key unavailable",
@@ -481,18 +505,39 @@ impl BridgeRoute {
                     )
                 })?;
                 let access = install::confirmed_usb(&review.identity, key, files.hosts.as_deref())?;
+                if let Some(saved) = &review.saved {
+                    saved.check(
+                        &review.identity,
+                        access.owner_revision(),
+                        files.hosts.as_deref(),
+                    )?;
+                }
                 let host = install::host_at(&hng_core::remote::usb_net::HUB_IP.to_string())?;
                 let mut session = access
                     .connect_existing(&host)
                     .map_err(|e| bridge_access_error(install::ssh_stop(&e)))?;
                 // A shared owner key or a matching IP cannot identify a physical Hub.
                 let unit = hng_core::hub::unit_id::UnitId::from_session(&mut session)
-                    .map_err(|e| install::ssh_stop(&e))?;
-                if !unit.is_some_and(|id| id.matches_account(&review.selected)) {
+                    .map_err(|e| install::ssh_stop(&e))?
+                    .ok_or_else(install::identity_stop)?;
+                if !unit.matches_account(&review.selected)
+                    || review
+                        .saved
+                        .as_ref()
+                        .is_some_and(|saved| !saved.matches(unit))
+                {
                     return Err(Stop::new(
                         "Couldn’t match the selected Hub",
                         "Check the Hub and USB cable, then select the Hub again. Setup did not request a pairing code.",
                     ));
+                }
+                if review.saved.is_none() {
+                    owner_files::usb::remember(
+                        &review.identity,
+                        access.owner_revision(),
+                        files.hosts.as_deref(),
+                        unit,
+                    );
                 }
                 Ok(session)
             }
@@ -1015,12 +1060,40 @@ impl Setup {
         cx.notify();
     }
 
+    #[cfg(all(windows, desktop_owner))]
+    fn remembered_bridge(&self, target: &AccountTarget) -> Option<Arc<UsbReview>> {
+        use hng_core::hub::unit_id::UnitId;
+        let m = &self.maintain;
+        let saved = m.usb_approval.as_ref()?;
+        let same_hub = m.nearby.as_ref()?.iter().any(|hub| {
+            hub.address.to_string() == target.ip().to_string()
+                && UnitId::from_serial(&hub.id)
+                    .is_some_and(|id| id.matches_account(target) && saved.matches(id))
+        });
+        if !same_hub {
+            return None;
+        }
+        Some(Arc::new(UsbReview {
+            identity: m.usb_identity.clone()?,
+            selected: target.clone(),
+            saved: Some(saved.clone()),
+        }))
+    }
+
     /// Opens the Matter screen: reads the bridge's codes and homes over SSH, then the homes every
     /// few seconds until it joins one. `started`: when the bridge started, if this app started it.
     pub fn open_matter(&mut self, started: Option<Instant>, cx: &mut Context<Self>) {
         let Some(host) = self.plugins.host.clone() else {
             return;
         };
+        if self.backend == Backend::Usb && !self.can_connect_admin_app() {
+            self.plugins.close_matter();
+            self.step = WORK;
+            self.plugins.problem = Some(Stop::new("Hub admin access required",
+                "Sign in as the Hub admin to check Matter pairing. Your existing pairing is unchanged."));
+            cx.notify();
+            return;
+        }
         #[cfg(all(windows, desktop_owner))]
         let selected = self
             .plugins
@@ -1037,7 +1110,8 @@ impl Setup {
             .matter
             .as_ref()
             .and_then(|m| m.approved.clone())
-            .filter(|r| Some(&r.selected) == selected.as_ref());
+            .filter(|r| Some(&r.selected) == selected.as_ref())
+            .or_else(|| self.remembered_bridge(selected.as_ref()?));
         self.plugins.close_matter();
         // The account now uses LAN, but the owner key is pinned to this USB session.
         let usb = self
@@ -1070,8 +1144,7 @@ impl Setup {
                     async move { ask() }
                 })
                 .await;
-            // Reading the public USB identity does not authenticate. Only an
-            // explicit click on this exact offer can select the USB route.
+            // A new USB identity still needs an explicit click on this exact offer.
             #[cfg(all(windows, desktop_owner))]
             let offer = if first.is_err() && backend == Backend::Usb {
                 let route = route.clone();
@@ -1717,10 +1790,10 @@ impl Setup {
                 content = content.child(notice_card(
                     theme::primary(),
                     "Verify the Hub over USB",
-                    format!("Confirm only if you connected this Hub directly. Setup will match its factory ID to the selected Hub before reading Matter.\nSSH host key\n{}", review.identity.fingerprint()),
+                    format!("Confirm only if you connected this Hub directly. Setup will check its factory ID and remember it on this PC.\nSSH host key\n{}", review.identity.fingerprint()),
                 )).child(row_button(
                     ("matter-confirm-usb", 0),
-                    "Trust this USB Hub for pairing",
+                    "Trust and remember USB Hub",
                     true,
                     true,
                     cx,
@@ -2242,6 +2315,11 @@ fn installed_bridge(entries: &[Entry]) -> bool {
     entries
         .iter()
         .any(|entry| entry.id() == matter::MATTER_ID && entry.installed.is_some())
+}
+
+#[cfg(all(windows, desktop_owner))]
+fn running_bridge(plugin: &plugins::Installed) -> bool {
+    plugin.id == matter::MATTER_ID && plugin.running && plugin.enabled && plugin.compatible
 }
 
 fn p_signed_in(setup: &Setup) -> bool {
@@ -3110,9 +3188,31 @@ mod tests {
         let stale = Arc::new(UsbReview {
             selected: offer.selected.clone(),
             identity: offer.identity.clone(),
+            saved: None,
         });
         assert!(!m.approve_usb(&stale));
         assert!(m.approved.is_none());
+    }
+
+    #[test]
+    #[cfg(all(windows, desktop_owner))]
+    fn auto_pairing_requires_a_compatible_enabled_running_bridge() {
+        let mut bridge: plugins::Installed = serde_json::from_value(serde_json::json!({
+            "id":"harmony-matter","name":"Matter","version":"0.3.1","running":true,"enabled":true
+        }))
+        .unwrap();
+        assert!(running_bridge(&bridge));
+        bridge.running = false;
+        assert!(!running_bridge(&bridge));
+        bridge.running = true;
+        bridge.enabled = false;
+        assert!(!running_bridge(&bridge));
+        bridge.enabled = true;
+        bridge.compatible = false;
+        assert!(!running_bridge(&bridge));
+        bridge.compatible = true;
+        bridge.id = "other".into();
+        assert!(!running_bridge(&bridge));
     }
 
     #[test]

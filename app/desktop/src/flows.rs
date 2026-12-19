@@ -72,7 +72,9 @@ pub struct MaintainStep {
     pub nearby: Option<Vec<FoundHub>>,
     usb_unit: Option<UnitId>,
     #[cfg(all(windows, feature = "owner-setup"))]
-    usb_identity: Option<hng_core::hub_ssh::UsbIdentity>,
+    pub(super) usb_identity: Option<hng_core::hub_ssh::UsbIdentity>,
+    #[cfg(all(windows, desktop_owner))]
+    pub(super) usb_approval: Option<owner_files::usb::Approval>,
     /// The question on the network, while it runs.
     pub finding: Option<Task<()>>,
     pub looking: bool,
@@ -112,6 +114,8 @@ impl MaintainStep {
             usb_unit: None,
             #[cfg(all(windows, feature = "owner-setup"))]
             usb_identity: None,
+            #[cfg(all(windows, desktop_owner))]
+            usb_approval: None,
             finding: None,
             looking: false,
             problem: None,
@@ -327,6 +331,15 @@ impl Setup {
 
     /// Asks the network for its Harmony-NG Hubs, off the UI thread (about a second and a half).
     pub fn find_hubs(&mut self, cx: &mut Context<Self>) {
+        #[cfg(all(windows, desktop_owner))]
+        let owner = {
+            self.maintain.usb_approval = None;
+            (
+                self.owner.key.clone(),
+                self.owner.hosts.clone(),
+                self.owner.generation.clone(),
+            )
+        };
         #[cfg(all(windows, feature = "owner-setup"))]
         {
             self.maintain.usb_identity = None;
@@ -339,9 +352,10 @@ impl Setup {
                 .spawn(async move { backend.find_hubs() })
                 .await;
             #[cfg(all(windows, feature = "owner-setup"))]
-            let (usb_identity, usb_unit, live_usb) = if found
-                .iter()
-                .any(|h| h.address == hng_core::remote::usb_net::HUB_IP)
+            let (usb_identity, usb_unit, live_usb, approval) = if backend == Backend::Usb
+                && found
+                    .iter()
+                    .any(|h| h.address == hng_core::remote::usb_net::HUB_IP)
             {
                 cx.background_executor()
                     .spawn(async move {
@@ -349,16 +363,30 @@ impl Setup {
                         // sign-in is enabled the status API may be unavailable.
                         let identity = hng_core::hub_ssh::UsbIdentity::read();
                         let unit = detect::usb_unit();
-                        (identity, unit, Some(backend.look()))
+                        let approval = identity.as_ref().and_then(|id| {
+                            if owner.0.is_none() {
+                                let defaults = owner_files::Choices::management();
+                                return owner_files::usb::lookup(
+                                    id,
+                                    defaults.key.as_deref()?,
+                                    defaults.hosts.as_deref(),
+                                );
+                            }
+                            owner_files::usb::lookup(id, owner.0.as_deref()?, owner.1.as_deref())
+                        });
+                        (identity, unit, Some(backend.look()), approval)
                     })
                     .await
             } else {
-                (None, None, None)
+                (None, None, None, None)
             };
             this.update(cx, |this, cx| {
                 #[cfg(all(windows, feature = "owner-setup"))]
                 {
                     this.maintain.usb_identity = usb_identity;
+                    if Arc::ptr_eq(&this.owner.generation, &owner.2) {
+                        this.maintain.usb_approval = approval;
+                    }
                     this.maintain.usb_unit = usb_unit;
                     if let Some(Detection::Found(hub)) = live_usb {
                         this.detection = Detection::Found(hub);
@@ -1137,6 +1165,10 @@ impl Setup {
         }
         let usb_review =
             cfg!(all(windows, feature = "owner-setup")) && needs_files && typed == "192.168.7.1";
+        #[cfg(all(windows, desktop_owner))]
+        let remembered = usb_review && m.usb_approval.is_some();
+        #[cfg(not(all(windows, desktop_owner)))]
+        let remembered = false;
         #[cfg(all(windows, feature = "owner-setup"))]
         let fingerprint = m.usb_identity.as_ref().filter(|_| usb_review).map(|id| id.fingerprint());
         #[cfg(not(all(windows, feature = "owner-setup")))]
@@ -1145,12 +1177,12 @@ impl Setup {
         let usb_ready = fingerprint.is_some() && self.owner.key.is_some();
         #[cfg(not(all(windows, feature = "owner-setup")))]
         let usb_ready = false;
-        if usb_review && !looking {
+        if usb_review && !remembered && !looking {
             content = content.child(match fingerprint.as_ref() {
                 Some(pin) => notice_card(
                     theme::primary(),
-                    "Trust this USB Hub for this session?",
-                    format!("Confirm only for a Hub you connected directly. SSH host key\n{pin}"),
+                    "Remember this USB Hub on this PC?",
+                    format!("Confirm only for a Hub you connected directly. Setup will verify its identity each time. SSH host key\n{pin}"),
                 ).into_any_element(),
                 None => problem_card(
                     "USB identity unavailable".into(),
@@ -1240,8 +1272,8 @@ impl Setup {
                 ),
                 primary_button(
                     "continue",
-                    if usb_review {
-                        "Trust USB Hub and continue"
+                    if usb_review && !remembered {
+                        "Trust and remember USB Hub"
                     } else {
                         "Continue"
                     },
@@ -1253,7 +1285,16 @@ impl Setup {
                             !(needs_files && self.missing_stock_key)
                         },
                     cx,
-                    move |this, _, cx| this.review_hub(fingerprint.as_deref(), cx),
+                    move |this, _, cx| {
+                        this.review_hub(
+                            if remembered {
+                                None
+                            } else {
+                                fingerprint.as_deref()
+                            },
+                            cx,
+                        )
+                    },
                 ),
             ),
         )
@@ -1287,8 +1328,14 @@ impl Setup {
         // Enter in the address field and automatic retries cannot grant USB trust.
         #[cfg(all(windows, feature = "owner-setup"))]
         if self.backend == Backend::Usb && address == "192.168.7.1" {
-            let current = self.maintain.usb_identity.as_ref().map(|id| id.fingerprint());
-            if current.is_none() || current.as_deref() != _shown {
+            let current = self
+                .maintain
+                .usb_identity
+                .as_ref()
+                .map(|id| id.fingerprint());
+            if current.is_none()
+                || (self.maintain.usb_approval.is_none() && current.as_deref() != _shown)
+            {
                 cx.notify();
                 return;
             }
@@ -1317,6 +1364,7 @@ impl Setup {
                 self.maintain.usb_identity.clone(),
                 self.owner.key.clone(),
                 self.owner.hosts.clone(),
+                self.maintain.usb_approval.clone(),
             ))
         } else {
             None
@@ -1335,13 +1383,17 @@ impl Setup {
                         .map(|(key, hosts)| install::selected_ssh(key, hosts))
                         .transpose()?;
                     #[cfg(all(windows, feature = "owner-setup"))]
-                    let access = if let Some((identity, key, hosts)) = usb {
-                        let id = identity.ok_or_else(install::identity_stop)?;
-                        Some(install::confirmed_usb(
-                            &id,
-                            key.ok_or_else(install::identity_stop)?,
+                    let access = if let Some((identity, key, hosts, approval)) = &usb {
+                        let id = identity.as_ref().ok_or_else(install::identity_stop)?;
+                        let selected = install::confirmed_usb(
+                            id,
+                            key.clone().ok_or_else(install::identity_stop)?,
                             hosts.as_deref(),
-                        )?)
+                        )?;
+                        if let Some(saved) = approval {
+                            saved.check(id, selected.owner_revision(), hosts.as_deref())?;
+                        }
+                        Some(selected)
                     } else {
                         access
                     };
@@ -1354,6 +1406,22 @@ impl Setup {
                         chosen,
                     )
                     .and_then(|mut info| {
+                        #[cfg(all(windows, desktop_owner))]
+                        if let Some((Some(id), _, hosts, approval)) = &usb {
+                            let unit = info.unit.ok_or_else(install::identity_stop)?;
+                            if let Some(saved) = approval {
+                                if !saved.matches(unit) {
+                                    return Err(install::identity_stop());
+                                }
+                            } else if let Some(access) = &info.access {
+                                owner_files::usb::remember(
+                                    id,
+                                    access.owner_revision(),
+                                    hosts.as_deref(),
+                                    unit,
+                                );
+                            }
+                        }
                         if flow == Some(Flow::Update)
                             && backend != Backend::Simulated
                             && !cfg!(target_os = "android")
