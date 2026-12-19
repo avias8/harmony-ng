@@ -13,13 +13,45 @@
 #>
 [CmdletBinding()]
 param(
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [string]$ResultFile,
+    [string]$LogFile
 )
 
 $ErrorActionPreference = "Stop"
 
+$script:ResultData = [ordered]@{
+    status       = "failed"
+    driver_added = "false"
+    reboot_req   = "false"
+    device       = ""
+    adapter      = ""
+    ip           = ""
+    reachable    = "false"
+    error        = ""
+}
+
+function Write-ResultFile {
+    if (-not $ResultFile) { return }
+    try {
+        $lines = foreach ($k in $script:ResultData.Keys) {
+            $v = ([string]$script:ResultData[$k]) -replace "[\r\n]+", " "
+            "$k=$v"
+        }
+        [System.IO.File]::WriteAllLines($ResultFile, $lines, [System.Text.Encoding]::UTF8)
+    } catch { }
+}
+
+if ($LogFile) {
+    try { Start-Transcript -Path $LogFile -Force | Out-Null } catch { }
+}
+
 trap {
+    $script:ResultData.status = "failed"
+    $script:ResultData.error = "$_"
+    Write-ResultFile
     Write-Host "`n[-] ERROR OCCURRED: $_" -ForegroundColor Red
+    if ($LogFile) { try { Stop-Transcript | Out-Null } catch { } }
     if (-not $NonInteractive) {
         Write-Host "`nPress any key to close this window..."
         $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
@@ -50,12 +82,22 @@ if (-not $isAdmin) {
     if ($NonInteractive) {
         $argList += "-NonInteractive"
     }
+    if ($ResultFile) {
+        $argList += "-ResultFile", "`"$ResultFile`""
+    }
+    if ($LogFile) {
+        $argList += "-LogFile", "`"$LogFile`""
+    }
     try {
         $proc = Start-Process powershell.exe -WorkingDirectory (Get-Location).Path -Verb RunAs -ArgumentList $argList -PassThru -Wait
         exit $proc.ExitCode
     } catch {
+        $script:ResultData.status = "failed"
+        $script:ResultData.error = "Administrator elevation was declined or failed: $_"
+        Write-ResultFile
+        if ($LogFile) { try { Stop-Transcript | Out-Null } catch { } }
         Write-Error "[-] Administrator elevation was declined or failed: $_"
-        exit 1
+        exit 1223
     }
 }
 
@@ -92,15 +134,56 @@ Write-Host "[*] Found RNDIS driver package: $infPath" -ForegroundColor Gray
 
 # 3. Add Driver Package to Windows DriverStore via pnputil
 Write-Host "[*] Staging and installing WHQL-signed RNDIS driver package..." -ForegroundColor Yellow
-$pnpOutput = & pnputil.exe /add-driver "$infPath" /install
-$pnpText = $pnpOutput -join "`n"
+$pnpOutput = & pnputil.exe /add-driver "$infPath" /install 2>&1
+$pnpExit = $LASTEXITCODE
+$pnpText = ($pnpOutput | ForEach-Object { "$_" }) -join "`n"
+Write-Host $pnpText -ForegroundColor Gray
 
-if ($pnpText -match "Added successfully" -or $pnpText -match "Driver package added" -or $pnpText -match "already exists" -or $LASTEXITCODE -eq 0) {
+if ($pnpExit -eq 0 -or $pnpExit -eq 3010 -or $pnpText -match "Added successfully" -or $pnpText -match "Driver package added" -or $pnpText -match "already exists") {
+    $script:ResultData.driver_added = "true"
+    if ($pnpExit -eq 3010 -or $pnpText -match "reboot") {
+        $script:ResultData.reboot_req = "true"
+    }
     Write-Host "[+] Driver package installed in DriverStore." -ForegroundColor Green
 } else {
-    Write-Host "[!] pnputil output:" -ForegroundColor Yellow
-    Write-Host $pnpText -ForegroundColor Gray
-    throw "pnputil could not add the driver package (exit code $LASTEXITCODE). If it reports a catalog hash mismatch, rndis.inf must have CRLF line endings exactly as signed in RNDIS.cat."
+    throw "pnputil could not add the driver package (exit code $pnpExit). If it reports a catalog hash mismatch, rndis.inf must have CRLF line endings exactly as signed in RNDIS.cat."
+}
+
+# Helper: Win32 UpdateDriverForPlugAndPlayDevicesW (same API Device Manager uses to force-bind an INF)
+function Invoke-ForceBindInf($hwId, $inf) {
+    try {
+        if (-not ("HngNewDev" -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class HngNewDev {
+    [DllImport("newdev.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool UpdateDriverForPlugAndPlayDevices(
+        IntPtr hwndParent,
+        string HardwareId,
+        string FullInfPath,
+        uint InstallFlags,
+        out bool bRebootRequired
+    );
+}
+"@ -ErrorAction Stop
+        }
+        $reboot = $false
+        $ok = [HngNewDev]::UpdateDriverForPlugAndPlayDevices([IntPtr]::Zero, $hwId, $inf, 1, [ref]$reboot)
+        if ($reboot) { $script:ResultData.reboot_req = "true" }
+        return $ok
+    } catch {
+        Write-Host "[!] Force-bind API unavailable for ${hwId}: $_" -ForegroundColor DarkGray
+        return $false
+    }
+}
+
+function Test-DeviceNeedsRebind($dev) {
+    if (-not $dev) { return $false }
+    if ($dev.Class -eq "Ports") { return $true }
+    if ($dev.Status -ne "OK") { return $true }
+    if ($null -ne $dev.Problem -and "$($dev.Problem)" -ne "CM_PROB_NONE" -and "$($dev.Problem)" -ne "0") { return $true }
+    return $false
 }
 
 # 4. Check for Connected Gadget & Force Re-binding
@@ -118,22 +201,37 @@ foreach ($hwId in $hardwareIds) {
     if ($devices) {
         $gadgetFound = $true
         foreach ($dev in $devices) {
+            $script:ResultData.device = "$($dev.FriendlyName) [$($dev.Class)/$($dev.Status)]"
             Write-Host "[+] Detected remote hardware: $($dev.FriendlyName) ($($dev.InstanceId))" -ForegroundColor Green
-            Write-Host "    Current Class: $($dev.Class) | Status: $($dev.Status)" -ForegroundColor Gray
+            Write-Host "    Current Class: $($dev.Class) | Status: $($dev.Status) | Problem: $($dev.Problem)" -ForegroundColor Gray
 
-            # If bound to Ports / COM serial or in Problem state, restart/remove to force driver re-match
-            if ($dev.Class -eq "Ports" -or $dev.Problem -ne "CM_PROB_NONE") {
+            # If bound to Ports / COM serial or in Problem state, restart/remove/force-bind to RNDIS driver
+            if (Test-DeviceNeedsRebind $dev) {
                 Write-Host "[*] Device is bound to Serial or error state. Re-binding to RNDIS driver..." -ForegroundColor Yellow
                 & pnputil.exe /restart-device "$($dev.InstanceId)" 2>$null | Out-Null
                 Start-Sleep -Seconds 1
 
-                # Re-check if still Ports
                 $recheck = Get-PnpDevice -PresentOnly -InstanceId $dev.InstanceId -ErrorAction SilentlyContinue
-                if ($recheck -and $recheck.Class -eq "Ports") {
+                if (Test-DeviceNeedsRebind $recheck) {
                     Write-Host "[*] Forcing driver swap via device removal and PnP scan..." -ForegroundColor Yellow
                     & pnputil.exe /remove-device "$($dev.InstanceId)" 2>$null | Out-Null
                     Start-Sleep -Seconds 1
                     & pnputil.exe /scan-devices 2>$null | Out-Null
+                    Start-Sleep -Seconds 2
+                }
+
+                $recheck2 = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" } | Select-Object -First 1
+                if (Test-DeviceNeedsRebind $recheck2) {
+                    Write-Host "[*] Requesting direct INF bind via UpdateDriverForPlugAndPlayDevices..." -ForegroundColor Yellow
+                    [void](Invoke-ForceBindInf $hwId $infPath)
+                    & pnputil.exe /scan-devices 2>$null | Out-Null
+                    Start-Sleep -Seconds 2
+                }
+
+                $finalDev = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" } | Select-Object -First 1
+                if ($finalDev) {
+                    $script:ResultData.device = "$($finalDev.FriendlyName) [$($finalDev.Class)/$($finalDev.Status)]"
+                    Write-Host "    After rebind: Class=$($finalDev.Class) | Status=$($finalDev.Status)" -ForegroundColor Gray
                 }
             }
         }
@@ -160,7 +258,7 @@ function Test-OtherNetwork($ad) {
     return [bool]$other
 }
 
-for ($i = 0; $i -lt 10; $i++) {
+for ($i = 0; $i -lt 24; $i++) {
     $candidates = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
         $_.Status -eq "Up" -or $_.Status -eq "Disconnected"
     })
@@ -187,6 +285,7 @@ for ($i = 0; $i -lt 10; $i++) {
 }
 
 if ($adapter) {
+    $script:ResultData.adapter = "$($adapter.Name) ($($adapter.InterfaceDescription))"
     Write-Host "[+] Found Network Adapter: '$($adapter.Name)' ($($adapter.InterfaceDescription))" -ForegroundColor Green
 
     # Assign a static 192.168.2.x/24 WITHOUT default gateway (prevents overriding host internet route).
@@ -257,19 +356,36 @@ if ($adapter) {
         Start-Sleep -Seconds 1
     }
 
-    if (-not $reachable) {
+    $script:ResultData.ip = "$hostIp/24"
+    $script:ResultData.status = "ready"
+    if ($reachable) {
+        $script:ResultData.reachable = "true"
+    } else {
         Write-Host "[i] Remote IP 192.168.2.1 not responding yet. Ensure remote is powered on and booted." -ForegroundColor Gray
     }
 } else {
+    $script:ResultData.status = "driver_only"
     Write-Host "[i] No active RNDIS network adapter detected yet." -ForegroundColor Gray
     Write-Host "    Driver is ready; adapter will appear when remote boots with USB Ethernet enabled." -ForegroundColor Gray
 }
 
+Write-ResultFile
+
 Write-Host "======================================================================" -ForegroundColor Cyan
-Write-Host " Setup complete! You can now run: python remote/setup_remote.py" -ForegroundColor Green
+if ($script:ResultData.status -eq "ready") {
+    Write-Host " Setup complete! Remote adapter $($script:ResultData.adapter) is ready at $($script:ResultData.ip)." -ForegroundColor Green
+} else {
+    Write-Host " Driver staged. Unplug and reconnect the remote USB cable, then check again." -ForegroundColor Yellow
+}
 Write-Host "======================================================================" -ForegroundColor Cyan
+
+if ($LogFile) { try { Stop-Transcript | Out-Null } catch { } }
 
 if (-not $NonInteractive) {
     Write-Host "`nPress any key to close this window..."
     $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+}
+
+if ($ResultFile -and $script:ResultData.status -ne "ready") {
+    exit 2
 }

@@ -1075,7 +1075,7 @@ impl Setup {
             let mut actions = div().flex().flex_wrap().gap_2();
             #[cfg(windows)]
             if report.code == Some("driver") {
-                actions = actions.child(self.rndis_driver_button(cx));
+                actions = actions.child(self.rndis_driver_button(false, cx));
             }
             actions = actions.child(secondary_button(
                 "remote-copy-diagnostic",
@@ -1094,6 +1094,9 @@ impl Setup {
                             .child(note.clone()),
                     );
                 }
+                if !self.rndis_busy && self.rndis_note.is_some() {
+                    body = body.child(self.rndis_fallback_buttons(cx));
+                }
             }
             return Some(body.into_any_element());
         }
@@ -1103,7 +1106,7 @@ impl Setup {
                 .flex()
                 .flex_wrap()
                 .gap_2()
-                .child(self.rndis_driver_button(cx));
+                .child(self.rndis_driver_button(true, cx));
             if !cfg!(feature = "existing-hub") {
                 actions = actions.child(secondary_button(
                     "remote-diagnostic",
@@ -1120,6 +1123,9 @@ impl Setup {
                         .text_color(if *ok { theme::live() } else { theme::warning() })
                         .child(note.clone()),
                 );
+            }
+            if !self.rndis_busy && self.rndis_note.is_some() {
+                body = body.child(self.rndis_fallback_buttons(cx));
             }
             return Some(body.into_any_element());
         }
@@ -1162,16 +1168,52 @@ impl Setup {
     }
 
     #[cfg(windows)]
-    fn rndis_driver_button(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn rndis_driver_button(&self, primary: bool, cx: &mut Context<Self>) -> AnyElement {
         let label = if self.rndis_busy {
             "Installing driver…"
         } else {
             "Install RNDIS driver"
         };
-        secondary_button("remote-install-rndis", label, cx, |this, _, cx| {
-            this.install_windows_rndis_driver(cx);
-        })
-        .into_any_element()
+        if primary {
+            primary_button(
+                "remote-install-rndis",
+                label,
+                !self.rndis_busy,
+                cx,
+                |this, _, cx| this.install_windows_rndis_driver(cx),
+            )
+            .into_any_element()
+        } else {
+            secondary_button("remote-install-rndis", label, cx, |this, _, cx| {
+                this.install_windows_rndis_driver(cx);
+            })
+            .into_any_element()
+        }
+    }
+
+    #[cfg(windows)]
+    fn rndis_fallback_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut row = div().flex().flex_wrap().gap_2().child(secondary_button(
+            "remote-open-devmgmt",
+            "Open Device Manager",
+            cx,
+            |_, _, _| {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("mmc.exe")
+                    .creation_flags(0x0800_0000)
+                    .arg("devmgmt.msc")
+                    .spawn();
+            },
+        ));
+        if let Some(log) = self.rndis_log.clone().filter(|s| !s.is_empty()) {
+            row = row.child(secondary_button(
+                "remote-copy-rndis-log",
+                "Copy driver log",
+                cx,
+                move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(log.clone())),
+            ));
+        }
+        row.into_any_element()
     }
 
     #[cfg(windows)]
@@ -1180,29 +1222,59 @@ impl Setup {
             return;
         }
         self.rndis_busy = true;
+        self.rndis_log = None;
         self.rndis_note = Some((
             true,
-            "Waiting for administrator permission (UAC) to install the USB Ethernet/RNDIS driver…".to_owned(),
+            "Waiting for administrator permission (UAC) to install the USB Ethernet/RNDIS driver and configure 192.168.2.x…"
+                .to_owned(),
         ));
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let outcome = cx
                 .background_executor()
-                .spawn(async move { run_windows_rndis_install() })
+                .spawn(async move {
+                    let out = run_windows_rndis_install();
+                    if matches!(out, RndisOutcome::Ready { .. }) {
+                        std::thread::sleep(Duration::from_millis(1500));
+                    }
+                    out
+                })
                 .await;
             this.update(cx, |this, cx| {
                 this.rndis_busy = false;
-                match result {
-                    Ok(()) => {
-                        this.rndis_note = Some((
-                            true,
-                            "RNDIS driver installed. Checking the remote…".to_owned(),
-                        ));
+                match outcome {
+                    RndisOutcome::Ready { adapter, ip, .. } => {
+                        this.rndis_log = None;
+                        let detail = match (adapter.is_empty(), ip.is_empty()) {
+                            (false, false) => format!("Ready on {adapter} ({ip}). Checking the remote…"),
+                            _ => "RNDIS driver installed. Checking the remote…".to_owned(),
+                        };
+                        this.rndis_note = Some((true, detail));
                         cx.notify();
                         this.run_handset(cx);
                     }
-                    Err(msg) => {
-                        this.rndis_note = Some((false, msg));
+                    RndisOutcome::DriverOnly {
+                        message,
+                        log_excerpt,
+                    } => {
+                        this.rndis_log = log_excerpt;
+                        this.rndis_note = Some((false, message));
+                        cx.notify();
+                    }
+                    RndisOutcome::Declined => {
+                        this.rndis_note = Some((
+                            false,
+                            "Administrator permission was declined. Click Install RNDIS driver to try again, or open Device Manager."
+                                .to_owned(),
+                        ));
+                        cx.notify();
+                    }
+                    RndisOutcome::Failed {
+                        message,
+                        log_excerpt,
+                    } => {
+                        this.rndis_log = log_excerpt;
+                        this.rndis_note = Some((false, message));
                         cx.notify();
                     }
                 }
@@ -1943,45 +2015,179 @@ impl Setup {
 }
 
 #[cfg(windows)]
-fn run_windows_rndis_install() -> Result<(), String> {
+#[derive(Debug, PartialEq, Eq)]
+enum RndisOutcome {
+    Ready {
+        adapter: String,
+        ip: String,
+        reachable: bool,
+    },
+    DriverOnly {
+        message: String,
+        log_excerpt: Option<String>,
+    },
+    Declined,
+    Failed {
+        message: String,
+        log_excerpt: Option<String>,
+    },
+}
+
+#[cfg(windows)]
+fn parse_rndis_result(text: &str, exit_code: Option<i32>, log_excerpt: Option<String>) -> RndisOutcome {
+    let mut status = "";
+    let mut driver_added = false;
+    let mut reboot_req = false;
+    let mut device = "";
+    let mut adapter = "";
+    let mut ip = "";
+    let mut reachable = false;
+    let mut error = "";
+
+    for line in text.lines() {
+        let line = line.trim_start_matches('\u{feff}').trim();
+        if let Some((k, v)) = line.split_once('=') {
+            match k.trim() {
+                "status" => status = v.trim(),
+                "driver_added" => driver_added = v.trim().eq_ignore_ascii_case("true"),
+                "reboot_req" => reboot_req = v.trim().eq_ignore_ascii_case("true"),
+                "device" => device = v.trim(),
+                "adapter" => adapter = v.trim(),
+                "ip" => ip = v.trim(),
+                "reachable" => reachable = v.trim().eq_ignore_ascii_case("true"),
+                "error" => error = v.trim(),
+                _ => {}
+            }
+        }
+    }
+
+    if status == "ready" {
+        return RndisOutcome::Ready {
+            adapter: adapter.to_owned(),
+            ip: ip.to_owned(),
+            reachable,
+        };
+    }
+    if status == "driver_only" || (exit_code == Some(2) && driver_added) {
+        let reboot_hint = if reboot_req {
+            " Windows may also need a restart."
+        } else {
+            ""
+        };
+        let dev_hint = if device.is_empty() {
+            String::new()
+        } else {
+            format!(" Detected: {device}.")
+        };
+        return RndisOutcome::DriverOnly {
+            message: format!(
+                "RNDIS driver was installed, but Windows hasn't bound the network adapter yet.{dev_hint}{reboot_hint} Unplug and reconnect the remote's USB cable, wait 5 seconds, then click Check remote."
+            ),
+            log_excerpt,
+        };
+    }
+    if exit_code == Some(1223) {
+        return RndisOutcome::Declined;
+    }
+    let message = if !error.is_empty() {
+        format!("Driver install failed: {error}")
+    } else if let Some(code) = exit_code {
+        format!("Driver installer exited with code {code}. Use Open Device Manager or Copy driver log for details.")
+    } else {
+        "Driver installer did not complete. Please try again or use Open Device Manager.".to_owned()
+    };
+    RndisOutcome::Failed {
+        message,
+        log_excerpt,
+    }
+}
+
+#[cfg(windows)]
+fn trim_driver_log(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = trimmed.lines().collect();
+    let start = lines.len().saturating_sub(80);
+    Some(lines[start..].join("\n"))
+}
+
+#[cfg(windows)]
+fn run_windows_rndis_install() -> RndisOutcome {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const SCRIPT: &[u8] = include_bytes!("../../../tools/setup_remote_driver.ps1");
     const INF: &[u8] = include_bytes!("../../../drivers/windows/rndis/rndis.inf");
     const CAT: &[u8] = include_bytes!("../../../drivers/windows/rndis/RNDIS.cat");
 
-    let dir = std::env::temp_dir().join("harmony-ng-rndis");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "harmony-ng-rndis-{}-{stamp}",
+        std::process::id()
+    ));
     let drv_dir = dir.join("drivers").join("windows").join("rndis");
-    std::fs::create_dir_all(&drv_dir)
-        .map_err(|e| format!("Could not prepare temporary driver folder: {e}"))?;
+    if let Err(e) = std::fs::create_dir_all(&drv_dir) {
+        return RndisOutcome::Failed {
+            message: format!("Could not prepare temporary driver folder: {e}"),
+            log_excerpt: None,
+        };
+    }
     let script_path = dir.join("setup_remote_driver.ps1");
-    std::fs::write(&script_path, SCRIPT)
-        .map_err(|e| format!("Could not write driver installer script: {e}"))?;
-    std::fs::write(drv_dir.join("rndis.inf"), INF)
-        .map_err(|e| format!("Could not write rndis.inf: {e}"))?;
-    std::fs::write(drv_dir.join("RNDIS.cat"), CAT)
-        .map_err(|e| format!("Could not write RNDIS.cat: {e}"))?;
+    let result_path = dir.join("result.txt");
+    let log_path = dir.join("install.log");
+    let write_err = std::fs::write(&script_path, SCRIPT)
+        .err()
+        .map(|e| format!("Could not write driver installer script: {e}"))
+        .or_else(|| {
+            std::fs::write(drv_dir.join("rndis.inf"), INF)
+                .err()
+                .map(|e| format!("Could not write rndis.inf: {e}"))
+        })
+        .or_else(|| {
+            std::fs::write(drv_dir.join("RNDIS.cat"), CAT)
+                .err()
+                .map(|e| format!("Could not write RNDIS.cat: {e}"))
+        });
+    if let Some(message) = write_err {
+        let _ = std::fs::remove_dir_all(&dir);
+        return RndisOutcome::Failed {
+            message,
+            log_excerpt: None,
+        };
+    }
 
-    let escaped = script_path.to_string_lossy().replace('\'', "''");
+    let q = |p: &std::path::Path| p.to_string_lossy().replace('\'', "''");
     let cmd = format!(
-        "try {{ $p = Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','{escaped}','-NonInteractive') -PassThru -Wait; exit $p.ExitCode }} catch {{ exit 1223 }}"
+        "try {{ $p = Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','\"{}\"','-NonInteractive','-ResultFile','\"{}\"','-LogFile','\"{}\"') -PassThru -Wait; exit $p.ExitCode }} catch {{ exit 1223 }}",
+        q(&script_path),
+        q(&result_path),
+        q(&log_path)
     );
-    let status = std::process::Command::new("powershell.exe")
+    let status = match std::process::Command::new("powershell.exe")
         .creation_flags(CREATE_NO_WINDOW)
         .args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
         .status()
-        .map_err(|e| format!("Could not launch Windows PowerShell: {e}"))?;
+    {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            return RndisOutcome::Failed {
+                message: format!("Could not launch Windows PowerShell: {e}"),
+                log_excerpt: None,
+            };
+        }
+    };
+
+    let result_text = std::fs::read_to_string(&result_path).unwrap_or_default();
+    let log_excerpt = std::fs::read_to_string(&log_path)
+        .ok()
+        .and_then(|s| trim_driver_log(&s));
     let _ = std::fs::remove_dir_all(&dir);
-    match status.code() {
-        Some(0) => Ok(()),
-        Some(1223) => Err(
-            "Administrator permission was declined. Click Install RNDIS driver to try again, or use Device Manager.".to_owned(),
-        ),
-        Some(code) => Err(format!(
-            "Driver installer exited with code {code}. Use the Device Manager steps above or Copy diagnostic details."
-        )),
-        None => Err("Driver installer did not complete. Please try again.".to_owned()),
-    }
+    parse_rndis_result(&result_text, status.code(), log_excerpt)
 }
 
 #[cfg(test)]
@@ -2234,5 +2440,53 @@ mod tests {
             assert_eq!(prog.step_index, 1);
         })
         .unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rndis_result_parser_handles_all_outcomes() {
+        let ready = "\u{feff}status=ready\ndriver_added=true\nadapter=Ethernet 3 (USB Ethernet/RNDIS Gadget)\nip=192.168.2.2/24\nreachable=true\n";
+        assert_eq!(
+            parse_rndis_result(ready, Some(0), None),
+            RndisOutcome::Ready {
+                adapter: "Ethernet 3 (USB Ethernet/RNDIS Gadget)".to_owned(),
+                ip: "192.168.2.2/24".to_owned(),
+                reachable: true,
+            }
+        );
+
+        let drv_only = "status=driver_only\ndriver_added=true\nreboot_req=true\ndevice=USB Serial Device [Ports/OK]\n";
+        match parse_rndis_result(drv_only, Some(2), Some("log".to_owned())) {
+            RndisOutcome::DriverOnly {
+                message,
+                log_excerpt,
+            } => {
+                assert!(message.contains("USB Serial Device"));
+                assert!(message.contains("restart"));
+                assert_eq!(log_excerpt.as_deref(), Some("log"));
+            }
+            other => panic!("expected DriverOnly, got {other:?}"),
+        }
+
+        assert_eq!(
+            parse_rndis_result("", Some(1223), None),
+            RndisOutcome::Declined
+        );
+
+        match parse_rndis_result("status=failed\nerror=pnputil boom\n", Some(1), Some("trace".to_owned())) {
+            RndisOutcome::Failed {
+                message,
+                log_excerpt,
+            } => {
+                assert!(message.contains("pnputil boom"));
+                assert_eq!(log_excerpt.as_deref(), Some("trace"));
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+
+        let many_lines = (1..=120).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let trimmed = trim_driver_log(&many_lines).expect("non-empty log");
+        assert_eq!(trimmed.lines().count(), 80);
+        assert!(trimmed.starts_with("line 41"));
     }
 }

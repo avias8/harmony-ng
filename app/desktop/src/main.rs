@@ -120,6 +120,8 @@ pub struct Setup {
     rndis_busy: bool,
     #[cfg(windows)]
     rndis_note: Option<(bool, String)>,
+    #[cfg(windows)]
+    rndis_log: Option<String>,
     #[cfg(factory_install)]
     handset_key: Option<std::path::PathBuf>,
     remote_review: handset::Review,
@@ -343,6 +345,8 @@ impl Setup {
             rndis_busy: false,
             #[cfg(windows)]
             rndis_note: None,
+            #[cfg(windows)]
+            rndis_log: None,
             #[cfg(factory_install)]
             handset_key: None,
             remote_review: handset::Review::default(),
