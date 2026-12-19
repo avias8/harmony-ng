@@ -124,20 +124,53 @@ struct Console: View {
               LazyVStack(spacing: 6) {
                 ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, c in
                   if filter.isEmpty || c.name.localizedCaseInsensitiveContains(filter) {
-                    Button {
-                      Task { await s.perform(.direct(device.id, c)) }
-                    } label: {
-                      HStack {
-                        VStack(alignment: .leading) {
-                          Text(c.name)
-                          if !c.detail.isEmpty {
-                            Text(c.detail).interfaceFont(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                      Button {
+                        Task { await s.perform(.direct(device.id, c)) }
+                      } label: {
+                        HStack {
+                          VStack(alignment: .leading) {
+                            HStack(spacing: 6) {
+                              Text(c.name)
+                              if let badge = c.holdBadge {
+                                Text(badge)
+                                  .interfaceFont(.caption2, .semibold)
+                                  .padding(.horizontal, 6)
+                                  .padding(.vertical, 2)
+                                  .background(
+                                    (badge == "Repeats" ? Color.green : Color.secondary).opacity(0.2),
+                                    in: Capsule())
+                              }
+                            }
+                            if !c.detail.isEmpty {
+                              Text(c.detail).interfaceFont(.caption).foregroundStyle(.secondary)
+                            }
                           }
+                          Spacer()
+                          Image(systemName: "paperplane")
+                        }.frame(maxWidth: .infinity).padding(5)
+                      }.disabled(!s.canControl)
+                      if s.admin && c.transport != "ha" {
+                        Menu {
+                          let current = c.commandClass ?? "auto"
+                          Button(current == "auto" ? "Auto ✓" : "Auto") {
+                            Task { await s.setCommandHold(device.id, c, "auto") }
+                          }
+                          Button(current == "repeatable" ? "Repeat while held ✓" : "Repeat while held") {
+                            Task { await s.setCommandHold(device.id, c, "repeatable") }
+                          }
+                          Button(current == "fire_once" ? "Fire once ✓" : "Fire once") {
+                            Task { await s.setCommandHold(device.id, c, "fire_once") }
+                          }
+                        } label: {
+                          Image(systemName: "hand.tap")
+                            .help("Hold behavior")
                         }
-                        Spacer()
-                        Image(systemName: "paperplane")
-                      }.frame(maxWidth: .infinity).padding(5)
-                    }.disabled(!s.canControl)
+                        .menuStyle(.borderlessButton)
+                        .frame(width: 28)
+                        .disabled(!s.online || s.busy)
+                      }
+                    }
                   }
                 }
               }

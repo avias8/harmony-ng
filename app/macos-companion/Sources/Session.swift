@@ -395,6 +395,20 @@ enum Action {
       message = "Saved to Hub. " + HubError.message(for: error)
     }
   }
+  func setCommandHold(_ deviceID: String, _ command: DeviceCommand, _ commandClass: String) async {
+    guard let api, admin, online, !busy else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      try await api.saveCommandClass(deviceID: deviceID, command: command, commandClass: commandClass)
+      if api === self.api {
+        try await reload(api)
+        feedback = "Hold behavior updated for \(command.name)."
+      }
+    } catch {
+      if api === self.api { failure(error) }
+    }
+  }
   var needsRefresh = false
   // A suspended HTTP read must never overwrite a newer reconnect snapshot.
   private func readActivity(_ client: HubClient) async throws {

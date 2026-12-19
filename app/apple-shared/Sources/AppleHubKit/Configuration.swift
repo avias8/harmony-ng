@@ -177,4 +177,20 @@ extension HubClient {
         let body = try draft.patch(original: original, latest: latest)
         if body.count > 1 { _ = try await request("device-save", body) }
     }
+
+    /// Updates a single command's hold behavior (`auto`, `repeatable`, or `fire_once`).
+    public func saveCommandClass(deviceID: String, command: DeviceCommand, commandClass: String) async throws {
+        guard ["auto", "repeatable", "fire_once"].contains(commandClass) else {
+            throw HubError.invalidResponse
+        }
+        var body: Object = [
+            "deviceId": deviceID,
+            "name": command.name,
+            "commandClass": commandClass,
+        ]
+        if let id = command.id { body["commandId"] = id }
+        if let transport = command.transport { body["transport"] = transport }
+        if let plugin = command.plugin { body["plugin"] = plugin }
+        _ = try await request("command-save", body)
+    }
 }

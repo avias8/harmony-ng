@@ -100,7 +100,15 @@ public struct Activity: Identifiable, Sendable, Hashable {
 /// A command name alone can be ambiguous on a combined device.
 public struct DeviceCommand: Sendable, Hashable {
     public let name: String
-    public let label, id, transport, plugin: String?
+    public let label, id, transport, plugin, commandClass: String?
+
+    public var holdBadge: String? {
+        switch commandClass {
+        case "repeatable": return "Repeats"
+        case "fire_once": return "Once"
+        default: return nil
+        }
+    }
 
     init?(_ raw: Any) {
         let command = raw as? Object
@@ -110,6 +118,7 @@ public struct DeviceCommand: Sendable, Hashable {
         id = identifier(command?["id"])
         transport = command?["transport"] as? String
         plugin = command?["plugin"] as? String
+        commandClass = command?["commandClass"] as? String
     }
 }
 
