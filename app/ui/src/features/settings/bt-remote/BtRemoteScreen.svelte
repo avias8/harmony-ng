@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
@@ -21,6 +21,7 @@
     unpairBtRemote,
     type BtRemoteHttp,
   } from '../../../lib/services/bt-remote';
+  import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import type {
     Activity,
@@ -29,7 +30,8 @@
     BtRemoteStatus,
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
-  import { keyName, type B25Key } from './b25-keys';
+  import { BT_REMOTE, LivePress } from '../remotes/live-press.svelte';
+  import { BT_KEYS, keyName, type BtKey } from './b25-keys';
   import {
     autoMap,
     bindingActivity,
@@ -38,7 +40,6 @@
     bindingOf,
     DEFAULT_CONTEXT,
     keyState,
-    type KeyState,
     withBinding,
     withoutAddress,
     withoutBindings,
@@ -48,16 +49,18 @@
   import B25PairingSection from './B25PairingSection.svelte';
   import BtServiceBanner from '../bluetooth/BtServiceBanner.svelte';
   import B25Picture from './B25Picture.svelte';
-  import Ps3RemoteSection from './Ps3RemoteSection.svelte';
-  import { PS3_SCOPE } from './ps3-keys';
+  import BtOtherKeys from './BtOtherKeys.svelte';
 
   /**
    * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): the Homatics B25's status and
-   * pairing, and the map of its 38 keys for each activity, edited here and saved as a whole; the
-   * PlayStation 3's BD Remote, which shares that map, beside it.
+   * pairing, and the map of its 38 keys, and of the keys other remotes have, for each activity,
+   * edited here and saved as a whole. A key pressed on the remote lights and, when no key's sheet
+   * is open, opens its own.
    */
   interface Props {
     http?: BtRemoteHttp;
+    /** The Hub's last button event (docs/API.md 10.13). */
+    hub?: Partial<Pick<HubStore, 'lastButton'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     /** The scan and the pairing are only seen by reading the status again. */
@@ -66,6 +69,7 @@
 
   let {
     http = appHubHttp,
+    hub = getHub(),
     inventory = appInventory(),
     snackbar = appSnackbar(),
     pollMs = 2000,
@@ -78,7 +82,7 @@
   let activities = $state.raw<Activity[]>([]);
   let loadError = $state<string | null>(null);
   let context = $state(DEFAULT_CONTEXT);
-  let picked = $state<B25Key | null>(null);
+  let picked = $state<BtKey | null>(null);
   let note = $state<string | null>(null);
   let saving = $state(false);
   let confirmClear = $state(false);
@@ -122,16 +126,28 @@
   }
 
   /** A key unmapped in an activity is described by the default it falls back to. */
-  function describe(key: B25Key): { state: KeyState; action: string | null } {
+  function describe(key: BtKey) {
     const state = keyState(draft, context, key.id);
-    // A PS3 key mapped apart falls back to the shared key when it has no binding of its own.
-    if (state === 'unmapped' && key.id.startsWith(PS3_SCOPE)) {
-      const shared = describe({ ...key, id: key.id.slice(PS3_SCOPE.length) });
-      return shared.state === 'unmapped' ? shared : { state: 'inherited', action: shared.action };
-    }
     const from = state === 'inherited' ? DEFAULT_CONTEXT : context;
     return { state, action: actionText(bindingOf(draft, from, key.id)) };
   }
+
+  const live = new LivePress(untrack(() => hub.lastButton ?? null));
+  onDestroy(() => live.dispose());
+  const keyIds = BT_KEYS.map((key) => key.id);
+  /** The last key pressed on the remote, with what it does in the context shown then. */
+  let lastPressed = $state('');
+  $effect(() => {
+    const event = hub.lastButton ?? null;
+    untrack(() => {
+      const id = live.take(event, BT_REMOTE, keyIds);
+      const key = BT_KEYS.find((each) => each.id === id);
+      if (!key) return;
+      const { action } = describe(key);
+      lastPressed = action ? `${keyName(key)}: ${action}` : keyName(key);
+      picked ??= key;
+    });
+  });
 
   const contextOptions = $derived([
     { value: DEFAULT_CONTEXT, label: t('b25.context_default') },
@@ -253,16 +269,6 @@
     />
   </div>
 
-  <div class="ps3">
-    <Ps3RemoteSection
-      {http}
-      {status}
-      {describe}
-      onpick={(key) => (picked = key)}
-      onrefresh={readStatus}
-    />
-  </div>
-
   <div class="context">
     <SectionLabel label={t('b25.mapping')} />
     {#if loadError}
@@ -283,7 +289,15 @@
   </div>
 
   <div class="picture">
-    <B25Picture {describe} onpick={(key) => (picked = key)} />
+    <p class="live" aria-live="polite">
+      {#if lastPressed}
+        {t('remote_map.live_last', { key: lastPressed })}
+      {:else if status?.remote?.connected}
+        {t('remote_map.live_hint')}
+      {/if}
+    </p>
+    <B25Picture {describe} pressed={live.pressed} onpick={(key) => (picked = key)} />
+    <BtOtherKeys {describe} pressed={live.pressed} onpick={(key) => (picked = key)} />
   </div>
 
   <div class="auto">
@@ -352,16 +366,12 @@
 <style>
   .layout {
     display: grid;
-    grid-template-areas: 'pairing' 'ps3' 'context' 'picture' 'auto';
+    grid-template-areas: 'pairing' 'context' 'picture' 'auto';
     gap: var(--space-6);
   }
 
   .pairing {
     grid-area: pairing;
-  }
-
-  .ps3 {
-    grid-area: ps3;
   }
 
   .context {
@@ -379,9 +389,9 @@
   /* The picture beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
   @media (min-width: 840px) {
     .layout {
-      grid-template-areas: 'pairing picture' 'ps3 picture' 'context picture' 'auto picture';
+      grid-template-areas: 'pairing picture' 'context picture' 'auto picture';
       grid-template-columns: minmax(0, 1fr) 320px;
-      grid-template-rows: auto auto auto 1fr;
+      grid-template-rows: auto auto 1fr;
     }
   }
 
@@ -398,5 +408,13 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .live {
+    min-height: 1.4em;
+    margin: 0 0 var(--space-2);
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+    text-align: center;
   }
 </style>

@@ -6,7 +6,6 @@
 #include "rf_sync.h"
 #include "rf_pairing.h"
 #include "rf_config_push.h"
-#include "rf_btpair.h"
 #include "atomic_file.h"
 #include "hub_log.h"
 #include "key_disambig.h"
@@ -254,15 +253,8 @@ static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
            route_is(buf, "GET /api/rf/unpair") || route_is(buf, "POST /api/rf/unpair") ||
            route_is(buf, "GET /api/rf/sleep") || route_is(buf, "POST /api/rf/sleep") ||
-           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon") ||
-           route_is(buf, "POST /api/rf/pair-state") ||
-           route_is(buf, "POST /api/rf/bt-pair-prompt");
+           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon");
 }
-
-/* rf_netpair.c; weak, so the tests that build this file alone need no stub */
-extern int rf_netpair_set_state(const char *json) __attribute__((weak));
-/* rf_btpair.c; weak for the same tests */
-extern int rf_btpair_prompt(int slot, const char *dev_id, const char *name, uint8_t profile) __attribute__((weak));
 
 /* An icon transfer takes from a second (a remote asleep) to half a minute (a 16 KB icon): it runs
  * on its own thread, so the RF API answers other requests meanwhile */
@@ -418,8 +410,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
         bool ota_avail = !no_screen[i] && rf_remote_ota_available((uint8_t)slot);
         /* needs_usb: older than RF_REMOTE_OTA_MIN_VERSION, updated once over USB */
         bool needs_usb = !no_screen[i] && rf_remote_needs_usb_update((uint8_t)slot);
-        /* needs_kernel6: the Hub's remote image does not run on this remote's kernel (a v4-time64
-         * image, a remote on the stock 2.6.37 kernel): Setup moves it to Linux 6.18 over USB */
+        /* needs_kernel6: v4-time64 image and the remote does not report RF_CAP_TIME64_KERNEL */
         bool needs_kernel6 = !no_screen[i] && !rf_remote_can_run_image((uint8_t)slot);
         char sent_json[48] = "null";
         if (!no_screen[i] && strcmp(rf_state_remote_version_full(slot), g_remote_versions[i].sw_version) != 0)
@@ -434,8 +425,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
             no_screen[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
-            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false",
-            needs_kernel6 ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,
+            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", needs_kernel6 ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,
             g_remote_batteries[i].percent, g_remote_batteries[i].charging ? "true" : "false",
             stable ? 0 : g_remote_batteries[i].voltage_mv,
             reported_json, g_remote_batteries[i].restored ? "true" : "false", link_json);
@@ -645,14 +635,6 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":%s}",
                     bad ? "400 Bad Request" : "200 OK", g_log_level, bad ? "false" : "true");
                 write(cli, res, rlen);
-            } else if (route_is(buf, "POST /api/rf/pair-state")) {
-                /* hub_daemon's pairing session (pair_session.c): shown on the remotes */
-                const char *b = strstr(buf, "\r\n\r\n");
-                int bad = !b || !rf_netpair_set_state || rf_netpair_set_state(b + 4) != 0;
-                const char *res = bad
-                    ? "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false}"
-                    : "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
-                write(cli, res, strlen(res));
             } else if (route_is(buf, "POST /api/rf/key-run")) {
                 cJSON *o = rf_api_key_run(buf);
                 rf_api_write_json(cli, o);
@@ -1101,21 +1083,6 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", (int)strlen(res_body));
                 write(cli, header, hlen);
                 write(cli, res_body, strlen(res_body));
-            } else if (route_is(buf, "POST /api/rf/bt-pair-prompt")) {
-                /* hub_daemon: a device the Hub reaches only over Bluetooth was controlled with no host
-                 * paired for it. {"deviceId","name","profile":"ps3"|"keyboard","slot"?} */
-                char dev[16] = "", name[64] = "", profile[16] = "";
-                req_param(buf, "deviceId", dev, sizeof(dev));
-                req_param(buf, "name", name, sizeof(name));
-                req_param(buf, "profile", profile, sizeof(profile));
-                int sent = (is_ota_busy() || !rf_btpair_prompt) ? -1
-                         : rf_btpair_prompt(qslot > 0 ? qslot : 0, dev, name,
-                                            strcmp(profile, "keyboard") == 0 ? RF_BTP_PROFILE_KEYBOARD : RF_BTP_PROFILE_PS3);
-                char res[200];
-                int rlen = snprintf(res, sizeof(res),
-                    "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":%s,\"slot\":%d}",
-                    sent > 0 ? "202 Accepted" : "409 Conflict", sent > 0 ? "true" : "false", sent > 0 ? sent : 0);
-                write(cli, res, rlen);
             } else if (route_is(buf, "POST /api/rf/wake")) {
                 /* Turn a remote's screen on; tries for about 10 s in the background */
                 int slot = qslot > 0 ? qslot : 1;

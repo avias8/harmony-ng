@@ -1,10 +1,9 @@
-# Hub UI inventory
+# Legacy UI inventory
 
-Since the 4.0.6 candidate, Harmony-NG serves Svelte at the Hub root. The final column tracks parity
-with the former web page. The only deferred web row is **6.16**, which needs
-the phase 3 transition engine. The six native rows (2.3.01–04, 3.01 and 16.20)
-belong to the retired Capacitor client. Historical source links refer to the
-last tree before removal (`b1c856818`). The frozen column remains a snapshot.
+What the legacy web UI (`android-app/`) does, screen by screen, and whether `frontend/` has it.
+It is the parity checklist of roadmap phase 5 (discussion #314): the new app is the default
+page of the Hub (#700), and the legacy UI stays at `/index.html` until the new app has every
+function listed here (task 5.10); then both old UIs are retired.
 
 ## How to use this list
 
@@ -16,9 +15,11 @@ last tree before removal (`b1c856818`). The frozen column remains a snapshot.
   for example `☑ #412`. A row with several parts (such as 14.01) is ticked once the new app has
   every part; until then each PR that brings a part names it in the cell, for example
   `☐ media keys: #412`.
-- **Inventory updates** accompany Svelte feature changes in `app/ui/src/` or
-  `app/ui/index.html`. A maintainer can label a non-feature change
-  `no-inventory-change` and re-run the check.
+- **Keep the list true until task 5.10**: a PR that adds, changes or removes a function of the
+  legacy UI changes its row (or adds one) in the same PR. The UI Inventory check of CI fails a PR
+  that changes `android-app/src/` or `android-app/index.html` and not this file. When a PR changes
+  no function (a fix, a refactor), its author says so in the PR; a maintainer sets the label
+  `no-inventory-change` and re-runs the check.
 - **`frontend/`**: ✅ has every part of the row, 🟡 has part of it (the cell says what is
   missing), ❌ does not have it. `frontend/` gets no more changes; the column says what can be
   carried over from it.
@@ -173,7 +174,7 @@ Legacy: `#view-control`, `renderControlView`. `frontend/`: `views/devices.js`.
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☑ list and device page: #508; the device-scoped remote: #639. Adaptive IR controls and unknown-model defaults in fork #17 (4.0.8) |
+| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☑ list and device page: #508; the device-scoped remote: #639 |
 | 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☑ #508 |
 | 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☑ Commands with search: #508; Remote, its number pad (the legacy Keypad, in More keys as on the activity remote), Keyboard and Touchpad: #639, with the components of #617 |
 
@@ -214,9 +215,8 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☑ #616 |
 | 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
 | 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
-| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ deferred through 4.0.8 by agreement, pending the phase 3 engine (3.2, 3.10) |
+| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☑ #723 (the rules of the Hub's own plan, `orch_build_steps()`, less Home Assistant power by class, the Bluetooth link close and a device-power job just taken over; phase 3, roadmap 3.2 and 3.10, may change them) |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
-| 6.18 | Input at activity start beside each device with input switching (`inputTargets`, up to eight) | `input_switching.js` `activityInputPicker` | ❌ | 7.4 editor | ☑ #17 |
 
 ## 7. Devices setup (Device Studio)
 
@@ -235,7 +235,6 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☑ #537 |
 | 7.1.05 | From template (Denon, Kodi, Sonos, ...): search, pick, fill the fields, transports; installs the plugin it needs | `#tplModal`, `openTemplatePicker`, `createDeviceFromTemplate` | ❌ | 7.5 | ☑ #537 |
 | 7.1.06 | A new plugin device, also a Combined one or one from a template, gets the command sequences among the plugin's default commands (`transport: "macro"`), with their steps and `stopOnError` (#609) | `plugin_fields.js` `pluginDefaultCommand`, `pluginCombinedCommand`, `device_templates.js` | 🟡 plugin devices only | 7.5 | ☑ #609 |
-| 7.1.07 | Discover and pair a network device, assign activities and report unmatched keys | app_netpair.js | ✅ | 7.5 | ☑ #17 |
 
 ### 7.2 Device page
 
@@ -258,7 +257,6 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.15 | Delete device; "device in use" dialog lists the activities, keys, slots and B25 keys that use it | `#btnDeleteCurrentDevice`, `decision_dialogs.js` | ✅ `components/hub-decisions.js` | 7.5 | ☑ #539 |
 | 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
 | 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #648 |
-| 7.2.18 | Input switching (docs/API.md 4.6a): mode (direct, menu on the current input, menu on the first item, one button cycles), inputs in order, open, next, previous, confirm, delays; saved at once; sync the current input | `input_switching.js` `renderInputSwitching` | ❌ | 7.5 | ☑ #17 |
 
 ### 7.3 Commands of a device
 
@@ -280,7 +278,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.4.03 | Community databases: Flipper-IRDB, probonopd/irdb, LIRC, SmartIR; search index, load file, preview, import | `#legacyDbSearchPanel`, `app_devices_irdb.js` | ❌ (`utils/irdb.js` is there, no screen) | 7.5 | ☑ #643; the SmartIR air-conditioner picker is 7.4.12 (#659) |
 | 7.4.04 | Pronto hex or raw paste: blast, save | `#addModePaste` | ✅ | 7.5 | ☑ #643 |
 | 7.4.05 | BT standard keys: filtered catalog of HID keys, test on host, add | `#addModeBtPresets`, `renderBtPresetsList` | ❌ | 7.5 | ☑ #621 |
-| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☑ #621, #703 (the test of a script), #17 (scripts of several lines) |
+| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☑ #621, #703 (the test of a script) |
 | 7.4.07 | MQTT command: name, common actions, topic (with the base topic of the Hub) and payload preview, test publish, save | `#addModeMqtt`, `updateMqttTopicPreview`, `app/mqtt_topic.js` | ❌ | 7.5 | ☑ #621 |
 | 7.4.08 | HTTP or TCP connection: host, port, timeout, TLS (verify, pin, insecure), headers, auth (none, basic, bearer); save, test, forget pinned key | `#addModeNet`, `saveNetConnection`, `forgetNetPin` | ❌ | 7.5 | ☑ #624 |
 | 7.4.09 | HTTP or TCP command: method, path, body, content type, headers; TCP payload as text or hex; placeholders; test, save | `#addModeNet`, `saveNetCommand` | ❌ | 7.5 | ☑ #624 |
@@ -288,7 +286,6 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.4.11 | Plugin custom command (`PLUGIN:<id>:<cmd>`), test, save | `#addModePluginCustom` | ❌ | 7.5 | ☑ #626 |
 | 7.4.12 | SmartIR air conditioner file: pick the modes, fan speeds, swing and temperature range, the codes that match are ticked for the import (#347) | `app/app_devices_irdb.js`, `irdb.js` `climateOptions` | ❌ (`utils/irdb.js` reads the file, no screen) | 7.5 | ☑ #659 |
 | 7.4.13 | Command sequence (macro) of a device: command steps of any of its transports, waits, holds, up to 32 steps, saved as one command (#497); a step's `stopOnError` is kept, not shown (#609) | `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #508, #609 (`stopOnError` kept) |
-| 7.4.14 | ReadyWare Remote Finder: open it in the browser on a search, import a downloaded HarmonyNG batch JSON (learned Pronto only), test, import selected | Companion apps' device library (`app/device-library`); not on the legacy page | ❌ | 7.5 | ☑ #17 |
 
 ## 8. Bluetooth settings and hosts
 
@@ -351,7 +348,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.1.03 | One card per slot (six slots): product, firmware, config version, RF address, battery (percent, millivolts, charging), in sync or not | `renderRfSlotCard`, `syncRfSlotCards` | 🟡 no versions, battery, sync state | 7.6 Remotes | ☑ #506 |
 | 11.1.04 | Per slot: pair, unpair, remote settings, pull config, refresh | `#rfSlotCardTpl` | 🟡 pair and unpair only | 7.6 Remotes | ☑ #506 |
 | 11.1.05 | Cancel pairing, unpair all, refresh all | `#rfStopPairBtn`, `#rfUnpairBtn`, `#rfRefreshBtn` | 🟡 no unpair all | 7.6 Remotes | ☑ #506 |
-| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress; a slot that needs one USB update (`needs_usb`) or the move to Linux 6.18 with Setup (`needs_kernel6`) says so instead | 7.6 Remotes | ☑ #506 |
+| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress; a slot that needs one USB update (`needs_usb`) or the move to Linux 6.18 (`needs_kernel6`) says so instead | 7.6 Remotes | ☑ #506 |
 | 11.1.07 | Pull config from a remote | `pullConfigFromRemote` (`/api/rf/pull-config`) | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.1.08 | Push config to the remote | `pushConfigToRemote` | ✅ | 7.6 Remotes | ☑ #506 |
 
@@ -537,16 +534,6 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup: #537; "Save to Hub": the on-screen buttons editor is for admins (#642), following the session's role once it is read: #647 |
 | 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☑ #507 (the Hub checks its update source; the app asks it) |
 | 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☑ #485 |
-
-### Fork additions
-
-| ID | Feature | Legacy entry | Frozen UI | Design | Svelte |
-| --- | --- | --- | --- | --- | --- |
-| 19.10 | Illustrated launcher and device shortcuts from standby and a running activity | launcher.js | — | 7.1 | ☑ #17 |
-| 19.11 | Plugin library search, categories, archive upload, storage and development download | app_plugins.js | — | 7.6 | ☑ #17 |
-| 19.12 | Blocking Hub update progress through restart and reconnect | app_core.js | — | 7.6 | ☑ #17 (UpdateLayer) |
-| 19.13 | Login gate with error handling and session renewal | app_auth_users.js | — | 7.7 | ☑ #17 (SignInCard) |
-| 19.14 | Hub RAM class on the settings dashboard | hub_ram.mjs | — | 7.6 | ☑ #17 |
 
 ## 20. API calls only the legacy UI makes
 
