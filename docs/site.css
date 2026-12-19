@@ -472,9 +472,57 @@ footer {
 }
 .foot-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 
+/* Upstream convergence tracker */
+.track-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+.track-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.track-card .eco-head { gap: 10px; align-items: flex-start; }
+.track-card h3 { margin: 0; font-size: 1.02rem; }
+.track-card .pill { white-space: nowrap; }
+.pill.warn { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+.pill.draft { background: var(--surface-subtle); color: var(--muted); border: 1px solid var(--border); }
+.track-bar { height: 6px; border-radius: 99px; background: var(--surface-subtle); overflow: hidden; }
+.track-bar span { display: block; height: 100%; background: var(--green-ink); border-radius: inherit; }
+.track-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 0.86rem; color: var(--text); }
+.track-list li { position: relative; padding-left: 22px; }
+.track-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.3em;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+}
+.track-list li.done { color: var(--muted); }
+.track-list li.done::before { background: var(--green-ink); border-color: var(--green-ink); }
+.track-list li.done::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: calc(0.3em + 2px);
+  width: 3px;
+  height: 6px;
+  border: solid #fff;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.track-list.plain li::before { border-radius: 50%; width: 6px; height: 6px; top: 0.6em; left: 4px; background: var(--muted-light); border: 0; }
+.track-links { margin: 0; }
+
 @media (max-width: 900px) {
   .platform-panel, .eco-strip { grid-template-columns: 1fr; }
   .eco-grid { grid-template-columns: repeat(2, 1fr); }
+  .track-grid { grid-template-columns: 1fr; }
   .bento-7, .bento-5, .bento-6 { grid-column: span 12; }
   .resources { grid-template-columns: repeat(2, 1fr); }
 }
