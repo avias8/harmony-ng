@@ -856,13 +856,25 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 6);
+        assert(get_settings_sub_count() == SETTINGS_DISPLAY_COUNT);
         int old_size = g_font_size;
         execute_settings_action(SETTINGS_DISPLAY_FONT);
         assert(g_font_size == (old_size + 1) % 3);
         execute_settings_action(SETTINGS_DISPLAY_FONT);
         execute_settings_action(SETTINGS_DISPLAY_FONT);
         assert(g_font_size == old_size);
+        /* Row Height cycles Normal -> Large (+8) -> Extra large (+16) -> Normal */
+        {
+            int list_h = ui_list_row_h(), btn_h = ui_screen_btn_row_h();
+            assert(g_row_size == ROW_SIZE_NORMAL);
+            execute_settings_action(SETTINGS_DISPLAY_ROW_SIZE);
+            assert(g_row_size == ROW_SIZE_LARGE && ui_list_row_h() == list_h + 8 && ui_screen_btn_row_h() == btn_h + 8);
+            execute_settings_action(SETTINGS_DISPLAY_ROW_SIZE);
+            assert(g_row_size == ROW_SIZE_XLARGE && ui_list_row_h() == list_h + 16 && ui_screen_btn_row_h() == btn_h + 16);
+            assert(ui_list_page_size() >= 3);
+            execute_settings_action(SETTINGS_DISPLAY_ROW_SIZE);
+            assert(g_row_size == ROW_SIZE_NORMAL && ui_list_row_h() == list_h);
+        }
         /* Clean Wake now lives with the other wake controls. */
         g_settings_subview = SETTINGS_VIEW_POWER;
         assert(!g_clean_wake);

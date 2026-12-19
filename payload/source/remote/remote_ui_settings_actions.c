@@ -192,6 +192,10 @@ void execute_settings_action(int idx) {
                 g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
                 g_selected_sub_item = 0;
                 break;
+            case SETTINGS_DISPLAY_ROW_SIZE:
+                g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;

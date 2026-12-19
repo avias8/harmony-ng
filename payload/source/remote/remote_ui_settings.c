@@ -525,32 +525,36 @@ static void render_settings_view(settings_subview_t page, int selected) {
         case SETTINGS_VIEW_DISPLAY: {
             const char *labels[SETTINGS_DISPLAY_COUNT] = {
                 tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT),
-                tr(STR_FONT_SIZE), tr(STR_HOME_LAYOUT), tr(STR_DISPLAY_THEME)
+                tr(STR_FONT_SIZE), tr(STR_ROW_SIZE), tr(STR_HOME_LAYOUT), tr(STR_DISPLAY_THEME)
             };
             const char *const layouts[HOME_LAYOUT_COUNT] = {
                 tr(STR_DETAIL_THEME), tr(STR_DETAIL_LIST), tr(STR_DETAIL_GRID), tr(STR_DETAIL_CAROUSEL)
             };
             const char *font_val = (g_font_size == RF_FONT_LARGE) ? tr(STR_FONT_LARGE)
                                  : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
+            const char *row_val = (g_row_size == ROW_SIZE_LARGE) ? tr(STR_FONT_LARGE)
+                                : (g_row_size == ROW_SIZE_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
             char values[SETTINGS_DISPLAY_COUNT][32];
             snprintf(values[SETTINGS_DISPLAY_BRIGHTNESS], sizeof(values[0]), tr(STR_DETAIL_FORMAT_LVL_D), g_brightness_val);
             snprintf(values[SETTINGS_DISPLAY_TIMEOUT], sizeof(values[0]), tr(STR_DETAIL_FORMAT_DS), g_timeout_seconds);
             snprintf(values[SETTINGS_DISPLAY_KEYS], sizeof(values[0]), "%s", g_btn_backlight_mode == 0 ?
                      tr(STR_DETAIL_OFF) : (g_btn_backlight_mode == 1 ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_NIGHT)));
             snprintf(values[SETTINGS_DISPLAY_FONT], sizeof(values[0]), "%s", font_val);
+            snprintf(values[SETTINGS_DISPLAY_ROW_SIZE], sizeof(values[0]), "%s", row_val);
             snprintf(values[SETTINGS_DISPLAY_LAYOUT], sizeof(values[0]), "%s",
                      g_physical_nav_enabled ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
             snprintf(values[SETTINGS_DISPLAY_THEME], sizeof(values[0]), "%s", g_theme.label);
             uint16_t cols[SETTINGS_DISPLAY_COUNT] = {
                 RGB_TEAL, RGB_TEAL, g_btn_backlight_mode == 0 ? RGB_TEXT_MUTED :
                     (g_btn_backlight_mode == 1 ? RGB_TEAL : RGB_YELLOW),
-                RGB_TEAL, RGB_TEAL, RGB_TEAL
+                RGB_TEAL, RGB_TEAL, RGB_TEAL, RGB_TEAL
             };
             static const setting_icon_t icons[SETTINGS_DISPLAY_COUNT] = {
                 { NULL, "hue/brightness" },
                 { NULL, "commands/145" },
                 { "settings/lights", "juniperHomeAutomation/lamp_on" },
                 { "settings/type", "footer/settings" },
+                { NULL, "footer/menu" },
                 { NULL, "footer/menu" },
                 { "settings/theme", "hue/color" },
             };
