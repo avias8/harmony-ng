@@ -637,25 +637,27 @@ static void render_settings_view(settings_subview_t page, int selected) {
         }
         case SETTINGS_VIEW_SYSTEM: {
             const char *labels[SETTINGS_SYSTEM_COUNT] = {
-                tr(STR_RF_PAIRING_LINK), tr(STR_BT_PAIRING), tr(STR_DEBUG_LOGGING),
+                tr(STR_RF_PAIRING_LINK), tr(STR_BT_PAIRING), tr(STR_CLOCK_FORMAT), tr(STR_DEBUG_LOGGING),
                 tr(STR_REBOOT_REMOTE), tr(STR_FACTORY_RESET)
             };
             char values[SETTINGS_SYSTEM_COUNT][32] = {{0}};
             snprintf(values[SETTINGS_SYSTEM_HUB], sizeof(values[0]), "%s", tr(g_rf_link_connected ? STR_DETAIL_LINKED : STR_DETAIL_OPEN));
+            snprintf(values[SETTINGS_SYSTEM_CLOCK], sizeof(values[0]), "%s", tr(g_clock_12h ? STR_CLOCK_12H : STR_CLOCK_24H));
             snprintf(values[SETTINGS_SYSTEM_DEBUG], sizeof(values[0]), "%s", tr(g_debug_logging ? STR_DETAIL_ON : STR_DETAIL_OFF));
             uint16_t cols[SETTINGS_SYSTEM_COUNT] = {
-                g_rf_link_connected ? RGB_TEAL : RGB_YELLOW, RGB_TEAL,
+                g_rf_link_connected ? RGB_TEAL : RGB_YELLOW, RGB_TEAL, RGB_TEAL,
                 g_debug_logging ? RGB_TEAL : RGB_TEXT_MUTED, RGB_TEAL, RGB_RED
             };
             static const setting_icon_t icons[SETTINGS_SYSTEM_COUNT] = {
                 { NULL, "pairing/connectHub" },
                 { "settings/bluetooth", "footer/devices" },
+                { NULL, "clock_small" },
                 { "settings/log", "header/charging" },
                 { NULL, "home/power_icon" },
                 { "settings/restore", "footer/close" },
             };
             const setting_control_t controls[SETTINGS_SYSTEM_COUNT] = {
-                SUBPAGE, SUBPAGE, toggle(g_debug_logging), SUBPAGE, SUBPAGE
+                SUBPAGE, SUBPAGE, VALUE, toggle(g_debug_logging), SUBPAGE, SUBPAGE
             };
             render_settings_items(page, selected, tr(STR_CAT_SYSTEM), SETTINGS_SYSTEM_COUNT, labels, values, cols, icons, controls);
             break;

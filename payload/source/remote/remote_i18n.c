@@ -212,6 +212,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Percent", "Prozent", "Pourcent", "Procent", "Porcentaje", "Percentuale", "אחוזים" },
     /* STR_BATTERY_VOLTAGE */
     { "Battery Voltage", "Akkuspannung", "Tension batterie", "Batterijspanning", "Voltaje de bateria", "Tensione batteria", "מתח סוללה" },
+    /* STR_CLOCK_FORMAT */
+    { "Clock", "Uhrzeitformat", "Format horaire", "Tijdnotatie", "Formato de hora", "Formato ora", "תצוגת שעון" },
+    /* STR_CLOCK_12H */
+    { "12-hour", "12 Std.", "12 h", "12 uur", "12 h", "12 ore", "12 שעות" },
+    /* STR_CLOCK_24H */
+    { "24-hour", "24 Std.", "24 h", "24 uur", "24 h", "24 ore", "24 שעות" },
     /* STR_SUSPEND_RAM */
     { "Suspend", "Ruhezustand (RAM)", "Mettre en veille (RAM)", "Slaapstand (RAM)", "Suspender a RAM", "Sospendi in RAM", "כניסה לשינה" },
 

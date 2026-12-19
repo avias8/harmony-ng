@@ -139,6 +139,9 @@ typedef enum {
     STR_BATTERY_ICON,
     STR_BATTERY_PERCENT,
     STR_BATTERY_VOLTAGE,
+    STR_CLOCK_FORMAT,
+    STR_CLOCK_12H,
+    STR_CLOCK_24H,
     STR_SUSPEND_RAM,
 
     /* Settings SYSTEM subview */

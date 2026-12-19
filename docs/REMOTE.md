@@ -496,6 +496,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
   - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **Bluetooth pairing** lets you choose a profile. For a keyboard or PS3 profile, swipe vertically or use the rocker to reach any device. Back returns to the profiles.
+- **`Clock`**: `[ 24-hour ]` (the default, `23:58`) or `[ 12-hour ]` (`11:58`, no AM/PM, as a phone's status bar), for the time in the status bar. Kept on the remote only, as `clock_12h` in its settings file.
 - **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.
 - **Restart remote** opens a confirmation with Cancel selected.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).

@@ -158,6 +158,16 @@ cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
 
+# Header clock in 24-hour or 12-hour form, set from Settings > Display.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_clock_format" \
+    "$SCRIPT_DIR/test_remote_clock_format.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=read_remote_battery,--wrap=fb_draw_text_aa,--wrap=ui_wall_time -lpthread -lm
+CLOCK_FORMAT_DIR="$(mktemp -d /tmp/hng_clock_format.XXXXXX)"
+mkdir -p "$CLOCK_FORMAT_DIR/data/themes"
+cp -R "$REPO_ROOT/remote/themes/." "$CLOCK_FORMAT_DIR/data/themes/"
+HARMONY_MOCK_DIR="$CLOCK_FORMAT_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_clock_format"
+rm -rf "$CLOCK_FORMAT_DIR"
+
 # The framebuffer driver can offer just one page or lose panning on wake.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -o "$BUILD_DIR/test_remote_present" "$SCRIPT_DIR/test_remote_present.c" \

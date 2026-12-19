@@ -334,6 +334,11 @@ void execute_settings_action(int idx) {
             case SETTINGS_SYSTEM_BLUETOOTH:
                 ui_btpair_open();
                 break;
+            case SETTINGS_SYSTEM_CLOCK:
+                g_clock_12h = !g_clock_12h;
+                save_settings_conf();
+                g_screen_dirty = true;
+                break;
             case SETTINGS_SYSTEM_DEBUG:
                 if (g_debug_logging) {
                     log_remote_debug("[*] Debug logging disabled from Settings\n");
