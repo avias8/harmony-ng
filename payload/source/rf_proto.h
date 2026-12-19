@@ -455,7 +455,7 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 
 /* The highest message type in use. A new message type moves this to itself, or the Hub and the
    remote drop it in rf_is_valid_frame() before any handler sees it. */
-#define RF_MSG_LAST                RF_MSG_PAIR_INPUT
+#define RF_MSG_LAST                RF_MSG_NOW_PLAYING
 
 /* Helper: validate received frame (types up to RF_MSG_LAST). */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {

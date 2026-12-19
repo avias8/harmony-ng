@@ -175,7 +175,7 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
             g_now_playing.elapsed_s = np_get_u32_le(&f->payload[3]);
             g_now_playing.duration_s = np_get_u32_le(&f->payload[7]);
             g_now_playing.updated_ms = get_monotonic_ms();
-            if (g_current_view == VIEW_DEVICES && g_screen_on) g_screen_dirty = true;
+            if ((g_current_view == VIEW_DEVICES || g_current_view == VIEW_ACTIVITIES) && g_screen_on) g_screen_dirty = true;
         }
         return;
     } else {
@@ -203,7 +203,7 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
     if ((s_np_got & s_np_stage.flags) == s_np_stage.flags) {
         s_np_stage.updated_ms = get_monotonic_ms();
         g_now_playing = s_np_stage;
-        if (g_current_view == VIEW_DEVICES && g_screen_on) g_screen_dirty = true;
+        if ((g_current_view == VIEW_DEVICES || g_current_view == VIEW_ACTIVITIES) && g_screen_on) g_screen_dirty = true;
     }
 }
 
