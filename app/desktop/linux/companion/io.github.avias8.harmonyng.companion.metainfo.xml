@@ -35,7 +35,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
-    <release type="development" version="0.63.0" date="2026-12-18">
+    <release type="development" version="0.64.0" date="2026-12-19">
       <description>
         <p>This Linux preview includes Hub discovery, live remote
         feedback, device controls, activity editing and a local demo.</p>
