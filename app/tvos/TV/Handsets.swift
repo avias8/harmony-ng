@@ -4,6 +4,7 @@ import AppleHubKit
 struct Handsets: View {
     @Environment(Session.self) var model
     @State private var pairing = false
+    @State private var mappingPS3 = false
     @State private var note = ""
     var body: some View {
         if model.hub?.isAdmin == false { Text("Sign in as an administrator to manage remotes.") }
@@ -34,6 +35,12 @@ struct Handsets: View {
                     if model.bluetooth?.paired == true {
                         Text(model.bluetooth?.mappingAdvice ?? "").font(.caption)
                         Text(model.bluetooth?.connected == true ? "Connected" : "Paired").foregroundStyle(sky)
+                        Button {
+                            mappingPS3 = true
+                        } label: {
+                            Label("Map buttons", systemImage: "square.grid.3x3.topleft.filled")
+                        }
+                        .buttonStyle(.borderedProminent)
                     } else if model.bluetooth?.enabled == false {
                         Text("Enable Bluetooth on the Hub first.")
                     } else {
@@ -42,6 +49,14 @@ struct Handsets: View {
                         Text(note.isEmpty ? model.btError ?? "" : note).font(.callout).foregroundStyle(sky)
                     }
                 }.frame(width: 560)
+            }
+            .fullScreenCover(isPresented: $mappingPS3) {
+                ButtonMapper(
+                    pluginID: "ps3-bd-remote",
+                    remoteTitle: "PS3 Blu-ray remote",
+                    imageName: "ps3-bd",
+                    slot: 0
+                )
             }
             .task(id: pairing) {
                 guard pairing, let api = model.client else { return }
