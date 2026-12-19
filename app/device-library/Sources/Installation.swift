@@ -209,7 +209,7 @@ struct LibraryHub {
           "device-save",
           [
             "name": plan.name.trimmed, "type": "Generic",
-            "manufacturer": plan.brand, "model": plan.model, "controlPort": 7, "commands": batch,
+            "manufacturer": plan.brand, "model": plan.model, "controlPort": 127, "commands": batch,
           ])
         guard let created = identifier(result["deviceId"] ?? result["id"]),
           !list.contains(where: { $0.id == created })

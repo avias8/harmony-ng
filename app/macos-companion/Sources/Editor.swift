@@ -10,6 +10,7 @@ struct Editor: View {
   @State var discard = false
   @State var tab = 0
   @State var timingError: String?
+  @State var pulseFeedback: String?
   var dirty: Bool {
     switch draft {
     case .activity(let a): return a?.settings != plan
@@ -120,17 +121,49 @@ struct Editor: View {
         Toggle("Hide in web Devices tab", isOn: d.hiddenOnWeb)
       }
       if d.wrappedValue.emitterMask != nil {
+        let outputs = s.hub?.irOutputs ?? 3
+        let allMask = (1 << outputs) - 1
+        let items = DeviceSettings.emitterLabels(count: outputs)
+        let mask = d.wrappedValue.emitterMask ?? 0
         Section("IR routing") {
           HStack {
-            ForEach([1, 2, 4], id: \.self) { bit in
-              let mask = d.wrappedValue.emitterMask ?? 0
+            Text(DeviceSettings.emitterSummary(mask: mask, count: outputs))
+              .foregroundStyle(.secondary)
+            Spacer()
+            Button("All") { d.wrappedValue.emitterMask = allMask }
+              .disabled((mask & allMask) == allMask)
+            Button("None") { d.wrappedValue.emitterMask = 0 }
+              .disabled(mask == 0)
+          }
+          ForEach(items, id: \.bit) { item in
+            HStack {
               Toggle(
-                bit == 1 ? "Front blaster" : "Jack \(bit/2)",
+                item.label,
                 isOn: Binding(
-                  get: { mask & bit != 0 },
-                  set: { on in d.wrappedValue.emitterMask = on ? mask | bit : mask & ~bit })
-              ).toggleStyle(.checkbox).disabled(mask == bit)
+                  get: { mask & item.bit != 0 },
+                  set: { on in d.wrappedValue.emitterMask = on ? mask | item.bit : mask & ~item.bit })
+              ).toggleStyle(.checkbox)
+              Spacer()
+              Button("Pulse") {
+                let api = s.api
+                let label = item.label
+                let bit = item.bit
+                pulseFeedback = nil
+                Task {
+                  guard let api else { return }
+                  do {
+                    try await api.pulseInfrared(portMask: bit)
+                    pulseFeedback = "Pulsed \(label)."
+                  } catch {
+                    pulseFeedback = HubError.message(for: error)
+                  }
+                }
+              }
+              .disabled(s.api == nil)
             }
+          }
+          if let pulseFeedback {
+            Text(pulseFeedback).font(.caption).foregroundStyle(.secondary)
           }
         }
       }

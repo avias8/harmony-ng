@@ -268,9 +268,9 @@ impl Draft {
             }
             if field == "controlPort"
                 && (original[field].as_i64().is_none()
-                    || !number(&self.value[field]).is_some_and(|v| (1..=7).contains(&v)))
+                    || !number(&self.value[field]).is_some_and(|v| (0..=0x7f).contains(&v)))
             {
-                return Err("Select at least one IR emitter.");
+                return Err("IR emitter mask out of range.");
             }
             if let Some((_, _, _, max)) = DELAYS.iter().find(|(key, ..)| *key == field) {
                 if !number(&self.value[field]).is_some_and(|v| (0..=*max).contains(&v)) {
@@ -344,6 +344,30 @@ mod tests {
         );
         draft.value["controlPort"] = json!(2);
         assert_eq!(draft.validate(&latest), Err(STALE));
+    }
+    #[test]
+    fn validates_seven_bit_pro_2400_emitter_masks() {
+        let before = json!({"id":"2","type":"IR","name":"Projector","controlPort":7});
+        let latest = json!([before]);
+        for valid in [0, 8, 32, 127] {
+            let mut draft = Draft {
+                kind: Kind::Device,
+                original: Some(before.clone()),
+                value: before.clone(),
+            };
+            draft.value["controlPort"] = json!(valid);
+            assert_eq!(
+                draft.validate(&latest).unwrap().unwrap(),
+                json!({"deviceId":"2","controlPort":valid})
+            );
+        }
+        let mut invalid = Draft {
+            kind: Kind::Device,
+            original: Some(before.clone()),
+            value: before,
+        };
+        invalid.value["controlPort"] = json!(128);
+        assert_eq!(invalid.validate(&latest), Err("IR emitter mask out of range."));
     }
     fn watch(targets: Value) -> Draft {
         Draft::activity(

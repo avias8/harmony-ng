@@ -314,6 +314,7 @@ export interface NewDevice {
   manufacturer: string;
   model: string;
   icon: string;
+  controlPort?: number;
   transports?: string[];
   plugin?: string;
   config?: Record<string, unknown>;

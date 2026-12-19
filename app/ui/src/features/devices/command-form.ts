@@ -12,7 +12,7 @@ import {
   type IrProtocol,
 } from './command-codes';
 import { commandPlugin, devicePlugins, holdClassOf } from './devices';
-import { CONTROL_PORTS } from './settings/device-form';
+import { CONTROL_PORTS, IR_PORTS_ALL } from './settings/device-form';
 
 /**
  * The Hub's bounds (docs/API.md 3.5): the legacy editor stops at 10 but keeps a higher value, so
@@ -50,7 +50,7 @@ export function commandForm(command: DeviceCommand): CommandForm {
     protocol: irProtocol(code) ?? 'raw',
     code,
     repeats: Math.min(COMMAND_REPEATS.max, Number(command.repeats) || COMMAND_REPEATS.hubDefault),
-    port: (COMMAND_PORTS as readonly number[]).includes(port) ? port : 0,
+    port: Number.isInteger(port) && port >= 0 && port <= IR_PORTS_ALL ? port : 0,
     commandClass: holdClassOf(command),
   };
 }
@@ -186,7 +186,7 @@ export function commandFields(
  */
 export function testPress(device: Device, form: CommandForm): CodePress {
   return {
-    port: form.port || Number(device.controlPort) || 7,
+    port: form.port || Number(device.controlPort) || IR_PORTS_ALL,
     ...(typeof device.pressMinRepeats === 'number' && { repeats: device.pressMinRepeats }),
   };
 }

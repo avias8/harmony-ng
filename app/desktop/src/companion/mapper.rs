@@ -403,7 +403,7 @@ impl Draft {
                     .filter(|x| x.name.eq_ignore_ascii_case(&c.name))
                     .count()
                     == 1
-                && d.raw["controlPort"] != 32
+                && d.raw["transport"] != 32
                 && !d.raw["type"]
                     .as_str()
                     .unwrap_or("")

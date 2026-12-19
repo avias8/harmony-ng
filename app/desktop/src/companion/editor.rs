@@ -515,22 +515,80 @@ impl Companion {
         let mut section = stack().gap_4().child(delays);
         if let Some(mask) = editor.draft.value["controlPort"]
             .as_i64()
-            .filter(|v| (0..=7).contains(v))
+            .filter(|v| (0..=0x7f).contains(v))
         {
-            let mut emitters = card().child(caption("IR EMITTERS"));
-            for (bit, label) in [(1, "Hub"), (2, "Port 1"), (4, "Port 2")] {
-                emitters = emitters.child(toggle_row(
-                    format!("ir{bit}"),
-                    label,
-                    mask & bit != 0,
-                    cx,
-                    move |this, _, cx| {
-                        this.change(cx, |e, _| {
-                            e.draft.value["controlPort"] = json!(mask ^ bit);
-                            Ok(())
-                        });
-                    },
-                ));
+            let outputs = self.hub.as_ref().map(|h| h.ir_outputs).unwrap_or(3);
+            let all_mask: i64 = (1i64 << outputs) - 1;
+            let mut header = line().justify_between().items_center().child(caption("IR EMITTERS"));
+            if outputs >= 7 {
+                header = header.child(
+                    line()
+                        .gap_1()
+                        .child(button(
+                            "ir-all",
+                            "All",
+                            Style::Normal,
+                            (mask & all_mask) != all_mask,
+                            cx,
+                            move |this, _, cx| {
+                                this.change(cx, |e, _| {
+                                    e.draft.value["controlPort"] = json!(all_mask);
+                                    Ok(())
+                                });
+                            },
+                        ))
+                        .child(button(
+                            "ir-none",
+                            "None",
+                            Style::Normal,
+                            mask != 0,
+                            cx,
+                            move |this, _, cx| {
+                                this.change(cx, |e, _| {
+                                    e.draft.value["controlPort"] = json!(0);
+                                    Ok(())
+                                });
+                            },
+                        )),
+                );
+            }
+            let mut emitters = card().child(header);
+            let can_pulse = self.online && self.pending.is_none();
+            for idx in 0..outputs {
+                let bit = 1i64 << idx;
+                let label = if idx == 0 {
+                    "Hub".to_owned()
+                } else {
+                    format!("Blaster {idx}")
+                };
+                let pulse_label = label.clone();
+                emitters = emitters.child(
+                    line()
+                        .gap_2()
+                        .items_center()
+                        .child(div().flex_1().child(toggle_row(
+                            format!("ir{bit}"),
+                            &label,
+                            mask & bit != 0,
+                            cx,
+                            move |this, _, cx| {
+                                this.change(cx, |e, _| {
+                                    e.draft.value["controlPort"] = json!(mask ^ bit);
+                                    Ok(())
+                                });
+                            },
+                        )))
+                        .child(button(
+                            format!("pulse-ir-{bit}"),
+                            "Pulse",
+                            Style::Normal,
+                            can_pulse,
+                            cx,
+                            move |this, _, cx| {
+                                this.pulse_ir(bit, pulse_label.clone(), cx);
+                            },
+                        )),
+                );
             }
             section = section.child(emitters);
         }

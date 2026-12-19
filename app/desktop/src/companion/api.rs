@@ -449,6 +449,18 @@ impl Client {
         body["live"] = json!(true);
         self.request("ir-send", Some(body)).map(|_| ())
     }
+    pub fn pulse_ir(&self, port_mask: i64) -> Result<()> {
+        self.request(
+            "ir-raw",
+            Some(json!({
+                "frequency": 38000,
+                "timings": [9000, -4500, 9000, -4500, 9000, -4500],
+                "port": port_mask,
+                "repeats": 4,
+            })),
+        )
+        .map(|_| ())
+    }
     pub fn switch(&self, activity: Option<&str>) -> Result<()> {
         match activity {
             None => self.request("poweroff", Some(json!({}))),

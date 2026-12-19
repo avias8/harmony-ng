@@ -1106,6 +1106,45 @@ impl Companion {
         cx.notify();
     }
 
+    fn pulse_ir(
+        &mut self,
+        port_mask: i64,
+        label: String,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.may_operate() {
+            return;
+        }
+        let feedback = format!("Pulsed {label}");
+        self.problem = None;
+        let Some(client) = self.client.clone() else {
+            self.feedback = Some((feedback, Instant::now()));
+            cx.notify();
+            return;
+        };
+        self.pending = Some("Pulsing…");
+        let session = self.session;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { client.pulse_ir(port_mask) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session != session {
+                    return;
+                }
+                this.pending = None;
+                match result {
+                    Ok(()) => this.feedback = Some((feedback, Instant::now())),
+                    Err(e) => this.failed(e, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn switch(&mut self, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.may_operate() {
             return;

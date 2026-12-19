@@ -13,10 +13,11 @@ struct SettingsPane: View {
     @State private var equipment: DeviceSettings?
     @State private var discard = false
     @State private var page: Page?
+    @State private var pulseStatus = ""
 
     enum Page: String, Identifiable {
         case devices = "Included devices", start = "Start sequence", stop = "Stop sequence"
-        case timing = "Command delays", order = "Display order"
+        case timing = "Command delays", emitters = "IR emitters", order = "Display order"
         var id: String { rawValue }
     }
 
@@ -143,6 +144,54 @@ struct SettingsPane: View {
                         NumberRow(title: "Between commands", value: settings.betweenKeys, range: 0...10000, increment: 50)
                         NumberRow(title: "Repeated command", value: settings.repeatDelay, range: 0...10000, increment: 50)
                     }
+                case .emitters:
+                    if let settings = Binding($equipment), let currentMask = settings.emitterMask.wrappedValue {
+                        let outputs = model.hub?.irOutputs ?? 3
+                        let allMask = (1 << outputs) - 1
+                        let items = DeviceSettings.emitterLabels(count: outputs)
+                        HStack(spacing: 24) {
+                            Button("All outputs") { settings.emitterMask.wrappedValue = allMask }
+                                .disabled((currentMask & allMask) == allMask)
+                            Button("None") { settings.emitterMask.wrappedValue = 0 }
+                                .disabled(currentMask == 0)
+                            Spacer()
+                            if !pulseStatus.isEmpty {
+                                Text(pulseStatus).font(.callout).foregroundStyle(sky)
+                            }
+                        }
+                        ForEach(items, id: \.bit) { item in
+                            let on = (currentMask & item.bit) != 0
+                            HStack(spacing: 20) {
+                                Button {
+                                    settings.emitterMask.wrappedValue = on
+                                        ? (currentMask & ~item.bit)
+                                        : (currentMask | item.bit)
+                                } label: {
+                                    HStack {
+                                        Label(item.label, systemImage: "dot.radiowaves.left.and.right")
+                                        Spacer()
+                                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                    }
+                                }
+                                .buttonStyle(SetupButton(selected: on))
+                                Button {
+                                    Task {
+                                        guard let api = model.client else { return }
+                                        do {
+                                            try await api.pulseInfrared(portMask: item.bit)
+                                            pulseStatus = "Pulsed \(item.label)."
+                                        } catch {
+                                            pulseStatus = HubError.message(for: error)
+                                        }
+                                    }
+                                } label: {
+                                    Label("Pulse", systemImage: "bolt.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(model.client == nil)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -156,6 +205,16 @@ struct SettingsPane: View {
                 settings.alwaysOn.wrappedValue.toggle()
             }
             setting("Command delays", "timer", "Edit timing") { page = .timing }
+            if let mask = settings.emitterMask.wrappedValue {
+                setting(
+                    "IR emitters",
+                    "dot.radiowaves.left.and.right",
+                    DeviceSettings.emitterSummary(mask: mask, count: model.hub?.irOutputs ?? 3)
+                ) {
+                    pulseStatus = ""
+                    page = .emitters
+                }
+            }
             setting("Show on remotes", "av.remote", settings.hiddenOnRemote.wrappedValue ? "Off" : "On") {
                 settings.hiddenOnRemote.wrappedValue.toggle()
             }

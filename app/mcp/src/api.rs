@@ -1131,6 +1131,7 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 "name": text(&status["hub_name"]),
                 "version": text(&status["version"]),
                 "api_version": status["api_version"].as_u64(),
+                "ir_outputs": status["ir_outputs"].as_u64().unwrap_or(3),
                 "activity": id(&status["activity"]),
                 "state": status["state"].as_u64(),
                 "busy": status["busy"].as_bool(),
@@ -1263,6 +1264,7 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                         "power_state": text(&d["powerState"]),
                         "is_power_always_on": d["isPowerAlwaysOn"].as_bool(),
                         "hide_on_remote": d["hideOnRemote"].as_bool(),
+                        "control_port": d["controlPort"].as_u64(),
                         "command_count": d["commands"].as_array().map(Vec::len),
                         "inputs": inputs,
                     })

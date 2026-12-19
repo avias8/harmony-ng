@@ -52,6 +52,7 @@ public struct HubStatus: Sendable {
     public let policy: AccessPolicy?
     public let name: String
     public let isAdmin: Bool
+    public let irOutputs: Int
 }
 public struct ActivityState: Sendable, Equatable {
     public let id: String

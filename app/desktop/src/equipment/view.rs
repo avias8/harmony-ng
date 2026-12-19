@@ -311,7 +311,7 @@ impl Panel {
                             "bt" | "bthid" | "bluetooth" => "Bluetooth",
                             "combined" => "Combined",
                             "http" | "tcp" | "mqtt" => "Network",
-                            _ if d["controlPort"] == 32
+                            _ if d["transport"] == 32
                                 || d["commands"].as_array().is_some_and(|cs| {
                                     cs.iter().any(|c| c["transport"] == "bt")
                                 }) =>

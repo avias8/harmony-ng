@@ -284,7 +284,7 @@ impl Profile {
                 }
                 key
             } else {
-                let reply=link.write("device-save",json!({"name":name,"manufacturer":self.brand,"model":self.model,"type":"IR","controlPort":7,"commands":batch})).map_err(|_|UNCERTAIN)?;
+                let reply=link.write("device-save",json!({"name":name,"manufacturer":self.brand,"model":self.model,"type":"IR","controlPort":127,"commands":batch})).map_err(|_|UNCERTAIN)?;
                 let key = id(&json!({"id":reply.get("deviceId").unwrap_or(&reply["id"])}))
                     .map_err(|_| UNCERTAIN)?;
                 if before.iter().any(|v| id(v).ok().as_ref() == Some(&key)) {

@@ -36,12 +36,14 @@ describe('commandForm', () => {
   });
 
   it('gives a command without them the Hub’s defaults', () => {
-    expect(commandForm({ name: 'Home', raw: 'HID:0C:0223', port: 9 })).toMatchObject({
+    expect(commandForm({ name: 'Home', raw: 'HID:0C:0223', port: 128 })).toMatchObject({
       protocol: 'raw',
       repeats: 3,
       port: 0,
       commandClass: 'auto',
     });
+    expect(commandForm({ name: 'Jack3', raw: PRONTO, port: 16 }).port).toBe(16);
+    expect(commandForm({ name: 'All7', raw: PRONTO, port: 127 }).port).toBe(127);
   });
 });
 
@@ -250,6 +252,6 @@ describe('testPress', () => {
       repeats: 0,
     });
     expect(testPress({ ...tv, controlPort: 1 }, form)).toEqual({ port: 1 });
-    expect(testPress(tv, form)).toEqual({ port: 7 });
+    expect(testPress(tv, form)).toEqual({ port: 127 });
   });
 });

@@ -215,6 +215,7 @@ pub struct Hub {
     pub unit: Option<String>,
     pub measured_unit: Option<String>,
     pub admin: bool,
+    pub ir_outputs: u8,
     pub input_switching: bool,
     pub activities: Vec<Activity>,
     pub devices: Vec<Device>,
@@ -258,6 +259,11 @@ impl Hub {
             unit: crate::mapper::Source::unit_id(&status).map(str::to_owned),
             measured_unit: None,
             admin: status["role"] == "admin" || status["auth_enabled"] == false,
+            ir_outputs: if status["ir_outputs"].as_u64().unwrap_or(3) >= 7 {
+                7
+            } else {
+                3
+            },
             input_switching: status["capabilities"]
                 .as_array()
                 .is_some_and(|list| list.iter().any(|c| c == "input_switching")),
@@ -483,6 +489,18 @@ mod tests {
             "Up"
         );
         assert!(!hub.admin);
+        assert_eq!(hub.ir_outputs, 3);
+    }
+    #[test]
+    fn parses_pro_2400_ir_outputs_count() {
+        let pro = Hub::from_json(
+            json!({"hub_name":"Pro","ir_outputs":7}),
+            json!([]),
+            json!([]),
+            json!({"activity":-1,"state":0}),
+        )
+        .unwrap();
+        assert_eq!(pro.ir_outputs, 7);
     }
     #[test]
     fn explicit_empty_and_ambiguous_bindings_never_fall_through() {

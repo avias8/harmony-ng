@@ -125,7 +125,7 @@ public struct DeviceSettings: Hashable, Sendable {
         alwaysOn = json["isPowerAlwaysOn"] as? Bool ?? false
         hiddenOnRemote = json["hideOnRemote"] as? Bool ?? false
         hiddenOnWeb = json["hideInDevicesTab"] as? Bool ?? false
-        if let mask = json["controlPort"] as? Int, (0...7).contains(mask) { emitterMask = mask }
+        if let mask = json["controlPort"] as? Int, (0...0x7f).contains(mask) { emitterMask = mask }
         warmup = json["powerOnDelay"] as? Int ?? 1500
         betweenDevices = json["interDeviceDelay"] as? Int ?? 500
         betweenKeys = json["interKeyDelay"] as? Int ?? 100
@@ -144,7 +144,7 @@ public struct DeviceSettings: Hashable, Sendable {
             result[key] = self[keyPath: path]
         }
         if emitterMask != original.settings.emitterMask {
-            guard let mask = emitterMask, (1...7).contains(mask), original.settings.emitterMask != nil,
+            guard let mask = emitterMask, (0...0x7f).contains(mask), original.settings.emitterMask != nil,
                   current.settings.emitterMask == original.settings.emitterMask else { throw stale }
             result["controlPort"] = mask
         }
@@ -162,6 +162,26 @@ public struct DeviceSettings: Hashable, Sendable {
             throw HubError.rejected("Check the device delays.")
         }
         return result
+    }
+
+    public static func emitterLabels(count: Int) -> [(bit: Int, label: String)] {
+        let outputs = count >= 7 ? 7 : 3
+        return (0..<outputs).map { idx in
+            let bit = 1 << idx
+            return (bit, idx == 0 ? "Hub" : "Blaster \(idx)")
+        }
+    }
+
+    public static func emitterSummary(mask: Int, count: Int) -> String {
+        let outputs = count >= 7 ? 7 : 3
+        let allMask = (1 << outputs) - 1
+        let masked = mask & allMask
+        if masked == 0 { return "None" }
+        if masked == allMask { return outputs >= 7 ? "All 7 outputs" : "All outputs" }
+        return emitterLabels(count: outputs)
+            .filter { masked & $0.bit != 0 }
+            .map(\.label)
+            .joined(separator: ", ")
     }
 }
 

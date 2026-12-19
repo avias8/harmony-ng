@@ -217,7 +217,8 @@ public actor HubClient {
             guard generation == stamp else { throw CancellationError() }
             if legacyID == identity { ram = legacyRAM ?? "RAM unknown" }
         }
-        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin)
+        let irOutputs = (json["ir_outputs"] as? Int).map { $0 >= 7 ? 7 : 3 } ?? 3
+        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin, irOutputs: irOutputs)
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
@@ -361,6 +362,16 @@ extension HubClient {
         body["transport"] = entry.transport
         body["plugin"] = entry.plugin
         _ = try await request("ir-send", body)
+    }
+
+    public func pulseInfrared(portMask: Int) async throws {
+        guard (1...0x7f).contains(portMask) else { throw HubError.invalidAddress }
+        _ = try await request("ir-raw", [
+            "frequency": 38000,
+            "timings": [9000, -4500, 9000, -4500, 9000, -4500],
+            "port": portMask,
+            "repeats": 4
+        ])
     }
 
     public func mapperRequest(_ route:String, slot:Int, payload:Data?) async throws -> Data {
